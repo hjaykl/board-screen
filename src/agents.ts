@@ -158,6 +158,15 @@ export const answer = (block: string) =>
 /** Brings the agent's tab into view: the one place the screen moves Jacob's view, because he asked. */
 export const focus = (row: AgentRow) => rex(["block", "focus", row.block_id, "-s", row.session_id])
 
+/** Types `text` into a pane wherever it is (a shell left behind by an agent that exited). False
+ *  when it's gone. */
+export async function typeInto(block: string, text: string): Promise<boolean> {
+  const at = await findBlock(block)
+  if (!at) return false
+  await rex(["send", "-b", block, "-s", at.session_id, text])
+  return true
+}
+
 /** Brings a pane into view wherever it is (one that's open but runs no agent). False when it's gone. */
 export async function focusBlock(block: string): Promise<boolean> {
   const at = await findBlock(block)

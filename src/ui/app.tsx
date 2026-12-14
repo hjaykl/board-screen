@@ -172,8 +172,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   }
   // Writing to a stopped agent: the message is on the board, and goes to whichever Jacob picks.
   const askStopped = (i: Issue) => {
-    const c = watcher.stopped(i)
-    if (!c) return
+    const c = watcher.choice(i)
     field.current?.blur()
     setRevive({ id: i.id, text: stoppedQuestion(i.key, i.agent ?? "agent", c), resurrect: c.resurrect })
     setMode("stopped")

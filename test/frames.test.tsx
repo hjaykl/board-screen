@@ -254,3 +254,44 @@ test("a stopped agent with no conversation to resume offers only re-assign", asy
   const f = await frame(100, 18, ["b", "l", "return"], stopped(false))
   expect(f).toContain("✕ claude stopped · A re-assign (no conversation to resume)")
 })
+
+test("writing to a stopped agent asks r or A, even with its turn still open; r resurrects it (DEV-96)", async () => {
+  const { mkdtempSync, readdirSync, readFileSync } = await import("node:fs")
+  const { tmpdir } = await import("node:os")
+  const { join } = await import("node:path")
+  const made = stopped(true)
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  // Its tab closed mid-turn: turn.at is still on the board, so its live state reads working.
+  const three = roots.get("3")!
+  roots.set("3", { ...three, labels: { ...three.labels, "turn.at": new Date().toISOString() } } as MessageView)
+  const posted: string[] = []
+  made.store.reply = (async (_id: string, text: string) => (posted.push(text), { id: "99" })) as any
+  const dir = mkdtempSync(join(tmpdir(), "frames-state-"))
+  const had = process.env.BOARD_SCREEN_STATE
+  process.env.BOARD_SCREEN_STATE = dir
+  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 140, height: 18 })
+  const press = async (k: string | { type: string }) => {
+    await act(async () => {
+      if (typeof k !== "string") await s.mockInput.typeText(k.type)
+      else if (k === "return") s.mockInput.pressEnter()
+      else s.mockInput.pressKey(k)
+      await new Promise((r) => setTimeout(r, 10))
+    })
+    await s.renderOnce()
+  }
+  try {
+    for (const k of ["b", "l", "return", "i", { type: "are you there?" }, "return"]) await press(k)
+    const asked = s.captureCharFrame()
+    console.log(asked)
+    expect(posted).toEqual(["are you there?"])
+    expect(asked).toContain("DEV-3's claude isn't running (its tab was closed); your message is on the board. r resurrect it · A re-assign")
+    await press("r")
+    expect(s.captureCharFrame()).toContain("resurrecting DEV-3's claude")
+    const q = readdirSync(join(dir, "queue"))
+    expect(q.map((f) => JSON.parse(readFileSync(join(dir, "queue", f), "utf8")))).toEqual([{ kind: "resurrect", issue: "3", cwd: "/tmp" }])
+  } finally {
+    s.renderer.destroy()
+    if (had === undefined) delete process.env.BOARD_SCREEN_STATE
+    else process.env.BOARD_SCREEN_STATE = had
+  }
+})

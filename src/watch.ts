@@ -327,8 +327,13 @@ export class Watcher {
   stopped(issue: Issue): Choice | null {
     if (issue.status === "done" || issue.status === "canceled") return null
     if (this.live(issue)?.state !== "gone") return null
-    return choiceFor(parseResume(this.store.labelOf(issue.id, RESUME)))
+    return this.choice(issue)
   }
+
+  /** What bringing back the issue's agent offers, whatever its live state says: a message() that
+   *  found no agent asks this even while a turn is still open on the board (its tab closed mid-turn,
+   *  or the runner is down and hasn't seen it end). */
+  choice = (issue: Issue): Choice => choiceFor(parseResume(this.store.labelOf(issue.id, RESUME)))
 
   /** Brings back the issue's agent in the same conversation (queued: the runner does it): one still
    *  running is only brought into view (focused). Null, with the screen saying why, when it can't. */

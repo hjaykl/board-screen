@@ -56,6 +56,10 @@ export function resumeShell(command: string[], promptFile?: string | null): stri
   return `${line} "$(cat ${f} && rm -f ${f})"`
 }
 
+/** What's typed into a pane that's open but back at its shell (the agent exited, or Rex restored the
+ *  pane without it): the line cleared first (ctrl+u), then into the folder and the resume line. */
+export const inPane = (dir: string, line: string) => `\x15cd ${quote(dir)} && ${line}\r`
+
 /** Jacob's replies the agent never got: after `upto` (the last it has), else, for an agent started
  *  before the board kept that, after its own last reply. His approval isn't a message to it. */
 export function unsent(replies: Reply[], upto: string | null): Reply[] {

@@ -47,14 +47,14 @@
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
-import { answer, closeTab, focusBlock, listAgents, paneExists, resume, send, spawn, type AgentRow } from "./agents"
+import { answer, closeTab, focusBlock, listAgents, paneExists, resume, send, spawn, typeInto, type AgentRow } from "./agents"
 import { cwdFor, type Config } from "./config"
 import { runHook, type HookRun } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
 import { andList, branchOf, isOn, needsCompleting, sessionName, type Issue } from "./model"
 import { done, pending, stateDir, writeStatus, type Request } from "./requests"
 import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
-import { catchUp, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
+import { catchUp, inPane, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
 import { findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
 import { judge, replyKey, TURN } from "./turns"
@@ -64,7 +64,16 @@ const ISSUE_CLI = join(new URL("..", import.meta.url).pathname, "bin/issue")
 
 /** What the runner asks Rex, swappable in tests. `pane`: its own pane ($REX_BLOCK), whose closing
  *  stops it; none when it runs outside Rex. */
-export type RunnerDeps = { pane: string | null; listAgents: () => Promise<AgentRow[]>; paneExists: (block: string) => Promise<boolean> }
+export type RunnerDeps = {
+  pane: string | null
+  listAgents: () => Promise<AgentRow[]>
+  paneExists: (block: string) => Promise<boolean>
+  // Resurrecting an agent (DEV-96): a new tab running a resume line, a line typed into an open pane
+  // (false when it's gone), a pane brought into view.
+  resume: typeof resume
+  typeInto: (block: string, text: string) => Promise<boolean>
+  focusBlock: (block: string) => Promise<boolean>
+}
 
 export class Runner {
   private rows = new Map<string, AgentRow>()
@@ -91,7 +100,7 @@ export class Runner {
     private worktreeRoot = worktrees.ROOT,
     deps: Partial<RunnerDeps> = {},
   ) {
-    this.deps = { pane: null, listAgents, paneExists, ...deps }
+    this.deps = { pane: null, listAgents, paneExists, resume, typeInto, focusBlock, ...deps }
   }
 
   /** Looks once a second until stopped. Never two looks at once: a slow start waits for the last. */
@@ -649,9 +658,11 @@ export class Runner {
 
   private async bringBack(issue: Issue, cwd: string) {
     const block = this.blockOf(issue)
-    if (block && (this.rows.has(block) || (await this.deps.paneExists(block).catch(() => false)))) {
-      await focusBlock(block)
-      return this.log(`${issue.key}'s agent is still open: brought it into view`)
+    // Only a pane its agent still runs in is brought into view. One left at a shell (the agent
+    // exited, or Rex restored the pane without it) gets the resume line typed in, below.
+    if (block && this.rows.has(block)) {
+      await this.deps.focusBlock(block)
+      return this.log(`${issue.key}'s agent is still running: brought it into view`)
     }
     const command = parseResume(this.store.labelOf(issue.id, RESUME))
     if (!command) throw new Error("it has no conversation to resume (A re-assigns it)")
@@ -667,12 +678,15 @@ export class Runner {
       file = join(dir, `${issue.id}-${Date.now()}.md`)
       writeFileSync(file, text)
     }
-    const r = await resume({ agent: command[0]!, cwd: wt?.path ?? cwd, label: issue.key, line: resumeShell(command, file), session: sessionName(issue, this.parentOf(issue)) })
+    const dir = wt?.path ?? cwd
+    const line = resumeShell(command, file)
+    const reused = !!block && (await this.deps.typeInto(block, inPane(dir, line)))
+    const r = reused ? { block_id: block! } : await this.deps.resume({ agent: command[0]!, cwd: dir, label: issue.key, line, session: sessionName(issue, this.parentOf(issue)) })
     // Its first message opens a turn, as a sent one does; without one it waits for Jacob.
     const upto = missed.at(-1)?.id
     const status = issue.status === "todo" || issue.status === "backlog" ? "progress" : issue.status
     await this.store.label(issue.id, { "rex.block": r.block_id, status, ...(text ? { [TURN]: new Date().toISOString() } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}) }, text ? ["waiting", "waiting.at"] : [TURN])
-    this.log(`resurrected ${issue.key}'s agent${missed.length ? `, with ${missed.length} message${missed.length === 1 ? "" : "s"} from while it was down` : ""}`)
+    this.log(`resurrected ${issue.key}'s agent${reused ? " in its open pane" : ""}${missed.length ? `, with ${missed.length} message${missed.length === 1 ? "" : "s"} from while it was down` : ""}`)
   }
 
   /** The issue's worktree (null when `repo` isn't a git checkout), made if need be. A new one is set

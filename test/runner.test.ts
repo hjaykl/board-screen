@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pickSession } from "../src/agents"
@@ -201,6 +201,78 @@ test("resurrecting an agent with no conversation to resume fails, saying re-assi
   await r.started()
   expect((r as unknown as { error: string }).error).toBe("couldn't resurrect DEV-7's agent: it has no conversation to resume (A re-assigns it)")
   expect(issues[0]!.labels["rex.block"]).toBe("block:gone")
+})
+
+// A resurrect's world: DEV-7 (no branch, so no worktree) whose agent's tab closed, with a thread
+// where Jacob wrote twice after the last message it got (sent.upto 2).
+function resurrecting(labels: Labels = {}) {
+  const issue = { id: "7", key: "DEV-7", status: "progress", labels: { agent: "claude", "rex.block": "block:old", resume: JSON.stringify(["claude", "--resume", "conv-7"]), "sent.upto": "2", waiting: "you", ...labels } as Labels }
+  const reply = (id: string, text: string, agent = false) => ({ id, who: agent ? "claude" : "jacob", agent, kind: null, text, at: "", version: 1 })
+  const store = {
+    error: null as string | null,
+    issues: () => [{ id: "7", key: "DEV-7", status: issue.status, agent: "claude", parent: null, project: "screen", team: { key: "DEV" } }],
+    labelOf: (_id: string, k: string) => issue.labels[k] ?? null,
+    thread: async () => [reply("1", "go"), reply("2", "and this"), reply("3", "done", true), reply("4", "are you there?"), reply("5", "and then that")],
+    async label(_id: string, set: Labels, unset: string[] = []) {
+      Object.assign(issue.labels, set)
+      for (const k of unset) delete issue.labels[k]
+    },
+  }
+  const calls = { resume: [] as { agent: string; cwd: string; label: string; line: string; session: string }[], typed: [] as [string, string][], focused: [] as string[] }
+  return { issue, store, calls }
+}
+
+test("resurrect opens the conversation in a new tab, told what Jacob wrote meanwhile (DEV-96)", async () => {
+  const { issue, store, calls } = resurrecting()
+  const dir = stateDir()
+  const r = new Runner(store as unknown as Store, CONFIG, dir, undefined, {
+    resume: async (o) => (calls.resume.push(o), { block_id: "block:new", session_id: "s" }),
+    typeInto: async (b, t) => (calls.typed.push([b, t]), false), // its pane is gone
+    focusBlock: async (b) => (calls.focused.push(b), true),
+  })
+  await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
+  await r.started()
+  expect((r as unknown as { error: string | null }).error).toBeNull()
+  expect(calls.resume.length).toBe(1)
+  const o = calls.resume[0]!
+  expect({ agent: o.agent, cwd: o.cwd, label: o.label, session: o.session }).toEqual({ agent: "claude", cwd: tmpdir(), label: "DEV-7", session: "screen" })
+  const file = o.line.match(/cat (\S+) &&/)![1]!
+  expect(o.line).toBe(`claude --resume conv-7 "$(cat ${file} && rm -f ${file})"`)
+  expect(readFileSync(file, "utf8")).toBe("While your tab was closed Jacob wrote these in the issue's thread:\n\nare you there?\n\nand then that")
+  expect(issue.labels["rex.block"]).toBe("block:new")
+  expect(issue.labels["turn.at"]).toBeString()
+  expect(issue.labels["sent.upto"]).toBe("5")
+  expect(issue.labels.waiting).toBeUndefined()
+  expect(calls.focused).toEqual([])
+})
+
+test("resurrect types the resume line into its pane when that's open at a shell", async () => {
+  const { issue, store, calls } = resurrecting({ "sent.upto": "5" }) // nothing missed
+  const r = new Runner(store as unknown as Store, CONFIG, stateDir(), undefined, {
+    resume: async (o) => (calls.resume.push(o), { block_id: "block:new", session_id: "s" }),
+    typeInto: async (b, t) => (calls.typed.push([b, t]), true),
+    focusBlock: async (b) => (calls.focused.push(b), true),
+  })
+  await r.handle({ kind: "resurrect", issue: "7", cwd: "/w/issue 7" })
+  await r.started()
+  expect(calls.typed).toEqual([["block:old", "\x15cd '/w/issue 7' && claude --resume conv-7\r"]])
+  expect(calls.resume).toEqual([])
+  expect(issue.labels["rex.block"]).toBe("block:old")
+  expect(issue.labels["turn.at"]).toBeUndefined() // no first message: it waits for Jacob
+})
+
+test("resurrecting an agent that's still running only brings it into view", async () => {
+  const { issue, store, calls } = resurrecting()
+  const r = new Runner(store as unknown as Store, CONFIG, stateDir(), undefined, {
+    resume: async (o) => (calls.resume.push(o), { block_id: "block:new", session_id: "s" }),
+    typeInto: async (b, t) => (calls.typed.push([b, t]), true),
+    focusBlock: async (b) => (calls.focused.push(b), true),
+  })
+  ;(r as unknown as { rows: Map<string, unknown> }).rows = new Map([["block:old", { block_id: "block:old" }]])
+  await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
+  await r.started()
+  expect(calls).toEqual({ resume: [], typed: [], focused: ["block:old"] })
+  expect(issue.labels["sent.upto"]).toBe("2")
 })
 
 // ---- DEV-449: a runner whose pane is gone stops; one that's alive but failing counts as down

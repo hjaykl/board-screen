@@ -72,3 +72,8 @@ test("a stopped agent with a conversation offers resurrect and re-assign; withou
   expect(stoppedQuestion("DEV-96", "claude", both)).toContain("r resurrect it · A re-assign")
   expect(stoppedQuestion("DEV-96", "pi", only)).not.toContain("resurrect")
 })
+
+test("a pane back at its shell gets its line cleared, then the folder and the resume line", async () => {
+  const { inPane } = await import("../src/resurrect")
+  expect(inPane("/w/issue-7", "claude --resume x")).toBe("\x15cd /w/issue-7 && claude --resume x\r")
+})

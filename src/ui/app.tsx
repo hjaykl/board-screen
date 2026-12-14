@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, type Config } from "../config"
 import type { History } from "../field"
-import { COLUMNS, FILTER_FIELDS, ago, blockedMark, firstLine, blockerChoices, filterValues, needsYou, nextStatus, passes, projectRows, reviewFacts, type Filter, type FilterField, type Issue, type NeedsYou, type Project, type Status } from "../model"
+import { COLUMNS, FILTER_FIELDS, ago, blockedMark, firstLine, blockerChoices, filterValues, matchesQuery, needsYou, nextStatus, passes, projectRows, reviewFacts, type Filter, type FilterField, type Issue, type NeedsYou, type Project, type Status } from "../model"
 import { stoppedLine, stoppedQuestion, type Choice } from "../resurrect"
 import { stuckMark, stuckText } from "../stuck"
 import type { Store } from "../store"
@@ -270,12 +270,18 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     const title = newField.current?.plainText.trim() ?? ""
     setMode("normal")
     if (!title) return
-    const team = config.teams.find((x) => x.key === filt.team) || (selected && selected.team) || config.teams[0]!
+    // The filter row's team and repo apply only where the row shows: on Home they're out of sight,
+    // and a hidden repo label would start the agent in the wrong folder.
+    const onBoard = view.kind === "board"
+    const team = (onBoard && config.teams.find((x) => x.key === filt.team)) || (selected && selected.team) || config.teams[0]!
     const labels: Record<string, string> = boardProject ? { project: boardProject } : {}
-    if (filt.repo) labels.repo = filt.repo
+    if (onBoard && filt.repo) labels.repo = filt.repo
     if (tab === "backlog") labels.status = "backlog"
     const made = await store.createIssue(team, title, labels)
-    if (made) setSel(made.id)
+    if (!made) return
+    // A kept search that the new title doesn't match would hide it at once: drop the search instead.
+    if (!matchesQuery(made, filt.query)) setQuery("")
+    setSel(made.id)
   }
 
   // ---- moving the board selection

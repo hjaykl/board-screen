@@ -406,3 +406,38 @@ test("f sets the project from the row's values, and j/k apply as they move", asy
   expect(repo).toContain("Lab backups")
   expect(repo).not.toContain("Write the README")
 })
+
+// c with a stand-in for the board's create: records the labels and puts the issue on the board.
+function creating() {
+  const made = filled()
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  roots.set("7", { ...roots.get("2")!, id: "7", text: "Lab backups", labels: { project: "lab", status: "todo", repo: "lab" }, version: 99 } as MessageView)
+  const calls: { team: string; title: string; labels: Record<string, string> }[] = []
+  ;(made.store as any).createIssue = async (team: { key: string }, title: string, labels: Record<string, string>) => {
+    calls.push({ team: team.key, title, labels })
+    roots.set("8", { ...roots.get("2")!, id: "8", text: title, labels: { status: "todo", ...labels }, version: 100 } as MessageView)
+    ;(made.store as any).version++
+    return made.store.issues().find((i) => i.id === "8") ?? null
+  }
+  return { made, calls }
+}
+
+test("c on Home ignores the board's team and repo filter, which Home doesn't show", async () => {
+  const { made, calls } = creating()
+  await frame(100, 18, ["b", "f", "l", "l", "j", "return", "g", "h", "c", "N", "e", "w", "return"], made)
+  expect(calls).toEqual([{ team: "DEV", title: "New", labels: {} }])
+})
+
+test("c on a board filtered by repo makes the issue in that repo", async () => {
+  const { made, calls } = creating()
+  await frame(100, 18, ["b", "f", "l", "l", "j", "return", "c", "N", "e", "w", "return"], made)
+  expect(calls).toEqual([{ team: "DEV", title: "New", labels: { repo: "lab" } }])
+})
+
+test("a new issue the kept search doesn't match drops the search, so it stays in sight", async () => {
+  const { made } = creating()
+  const f = await frame(100, 18, ["b", "/", "h", "i", "s", "t", "return", "c", "N", "e", "w", "return"], made)
+  console.log(f)
+  expect(f).toContain("DEV-8")
+  expect(f).not.toContain("/ hist")
+})

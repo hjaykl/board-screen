@@ -124,7 +124,7 @@ test("R asks the reviewer now, in the issue's worktree", async () => {
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, r, config } = setup()
-  const runner = new Runner(store as any, config, dir)
+  const runner = new Runner(store as any, config, dir, undefined, { deliver: async (row, text) => void calls.send.push({ b: row.block_id, text }) })
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
   await runner.tick()
@@ -138,7 +138,7 @@ test("a hand-off starts the review; changes go to the worker; its next hand-off 
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, config } = setup()
-  const runner = new Runner(store as any, config, dir)
+  const runner = new Runner(store as any, config, dir, undefined, { deliver: async (row, text) => void calls.send.push({ b: row.block_id, text }) })
   store.labels["turn.at"] = new Date().toISOString()
 
   // The worker hands off during its turn: summary posted, review 1 starts.
@@ -207,7 +207,7 @@ test("with agent review off, a hand-off is Jacob's review straight away", async 
   const { enqueue } = await import("../src/requests")
   const { dir, store, config } = setup()
   store.project["review.agent"] = "off"
-  const runner = new Runner(store as any, config, dir)
+  const runner = new Runner(store as any, config, dir, undefined, { deliver: async (row, text) => void calls.send.push({ b: row.block_id, text }) })
   rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "s1" }, dir)
   await runner.tick()
@@ -220,7 +220,7 @@ test("with your review off, the reviewer's approval goes on to the team stage", 
   const { enqueue } = await import("../src/requests")
   const { dir, store, config } = setup()
   Object.assign(store.project, { "review.you": "off", "review.team": "pr" })
-  const runner = new Runner(store as any, config, dir)
+  const runner = new Runner(store as any, config, dir, undefined, { deliver: async (row, text) => void calls.send.push({ b: row.block_id, text }) })
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "s2" }, dir)
   await runner.tick()
@@ -240,7 +240,7 @@ test("a review Jacob asked for (R) is his, even with his review off; so is no ag
   const { enqueue } = await import("../src/requests")
   const { dir, store, r, config } = setup()
   store.project["review.you"] = "off"
-  const runner = new Runner(store as any, config, dir)
+  const runner = new Runner(store as any, config, dir, undefined, { deliver: async (row, text) => void calls.send.push({ b: row.block_id, text }) })
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
   await runner.tick()
@@ -260,7 +260,7 @@ test("with every stage off, a hand-off lands it and it goes to Done", async () =
   Object.assign(store.project, { "review.agent": "off", "review.you": "off", test: "none" })
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
   Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "the work"], { cwd: r.wt, env })
-  const runner = new Runner(store as any, config, dir)
+  const runner = new Runner(store as any, config, dir, undefined, { deliver: async (row, text) => void calls.send.push({ b: row.block_id, text }) })
   // Handed off mid-turn: it waits for the turn to end (landing closes the worker's tab at Done).
   store.labels["turn.at"] = new Date().toISOString()
   rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
@@ -287,7 +287,7 @@ test("an R review that asks for changes stays Jacob's through its fix round, eve
   const { enqueue } = await import("../src/requests")
   const { dir, store, r, config } = setup()
   Object.assign(store.project, { "review.agent": "off", "review.you": "off", test: "none" })
-  const runner = new Runner(store as any, config, dir)
+  const runner = new Runner(store as any, config, dir, undefined, { deliver: async (row, text) => void calls.send.push({ b: row.block_id, text }) })
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
   await runner.tick()
@@ -321,7 +321,7 @@ test("the reviewer's approval waits for the worker's turn to end before landing"
   Object.assign(store.project, { "review.you": "off", test: "none" })
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
   Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "the work"], { cwd: r.wt, env })
-  const runner = new Runner(store as any, config, dir)
+  const runner = new Runner(store as any, config, dir, undefined, { deliver: async (row, text) => void calls.send.push({ b: row.block_id, text }) })
   store.labels["turn.at"] = new Date().toISOString()
   rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "w1" }, dir)
@@ -349,7 +349,7 @@ test("a hand-off waiting to land still lands when the worker's tab closes mid-tu
   Object.assign(store.project, { "review.agent": "off", "review.you": "off", test: "none" })
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
   Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "the work"], { cwd: r.wt, env })
-  const runner = new Runner(store as any, config, dir)
+  const runner = new Runner(store as any, config, dir, undefined, { deliver: async (row, text) => void calls.send.push({ b: row.block_id, text }) })
   store.labels["turn.at"] = new Date(Date.now() - 20000).toISOString() // a gone pane ends a turn after 15s
   rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "g1" }, dir)

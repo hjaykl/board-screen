@@ -4,7 +4,8 @@ import { expect, test } from "bun:test"
 import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { arrived, deliver, Undelivered, type AgentRow, type Pane } from "../src/agents"
+import type { AgentRow } from "../src/agents"
+import { arrived, deliver, Undelivered, type Pane } from "../src/deliver"
 
 const MSG = "what do you need from me? an approval?"
 const row: AgentRow = { block_id: "block:a", session_id: "s", state: "done", agent: "claude" }
@@ -25,64 +26,59 @@ test("a message counts as arrived as a person's message, sent or queued, and not
   expect(arrived(["not json"], MSG)).toBe(false)
 })
 
-// A Claude Code pane, scripted: what each Enter does to the transcript and the prompt box.
-function claude(o: { enters: boolean[] }) {
+// A Claude Code pane, scripted: whether each paste's Enter submits it (writing it to the transcript),
+// and what is typed in its prompt meanwhile.
+function claude(o: { submits: boolean; typed?: string; draftFor?: number }) {
   const file = join(mkdtempSync(join(tmpdir(), "deliver-")), "conv.jsonl")
   writeFileSync(file, user("an earlier message") + "\n")
-  let box = ""
-  const keys: string[] = []
-  const enter = () => {
-    if (o.enters.shift()) {
-      appendFileSync(file, user(box) + "\n")
-      box = ""
-    }
-  }
+  let box = o.typed ?? ""
   const pane: Pane = {
     paste: async (_row, text) => {
-      box = text
-      enter()
+      if (o.draftFor) throw new Error(`The agent's prompt still has a draft after ${o.draftFor}s`)
+      if (o.submits) appendFileSync(file, user(text) + "\n")
+      else box += text
     },
     draft: async () => box.replace(/\s/g, ""),
-    keys: async (_row, data) => {
-      keys.push(data)
-      if (data === "\r") enter()
-      else if (/^\x7f+$/.test(data)) box = box.slice(0, Math.max(0, box.length - data.length))
-    },
     sleep: async () => {},
   }
-  return { file, pane, keys, box: () => box }
+  return { file, pane, box: () => box }
 }
 
-test("a message whose Enter is submitted is delivered", async () => {
-  const c = claude({ enters: [true] })
+test("a message that shows up in the transcript is delivered", async () => {
+  const c = claude({ submits: true })
   await deliver(row, MSG, { pane: c.pane, transcript: c.file, look: 1000 })
-  expect(c.keys).toEqual([])
 })
 
-test("a message whose Enter is lost gets one more Enter (DEV-832)", async () => {
-  const c = claude({ enters: [false, true] })
-  await deliver(row, MSG, { pane: c.pane, transcript: c.file, look: 1000 })
-  expect(c.keys).toEqual(["\r"])
-})
-
-test("a message still unsent after the second Enter is cleared from the prompt, and the send fails saying why", async () => {
-  const c = claude({ enters: [false, false] })
+test("a message that never shows up fails, and what is left in the prompt is not touched (DEV-832)", async () => {
+  // It may be Jacob's own typing: nothing presses Enter on it or clears it.
+  const c = claude({ submits: false, typed: "what" })
   const err = await deliver(row, MSG, { pane: c.pane, transcript: c.file, look: 1000 }).catch((e) => e)
   expect(err).toBeInstanceOf(Undelivered)
-  expect(err.message).toContain("wasn't submitted")
-  expect(c.keys[0]).toBe("\r")
-  expect(c.box()).toBe("")
+  expect(err.message).toContain("still holds text")
+  expect(c.box()).toBe("what" + MSG)
+})
+
+test("a message kept out by a draft that never went away fails, saying so", async () => {
+  const c = claude({ submits: true, draftFor: 600 })
+  const err = await deliver(row, MSG, { pane: c.pane, transcript: c.file, look: 1000 }).catch((e) => e)
+  expect(err).toBeInstanceOf(Undelivered)
+  expect(err.message).toBe("something stayed typed in the agent's prompt for 10 minutes, so it was never pasted")
 })
 
 test("an earlier copy of the message in the transcript doesn't count", async () => {
-  const c = claude({ enters: [false, false] })
+  const c = claude({ submits: false })
   appendFileSync(c.file, user(MSG) + "\n") // sent last week
   await expect(deliver(row, MSG, { pane: c.pane, transcript: c.file, look: 1000 })).rejects.toBeInstanceOf(Undelivered)
 })
 
+test("a /command is pasted, not looked for", async () => {
+  const c = claude({ submits: false })
+  await deliver(row, "/compact", { pane: c.pane, transcript: c.file, look: 1000, check: false })
+})
+
 test("without a transcript, an emptied prompt box is the evidence", async () => {
-  const c = claude({ enters: [true] })
+  const c = claude({ submits: true })
   await deliver({ ...row, agent: "pi" }, MSG, { pane: c.pane, transcript: null, look: 1000 })
-  const stuck = claude({ enters: [false, false] })
+  const stuck = claude({ submits: false })
   await expect(deliver({ ...row, agent: "pi" }, MSG, { pane: stuck.pane, transcript: null, look: 1000 })).rejects.toBeInstanceOf(Undelivered)
 })

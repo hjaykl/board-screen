@@ -52,7 +52,8 @@
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
-import { answer, closeTab, deliver, focusBlock, foreground, listAgents, paneExists, resume, send, spawn, typeInto, Undelivered, type AgentRow } from "./agents"
+import { answer, closeTab, focusBlock, foreground, listAgents, paneExists, resume, spawn, typeInto, type AgentRow } from "./agents"
+import { deliver, Undelivered } from "./deliver"
 import { cwdFor, type Config } from "./config"
 import { runHook, type HookRun } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
@@ -81,7 +82,7 @@ export type RunnerDeps = {
   typeInto: (block: string, text: string) => Promise<boolean>
   focusBlock: (block: string) => Promise<boolean>
   // Jacob's message, sent to the agent and checked to have arrived (throws Undelivered when not).
-  deliver: (row: AgentRow, text: string) => Promise<void>
+  deliver: (row: AgentRow, text: string, o?: { check?: boolean }) => Promise<void>
 }
 
 export class Runner {
@@ -339,7 +340,7 @@ export class Runner {
     if (to === "you") return void (await toYou())
     await this.store.label(issue.id, { status: "progress", "review.fix": "1", [TURN]: now }, ["review", "review.block", "review.at", "waiting", "waiting.at"])
     try {
-      await send(worker!, findingsForWorker(reviewer, round, v.findings, ISSUE_CLI))
+      await this.toAgent(worker!, findingsForWorker(reviewer, round, v.findings, ISSUE_CLI))
       this.log(`sent ${issue.key}'s findings to its agent`)
     } catch (err) {
       this.fail(`couldn't send ${issue.key}'s findings to its agent, so they're yours: ${(err as Error).message}`)
@@ -539,7 +540,7 @@ export class Runner {
     if (!running) return void (await this.store.label(issue.id, { status: "progress", waiting: "you", "waiting.at": now }, unset))
     await this.store.label(issue.id, { status: "progress", [TURN]: now }, [...unset, "waiting", "waiting.at"])
     try {
-      await send(worker!, notLandedForWorker(issue.key, branch, issue.parent ? branchOf(issue.parent) : "main", e, ISSUE_CLI))
+      await this.toAgent(worker!, notLandedForWorker(issue.key, branch, issue.parent ? branchOf(issue.parent) : "main", e, ISSUE_CLI))
       this.log(`sent ${issue.key}'s merge error to its agent`)
     } catch (err) {
       this.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)
@@ -562,26 +563,35 @@ export class Runner {
     if (req.kind === "resurrect") return this.resurrect(issue, req.cwd)
     const block = this.blockOf(issue)
     if (!block || !this.rows.has(block)) throw new Error(`${issue.key}'s agent isn't running`)
-    if (req.kind === "command") return void (await send(block, req.text))
-    // Delivering waits while someone types in the agent's prompt, then checks the message arrived:
-    // not something the runner's looks wait on. One message at a time per pane, in order.
-    const row = this.rows.get(block)!
-    const job = (this.sends.get(block) ?? Promise.resolve()).then(() => this.message(issue, row, req))
+    // A /command is pasted unchecked: the agent's transcript keeps it in a form of its own.
+    if (req.kind === "command") return void this.toAgent(block, req.text, { check: false }).catch((err) => this.fail(`couldn't send ${issue.key} ${req.text}: ${(err as Error).message}`))
+    // A message opens a turn first, so the turn's end is after it. Delivering waits while someone
+    // types in the agent's prompt: not something the runner's looks wait on.
+    await this.store.label(issue.id, { [TURN]: new Date().toISOString() })
+    void this.message(issue, block, req).catch((err) => this.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
+  }
+
+  /** Sends `text` to the agent in `block` and checks it arrived (src/agents.ts deliver): after every
+   *  message already queued for that pane, so two never go in together. */
+  private toAgent(block: string, text: string, o?: { check?: boolean }): Promise<void> {
+    const row = this.rows.get(block)
+    if (!row) return Promise.reject(new Error(`no agent runs in ${block}`))
+    const job = (this.sends.get(block) ?? Promise.resolve()).catch(() => {}).then(() => this.deps.deliver(row, text, o))
     this.sends.set(block, job)
-    void job.finally(() => this.sends.get(block) === job && this.sends.delete(block))
+    void job.catch(() => {}).finally(() => this.sends.get(block) === job && this.sends.delete(block))
+    return job
   }
 
   /** Every message being delivered, done (for tests). */
   async delivered() {
-    while (this.sends.size) await Promise.all(this.sends.values())
+    while (this.sends.size) await Promise.allSettled(this.sends.values())
   }
 
-  /** Jacob's message to an issue's agent. It opens a turn first, so the turn's end is after it; one
-   *  that doesn't arrive closes it again, and the thread says why (DEV-832). */
-  private async message(issue: Issue, row: AgentRow, req: Extract<Request, { kind: "send" }>) {
-    await this.store.label(issue.id, { [TURN]: new Date().toISOString() })
+  /** Jacob's message to an issue's agent, its turn already open. One that doesn't arrive closes the
+   *  turn again, and the thread says why (DEV-832). */
+  private async message(issue: Issue, block: string, req: Extract<Request, { kind: "send" }>) {
     try {
-      await this.deps.deliver(row, req.text)
+      await this.toAgent(block, req.text)
     } catch (err) {
       await this.store.label(issue.id, {}, [TURN])
       const why = err instanceof Undelivered ? err.message : `the send failed (${(err as Error).message})`

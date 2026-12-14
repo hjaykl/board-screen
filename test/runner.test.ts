@@ -2,7 +2,8 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { pickSession, Undelivered, type AgentRow } from "../src/agents"
+import { pickSession, type AgentRow } from "../src/agents"
+import { Undelivered } from "../src/deliver"
 import { done, enqueue, failing, FAILING_AFTER, lock, pending, readStatus, runnerPid, unlock } from "../src/requests"
 import type { MessageView } from "@vercel/board"
 import { toIssue, type Team } from "../src/model"
@@ -365,9 +366,9 @@ test("rex do runs in an open session: $REX_SESSION's when it's open, else the fi
   expect(pickSession([])).toBeNull()
 })
 
-// DEV-832: a message from the thread that didn't reach the agent (its Enter lost in Claude Code's
-// prompt) left a turn open and sent.upto moved on, as if it had.
-function messaging(deliver: (row: AgentRow, text: string) => Promise<void>) {
+// DEV-832: a message from the thread that hadn't reached the agent (it waited behind text typed in
+// its prompt) left a turn open and sent.upto moved on, as if it had.
+function messaging(deliver: (row: AgentRow, text: string, o?: { check?: boolean }) => Promise<void>) {
   const issues = [{ id: "7", key: "DEV-7", status: "progress", labels: { agent: "claude", "rex.block": "block:a", "sent.upto": "1" } as Labels }]
   const { store, posted } = fakeStore(issues)
   const r = new Runner(store as unknown as Store, CONFIG, stateDir(), undefined, { deliver })
@@ -389,14 +390,14 @@ test("a message that arrives opens a turn and moves sent.upto", async () => {
 
 test("a message that doesn't arrive opens no turn, keeps sent.upto, and says why on the thread (DEV-832)", async () => {
   const { r, labels, posted } = messaging(async () => {
-    throw new Undelivered("it reached the agent's prompt but wasn't submitted")
+    throw new Undelivered("it was pasted, but never showed up in the agent's conversation")
   })
   await r.handle({ kind: "send", issue: "7", text: "what do you need from me? an approval?", upto: "2" })
   await r.delivered()
   expect(labels["turn.at"]).toBeUndefined()
   expect(labels["sent.upto"]).toBe("1")
   expect(posted.map((p) => [p.text, p.labels])).toEqual([
-    ["Couldn't deliver your message: it reached the agent's prompt but wasn't submitted. Send it again.", { author: "runner", kind: "undelivered" }],
+    ["Couldn't deliver your message: it was pasted, but never showed up in the agent's conversation. Send it again.", { author: "runner", kind: "undelivered" }],
   ])
 })
 
@@ -411,4 +412,17 @@ test("messages to one agent go one at a time, in order", async () => {
   await r.handle({ kind: "send", issue: "7", text: "b" })
   await r.delivered()
   expect(log).toEqual(["start a", "end a", "start b", "end b"])
+})
+
+test("a /command waits behind a message to the same agent, and isn't checked", async () => {
+  const log: string[] = []
+  const { r } = messaging(async (_row, text, o) => {
+    log.push(`start ${text} check=${o?.check ?? true}`)
+    await Bun.sleep(text === "a" ? 20 : 0)
+    log.push(`end ${text}`)
+  })
+  await r.handle({ kind: "send", issue: "7", text: "a" })
+  await r.handle({ kind: "command", issue: "7", text: "/compact" })
+  await r.delivered()
+  expect(log).toEqual(["start a check=true", "end a", "start /compact check=false", "end /compact"])
 })

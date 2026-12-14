@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { MessageView } from "@vercel/board"
-import { andList, blockedMark, blockerChoices, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, toProject, type Issue, type Team } from "../src/model"
+import { ancestorIs, andList, blockedMark, family, foldRows, parentId, subIssues, blockerChoices, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, toProject, type Issue, type Team } from "../src/model"
 
 const team: Team = { channel: "dev", key: "DEV", name: "Dev" }
 let v = 1
@@ -150,5 +150,48 @@ describe("the filter row", () => {
     expect(filterValues("team", issues, projects, teams, []).map((v) => v.name)).toEqual(["Dev", "Home"])
     expect(filterValues("project", issues, projects, teams, [])).toEqual([{ value: "screen", name: "Board screen" }, { value: "lab", name: "lab" }])
     expect(filterValues("repo", issues, projects, teams, ["dotfiles", "lab"]).map((v) => v.value)).toEqual(["dotfiles", "lab"])
+  })
+})
+
+describe("sub-issues and folds", () => {
+  const issue = (id: string, o: Partial<Issue> = {}): Issue => ({ id, key: `DEV-${id}`, team, title: `Issue ${id}`, body: "", status: "todo", project: null, repo: null, agent: null, parent: null, waitingYou: false, waitingSince: null, review: null, merging: false, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: "2026-12-14T10:00:00.000Z", version: 1, ...o })
+  const parent = issue("10", { status: "progress" })
+  const kids = [issue("13", { parent: "10" }), issue("11", { parent: "10", status: "done" }), issue("12", { parent: "10", status: "progress" }), issue("14", { parent: "10", status: "canceled" })]
+  const all = [parent, ...kids, issue("20")]
+
+  test("a parent label is the parent's id, given as an id or a key", () => {
+    expect(parentId("10")).toBe("10")
+    expect(parentId("DEV-10")).toBe("10")
+    expect(parentId(undefined)).toBe(null)
+    expect(toIssue(task("11", { parent: "DEV-10" }), [team])!.parent).toBe("10")
+  })
+
+  test("a parent's sub-issues, oldest first, canceled ones aside", () => {
+    const m = subIssues(all)
+    expect(m.get("10")!.map((i) => i.id)).toEqual(["11", "12", "13"])
+    expect(m.has("20")).toBe(false)
+  })
+
+  test("a parent counts its sub-issues done, and says when it or any of them waits for Jacob", () => {
+    const m = subIssues(all)
+    expect(family(parent, m, new Set())).toEqual({ done: 1, total: 3, you: false })
+    expect(family(parent, m, new Set(["13"]))!.you).toBe(true)
+    expect(family(parent, m, new Set(["10"]))!.you).toBe(true)
+    expect(family(issue("20"), m, new Set())).toBe(null)
+  })
+
+  test("a fold opens in place: an open parent's sub-issues under it, one level deeper, whatever their status", () => {
+    const m = subIssues([...all, issue("15", { parent: "12" })])
+    expect(foldRows([parent, issue("20")], m, new Set()).map((r) => r.issue.id)).toEqual(["10", "20"])
+    expect(foldRows([parent, issue("20")], m, new Set(["10"])).map((r) => `${r.issue.id}:${r.depth}`)).toEqual(["10:0", "11:1", "12:1", "13:1", "20:0"])
+    expect(foldRows([parent], m, new Set(["10", "12"])).map((r) => `${r.issue.id}:${r.depth}`)).toEqual(["10:0", "11:1", "12:1", "15:2", "13:1"])
+  })
+
+  test("an issue's ancestors are walked up, and a parent label that loops stops", () => {
+    const byId = new Map([...all, issue("15", { parent: "12" })].map((i) => [i.id, i]))
+    expect(ancestorIs(byId.get("15")!, byId, (p) => p.id === "10")).toBe(true)
+    expect(ancestorIs(byId.get("10")!, byId, () => true)).toBe(false)
+    const loop = new Map([issue("1", { parent: "2" }), issue("2", { parent: "1" })].map((i) => [i.id, i]))
+    expect(ancestorIs(loop.get("1")!, loop, (p) => p.id === "3")).toBe(false)
   })
 })

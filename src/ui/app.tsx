@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, type Config } from "../config"
 import type { History } from "../field"
-import { COLUMNS, FILTER_FIELDS, ago, blockedMark, firstLine, blockerChoices, filterValues, matchesQuery, needsYou, nextStatus, passes, projectRows, reviewFacts, type Filter, type FilterField, type Issue, type NeedsYou, type Project, type Status } from "../model"
+import { COLUMNS, FILTER_FIELDS, ago, ancestorIs, blockedMark, family, foldRows, subIssues, firstLine, blockerChoices, filterValues, matchesQuery, needsYou, nextStatus, passes, projectRows, reviewFacts, type Filter, type FilterField, type Issue, type NeedsYou, type Project, type Status } from "../model"
 import { stoppedLine, stoppedQuestion, type Choice } from "../resurrect"
 import { askedNote } from "../review"
 import { stuckMark, stuckText } from "../stuck"
@@ -33,8 +33,9 @@ const TABS: { tab: Tab; name: string }[] = [
 type BoardView = { kind: "board"; project: string | null; tab: Tab }
 type View = { kind: "home" } | BoardView | { kind: "thread"; id: string }
 type Mode = "normal" | "insert" | "new" | "pick" | "blockers" | "help" | "confirm" | "stopped" | "search" | "filter"
-// A line under a thread's header: an issue it waits on (blocked by), or one that waits on it (blocks).
-type Relation = { kind: "by" | "blocks"; id: string }
+// A line under a thread's header: the issue it is a sub-issue of (parent), one of its own sub-issues
+// (sub), an issue it waits on (blocked by), or one that waits on it (blocks).
+type Relation = { kind: "parent" | "sub" | "by" | "blocks"; id: string }
 
 const BOLD = TextAttributes.BOLD
 // A key as the screen names it: a shifted letter as its capital.
@@ -74,6 +75,10 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const [filt, setFilt] = useState<Omit<Filter, "project">>({ team: null, repo: null, query: "" })
   const [filtering, setFiltering] = useState<{ field: number; at: number }>({ field: 0, at: 0 }) // f: the field, and the highlighted value (0 = all)
   const searchField = useRef<TextareaRenderable>(null)
+  // The board's open folds: parents whose sub-issues show under them (zo/zc/za, zR all, zM none).
+  // Folded by default, so a parent is one card.
+  const [open, setOpen] = useState<Set<string>>(() => new Set())
+  const [subOf, setSubOf] = useState<string | null>(null) // C: the parent of the sub-issue being made
 
   const issues = store.issues()
   const projects = store.projects()
@@ -82,6 +87,10 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const needs = needsYou(issues, blocked)
   const rows = projectRows(projects, issues, working, blocked)
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [store.version])
+  const kids = useMemo(() => subIssues(issues), [store.version])
+  const parentOf = (i: Issue) => (i.parent ? (byId.get(i.parent) ?? null) : null)
+  const youIds = new Set(needs.map((n) => n.issue.id))
+  const familyOf = (i: Issue) => family(i, kids, youIds)
 
   // A spinner only while something works.
   useEffect(() => {
@@ -96,14 +105,23 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const boardProject = place?.project ?? null
   const tab: Tab = place?.tab ?? "board"
   const filter: Filter = { ...filt, project: boardProject }
-  const shown = (i: Issue) => !i.parent && passes(i, filter)
-  const columns = (tab === "backlog" ? [BACKLOG] : COLUMNS).map((c) => ({
-    ...c,
-    issues: issues.filter((i) => i.status === c.status && shown(i)).sort((a, b) => (c.status === "done" ? Number(b.id) - Number(a.id) : Number(a.id) - Number(b.id))),
-  }))
+  const statuses = tab === "backlog" ? [BACKLOG] : COLUMNS
+  const inTab = (i: Issue, cols: { status: Status }[]) => cols.some((c) => c.status === i.status)
+  const passing = (i: Issue) => passes(i, filter, parentOf(i))
+  const onView = (i: Issue) => inTab(i, statuses) && passing(i)
+  // A sub-issue is a card of its own only when none of its parents is on this view; otherwise it
+  // is under its parent, shown when the parent's fold is open.
+  const shown = (i: Issue) => onView(i) && !ancestorIs(i, byId, onView)
+  const columns = statuses.map((c) => {
+    const top = issues.filter((i) => i.status === c.status && shown(i)).sort((a, b) => (c.status === "done" ? Number(b.id) - Number(a.id) : Number(a.id) - Number(b.id)))
+    const rows = foldRows(top, kids, open)
+    return { ...c, count: top.length, issues: rows.map((r) => r.issue), depth: new Map(rows.map((r) => [r.issue.id, r.depth])) }
+  })
   const flat = columns.flatMap((c) => c.issues)
+  const depthOf = (i: Issue) => columns.find((c) => c.depth.has(i.id))?.depth.get(i.id) ?? 0
+  const found = columns.reduce((n, c) => n + c.count, 0)
   // How many the search finds in the other tab, so a miss on this one says where to look.
-  const elsewhere = filt.query.trim() ? issues.filter((i) => shown(i) && (tab === "backlog" ? COLUMNS.some((c) => c.status === i.status) : i.status === "backlog")).length : 0
+  const elsewhere = filt.query.trim() ? issues.filter((i) => passing(i) && inTab(i, tab === "backlog" ? COLUMNS : [BACKLOG]) && !ancestorIs(i, byId, passing)).length : 0
   const repoNames = Object.keys(config.repos)
   const fieldValues = (f: FilterField) => [{ value: null as string | null, name: "all" }, ...filterValues(f, issues, projects, config.teams, repoNames)]
   const narrow = width < 80
@@ -114,7 +132,11 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const status: Note | null = note ?? (failure ? { text: failure, bad: true } : null)
   const harness = threadIssue?.agent ? (config.profiles[threadIssue.agent]?.agent ?? threadIssue.agent) : null
   const relations: Relation[] = threadIssue
-    ? [...threadIssue.blockedBy.map((id) => ({ kind: "by" as const, id })), ...store.dependents(threadIssue.id).map((id) => ({ kind: "blocks" as const, id }))]
+    ? [
+        ...(threadIssue.parent ? [{ kind: "parent" as const, id: threadIssue.parent }] : []),
+        ...(kids.get(threadIssue.id) ?? []).map((k) => ({ kind: "sub" as const, id: k.id })),
+        ...threadIssue.blockedBy.map((id) => ({ kind: "by" as const, id })), ...store.dependents(threadIssue.id).map((id) => ({ kind: "blocks" as const, id })),
+      ]
     : []
   const relAt = rel && threadIssue && rel.id === threadIssue.id && rel.at < relations.length ? rel.at : null
   const blockFor = blocking ? (byId.get(blocking.id) ?? null) : null
@@ -272,7 +294,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   }
   // r in a thread walks its relation lines; enter on one opens that issue's thread.
   const nextRelation = () => {
-    if (!threadIssue || !relations.length) return setNote({ text: `${threadIssue?.key ?? "it"} has no blockers and blocks nothing · B adds one` })
+    if (!threadIssue || !relations.length) return setNote({ text: `${threadIssue?.key ?? "it"} has no sub-issues or blockers · C makes a sub-issue · B adds a blocker` })
     const at = relAt === null ? 0 : relAt + 1
     setRel(at < relations.length ? { id: threadIssue.id, at } : null)
   }
@@ -322,10 +344,30 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     field.current?.setText(readFileSync(file, "utf8").replace(/\n+$/, ""))
     field.current?.focus()
   }
+  // c: a new issue; C: a sub-issue of `of`, which a done or canceled issue can't take (its work is
+  // over: more is a follow-up issue).
+  const startNew = (of: Issue | null = null) => {
+    if (of && (of.status === "done" || of.status === "canceled")) return setNote({ text: `${of.key} is ${of.status === "done" ? "done" : "canceled"}: more work is a follow-up issue, not a sub-issue`, bad: true })
+    field.current?.blur()
+    setSubOf(of?.id ?? null)
+    setMode("new")
+  }
   const createIssue = async () => {
     const title = newField.current?.plainText.trim() ?? ""
     setMode("normal")
     if (!title) return
+    const parent = subOf ? (byId.get(subOf) ?? null) : null
+    setSubOf(null)
+    if (subOf) {
+      // A sub-issue: in its parent's team, labelled parent=<id>; it takes its parent's project and
+      // repo from the parent (no labels of its own), and waits in the backlog with a backlog parent.
+      if (!parent) return setNote({ text: "its parent is gone from the board", bad: true })
+      const made = await store.createIssue(parent.team, title, { parent: parent.id, ...(parent.status === "backlog" ? { status: "backlog" } : {}) })
+      if (!made) return
+      setOpen((s) => new Set(s).add(parent.id))
+      setSel(made.id)
+      return setNote({ text: `${made.key} is a sub-issue of ${parent.key}` })
+    }
     // The filter row's team and repo apply only where the row shows: on Home they're out of sight,
     // and a hidden repo label would start the agent in the wrong folder.
     const onBoard = view.kind === "board"
@@ -363,6 +405,39 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     else if (dy === -Infinity) ri = 0
     else ri = Math.max(0, Math.min(columns[ci]!.issues.length - 1, ri + dy))
     setSel(columns[ci]!.issues[ri]!.id)
+  }
+
+  // ---- folds: a parent's sub-issues under its card
+
+  // The row a nested sub-issue hangs from, up to the column's own card.
+  const topOf = (i: Issue) => {
+    let x = i
+    for (let n = 0; depthOf(x) > 0 && parentOf(x) && n < 20; n++) x = parentOf(x)!
+    return x
+  }
+  const fold = (c: string) => {
+    if (c === "R") return setOpen(new Set(kids.keys()))
+    if (c === "M") {
+      if (selected) setSel(topOf(selected).id)
+      return setOpen(new Set())
+    }
+    if (!selected) return
+    const has = kids.has(selected.id)
+    const up = depthOf(selected) > 0 ? parentOf(selected) : null
+    const openIt = () => setOpen((s) => new Set(s).add(selected.id))
+    // Closing a fold puts the selection on the card it closed, as vim's cursor goes to the fold.
+    const close = (x: Issue) => {
+      setOpen((s) => {
+        const n = new Set(s)
+        n.delete(x.id)
+        return n
+      })
+      setSel(x.id)
+    }
+    const none = () => setNote({ text: `${selected.key} has no sub-issues · C makes one` })
+    if (c === "o") return has ? openIt() : none()
+    if (c === "c") return has && open.has(selected.id) ? close(selected) : up ? close(up) : has ? undefined : none()
+    if (c === "a") return has ? (open.has(selected.id) ? close(selected) : openIt()) : up ? close(up) : none()
   }
 
   const switchTab = (dir: 1 | -1) => {
@@ -496,6 +571,9 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     if (seq === "gt") return target ? void watcher.goTo(target) : undefined
     if (seq === "gd") return target ? void watcher.openDiff(target, cwdFor(target)) : undefined
     if (seq === "gr") return restartRunner()
+    // z: folds, on a board (zo open, zc close, za toggle, zR all open, zM all closed).
+    if (seq === "z") return void (pending.current = "z")
+    if (seq.length === 2 && seq[0] === "z") return view.kind === "board" && !onThread ? fold(seq[1]!) : undefined
     if (k === "?") return setMode("help")
     if (k === "escape" && renderer.hasSelection) return renderer.clearSelection()
     if (k === "escape" && relAt !== null) return setRel(null)
@@ -514,7 +592,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       else if (k === "return") {
         if (homeRow < needs.length) go({ kind: "thread", id: needs[homeRow]!.issue.id })
         else if (rows[homeRow - needs.length]) go({ kind: "board", project: rows[homeRow - needs.length]!.project.slug, tab: "board" })
-      } else if (k === "c") setMode("new")
+      } else if (k === "c") startNew()
       else if (k === "y" && target) copy(issueText(target)) // a Needs-you row; a project row has no issue
       return
     }
@@ -563,7 +641,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       if (seq === "gg") return moveSel(0, -Infinity)
       if (k === "G") return moveSel(0, Infinity)
       if (k === "return" && selected) return split ? setFocusThread(true) : go({ kind: "thread", id: selected.id })
-      if (k === "c") return setMode("new")
+      if (k === "c") return startNew()
       if (k === "f") return startFilter()
       if (k === "[") return switchTab(-1)
       if (k === "]") return switchTab(1)
@@ -573,6 +651,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     if (k === "A") return startPick()
     if (k === "R") return review(target)
     if (k === "B") return startBlockers(target)
+    if (k === "C") return startNew(target)
     if (k === ">" || (key.shift && k === ".")) return move(target, 1)
     if (k === "<" || (key.shift && k === ",")) return move(target, -1)
     if (k === "a" && target.status === "review") return approve(target)
@@ -627,7 +706,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const project = view.kind === "board" && boardProject ? (projects.find((p) => p.slug === boardProject) ?? null) : null
   const head = project && !(split && focusThread) ? <ProjectHead project={project} width={width - 2} /> : null
   const row = view.kind === "board" ? (
-    <FilterRow filter={filter} names={(f) => fieldValues(f).find((v) => v.value === fieldNow(f))?.name ?? fieldNow(f) ?? "all"} focus={mode === "filter" ? FILTER_FIELDS[filtering.field]! : null} searching={mode === "search"} found={flat.length} elsewhere={elsewhere} tab={tab} width={width - 2} />
+    <FilterRow filter={filter} names={(f) => fieldValues(f).find((v) => v.value === fieldNow(f))?.name ?? fieldNow(f) ?? "all"} focus={mode === "filter" ? FILTER_FIELDS[filtering.field]! : null} searching={mode === "search"} found={found} elsewhere={elsewhere} tab={tab} width={width - 2} />
   ) : null
   // The search field and the filter picker sit under the board, which shrinks to make room, so it
   // stays whole while they change it.
@@ -645,9 +724,9 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       <box flexDirection="column" flexGrow={1}>
         <box height={boardH} flexShrink={0}>
           {focusThread ? (
-            <text fg={t.dim} selectable={false}>{fit(columns.map((c) => `${c.icon} ${c.name} ${c.issues.length}`).join("   "), width - 2)}</text>
+            <text fg={t.dim} selectable={false}>{fit(columns.map((c) => `${c.icon} ${c.name} ${c.count}`).join("   "), width - 2)}</text>
           ) : (
-            <Board columns={columns} selected={selected} width={width} height={boardH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} />
+            <Board columns={columns} selected={selected} width={width} height={boardH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={open} />
           )}
         </box>
         <box height={1} flexShrink={0}>
@@ -656,7 +735,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
         <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} unfolded={unfolded} byId={byId} changes={changes} />
       </box>
     )
-  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} empty={boardProject} filtered={!!(filt.query.trim() || filt.team || filt.repo)} />
+  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={open} empty={boardProject} filtered={!!(filt.query.trim() || filt.team || filt.repo)} />
 
   return (
     <box flexDirection="column" width={width} height={height}>
@@ -667,7 +746,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
         {body}
       </box>
       {mode === "new" ? (
-        <NewIssue field={newField} team={(selected?.team ?? config.teams[0]!).key} project={boardProject} onSubmit={() => void createIssue()} />
+        <NewIssue field={newField} team={(selected?.team ?? config.teams[0]!).key} project={boardProject} parent={subOf ? (byId.get(subOf) ?? null) : null} onSubmit={() => void createIssue()} />
       ) : null}
       {mode === "pick" ? <Picker profiles={profiles} config={config} at={pick} /> : null}
       {mode === "blockers" && blockFor ? (
@@ -714,10 +793,10 @@ function hints(view: View, mode: Mode, split: boolean, focusThread: boolean, cha
   if (mode === "search") return "type to search by number or title · enter keeps it · esc drops it"
   if (mode === "filter") return "j/k choose · h/l team, project, repo · x all · enter done"
   if (view.kind === "home") return "j/k move · enter open · a approve · gd diff · b board · / search · c new issue · ? keys · q quit"
-  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · { } messages · y copy · [ ] prev/next · r blockers, enter opens · B blockers · a approve · x request changes · gd diff · A assign · R review · < > move · gt agent's tab · esc back"
+  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · { } messages · y copy · [ ] prev/next · r sub-issues & blockers, enter opens · B blockers · C sub-issue · a approve · x request changes · gd diff · A assign · R review · < > move · gt agent's tab · esc back"
   const tabs = "[ ] tabs"
-  if (view.kind === "board" && view.tab === "backlog") return `j/k move · enter open · / search · f filter · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A assign · > to todo · ? keys`
-  return `h/j/k/l move · enter open · / search · f filter · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A assign · < > move · ? keys`
+  if (view.kind === "board" && view.tab === "backlog") return `j/k move · enter open · za fold · / search · f filter · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · C sub-issue · A assign · > to todo · ? keys`
+  return `h/j/k/l move · enter open · za fold · / search · f filter · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · C sub-issue · A assign · < > move · ? keys`
 }
 
 // ---- Home
@@ -865,7 +944,23 @@ function Tabs({ at }: { at: Tab }) {
   )
 }
 
-type Column = (typeof COLUMNS)[number] & { issues: Issue[] }
+// issues: the rows shown, an open parent's sub-issues under it; count: the column's own cards;
+// depth: how far under its parent each row hangs (0 for the column's own).
+type Column = (typeof COLUMNS)[number] & { issues: Issue[]; count: number; depth: Map<string, number> }
+type Family = { done: number; total: number; you: boolean }
+
+/** A parent's card has one mark too: its sub-issues done of all (`1/4`), or `● you` when it or any
+ *  of them waits for Jacob. A question in its own tab, or something live on the parent itself
+ *  (merging, working, stopped, stuck), still says so. */
+export function familyMark(own: ReturnType<typeof mark>, f: Family): ReturnType<typeof mark> {
+  if (own.s.startsWith("⚠")) return own
+  if (f.you) return { s: "● you", c: t.you }
+  if (own.c === t.working || own.c === t.bad || own.c === t.you) return own
+  return { s: `${f.done}/${f.total}`, c: f.done === f.total ? t.text : t.dim }
+}
+
+const statusIcon = (s: Status) => COLUMNS.find((c) => c.status === s)?.icon ?? (s === "backlog" ? "◌" : "✕")
+const INDENT = 2 // columns per level a sub-issue hangs under its parent
 
 /** A card's mark: one, by rank (the board-design brief's table). In Review it may carry the
  *  reviewer's latest verdict as `v`, shown after it (`● you ✓ claude`), unless something live
@@ -900,7 +995,15 @@ export function mark(
   return { s: "", c: t.dim }
 }
 
-function Board(p: { columns: Column[]; selected: Issue | null; width: number; height: number; narrow: boolean; watcher: Watcher; keyOf: (id: string) => string; verdictOf: (i: Issue) => { s: string; verdict: string } | null; frame: number; empty?: string | null; filtered?: boolean }) {
+function Board(p: { columns: Column[]; selected: Issue | null; width: number; height: number; narrow: boolean; watcher: Watcher; keyOf: (id: string) => string; verdictOf: (i: Issue) => { s: string; verdict: string } | null; frame: number; family: (i: Issue) => Family | null; open: Set<string>; empty?: string | null; filtered?: boolean }) {
+  // A card's mark, a parent's fold (▸ closed, ▾ open), and how far in it sits.
+  const cardOf = (c: Column, i: Issue) => {
+    const own = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf, p.verdictOf(i))
+    const f = p.family(i)
+    const depth = c.depth.get(i.id) ?? 0
+    // A sub-issue under its parent may be in another column: its key says which (◐ DEV-91).
+    return { m: f ? familyMark(own, f) : own, fold: f ? (p.open.has(i.id) ? "▾ " : "▸ ") : "", ind: Math.min(depth, 3) * INDENT, key: depth ? `${statusIcon(i.status)} ${i.key}` : i.key }
+  }
   const total = p.columns.reduce((n, c) => n + c.issues.length, 0)
   const backlog = p.columns.length === 1 && p.columns[0]!.status === "backlog"
   if (!total && p.filtered) return <text fg={t.dim}>Nothing here matches. esc drops the search · f changes the filter.</text>
@@ -910,7 +1013,7 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
   }
   if (p.narrow) {
     // One list grouped by column, scrolled so the selection stays in view.
-    const lines: ({ head: Column } | { issue: Issue })[] = p.columns.flatMap((c) => [{ head: c }, ...c.issues.map((issue) => ({ issue }))])
+    const lines: ({ head: Column } | { issue: Issue; col: Column })[] = p.columns.flatMap((c) => [{ head: c }, ...c.issues.map((issue) => ({ issue, col: c }))])
     const at = Math.max(0, lines.findIndex((l) => "issue" in l && l.issue.id === p.selected?.id))
     const fits = Math.max(1, p.height)
     const from = Math.max(0, Math.min(at - fits + 1, lines.length - fits))
@@ -918,15 +1021,18 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
     return (
       <box flexDirection="column">
         {lines.slice(from, from + fits).map((l) => {
-          if ("head" in l) return <text key={`h-${l.head.status}`} fg={t.dim} selectable={false}>{`${l.head.icon} ${l.head.name} ${l.head.issues.length}`}</text>
+          if ("head" in l) return <text key={`h-${l.head.status}`} fg={t.dim} selectable={false}>{`${l.head.icon} ${l.head.name} ${l.head.count}`}</text>
           const i = l.issue
           const on = p.selected?.id === i.id
-          const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf, p.verdictOf(i))
+          const { m, fold, ind, key } = cardOf(l.col, i)
+          const kw = keyW && key !== i.key ? keyW + 2 : keyW
+          const titleW = p.width - 20 - kw - ind - Bun.stringWidth(fold)
           return (
             <box key={i.id} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
-              <text fg={on ? t.accent : t.faint} selectable={false}>{on ? "▌" : " "}</text>
-              {keyW ? <text fg={t.dim}>{pad(i.key, keyW)}</text> : null}
-              <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, p.width - 22 - keyW), p.width - 20 - keyW)}</text>
+              <text fg={on ? t.accent : t.faint} selectable={false}>{(on ? "▌" : " ") + " ".repeat(ind)}</text>
+              {kw ? <text fg={t.dim}>{pad(key, kw)}</text> : null}
+              {fold ? <text fg={t.dim} selectable={false}>{fold}</text> : null}
+              <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, titleW - 2), titleW)}</text>
               <MarkText m={m} w={p.width} />
             </box>
           )
@@ -944,21 +1050,27 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
         const shown = c.issues.slice(from, from + fits)
         return (
           <box key={c.status} width={colW} flexDirection="column" paddingRight={1}>
-            <text fg={t.dim} selectable={false}>{`${c.icon} ${c.name}  ${c.issues.length}`}</text>
+            <text fg={t.dim} selectable={false}>{`${c.icon} ${c.name}  ${c.count}`}</text>
             <text fg={t.faint} selectable={false}>{from > 0 ? `  ↑ ${from} more` : ""}</text>
             {shown.map((i) => {
               const on = p.selected?.id === i.id
-              const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf, p.verdictOf(i))
+              const { m, fold, ind, key } = cardOf(c, i)
+              const w = colW - ind // a sub-issue's card is narrower by its indent
+              const fw = Bun.stringWidth(fold)
+              const kw = key === i.key ? 9 : 11
               return (
-                <box key={i.id} flexDirection="row" height={3}>
+                <box key={i.id} flexDirection="row" height={3} paddingLeft={ind}>
                   <box flexDirection="column" height={2} backgroundColor={on ? t.selBg : undefined}>
                     <text fg={on ? t.accent : t.faint} selectable={false}>{on ? "▌\n▌" : " \n "}</text>
                   </box>
                   <box flexDirection="column" flexGrow={1} height={2} backgroundColor={on ? t.selBg : undefined}>
-                    <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, colW - 3), colW - 2)}</text>
                     <box flexDirection="row" height={1}>
-                      <text fg={t.dim}>{pad(i.key, 9)}</text>
-                      <MarkText m={m} w={colW - 11} />
+                      {fold ? <text fg={t.dim} selectable={false}>{fold}</text> : null}
+                      <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, w - 3 - fw), w - 2 - fw)}</text>
+                    </box>
+                    <box flexDirection="row" height={1}>
+                      <text fg={t.dim}>{pad(key, kw)}</text>
+                      <MarkText m={m} w={w - kw - 2} />
                     </box>
                   </box>
                 </box>
@@ -1057,7 +1169,7 @@ function Thread(p: {
   return (
     <box flexDirection="column" flexGrow={1}>
       <text flexShrink={0} selectable={false}>
-        <span fg={t.dim}>{`${statusName(issue.status)} · ${issue.project ?? "no project"} · ${p.diff ? `${p.diff} · ` : ""}`}</span>
+        <span fg={t.dim}>{`${statusName(issue.status)} · ${issue.project ?? (issue.parent ? p.byId.get(issue.parent)?.project : null) ?? "no project"} · ${p.diff ? `${p.diff} · ` : ""}`}</span>
         <span fg={state.c}>{state.s}</span>
       </text>
       <Relations relations={p.relations} at={p.relAt} byId={p.byId} store={p.store} width={p.width} />
@@ -1102,7 +1214,9 @@ function Thread(p: {
   )
 }
 
-/** Under a thread's header: what it waits on ("Blocked by") and what waits on it ("Blocks"), one
+const RELATION: Record<Relation["kind"], string> = { parent: "  Part of", sub: "  Sub-issues", by: "⊘ Blocked by", blocks: "  Blocks" }
+
+/** Under a thread's header: the issue it is part of, its sub-issues, what it waits on ("Blocked by") and what waits on it ("Blocks"), one
  *  line each; r highlights one, enter opens it. Nothing when there are none. */
 function Relations(p: { relations: Relation[]; at: number | null; byId: Map<string, Issue>; store: Store; width: number }) {
   if (!p.relations.length) return null
@@ -1111,14 +1225,14 @@ function Relations(p: { relations: Relation[]; at: number | null; byId: Map<stri
       {p.relations.map((r, k) => {
         const on = p.at === k
         const first = k === 0 || p.relations[k - 1]!.kind !== r.kind
-        const label = first ? (r.kind === "by" ? "⊘ Blocked by" : "  Blocks") : ""
+        const label = first ? RELATION[r.kind] : ""
         const i = p.byId.get(r.id)
         const what = i ? `${i.title} · ${statusName(i.status)}` : "not on this board"
         return (
           <box key={`${r.kind}-${r.id}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
             <text selectable={false}>
               <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
-              <span fg={r.kind === "by" ? t.text : t.dim}>{pad(label, 14)}</span>
+              <span fg={r.kind === "blocks" ? t.dim : t.text}>{pad(label, 14)}</span>
             </text>
             <text fg={t.dim}>{pad(i?.key ?? p.store.keyOf(r.id), 9) + fit(what, p.width - 28)}</text>
           </box>
@@ -1185,10 +1299,10 @@ export function Event({ item, open, on, width }: { item: Extract<ThreadItem, { t
 
 // ---- small overlays, drawn above the footer
 
-function NewIssue({ field, team, project, onSubmit }: { field: React.RefObject<TextareaRenderable | null>; team: string; project: string | null; onSubmit: () => void }) {
+function NewIssue({ field, team, project, parent, onSubmit }: { field: React.RefObject<TextareaRenderable | null>; team: string; project: string | null; parent?: Issue | null; onSubmit: () => void }) {
   return (
     <box flexDirection="column" height={2} paddingLeft={1} backgroundColor={t.field}>
-      <text fg={t.dim}>{`New issue in ${team}${project ? ` · ${project}` : ""}: its title (the description can follow in the thread)`}</text>
+      <text fg={t.dim}>{parent ? `New sub-issue of ${parent.key} ${parent.title}: its title` : `New issue in ${team}${project ? ` · ${project}` : ""}: its title (the description can follow in the thread)`}</text>
       <textarea ref={field} height={1} textColor={t.text} focusedBackgroundColor={t.field} keyBindings={[{ name: "return", action: "submit" }]} onSubmit={onSubmit} />
     </box>
   )
@@ -1305,9 +1419,9 @@ function Help() {
   const keys = [
     ["anywhere", "b board · gh home · / search · gr restart the runner · ? keys · esc back · q back/quit · ctrl+c quit · drag over text to copy it"],
     ["home", "j/k move · enter open · c new issue · a, gd, gt on a needs-you row"],
-    ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · / search, esc drops it · f filter by team, project, repo · s split · tab switch pane · c new issue"],
-    ["an issue", "y copy its key and title · A assign an agent (it starts in Todo, once nothing blocks it) · R ask the reviewer · B what it waits on · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
-    ["thread", "i write (in your review: a question, it stays there) · x request changes (back to In Progress) · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next · r walks Blocked by/Blocks, enter opens one · { } focus a message, y copies it (else the newest)"],
+    ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · / search, esc drops it · f filter by team, project, repo · s split · tab switch pane · c new issue · zo/zc/za open, close, toggle a parent's sub-issues · zR all open · zM all closed"],
+    ["an issue", "y copy its key and title · A assign an agent (it starts in Todo, once nothing blocks it) · R ask the reviewer · B what it waits on · C new sub-issue · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
+    ["thread", "i write (in your review: a question, it stays there) · x request changes (back to In Progress) · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next · r walks Part of/Sub-issues/Blocked by/Blocks, enter opens one · { } focus a message, y copies it (else the newest)"],
     ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit /review /changes, others go to the agent · tab takes a suggestion"],
   ]
   return (

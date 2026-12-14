@@ -551,3 +551,109 @@ test("an In Review card shows the reviewer's verdict beside ● you: ✓ pi, ✕
   // Nothing on a card that isn't in review.
   expect(await frame(120, 16, ["b"], withThread([HANDOFF, APPROVE], { project: "screen", status: "progress", agent: "claude" }))).not.toContain("✓ pi")
 })
+
+// DEV-10 has three sub-issues (one done) and a canceled one; DEV-30 is in the backlog with one in Todo.
+function withSubs(extra: Record<string, Record<string, string>> = {}) {
+  const made = filled()
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  const add = (id: string, text: string, labels: Record<string, string>, state = "ready") =>
+    roots.set(id, { ...roots.get("2")!, id, text, labels: { ...labels, ...extra[id] }, task: { state }, version: 200 + Number(id) } as MessageView)
+  add("10", "Sub-issues and folds", { project: "screen", status: "progress" })
+  add("11", "Parent label", { parent: "10", status: "done" }, "completed")
+  add("12", "Fold keys", { parent: "DEV-10", status: "progress", agent: "claude" })
+  add("13", "Count the children", { parent: "10", status: "todo" })
+  add("14", "Dropped idea", { parent: "10", status: "todo" }, "canceled")
+  add("30", "Later epic", { project: "screen", status: "backlog" })
+  add("31", "Its first step", { parent: "30", status: "todo" })
+  return made
+}
+// On the board: DEV-2 is selected first; l then j is DEV-10 (In Progress: DEV-3, DEV-10).
+const ON_PARENT = ["b", "l", "j"]
+
+test("a parent is one folded card whose mark counts its sub-issues (DEV-90)", async () => {
+  const f = await frame(120, 20, ["b"], withSubs())
+  console.log(f)
+  expect(f).toMatch(/▸ Sub-issues and folds/)
+  expect(f).toMatch(/DEV-10\s+1\/3/) // the canceled one doesn't count
+  for (const k of ["DEV-11", "DEV-12", "DEV-13", "DEV-14"]) expect(f).not.toContain(k)
+  expect(f).toMatch(/In Progress\s+2/)
+  // Its parent is in the backlog, out of this tab: a sub-issue is then a card of its own.
+  expect(f).toContain("DEV-31")
+  expect(f).toMatch(/Todo\s+2/)
+})
+
+test("a parent whose sub-issue waits for Jacob says ● you", async () => {
+  const f = await frame(120, 20, ["b"], withSubs({ "13": { waiting: "you" } }))
+  expect(f).toMatch(/DEV-10\s+● you/)
+})
+
+test("zo opens a parent in place: its sub-issues under it, each with its own column's icon; zc closes it", async () => {
+  const opened = await frame(120, 24, [...ON_PARENT, "z", "o"], withSubs())
+  console.log(opened)
+  expect(opened).toMatch(/▾ Sub-issues and folds/)
+  expect(opened).toMatch(/✓ DEV-11/)
+  expect(opened).toMatch(/◐ DEV-12\s+⠋? ?◇ claude|◐ DEV-12/)
+  expect(opened).toMatch(/○ DEV-13/)
+  expect(opened).not.toContain("DEV-14")
+  expect(opened).toMatch(/In Progress\s+2/) // the column's own cards, not its open folds
+  // zc on a sub-issue closes its parent's fold and puts the selection back on the parent.
+  const closed = await frame(120, 24, [...ON_PARENT, "z", "o", "j", "j", "z", "c", "j"], withSubs())
+  console.log(closed)
+  expect(closed).toMatch(/▸ Sub-issues and folds/)
+  expect(closed).not.toContain("DEV-12")
+  // za toggles; zR opens every parent and zM closes them all.
+  expect(await frame(120, 24, [...ON_PARENT, "z", "a", "z", "a"], withSubs())).not.toContain("DEV-12")
+  const all = await frame(120, 24, ["b", "z", "R"], withSubs())
+  expect(all).toContain("DEV-12")
+  expect(await frame(120, 24, ["b", "z", "R", "z", "M"], withSubs())).not.toContain("DEV-12")
+})
+
+test("zo on an issue with no sub-issues says so; z keys don't approve or review", async () => {
+  const f = await frame(120, 20, ["b", "z", "o"], withSubs())
+  expect(f).toContain("DEV-2 has no sub-issues · C makes one")
+})
+
+test("folds work in the narrow list too", async () => {
+  const f = await frame(60, 24, ["b", "j", "j", "j", "z", "o"], withSubs()) // one list: DEV-2, DEV-31, DEV-3, DEV-10
+  console.log(f)
+  expect(f).toMatch(/◐ In Progress 2/)
+  expect(f).toMatch(/▾ Sub-issues and folds/)
+  expect(f).toMatch(/◐ DEV-12/)
+})
+
+test("a parent's thread lists its sub-issues, a sub-issue's names its parent; enter opens one", async () => {
+  const parent = await frame(100, 20, [...ON_PARENT, "return"], withSubs())
+  console.log(parent)
+  expect(parent).toMatch(/Sub-issues\s+DEV-11\s+Parent label · Done/)
+  expect(parent).toMatch(/DEV-13\s+Count the children · Todo/)
+  expect(parent).not.toContain("DEV-14")
+  const child = await frame(100, 20, [...ON_PARENT, "return", "r", "r", "return"], withSubs())
+  console.log(child)
+  expect(child).toContain("DEV-12  Fold keys")
+  expect(child).toMatch(/Part of\s+DEV-10\s+Sub-issues and folds · In Progress/)
+  expect(child).toContain("In Progress · screen") // its project is its parent's
+})
+
+test("C makes a sub-issue: in its parent's team, labelled parent=, shown under its opened parent", async () => {
+  const made = withSubs()
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  const calls: { team: string; title: string; labels: Record<string, string> }[] = []
+  ;(made.store as any).createIssue = async (team: { key: string }, title: string, labels: Record<string, string>) => {
+    calls.push({ team: team.key, title, labels })
+    roots.set("8", { ...roots.get("2")!, id: "8", text: title, labels: { status: "todo", ...labels }, version: 900 } as MessageView)
+    ;(made.store as any).version++
+    return made.store.issues().find((i) => i.id === "8") ?? null
+  }
+  const f = await frame(120, 30, [...ON_PARENT, "C", "N", "e", "w", "return"], made)
+  console.log(f)
+  expect(calls).toEqual([{ team: "DEV", title: "New", labels: { parent: "10" } }])
+  expect(f).toMatch(/▾ Sub-issues and folds/)
+  expect(f).toMatch(/○ DEV-8/)
+  expect(f).toContain("DEV-8 is a sub-issue of DEV-10")
+  // A backlog parent's sub-issue waits in the backlog with it; a done one takes none.
+  calls.length = 0
+  await frame(120, 30, ["b", "]", "C", "N", "e", "w", "return"], made)
+  expect(calls).toEqual([{ team: "DEV", title: "New", labels: { parent: "6", status: "backlog" } }])
+  const done = await frame(120, 30, ["b", "l", "l", "l", "C"], made)
+  expect(done).toContain("DEV-5 is done: more work is a follow-up issue, not a sub-issue")
+})

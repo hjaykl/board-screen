@@ -69,6 +69,7 @@ own links the main checkout's `node_modules` (falling back to `npm ci`).
 | done | its task completed, so what needs it turns ready. Final: the board can't reopen a completed task, so more work is a follow-up issue, and In Review is the last column an issue moves back out of |
 | a project | a thread labelled `kind=project` and `project=<slug>`; first line its name, the rest its description; its latest reply is the update Home and its view show; label `branch=<name>` its branch |
 | an issue's project | label `project=<slug>` |
+| a sub-issue | label `parent=<id>` (`DEV-90` works too); it takes its parent's project, repo and Rex session when it has none of its own |
 | where its agent works | label `repo=<name>`, a folder from `repos`; else `cwd` |
 | its assignee | label `agent=<profile>` (`A`); its agent once started, `rex.block=<pane>`; `start=failed` when its last start failed |
 | its agent's conversation | label `resume`: the command that resumes it (`["claude","--resume","<id>"]`, plus the model and effort it ran with), copied from Rex's resume record while its pane is open; `sent.upto`: the board ID of the last of Jacob's replies it was sent |
@@ -451,9 +452,9 @@ start.log        what `issue runner start --wait` said, started by Rex's config 
 | anywhere | `b` board · `gh` home · `/` search · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
 | home | `j/k` · `enter` open · `c` new issue · on a Needs-you row, the issue keys (`a`, `gd`, `gt`) |
 | a project | its view: its description and branch, its latest update (the keeper's) and its age, then its board with the board's keys |
-| board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `/` search, `esc` drops it · `f` filter by team, project, repo · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
-| an issue | `y` copy its key and title · `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer · `B` what it waits on · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
-| thread | `i` write (in your review, a question: it stays there) · `x` request changes (back to In Progress) · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue · `r` walks its Blocked by / Blocks lines, `enter` opens one · `{` `}` focus the previous or next message, `y` copies it (the newest when none is focused) |
+| board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `/` search, `esc` drops it · `f` filter by team, project, repo · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) · `zo` `zc` `za` open, close or toggle a parent's sub-issues · `zR` all open · `zM` all closed |
+| an issue | `y` copy its key and title · `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer · `B` what it waits on · `C` a new sub-issue of it · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
+| thread | `i` write (in your review, a question: it stays there) · `x` request changes (back to In Progress) · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue · `r` walks its Part of / Sub-issues / Blocked by / Blocks lines, `enter` opens one · `{` `}` focus the previous or next message, `y` copies it (the newest when none is focused) |
 | writing | `↑` `↓` earlier messages · `@` an issue or agent · `/` a command · `tab` or `enter` takes a suggestion · `esc` closes the list |
 
 ## Copying
@@ -477,6 +478,30 @@ What is copied is the text, not the screen (`src/ui/copy.ts`, `test/copy.test.ts
 
 The text goes to the clipboard twice over: OSC 52 to the terminal, and `pbcopy` on macOS, since Rex
 doesn't pass OSC 52 on to the macOS clipboard.
+
+## Sub-issues
+
+A sub-issue is an issue labelled `parent=<id>`. On the board its parent is one card, folded, whose
+mark counts them: `1/3` done (canceled ones aside), or `● you` when the parent or any sub-issue waits
+for Jacob (a question in the parent's own tab, or something live on it, merging, working, stopped,
+still says so). `▸` before its title says it's folded, `▾` open.
+
+- `zo` opens the fold in place, as in vim: the sub-issues sit under the parent, indented, in the
+  parent's column whatever their own status, which their key shows (`◐ DEV-12`). They are issues
+  like any other: `enter`, `A`, `<` `>` all work on them. `zc` closes it (on a sub-issue, its
+  parent's, and the selection goes back to the parent), `za` toggles, `zR` opens every parent and
+  `zM` closes them all. The column's count is its own cards, not what open folds add.
+- A sub-issue whose parent isn't on this view (in the other tab, or filtered out) is a card of its
+  own, so nothing goes missing.
+- A thread names its parent (`Part of DEV-10 …`) and lists its sub-issues with their status, above
+  its blockers; `r` walks them all and `enter` opens one.
+- `C` (on a card, a thread or a Needs-you row) makes a sub-issue: in the parent's team, labelled
+  `parent=` and nothing else (project and repo come from the parent), in the backlog when the parent
+  is. The parent's fold opens to show it. A done or canceled issue takes none: more work is a
+  follow-up issue.
+- Folds are the screen's, not the board's: each starts folded.
+
+The counting and folding are `src/model.ts` (`subIssues`, `family`, `foldRows`).
 
 ## Blockers
 

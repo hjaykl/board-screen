@@ -86,7 +86,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     project: l.project ?? null,
     repo: l.repo ?? null,
     agent: l.agent ?? null,
-    parent: l.parent ?? null,
+    parent: parentId(l.parent),
     waitingYou: l.waiting === "you",
     waitingSince: l["waiting.at"] ?? null,
     review: l.review ?? null,
@@ -99,6 +99,10 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     version: m.version,
   }
 }
+
+/** A parent label as the parent's id: `DEV-90` and `90` both name task 90 (ids are unique across
+ *  teams, as `branchOf` relies on). */
+export const parentId = (label: string | undefined | null): string | null => (label ? label.trim().replace(/^[A-Za-z]+-(?=\d+$)/, "") || null : null)
 
 export function toProject(root: MessageView, last: MessageView | null): Project | null {
   const l = root.labels ?? {}
@@ -288,4 +292,53 @@ export function filterValues(field: FilterField, issues: Issue[], projects: Proj
     return [...named, ...loose.map((p) => ({ value: p, name: p }))]
   }
   return [...new Set([...repos, ...issues.map((i) => i.repo).filter((r): r is string => !!r)])].sort().map((r) => ({ value: r, name: r }))
+}
+
+// ---- sub-issues and folds
+
+/** Each parent's sub-issues (label parent=<its id>), canceled ones aside, oldest first. */
+export function subIssues(issues: Issue[]): Map<string, Issue[]> {
+  const out = new Map<string, Issue[]>()
+  for (const i of issues) {
+    if (!i.parent || i.status === "canceled" || i.parent === i.id) continue
+    const kids = out.get(i.parent) ?? out.set(i.parent, []).get(i.parent)!
+    kids.push(i)
+  }
+  for (const kids of out.values()) kids.sort((a, b) => Number(a.id) - Number(b.id))
+  return out
+}
+
+/** What a parent's card counts: its sub-issues done of all of them (canceled ones aside), and
+ *  whether any of them, or the parent itself, waits for Jacob (`you`: the ids in Needs you). */
+export function family(i: Issue, kids: Map<string, Issue[]>, you: Set<string>): { done: number; total: number; you: boolean } | null {
+  const mine = kids.get(i.id)
+  if (!mine?.length) return null
+  return { done: mine.filter((k) => k.status === "done").length, total: mine.length, you: you.has(i.id) || mine.some((k) => you.has(k.id)) }
+}
+
+/** Whether any of an issue's parents, grandparents and so on is `on` (a parent label that loops
+ *  stops where it started). */
+export function ancestorIs(i: Issue, byId: Map<string, Issue>, on: (p: Issue) => boolean): boolean {
+  const seen = new Set([i.id])
+  for (let p = i.parent ? byId.get(i.parent) : undefined; p && !seen.has(p.id); p = p.parent ? byId.get(p.parent) : undefined) {
+    if (on(p)) return true
+    seen.add(p.id)
+  }
+  return false
+}
+
+/** A board column's rows with folds: each of `top` (the column's own cards, in order), and under a
+ *  parent that is open its sub-issues, whatever their status, one level deeper each (so a fold opens
+ *  in place, as in vim, and a sub-issue's own status shows on its card). */
+export function foldRows(top: Issue[], kids: Map<string, Issue[]>, open: Set<string>): { issue: Issue; depth: number }[] {
+  const out: { issue: Issue; depth: number }[] = []
+  const seen = new Set<string>()
+  const add = (i: Issue, depth: number) => {
+    if (seen.has(i.id)) return
+    seen.add(i.id)
+    out.push({ issue: i, depth })
+    if (open.has(i.id)) for (const k of kids.get(i.id) ?? []) add(k, depth + 1)
+  }
+  for (const i of top) add(i, 0)
+  return out
 }

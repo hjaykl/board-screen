@@ -355,9 +355,31 @@ start.log        what `issue runner start --wait` said, started by Rex's config 
 | home | `j/k` · `enter` open · `c` new issue · on a Needs-you row, the issue keys (`a`, `gd`, `gt`) |
 | a project | its view: its description and branch, its latest update (the keeper's) and its age, then its board with the board's keys |
 | board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `/` search, `esc` drops it · `f` filter by team, project, repo · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
-| an issue | `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer · `B` what it waits on · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
-| thread | `i` write (in your review, a question: it stays there) · `x` request changes (back to In Progress) · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue · `r` walks its Blocked by / Blocks lines, `enter` opens one |
+| an issue | `y` copy its key and title · `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer · `B` what it waits on · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
+| thread | `i` write (in your review, a question: it stays there) · `x` request changes (back to In Progress) · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue · `r` walks its Blocked by / Blocks lines, `enter` opens one · `{` `}` focus the previous or next message, `y` copies it (the newest when none is focused) |
 | writing | `↑` `↓` earlier messages · `@` an issue or agent · `/` a command · `tab` or `enter` takes a suggestion · `esc` closes the list |
+
+## Copying
+
+Drag over text with the mouse and it is copied when you let go, as in Claude Code: no key to press.
+The selection stays highlighted (until the next click or `esc`) and the bottom line says
+`copied 3 lines` for a moment. `y` does the same from the keyboard: the issue on a board or a
+Needs-you row (`DEV-12 Its title`), or in a thread the focused message (`{` `}`), else the newest.
+
+What is copied is the text, not the screen (`src/ui/copy.ts`, `test/copy.test.tsx`):
+
+- no padding to the pane's width, no trailing spaces, and none of the screen's chrome: gutters,
+  card marks, column heads, the filter row, the state line, the top line's counts, the bottom line. These are drawn
+  with `selectable={false}`, so a drag can't start on them either: it starts on text.
+- a message that wrapped comes out as its own lines; a title cut to fit (`histo…`) comes out whole
+  when all of it is selected.
+- thread messages that the selection covers whole come out as their Markdown source, each under who
+  wrote it, a blank line between them; part of a message copies the words as shown.
+- the pieces come in the screen's order of things, not of rows: across the board's columns, one
+  card after another.
+
+The text goes to the clipboard twice over: OSC 52 to the terminal, and `pbcopy` on macOS, since Rex
+doesn't pass OSC 52 on to the macOS clipboard.
 
 ## Blockers
 

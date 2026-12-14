@@ -2,7 +2,7 @@
 // stacked split as the other layout. One App holds where Jacob is; the board and the agents come
 // from the Store and the Watcher, which tell it when they change.
 
-import { TextAttributes, type TextareaRenderable, type ScrollBoxRenderable } from "@opentui/core"
+import { TextAttributes, type Selection, type TextareaRenderable, type ScrollBoxRenderable } from "@opentui/core"
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
@@ -21,6 +21,7 @@ import { SPIN, fit, pad, t } from "./theme"
 import { command, forAgent } from "../field"
 import { Suggestions, useField, type Popup } from "./field"
 import { Markdown } from "./markdown"
+import { MSG, MSG_HEAD, TITLE, copiedNote, copyText, selectionText } from "./copy"
 
 // A board view has tabs, [ and ] switch them: the kanban, and the backlog as a plain list.
 type Tab = "board" | "backlog"
@@ -38,7 +39,8 @@ const BOLD = TextAttributes.BOLD
 // A key as the screen names it: a shifted letter as its capital.
 const k0 = (key: { name: string; shift?: boolean }) => (key.shift && key.name.length === 1 ? key.name.toUpperCase() : key.name)
 
-export function App({ store, watcher, config, history }: { store: Store; watcher: Watcher; config: Config; history?: History }) {
+/** `clipboard` puts copied text on the clipboard (tests pass their own); true if it took it. */
+export function App({ store, watcher, config, history, clipboard }: { store: Store; watcher: Watcher; config: Config; history?: History; clipboard?: (text: string) => boolean }) {
   useSyncExternalStore(store.subscribe, () => store.version)
   useSyncExternalStore(watcher.subscribe, () => watcher.version)
   const renderer = useRenderer()
@@ -63,6 +65,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const [blocking, setBlocking] = useState<{ id: string; query: string; at: number } | null>(null) // the B picker: whose blockers, the search, the highlighted row
   const [changes, setChanges] = useState(false) // the field is open for what to change (x): sending it asks for changes
   const [rel, setRel] = useState<{ id: string; at: number } | null>(null) // the highlighted relation line in a thread (r)
+  const [msgAt, setMsgAt] = useState<{ id: string; at: number } | null>(null) // the focused message in a thread ({ }), what y copies
   const scroll = useRef<ScrollBoxRenderable>(null)
   // The filter row: team and repo (the project is the board view's own) and the / search. Kept
   // across board views, and shown on each, so what's hidden is never a surprise.
@@ -114,6 +117,11 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const relAt = rel && threadIssue && rel.id === threadIssue.id && rel.at < relations.length ? rel.at : null
   const blockFor = blocking ? (byId.get(blocking.id) ?? null) : null
   const choices = blockFor ? blockerChoices(issues, blockFor, blocking!.query) : []
+  // The thread's messages, oldest first: the issue's own text, then its replies. { } walk them.
+  const messages: { id: string; text: string }[] = threadIssue
+    ? [{ id: threadIssue.id, text: threadIssue.body || threadIssue.title }, ...(store.replies(threadIssue.id) ?? []).map((r) => ({ id: r.id, text: r.text }))]
+    : []
+  const msgFocus = msgAt && threadIssue && msgAt.id === threadIssue.id && msgAt.at < messages.length ? msgAt.at : null
   const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness }, history)
 
   const go = (v: View) => setStack((s) => [...s, v])
@@ -132,6 +140,48 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     setNote(null)
     if (store.error) store.clearError()
     watcher.error = null
+  }
+
+  // ---- copying
+
+  // A note that goes by itself: "copied 3 lines".
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const flash = (text: string) => {
+    const n = { text }
+    setNote(n)
+    if (noteTimer.current) clearTimeout(noteTimer.current)
+    noteTimer.current = setTimeout(() => setNote((x) => (x === n ? null : x)), 2500)
+  }
+  const copy = (text: string) => {
+    if (!text) return
+    if ((clipboard ?? ((s) => copyText(s, (x) => renderer.copyToClipboardOSC52(x))))(text)) flash(copiedNote(text))
+    else setNote({ text: "couldn't reach the clipboard", bad: true })
+  }
+  // Letting go of a drag copies it; the selection stays highlighted until the next click or esc.
+  const sourceOf = useRef<(id: string) => string | null>(() => null)
+  sourceOf.current = (id) => {
+    if (id.startsWith(MSG)) return messages.find((m) => MSG + m.id === id)?.text ?? null
+    if (id.startsWith(TITLE)) return byId.get(id.slice(TITLE.length))?.title ?? null
+    return null
+  }
+  const copyRef = useRef(copy)
+  copyRef.current = copy
+  useEffect(() => {
+    const onSelection = (sel: Selection) => {
+      // A plain click selects nothing; a double or triple click selects a word or a line.
+      if (sel.behavior === "cell" && sel.anchor.x === sel.focus.x && sel.anchor.y === sel.focus.y) return renderer.clearSelection()
+      copyRef.current(selectionText(sel, (id) => sourceOf.current(id)))
+    }
+    renderer.on("selection", onSelection)
+    return () => void renderer.off("selection", onSelection)
+  }, [renderer])
+  const issueText = (i: Issue) => `${i.key} ${i.title}`
+  // { } in a thread: the previous or next message, scrolled into view.
+  const stepMessage = (dir: 1 | -1) => {
+    if (!threadIssue || !messages.length) return
+    const at = Math.max(0, Math.min(messages.length - 1, msgFocus === null ? (dir < 0 ? messages.length - 1 : 0) : msgFocus + dir))
+    setMsgAt({ id: threadIssue.id, at })
+    scroll.current?.scrollChildIntoView(MSG + messages[at]!.id)
   }
 
   // ---- actions on an issue
@@ -442,8 +492,10 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (seq === "gd") return target ? void watcher.openDiff(target, cwdFor(target)) : undefined
     if (seq === "gr") return restartRunner()
     if (k === "?") return setMode("help")
+    if (k === "escape" && renderer.hasSelection) return renderer.clearSelection()
     if (k === "escape" && relAt !== null) return setRel(null)
     if (k === "escape" && view.kind === "board" && filt.query && mode === "normal") return setQuery("")
+    if (k === "escape" && msgFocus !== null && onThread) return setMsgAt(null)
     if (k === "escape") return back()
     if (k === "/") return startSearch()
     if (k === "q") return stack.length > 1 ? back() : quit()
@@ -471,6 +523,12 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
         return byId.has(r.id) ? go({ kind: "thread", id: r.id }) : setNote({ text: `${store.keyOf(r.id)} isn't on this board`, bad: true })
       }
       if (k === "r") return nextRelation()
+      if (k === "{" || (key.shift && k === "[")) return stepMessage(-1)
+      if (k === "}" || (key.shift && k === "]")) return stepMessage(1)
+      if (k === "y") {
+        const m = messages[msgFocus ?? messages.length - 1]
+        return m ? copy(m.text) : undefined
+      }
       if (k === "i" || k === "return") return (setChanges(false), setMode("insert"))
       if (k === "x" && threadIssue) {
         if (!hisReview(threadIssue)) return setNote({ text: `${threadIssue.key} isn't in your review: x requests changes on one that is` })
@@ -496,6 +554,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       if (k === "]") return switchTab(1)
     }
     if (!target) return
+    if (k === "y") return copy(issueText(target))
     if (k === "A") return startPick()
     if (k === "R") return review(target)
     if (k === "B") return startBlockers(target)
@@ -524,7 +583,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       </text>
       {view.kind === "board" ? <Tabs at={view.tab} /> : null}
       <box flexGrow={1} />
-      <text>
+      <text selectable={false}>
         {"  "}
         {needs.length ? <span fg={t.you}>● {needs.length} need you</span> : <span fg={t.dim}>nothing needs you</span>}
         {store.feed !== "live" ? <span fg={t.bad}>{`  ◌ ${store.feed}`}</span> : ""}
@@ -539,11 +598,11 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const footer = (
     <box height={1} paddingLeft={1}>
       {mode === "confirm" && ask ? (
-        <text fg={t.you}>{fit(`? ${ask.text}  y yes · any other key no`, width - 2)}</text>
+        <text fg={t.you} selectable={false}>{fit(`? ${ask.text}  y yes · any other key no`, width - 2)}</text>
       ) : mode === "stopped" && revive ? (
-        <text fg={t.you}>{fit(`? ${revive.text}`, width - 2)}</text>
+        <text fg={t.you} selectable={false}>{fit(`? ${revive.text}`, width - 2)}</text>
       ) : (
-        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim}>{fit(status ? noteLine(status) : hints(view, mode, split, focusThread, changes), width - 2)}</text>
+        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{fit(status ? noteLine(status) : hints(view, mode, split, focusThread, changes), width - 2)}</text>
       )}
     </box>
   )
@@ -562,7 +621,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
   else if (view.kind === "home") body = <Home needs={needs} facts={facts} reason={reason} rows={rows} row={homeRow} width={width} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
-    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} changes={changes} />
+    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} byId={byId} changes={changes} />
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
   else if (split && threadIssue) {
     const boardH = focusThread ? 1 : Math.floor(bodyH / 2)
@@ -570,15 +629,15 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       <box flexDirection="column" flexGrow={1}>
         <box height={boardH} flexShrink={0}>
           {focusThread ? (
-            <text fg={t.dim}>{fit(columns.map((c) => `${c.icon} ${c.name} ${c.issues.length}`).join("   "), width - 2)}</text>
+            <text fg={t.dim} selectable={false}>{fit(columns.map((c) => `${c.icon} ${c.name} ${c.issues.length}`).join("   "), width - 2)}</text>
           ) : (
             <Board columns={columns} selected={selected} width={width} height={boardH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} frame={frame} />
           )}
         </box>
         <box height={1} flexShrink={0}>
-          <text fg={focusThread ? t.accent : t.faint}>{"─".repeat(width)}</text>
+          <text fg={focusThread ? t.accent : t.faint} selectable={false}>{"─".repeat(width)}</text>
         </box>
-        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} changes={changes} />
+        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} byId={byId} changes={changes} />
       </box>
     )
   } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} frame={frame} empty={boardProject} filtered={!!(filt.query.trim() || filt.team || filt.repo)} />
@@ -639,7 +698,7 @@ function hints(view: View, mode: Mode, split: boolean, focusThread: boolean, cha
   if (mode === "search") return "type to search by number or title · enter keeps it · esc drops it"
   if (mode === "filter") return "j/k choose · h/l team, project, repo · x all · enter done"
   if (view.kind === "home") return "j/k move · enter open · a approve · gd diff · b board · / search · c new issue · ? keys · q quit"
-  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · r blockers, enter opens · B blockers · a approve · x request changes · gd diff · A assign · R review · < > move · gt agent's tab · esc back"
+  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · { } messages · y copy · [ ] prev/next · r blockers, enter opens · B blockers · a approve · x request changes · gd diff · A assign · R review · < > move · gt agent's tab · esc back"
   const tabs = "[ ] tabs"
   if (view.kind === "board" && view.tab === "backlog") return `j/k move · enter open · / search · f filter · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A assign · > to todo · ? keys`
   return `h/j/k/l move · enter open · / search · f filter · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A assign · < > move · ? keys`
@@ -688,14 +747,16 @@ function Home({ needs, facts, reason, rows, row, width, frame }: { needs: NeedsY
         const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : n.kind === "stuck" ? reason(n) : f ? reviewWhat(f) : "your turn"
         const whatC = n.kind === "question" || n.kind === "stuck" ? (n.issue.stuck?.kind === "gone" ? t.bad : t.you) : t.dim
         const line = (
-          <text bg={on ? t.selBg : undefined}>
-            <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
-            <span fg={t.you}>● </span>
-            <span fg={t.dim}>{pad(n.issue.key, 8)}</span>
-            <span fg={t.text}>{pad(fit(n.issue.title, titleW - 2), titleW)}</span>
-            <span fg={whatC}>{pad(fit(what, whatW), whatW + 1)}</span>
-            <span fg={t.dim}>{ago(n.since)}</span>
-          </text>
+          <box flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
+            <text selectable={false}>
+              <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+              <span fg={t.you}>● </span>
+            </text>
+            <text fg={t.dim}>{pad(n.issue.key, 8)}</text>
+            <text id={TITLE + n.issue.id} fg={t.text}>{pad(fit(n.issue.title, titleW - 2), titleW)}</text>
+            <text fg={whatC}>{pad(fit(what, whatW), whatW + 1)}</text>
+            <text fg={t.dim} selectable={false}>{ago(n.since)}</text>
+          </box>
         )
         if (!f) return <box key={n.issue.id}>{line}</box>
         return (
@@ -715,14 +776,16 @@ function Home({ needs, facts, reason, rows, row, width, frame }: { needs: NeedsY
         const mark = r.youCount ? { s: `● ${r.youCount} you`, c: t.you } : r.working ? { s: `${SPIN[frame % SPIN.length]} ${r.working}`, c: t.working } : { s: "", c: t.dim }
         return (
           <box key={r.project.id} flexDirection="column" backgroundColor={on ? t.selBg : undefined}>
-            <text>
-              <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
-              <span fg={t.text} attributes={BOLD}>
+            <box flexDirection="row" height={1}>
+              <text fg={on ? t.accent : t.faint} selectable={false}>{on ? "▌" : " "}</text>
+              <text fg={t.text} attributes={BOLD}>
                 {pad(fit(r.project.name, 28), 30)}
-              </span>
-              <span fg={t.dim}>{pad(`${r.done}/${r.total}`, 8)}</span>
-              <span fg={mark.c}>{mark.s}</span>
-            </text>
+              </text>
+              <text selectable={false}>
+                <span fg={t.dim}>{pad(`${r.done}/${r.total}`, 8)}</span>
+                <span fg={mark.c}>{mark.s}</span>
+              </text>
+            </box>
             <text fg={t.dim}>{"  " + fit(r.project.update ?? r.project.about ?? "", w - 10) + (r.project.updateAt ? `  ${ago(r.project.updateAt)}` : "")}</text>
           </box>
         )
@@ -767,7 +830,7 @@ const BACKLOG: (typeof COLUMNS)[number] = { status: "backlog", name: "Backlog", 
 
 function Tabs({ at }: { at: Tab }) {
   return (
-    <text flexShrink={0}>
+    <text flexShrink={0} selectable={false}>
       {"  "}
       {TABS.map((x) => (
         <span key={x.tab} fg={x.tab === at ? t.accent : t.dim} attributes={x.tab === at ? BOLD : 0}>
@@ -819,17 +882,17 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
     return (
       <box flexDirection="column">
         {lines.slice(from, from + fits).map((l) => {
-          if ("head" in l) return <text key={`h-${l.head.status}`} fg={t.dim}>{`${l.head.icon} ${l.head.name} ${l.head.issues.length}`}</text>
+          if ("head" in l) return <text key={`h-${l.head.status}`} fg={t.dim} selectable={false}>{`${l.head.icon} ${l.head.name} ${l.head.issues.length}`}</text>
           const i = l.issue
           const on = p.selected?.id === i.id
           const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf)
           return (
-            <text key={i.id} bg={on ? t.selBg : undefined}>
-              <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
-              {keyW ? <span fg={t.dim}>{pad(i.key, keyW)}</span> : null}
-              <span fg={t.text}>{pad(fit(i.title, p.width - 22 - keyW), p.width - 20 - keyW)}</span>
-              <span fg={m.c}>{m.s}</span>
-            </text>
+            <box key={i.id} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
+              <text fg={on ? t.accent : t.faint} selectable={false}>{on ? "▌" : " "}</text>
+              {keyW ? <text fg={t.dim}>{pad(i.key, keyW)}</text> : null}
+              <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, p.width - 22 - keyW), p.width - 20 - keyW)}</text>
+              <text fg={m.c} selectable={false}>{m.s}</text>
+            </box>
           )
         })}
       </box>
@@ -845,26 +908,27 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
         const shown = c.issues.slice(from, from + fits)
         return (
           <box key={c.status} width={colW} flexDirection="column" paddingRight={1}>
-            <text fg={t.dim}>{`${c.icon} ${c.name}  ${c.issues.length}`}</text>
-            <text fg={t.faint}>{from > 0 ? `  ↑ ${from} more` : ""}</text>
+            <text fg={t.dim} selectable={false}>{`${c.icon} ${c.name}  ${c.issues.length}`}</text>
+            <text fg={t.faint} selectable={false}>{from > 0 ? `  ↑ ${from} more` : ""}</text>
             {shown.map((i) => {
               const on = p.selected?.id === i.id
               const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf)
               return (
-                <box key={i.id} flexDirection="column" height={3}>
-                  <text bg={on ? t.selBg : undefined}>
-                    <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
-                    <span fg={t.text}>{pad(fit(i.title, colW - 3), colW - 2)}</span>
-                  </text>
-                  <text bg={on ? t.selBg : undefined}>
-                    <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
-                    <span fg={t.dim}>{pad(i.key, 9)}</span>
-                    <span fg={m.c}>{pad(fit(m.s, colW - 12), colW - 11)}</span>
-                  </text>
+                <box key={i.id} flexDirection="row" height={3}>
+                  <box flexDirection="column" height={2} backgroundColor={on ? t.selBg : undefined}>
+                    <text fg={on ? t.accent : t.faint} selectable={false}>{on ? "▌\n▌" : " \n "}</text>
+                  </box>
+                  <box flexDirection="column" flexGrow={1} height={2} backgroundColor={on ? t.selBg : undefined}>
+                    <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, colW - 3), colW - 2)}</text>
+                    <box flexDirection="row" height={1}>
+                      <text fg={t.dim}>{pad(i.key, 9)}</text>
+                      <text fg={m.c} selectable={false}>{pad(fit(m.s, colW - 12), colW - 11)}</text>
+                    </box>
+                  </box>
                 </box>
               )
             })}
-            {from + fits < c.issues.length ? <text fg={t.faint}>{`  ↓ ${c.issues.length - from - fits} more`}</text> : null}
+            {from + fits < c.issues.length ? <text fg={t.faint} selectable={false}>{`  ↓ ${c.issues.length - from - fits} more`}</text> : null}
           </box>
         )
       })}
@@ -884,7 +948,7 @@ function Steps(p: { live: Live; frame: number; width: number; what: string }) {
           {`✓ ${fit(s.text, p.width - 10)}`}
         </text>
       ))}
-      <text fg={t.working}>{`${SPIN[p.frame % SPIN.length]} ${p.what}`}</text>
+      <text fg={t.working} selectable={false}>{`${SPIN[p.frame % SPIN.length]} ${p.what}`}</text>
     </box>
   )
 }
@@ -906,6 +970,7 @@ function Thread(p: {
   onField: () => void
   relations: Relation[]
   relAt: number | null
+  msgAt: number | null
   byId: Map<string, Issue>
   changes?: boolean // the field is open for what to change (x)
 }) {
@@ -941,24 +1006,24 @@ function Thread(p: {
   const typing = p.mode === "insert"
   return (
     <box flexDirection="column" flexGrow={1}>
-      <text flexShrink={0}>
+      <text flexShrink={0} selectable={false}>
         <span fg={t.dim}>{`${statusName(issue.status)} · ${issue.project ?? "no project"} · ${p.diff ? `${p.diff} · ` : ""}`}</span>
         <span fg={state.c}>{state.s}</span>
       </text>
       <Relations relations={p.relations} at={p.relAt} byId={p.byId} store={p.store} width={p.width} />
       <box height={1} flexShrink={0} />
       <scrollbox ref={p.scroll} flexGrow={1} stickyScroll stickyStart="bottom">
-        <Message who="jacob" agent={false} at={issue.createdAt} text={issue.body || issue.title} />
+        <Message id={issue.id} who="jacob" agent={false} at={issue.createdAt} text={issue.body || issue.title} on={p.msgAt === 0} />
         {replies === null ? <text fg={t.dim}>Reading the thread…</text> : null}
-        {(replies ?? []).map((r) => (
-          <Message key={r.id} who={r.who} agent={r.agent} at={r.at} text={r.text} summary={r.summary} />
+        {(replies ?? []).map((r, k) => (
+          <Message key={r.id} id={r.id} who={r.who} agent={r.agent} at={r.at} text={r.text} summary={r.summary} on={p.msgAt === k + 1} />
         ))}
         {live?.state === "working" ? <Steps live={live} frame={p.frame} width={p.width} what="working" /> : null}
         {reviewing ? <Steps live={reviewing} frame={p.frame} width={p.width} what={`${reviewer} reviewing`} /> : null}
       </scrollbox>
       {typing && p.popup ? <Suggestions popup={p.popup} width={p.width} /> : null}
       <box flexDirection="row" height={4} flexShrink={0} backgroundColor={typing ? t.field : undefined}>
-        <text fg={typing ? t.accent : t.faint}>{"▌\n▌\n▌\n▌"}</text>
+        <text fg={typing ? t.accent : t.faint} selectable={false}>{"▌\n▌\n▌\n▌"}</text>
         <textarea
           ref={p.field}
           flexGrow={1}
@@ -996,12 +1061,13 @@ function Relations(p: { relations: Relation[]; at: number | null; byId: Map<stri
         const i = p.byId.get(r.id)
         const what = i ? `${i.title} · ${statusName(i.status)}` : "not on this board"
         return (
-          <text key={`${r.kind}-${r.id}`} bg={on ? t.selBg : undefined}>
-            <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
-            <span fg={r.kind === "by" ? t.text : t.dim}>{pad(label, 14)}</span>
-            <span fg={t.dim}>{pad(i?.key ?? p.store.keyOf(r.id), 9)}</span>
-            <span fg={t.dim}>{fit(what, p.width - 28)}</span>
-          </text>
+          <box key={`${r.kind}-${r.id}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
+            <text selectable={false}>
+              <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+              <span fg={r.kind === "by" ? t.text : t.dim}>{pad(label, 14)}</span>
+            </text>
+            <text fg={t.dim}>{pad(i?.key ?? p.store.keyOf(r.id), 9) + fit(what, p.width - 28)}</text>
+          </box>
         )
       })}
     </box>
@@ -1010,17 +1076,25 @@ function Relations(p: { relations: Relation[]; at: number | null; byId: Map<stri
 
 const statusName = (s: Status) => COLUMNS.find((c) => c.status === s)?.name ?? s[0]!.toUpperCase() + s.slice(1)
 
-function Message({ who, agent, at, text, summary }: { who: string; agent: boolean; at: string; text: string; summary?: boolean }) {
+/** A message in a thread: who wrote it and when, then its Markdown. The ids are what copying
+ *  looks for (`copy.ts`): a selection over all of its body copies its source. `on` when { } has
+ *  focused it (y copies it). */
+function Message({ id, who, agent, at, text, summary, on }: { id: string; who: string; agent: boolean; at: string; text: string; summary?: boolean; on?: boolean }) {
   return (
-    <box flexDirection="column" paddingBottom={1}>
-      <text>
-        <span fg={agent ? t.agent : t.accent} attributes={BOLD}>
-          {who}
-        </span>
-        {summary ? <span fg={t.dim}>{"  ◑ ready for review"}</span> : null}
-        <span fg={t.faint}>{`  ${ago(at)}`}</span>
-      </text>
-      <Markdown text={text} />
+    <box id={MSG + id} flexDirection="row" paddingBottom={1}>
+      <text fg={t.accent} selectable={false} width={1} flexShrink={0}>{on ? "▌" : ""}</text>
+      <box flexDirection="column" flexGrow={1}>
+        <box id={MSG_HEAD + id} flexDirection="row" height={1}>
+          <text fg={agent ? t.agent : t.accent} attributes={BOLD}>
+            {who}
+          </text>
+          <text selectable={false}>
+            {summary ? <span fg={t.dim}>{"  ◑ ready for review"}</span> : null}
+            <span fg={t.faint}>{`  ${ago(at)}`}</span>
+          </text>
+        </box>
+        <Markdown text={text} />
+      </box>
     </box>
   )
 }
@@ -1091,7 +1165,7 @@ function FilterRow(p: { filter: Filter; names: (f: FilterField) => string; focus
   const leftW = FILTER_FIELDS.reduce((n, f, k) => n + (k ? 3 : 0) + f.length + 1 + Bun.stringWidth(fit(p.names(f), 24)), 0)
   return (
     <box height={1} flexDirection="row" flexShrink={0}>
-      <text flexShrink={0}>
+      <text flexShrink={0} selectable={false}>
         {FILTER_FIELDS.map((f, k) => {
           const set = p.filter[f] !== null
           const on = p.focus === f
@@ -1107,7 +1181,7 @@ function FilterRow(p: { filter: Filter; names: (f: FilterField) => string; focus
         })}
       </text>
       <box flexGrow={1} />
-      <text fg={p.searching ? t.accent : t.text} flexShrink={0}>{fit(right, Math.max(0, p.width - leftW - 2))}</text>
+      <text fg={p.searching ? t.accent : t.text} flexShrink={0} selectable={false}>{fit(right, Math.max(0, p.width - leftW - 2))}</text>
     </box>
   )
 }
@@ -1145,11 +1219,11 @@ function SearchField(p: { field: React.RefObject<TextareaRenderable | null>; wid
 
 function Help() {
   const keys = [
-    ["anywhere", "b board · gh home · / search · gr restart the runner · ? keys · esc back · q back/quit · ctrl+c quit"],
+    ["anywhere", "b board · gh home · / search · gr restart the runner · ? keys · esc back · q back/quit · ctrl+c quit · drag over text to copy it"],
     ["home", "j/k move · enter open · c new issue · a, gd, gt on a needs-you row"],
     ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · / search, esc drops it · f filter by team, project, repo · s split · tab switch pane · c new issue"],
-    ["an issue", "A assign an agent (it starts in Todo, once nothing blocks it) · R ask the reviewer · B what it waits on · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
-    ["thread", "i write (in your review: a question, it stays there) · x request changes (back to In Progress) · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next · r walks Blocked by/Blocks, enter opens one"],
+    ["an issue", "y copy its key and title · A assign an agent (it starts in Todo, once nothing blocks it) · R ask the reviewer · B what it waits on · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
+    ["thread", "i write (in your review: a question, it stays there) · x request changes (back to In Progress) · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next · r walks Blocked by/Blocks, enter opens one · { } focus a message, y copies it (else the newest)"],
     ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit /review /changes, others go to the agent · tab takes a suggestion"],
   ]
   return (

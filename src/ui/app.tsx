@@ -15,7 +15,14 @@ import type { Store } from "../store"
 import type { Live, Watcher } from "../watch"
 import { SPIN, fit, pad, t } from "./theme"
 
-type View = { kind: "home" } | { kind: "board"; project: string | null } | { kind: "thread"; id: string }
+// A board view has tabs, [ and ] switch them: the kanban, and the backlog as a plain list.
+type Tab = "board" | "backlog"
+const TABS: { tab: Tab; name: string }[] = [
+  { tab: "board", name: "Board" },
+  { tab: "backlog", name: "Backlog" },
+]
+type BoardView = { kind: "board"; project: string | null; tab: Tab }
+type View = { kind: "home" } | BoardView | { kind: "thread"; id: string }
 type Mode = "normal" | "insert" | "new" | "pick" | "help"
 
 const BOLD = TextAttributes.BOLD
@@ -56,8 +63,12 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
     return () => clearInterval(h)
   }, [working.size])
 
-  const boardProject = view.kind === "board" ? view.project : null
-  const columns = COLUMNS.map((c) => ({
+  // The board view on screen, or the one a thread was opened from: its project and tab decide the
+  // issues that j/k and [ ] walk through.
+  const place = stack.findLast((v): v is BoardView => v.kind === "board")
+  const boardProject = place?.project ?? null
+  const tab: Tab = place?.tab ?? "board"
+  const columns = (tab === "backlog" ? [BACKLOG] : COLUMNS).map((c) => ({
     ...c,
     issues: issues
       .filter((i) => i.status === c.status && (boardProject === null || i.project === boardProject) && !i.parent)
@@ -65,6 +76,7 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
   }))
   const flat = columns.flatMap((c) => c.issues)
   const narrow = width < 80
+  const oneList = narrow || tab === "backlog"
   const selected = (sel && flat.find((i) => i.id === sel)) || flat[0] || null
   const threadIssue = view.kind === "thread" ? (byId.get(view.id) ?? null) : split && view.kind === "board" ? selected : null
   const err = note ?? store.error ?? watcher.error
@@ -123,7 +135,9 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
     setMode("normal")
     if (!title) return
     const team = (selected && selected.team) || config.teams[0]!
-    const made = await store.createIssue(team, title, boardProject ? { project: boardProject } : {})
+    const labels: Record<string, string> = boardProject ? { project: boardProject } : {}
+    if (tab === "backlog") labels.status = "backlog"
+    const made = await store.createIssue(team, title, labels)
     if (made) setSel(made.id)
   }
 
@@ -131,7 +145,7 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
 
   const moveSel = (dx: number, dy: number) => {
     if (!flat.length) return
-    if (narrow) {
+    if (oneList) {
       const k = Math.max(0, flat.indexOf(selected!))
       return setSel(flat[Math.max(0, Math.min(flat.length - 1, k + dy))]!.id)
     }
@@ -150,6 +164,13 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
     else if (dy === -Infinity) ri = 0
     else ri = Math.max(0, Math.min(columns[ci]!.issues.length - 1, ri + dy))
     setSel(columns[ci]!.issues[ri]!.id)
+  }
+
+  const switchTab = (dir: 1 | -1) => {
+    if (view.kind !== "board") return
+    const k = TABS.findIndex((x) => x.tab === view.tab)
+    const next = TABS[(k + dir + TABS.length) % TABS.length]!.tab
+    setStack((s) => [...s.slice(0, -1), { ...view, tab: next }])
   }
 
   const step = (dir: 1 | -1) => {
@@ -198,7 +219,7 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
       if (seq === "g") return void (pending.current = "g")
     }
     if (seq === "gh") return setStack([{ kind: "home" }])
-    if (seq === "gb" || k === "b") return setStack((s) => [...s.filter((v) => v.kind === "home"), { kind: "board", project: null }])
+    if (seq === "gb" || k === "b") return setStack((s) => [...s.filter((v) => v.kind === "home"), { kind: "board", project: null, tab: "board" }])
     if (seq === "gt") return target ? void watcher.goTo(target) : undefined
     if (k === "?") return setMode("help")
     if (k === "escape") return back()
@@ -212,7 +233,7 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
       else if (k === "G") setHomeRow(count - 1)
       else if (k === "return") {
         if (homeRow < needs.length) go({ kind: "thread", id: needs[homeRow]!.issue.id })
-        else if (rows[homeRow - needs.length]) go({ kind: "board", project: rows[homeRow - needs.length]!.project.slug })
+        else if (rows[homeRow - needs.length]) go({ kind: "board", project: rows[homeRow - needs.length]!.project.slug, tab: "board" })
       } else if (k === "c") setMode("new")
       return
     }
@@ -237,6 +258,8 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
       if (k === "G") return moveSel(0, Infinity)
       if (k === "return" && selected) return split ? setFocusThread(true) : go({ kind: "thread", id: selected.id })
       if (k === "c") return setMode("new")
+      if (k === "[") return switchTab(-1)
+      if (k === "]") return switchTab(1)
     }
     if (!target) return
     if (k === "A") return startPick()
@@ -257,8 +280,10 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
       <text fg={t.text} attributes={BOLD}>
         {crumbs(view, projects, byId)}
       </text>
+      {view.kind === "board" ? <Tabs at={view.tab} /> : null}
       <box flexGrow={1} />
       <text>
+        {"  "}
         {needs.length ? <span fg={t.you}>● {needs.length} need you</span> : <span fg={t.dim}>nothing needs you</span>}
         {store.feed !== "live" ? <span fg={t.bad}>{`  ◌ ${store.feed}`}</span> : ""}
       </text>
@@ -286,7 +311,7 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
           {focusThread ? (
             <text fg={t.dim}>{fit(columns.map((c) => `${c.icon} ${c.name} ${c.issues.length}`).join("   "), width - 2)}</text>
           ) : (
-            <Board columns={columns} selected={selected} width={width} height={boardH} narrow={narrow} watcher={watcher} frame={frame} />
+            <Board columns={columns} selected={selected} width={width} height={boardH} narrow={oneList} watcher={watcher} frame={frame} />
           )}
         </box>
         <box height={1} flexShrink={0}>
@@ -295,7 +320,7 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
         <Thread issue={threadIssue} store={store} live={watcher.live(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} />
       </box>
     )
-  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={narrow} watcher={watcher} frame={frame} empty={boardProject} />
+  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} frame={frame} empty={boardProject} />
 
   return (
     <box flexDirection="column" width={width} height={height}>
@@ -315,7 +340,7 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
 
 function crumbs(view: View, projects: Project[], byId: Map<string, Issue>): string {
   if (view.kind === "home") return "Home"
-  if (view.kind === "board") return view.project ? `Projects › ${projects.find((p) => p.slug === view.project)?.name ?? view.project}` : "Board"
+  if (view.kind === "board") return view.project ? `Projects › ${projects.find((p) => p.slug === view.project)?.name ?? view.project}` : "All issues"
   const i = byId.get(view.id)
   return i ? `${i.key}  ${i.title}` : `#${view.id}`
 }
@@ -326,7 +351,9 @@ function hints(view: View, mode: Mode, split: boolean, focusThread: boolean): st
   if (mode === "pick") return "j/k choose · enter start the agent · esc cancel"
   if (view.kind === "home") return "j/k move · enter open · b board · c new issue · ? keys · q quit"
   if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · A agent · < > move · gt agent's tab · esc back"
-  return `h/j/k/l move · enter open · ${split ? "tab thread · s zoom" : "s split"} · c new · A agent · < > move · ? keys`
+  const tabs = "[ ] tabs"
+  if (view.kind === "board" && view.tab === "backlog") return `j/k move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A agent · > to todo · ? keys`
+  return `h/j/k/l move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A agent · < > move · ? keys`
 }
 
 // ---- Home
@@ -382,6 +409,21 @@ function Home({ needs, rows, row, width, frame }: { needs: ReturnType<typeof nee
 
 // ---- Board
 
+const BACKLOG: (typeof COLUMNS)[number] = { status: "backlog", name: "Backlog", icon: "◌" }
+
+function Tabs({ at }: { at: Tab }) {
+  return (
+    <text flexShrink={0}>
+      {"  "}
+      {TABS.map((x) => (
+        <span key={x.tab} fg={x.tab === at ? t.accent : t.dim} attributes={x.tab === at ? BOLD : 0}>
+          {`${x.tab === at ? "▸" : " "} ${x.name} `}
+        </span>
+      ))}
+    </text>
+  )
+}
+
 type Column = (typeof COLUMNS)[number] & { issues: Issue[] }
 
 function mark(i: Issue, live: Live | null, frame: number): { s: string; c: string | undefined } {
@@ -395,26 +437,34 @@ function mark(i: Issue, live: Live | null, frame: number): { s: string; c: strin
 
 function Board(p: { columns: Column[]; selected: Issue | null; width: number; height: number; narrow: boolean; watcher: Watcher; frame: number; empty?: string | null }) {
   const total = p.columns.reduce((n, c) => n + c.issues.length, 0)
-  if (!total) return <text fg={t.dim}>{p.empty ? `No issues in ${p.empty} yet. c makes one.` : "No issues yet. c makes one."}</text>
+  const backlog = p.columns.length === 1 && p.columns[0]!.status === "backlog"
+  if (!total) {
+    const where = p.empty ? ` in ${p.empty}` : ""
+    return <text fg={t.dim}>{backlog ? `Nothing in the backlog${where}. c adds one.` : `No issues${where} yet. c makes one.`}</text>
+  }
   if (p.narrow) {
+    // One list grouped by column, scrolled so the selection stays in view.
+    const lines: ({ head: Column } | { issue: Issue })[] = p.columns.flatMap((c) => [{ head: c }, ...c.issues.map((issue) => ({ issue }))])
+    const at = Math.max(0, lines.findIndex((l) => "issue" in l && l.issue.id === p.selected?.id))
+    const fits = Math.max(1, p.height)
+    const from = Math.max(0, Math.min(at - fits + 1, lines.length - fits))
+    const keyW = p.width >= 60 ? 9 : 0
     return (
       <box flexDirection="column">
-        {p.columns.map((c) => (
-          <box key={c.status} flexDirection="column">
-            <text fg={t.dim}>{`${c.icon} ${c.name} ${c.issues.length}`}</text>
-            {c.issues.map((i) => {
-              const on = p.selected?.id === i.id
-              const m = mark(i, p.watcher.live(i), p.frame)
-              return (
-                <text key={i.id} bg={on ? t.selBg : undefined}>
-                  <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
-                  <span fg={t.text}>{pad(fit(i.title, p.width - 22), p.width - 20)}</span>
-                  <span fg={m.c}>{m.s}</span>
-                </text>
-              )
-            })}
-          </box>
-        ))}
+        {lines.slice(from, from + fits).map((l) => {
+          if ("head" in l) return <text key={`h-${l.head.status}`} fg={t.dim}>{`${l.head.icon} ${l.head.name} ${l.head.issues.length}`}</text>
+          const i = l.issue
+          const on = p.selected?.id === i.id
+          const m = mark(i, p.watcher.live(i), p.frame)
+          return (
+            <text key={i.id} bg={on ? t.selBg : undefined}>
+              <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+              {keyW ? <span fg={t.dim}>{pad(i.key, keyW)}</span> : null}
+              <span fg={t.text}>{pad(fit(i.title, p.width - 22 - keyW), p.width - 20 - keyW)}</span>
+              <span fg={m.c}>{m.s}</span>
+            </text>
+          )
+        })}
       </box>
     )
   }
@@ -582,7 +632,7 @@ function Help() {
   const keys = [
     ["anywhere", "b board · gh home · ? keys · esc back · q back/quit · ctrl+c quit"],
     ["home", "j/k move · enter open · c new issue"],
-    ["board", "h/j/k/l move · gg/G · enter thread · s split · tab switch pane · c new issue"],
+    ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · s split · tab switch pane · c new issue"],
     ["an issue", "A start an agent · < > move between columns · a approve a review · gt agent's tab"],
     ["thread", "i write · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next"],
   ]

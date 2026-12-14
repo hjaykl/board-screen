@@ -24,6 +24,7 @@ function filled() {
     m("3", "Message field keeps history", { project: "screen", status: "progress", agent: "claude", waiting: "you" }),
     m("4", "Empty states", { project: "screen", status: "review" }),
     m("5", "Board loads", { project: "screen", status: "done" }),
+    m("6", "Backlog view", { project: "screen", status: "backlog" }),
   ])
     roots.set(x.id, x)
   ;(store as any).threads.set("3", new Map())
@@ -34,7 +35,14 @@ async function frame(width: number, height: number, keys: string[] = []) {
   const { store, watcher } = filled()
   const s = await testRender(<App store={store} watcher={watcher} config={config} />, { width, height })
   for (const k of keys) {
-    await act(async () => (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
+    await act(async () => {
+      if (k === "return") s.mockInput.pressEnter()
+      else if (k === "escape") {
+        // A lone escape is told from an escape sequence only after a short wait.
+        s.mockInput.pressEscape()
+        await new Promise((r) => setTimeout(r, 50))
+      } else s.mockInput.pressKey(k)
+    })
     await s.renderOnce()
   }
   await s.renderOnce()
@@ -66,4 +74,24 @@ test("an issue's thread has its status line and the message field", async () => 
   console.log(f)
   expect(f).toContain("your turn")
   expect(f).toContain("Message claude")
+})
+
+test("[ and ] switch the board's tabs: the backlog is a plain list of backlog issues", async () => {
+  const board = await frame(120, 16, ["b"])
+  expect(board).not.toContain("Backlog view")
+  const backlog = await frame(120, 16, ["b", "]"])
+  console.log(backlog)
+  expect(backlog).toContain("▸ Backlog")
+  expect(backlog).toContain("DEV-6")
+  expect(backlog).toContain("Backlog view")
+  expect(backlog).not.toContain("Write the README")
+  const back = await frame(120, 16, ["b", "]", "["])
+  expect(back).toContain("▸ Board")
+  expect(back).not.toContain("Backlog view")
+})
+
+test("a thread opened from the backlog keeps the backlog under it", async () => {
+  const f = await frame(80, 18, ["b", "]", "return", "escape"])
+  expect(f).toContain("▸ Backlog")
+  expect(f).toContain("Backlog view")
 })

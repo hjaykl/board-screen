@@ -60,11 +60,12 @@ the issue waits for Jacob. `gt` brings the agent's tab into view: its full TUI i
 | --- | --- |
 | anywhere | `b` board · `gh` home · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
 | home | `j/k` · `enter` open · `c` new issue |
-| board | `h/j/k/l` · `gg/G` · `enter` the thread · `s` the stacked split · `tab` between its panes · `c` new issue |
+| board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
 | an issue | `A` start an agent · `<` `>` move a column · `a` approve a review · `gt` the agent's tab |
 | thread | `i` write · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue |
 
-Below 80 columns the board is one list grouped by column.
+Below 80 columns the board is one list grouped by column. The Backlog tab is always a plain list
+of the issues with `status=backlog`; a thread opened from it walks the backlog with `[` `]`.
 
 ## Layout
 

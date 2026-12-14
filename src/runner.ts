@@ -385,7 +385,7 @@ export class Runner {
     const v: Verdict = text ? parseVerdict(text) : { verdict: "unclear", findings: `(${why})` }
     const worker = this.blockOf(issue)
     const to = next(v, round, !!worker && this.rows.has(worker))
-    const m = await this.store.reply(issue.id, verdictText(v, round, to), { author: reviewer, kind: "review", verdict: v.verdict, round: String(round) }, `review:${block}:${at}`.slice(0, 200))
+    const m = await this.store.reply(issue.id, verdictText(v, round, to), { author: reviewer, kind: "review", verdict: v.verdict, round: String(round), to }, `review:${block}:${at}`.slice(0, 200))
     if (!m) return // the store's error says why; the review stays open, so the next look tries again
     this.log(`posted ${issue.key}'s review ${round}: ${v.verdict}`)
     // Kept when its verdict couldn't be read, so its tab still shows it.
@@ -493,6 +493,10 @@ export class Runner {
     }
   }
 
+  /** Who let it land, as a landing's `by` label says it (src/events.ts): jacob, the reviewer's
+   *  profile, or none. */
+  private approverName = (issue: Issue, by: Approver) => (by === "you" ? "jacob" : by === "agent" ? (this.store.labelOf(issue.id, "reviewer") ?? this.config.reviewer) : "none")
+
   /** The project's review stages (its root's labels; a sub-issue with no project, its parent's). */
   stagesFor = (issue: Issue): Stages => stagesOf((k) => this.store.projectLabel(this.projectOf(issue), k))
 
@@ -563,7 +567,7 @@ export class Runner {
       const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
       return this.notLanded(issue, branch, e, by)
     }
-    await this.store.reply(id, landedText(branch, r, by), { author: "runner", kind: "merged" }, `merged:${id}:${r.to}`)
+    await this.store.reply(id, landedText(branch, r, by), landedLabels(r, this.approverName(issue, by)), `merged:${id}:${r.to}`)
     this.log(r.already ? `${issue.key} was already on ${r.base}` : `landed ${issue.key} on ${r.base} (${r.to.slice(0, 7)})`)
     await this.toDone(issue, cwd, drop)
   }
@@ -593,7 +597,7 @@ export class Runner {
     const running = !!worker && this.rows.has(worker)
     const workers = e.step === "rebase" || e.step === "tests" || e.step === "dirty"
     const where = !workers ? "It stays in your review: approve again once that's sorted." : running ? `It's back In Progress, with the error sent to ${issue.agent ?? "its agent"}.` : "It's back In Progress, but its agent isn't running: A starts one."
-    await this.store.reply(issue.id, `**${approvedBy(by)}, but it didn't merge**: ${e.message}. Nothing landed. ${where}${out}`, { author: "runner", kind: "merge-failed" })
+    await this.store.reply(issue.id, `**${approvedBy(by)}, but it didn't merge**: ${e.message}. Nothing landed. ${where}${out}`, { author: "runner", kind: "merge-failed", why: e.message.slice(0, 200) })
     this.log(`${issue.key} didn't land: ${e.message}`)
     const now = new Date().toISOString()
     // His to sort out even where his review is off: there's no one else.
@@ -899,6 +903,12 @@ export class Runner {
 /** Who let it land: Jacob (`a`), the reviewer (his review off), or no one (every stage off). */
 export type Approver = "you" | "agent" | "none"
 const approvedBy = (by: Approver) => (by === "you" ? "Approved" : by === "agent" ? "Approved by the reviewer (your review is off)" : "Not reviewed (review is off for this project)")
+
+/** A landing's labels: the facts its event line shows (src/events.ts). `by`: jacob, the reviewer's
+ *  profile, or none. */
+export function landedLabels(r: Landed, by: string): Record<string, string> {
+  return { author: "runner", kind: "merged", by, into: r.base, commits: String(r.commits), ...(r.already ? { already: "yes" } : {}), ...(r.pushed ? { pushed: "yes" } : {}) }
+}
 
 /** The thread's note of a landing. */
 export function landedText(branch: string, r: Landed, by: Approver = "you"): string {

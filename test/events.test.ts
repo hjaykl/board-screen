@@ -1,0 +1,74 @@
+// A thread's events and the card's verdict mark (DEV-608).
+import { expect, test } from "bun:test"
+import { clock, isEvent, threadItems, verdictMark } from "../src/events"
+import type { Reply } from "../src/model"
+import { landedLabels } from "../src/runner"
+
+let n = 0
+const r = (text: string, labels: Record<string, string> = {}, who = "jacob"): Reply => ({
+  id: String(++n),
+  who: labels.author ?? who,
+  agent: !!labels.author,
+  kind: labels.kind ?? null,
+  text,
+  at: new Date().toISOString(),
+  version: 1,
+  ...(labels.kind === "review" && labels.verdict ? { verdict: labels.verdict } : {}),
+  ...(labels.kind === "review" && labels.round ? { round: Number(labels.round) } : {}),
+  labels,
+})
+const lines = (rs: Reply[]) => threadItems(rs).map((it) => (it.type === "event" ? `${it.icon} ${it.line}` : `msg: ${it.reply.text}`))
+
+test("an old unlabelled Approved. stays a message; a labelled one is an event", () => {
+  expect(isEvent(r("Approved."))).toBe(false)
+  expect(lines([r("Approved."), r("Approved.", { kind: "approval", by: "jacob" })])).toEqual(["msg: Approved.", "✓ you approved"])
+})
+
+test("an approval and its landing are one line; a failed landing leaves the approval its own", () => {
+  const merged = r("**Approved and merged**: …", landedLabels({ base: "main", from: "a", to: "b", was: "c", commits: 3, test: null, pushed: true, already: false }, "jacob"))
+  expect(lines([r("Approved.", { kind: "approval", by: "jacob" }), merged])).toEqual(["✓ you approved · merged into main (3 commits) · pushed"])
+  const failed = r("**Approved, but it didn't merge**: the tests fail. Nothing landed.", { author: "runner", kind: "merge-failed", why: "the tests fail" })
+  expect(lines([r("Approved.", { kind: "approval", by: "jacob" }), failed])).toEqual(["✓ you approved", "✕ didn't merge: the tests fail"])
+})
+
+test("a landing says who let it land: the reviewer, or nobody; already on main", () => {
+  const base = { base: "main", from: "a", to: "b", was: "c", commits: 1, test: null, pushed: false, already: false }
+  expect(lines([r("…", landedLabels(base, "pi"))])).toEqual(["✓ pi approved · merged into main (1 commit)"])
+  expect(lines([r("…", landedLabels({ ...base, already: true }, "none"))])).toEqual(["✓ not reviewed · already on main"])
+  // From before the labels: its first line.
+  expect(lines([r("**Approved and merged**: issue-4 rebased onto main", { author: "runner", kind: "merged" })])).toEqual(["✓ Approved and merged: issue-4 rebased onto main"])
+})
+
+test("verdicts: approved, changes sent to the worker or to Jacob, no clear verdict; findings folded", () => {
+  const items = threadItems([
+    r("**Approved** (review 2)\n\nLooks right.", { author: "claude", kind: "review", verdict: "approve", round: "2" }),
+    r("**Changes requested** (review 1 of 2): sent to the worker\n\n- a bug", { author: "claude", kind: "review", verdict: "changes", round: "1" }),
+    r("**Changes requested** (review 2 of 2)\n\n- still", { author: "claude", kind: "review", verdict: "changes", round: "2", to: "you" }),
+    r("**No clear verdict** (review 1)\n\nhm", { author: "claude", kind: "review", verdict: "unclear", round: "1" }),
+  ])
+  expect(items.map((it) => (it.type === "event" ? it.line : ""))).toEqual([
+    "claude approved (review 2)",
+    "claude asked for changes (review 1) · sent to the worker",
+    "claude asked for changes (review 2) · no agreement after 2 reviews: yours",
+    "claude gave no clear verdict (review 1)",
+  ])
+  expect(items.map((it) => (it.type === "event" ? it.fold?.text : ""))).toEqual(["Looks right.", "- a bug", "- still", "hm"])
+})
+
+test("the card's verdict: the latest, its round past the first, none once handed off again", () => {
+  const sum = r("done", { author: "claude", kind: "summary" })
+  const v1 = r("x", { author: "pi", kind: "review", verdict: "changes", round: "1" })
+  const v2 = r("x", { author: "pi", kind: "review", verdict: "changes", round: "2" })
+  const ok = r("x", { author: "pi", kind: "review", verdict: "approve", round: "1" })
+  expect(verdictMark([sum, ok])).toEqual({ s: "✓ pi", verdict: "approve" })
+  expect(verdictMark([sum, v1])).toEqual({ s: "✕ pi", verdict: "changes" })
+  expect(verdictMark([sum, v1, sum, v2])).toEqual({ s: "✕ pi 2/2", verdict: "changes" })
+  expect(verdictMark([sum, v1, r("fixed", { author: "claude", kind: "summary" })])).toBeNull()
+  expect(verdictMark([sum])).toBeNull()
+})
+
+test("an event's time: the clock today, the day before that", () => {
+  const now = new Date(2026, 11, 14, 21, 0)
+  expect(clock(new Date(2026, 11, 14, 20, 5).toISOString(), now)).toBe("20:05")
+  expect(clock(new Date(2026, 11, 12, 9, 30).toISOString(), now)).toBe("12 Dec 09:30")
+})

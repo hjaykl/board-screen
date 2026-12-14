@@ -1,0 +1,112 @@
+// A thread's events (DEV-608): Jacob's approval, a reviewer's verdict, a landing (or a failed one) and
+// an agent's hand-off are one line each, in their own colour, not message bubbles. What a line says
+// comes from the reply's labels (kind, and the facts the runner adds), so who posted it doesn't
+// matter. Their longer text (findings, the summary, a landing's details) is folded under the line.
+// Pure, so it can be tested without a terminal.
+//
+// The labels, by kind:
+//   approval       by=jacob                                   Jacob's `a` (watch.ts)
+//   review         author=<reviewer>, verdict, round, to=worker|you
+//   summary        author=<worker>                            `issue ready` (runner.ts)
+//   merged         by=jacob|<reviewer>|none, into, commits, already, pushed
+//   merge-failed   why
+// Replies from before these labels: an unlabelled "Approved." stays a message; a landing without
+// `into` shows its first line; a failed one without `why` takes it from its text.
+
+import { firstLine, type Reply } from "./model"
+import { ROUNDS } from "./review"
+
+export type Tone = "good" | "bad" | "warn" | "handoff"
+
+export type ThreadItem =
+  | { type: "message"; reply: Reply }
+  | { type: "event"; reply: Reply; icon: string; line: string; tone: Tone; fold: { label: string; text: string } | null }
+
+const EVENTS = new Set(["approval", "review", "summary", "merged", "merge", "merge-failed"])
+
+/** Whether a reply shows as an event line. An approval needs its label: old "Approved." messages
+ *  have none and stay messages. */
+export const isEvent = (r: Reply) => r.kind !== null && EVENTS.has(r.kind)
+
+/** Who approved, as a line says it: Jacob is "you". */
+const approver = (by: string | undefined) => (by === undefined || by === "jacob" || by === "you" ? "you" : by)
+
+/** The text under a line once its first line (the head the line replaces) is taken off. */
+function rest(text: string): string {
+  const lines = text.trim().split("\n")
+  return lines.slice(1).join("\n").trim()
+}
+
+/** One reply as the thread shows it. */
+export function toItem(r: Reply): ThreadItem {
+  const l = r.labels ?? {}
+  const ev = (icon: string, line: string, tone: Tone, fold: { label: string; text: string } | null = null): ThreadItem => ({ type: "event", reply: r, icon, line, tone, fold: fold?.text ? fold : null })
+  switch (isEvent(r) ? r.kind : null) {
+    case "approval":
+      return ev("✓", `${approver(l.by)} approved`, "good")
+    case "review": {
+      const n = r.round ?? (Number(l.round) || null)
+      const round = n ? ` (review ${n})` : ""
+      const findings = rest(r.text)
+      if (r.verdict === "approve") return ev("✓", `${r.who} approved${round}`, "good", { label: "findings", text: findings })
+      if (r.verdict === "changes") {
+        const to = l.to ?? (/sent to the worker/.test(firstLine(r.text)) ? "worker" : "you")
+        const where = to === "worker" ? " · sent to the worker" : n !== null && n >= ROUNDS ? ` · no agreement after ${ROUNDS} reviews: yours` : " · yours"
+        return ev("✕", `${r.who} asked for changes${round}${where}`, "warn", { label: "findings", text: findings })
+      }
+      return ev("?", `${r.who} gave no clear verdict${round}`, "warn", { label: "its reply", text: findings })
+    }
+    case "summary":
+      return ev("◑", `${r.who}: ready for review`, "handoff", { label: "summary", text: r.text.trim() })
+    case "merged":
+    case "merge": {
+      if (!l.into) return ev("✓", firstLine(r.text), "good", { label: "details", text: rest(r.text) })
+      const who = l.by === "none" ? "not reviewed" : `${approver(l.by)} approved`
+      const n = Number(l.commits) || 0
+      const what = l.already === "yes" ? `already on ${l.into}` : `merged into ${l.into} (${n} commit${n === 1 ? "" : "s"})`
+      return ev("✓", `${who} · ${what}${l.pushed === "yes" ? " · pushed" : ""}`, "good", { label: "details", text: r.text.trim() })
+    }
+    case "merge-failed": {
+      const why = l.why ?? r.text.match(/didn't merge\**:\s*(.*?)\. Nothing landed/s)?.[1] ?? firstLine(r.text)
+      return ev("✕", `didn't merge: ${why}`, "bad", { label: "details", text: r.text.trim() })
+    }
+    default:
+      return { type: "message", reply: r }
+  }
+}
+
+/** A thread's replies as it shows them, oldest first. Jacob's approval and the landing it led to
+ *  are one line (`✓ you approved · merged into main (3 commits)`): an approval directly followed by
+ *  its landing is left out, the landing saying who approved. */
+export function threadItems(replies: Reply[]): ThreadItem[] {
+  const out: ThreadItem[] = []
+  for (const r of replies) {
+    const item = toItem(r)
+    const prev = out.at(-1)
+    const landing = (r.kind === "merged" || r.kind === "merge") && r.labels?.into
+    if (landing && prev?.type === "event" && prev.reply.kind === "approval" && approver(prev.reply.labels?.by) === approver(r.labels?.by)) out.pop()
+    out.push(item)
+  }
+  return out
+}
+
+/** The card's verdict mark (In Review): the latest agent verdict and who gave it, `✓ claude`,
+ *  `✕ claude`, on a later round `✕ claude 2/2`. None when there is no verdict, or the worker handed
+ *  off again since (a new review is due, so the old verdict says nothing). */
+export function verdictMark(replies: Reply[]): { s: string; verdict: string } | null {
+  const at = replies.findLastIndex((r) => r.kind === "review")
+  if (at < 0 || replies.slice(at + 1).some((r) => r.kind === "summary")) return null
+  const v = replies[at]!
+  const verdict = v.verdict ?? "unclear"
+  const icon = verdict === "approve" ? "✓" : verdict === "changes" ? "✕" : "?"
+  const n = v.round ?? (Number(v.labels?.round) || 1)
+  return { s: `${icon} ${v.who}${n > 1 ? ` ${n}/${ROUNDS}` : ""}`, verdict }
+}
+
+/** An event's time: the clock today, else the day and month. */
+export function clock(iso: string, now = new Date()): string {
+  const d = new Date(iso)
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
+  if (d.toDateString() === now.toDateString()) return hm
+  return `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${hm}`
+}

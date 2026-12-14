@@ -22,7 +22,8 @@
 //   reviewer       the reviewer's profile
 //   review.asked   Jacob asked for this review (R): its verdict comes to him, whatever the stages,
 //                  through its fix round too
-// Its verdict: a reply labelled author=<reviewer profile>, kind=review, verdict=approve|changes.
+// Its verdict: a reply labelled author=<reviewer profile>, kind=review, verdict=approve|changes,
+// round=<n>, to=worker|you (where it sent the issue).
 
 import type { Profile } from "./agents"
 import { isOn, type Issue, type Reply } from "./model"
@@ -113,7 +114,7 @@ export function reviewBrief(o: {
   round: number
   last?: { findings: string; answer: string } | null
 }): string {
-  const said = o.replies.filter((r) => !r.agent && r.kind !== "review")
+  const said = o.replies.filter((r) => !r.agent && r.kind !== "review" && r.kind !== "approval")
   return [
     `You're reviewing ${o.issue.key}: ${o.issue.title}`,
     "Another agent did the work. You read it with a fresh context and give findings only: never edit, commit, stash, check out or otherwise change files or git state here; the worker owns this folder.",

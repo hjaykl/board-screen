@@ -253,7 +253,8 @@ export class Watcher {
   async approve(issue: Issue, cwd: string, drop: string[] = []) {
     if (issue.status !== "review") return void ((this.local = `${issue.key} isn't in review`), this.changed())
     if (issue.merging) return void ((this.local = `${issue.key} is already being merged`), this.changed())
-    await this.store.reply(issue.id, "Approved.")
+    // An event, not a message (DEV-608): the thread shows it as `✓ you approved`.
+    await this.store.reply(issue.id, "Approved.", { kind: "approval", by: "jacob" })
     enqueue({ kind: "approve", issue: issue.id, cwd, ...(drop.length ? { drop } : {}) })
   }
 

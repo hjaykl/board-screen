@@ -460,3 +460,94 @@ test("the runner's own trouble heads Needs you, and main ahead of the screen say
   // They're not rows: enter still opens the first issue.
   expect(await frame(140, 20, ["return"], made)).toContain("DEV-")
 })
+
+// ---- DEV-608: events in the thread, the verdict on the card
+
+/** DEV-4's thread replaced by `replies` ([id, text, labels]), and its labels by `labels`. */
+function withThread(replies: [string, string, Record<string, string>][], labels: Record<string, string> = { project: "screen", status: "review", review: "you", waiting: "you" }) {
+  const made = filled()
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  const four = roots.get("4")!
+  roots.set("4", { ...four, labels, version: four.version + 100 } as MessageView)
+  const at = (k: number) => new Date(Date.now() - 3600e3 + k * 60e3).toISOString()
+  const view = ([id, text, l]: [string, string, Record<string, string>], k: number) =>
+    ({ id, channel: "dev", text, re: "4", labels: l, deleted: false, createdAt: at(k), version: 1, author: { handle: "jacob" }, by: { actor: "x" } }) as unknown as MessageView
+  ;(made.store as any).threads.set("4", new Map(replies.map((r, k) => [r[0], view(r, k)])))
+  return made
+}
+
+const HANDOFF: [string, string, Record<string, string>] = ["40", "Empty states for every view\n\nChecked at 60 and 120 columns.", { author: "claude", kind: "summary" }]
+const CHANGES: [string, string, Record<string, string>] = ["41", "**Changes requested** (review 1 of 2): sent to the worker\n\n- the backlog's empty state is missing (src/ui/app.tsx:900)", { author: "pi", kind: "review", verdict: "changes", round: "1", to: "worker" }]
+const APPROVE: [string, string, Record<string, string>] = ["43", "**Approved** (review 2)\n\nChecked the backlog and the tests.", { author: "pi", kind: "review", verdict: "approve", round: "2", to: "you" }]
+
+test("the thread's events are lines in their own colour: hand-off, verdicts, approval and merge as one (DEV-608)", async () => {
+  const made = withThread(
+    [
+      ["39", "Approved.", {}], // from before: no label, so it stays a message
+      HANDOFF,
+      CHANGES,
+      ["42", "Added the backlog's empty state.", { author: "claude", kind: "summary" }],
+      APPROVE,
+      ["44", "Approved.", { kind: "approval", by: "jacob" }],
+      ["45", "**Approved and merged**: issue-4 rebased onto main, the tests passed, and main fast-forwarded to abc1234 (3 commits).", { author: "runner", kind: "merged", by: "jacob", into: "main", commits: "3" }],
+    ],
+    { project: "screen", status: "done" },
+  )
+  const f = await frame(120, 40, ["j", "j", "j", "/", "4", "return", "return"], made)
+  console.log(f)
+  expect(f).toMatch(/jacob\s+1h\s*\n\s*Approved\./) // the old one, a message as before
+  expect(f).toMatch(/◑ claude: ready for review · \d\d:\d\d\s*\n\s+▸ summary: Empty states for every view/)
+  expect(f).toMatch(/✕ pi asked for changes \(review 1\) · sent to the worker · \d\d:\d\d\s*\n\s+▸ findings: the backlog's empty state is missing/)
+  expect(f).toMatch(/✓ pi approved \(review 2\) · \d\d:\d\d\s*\n\s+▸ findings: Checked the backlog/)
+  expect(f).toMatch(/✓ you approved · merged into main \(3 commits\) · \d\d:\d\d/)
+  expect(f.match(/you approved/g)).toHaveLength(1) // the approval and its landing are one line
+  expect(f).not.toContain("Changes requested") // the head is the line now, not a message
+})
+
+test("enter on a focused event opens what's folded under it, and folds it again (DEV-608)", async () => {
+  const made = () => withThread([HANDOFF, CHANGES])
+  const closed = await frame(120, 30, ["j", "return", "{"], made())
+  console.log(closed)
+  expect(closed).toMatch(/▸ findings: the backlog's empty state is missing.*enter opens/)
+  const open = await frame(120, 30, ["j", "return", "{", "return"], made())
+  console.log(open)
+  expect(open).toMatch(/▾ findings\s+enter folds[^\n]*\n.*the backlog's empty state is missing \(src\/ui\/app\.tsx:900\)/)
+  expect(open).not.toContain("▸ findings")
+  const again = await frame(120, 30, ["j", "return", "{", "return", "return"], made())
+  expect(again).toContain("▸ findings")
+})
+
+test("a failed merge is an error line saying why; the approval before it stays its own line (DEV-608)", async () => {
+  const made = withThread([
+    HANDOFF,
+    ["44", "Approved.", { kind: "approval", by: "jacob" }],
+    ["45", "**Approved, but it didn't merge**: the rebase onto main conflicts. Nothing landed. It's back In Progress.", { author: "runner", kind: "merge-failed", why: "the rebase onto main conflicts" }],
+    // From before the why label: taken from the text.
+    ["46", "**Approved, but it didn't merge**: main moved while it was tested. Nothing landed. It stays in your review.", { author: "runner", kind: "merge-failed" }],
+  ])
+  const f = await frame(120, 30, ["j", "return"], made)
+  console.log(f)
+  expect(f).toMatch(/✓ you approved · \d\d:\d\d/)
+  expect(f).toMatch(/✕ didn't merge: the rebase onto main conflicts · \d\d:\d\d/)
+  expect(f).toMatch(/✕ didn't merge: main moved while it was tested · \d\d:\d\d/)
+})
+
+test("an In Review card shows the reviewer's verdict beside ● you: ✓ pi, ✕ pi 2/2 (DEV-608)", async () => {
+  const approved = await frame(120, 16, ["b"], withThread([HANDOFF, APPROVE]))
+  console.log(approved)
+  expect(approved).toMatch(/DEV-4\s+● you ✓ pi/)
+  const last: [string, string, Record<string, string>] = ["43", "**Changes requested** (review 2 of 2): no agreement after 2 reviews, so it's yours\n\n- still missing", { author: "pi", kind: "review", verdict: "changes", round: "2", to: "you" }]
+  const changes = await frame(120, 16, ["b"], withThread([HANDOFF, CHANGES, last]))
+  console.log(changes)
+  expect(changes).toMatch(/DEV-4\s+● you ✕ pi 2\/2/)
+  // Round 1 has no count; narrow, the list shows it the same way.
+  const first = await frame(60, 20, ["b"], withThread([HANDOFF, { ...CHANGES }].map((r) => (r[0] === "41" ? (["41", r[1], { ...r[2], to: "you" }] as typeof CHANGES) : r))))
+  console.log(first)
+  expect(first).toMatch(/Empty states\s+● you ✕ pi\s*$/m)
+  // Handed off again since: the old verdict says nothing, so no verdict mark.
+  const stale = await frame(120, 16, ["b"], withThread([HANDOFF, CHANGES, ["42", "Fixed.", { author: "claude", kind: "summary" }]]))
+  expect(stale).toMatch(/DEV-4\s+● you\s/)
+  expect(stale).not.toContain("✕ pi")
+  // Nothing on a card that isn't in review.
+  expect(await frame(120, 16, ["b"], withThread([HANDOFF, APPROVE], { project: "screen", status: "progress", agent: "claude" }))).not.toContain("✓ pi")
+})

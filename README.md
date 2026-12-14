@@ -74,11 +74,34 @@ own links the main checkout's `node_modules` (falling back to `npm ci`).
 | whether that turn asked Jacob something | label `asked=yes\|no`, written when the turn ends (a question mark in the reply's last paragraph) |
 | its agent is stuck | labels `stuck=working\|blocked\|stopped\|gone`, `stuck.at` (when the runner judged it so), `stuck.msg` (a question waiting in its tab); gone once it moves on (Stuck agents) |
 | an agent's reply | a reply labelled `author=<profile>` (posted by the runner as Jacob: the `agent` caller may only post in `work`), with the turn as its idempotency key |
-| its agent's handoff | a reply labelled `author=<profile>` and `kind=summary` (`issue ready`), shown as `◑ ready for review` |
+| its agent's handoff | a reply labelled `author=<profile>` and `kind=summary` (`issue ready`), shown as the event `◑ claude: ready for review` (Events in the thread) |
 | its review | labels `review=agent\|you\|team` (who has it, the card's mark; `handoff` while it waits to land, every stage off), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.fix` while the worker answers findings; `review.asked` when Jacob asked for it (`R`) |
-| a review's verdict | a reply labelled `author=<reviewer profile>`, `kind=review`, `verdict=approve\|changes\|unclear`, `round` |
-| its approval | Jacob's reply `Approved.`; while the runner lands it, labels `merge=running` and `merge.at`; then a reply labelled `author=runner`, `kind=merged` (or `kind=merge-failed`, with the error) |
+| a review's verdict | a reply labelled `author=<reviewer profile>`, `kind=review`, `verdict=approve\|changes\|unclear`, `round`, `to=worker\|you` (where it sent the issue) |
+| its approval | Jacob's reply `Approved.` labelled `kind=approval`, `by=jacob`; while the runner lands it, labels `merge=running` and `merge.at`; then a reply labelled `author=runner`, `kind=merged`, `by=jacob\|<reviewer profile>\|none`, `into`, `commits`, `already=yes`, `pushed=yes` (or `kind=merge-failed`, `why=<the error>`) |
 | a project's settings | labels on its root: `review.agent`, `review.you`, `review.team`, `push`, `test`, `agents` (Project settings) |
+
+## Events in the thread
+
+Jacob's approval, a reviewer's verdict, a landing (or a failed one) and a hand-off (`issue ready`)
+are events, not messages: one line each in its own colour, rendered by the reply's `kind`, not by who
+posted it (`src/events.ts`). Their longer text is folded under the line (`▸ findings: …`); `{ }`
+focus one and `enter` opens or folds it.
+
+| Line | Kind | Colour |
+|---|---|---|
+| `✓ you approved · merged into main (3 commits) · 20:05` | an approval followed by its landing: one line | success |
+| `✓ you approved · 20:01` | an approval on its own (still landing, or it didn't) | success |
+| `✓ claude approved (review 2) · 20:01`, findings folded | `review`, `verdict=approve` | success |
+| `✕ claude asked for changes (review 1) · sent to the worker`, findings folded | `review`, `verdict=changes` | warning |
+| `◑ claude: ready for review`, the summary folded | `summary` | accent |
+| `✕ didn't merge: <why>`, the details folded | `merge-failed` | error |
+
+Replies from before the labels: an unlabelled `Approved.` stays a message; a landing without `into`
+shows its first line; a failed one without `why` takes it from its text.
+
+A card in In Review shows the reviewer's latest verdict beside its mark: `● you ✓ claude`, or on a
+later round `● you ✕ claude 2/2`. Not once the worker has handed off again (a new review is due), and
+never over something live (a question in a tab, merging, stuck, a review running).
 
 ## Starting work
 
@@ -257,7 +280,8 @@ started) and, under it, the first line of the worker's summary. Then:
   changes too.
 
 The thread's review line says so: `a approve · x request changes · gd diff · write to ask`.
-- `a` approves (`Approved.` goes on the thread). Where the project has no team stage, approving is
+- `a` approves (the thread shows `✓ you approved`, and once it lands `✓ you approved · merged into
+  main (3 commits)`). Where the project has no team stage, approving is
   the merge: the runner rebases the branch onto main (a sub-issue's onto its parent's branch, the base
   its review and diff used, so the parent's unreviewed work never rides along) in the issue's worktree, runs the project's
   tests there, fast-forwards main (and the main checkout with it), and pushes first when the project
@@ -486,6 +510,7 @@ src/land.ts      landing an approved branch: rebase, tests, fast-forward, push (
 src/watch.ts     the screen's view of agents: live state and steps; asks the runner, and starts it when none runs
 src/runner.ts    the runner: turns, replies, waiting=you, starting, resurrecting and messaging agents, reviews, clearing up
 src/resurrect.ts a stopped agent: its resume command, what it missed, whether its pane is at a shell, what the screen offers (pure; test/resurrect.test.ts)
+src/events.ts    a thread's event lines (approval, verdict, landing, hand-off) and the card's verdict mark (pure; test/events.test.ts)
 src/review.ts    agent review: the verdict, where it sends the issue, the reviewer's brief (pure; test/review.test.ts)
 src/starting.ts  when work starts: the start rule, the per-project limit, the status line's note, the brief (pure; test/starting.test.ts)
 src/turns.ts     when a turn starts and ends (pure; test/runner.test.ts)

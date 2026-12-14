@@ -74,7 +74,7 @@ export const inPane = (dir: string, line: string) => `\x15cd ${quote(dir)} && ${
 /** Jacob's replies the agent never got: after `upto` (the last it has), else, for an agent started
  *  before the board kept that, after its own last reply. His approval isn't a message to it. */
 export function unsent(replies: Reply[], upto: string | null): Reply[] {
-  const mine = (r: Reply) => !r.agent && r.text.trim() !== "Approved."
+  const mine = (r: Reply) => !r.agent && r.kind !== "approval" && r.text.trim() !== "Approved."
   if (upto !== null) return replies.filter((r) => mine(r) && Number(r.id) > Number(upto))
   const last = replies.findLastIndex((r) => r.agent)
   return replies.slice(last + 1).filter(mine)

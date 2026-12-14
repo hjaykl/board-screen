@@ -30,7 +30,7 @@ function filled() {
     roots.set(x.id, x)
   const reply = (id: string, text: string, labels: Record<string, string>) => ({ ...m(id, text, labels, false), re: "4" }) as MessageView
   ;(store as any).threads.set("3", new Map())
-  ;(store as any).threads.set("4", new Map([["40", reply("40", `${LONG}\n\n- one \`code\`\n- two`, { author: "claude", kind: "summary" })]]))
+  ;(store as any).threads.set("4", new Map([["40", reply("40", `${LONG}\n\n- one \`code\`\n- two`, { author: "claude" })]]))
   return { store, watcher: new Watcher(store) }
 }
 
@@ -90,9 +90,8 @@ test("a drag over a thread copies its header and its whole messages as their sou
       "- two",
     ].join("\n"),
   ])
-  // Not the state line, the ◑ mark, the field's gutter, or the hints.
+  // Not the state line, the field's gutter, or the hints.
   expect(copied[0]).not.toContain("In Review")
-  expect(copied[0]).not.toContain("◑")
   expect(copied[0]).not.toContain("▌")
   expect(after).toContain("› copied 10 lines")
   expect(selected).toBe(true) // it stays highlighted

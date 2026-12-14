@@ -55,8 +55,9 @@ export type Project = {
   updateAt: string | null
 }
 
-// summary: the agent's handoff to review; verdict: a reviewer's (approve, changes, unclear)
-export type Reply = { id: string; who: string; agent: boolean; kind: string | null; text: string; at: string; version: number; summary?: boolean; verdict?: string }
+// summary: the agent's handoff to review; verdict: a reviewer's (approve, changes, unclear), round
+// which review it was; labels: all of them, which an event line reads (src/events.ts)
+export type Reply = { id: string; who: string; agent: boolean; kind: string | null; text: string; at: string; version: number; summary?: boolean; verdict?: string; round?: number; labels?: Record<string, string> }
 
 const asStatus = (s: string | undefined): Status => ((STATUSES as readonly string[]).includes(s ?? "") ? (s as Status) : "todo")
 
@@ -110,7 +111,7 @@ export function toProject(root: MessageView, last: MessageView | null): Project 
 export function toReply(m: MessageView): Reply | null {
   if (m.deleted) return null
   const agent = m.labels?.author ?? null
-  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, kind: m.labels?.kind ?? null, text: m.text, at: m.createdAt, version: m.version, ...(m.labels?.kind === "summary" ? { summary: true } : {}), ...(m.labels?.kind === "review" && m.labels.verdict ? { verdict: m.labels.verdict } : {}) }
+  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, kind: m.labels?.kind ?? null, text: m.text, at: m.createdAt, version: m.version, ...(m.labels?.kind === "summary" ? { summary: true } : {}), ...(m.labels?.kind === "review" && m.labels.verdict ? { verdict: m.labels.verdict } : {}), ...(m.labels?.kind === "review" && Number(m.labels.round) ? { round: Number(m.labels.round) } : {}), labels: m.labels ?? {} }
 }
 
 /** Keep the newer of each message, by `version` (the board's guide: views arrive in any order). */

@@ -15,6 +15,7 @@ import { COLUMNS, FILTER_FIELDS, ago, blockedMark, firstLine, blockerChoices, fi
 import { stoppedLine, stoppedQuestion, type Choice } from "../resurrect"
 import { askedNote } from "../review"
 import { stuckMark, stuckText } from "../stuck"
+import { clock, threadItems, verdictMark, type ThreadItem, type Tone } from "../events"
 import type { Store } from "../store"
 import { hisReview, type Live, type RunnerAlert, type Watcher } from "../watch"
 import { SPIN, fit, pad, t } from "./theme"
@@ -66,6 +67,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const [changes, setChanges] = useState(false) // the field is open for what to change (x): sending it asks for changes
   const [rel, setRel] = useState<{ id: string; at: number } | null>(null) // the highlighted relation line in a thread (r)
   const [msgAt, setMsgAt] = useState<{ id: string; at: number } | null>(null) // the focused message in a thread ({ }), what y copies
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set()) // event lines opened (enter): reply IDs
   const scroll = useRef<ScrollBoxRenderable>(null)
   // The filter row: team and repo (the project is the board view's own) and the / search. Kept
   // across board views, and shown on each, so what's hidden is never a surprise.
@@ -117,9 +119,10 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const relAt = rel && threadIssue && rel.id === threadIssue.id && rel.at < relations.length ? rel.at : null
   const blockFor = blocking ? (byId.get(blocking.id) ?? null) : null
   const choices = blockFor ? blockerChoices(issues, blockFor, blocking!.query) : []
-  // The thread's messages, oldest first: the issue's own text, then its replies. { } walk them.
-  const messages: { id: string; text: string }[] = threadIssue
-    ? [{ id: threadIssue.id, text: threadIssue.body || threadIssue.title }, ...(store.replies(threadIssue.id) ?? []).map((r) => ({ id: r.id, text: r.text }))]
+  // The thread's messages, oldest first: the issue's own text, then its replies as the thread shows
+  // them (an approval and its landing are one line). { } walk them.
+  const messages: { id: string; text: string; fold?: boolean }[] = threadIssue
+    ? [{ id: threadIssue.id, text: threadIssue.body || threadIssue.title }, ...threadItems(store.replies(threadIssue.id) ?? []).map((it) => ({ id: it.reply.id, text: it.reply.text, fold: it.type === "event" && it.fold !== null }))]
     : []
   const msgFocus = msgAt && threadIssue && msgAt.id === threadIssue.id && msgAt.at < messages.length ? msgAt.at : null
   const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness }, history)
@@ -225,6 +228,8 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     const f = reviewFacts(store.replies(n.issue.id) ?? [])
     return { ...f, diff: watcher.diffSize(n.issue, cwdFor(n.issue)) }
   }
+  // A card in In Review shows the reviewer's latest verdict (src/events.ts), from its thread.
+  const verdictOf = (i: Issue) => (i.status === "review" ? verdictMark(store.replies(i.id) ?? []) : null)
   // A stuck agent's row says why (src/stuck.ts); one whose tab is gone, what bringing it back offers.
   const reason = (n: NeedsYou) => (n.issue.stuck ? stuckText(n.issue.stuck, { turnAt: n.issue.turnAt, resurrect: watcher.choice(n.issue).resurrect }) : "")
   const review = (i: Issue) => {
@@ -530,6 +535,15 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
         const m = messages[msgFocus ?? messages.length - 1]
         return m ? copy(m.text) : undefined
       }
+      // enter on an event line with something folded under it opens (or folds) it.
+      if (k === "return" && msgFocus !== null && messages[msgFocus]?.fold) {
+        const id = messages[msgFocus]!.id
+        return setUnfolded((s) => {
+          const n = new Set(s)
+          if (!n.delete(id)) n.add(id)
+          return n
+        })
+      }
       if (k === "i" || k === "return") return (setChanges(false), setMode("insert"))
       if (k === "x" && threadIssue) {
         if (!hisReview(threadIssue)) return setNote({ text: `${threadIssue.key} isn't in your review: x requests changes on one that is` })
@@ -623,7 +637,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
   else if (view.kind === "home") body = <Home needs={needs} alerts={watcher.alerts} facts={facts} reason={reason} rows={rows} row={homeRow} width={width} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
-    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} byId={byId} changes={changes} />
+    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} unfolded={unfolded} byId={byId} changes={changes} />
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
   else if (split && threadIssue) {
     const boardH = focusThread ? 1 : Math.floor(bodyH / 2)
@@ -633,16 +647,16 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
           {focusThread ? (
             <text fg={t.dim} selectable={false}>{fit(columns.map((c) => `${c.icon} ${c.name} ${c.issues.length}`).join("   "), width - 2)}</text>
           ) : (
-            <Board columns={columns} selected={selected} width={width} height={boardH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} frame={frame} />
+            <Board columns={columns} selected={selected} width={width} height={boardH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} />
           )}
         </box>
         <box height={1} flexShrink={0}>
           <text fg={focusThread ? t.accent : t.faint} selectable={false}>{"─".repeat(width)}</text>
         </box>
-        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} byId={byId} changes={changes} />
+        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} unfolded={unfolded} byId={byId} changes={changes} />
       </box>
     )
-  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} frame={frame} empty={boardProject} filtered={!!(filt.query.trim() || filt.team || filt.repo)} />
+  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} empty={boardProject} filtered={!!(filt.query.trim() || filt.team || filt.repo)} />
 
   return (
     <box flexDirection="column" width={width} height={height}>
@@ -853,28 +867,40 @@ function Tabs({ at }: { at: Tab }) {
 
 type Column = (typeof COLUMNS)[number] & { issues: Issue[] }
 
-export function mark(i: Issue, live: Live | null, frame: number, reviewing: Live | null = null, keyOf: (id: string) => string = (id) => `#${id}`): { s: string; c: string | undefined } {
+/** A card's mark: one, by rank (the board-design brief's table). In Review it may carry the
+ *  reviewer's latest verdict as `v`, shown after it (`● you ✓ claude`), unless something live
+ *  (a question, merging, stuck, a new review running) outranks it. */
+export function mark(
+  i: Issue,
+  live: Live | null,
+  frame: number,
+  reviewing: Live | null = null,
+  keyOf: (id: string) => string = (id) => `#${id}`,
+  verdict: { s: string; verdict: string } | null = null,
+): { s: string; c: string | undefined; v?: { s: string; c: string | undefined } } {
+  const v = i.status === "review" && verdict ? { v: { s: verdict.s, c: verdict.verdict === "approve" ? t.working : t.you } } : {}
   if (live?.state === "blocked") return { s: `⚠ ${live.msg ?? "asks"}`, c: t.you }
   if (reviewing?.state === "blocked") return { s: `⚠ reviewer: ${reviewing.msg ?? "asks"}`, c: t.you }
   if (i.merging) return { s: `${SPIN[frame % SPIN.length]} merging`, c: t.working }
   // Stuck (the runner's judgement, src/stuck.ts): the reason is its mark.
   if (i.stuck && i.status !== "done" && i.status !== "canceled") return { s: stuckMark(i.stuck, { turnAt: i.turnAt }), c: i.stuck.kind === "gone" ? t.bad : t.you }
-  if (i.waitingYou) return { s: "● you", c: t.you }
-  if (i.status === "review" && i.review === "team") return { s: "◇ team", c: t.dim }
-  if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", c: t.dim }
+  if (i.waitingYou) return { s: "● you", c: t.you, ...v }
+  if (i.status === "review" && i.review === "team") return { s: "◇ team", c: t.dim, ...v }
+  if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", c: t.dim, ...v }
   if (reviewing) return { s: `${SPIN[frame % SPIN.length]} reviewing`, c: t.working }
   // Who has its review, when nothing live says more.
-  if (i.status === "review" && i.review === "you") return { s: "● you", c: t.you }
+  if (i.status === "review" && i.review === "you") return { s: "● you", c: t.you, ...v }
   if (i.status === "review" && i.review === "agent") return { s: "◇ reviewer", c: t.dim }
   if (live?.state === "working") return { s: `${SPIN[frame % SPIN.length]} ${i.agent ?? "agent"}`, c: t.working }
   if (live && (live.state === "error" || live.state === "gone") && i.status !== "done") return { s: "✕ stopped", c: t.bad }
   const blocked = blockedMark(i, keyOf)
   if (blocked) return { s: blocked, c: t.dim }
+  if ("v" in v) return { s: "", c: t.dim, ...v } // in review, nothing else to say: the verdict alone
   if (i.agent) return { s: `◇ ${i.agent}`, c: t.dim }
   return { s: "", c: t.dim }
 }
 
-function Board(p: { columns: Column[]; selected: Issue | null; width: number; height: number; narrow: boolean; watcher: Watcher; keyOf: (id: string) => string; frame: number; empty?: string | null; filtered?: boolean }) {
+function Board(p: { columns: Column[]; selected: Issue | null; width: number; height: number; narrow: boolean; watcher: Watcher; keyOf: (id: string) => string; verdictOf: (i: Issue) => { s: string; verdict: string } | null; frame: number; empty?: string | null; filtered?: boolean }) {
   const total = p.columns.reduce((n, c) => n + c.issues.length, 0)
   const backlog = p.columns.length === 1 && p.columns[0]!.status === "backlog"
   if (!total && p.filtered) return <text fg={t.dim}>Nothing here matches. esc drops the search · f changes the filter.</text>
@@ -895,13 +921,13 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
           if ("head" in l) return <text key={`h-${l.head.status}`} fg={t.dim} selectable={false}>{`${l.head.icon} ${l.head.name} ${l.head.issues.length}`}</text>
           const i = l.issue
           const on = p.selected?.id === i.id
-          const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf)
+          const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf, p.verdictOf(i))
           return (
             <box key={i.id} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
               <text fg={on ? t.accent : t.faint} selectable={false}>{on ? "▌" : " "}</text>
               {keyW ? <text fg={t.dim}>{pad(i.key, keyW)}</text> : null}
               <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, p.width - 22 - keyW), p.width - 20 - keyW)}</text>
-              <text fg={m.c} selectable={false}>{m.s}</text>
+              <MarkText m={m} w={p.width} />
             </box>
           )
         })}
@@ -922,7 +948,7 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
             <text fg={t.faint} selectable={false}>{from > 0 ? `  ↑ ${from} more` : ""}</text>
             {shown.map((i) => {
               const on = p.selected?.id === i.id
-              const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf)
+              const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf, p.verdictOf(i))
               return (
                 <box key={i.id} flexDirection="row" height={3}>
                   <box flexDirection="column" height={2} backgroundColor={on ? t.selBg : undefined}>
@@ -932,7 +958,7 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
                     <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, colW - 3), colW - 2)}</text>
                     <box flexDirection="row" height={1}>
                       <text fg={t.dim}>{pad(i.key, 9)}</text>
-                      <text fg={m.c} selectable={false}>{pad(fit(m.s, colW - 12), colW - 11)}</text>
+                      <MarkText m={m} w={colW - 11} />
                     </box>
                   </box>
                 </box>
@@ -943,6 +969,19 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
         )
       })}
     </box>
+  )
+}
+
+/** A card's mark and, after it, the verdict it carries: `● you ✓ claude`, cut to `w` cells. */
+function MarkText({ m, w }: { m: ReturnType<typeof mark>; w: number }) {
+  const s = fit(m.s, w)
+  const gap = m.s && m.v ? " " : ""
+  const v = m.v ? fit(m.v.s, w - Bun.stringWidth(s) - gap.length) : ""
+  return (
+    <text selectable={false}>
+      <span fg={m.c}>{s}</span>
+      {v ? <span fg={m.v!.c}>{gap + v}</span> : null}
+    </text>
   )
 }
 
@@ -981,6 +1020,7 @@ function Thread(p: {
   relations: Relation[]
   relAt: number | null
   msgAt: number | null
+  unfolded: Set<string>
   byId: Map<string, Issue>
   changes?: boolean // the field is open for what to change (x)
 }) {
@@ -1025,9 +1065,13 @@ function Thread(p: {
       <scrollbox ref={p.scroll} flexGrow={1} stickyScroll stickyStart="bottom">
         <Message id={issue.id} who="jacob" agent={false} at={issue.createdAt} text={issue.body || issue.title} on={p.msgAt === 0} />
         {replies === null ? <text fg={t.dim}>Reading the thread…</text> : null}
-        {(replies ?? []).map((r, k) => (
-          <Message key={r.id} id={r.id} who={r.who} agent={r.agent} at={r.at} text={r.text} summary={r.summary} on={p.msgAt === k + 1} />
-        ))}
+        {threadItems(replies ?? []).map((it, k) =>
+          it.type === "event" ? (
+            <Event key={it.reply.id} item={it} open={p.unfolded.has(it.reply.id)} on={p.msgAt === k + 1} width={p.width} />
+          ) : (
+            <Message key={it.reply.id} id={it.reply.id} who={it.reply.who} agent={it.reply.agent} at={it.reply.at} text={it.reply.text} on={p.msgAt === k + 1} />
+          ),
+        )}
         {live?.state === "working" ? <Steps live={live} frame={p.frame} width={p.width} what="working" /> : null}
         {reviewing ? <Steps live={reviewing} frame={p.frame} width={p.width} what={`${reviewer} reviewing`} /> : null}
       </scrollbox>
@@ -1089,7 +1133,7 @@ const statusName = (s: Status) => COLUMNS.find((c) => c.status === s)?.name ?? s
 /** A message in a thread: who wrote it and when, then its Markdown. The ids are what copying
  *  looks for (`copy.ts`): a selection over all of its body copies its source. `on` when { } has
  *  focused it (y copies it). */
-function Message({ id, who, agent, at, text, summary, on }: { id: string; who: string; agent: boolean; at: string; text: string; summary?: boolean; on?: boolean }) {
+function Message({ id, who, agent, at, text, on }: { id: string; who: string; agent: boolean; at: string; text: string; on?: boolean }) {
   return (
     <box id={MSG + id} flexDirection="row" paddingBottom={1}>
       <text fg={t.accent} selectable={false} width={1} flexShrink={0}>{on ? "▌" : ""}</text>
@@ -1099,11 +1143,41 @@ function Message({ id, who, agent, at, text, summary, on }: { id: string; who: s
             {who}
           </text>
           <text selectable={false}>
-            {summary ? <span fg={t.dim}>{"  ◑ ready for review"}</span> : null}
             <span fg={t.faint}>{`  ${ago(at)}`}</span>
           </text>
         </box>
         <Markdown text={text} />
+      </box>
+    </box>
+  )
+}
+
+const TONE: Record<Tone, string | undefined> = { good: t.working, bad: t.bad, warn: t.you, handoff: t.accent }
+
+/** An event in a thread (src/events.ts): one line in its own colour, `✓ you approved · merged into
+ *  main (3 commits) · 20:05`, with its longer text folded under it: `▸ findings: …`, enter (once
+ *  { } has focused it) opens it. */
+export function Event({ item, open, on, width }: { item: Extract<ThreadItem, { type: "event" }>; open: boolean; on?: boolean; width: number }) {
+  const { reply: r, fold } = item
+  const c = TONE[item.tone]
+  const preview = fold ? `: ${fold.text.split("\n").find((l) => l.trim())?.replace(/^[#>*\s-]+/, "").replace(/\*\*/g, "") ?? ""}` : ""
+  return (
+    <box id={MSG + r.id} flexDirection="row" paddingBottom={1}>
+      <text fg={t.accent} selectable={false} width={1} flexShrink={0}>{on ? "▌" : ""}</text>
+      <box flexDirection="column" flexGrow={1}>
+        <box id={MSG_HEAD + r.id} flexDirection="row" height={1}>
+          <text fg={c}>{fit(`${item.icon} ${item.line}`, width - 12)}</text>
+          <text fg={t.faint} selectable={false}>{` · ${clock(r.at)}`}</text>
+        </box>
+        {fold && !open ? (
+          <text fg={t.dim} selectable={false} paddingLeft={2}>{fit(`▸ ${fold.label}${preview}`, width - (on ? 19 : 5)) + (on ? "  enter opens" : "")}</text>
+        ) : null}
+        {fold && open ? (
+          <box flexDirection="column" paddingLeft={2}>
+            <text fg={t.dim} selectable={false}>{`▾ ${fold.label}${on ? "  enter folds" : ""}`}</text>
+            <Markdown text={fold.text} />
+          </box>
+        ) : null}
       </box>
     </box>
   )

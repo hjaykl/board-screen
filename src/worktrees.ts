@@ -3,21 +3,13 @@
 // $WT_ROOT to move it) so `wt open` still finds them by hand; nothing here calls wt, and nothing here
 // knows about Rex.
 
-import { execFile } from "node:child_process"
 import { existsSync, mkdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, join } from "node:path"
+import { git } from "./git"
 
 export const ROOT = process.env.WT_ROOT ?? join(homedir(), "Dev/.worktrees")
 
-function git(cwd: string, args: string[], timeout = 60000): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile("git", args, { cwd, timeout, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
-      if (err) reject(new Error(`git ${args[0]}: ${(stderr || err.message).trim().split("\n").pop()}`))
-      else resolve(stdout.trim())
-    })
-  })
-}
 const ok = (p: Promise<unknown>) => p.then(() => true, () => false)
 const hasRef = (repo: string, ref: string) => ok(git(repo, ["show-ref", "--verify", "--quiet", ref]))
 

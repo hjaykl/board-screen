@@ -9,16 +9,10 @@
 // node_modules linked when the lockfile is the same, else `npm ci`), set up again when the package
 // files change.
 
-import { execFile } from "node:child_process"
 import { existsSync, lstatSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, mkdirSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
+import { git } from "./git"
 import { runHook } from "./hooks"
-
-function git(cwd: string, args: string[], timeout = 60000): Promise<string> {
-  return new Promise((resolve, reject) =>
-    execFile("git", args, { cwd, timeout, maxBuffer: 8 << 20 }, (err, out, stderr) => (err ? reject(new Error(`git ${args[0]}: ${(stderr || err.message).trim().split("\n").pop()}`)) : resolve(out.trim()))),
-  )
-}
 
 export const slots = (dir: string) => [join(dir, "runner", "a"), join(dir, "runner", "b")] as const
 export const pinnedLink = (dir: string) => join(dir, "runner-checkout")

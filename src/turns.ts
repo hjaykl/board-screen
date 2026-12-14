@@ -3,7 +3,9 @@
 // agent work on its own). It goes when the turn's reply is posted. Pure, so it can be tested.
 
 export const TURN = "turn.at"
-export const GONE_AFTER = 15000 // a turn whose agent's pane is gone this long has ended
+/** A turn whose agent's pane has been gone this long has ended. (Not src/stuck.ts's GONE_AFTER:
+ *  how long a missing pane takes to count as stuck.) */
+export const TURN_ENDS_AFTER_GONE = 15000
 
 /** What to do about one agent at a look. `state` is its Rex state (or "gone": no pane), `since`
  *  when Rex last saw that state change.
@@ -14,7 +16,7 @@ export function judge(o: { turnAt: string | null; state: string; since?: string;
   if (o.turnAt === null) return o.state === "working" ? "start" : null
   const at = Date.parse(o.turnAt)
   if (Number.isNaN(at)) return "end" // a broken label: close it rather than hold the issue working forever
-  if (o.state === "gone") return o.now - at > GONE_AFTER ? "end" : null
+  if (o.state === "gone") return o.now - at > TURN_ENDS_AFTER_GONE ? "end" : null
   // Done or error set after the turn started. Blocked is a question in the agent's tab (trust, a
   // permission): the turn goes on once Jacob answers it there.
   const over = o.state === "done" || o.state === "error"

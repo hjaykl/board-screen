@@ -8,6 +8,7 @@ import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { focus, listAgents, steps, type AgentRow, type Step } from "./agents"
+import { git } from "./git"
 import { andList, branchOf, cantMove, sessionName, type Issue, type Status } from "./model"
 import { maxAgents, startNote, working } from "./starting"
 import { enqueue, ensureRunner, failing, readDown, readStatus, readUpdate, restartRunner, runnerPid } from "./requests"
@@ -57,7 +58,7 @@ export class Watcher {
   version = 0
 
   constructor(private store: Store) {
-    this.startSha = gitOut(new URL("..", import.meta.url).pathname, ["rev-parse", "HEAD"]).catch(() => null)
+    this.startSha = git(new URL("..", import.meta.url).pathname, ["rev-parse", "HEAD"], 10000).catch(() => null)
   }
 
   subscribe = (fn: () => void) => {
@@ -183,7 +184,7 @@ export class Watcher {
     const here = new URL("..", import.meta.url).pathname
     void this.startSha.then(async (start) => {
       if (!start) return
-      const files = (await gitOut(here, ["diff", "--name-only", `${start}...refs/heads/main`])).split("\n").filter(Boolean)
+      const files = (await git(here, ["diff", "--name-only", `${start}...refs/heads/main`], 10000)).split("\n").filter(Boolean)
       if (touchesScreen(files)) {
         this.newVersion = true
         this.changed()
@@ -480,8 +481,4 @@ export function notesWarning(issue: Issue, running: boolean, hunkOpen: string | 
   if (!running) return `${issue.key}'s agent isn't running, so Hunk sends your notes to this session's listener, not to it`
   if (hunkOpen !== null && !hunkOpen.includes("HUNK_AGENT")) return `this hunk-open can't send notes to ${issue.key}'s agent (it needs the dotfiles' HUNK_AGENT change): they go to this session's listener`
   return null
-}
-
-function gitOut(cwd: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => execFile("git", args, { cwd, timeout: 10000 }, (err, out) => (err ? reject(err) : resolve(out.trim()))))
 }

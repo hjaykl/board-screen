@@ -646,7 +646,7 @@ test("C makes a sub-issue: in its parent's team, labelled parent=, shown under i
   }
   const f = await frame(120, 30, [...ON_PARENT, "C", "N", "e", "w", "return"], made)
   console.log(f)
-  expect(calls).toEqual([{ team: "DEV", title: "New", labels: { parent: "10" } }])
+  expect(calls).toEqual([{ team: "DEV", title: "New", labels: { parent: "10" } }]) // DEV-10 names no repo
   expect(f).toMatch(/▾ Sub-issues and folds/)
   expect(f).toMatch(/○ DEV-8/)
   expect(f).toContain("DEV-8 is a sub-issue of DEV-10")
@@ -656,4 +656,22 @@ test("C makes a sub-issue: in its parent's team, labelled parent=, shown under i
   expect(calls).toEqual([{ team: "DEV", title: "New", labels: { parent: "6", status: "backlog" } }])
   const done = await frame(120, 30, ["b", "l", "l", "l", "C"], made)
   expect(done).toContain("DEV-5 is done: more work is a follow-up issue, not a sub-issue")
+})
+
+test("C copies the parent's repo, so the sub-issue's agent works where the parent's branch is", async () => {
+  const made = withSubs({ "10": { repo: "lab" } })
+  const calls: Record<string, string>[] = []
+  ;(made.store as any).createIssue = async (_t: unknown, _title: string, labels: Record<string, string>) => (calls.push(labels), null)
+  await frame(120, 30, [...ON_PARENT, "C", "N", "e", "w", "return"], made)
+  expect(calls).toEqual([{ parent: "10", repo: "lab" }])
+})
+
+test("C on a Home Needs-you row makes a sub-issue of its issue", async () => {
+  const made = withSubs()
+  const calls: Record<string, string>[] = []
+  ;(made.store as any).createIssue = async (_t: unknown, _title: string, labels: Record<string, string>) => (calls.push(labels), null)
+  const f = await frame(120, 30, ["C"], made)
+  expect(f).toContain("New sub-issue of DEV-3 Message field keeps history")
+  await frame(120, 30, ["C", "N", "e", "w", "return"], made)
+  expect(calls).toEqual([{ parent: "3" }])
 })

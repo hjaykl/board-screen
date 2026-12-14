@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, type Config } from "../config"
 import type { History } from "../field"
-import { COLUMNS, FILTER_FIELDS, ago, ancestorIs, blockedMark, family, foldRows, subIssues, firstLine, blockerChoices, filterValues, matchesQuery, needsYou, nextStatus, passes, projectRows, reviewFacts, type Filter, type FilterField, type Issue, type NeedsYou, type Project, type Status } from "../model"
+import { COLUMNS, FILTER_FIELDS, ago, ancestorIs, blockedMark, family, foldRows, repoOf, subIssues, firstLine, blockerChoices, filterValues, matchesQuery, needsYou, nextStatus, passes, projectRows, reviewFacts, type Filter, type FilterField, type Issue, type NeedsYou, type Project, type Status } from "../model"
 import { stoppedLine, stoppedQuestion, type Choice } from "../resurrect"
 import { askedNote } from "../review"
 import { stuckMark, stuckText } from "../stuck"
@@ -226,7 +226,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     setAsk({ text: q.question, yes: () => void watcher.move(i, s, cwdFor(i), q.drop) })
     setMode("confirm")
   }
-  const cwdFor = (i: Issue) => repoCwd(config, store.labelOf(i.id, "repo"))
+  const cwdFor = (i: Issue) => repoCwd(config, store.labelOf(i.id, "repo") ?? repoOf(i, byId)) // a sub-issue's, its parent's
   // Approving merges (the runner lands it); it asks first when the issue still waits on others.
   const approve = (i: Issue) => {
     if (i.merging) return setNote({ text: `${i.key} is already being merged`, bad: true })
@@ -359,10 +359,12 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     const parent = subOf ? (byId.get(subOf) ?? null) : null
     setSubOf(null)
     if (subOf) {
-      // A sub-issue: in its parent's team, labelled parent=<id>; it takes its parent's project and
-      // repo from the parent (no labels of its own), and waits in the backlog with a backlog parent.
+      // A sub-issue: in its parent's team, labelled parent=<id> and with its parent's repo (so its
+      // agent works where the parent's branch is); its project comes from the parent. It waits in
+      // the backlog with a backlog parent.
       if (!parent) return setNote({ text: "its parent is gone from the board", bad: true })
-      const made = await store.createIssue(parent.team, title, { parent: parent.id, ...(parent.status === "backlog" ? { status: "backlog" } : {}) })
+      const repo = repoOf(parent, byId)
+      const made = await store.createIssue(parent.team, title, { parent: parent.id, ...(repo ? { repo } : {}), ...(parent.status === "backlog" ? { status: "backlog" } : {}) })
       if (!made) return
       setOpen((s) => new Set(s).add(parent.id))
       setSel(made.id)
@@ -594,6 +596,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
         else if (rows[homeRow - needs.length]) go({ kind: "board", project: rows[homeRow - needs.length]!.project.slug, tab: "board" })
       } else if (k === "c") startNew()
       else if (k === "y" && target) copy(issueText(target)) // a Needs-you row; a project row has no issue
+      else if (k === "C" && target) startNew(target) // a sub-issue of a Needs-you row's issue
       return
     }
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { MessageView } from "@vercel/board"
-import { ancestorIs, andList, blockedMark, family, foldRows, parentId, subIssues, blockerChoices, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, toProject, type Issue, type Team } from "../src/model"
+import { ancestorIs, andList, blockedMark, family, foldRows, parentId, repoOf, subIssues, blockerChoices, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, toProject, type Issue, type Team } from "../src/model"
 
 const team: Team = { channel: "dev", key: "DEV", name: "Dev" }
 let v = 1
@@ -185,6 +185,13 @@ describe("sub-issues and folds", () => {
     expect(foldRows([parent, issue("20")], m, new Set()).map((r) => r.issue.id)).toEqual(["10", "20"])
     expect(foldRows([parent, issue("20")], m, new Set(["10"])).map((r) => `${r.issue.id}:${r.depth}`)).toEqual(["10:0", "11:1", "12:1", "13:1", "20:0"])
     expect(foldRows([parent], m, new Set(["10", "12"])).map((r) => `${r.issue.id}:${r.depth}`)).toEqual(["10:0", "11:1", "12:1", "15:2", "13:1"])
+  })
+
+  test("a sub-issue works in its own repo, else its parent's, else its grandparent's", () => {
+    const byId = new Map([issue("1", { repo: "lab" }), issue("2", { parent: "1" }), issue("3", { parent: "2" }), issue("4", { parent: "1", repo: "other" })].map((i) => [i.id, i]))
+    expect(repoOf(byId.get("3")!, byId)).toBe("lab")
+    expect(repoOf(byId.get("4")!, byId)).toBe("other")
+    expect(repoOf(issue("9"), byId)).toBe(null)
   })
 
   test("an issue's ancestors are walked up, and a parent label that loops stops", () => {

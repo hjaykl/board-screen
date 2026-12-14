@@ -125,6 +125,24 @@ test("a new worktree is set up before its agent starts", async () => {
   expect(w.store.labels).toMatchObject({ "rex.block": "block:1", branch: "issue-7" })
 })
 
+test("a sub-issue with no repo of its own starts in its parent's repo, from its parent's branch (DEV-90)", async () => {
+  const { Runner } = await import("../src/runner")
+  const w = world()
+  writeFileSync(join(w.tmp, "ok"), "")
+  Bun.spawnSync(["git", "branch", "issue-6"], { cwd: w.repo })
+  const parent = { ...issue, id: "6", key: "DEV-6", status: "progress", repo: "proj" }
+  const sub = { ...issue, agent: "claude", parent: "6", repo: null, blockedBy: [] }
+  w.store.issues = () => [parent, sub] as unknown as Issue[]
+  w.store.labelOf = (id: string, k: string) => (id === "6" ? ((parent as any)[k] ?? null) : (w.store.labels[k] ?? null))
+  mkdirSync(w.state, { recursive: true })
+  // cwd is elsewhere: a start there would be the wrong folder.
+  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { proj: w.repo }, cwd: temp("elsewhere") }, w.state, w.root)
+  await runner.tick()
+  await runner.started()
+  expect(spawned).toHaveLength(1)
+  expect(spawned[0]).toMatchObject({ cwd: join(w.root, "proj", "issue-7") })
+})
+
 test("a failing setup stops the start and says why in the thread; started again, it runs again", async () => {
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")

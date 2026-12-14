@@ -61,7 +61,7 @@ import { deliver, Undelivered } from "./deliver"
 import { cwdFor, type Config } from "./config"
 import { runHook, type HookRun } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
-import { andList, branchOf, isOn, needsCompleting, sessionName, type Issue } from "./model"
+import { andList, branchOf, isOn, needsCompleting, repoOf, sessionName, type Issue } from "./model"
 import { pinnedLink } from "./checkout"
 import { done, pending, stateDir, writeAnswer, writeStatus, type Request } from "./requests"
 import { threadMarkdown } from "./thread"
@@ -353,7 +353,8 @@ export class Runner {
     await this.startLanding(issue, this.repoOf(issue), by).catch((err) => this.fail(`couldn't merge ${issue.key}: ${(err as Error).message}`))
   }
 
-  private repoOf = (issue: Issue) => cwdFor(this.config, this.store.labelOf(issue.id, "repo"))
+  // Its own repo label, else its parent's: a sub-issue works where its parent does.
+  private repoOf = (issue: Issue) => cwdFor(this.config, this.store.labelOf(issue.id, "repo") ?? repoOf(issue, new Map(this.store.issues().map((i) => [i.id, i]))))
 
   /** Watches each reviewer's turn as turns() does a worker's: when it ends, its verdict is acted on. */
   private reviews() {

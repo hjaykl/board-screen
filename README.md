@@ -69,7 +69,7 @@ own links the main checkout's `node_modules` (falling back to `npm ci`).
 | done | its task completed, so what needs it turns ready. Final: the board can't reopen a completed task, so more work is a follow-up issue, and In Review is the last column an issue moves back out of |
 | a project | a thread labelled `kind=project` and `project=<slug>`; first line its name, the rest its description; its latest reply is the update Home and its view show; label `branch=<name>` its branch |
 | an issue's project | label `project=<slug>` |
-| a sub-issue | label `parent=<id>` (`DEV-90` works too); it takes its parent's project, repo and Rex session when it has none of its own |
+| a sub-issue | label `parent=<id>` (`DEV-90` works too); it takes its parent's project, repo (where its agent works, lands and is diffed) and Rex session when it has none of its own |
 | where its agent works | label `repo=<name>`, a folder from `repos`; else `cwd` |
 | its assignee | label `agent=<profile>` (`A`); its agent once started, `rex.block=<pane>`; `start=failed` when its last start failed |
 | its agent's conversation | label `resume`: the command that resumes it (`["claude","--resume","<id>"]`, plus the model and effort it ran with), copied from Rex's resume record while its pane is open; `sent.upto`: the board ID of the last of Jacob's replies it was sent |
@@ -496,8 +496,8 @@ still says so). `▸` before its title says it's folded, `▾` open.
 - A thread names its parent (`Part of DEV-10 …`) and lists its sub-issues with their status, above
   its blockers; `r` walks them all and `enter` opens one.
 - `C` (on a card, a thread or a Needs-you row) makes a sub-issue: in the parent's team, labelled
-  `parent=` and nothing else (project and repo come from the parent), in the backlog when the parent
-  is. The parent's fold opens to show it. A done or canceled issue takes none: more work is a
+  `parent=` and with the parent's `repo=` (its project comes from the parent), in the backlog when
+  the parent is. The parent's fold opens to show it. A done or canceled issue takes none: more work is a
   follow-up issue.
 - Folds are the screen's, not the board's: each starts folded.
 

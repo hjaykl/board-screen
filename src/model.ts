@@ -316,6 +316,15 @@ export function family(i: Issue, kids: Map<string, Issue[]>, you: Set<string>): 
   return { done: mine.filter((k) => k.status === "done").length, total: mine.length, you: you.has(i.id) || mine.some((k) => you.has(k.id)) }
 }
 
+/** Where an issue's agent works: its own `repo` label, else its parent's (and so on up), as a
+ *  sub-issue made with C carries none of its own. Null when none says. */
+export function repoOf(i: Issue, byId: Map<string, Issue>): string | null {
+  if (i.repo) return i.repo
+  let found: string | null = null
+  ancestorIs(i, byId, (p) => !!(found = p.repo))
+  return found
+}
+
 /** Whether any of an issue's parents, grandparents and so on is `on` (a parent label that loops
  *  stops where it started). */
 export function ancestorIs(i: Issue, byId: Map<string, Issue>, on: (p: Issue) => boolean): boolean {

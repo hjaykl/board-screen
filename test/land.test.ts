@@ -9,6 +9,7 @@ import { land, LandError, tail, testCommand } from "../src/land"
 import { isOn, needsYou, reviewFacts, type Issue, type Reply } from "../src/model"
 import { landedText, notLandedForWorker, Runner } from "../src/runner"
 import type { Store } from "../src/store"
+import { notesWarning } from "../src/watch"
 import { diffStat, diffText, ensure, parseShortstat } from "../src/worktrees"
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" }
@@ -272,4 +273,11 @@ test("a review row's facts: the summary's first line and the latest verdict", ()
   ]
   expect(reviewFacts(replies)).toEqual({ summary: "Approve merges", verdict: "approve", reviewer: "pi" })
   expect(reviewFacts([])).toEqual({ summary: null, verdict: null, reviewer: null })
+})
+
+test("gd says when Hunk's notes won't reach the issue's agent", () => {
+  const i = { key: "DEV-1" } as Issue
+  expect(notesWarning(i, true, 'win=$(... env ${HUNK_AGENT:+HUNK_AGENT="$HUNK_AGENT"} ...)')).toBeNull()
+  expect(notesWarning(i, true, "an older hunk-open")).toContain("needs the dotfiles' HUNK_AGENT change")
+  expect(notesWarning(i, false, "HUNK_AGENT")).toContain("isn't running")
 })

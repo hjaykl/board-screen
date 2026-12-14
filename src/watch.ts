@@ -4,6 +4,8 @@
 // the runner through the queue (src/requests.ts), and the screen starts the runner when none runs.
 
 import { execFile } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { focus, listAgents, steps, type AgentRow, type Step } from "./agents"
 import { andList, branchOf, cantMove, type Issue, type Status } from "./model"
 import { enqueue, readStatus, runnerPid, startRunner } from "./requests"
@@ -170,9 +172,12 @@ export class Watcher {
       return say(`couldn't diff ${issue.key}: ${(err as Error).message}`)
     }
     const block = this.blockOf(issue)
-    const env = { ...process.env, ...(block && this.rows.has(block) ? { HUNK_AGENT: block } : {}) }
+    const running = !!block && this.rows.has(block)
+    const env = { ...process.env, ...(running ? { HUNK_AGENT: block! } : {}) }
+    const warn = notesWarning(issue, running, hunkOpenScript())
     execFile("hunk-open", ["diff", `${base}...${branch}`], { cwd: dir, env, timeout: 20000 }, (err, _o, stderr) => {
       if (err) say(`couldn't open Hunk: ${(stderr || err.message).trim().split("\n").pop()}`)
+      else if (warn) say(warn)
     })
   }
 
@@ -288,4 +293,23 @@ export class Watcher {
     if (!row) return void ((this.local = `${issue.key} has no running agent`), this.changed())
     await focus(row).catch((err) => ((this.local = (err as Error).message), this.changed()))
   }
+}
+
+/** The installed hunk-open's text (the first on the PATH), or null when there is none. */
+function hunkOpenScript(): string | null {
+  for (const d of (process.env.PATH ?? "").split(":")) {
+    try {
+      return readFileSync(join(d, "hunk-open"), "utf8")
+    } catch {}
+  }
+  return null
+}
+
+/** Why Jacob's Hunk notes won't reach the issue's agent, or null when they will: it isn't running,
+ *  or the installed hunk-open predates HUNK_AGENT (the dotfiles' agent-send then picks the
+ *  session's listener, maybe another agent). */
+export function notesWarning(issue: Issue, running: boolean, hunkOpen: string | null): string | null {
+  if (!running) return `${issue.key}'s agent isn't running, so Hunk sends your notes to this session's listener, not to it`
+  if (hunkOpen !== null && !hunkOpen.includes("HUNK_AGENT")) return `this hunk-open can't send notes to ${issue.key}'s agent (it needs the dotfiles' HUNK_AGENT change): they go to this session's listener`
+  return null
 }

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { pickSession } from "../src/agents"
+import { pickSession, Undelivered, type AgentRow } from "../src/agents"
 import { done, enqueue, failing, FAILING_AFTER, lock, pending, readStatus, runnerPid, unlock } from "../src/requests"
 import type { MessageView } from "@vercel/board"
 import { toIssue, type Team } from "../src/model"
@@ -133,9 +133,10 @@ function fakeStore(issues: { id: string; key: string; status: string; labels: La
       keys.add(key)
       return { id: "m" }
     },
-    async label(id: string, set: Labels) {
+    async label(id: string, set: Labels, unset: string[] = []) {
       const i = issues.find((x) => x.id === id)!
       Object.assign(i.labels, set)
+      for (const k of unset) delete i.labels[k]
       if (set.status) i.status = set.status
     },
   }
@@ -362,4 +363,52 @@ test("rex do runs in an open session: $REX_SESSION's when it's open, else the fi
   expect(pickSession(sessions, "session:closed")).toBe("session:a")
   expect(pickSession(sessions)).toBe("session:a")
   expect(pickSession([])).toBeNull()
+})
+
+// DEV-832: a message from the thread that didn't reach the agent (its Enter lost in Claude Code's
+// prompt) left a turn open and sent.upto moved on, as if it had.
+function messaging(deliver: (row: AgentRow, text: string) => Promise<void>) {
+  const issues = [{ id: "7", key: "DEV-7", status: "progress", labels: { agent: "claude", "rex.block": "block:a", "sent.upto": "1" } as Labels }]
+  const { store, posted } = fakeStore(issues)
+  const r = new Runner(store as unknown as Store, CONFIG, stateDir(), undefined, { deliver })
+  const row: AgentRow = { block_id: "block:a", session_id: "s", state: "done", agent: "claude" }
+  ;(r as unknown as { rows: Map<string, AgentRow> }).rows = new Map([["block:a", row]])
+  return { r, labels: issues[0]!.labels, posted }
+}
+
+test("a message that arrives opens a turn and moves sent.upto", async () => {
+  const sent: string[] = []
+  const { r, labels, posted } = messaging(async (_row, text) => void sent.push(text))
+  await r.handle({ kind: "send", issue: "7", text: "what do you need from me? an approval?", upto: "2" })
+  await r.delivered()
+  expect(sent).toEqual(["what do you need from me? an approval?"])
+  expect(labels["turn.at"]).toBeString()
+  expect(labels["sent.upto"]).toBe("2")
+  expect(posted).toEqual([])
+})
+
+test("a message that doesn't arrive opens no turn, keeps sent.upto, and says why on the thread (DEV-832)", async () => {
+  const { r, labels, posted } = messaging(async () => {
+    throw new Undelivered("it reached the agent's prompt but wasn't submitted")
+  })
+  await r.handle({ kind: "send", issue: "7", text: "what do you need from me? an approval?", upto: "2" })
+  await r.delivered()
+  expect(labels["turn.at"]).toBeUndefined()
+  expect(labels["sent.upto"]).toBe("1")
+  expect(posted.map((p) => [p.text, p.labels])).toEqual([
+    ["Couldn't deliver your message: it reached the agent's prompt but wasn't submitted. Send it again.", { author: "runner", kind: "undelivered" }],
+  ])
+})
+
+test("messages to one agent go one at a time, in order", async () => {
+  const log: string[] = []
+  const { r } = messaging(async (_row, text) => {
+    log.push(`start ${text}`)
+    await Bun.sleep(text === "a" ? 20 : 0)
+    log.push(`end ${text}`)
+  })
+  await r.handle({ kind: "send", issue: "7", text: "a" })
+  await r.handle({ kind: "send", issue: "7", text: "b" })
+  await r.delivered()
+  expect(log).toEqual(["start a", "end a", "start b", "end b"])
 })

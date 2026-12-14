@@ -130,8 +130,11 @@ commits not on main: Done anyway?`), so nothing is dropped silently and work isn
 nobody looks at. Only `y` moves it: it drops what the issue waits on, says which in its thread, and
 clears up. Merging is approval's (below).
 
-Messages written in the thread go to the board, and then to the agent (`agent_send`). While an
-agent works, its steps show under the thread (read from its session file, never stored); when its
+Messages written in the thread go to the board, and then to the agent: pasted into its prompt once
+nobody is typing there (the dotfiles' `cli.lua send`), then looked for in its transcript (Claude
+Code) or its emptied prompt box (pi). One that was pasted but not submitted gets a second Enter;
+still not sent, it is cleared from the prompt, no turn opens, and the thread says "Couldn't deliver
+your message: <why>" (DEV-832). While an agent works, its steps show under the thread (read from its session file, never stored); when its
 turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob.
 `gt` brings the agent's tab into view: its full TUI is always there.
 

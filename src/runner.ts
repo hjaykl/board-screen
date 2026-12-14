@@ -52,7 +52,7 @@
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
-import { answer, closeTab, focusBlock, foreground, listAgents, paneExists, resume, send, spawn, typeInto, type AgentRow } from "./agents"
+import { answer, closeTab, deliver, focusBlock, foreground, listAgents, paneExists, resume, send, spawn, typeInto, Undelivered, type AgentRow } from "./agents"
 import { cwdFor, type Config } from "./config"
 import { runHook, type HookRun } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
@@ -80,6 +80,8 @@ export type RunnerDeps = {
   foreground: typeof foreground
   typeInto: (block: string, text: string) => Promise<boolean>
   focusBlock: (block: string) => Promise<boolean>
+  // Jacob's message, sent to the agent and checked to have arrived (throws Undelivered when not).
+  deliver: (row: AgentRow, text: string) => Promise<void>
 }
 
 export class Runner {
@@ -92,6 +94,7 @@ export class Runner {
   private landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
   private starts = new Map<string, Promise<void>>() // agents being started (worktree, setup, tab), by issue ID
   private goneSince = new Map<string, number>() // issues whose agent's pane Rex no longer lists: since when (ms)
+  private sends = new Map<string, Promise<void>>() // the last message queued per agent pane: one at a time there
   private running = false
   private error: string | null = null
   private errorAt: number | null = null
@@ -108,7 +111,7 @@ export class Runner {
     private worktreeRoot = worktrees.ROOT,
     deps: Partial<RunnerDeps> = {},
   ) {
-    this.deps = { pane: null, listAgents, paneExists, resume, foreground, typeInto, focusBlock, ...deps }
+    this.deps = { pane: null, listAgents, paneExists, resume, foreground, typeInto, focusBlock, deliver, ...deps }
   }
 
   /** Looks once a second until stopped. Never two looks at once: a slow start waits for the last. */
@@ -560,16 +563,34 @@ export class Runner {
     const block = this.blockOf(issue)
     if (!block || !this.rows.has(block)) throw new Error(`${issue.key}'s agent isn't running`)
     if (req.kind === "command") return void (await send(block, req.text))
-    // A message opens a turn first, so its end is after it.
+    // Delivering waits while someone types in the agent's prompt, then checks the message arrived:
+    // not something the runner's looks wait on. One message at a time per pane, in order.
+    const row = this.rows.get(block)!
+    const job = (this.sends.get(block) ?? Promise.resolve()).then(() => this.message(issue, row, req))
+    this.sends.set(block, job)
+    void job.finally(() => this.sends.get(block) === job && this.sends.delete(block))
+  }
+
+  /** Every message being delivered, done (for tests). */
+  async delivered() {
+    while (this.sends.size) await Promise.all(this.sends.values())
+  }
+
+  /** Jacob's message to an issue's agent. It opens a turn first, so the turn's end is after it; one
+   *  that doesn't arrive closes it again, and the thread says why (DEV-832). */
+  private async message(issue: Issue, row: AgentRow, req: Extract<Request, { kind: "send" }>) {
     await this.store.label(issue.id, { [TURN]: new Date().toISOString() })
     try {
-      await send(block, req.text)
-      if (req.upto) await this.store.label(issue.id, { [SENT_UPTO]: req.upto })
-      this.log(`sent ${issue.key} a message`)
+      await this.deps.deliver(row, req.text)
     } catch (err) {
       await this.store.label(issue.id, {}, [TURN])
-      throw err
+      const why = err instanceof Undelivered ? err.message : `the send failed (${(err as Error).message})`
+      this.fail(`couldn't deliver ${issue.key} a message: ${why}`)
+      await this.store.reply(issue.id, `Couldn't deliver your message: ${why}. Send it again.`, { author: "runner", kind: "undelivered" })
+      return
     }
+    if (req.upto) await this.store.label(issue.id, { [SENT_UPTO]: req.upto })
+    this.log(`sent ${issue.key} a message`)
   }
 
   /** The agent says its work is finished: its summary goes on the thread (labelled kind=summary,

@@ -8,7 +8,7 @@ import { Runner } from "../src/runner"
 import { blockersText, landedCommits, maxAgents, startNote, toStart, workerBrief, type StartFacts } from "../src/starting"
 import type { Store } from "../src/store"
 import { commits } from "../src/worktrees"
-import { landedText } from "../src/runner"
+import { landedText } from "../src/notes"
 
 const team = { channel: "dev", key: "DEV", name: "Dev" }
 let n = 0

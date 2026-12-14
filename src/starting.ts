@@ -89,7 +89,7 @@ export function startNote(i: Pick<Issue, "key" | "status" | "agent">, f: NoteFac
 /** What a finished blocker did, for the brief of an issue that waited on it. */
 export type BlockerWork = { key: string; title: string; summary: string | null; commits: string[] }
 
-/** The commits a landing put on its base, from the runner's note of it (landedText): its tip and
+/** The commits a landing put on its base, from the runner's note of it (src/notes.ts landedText): its tip and
  *  how many. Null when it says nothing landed (already on the base) or isn't such a note. */
 export function landedCommits(text: string): { to: string; commits: number } | null {
   const m = text.match(/fast-forwarded to ([0-9a-f]{7,40}) \((\d+) commits?\)/)

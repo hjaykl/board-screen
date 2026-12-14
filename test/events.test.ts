@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test"
 import { clock, isEvent, threadItems, verdictMark } from "../src/events"
 import type { Reply } from "../src/model"
-import { landedLabels } from "../src/runner"
+import { landedLabels } from "../src/notes"
 
 let n = 0
 const r = (text: string, labels: Record<string, string> = {}, who = "jacob"): Reply => ({

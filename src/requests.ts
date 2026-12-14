@@ -27,11 +27,14 @@ function writeAtomic(path: string, data: string) {
   renameSync(tmp, path)
 }
 
+let asked = 0 // this process's requests so far: orders two asked in the same millisecond
+
 export function enqueue(req: Request, dir = stateDir()) {
   const q = join(dir, "queue")
   mkdirSync(q, { recursive: true })
-  // Time first and zero-padded, so a sorted listing is the order they were asked in.
-  const name = `${String(Date.now()).padStart(15, "0")}-${crypto.randomUUID().slice(0, 8)}.json`
+  // Time first and zero-padded, then this process's count, so a sorted listing is the order they
+  // were asked in.
+  const name = `${String(Date.now()).padStart(15, "0")}-${String(asked++).padStart(9, "0")}-${crypto.randomUUID().slice(0, 8)}.json`
   writeAtomic(join(q, name), JSON.stringify(req))
 }
 

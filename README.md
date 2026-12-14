@@ -135,8 +135,9 @@ along with the runner's own (review findings, a merge error, /commands): pasted 
 nobody is typing there (the dotfiles' `cli.lua send`, up to 10 minutes), then looked for in its
 transcript (Claude Code) or its emptied prompt box (pi). One that doesn't arrive closes its turn
 again, and the thread says "Couldn't deliver your message: <why>"; nothing left in the prompt is
-pressed or cleared, since it may be Jacob's own typing (DEV-832). While an agent works, its steps show under the thread (read from its session file, never stored); when its
-turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob.
+pressed or cleared, since it may be Jacob's own typing (DEV-832).
+While an agent works, its steps show under the thread (read from its session file, never stored);
+when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob.
 `gt` brings the agent's tab into view: its full TUI is always there.
 
 ### A stopped agent

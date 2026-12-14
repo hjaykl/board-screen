@@ -14,18 +14,20 @@
 //
 // On the issue, while it lasts:
 //   review         the stage, who has it: agent (a reviewer), you (Jacob), team;
-//                  handoff: no stage is on and it lands once the worker's turn (its reply) ends
+//                  handoff: cleared to land, once the worker's turn (its reply) ends; review.by
+//                  who cleared it (agent: the reviewer approved, your review off; none: no stage on)
 //   review.block   the reviewer's pane; review.at when its review started (its turn)
 //   review.round   which review this is, from 1
 //   review.fix     the worker is answering a review's findings: its next hand-off is the next round
 //   reviewer       the reviewer's profile
-//   review.asked   Jacob asked for this review (R): its approval comes to him, whatever the stages
+//   review.asked   Jacob asked for this review (R): its verdict comes to him, whatever the stages,
+//                  through its fix round too
 // Its verdict: a reply labelled author=<reviewer profile>, kind=review, verdict=approve|changes.
 
 import { isOn, type Issue, type Reply } from "./model"
 
 export const ROUNDS = 2
-export const REVIEW_LABELS = ["review", "review.block", "review.at", "review.round", "review.fix", "review.asked", "reviewer"]
+export const REVIEW_LABELS = ["review", "review.block", "review.at", "review.round", "review.fix", "review.asked", "review.by", "reviewer"]
 
 export const STAGES = ["agent", "you", "team"] as const
 export type Stage = (typeof STAGES)[number]

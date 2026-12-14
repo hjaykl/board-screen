@@ -140,13 +140,17 @@ A stage that's off is skipped, and the card's mark says who has the issue (`⠹ 
 - agent review off: a hand-off is Jacob's review straight away;
 - your review off: the reviewer's approval goes on to the team, or, with no team stage, lands it
   (the thread says `Approved by the reviewer (your review is off) and merged`);
-- all off: a hand-off lands and goes straight to Done (`Not reviewed … and merged`), once the
-  worker's turn ends so its reply is posted before Done closes its tab (`review=handoff`, `◌ to
-  merge`, meanwhile); with only the team on, it goes straight to the team.
+- all off: a hand-off lands and goes straight to Done (`Not reviewed … and merged`); with only the
+  team on, it goes straight to the team.
+
+Landing without Jacob waits while the worker is still in a turn (the one it handed off in), so its
+reply is posted before Done closes its tab and nothing is committed while the branch lands
+(`review=handoff`, `◌ to merge`); it lands when that turn ends, or when its tab closes.
 
 Only an approval moves past the reviewer: changes after its last round, no clear verdict, or a
 reviewer that can't start still come to Jacob, as does a landing that fails for reasons that aren't
-the worker's. So does a review he asked for with `R`, whatever its verdict. `R` works whether agent
+the worker's. So does a review he asked for with `R`, whatever its verdict, its fix round included (the
+worker's next hand-off goes back to the reviewer even where agent review is off). `R` works whether agent
 review is on or not.
 
 ## Your review

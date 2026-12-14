@@ -33,7 +33,7 @@ export type Issue = {
   parent: string | null
   waitingYou: boolean // the agent's turn ended: Jacob's move
   waitingSince: string | null
-  review: string | null // its review stage (label review): agent (a reviewer has it), you, or team; handoff: lands when its agent's turn ends
+  review: string | null // its review stage (label review): agent (a reviewer has it), you, or team; handoff: cleared to land, once its agent's turn ends
   merging: boolean // approved, and the runner is landing it (label merge)
   createdAt: string
   version: number

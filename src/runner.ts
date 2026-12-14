@@ -169,7 +169,10 @@ export class Runner {
       if (state !== "gone") this.fail(`couldn't read ${issue.key}'s reply: ${(err as Error).message}`)
     }
     if (state === "error" && !text) text = "(the agent stopped with an error; its tab has the details)"
-    if (state === "gone" && !text) return void (await this.store.label(issue.id, {}, [TURN]))
+    if (state === "gone" && !text) {
+      await this.store.label(issue.id, {}, [TURN])
+      return this.landWaiting(issue) // its tab closed mid-turn: what was handed off still lands
+    }
     if (!text) this.fail(`couldn't read ${issue.key}'s reply from its transcript; gt shows its tab`)
     if (text) {
       const m = await this.store.reply(issue.id, text, { author: issue.agent ?? "agent" }, replyKey(block, turnAt))
@@ -179,12 +182,20 @@ export class Runner {
     // Handed off during the turn, and a reviewer has it now: not Jacob's move yet.
     const stage = this.store.labelOf(issue.id, "review")
     if (stage === "agent") return void (await this.store.label(issue.id, {}, [TURN]))
-    // Handed off during the turn with no stage on: it lands now that the turn (its reply) is over.
     if (stage === "handoff") {
-      await this.store.label(issue.id, {}, [TURN, "review"])
-      return this.onward(issue, null).catch((err) => this.fail(`couldn't merge ${issue.key}: ${(err as Error).message}`))
+      await this.store.label(issue.id, {}, [TURN])
+      return this.landWaiting(issue)
     }
     await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() }, [TURN])
+  }
+
+  /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
+   *  over, its reply posted or its tab gone. */
+  private async landWaiting(issue: Issue) {
+    if (this.store.labelOf(issue.id, "review") !== "handoff") return
+    const by: Approver = this.store.labelOf(issue.id, "review.by") === "agent" ? "agent" : "none"
+    await this.store.label(issue.id, {}, ["review", "review.by"])
+    await this.startLanding(issue, this.repoOf(issue), by).catch((err) => this.fail(`couldn't merge ${issue.key}: ${(err as Error).message}`))
   }
 
   private repoOf = (issue: Issue) => cwdFor(this.config, this.store.labelOf(issue.id, "repo"))
@@ -349,7 +360,13 @@ export class Runner {
     if (to === "you") return void (await this.store.label(issue.id, { review: "you", status: "review", waiting: "you", "waiting.at": new Date().toISOString() }, ["review.fix", "review.asked"]))
     const why = from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
     if (to === "team") return this.toTeam(issue, why)
-    return this.startLanding(issue, this.repoOf(issue), from === "agent" ? "agent" : "none")
+    const by: Approver = from === "agent" ? "agent" : "none"
+    // Landing clears up at Done, closing the worker's tab: while the worker is still in a turn (the
+    // one it handed off in), it waits for that turn to end (finished, landWaiting).
+    const block = this.blockOf(issue)
+    if (block && this.rows.has(block) && this.store.labelOf(issue.id, TURN) !== null)
+      return void (await this.store.label(issue.id, { review: "handoff", "review.by": by, status: "review" }, ["review.fix", "review.asked", "waiting", "waiting.at"]))
+    return this.startLanding(issue, this.repoOf(issue), by)
   }
 
   /** Over to the team stage (review=team), out of Jacob's hands. */
@@ -482,22 +499,17 @@ export class Runner {
     await this.store.label(issue.id, { status: "review" })
     this.log(`${issue.key} is ready for review`)
     // A hand-off that answers a review's findings is its next round, told what was asked and the
-    // worker's summary. Where the project's agent review is off, it goes on to the next stage.
+    // worker's summary, even where the project's agent review is off (the review was Jacob's R), and
+    // still his when he asked for it. Otherwise, with agent review off, it goes on to the next stage.
     const reviewer = this.store.labelOf(issue.id, "review.block")
     if (reviewer && this.rows.has(reviewer)) return
-    const stages = this.stagesFor(issue)
-    if (!stages.agent) {
-      // Landing clears up (closes the worker's tab) at Done, so it waits for the worker's turn to end.
-      const block = this.blockOf(issue)
-      const inTurn = !!block && this.rows.has(block) && this.store.labelOf(issue.id, TURN) !== null
-      if (stageAfter(null, stages) === "land" && inTurn) return void (await this.store.label(issue.id, { review: "handoff" }, ["review.fix"]))
-      return this.onward(issue, null)
-    }
     const fixing = this.store.labelOf(issue.id, "review.fix") !== null
+    if (!fixing && !this.stagesFor(issue).agent) return this.onward(issue, null)
     const round = fixing ? (Number(this.store.labelOf(issue.id, "review.round")) || 1) + 1 : 1
+    const asked = fixing && this.store.labelOf(issue.id, "review.asked") !== null
     try {
       const last = fixing ? { findings: lastVerdict(await this.store.thread(issue.id))?.text ?? "", answer: text } : null
-      await this.review(issue, round, this.repoOf(issue), last)
+      await this.review(issue, round, this.repoOf(issue), last, asked)
     } catch (err) {
       this.fail(`${issue.key} is in review, but its reviewer didn't start, so it's yours: ${(err as Error).message}`)
       await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() }, ["review.fix"])

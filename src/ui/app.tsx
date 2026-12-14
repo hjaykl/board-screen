@@ -655,7 +655,7 @@ function Thread(p: {
       : issue.status === "review" && issue.review === "team"
         ? { s: "◇ approved: the team has it", c: t.dim }
       : issue.status === "review" && issue.review === "handoff"
-        ? { s: `◌ no review stage is on: merges when ${issue.agent ?? "its agent"}'s turn ends`, c: t.dim }
+        ? { s: `◌ cleared to merge: merges when ${issue.agent ?? "its agent"}'s turn ends`, c: t.dim }
       : issue.waitingYou || (issue.status === "review" && issue.review !== "agent")
         ? { s: issue.status === "review" ? "● your review · a approve · gd diff · write to ask for changes" : "● your turn", c: t.you }
         : live && live.state !== "gone"

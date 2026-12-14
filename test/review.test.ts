@@ -278,3 +278,84 @@ test("with every stage off, a hand-off lands it and it goes to Done", async () =
   const head = (ref: string) => Bun.spawnSync(["git", "rev-parse", ref], { cwd: r.dir }).stdout.toString().trim()
   expect(head("main")).toBe(head("issue-9"))
 })
+
+test("an R review that asks for changes stays Jacob's through its fix round, even with every stage off", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, r, config } = setup()
+  Object.assign(store.project, { "review.agent": "off", "review.you": "off", test: "none" })
+  const runner = new Runner(store as any, config, dir)
+  rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
+  await runner.tick()
+  rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
+  answers["block:rev1"] = "VERDICT: changes\n- wrong"
+  await runner.tick()
+  await until(() => calls.send.length > 0)
+  expect(store.labels).toMatchObject({ status: "progress", "review.fix": "1", "review.asked": "1" })
+
+  // The fix hand-off goes back to the reviewer (review 2), still asked by Jacob.
+  rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Fixed.", id: "f1" }, dir)
+  await runner.tick()
+  expect(calls.spawn).toHaveLength(2)
+  expect(store.labels).toMatchObject({ review: "agent", "review.round": "2", "review.asked": "1" })
+
+  // Its approval is his, not a landing.
+  rows = [rows[0]!, { block_id: "block:rev2", session_id: "s", state: "done", since: later(), agent: "pi" }]
+  answers["block:rev2"] = "VERDICT: approve\nFixed."
+  await runner.tick()
+  await until(() => store.labels.review === "you")
+  await runner.landed()
+  expect(store.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(store.labels.merge).toBeUndefined()
+})
+
+test("the reviewer's approval waits for the worker's turn to end before landing", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, r, config } = setup()
+  Object.assign(store.project, { "review.you": "off", test: "none" })
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+  Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "the work"], { cwd: r.wt, env })
+  const runner = new Runner(store as any, config, dir)
+  store.labels["turn.at"] = new Date().toISOString()
+  rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "w1" }, dir)
+  await runner.tick()
+  rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
+  answers["block:rev1"] = "VERDICT: approve\nGood."
+  await runner.tick()
+  await until(() => store.labels.review === "handoff")
+  await runner.landed()
+  expect(store.labels).toMatchObject({ status: "review", review: "handoff", "review.by": "agent" })
+  expect(store.labels.merge).toBeUndefined()
+  rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
+  answers["block:w"] = "Handed off."
+  await runner.tick()
+  await until(() => store.labels.merge === "running" || store.labels.status === "done")
+  await runner.landed()
+  expect(store.labels.status).toBe("done")
+  expect(store.posted.at(-1)!.text).toContain("**Approved by the reviewer (your review is off) and merged**")
+})
+
+test("a hand-off waiting to land still lands when the worker's tab closes mid-turn", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, r, config } = setup()
+  Object.assign(store.project, { "review.agent": "off", "review.you": "off", test: "none" })
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+  Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "the work"], { cwd: r.wt, env })
+  const runner = new Runner(store as any, config, dir)
+  store.labels["turn.at"] = new Date(Date.now() - 20000).toISOString() // a gone pane ends a turn after 15s
+  rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "g1" }, dir)
+  await runner.tick()
+  expect(store.labels.review).toBe("handoff")
+  rows = [] // its tab is gone, with no reply to read
+  await runner.tick()
+  await until(() => store.labels.merge === "running" || store.labels.status === "done")
+  await runner.landed()
+  expect(store.labels.status).toBe("done")
+  expect(store.labels.review).toBeUndefined()
+})

@@ -63,7 +63,7 @@ import { deliver, Undelivered } from "./deliver"
 import { cwdFor, type Config } from "./config"
 import { runHook, type HookRun } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
-import { andList, branchOf, isOn, needsCompleting, repoOf, sessionName, splitText, type Issue } from "./model"
+import { andList, branchOf, isOn, needsCompleting, parentBranch, repoOf, sessionName, splitText, type Issue, type Status } from "./model"
 import { pinnedLink } from "./checkout"
 import { done, pending, stateDir, writeAnswer, writeStatus, type Request } from "./requests"
 import { threadMarkdown } from "./thread"
@@ -87,6 +87,14 @@ const ISSUE_CLI = (() => {
   } catch {}
   return join(here, "bin/issue")
 })()
+
+/** The labels that say an issue waits for Jacob, since `at`; WAITING names them, to unset. */
+const waitsForYou = (at = new Date().toISOString()) => ({ waiting: "you", "waiting.at": at })
+const WAITING = ["waiting", "waiting.at"]
+/** The labels of an issue in Jacob's review, waiting for him. */
+const yourReview = (at?: string) => ({ review: "you", status: "review", ...waitsForYou(at) })
+/** An issue's status once its agent runs: In Progress, unless it was further on. */
+const onceStarted = (s: Status): Status => (s === "todo" || s === "backlog" ? "progress" : s)
 
 /** What the runner asks Rex, swappable in tests. `pane`: its own pane ($REX_BLOCK), whose closing
  *  stops it; none when it runs outside Rex. */
@@ -275,7 +283,7 @@ export class Runner {
       // The worker started on its own while Jacob has its review: his notes from Hunk (gd), or words
       // typed in its tab. That asks for changes, so the issue goes back to In Progress.
       const hisReview = issue.status === "review" && (issue.review === null || issue.review === "you") && !issue.merging && !this.merging.has(issue.id)
-      if (what === "start" && hisReview) void this.store.label(issue.id, { [TURN]: new Date(now).toISOString(), status: "progress" }, ["review", "review.fix", "waiting", "waiting.at"])
+      if (what === "start" && hisReview) void this.store.label(issue.id, { [TURN]: new Date(now).toISOString(), status: "progress" }, ["review", "review.fix", ...WAITING])
       else if (what === "start") void this.store.label(issue.id, { [TURN]: new Date(now).toISOString() })
       else if (what === "end") {
         this.posting.add(block)
@@ -285,12 +293,7 @@ export class Runner {
   }
 
   private async finished(issue: Issue, block: string, state: string, turnAt: string) {
-    let text = ""
-    try {
-      text = (await answer(block)).trim()
-    } catch (err) {
-      if (state !== "gone") this.fail(`couldn't read ${issue.key}'s reply: ${(err as Error).message}`)
-    }
+    let text = await this.lastReply(issue, block, state, "reply")
     if (state === "error" && !text) text = "(the agent stopped with an error; its tab has the details)"
     if (state === "gone" && !text) {
       await this.store.label(issue.id, {}, [TURN])
@@ -311,7 +314,19 @@ export class Runner {
     }
     // Whether it asked him anything: a turn that ended In Progress with neither that nor a hand-off
     // is stuck after a while (src/stuck.ts).
-    await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString(), [ASKED]: text && asks(text) ? "yes" : "no" }, [TURN])
+    await this.store.label(issue.id, { ...waitsForYou(), [ASKED]: text && asks(text) ? "yes" : "no" }, [TURN])
+  }
+
+  /** The last finished reply of the agent in `block`, from its transcript: empty when it has none
+   *  or it can't be read (said as an error, unless its pane is gone). `what`: a worker's reply, or a
+   *  reviewer's review. */
+  private async lastReply(issue: Issue, block: string, state: string, what: "reply" | "review"): Promise<string> {
+    try {
+      return (await answer(block)).trim()
+    } catch (err) {
+      if (state !== "gone") this.fail(`couldn't read ${issue.key}'s ${what}: ${(err as Error).message}`)
+      return ""
+    }
   }
 
   /** Judges each issue's agent stuck or not (src/stuck.ts) and keeps the labels saying so: set when
@@ -383,12 +398,7 @@ export class Runner {
   /** The reviewer's turn ended: its verdict goes on the board, its tab closes (its steps aren't
    *  kept), and the issue goes to the worker with the findings, or to Jacob. */
   private async reviewed(issue: Issue, block: string, state: string, at: string) {
-    let text = ""
-    try {
-      text = (await answer(block)).trim()
-    } catch (err) {
-      if (state !== "gone") this.fail(`couldn't read ${issue.key}'s review: ${(err as Error).message}`)
-    }
+    const text = await this.lastReply(issue, block, state, "review")
     const round = Number(this.store.labelOf(issue.id, "review.round")) || 1
     const reviewer = this.store.labelOf(issue.id, "reviewer") ?? this.config.reviewer
     const why = state === "gone" ? "the reviewer's tab closed before it gave a verdict" : state === "error" ? "the reviewer stopped with an error" : "couldn't read the reviewer's verdict from its transcript; its tab stays open"
@@ -401,7 +411,7 @@ export class Runner {
     // Kept when its verdict couldn't be read, so its tab still shows it.
     if (text || state !== "done") await closeTab(block, this.rows.get(block)?.session_id).catch((err) => this.fail(`couldn't close ${issue.key}'s reviewer tab: ${(err as Error).message}`))
     const now = new Date().toISOString()
-    const toYou = () => this.store.label(issue.id, { review: "you", status: "review", waiting: "you", "waiting.at": now }, ["review.block", "review.at", "review.fix", "review.asked"])
+    const toYou = () => this.store.label(issue.id, yourReview(now), ["review.block", "review.at", "review.fix", "review.asked"])
     // An approval moves on to the project's next stage, unless Jacob asked for this review (R): then
     // it's his. Anything else that isn't the worker's is his whatever the stages.
     const asked = this.store.labelOf(issue.id, "review.asked") !== null
@@ -423,7 +433,7 @@ export class Runner {
       return this.onward(issue, "agent")
     }
     if (to === "you") return void (await toYou())
-    await this.store.label(issue.id, { status: "progress", "review.fix": "1", [TURN]: now }, ["review", "review.block", "review.at", "waiting", "waiting.at"])
+    await this.store.label(issue.id, { status: "progress", "review.fix": "1", [TURN]: now }, ["review", "review.block", "review.at", ...WAITING])
     try {
       await this.toAgent(worker!, findingsForWorker(reviewer, round, v.findings, ISSUE_CLI))
       this.log(`sent ${issue.key}'s findings to its agent`)
@@ -442,7 +452,7 @@ export class Runner {
     const name = this.config.reviewer
     const profile = this.config.profiles[name]
     if (!profile) throw new Error(`no agent profile named ${name} to review`)
-    const parent = issue.parent ? branchOf(issue.parent) : null
+    const parent = parentBranch(issue)
     const branch = this.store.labelOf(issue.id, "branch") ?? branchOf(issue.id)
     const wt = await this.checkout(issue, repo, branch, parent, "the reviewer")
     if (!wt) throw new Error(`${repo} isn't a git repo, so there's no diff to review`)
@@ -450,7 +460,7 @@ export class Runner {
     const brief = reviewBrief({ issue, replies: await this.store.thread(issue.id), branch: wt.branch, base, round, last })
     const at = new Date().toISOString()
     const r = await spawn({ profile, cwd: wt.path, label: `${issue.key} review`, brief, session: sessionName(issue, this.parentOf(issue)) })
-    await this.store.label(issue.id, { review: "agent", "review.block": r.block_id, "review.at": at, "review.round": String(round), reviewer: name, status: "review", branch: wt.branch, ...(asked ? { "review.asked": "1" } : {}) }, ["waiting", "waiting.at", "review.fix", ...(asked ? [] : ["review.asked"])])
+    await this.store.label(issue.id, { review: "agent", "review.block": r.block_id, "review.at": at, "review.round": String(round), reviewer: name, status: "review", branch: wt.branch, ...(asked ? { "review.asked": "1" } : {}) }, [...WAITING, "review.fix", ...(asked ? [] : ["review.asked"])])
     this.log(`started ${name} reviewing ${issue.key} (review ${round})`)
   }
 
@@ -510,7 +520,7 @@ export class Runner {
       if (!issue.merging || this.merging.has(issue.id)) continue
       this.merging.add(issue.id) // until the labels are written, so it's done once
       void this.store
-        .label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() }, ["merge", "merge.at"])
+        .label(issue.id, waitsForYou(), ["merge", "merge.at"])
         .then(() => this.fail(`${issue.key}'s merge was cut off (the runner stopped): approve it again`))
         .finally(() => this.merging.delete(issue.id))
     }
@@ -538,7 +548,7 @@ export class Runner {
     const s = this.stagesFor(issue)
     const to = stageAfter(from, s)
     if (to === "agent") return this.review(issue, 1, this.repoOf(issue))
-    if (to === "you") return void (await this.store.label(issue.id, { review: "you", status: "review", waiting: "you", "waiting.at": new Date().toISOString() }, ["review.fix", "review.asked"]))
+    if (to === "you") return void (await this.store.label(issue.id, yourReview(), ["review.fix", "review.asked"]))
     const why = from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
     if (to === "team") return this.toTeam(issue, why)
     const by: Approver = from === "agent" ? "agent" : "none"
@@ -546,13 +556,13 @@ export class Runner {
     // one it handed off in), it waits for that turn to end (finished, landWaiting).
     const block = this.blockOf(issue)
     if (block && this.rows.has(block) && this.store.labelOf(issue.id, TURN) !== null)
-      return void (await this.store.label(issue.id, { review: "handoff", "review.by": by, status: "review" }, ["review.fix", "review.asked", "waiting", "waiting.at"]))
+      return void (await this.store.label(issue.id, { review: "handoff", "review.by": by, status: "review" }, ["review.fix", "review.asked", ...WAITING]))
     return this.startLanding(issue, this.repoOf(issue), by)
   }
 
   /** Over to the team stage (review=team), out of Jacob's hands. */
   private async toTeam(issue: Issue, why: string) {
-    await this.store.label(issue.id, { review: "team", status: "review" }, ["waiting", "waiting.at", "review.fix", "review.asked"])
+    await this.store.label(issue.id, { review: "team", status: "review" }, [...WAITING, "review.fix", "review.asked"])
     await this.store.reply(issue.id, `${why}: over to the team stage. Its pull request is DEV-188's, not built yet, so it waits here.`, { author: "runner" }, `team:${issue.id}:${issue.version}`)
     this.log(`${issue.key}: over to the team`)
   }
@@ -561,7 +571,7 @@ export class Runner {
    *  the reviewer, or nobody when no stage is on), which the thread says. */
   private async startLanding(issue: Issue, cwd: string, by: Approver, drop: string[] = []) {
     this.merging.add(issue.id)
-    await this.store.label(issue.id, { merge: "running", "merge.at": new Date().toISOString() }, ["waiting", "waiting.at"])
+    await this.store.label(issue.id, { merge: "running", "merge.at": new Date().toISOString() }, WAITING)
     const job = (this.landings.get(cwd) ?? Promise.resolve())
       .then(() => this.landIt(issue.id, cwd, by, drop))
       .catch((err) => this.fail(`couldn't merge ${issue.key}: ${(err as Error).message}`))
@@ -584,7 +594,7 @@ export class Runner {
     let r: Landed
     try {
       this.log(`landing ${issue.key} (${branch})`)
-      const parent = issue.parent ? branchOf(issue.parent) : null // a sub-issue lands on its parent's branch
+      const parent = parentBranch(issue) // a sub-issue lands on its parent's branch
       r = await land({ repo: cwd, branch, parent, push: isOn(this.store.projectLabel(project, "push")), test: this.store.projectLabel(project, "test") })
     } catch (err) {
       const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
@@ -607,7 +617,7 @@ export class Runner {
         this.fail(`${issue.key} landed, but what it waits on couldn't be dropped, so its task waits: ${(err as Error).message}`)
       }
     }
-    await this.store.label(issue.id, { status: "done" }, ["waiting", "waiting.at", "review", "review.fix", "merge", "merge.at"])
+    await this.store.label(issue.id, { status: "done" }, [...WAITING, "review", "review.fix", "merge", "merge.at"])
     await this.clearUp(issue, cwd)
   }
 
@@ -624,21 +634,30 @@ export class Runner {
     this.log(`${issue.key} didn't land: ${e.message}`)
     const now = new Date().toISOString()
     // His to sort out even where his review is off: there's no one else.
-    if (!workers) return void (await this.store.label(issue.id, { review: "you", status: "review", waiting: "you", "waiting.at": now }, ["merge", "merge.at"]))
+    if (!workers) return void (await this.store.label(issue.id, yourReview(now), ["merge", "merge.at"]))
     const unset = ["review", "review.fix", "review.round", "merge", "merge.at"]
-    if (!running) return void (await this.store.label(issue.id, { status: "progress", waiting: "you", "waiting.at": now }, unset))
-    await this.store.label(issue.id, { status: "progress", [TURN]: now }, [...unset, "waiting", "waiting.at"])
+    if (!running) return void (await this.store.label(issue.id, { status: "progress", ...waitsForYou(now) }, unset))
+    await this.store.label(issue.id, { status: "progress", [TURN]: now }, [...unset, ...WAITING])
     try {
-      await this.toAgent(worker!, notLandedForWorker(issue.key, branch, issue.parent ? branchOf(issue.parent) : "main", e, ISSUE_CLI))
+      await this.toAgent(worker!, notLandedForWorker(issue.key, branch, parentBranch(issue) ?? "main", e, ISSUE_CLI))
       this.log(`sent ${issue.key}'s merge error to its agent`)
     } catch (err) {
       this.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)
-      await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() }, [TURN])
+      await this.store.label(issue.id, waitsForYou(), [TURN])
     }
   }
 
+  /** The issue with this ID or key (DEV-12), if it's on the board. */
   private issue(id: string): Issue | null {
     return this.store.issues().find((i) => i.id === id || i.key === id) ?? null
+  }
+
+  /** Why a write the store just refused failed: its error, taken (so the look doesn't report it a
+   *  second time), else `fallback`. */
+  private refused(fallback: string): Error {
+    const why = this.store.error ?? fallback
+    this.store.error = null
+    return new Error(why)
   }
 
   async handle(req: Request) {
@@ -751,11 +770,7 @@ export class Runner {
     const labels = { status: req.status, from: from.key, ...(project ? { project } : {}), ...(repo ? { repo } : {}) }
     const body = req.body?.trim()
     const made = await this.store.createIssue(from.team, body ? `${title}\n\n${body}` : title, labels, { needs, key: `file:${req.id}` })
-    if (!made) {
-      const why = this.store.error ?? "couldn't create the issue"
-      this.store.error = null // said once, in the answer
-      throw new Error(why)
-    }
+    if (!made) throw this.refused("couldn't create the issue")
     this.log(`${from.key}'s agent filed ${made.key}`)
     const noted = await this.store.reply(from.id, `filed ${made.key}: ${title}`, { author: this.authorOf(from, req.block), kind: "filed", filed: made.id }, `filed:${req.id}`)
     if (!noted) this.store.error = null
@@ -772,11 +787,7 @@ export class Runner {
     const text = req.text.trim()
     if (!text) throw new Error("ready needs a summary of what changed")
     const m = await this.store.reply(issue.id, text, { author: issue.agent ?? "agent", kind: "summary" }, `ready:${req.id}`)
-    if (!m) {
-      const why = this.store.error ?? "couldn't post the summary"
-      this.store.error = null // said once, by this request's failure
-      throw new Error(why)
-    }
+    if (!m) throw this.refused("couldn't post the summary")
     await this.store.label(issue.id, { status: "review" })
     this.log(`${issue.key} is ready for review`)
     // A hand-off that answers a review's findings is its next round, told what was asked and the
@@ -793,7 +804,7 @@ export class Runner {
       await this.review(issue, round, this.repoOf(issue), last, asked)
     } catch (err) {
       this.fail(`${issue.key} is in review, but its reviewer didn't start, so it's yours: ${(err as Error).message}`)
-      await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() }, ["review.fix"])
+      await this.store.label(issue.id, waitsForYou(), ["review.fix"])
     }
   }
 
@@ -828,13 +839,9 @@ export class Runner {
         },
         { key: `follow-up:${req.id}` },
       ))
-    if (!follow) {
-      const why = this.store.error ?? "couldn't create the follow-up issue"
-      this.store.error = null
-      throw new Error(why)
-    }
+    if (!follow) throw this.refused("couldn't create the follow-up issue")
     const branch = keep ? old! : branchOf(follow.id)
-    const wt = await this.checkout(follow, repo, branch, done.parent ? branchOf(done.parent) : null, "the follow-up")
+    const wt = await this.checkout(follow, repo, branch, parentBranch(done), "the follow-up")
     const block = l("rex.block")
     // The agent and its open turn move over: its turn's reply goes on the follow-up's thread.
     await this.store.label(follow.id, { branch, ...(block ? { "rex.block": block, [TURN]: l(TURN) ?? new Date().toISOString() } : {}) })
@@ -897,14 +904,14 @@ export class Runner {
     const profile = this.config.profiles[profileName]
     if (!profile) throw new Error(`no agent profile named ${profileName}`)
     // Its own worktree on its own branch (a sub-issue's starts from its parent's), set up.
-    const wt = await this.checkout(issue, cwd, branchOf(issue.id), issue.parent ? branchOf(issue.parent) : null, "the agent")
+    const wt = await this.checkout(issue, cwd, branchOf(issue.id), parentBranch(issue), "the agent")
     const replies = await this.store.thread(issue.id)
     const brief = workerBrief({ issue, replies, blockers: await this.blockerWork(issue), worktree: wt, cli: ISSUE_CLI })
     const started = new Date().toISOString()
     const r = await spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: sessionName(issue, this.parentOf(issue)) })
-    const status = issue.status === "todo" || issue.status === "backlog" ? "progress" : issue.status
+    const status = onceStarted(issue.status)
     const upto = replies.at(-1)?.id
-    await this.store.label(issue.id, { agent: profileName, "rex.block": r.block_id, [TURN]: started, ...(wt ? { branch: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), status }, ["waiting", "waiting.at", "start", RESUME, ...(upto ? [] : [SENT_UPTO])])
+    await this.store.label(issue.id, { agent: profileName, "rex.block": r.block_id, [TURN]: started, ...(wt ? { branch: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), status }, [...WAITING, "start", RESUME, ...(upto ? [] : [SENT_UPTO])])
     this.log(`started ${profileName} on ${issue.key}`)
   }
 
@@ -963,7 +970,7 @@ export class Runner {
       this.catchUps.delete(id)
       const missed = unsent(await this.store.thread(id), this.store.labelOf(id, SENT_UPTO))
       if (!missed.length) continue
-      await this.store.label(id, { [TURN]: this.store.labelOf(id, TURN) ?? new Date(now).toISOString() }, ["waiting", "waiting.at"])
+      await this.store.label(id, { [TURN]: this.store.labelOf(id, TURN) ?? new Date(now).toISOString() }, WAITING)
       const text = missed.map((m) => m.text.trim()).join("\n\n")
       void this.message(issue, block, { kind: "send", issue: id, text, upto: missed.at(-1)!.id }).catch((err) => this.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
       this.log(`sent ${issue.key}'s agent ${missed.length} message${missed.length === 1 ? "" : "s"} written while it came back`)
@@ -984,7 +991,7 @@ export class Runner {
     // A Done issue's (DEV-828) comes back on its branch while that's there, else in the main checkout.
     const done = issue.status === "done"
     const where = done ? doneWhere(!!branch && (await worktrees.hasBranch(cwd, branch))) : branch ? "worktree" : null
-    const wt = where === "worktree" ? await this.checkout(issue, cwd, branch!, issue.parent ? branchOf(issue.parent) : null, "the agent") : null
+    const wt = where === "worktree" ? await this.checkout(issue, cwd, branch!, parentBranch(issue), "the agent") : null
     const home = where === "main" ? ((await worktrees.mainCheckout(cwd)) ?? cwd) : cwd
     const replies = await this.store.thread(issue.id)
     const missed = unsent(replies, this.store.labelOf(issue.id, SENT_UPTO))
@@ -1006,9 +1013,9 @@ export class Runner {
     const r = reused ? { block_id: block! } : await this.deps.resume({ agent: command[0]!, cwd: dir, label: issue.key, line, session: sessionName(issue, this.parentOf(issue)) })
     // Its first message opens a turn, as a sent one does; without one it waits for Jacob.
     const upto = missed.at(-1)?.id
-    const status = issue.status === "todo" || issue.status === "backlog" ? "progress" : issue.status
+    const status = onceStarted(issue.status)
     // A Done issue's (DEV-828) is labelled back, so what it answers comes to Home though it stays Done.
-    await this.store.label(issue.id, { "rex.block": r.block_id, status, ...(text ? { [TURN]: new Date().toISOString() } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), ...(done ? { back: "yes" } : {}) }, text ? ["waiting", "waiting.at"] : [TURN])
+    await this.store.label(issue.id, { "rex.block": r.block_id, status, ...(text ? { [TURN]: new Date().toISOString() } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), ...(done ? { back: "yes" } : {}) }, text ? WAITING : [TURN])
     this.log(`resurrected ${issue.key}'s agent${reused ? " in its open pane" : ""}${missed.length ? `, with ${missed.length} message${missed.length === 1 ? "" : "s"} from while it was down` : ""}`)
   }
 
@@ -1030,7 +1037,7 @@ export class Runner {
     const r = await runHook("worktree created", { cwd: wt.path, repo: main, env: { BOARD_BRANCH: branch }, configured, log })
     if (r && r.code !== 0) {
       await this.store.reply(issue.id, setupFailedText(who, r), { author: "runner", kind: "setup-failed" })
-      await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() })
+      await this.store.label(issue.id, waitsForYou())
       throw new Error(`its worktree's setup (${r.source}) failed with exit ${r.code}; see ${log}`)
     }
     rmSync(unfinished)
@@ -1038,10 +1045,7 @@ export class Runner {
     return wt
   }
 
-  private parentOf(issue: Issue): Issue | null {
-    const p = issue.parent
-    return p ? (this.store.issues().find((i) => i.id === p || i.key === p) ?? null) : null
-  }
+  private parentOf = (issue: Issue): Issue | null => (issue.parent ? this.issue(issue.parent) : null)
 
   /** The issue is done, so its agent's work is over: its tab closes (that one tab, never its
    *  session) and its worktree goes (the branch stays). A worktree with uncommitted changes stays,

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { focus, listAgents, steps, type AgentRow, type Step } from "./agents"
 import { git } from "./git"
-import { andList, branchOf, cantMove, sessionName, type Issue, type Status } from "./model"
+import { andList, cantMove, parentBranch, sessionName, type Issue, type Status } from "./model"
 import { maxAgents, startNote, working } from "./starting"
 import { enqueue, ensureRunner, failing, readDown, readStatus, readUpdate, restartRunner, runnerPid } from "./requests"
 import { touchesScreen } from "./update"
@@ -216,7 +216,7 @@ export class Watcher {
     const branch = this.store.labelOf(issue.id, "branch")
     if (branch) {
       void (async () => {
-        const base = await worktrees.baseOf(cwd, issue.parent ? branchOf(issue.parent) : null).catch(() => null)
+        const base = await worktrees.baseOf(cwd, parentBranch(issue)).catch(() => null)
         const d = base ? await worktrees.diffStat(cwd, branch, base) : null
         this.diffs.set(issue.id, { text: d ? worktrees.diffText(d) : null, at: Date.now() })
         this.changed()
@@ -234,7 +234,7 @@ export class Watcher {
     if (!branch) return say(`${issue.key} has no branch to diff`)
     let base: string, dir: string
     try {
-      base = await worktrees.baseOf(cwd, issue.parent ? branchOf(issue.parent) : null)
+      base = await worktrees.baseOf(cwd, parentBranch(issue))
       dir = (await worktrees.list(cwd)).find((c) => c.branch === branch)?.path ?? cwd
     } catch (err) {
       return say(`couldn't diff ${issue.key}: ${(err as Error).message}`)

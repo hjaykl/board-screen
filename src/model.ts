@@ -224,6 +224,10 @@ export function sessionName(issue: Issue, parent?: Issue | null): string {
  *  label may be an id or a key. */
 export const branchOf = (id: string | number) => `issue-${String(id).match(/(\d+)$/)?.[1] ?? id}`
 
+/** The branch above a sub-issue's: its parent's (where it starts from, is diffed against and
+ *  lands). Null for an issue with no parent. */
+export const parentBranch = (i: Pick<Issue, "parent">) => (i.parent ? branchOf(i.parent) : null)
+
 /** A project setting that is on: its label set to anything but off/false/no. */
 export const isOn = (v: string | null) => v !== null && !/^(off|false|no|0)$/i.test(v.trim())
 

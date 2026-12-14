@@ -167,8 +167,18 @@ export class Store {
     await this.attempt(`couldn't label #${id}`, () => this.team.label(id, { set, unset }))
   }
 
-  async reply(id: string, text: string, labels?: Record<string, string>) {
-    const m = await this.attempt(`couldn't reply on #${id}`, () => this.team.reply(id, { text, ...(labels ? { labels } : {}), id: crypto.randomUUID() }))
+  /** An issue's replies, oldest first, read from the board when they aren't held yet. */
+  async thread(id: string): Promise<Reply[]> {
+    if (!this.threads.get(id)?.size) {
+      const v = await this.team.thread(id)
+      newest(this.threads.get(id) ?? this.threads.set(id, new Map()).get(id)!, v.replies)
+    }
+    return this.replies(id) ?? []
+  }
+
+  /** `key` makes it idempotent: the same key never posts twice (the board's idempotency key). */
+  async reply(id: string, text: string, labels?: Record<string, string>, key: string = crypto.randomUUID()) {
+    const m = await this.attempt(`couldn't reply on #${id}`, () => this.team.reply(id, { text, ...(labels ? { labels } : {}), id: key }))
     if (m) this.take(m)
     return m
   }

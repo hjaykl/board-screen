@@ -8,7 +8,7 @@ import { Watcher } from "./watch"
 
 const config = loadConfig()
 const store = new Store(config.teams)
-const watcher = new Watcher(store, config.profiles)
+const watcher = new Watcher(store)
 try {
   await store.load()
 } catch (err) {

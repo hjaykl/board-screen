@@ -28,7 +28,7 @@ function filled() {
   ])
     roots.set(x.id, x)
   ;(store as any).threads.set("3", new Map())
-  return { store, watcher: new Watcher(store, config.profiles) }
+  return { store, watcher: new Watcher(store) }
 }
 
 async function frame(width: number, height: number, keys: string[] = []) {

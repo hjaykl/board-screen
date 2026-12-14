@@ -44,7 +44,8 @@ its tasks.
 | its agent | labels `agent=<profile>` and `rex.block=<pane>` |
 | its branch | label `branch=issue-<n>`, checked out in the agent's worktree |
 | Jacob's move | labels `waiting=you` and `waiting.at` (set when an agent's turn ends; cleared when he writes or moves it to done) |
-| an agent's reply | a reply labelled `author=<profile>` (posted by the screen as Jacob: the `agent` caller may only post in `work`) |
+| its agent's open turn | label `turn.at`: when it started (a message, a start, or the agent working on its own); gone once its reply is posted |
+| an agent's reply | a reply labelled `author=<profile>` (posted by the runner as Jacob: the `agent` caller may only post in `work`), with the turn as its idempotency key |
 
 ## Agents
 
@@ -62,13 +63,40 @@ so does a branch already checked out elsewhere.
 
 Moving an issue to done clears up after its agent: that one tab closes (never the session) and the
 worktree is removed; the branch stays. A worktree with uncommitted changes stays, with its tab, and
-the screen says so. (The runner, DEV-176, will take this over.)
+the screen says so.
 
-Messages written in the thread go to
-the board and then to the agent (`agent_send`). Once a second the screen lists the agent panes
-(`rex/agents.lua`); while one works its steps show under the thread (read from its session file,
-never stored); when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and
-the issue waits for Jacob. `gt` brings the agent's tab into view: its full TUI is always there.
+Messages written in the thread go to the board, and then to the agent (`agent_send`). While an
+agent works, its steps show under the thread (read from its session file, never stored); when its
+turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob.
+`gt` brings the agent's tab into view: its full TUI is always there.
+
+## The runner
+
+Everything that should happen with the screen closed is the runner's (`src/runner.ts`): noticing a
+turn ended, posting the reply, `waiting=you`, starting agents, sending them messages and commands,
+and clearing up at done. The screen is only the view: once a second it lists the agent panes for
+their live state and steps, and it writes its own board changes (Jacob's messages, moves). What it
+asks of agents goes in a queue the runner works through, so nothing is lost while the runner is
+busy or restarting.
+
+The screen starts the runner when none is running: a background tab labelled `runner` in the
+screen's Rex session (it never takes focus), which shows what it posted and anything that failed;
+the screen's top line says `◌ runner starting` or `down` until one runs, and the runner's errors
+show in the screen too. By hand: `bin/board-screen src/runner-main.ts`. A second runner sees the
+lock and exits, so two never post the same reply.
+
+A turn lives on the board (label `turn.at`) and its reply is posted with the turn as idempotency
+key, so a restarted runner posts the replies of turns that ended while it was down, and never one
+twice. A turn the agent started and finished on its own (typed into its tab) while the runner was
+down is the one thing missed.
+
+State, in `$XDG_STATE_HOME/board-screen` (`$BOARD_SCREEN_STATE` moves it):
+
+```
+queue/*.json   what the screen asked, oldest first; deleted once done
+runner.lock    the running runner's process id
+runner.json    its heartbeat and latest error
+```
 
 ## Keys
 
@@ -99,7 +127,10 @@ src/field.ts     the message field: history, @ and / suggestions, /commands (pur
 src/store.ts     the board snapshot + live feed, and the writes
 src/agents.ts    Rex: list, start (in the project's session), message, focus agents, close a tab; live steps
 src/worktrees.ts an issue's git worktree: made, reused, removed (test/worktrees.test.ts)
-src/watch.ts     ties issues to their agents: turns, replies, waiting=you, clearing up at done
+src/watch.ts     the screen's view of agents: live state and steps; asks the runner, and starts it
+src/runner.ts    the runner: turns, replies, waiting=you, starting and messaging agents, clearing up
+src/turns.ts     when a turn starts and ends (pure; test/runner.test.ts)
+src/requests.ts  the screen↔runner queue, the runner's lock and heartbeat
 src/ui/          the screen (OpenTUI React)
 rex/             the Lua scripts rex do runs
 test/            bun tests; seed.ts and peek.ts fill and read the test/screen channel

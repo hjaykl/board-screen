@@ -26,7 +26,7 @@ function filled() {
   ])
     roots.set(x.id, x)
   ;(store as any).threads.set("3", new Map())
-  return { store, watcher: new Watcher(store, config.profiles) }
+  return { store, watcher: new Watcher(store) }
 }
 
 // Opens DEV-3's thread from the board and starts writing, then runs the steps.

@@ -305,6 +305,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
         {"  "}
         {needs.length ? <span fg={t.you}>● {needs.length} need you</span> : <span fg={t.dim}>nothing needs you</span>}
         {store.feed !== "live" ? <span fg={t.bad}>{`  ◌ ${store.feed}`}</span> : ""}
+        {watcher.runner !== "running" ? <span fg={t.bad}>{`  ◌ runner ${watcher.runner}`}</span> : ""}
       </text>
     </box>
   )

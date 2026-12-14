@@ -13,4 +13,8 @@ callers=$(setting callers_file); callers=${callers:-$HOME/.config/vb/callers.env
 secret=$(sed -n "s/^$me=//p" "$callers" 2>/dev/null)
 [ -n "$url" ] && [ -n "$secret" ] || { echo "board-screen: no board_url in $settings, or no caller '$me' in $callers" >&2; exit 2; }
 export BOARD_URL="$url" BOARD_TOKEN="$secret" BOARD_CALLER="$me"
+# The screen runs for hours: a Rex app client named in REX_CLIENT (a popup sets it) may be gone
+# by then, and every rex call would fail with "client target not found". Its rex calls name
+# their session or block instead.
+unset REX_CLIENT
 exec "$here/node_modules/.bin/bun" "${1:-$here/src/main.tsx}"

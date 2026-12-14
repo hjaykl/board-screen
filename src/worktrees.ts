@@ -96,7 +96,7 @@ export async function remove(repo: string, branch: string): Promise<string | nul
 export async function unmerged(repo: string, branch: string): Promise<{ commits: number; base: string } | null> {
   if (!(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
   if (!(await hasRef(repo, `refs/heads/${branch}`))) return null
-  const base = (await hasRef(repo, "refs/heads/main")) ? "main" : (await hasRef(repo, "refs/heads/master")) ? "master" : null
+  const base = await mainBranch(repo)
   if (!base || base === branch) return null
   return { commits: Number(await git(repo, ["rev-list", "--count", `${base}..${branch}`])), base }
 }
@@ -108,3 +108,29 @@ export async function baseOf(repo: string, parent?: string | null): Promise<stri
   const main = (await list(repo))[0]!
   return main.branch ?? main.head
 }
+
+/** The repo's main branch: main, else master; null when it has neither. */
+export async function mainBranch(repo: string): Promise<string | null> {
+  return (await hasRef(repo, "refs/heads/main")) ? "main" : (await hasRef(repo, "refs/heads/master")) ? "master" : null
+}
+
+export type DiffStat = { files: number; added: number; removed: number }
+
+/** The size of `branch`'s work since it left `base` (`git diff --shortstat base...branch`). Null
+ *  when there's nothing to compare: not a git checkout, or either branch is missing. */
+export async function diffStat(repo: string, branch: string, base: string): Promise<DiffStat | null> {
+  try {
+    return parseShortstat(await git(repo, ["diff", "--shortstat", `${base}...${branch}`]))
+  } catch {
+    return null
+  }
+}
+
+/** " 4 files changed, 120 insertions(+), 3 deletions(-)" → { files: 4, added: 120, removed: 3 }. */
+export function parseShortstat(s: string): DiffStat {
+  const n = (re: RegExp) => Number(s.match(re)?.[1] ?? 0)
+  return { files: n(/(\d+) files? changed/), added: n(/(\d+) insertions?/), removed: n(/(\d+) deletions?/) }
+}
+
+/** "+120 −3 · 4 files", or "no changes". */
+export const diffText = (d: DiffStat) => (d.files ? `+${d.added} −${d.removed} · ${d.files} file${d.files === 1 ? "" : "s"}` : "no changes")

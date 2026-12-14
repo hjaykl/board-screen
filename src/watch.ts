@@ -3,8 +3,9 @@
 // replies and waiting=you are the runner's (src/runner.ts); what the screen asks of agents goes to
 // the runner through the queue (src/requests.ts), and the screen starts the runner when none runs.
 
+import { execFile } from "node:child_process"
 import { focus, listAgents, steps, type AgentRow, type Step } from "./agents"
-import { andList, cantMove, type Issue, type Status } from "./model"
+import { andList, branchOf, cantMove, type Issue, type Status } from "./model"
 import { enqueue, readStatus, runnerPid, startRunner } from "./requests"
 import type { Store } from "./store"
 import { TURN } from "./turns"
@@ -24,6 +25,7 @@ export class Watcher {
   private runnerError: { text: string; at: number } | null = null
   private seenUntil = Date.now() // runner errors up to here are dismissed
   private startedAt = 0
+  private diffs = new Map<string, { text: string | null; at: number }>() // an issue's diff size, by ID, and when it was read
   runner: "running" | "starting" | "down" = "starting"
   version = 0
 
@@ -93,7 +95,7 @@ export class Watcher {
 
   working(): Set<string> {
     const out = new Set<string>()
-    for (const i of this.store.issues()) if (this.live(i)?.state === "working" || this.reviewing(i)) out.add(i.id)
+    for (const i of this.store.issues()) if (this.live(i)?.state === "working" || this.reviewing(i) || i.merging) out.add(i.id)
     return out
   }
 
@@ -133,6 +135,62 @@ export class Watcher {
       this.local = `the runner isn't running and couldn't be started: ${(err as Error).message}`
       this.changed()
     })
+  }
+
+  /** The size of an issue's work ("+120 −3 · 4 files"), read from git now and then (every 30s at
+   *  most) and kept here; null until read, or when it has no branch. `cwd` is the issue's repo. */
+  diffSize(issue: Issue, cwd: string): string | null {
+    const had = this.diffs.get(issue.id)
+    if (had && Date.now() - had.at < 30000) return had.text
+    this.diffs.set(issue.id, { text: had?.text ?? null, at: Date.now() })
+    const branch = this.store.labelOf(issue.id, "branch")
+    if (branch) {
+      void (async () => {
+        const base = await worktrees.baseOf(cwd, issue.parent ? branchOf(issue.parent) : null).catch(() => null)
+        const d = base ? await worktrees.diffStat(cwd, branch, base) : null
+        this.diffs.set(issue.id, { text: d ? worktrees.diffText(d) : null, at: Date.now() })
+        this.changed()
+      })()
+    }
+    return had?.text ?? null
+  }
+
+  /** Opens the issue's diff in Hunk (hunk-open: the "hunk" tab of this Rex session). Jacob's notes
+   *  go to the issue's agent (HUNK_AGENT, read by the dotfiles' agent-send), which starts a turn,
+   *  so the runner moves it back to In Progress. `cwd` is the issue's repo. */
+  async openDiff(issue: Issue, cwd: string) {
+    const say = (e: string) => ((this.local = e), this.changed())
+    const branch = this.store.labelOf(issue.id, "branch")
+    if (!branch) return say(`${issue.key} has no branch to diff`)
+    let base: string, dir: string
+    try {
+      base = await worktrees.baseOf(cwd, issue.parent ? branchOf(issue.parent) : null)
+      dir = (await worktrees.list(cwd)).find((c) => c.branch === branch)?.path ?? cwd
+    } catch (err) {
+      return say(`couldn't diff ${issue.key}: ${(err as Error).message}`)
+    }
+    const block = this.blockOf(issue)
+    const env = { ...process.env, ...(block && this.rows.has(block) ? { HUNK_AGENT: block } : {}) }
+    execFile("hunk-open", ["diff", `${base}...${branch}`], { cwd: dir, env, timeout: 20000 }, (err, _o, stderr) => {
+      if (err) say(`couldn't open Hunk: ${(stderr || err.message).trim().split("\n").pop()}`)
+    })
+  }
+
+  /** Jacob approves an issue in review. The runner lands it (or hands it to the team stage), and
+   *  the thread keeps his approval. `drop`: needs he said to drop. `cwd` is the issue's repo. */
+  async approve(issue: Issue, cwd: string, drop: string[] = []) {
+    if (issue.status !== "review") return void ((this.local = `${issue.key} isn't in review`), this.changed())
+    if (issue.merging) return void ((this.local = `${issue.key} is already being merged`), this.changed())
+    await this.store.reply(issue.id, "Approved.")
+    enqueue({ kind: "approve", issue: issue.id, cwd, ...(drop.length ? { drop } : {}) })
+  }
+
+  /** What stands in the way of approving: what the issue still waits on (a yes drops it once it
+   *  lands). Unmerged commits don't: approving merges them. */
+  beforeApprove(issue: Issue): { question: string; drop: string[] } | null {
+    const drop = this.store.openNeeds(issue.id)
+    if (!drop.length) return null
+    return { question: `${issue.key} still waits on ${andList(drop.map((n) => this.store.keyOf(n)))}: approve and merge anyway?`, drop }
   }
 
   /** Starts an agent on an issue (the runner does it). */
@@ -200,7 +258,9 @@ export class Watcher {
   async message(issue: Issue, text: string, agentText = text) {
     await this.store.reply(issue.id, text)
     const block = this.blockOf(issue)
-    if (issue.waitingYou) await this.store.label(issue.id, {}, ["waiting", "waiting.at"])
+    // Writing during his review asks for changes: back to In Progress, to the same agent.
+    if (issue.status === "review" && issue.review !== "agent" && issue.review !== "team" && !issue.merging) await this.store.label(issue.id, { status: "progress" }, ["review", "review.fix", "waiting", "waiting.at"])
+    else if (issue.waitingYou) await this.store.label(issue.id, {}, ["waiting", "waiting.at"])
     if (!block) return
     if (!this.rows.has(block)) {
       this.local = `${issue.key}'s agent isn't running (its tab was closed); your message is on the board`

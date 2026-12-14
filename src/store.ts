@@ -101,6 +101,14 @@ export class Store {
     return this.roots.get(id)?.labels?.[key] ?? null
   }
 
+  /** A label on a project's root (its settings: review.team, push, test), by its slug; null when
+   *  there's no such project or label. */
+  projectLabel(slug: string | null, key: string): string | null {
+    if (!slug) return null
+    for (const m of this.roots.values()) if (m.re === null && m.labels?.kind === "project" && m.labels.project === slug && !m.deleted) return m.labels[key] ?? null
+    return null
+  }
+
   /** An issue's key (DEV-12) when it's one held here, else its ID (#12). */
   keyOf(id: string): string {
     const m = this.roots.get(id)

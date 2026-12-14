@@ -23,6 +23,10 @@ export type Request =
   // to In Review. Its issue is the one whose agent runs in `block`, else `issue` (from its branch).
   | { kind: "ready"; issue: string; block?: string; text: string; id: string }
   | { kind: "review"; issue: string; cwd: string } // ask the reviewer now (R): a first review
+  // Jacob approved (a): with no team stage, land the branch on main (rebase, tests, fast-forward,
+  // push if the project says so), then Done; with one, hand it to the team. `drop`: needs he said
+  // to drop, once it lands.
+  | { kind: "approve"; issue: string; cwd: string; drop?: string[] }
 export type Queued = { file: string; req: Request }
 
 function writeAtomic(path: string, data: string) {

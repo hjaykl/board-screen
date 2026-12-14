@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, type Config } from "../config"
 import type { History } from "../field"
-import { COLUMNS, ago, needsYou, nextStatus, projectRows, type Issue, type Project, type Status } from "../model"
+import { COLUMNS, ago, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status } from "../model"
 import type { Store } from "../store"
 import type { Live, Watcher } from "../watch"
 import { SPIN, fit, pad, t } from "./theme"
@@ -122,6 +122,21 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     setMode("confirm")
   }
   const cwdFor = (i: Issue) => repoCwd(config, store.labelOf(i.id, "repo"))
+  // Approving merges (the runner lands it); it asks first when the issue still waits on others.
+  const approve = (i: Issue) => {
+    if (i.merging) return setNote(`${i.key} is already being merged`)
+    const q = watcher.beforeApprove(i)
+    if (!q) return void watcher.approve(i, cwdFor(i)).then(() => setNote(`approved ${i.key}: merging`))
+    field.current?.blur()
+    setAsk({ text: q.question, yes: () => void watcher.approve(i, cwdFor(i), q.drop).then(() => setNote(`approved ${i.key}: merging`)) })
+    setMode("confirm")
+  }
+  // What Jacob's review row shows: the worker's summary, the reviewer's verdict, the diff's size.
+  const facts = (n: NeedsYou): ReviewRow | null => {
+    if (n.kind !== "review") return null
+    const f = reviewFacts(store.replies(n.issue.id) ?? [])
+    return { ...f, diff: watcher.diffSize(n.issue, cwdFor(n.issue)) }
+  }
   const review = (i: Issue) => {
     if (watcher.review(i, cwdFor(i))) setNote(`asked ${config.reviewer} to review ${i.key}`)
   }
@@ -257,6 +272,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (seq === "gh") return setStack([{ kind: "home" }])
     if (seq === "gb" || k === "b") return setStack((s) => [...s.filter((v) => v.kind === "home"), { kind: "board", project: null, tab: "board" }])
     if (seq === "gt") return target ? void watcher.goTo(target) : undefined
+    if (seq === "gd") return target ? void watcher.openDiff(target, cwdFor(target)) : undefined
     if (k === "?") return setMode("help")
     if (k === "escape") return back()
     if (k === "q") return stack.length > 1 ? back() : quit()
@@ -302,7 +318,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (k === "R") return review(target)
     if (k === ">" || (key.shift && k === ".")) return move(target, 1)
     if (k === "<" || (key.shift && k === ",")) return move(target, -1)
-    if (k === "a" && target.status === "review") return void moveTo(target, "done")
+    if (k === "a" && target.status === "review") return approve(target)
   })
 
   useEffect(() => {
@@ -341,9 +357,9 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const bodyH = height - 2
   let body: React.ReactNode
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
-  else if (view.kind === "home") body = <Home needs={needs} rows={rows} row={homeRow} width={width} frame={frame} />
+  else if (view.kind === "home") body = <Home needs={needs} facts={facts} rows={rows} row={homeRow} width={width} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
-    body = <Thread issue={threadIssue} store={store} live={watcher.live(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} />
+    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} />
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
   else if (split && threadIssue) {
     const boardH = focusThread ? 1 : Math.floor(bodyH / 2)
@@ -359,7 +375,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
         <box height={1} flexShrink={0}>
           <text fg={focusThread ? t.accent : t.faint}>{"─".repeat(width)}</text>
         </box>
-        <Thread issue={threadIssue} store={store} live={watcher.live(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} />
+        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} />
       </box>
     )
   } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} frame={frame} empty={boardProject} />
@@ -391,8 +407,8 @@ function hints(view: View, mode: Mode, split: boolean, focusThread: boolean): st
   if (mode === "insert") return "enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing"
   if (mode === "new") return "enter create · esc cancel"
   if (mode === "pick") return "j/k choose · enter start the agent · esc cancel"
-  if (view.kind === "home") return "j/k move · enter open · b board · c new issue · ? keys · q quit"
-  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · A agent · R review · < > move · gt agent's tab · esc back"
+  if (view.kind === "home") return "j/k move · enter open · a approve · gd diff · b board · c new issue · ? keys · q quit"
+  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · a approve · gd diff · A agent · R review · < > move · gt agent's tab · esc back"
   const tabs = "[ ] tabs"
   if (view.kind === "board" && view.tab === "backlog") return `j/k move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A agent · > to todo · ? keys`
   return `h/j/k/l move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A agent · < > move · ? keys`
@@ -400,8 +416,20 @@ function hints(view: View, mode: Mode, split: boolean, focusThread: boolean): st
 
 // ---- Home
 
-function Home({ needs, rows, row, width, frame }: { needs: ReturnType<typeof needsYou>; rows: ReturnType<typeof projectRows>; row: number; width: number; frame: number }) {
+type ReviewRow = { summary: string | null; verdict: string | null; reviewer: string | null; diff: string | null }
+
+/** A review row's "what": who reviewed it and how, and the diff's size. */
+export function reviewWhat(f: ReviewRow): string {
+  const v = f.verdict === "approve" ? `✓ ${f.reviewer ?? "agent"} approved` : f.verdict === "changes" ? `✕ ${f.reviewer ?? "agent"}: changes` : f.verdict ? `? ${f.reviewer ?? "agent"}: no verdict` : "no agent review"
+  return ["review", v, f.diff].filter(Boolean).join(" · ")
+}
+
+function Home({ needs, facts, rows, row, width, frame }: { needs: NeedsYou[]; facts: (n: NeedsYou) => ReviewRow | null; rows: ReturnType<typeof projectRows>; row: number; width: number; frame: number }) {
   const w = width - 4
+  const rowFacts = needs.map(facts)
+  // A review's "what" is longer (verdict, diff size): with one in the list, every row gives it room.
+  const whatW = rowFacts.some(Boolean) ? Math.min(46, Math.max(24, Math.floor(w / 2) - 10)) : 24
+  const titleW = w - 20 - whatW
   return (
     <box flexDirection="column">
       <box height={1} />
@@ -411,16 +439,24 @@ function Home({ needs, rows, row, width, frame }: { needs: ReturnType<typeof nee
       {needs.length === 0 ? <text fg={t.dim}>  Nothing. Agents are working or idle.</text> : null}
       {needs.map((n, k) => {
         const on = row === k
-        const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : n.kind === "review" ? "review" : "your turn"
-        return (
-          <text key={n.issue.id} bg={on ? t.selBg : undefined}>
+        const f = rowFacts[k]
+        const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : f ? reviewWhat(f) : "your turn"
+        const line = (
+          <text bg={on ? t.selBg : undefined}>
             <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
             <span fg={t.you}>● </span>
             <span fg={t.dim}>{pad(n.issue.key, 8)}</span>
-            <span fg={t.text}>{pad(fit(n.issue.title, w - 46), w - 44)}</span>
-            <span fg={n.kind === "question" ? t.you : t.dim}>{pad(fit(what, 24), 25)}</span>
+            <span fg={t.text}>{pad(fit(n.issue.title, titleW - 2), titleW)}</span>
+            <span fg={n.kind === "question" ? t.you : t.dim}>{pad(fit(what, whatW), whatW + 1)}</span>
             <span fg={t.dim}>{ago(n.since)}</span>
           </text>
+        )
+        if (!f) return <box key={n.issue.id}>{line}</box>
+        return (
+          <box key={n.issue.id} flexDirection="column" backgroundColor={on ? t.selBg : undefined}>
+            {line}
+            <text fg={t.dim}>{"           " + fit(f.summary ?? "(no summary: it reached review without issue ready)", w - 12)}</text>
+          </box>
         )
       })}
       <box height={1} />
@@ -471,7 +507,9 @@ type Column = (typeof COLUMNS)[number] & { issues: Issue[] }
 function mark(i: Issue, live: Live | null, frame: number, reviewing: Live | null = null): { s: string; c: string | undefined } {
   if (live?.state === "blocked") return { s: `⚠ ${live.msg ?? "asks"}`, c: t.you }
   if (reviewing?.state === "blocked") return { s: `⚠ reviewer: ${reviewing.msg ?? "asks"}`, c: t.you }
+  if (i.merging) return { s: `${SPIN[frame % SPIN.length]} merging`, c: t.working }
   if (i.waitingYou) return { s: "● you", c: t.you }
+  if (i.status === "review" && i.review === "team") return { s: "◇ team", c: t.dim }
   if (reviewing) return { s: `${SPIN[frame % SPIN.length]} reviewing`, c: t.working }
   if (live?.state === "working") return { s: `${SPIN[frame % SPIN.length]} ${i.agent ?? "agent"}`, c: t.working }
   if (live && (live.state === "error" || live.state === "gone") && i.status !== "done") return { s: "✕ stopped", c: t.bad }
@@ -568,6 +606,7 @@ function Steps(p: { live: Live; frame: number; width: number; what: string }) {
 
 function Thread(p: {
   issue: Issue
+  diff: string | null
   store: Store
   live: Live | null
   reviewing: Live | null
@@ -584,8 +623,9 @@ function Thread(p: {
   const replies = p.store.replies(issue.id)
   const reviewer = p.store.labelOf(issue.id, "reviewer") ?? "reviewer"
   const round = p.store.labelOf(issue.id, "review.round")
-  const state =
-    live?.state === "blocked"
+  const state = issue.merging
+    ? { s: `${SPIN[p.frame % SPIN.length]} merging: rebase onto main, tests, fast-forward`, c: t.working }
+    : live?.state === "blocked"
       ? { s: `⚠ ${issue.agent} waits in its tab: ${live.msg ?? "a question"} · gt to answer`, c: t.you }
       : reviewing?.state === "blocked"
       ? { s: `⚠ ${reviewer} waits in its tab (${issue.key} review): ${reviewing.msg ?? "a question"}`, c: t.you }
@@ -593,8 +633,10 @@ function Thread(p: {
       ? { s: `${SPIN[p.frame % SPIN.length]} ${reviewer} reviewing${round ? ` (review ${round})` : ""} · ${ago(new Date(reviewing.since).toISOString())}`, c: t.working }
       : live?.state === "working"
       ? { s: `${SPIN[p.frame % SPIN.length]} ${issue.agent} working · ${ago(new Date(live.since).toISOString())}`, c: t.working }
-      : issue.waitingYou
-        ? { s: "● your turn", c: t.you }
+      : issue.status === "review" && issue.review === "team"
+        ? { s: "◇ approved: the team has it", c: t.dim }
+      : issue.waitingYou || (issue.status === "review" && issue.review !== "agent")
+        ? { s: issue.status === "review" ? "● your review · a approve · gd diff · write to ask for changes" : "● your turn", c: t.you }
         : live && live.state !== "gone"
           ? { s: `◇ ${issue.agent} · ${live.state}`, c: t.dim }
           : issue.agent
@@ -604,7 +646,7 @@ function Thread(p: {
   return (
     <box flexDirection="column" flexGrow={1}>
       <text flexShrink={0}>
-        <span fg={t.dim}>{`${statusName(issue.status)} · ${issue.project ?? "no project"} · `}</span>
+        <span fg={t.dim}>{`${statusName(issue.status)} · ${issue.project ?? "no project"} · ${p.diff ? `${p.diff} · ` : ""}`}</span>
         <span fg={state.c}>{state.s}</span>
       </text>
       <box height={1} flexShrink={0} />
@@ -694,9 +736,9 @@ function Picker({ profiles, config, at }: { profiles: string[]; config: Config; 
 function Help() {
   const keys = [
     ["anywhere", "b board · gh home · ? keys · esc back · q back/quit · ctrl+c quit"],
-    ["home", "j/k move · enter open · c new issue"],
+    ["home", "j/k move · enter open · c new issue · a, gd, gt on a needs-you row"],
     ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · s split · tab switch pane · c new issue"],
-    ["an issue", "A start an agent · R ask the reviewer · < > move between columns · a approve a review · gt agent's tab"],
+    ["an issue", "A start an agent · R ask the reviewer · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
     ["thread", "i write · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next"],
     ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit /review, others go to the agent · tab takes a suggestion"],
   ]

@@ -55,6 +55,8 @@ its tasks.
 | its agent's handoff | a reply labelled `author=<profile>` and `kind=summary` (`issue ready`), shown as `◑ ready for review` |
 | its review | labels `review=agent\|you` (who has it), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.fix` while the worker answers findings |
 | a review's verdict | a reply labelled `author=<reviewer profile>`, `kind=review`, `verdict=approve\|changes\|unclear`, `round` |
+| its approval | Jacob's reply `Approved.`; while the runner lands it, labels `merge=running` and `merge.at`; then a reply labelled `author=runner`, `kind=merged` (or `kind=merge-failed`, with the error) |
+| a project's settings | labels on its root: `review.team`, `push`, `test` (Your review) |
 
 ## Agents
 
@@ -76,7 +78,7 @@ the screen says so. The screen asks first when the issue still waits on others (
 waits on DEV-12: Done anyway?`) or its branch has commits that aren't on main (`issue-176 has 2
 commits not on main: Done anyway?`), so nothing is dropped silently and work isn't left on a branch
 nobody looks at. Only `y` moves it: it drops what the issue waits on, says which in its thread, and
-clears up. Merging is approval's (DEV-184).
+clears up. Merging is approval's (below).
 
 Messages written in the thread go to the board, and then to the agent (`agent_send`). While an
 agent works, its steps show under the thread (read from its session file, never stored); when its
@@ -108,18 +110,57 @@ and then:
   worker fixes them and hands off again with `issue ready`, which is review 2, told the last
   findings and the worker's summary;
 - **approved, changes at review 2, or no clear verdict:** it comes to Jacob (`● you`, In Review,
-  `review=you`); `a` approves as before.
+  `review=you`): his review, below.
 
 Findings that can't reach the worker (its tab is gone), and a reviewer that can't start, leave it
 with Jacob too. Moving the issue to done closes a reviewer still at work. Agent review is on for
 every project until per-project settings (DEV-180).
 
+## Your review
+
+An issue in Jacob's review is a Needs-you row on Home: the reviewer's verdict (`✓ pi approved`,
+`✕ pi: changes`), the diff's size (`+120 −3 · 4 files`, `git diff --shortstat` from where its branch
+started) and, under it, the first line of the worker's summary. Then:
+
+- `gd` opens the diff in Hunk (`hunk-open diff <base>...<branch>`, the "hunk" tab of the screen's
+  Rex session). Its notes go to the issue's agent (`HUNK_AGENT`, which the dotfiles' agent-send
+  reads); when the agent starts on them the runner moves the issue back to In Progress, as it does
+  for anything typed in the agent's tab while Jacob has the review.
+- Writing in the thread asks for changes: the issue goes back to In Progress and the message to the
+  same agent, its context intact. Its next `issue ready` goes through agent review again.
+- `a` approves (`Approved.` goes on the thread). Where the project has no team stage, approving is
+  the merge: the runner rebases the branch onto main in the issue's worktree, runs the project's
+  tests there, fast-forwards main (and the main checkout with it), and pushes first when the project
+  says so. Then the issue goes to Done, which clears up as usual. It runs in the background, one at a
+  time per repo, with the issue marked `⠹ merging`. If anything fails, nothing lands:
+  - the rebase conflicts (undone), the tests fail (the branch stays rebased), or the worktree has
+    uncommitted changes: back to In Progress, the error and the output's tail to the same agent and
+    in the thread;
+  - anything else (main moved during the tests, the main checkout has changes to files that land, a
+    refused push): it stays in Jacob's review with the error in the thread; approve again once sorted.
+
+  Where the team stage is on, `a` hands it to the team instead (`review=team`, `◇ team`, out of
+  Needs you); the pull request is DEV-188's.
+
+`>` still moves an issue to Done without merging (asking first when its branch has unmerged
+commits).
+
+### Project settings
+
+Labels on a project's root (`vb label <root> review.team=pr` and so on):
+
+| Label | Means |
+| --- | --- |
+| `review.team` | the team stage: anything but `off`/`false` turns it on, so approving goes to the team rather than merging (off when unset) |
+| `push=true` | a landing pushes main to `origin` (before moving main here, so a refused push lands nothing) |
+| `test=<command>` | the tests a landing runs (`sh -c`, in the worktree); `none` for none. Unset: the repo's `package.json` test script (installing its packages first in a fresh worktree), else `make test`, else no tests, which the thread says |
+
 ## The runner
 
 Everything that should happen with the screen closed is the runner's (`src/runner.ts`): noticing a
 turn ended, posting the reply, `waiting=you`, starting agents, sending them messages and commands,
-handing an issue to review when its agent runs `issue ready`, running the reviewer, and, at done,
-completing the issue's task and clearing up. The screen is only the view: once a second it lists
+handing an issue to review when its agent runs `issue ready`, running the reviewer, landing an
+approved issue, and, at done, completing the issue's task and clearing up. The screen is only the view: once a second it lists
 the agent panes for their live state and steps, and it writes its own board changes (Jacob's
 messages, moves). What it asks of agents goes in a queue the runner works through, so nothing is
 lost while the runner is busy or restarting.
@@ -157,9 +198,9 @@ runner.json    its heartbeat and latest error
 | Where | Keys |
 | --- | --- |
 | anywhere | `b` board · `gh` home · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
-| home | `j/k` · `enter` open · `c` new issue |
+| home | `j/k` · `enter` open · `c` new issue · on a Needs-you row, the issue keys (`a`, `gd`, `gt`) |
 | board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
-| an issue | `A` start an agent · `R` ask the reviewer · `<` `>` move a column (never out of Done) · `a` approve a review · `gt` the agent's tab |
+| an issue | `A` start an agent · `R` ask the reviewer · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
 | thread | `i` write · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue |
 | writing | `↑` `↓` earlier messages · `@` an issue or agent · `/` a command · `tab` or `enter` takes a suggestion · `esc` closes the list |
 
@@ -180,7 +221,8 @@ src/model.ts     messages → issues, projects, needs-you (pure; test/model.test
 src/field.ts     the message field: history, @ and / suggestions, /commands (pure; test/field.test.ts)
 src/store.ts     the board snapshot + live feed, and the writes
 src/agents.ts    Rex: list, start (in the project's session), message, focus agents, close a tab; live steps
-src/worktrees.ts an issue's git worktree: made, reused, removed (test/worktrees.test.ts)
+src/worktrees.ts an issue's git worktree: made, reused, removed; its diff's size (test/worktrees.test.ts)
+src/land.ts      landing an approved branch: rebase, tests, fast-forward, push (test/land.test.ts)
 src/watch.ts     the screen's view of agents: live state and steps; asks the runner, and starts it
 src/runner.ts    the runner: turns, replies, waiting=you, starting and messaging agents, reviews, clearing up
 src/review.ts    agent review: the verdict, where it sends the issue, the reviewer's brief (pure; test/review.test.ts)

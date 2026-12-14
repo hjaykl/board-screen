@@ -28,6 +28,15 @@ function filled() {
   ])
     roots.set(x.id, x)
   ;(store as any).threads.set("3", new Map())
+  // DEV-4 is in Jacob's review: the worker's summary and the reviewer's verdict.
+  const reply = (id: string, text: string, labels: Record<string, string>) => ({ ...m(id, text, labels, false), re: "4" }) as MessageView
+  ;(store as any).threads.set(
+    "4",
+    new Map([
+      ["40", reply("40", "Empty states for every view\n\nChecked at 60 and 120 columns.", { author: "claude", kind: "summary" })],
+      ["41", reply("41", "**Approved** (review 1)", { author: "pi", kind: "review", verdict: "approve" })],
+    ]),
+  )
   return { store, watcher: new Watcher(store) }
 }
 
@@ -57,6 +66,19 @@ test("home at 60 columns: needs you, then projects", async () => {
   expect(f).toContain("Needs you")
   expect(f).toContain("DEV-3")
   expect(f).toContain("Board screen")
+})
+
+test("a review on home shows the reviewer's verdict and the worker's summary", async () => {
+  const f = await frame(100, 16)
+  console.log(f)
+  expect(f).toMatch(/DEV-4\s+Empty states\s+review · ✓ pi approved/)
+  expect(f).toContain("Empty states for every view")
+})
+
+test("an issue in Jacob's review says how to approve, diff or ask for changes", async () => {
+  const f = await frame(100, 16, ["j", "return"])
+  console.log(f)
+  expect(f).toContain("your review · a approve · gd diff")
 })
 
 test("the board at 120 columns is four columns; at 60 it is one grouped list", async () => {

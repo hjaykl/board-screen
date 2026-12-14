@@ -33,7 +33,8 @@ export type Issue = {
   parent: string | null
   waitingYou: boolean // the agent's turn ended: Jacob's move
   waitingSince: string | null
-  review: string | null // its review stage (label review): agent (a reviewer has it) or you
+  review: string | null // its review stage (label review): agent (a reviewer has it), you, or team
+  merging: boolean // approved, and the runner is landing it (label merge)
   createdAt: string
   version: number
 }
@@ -47,7 +48,8 @@ export type Project = {
   updateAt: string | null
 }
 
-export type Reply = { id: string; who: string; agent: boolean; kind: string | null; text: string; at: string; version: number; summary?: boolean } // summary: the agent's handoff to review
+// summary: the agent's handoff to review; verdict: a reviewer's (approve, changes, unclear)
+export type Reply = { id: string; who: string; agent: boolean; kind: string | null; text: string; at: string; version: number; summary?: boolean; verdict?: string }
 
 const asStatus = (s: string | undefined): Status => ((STATUSES as readonly string[]).includes(s ?? "") ? (s as Status) : "todo")
 
@@ -79,6 +81,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     waitingYou: l.waiting === "you",
     waitingSince: l["waiting.at"] ?? null,
     review: l.review ?? null,
+    merging: !!l.merge,
     createdAt: m.createdAt,
     version: m.version,
   }
@@ -95,7 +98,7 @@ export function toProject(root: MessageView, last: MessageView | null): Project 
 export function toReply(m: MessageView): Reply | null {
   if (m.deleted) return null
   const agent = m.labels?.author ?? null
-  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, kind: m.labels?.kind ?? null, text: m.text, at: m.createdAt, version: m.version, ...(m.labels?.kind === "summary" ? { summary: true } : {}) }
+  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, kind: m.labels?.kind ?? null, text: m.text, at: m.createdAt, version: m.version, ...(m.labels?.kind === "summary" ? { summary: true } : {}), ...(m.labels?.kind === "review" && m.labels.verdict ? { verdict: m.labels.verdict } : {}) }
 }
 
 /** Keep the newer of each message, by `version` (the board's guide: views arrive in any order). */
@@ -119,7 +122,8 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
   for (const i of issues) {
     const q = blocked.get(i.id)
     if (q) out.push({ issue: i, kind: "question", since: q.since, msg: q.msg })
-    else if (i.status === "done" || i.status === "canceled" || i.status === "backlog") continue
+    else if (i.status === "done" || i.status === "canceled" || i.status === "backlog" || i.merging) continue
+    else if (i.status === "review" && i.review === "team") continue // a teammate has it (the PR), not Jacob
     else if (i.waitingYou) out.push({ issue: i, kind: i.status === "review" ? "review" : "reply", since: i.waitingSince ?? i.createdAt })
     else if (i.status === "review" && i.review !== "agent") out.push({ issue: i, kind: "review", since: i.createdAt })
   }
@@ -189,3 +193,15 @@ export function sessionName(issue: Issue, parent?: Issue | null): string {
 /** An issue's branch: issue-94 for DEV-94 (board message ids are unique across teams). A parent
  *  label may be an id or a key. */
 export const branchOf = (id: string | number) => `issue-${String(id).match(/(\d+)$/)?.[1] ?? id}`
+
+/** A project setting that is on: its label set to anything but off/false/no. */
+export const isOn = (v: string | null) => v !== null && !/^(off|false|no|0)$/i.test(v.trim())
+
+/** What Jacob's review row shows of a review: the worker's summary (its first line), the
+ *  reviewer's latest verdict. From the issue's thread, oldest first. */
+export function reviewFacts(replies: Reply[]): { summary: string | null; verdict: string | null; reviewer: string | null } {
+  const summary = replies.findLast((r) => r.summary)
+  const verdict = replies.findLast((r) => r.kind === "review")
+  const first = summary ? (summary.text.trim().split("\n").find((l) => l.trim()) ?? "").replace(/^[#*\s-]+/, "").replace(/\*\*/g, "") : null
+  return { summary: first, verdict: verdict ? (verdict.verdict ?? "unclear") : null, reviewer: verdict?.who ?? null }
+}

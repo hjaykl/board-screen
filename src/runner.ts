@@ -17,13 +17,22 @@
 // so its next hand-off is the next round) or the issue comes to Jacob. On for every project until
 // per-project settings (DEV-180).
 //
+// Jacob's approval (`a`, src/land.ts): where the project has no team stage (its root's label
+// review.team off or unset), approving is the merge. The issue's branch is rebased onto main in its
+// worktree, the project's tests run, main is fast-forwarded (pushed first when the root says push=true),
+// and the issue goes to Done, which clears up as usual. A rebase or tests that fail land nothing: the
+// issue goes back to In Progress, to the same agent, with the error in the thread. Where the team
+// stage is on, approving hands it to the team (label review=team; the PR is DEV-188). One landing
+// at a time per repo, in the background, so turns are still watched while tests run (label merge).
+//
 // Everything it needs to carry on after a restart is on the board (turn.at) or in the queue, so a
 // restarted runner neither misses a turn that ended while it was down nor posts one twice.
 
 import { join } from "node:path"
 import { answer, closeTab, listAgents, send, spawn, type AgentRow } from "./agents"
 import { cwdFor, type Config } from "./config"
-import { andList, branchOf, needsCompleting, sessionName, type Issue } from "./model"
+import { land, LandError, tail, type Landed } from "./land"
+import { andList, branchOf, isOn, needsCompleting, sessionName, type Issue } from "./model"
 import { done, pending, writeStatus, type Request } from "./requests"
 import { findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, verdictText, type Verdict } from "./review"
 import type { Store } from "./store"
@@ -38,6 +47,8 @@ export class Runner {
   private completing = new Set<string>() // issues whose task is being completed
   private retryAt = new Map<string, number>() // issues whose task couldn't complete: when to try again
   private told = new Set<string>() // done issues still waiting, told in their thread: <id>:<needs>
+  private merging = new Set<string>() // issues being landed (approved), by ID
+  private landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
   private running = false
   private error: string | null = null
   private errorAt: number | null = null
@@ -76,6 +87,7 @@ export class Runner {
     try {
       this.rows = new Map((await listAgents()).map((r) => [r.block_id, r]))
       this.turns()
+      this.unstick()
       this.settle()
       this.reviews()
       for (const q of pending(this.stateDir)) {
@@ -100,7 +112,11 @@ export class Runner {
       const row = this.rows.get(block)
       const turnAt = this.store.labelOf(issue.id, TURN)
       const what = judge({ turnAt, state: row ? (row.state ?? "idle") : "gone", since: row?.since, now })
-      if (what === "start") void this.store.label(issue.id, { [TURN]: new Date(now).toISOString() })
+      // The worker started on its own while Jacob has its review: his notes from Hunk (gd), or words
+      // typed in its tab. That asks for changes, so the issue goes back to In Progress.
+      const hisReview = issue.status === "review" && (issue.review === null || issue.review === "you") && !issue.merging && !this.merging.has(issue.id)
+      if (what === "start" && hisReview) void this.store.label(issue.id, { [TURN]: new Date(now).toISOString(), status: "progress" }, ["review", "review.fix", "waiting", "waiting.at"])
+      else if (what === "start") void this.store.label(issue.id, { [TURN]: new Date(now).toISOString() })
       else if (what === "end") {
         this.posting.add(block)
         void this.finished(issue, block, row?.state ?? "gone", turnAt!).finally(() => this.posting.delete(block))
@@ -245,6 +261,108 @@ export class Runner {
     }
   }
 
+  // ---- Jacob's approval
+
+  private projectOf = (issue: Issue) => issue.project ?? this.parentOf(issue)?.project ?? null
+
+  /** A landing interrupted by a restart leaves its label behind: it goes, and the issue is Jacob's
+   *  again (approve again). */
+  private unstick() {
+    for (const issue of this.store.issues()) {
+      if (!issue.merging || this.merging.has(issue.id)) continue
+      this.merging.add(issue.id) // until the labels are written, so it's done once
+      void this.store
+        .label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() }, ["merge", "merge.at"])
+        .then(() => this.fail(`${issue.key}'s merge was cut off (the runner stopped): approve it again`))
+        .finally(() => this.merging.delete(issue.id))
+    }
+  }
+
+  /** Jacob approved. With the team stage on, it goes to the team; else it lands on main in the
+   *  background (one at a time per repo), then Done. `cwd` is the issue's repo. */
+  async approve(issue: Issue, cwd: string, drop: string[] = []) {
+    if (issue.status !== "review") throw new Error(`${issue.key} isn't in review`)
+    if (this.merging.has(issue.id) || issue.merging) throw new Error(`${issue.key} is already being merged`)
+    if (isOn(this.store.projectLabel(this.projectOf(issue), "review.team"))) {
+      await this.store.label(issue.id, { review: "team" }, ["waiting", "waiting.at", "review.fix"])
+      await this.store.reply(issue.id, "Approved: over to the team stage. Its pull request is DEV-188's, not built yet, so it waits here.", { author: "runner" }, `team:${issue.id}:${issue.version}`)
+      return this.log(`${issue.key} approved: over to the team`)
+    }
+    this.merging.add(issue.id)
+    await this.store.label(issue.id, { merge: "running", "merge.at": new Date().toISOString() }, ["waiting", "waiting.at"])
+    const job = (this.landings.get(cwd) ?? Promise.resolve())
+      .then(() => this.landIt(issue.id, cwd, drop))
+      .catch((err) => this.fail(`couldn't merge ${issue.key}: ${(err as Error).message}`))
+      .finally(() => this.merging.delete(issue.id))
+    this.landings.set(cwd, job)
+  }
+
+  /** The landings in flight, for tests and for a clean stop. */
+  landed = () => Promise.all(this.landings.values()).then(() => undefined)
+
+  private async landIt(id: string, cwd: string, drop: string[]) {
+    const issue = this.issue(id)
+    if (!issue) return
+    const branch = this.store.labelOf(id, "branch")
+    if (!branch) {
+      await this.store.reply(id, "Approved. It has no branch, so there's nothing to merge.", { author: "runner" })
+      return this.toDone(issue, cwd, drop)
+    }
+    const project = this.projectOf(issue)
+    let r: Landed
+    try {
+      this.log(`landing ${issue.key} (${branch})`)
+      r = await land({ repo: cwd, branch, push: isOn(this.store.projectLabel(project, "push")), test: this.store.projectLabel(project, "test") })
+    } catch (err) {
+      const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
+      return this.notLanded(issue, branch, e)
+    }
+    await this.store.reply(id, landedText(branch, r), { author: "runner", kind: "merged" }, `merged:${id}:${r.to}`)
+    this.log(`landed ${issue.key} on ${r.base} (${r.to.slice(0, 7)})`)
+    await this.toDone(issue, cwd, drop)
+  }
+
+  /** Into Done after landing: what Jacob said to drop goes first, then it clears up as a move to
+   *  Done does. The task completes on the next look (settle). */
+  private async toDone(issue: Issue, cwd: string, drop: string[]) {
+    if (drop.length) {
+      try {
+        await this.store.dropNeeds(issue.id)
+        const them = andList(drop.map((n) => this.store.keyOf(n)))
+        await this.store.reply(issue.id, `Approved while it still waited on ${them}: ${drop.length === 1 ? "that need was" : "those needs were"} dropped, so its task completes.`, { author: "runner" })
+      } catch (err) {
+        this.fail(`${issue.key} landed, but what it waits on couldn't be dropped, so its task waits: ${(err as Error).message}`)
+      }
+    }
+    await this.store.label(issue.id, { status: "done" }, ["waiting", "waiting.at", "review", "review.fix", "merge", "merge.at"])
+    await this.clearUp(issue, cwd)
+  }
+
+  /** It didn't land. A rebase that conflicts, tests that fail, or uncommitted work are the worker's
+   *  to fix: back to In Progress, the error to the same agent. Anything else (main moved, a push
+   *  refused) is Jacob's: it stays in his review, with the error in the thread. */
+  private async notLanded(issue: Issue, branch: string, e: LandError) {
+    const out = e.output ? `\n\n\`\`\`\n${tail(e.output).replace(/```/g, "ˋˋˋ")}\n\`\`\`` : ""
+    const worker = this.blockOf(issue)
+    const running = !!worker && this.rows.has(worker)
+    const workers = e.step === "rebase" || e.step === "tests" || e.step === "dirty"
+    const where = !workers ? "It stays in your review: approve again once that's sorted." : running ? `It's back In Progress, with the error sent to ${issue.agent ?? "its agent"}.` : "It's back In Progress, but its agent isn't running: A starts one."
+    await this.store.reply(issue.id, `**Approved, but it didn't merge**: ${e.message}. Nothing landed. ${where}${out}`, { author: "runner", kind: "merge-failed" })
+    this.log(`${issue.key} didn't land: ${e.message}`)
+    const now = new Date().toISOString()
+    if (!workers) return void (await this.store.label(issue.id, { waiting: "you", "waiting.at": now }, ["merge", "merge.at"]))
+    const unset = ["review", "review.fix", "review.round", "merge", "merge.at"]
+    if (!running) return void (await this.store.label(issue.id, { status: "progress", waiting: "you", "waiting.at": now }, unset))
+    await this.store.label(issue.id, { status: "progress", [TURN]: now }, [...unset, "waiting", "waiting.at"])
+    try {
+      await send(worker!, notLandedForWorker(issue.key, branch, e, ISSUE_CLI))
+      this.log(`sent ${issue.key}'s merge error to its agent`)
+    } catch (err) {
+      this.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)
+      await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() }, [TURN])
+    }
+  }
+
   private issue(id: string): Issue | null {
     return this.store.issues().find((i) => i.id === id || i.key === id) ?? null
   }
@@ -256,6 +374,7 @@ export class Runner {
     if (req.kind === "assign") return this.assign(issue, req.profile, req.cwd)
     if (req.kind === "clearUp") return this.clearUp(issue, req.cwd)
     if (req.kind === "review") return this.review(issue, 1, req.cwd)
+    if (req.kind === "approve") return this.approve(issue, req.cwd, req.drop)
     const block = this.blockOf(issue)
     if (!block || !this.rows.has(block)) throw new Error(`${issue.key}'s agent isn't running`)
     if (req.kind === "command") return void (await send(block, req.text))
@@ -359,4 +478,28 @@ export class Runner {
     if (branch) await worktrees.remove(cwd, branch).catch((err) => fail("its worktree stays", err))
     this.log(`cleared up after ${issue.key}`)
   }
+}
+
+/** The thread's note of a landing. */
+export function landedText(branch: string, r: Landed): string {
+  const tests = r.test ? `the tests passed (\`${r.test.replace(/^\[ -d node_modules \] \|\| [^;]+; /, "")}\`)` : "no tests to run (the project has none: label test=<command> on its root names some)"
+  return `**Approved and merged**: ${branch} rebased onto ${r.base}, ${tests}, and ${r.base} fast-forwarded to ${r.to.slice(0, 7)} (${r.commits} commit${r.commits === 1 ? "" : "s"})${r.pushed ? ", pushed to origin" : ""}.`
+}
+
+/** What the worker is told when Jacob's approval didn't land because of its branch. */
+export function notLandedForWorker(key: string, branch: string, e: LandError, cli: string): string {
+  const fix =
+    e.step === "rebase"
+      ? "Rebase your branch onto main yourself (`git rebase main`), resolve the conflicts, and check the tests still pass."
+      : e.step === "tests"
+        ? `Your branch is now rebased onto main (the rebase worked), and the tests fail there. Fix them on ${branch}.`
+        : "Commit (or drop) your uncommitted changes."
+  return [
+    `Jacob approved your work on ${key}, but it didn't merge: ${e.message}. Nothing landed on main.`,
+    e.output ? "The output:\n\n" + tail(e.output) : "",
+    fix,
+    `Then commit and hand off again with \`${cli} ready "what you changed"\`: it goes through review again.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
 }

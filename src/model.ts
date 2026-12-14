@@ -35,6 +35,8 @@ export type Issue = {
   waitingSince: string | null
   review: string | null // its review stage (label review): agent (a reviewer has it), you, or team; handoff: cleared to land, once its agent's turn ends
   merging: boolean // approved, and the runner is landing it (label merge)
+  needs: string[] // the task IDs its task waits for (blocked by), done or not
+  blockedBy: string[] // those that haven't completed: none unless the board says it's waiting (the store refines it)
   createdAt: string
   version: number
 }
@@ -82,6 +84,8 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     waitingSince: l["waiting.at"] ?? null,
     review: l.review ?? null,
     merging: !!l.merge,
+    needs: m.task.needs ?? [],
+    blockedBy: m.task.state === "waiting" ? (m.task.needs ?? []) : [],
     createdAt: m.createdAt,
     version: m.version,
   }
@@ -205,4 +209,32 @@ export function reviewFacts(replies: Reply[]): { summary: string | null; verdict
   const verdict = replies.findLast((r) => r.kind === "review")
   const first = summary ? (summary.text.trim().split("\n").find((l) => l.trim()) ?? "").replace(/^[#*\s-]+/, "").replace(/\*\*/g, "") : null
   return { summary: first, verdict: verdict ? (verdict.verdict ?? "unclear") : null, reviewer: verdict?.who ?? null }
+}
+
+/** The card's blocked mark: `⊘ DEV-12` for one open blocker, `⊘ 2` for several; none for a
+ *  finished issue or one that waits on nothing. */
+export function blockedMark(i: Issue, keyOf: (id: string) => string): string | null {
+  if (!i.blockedBy.length || i.status === "done" || i.status === "canceled") return null
+  return i.blockedBy.length === 1 ? `⊘ ${keyOf(i.blockedBy[0]!)}` : `⊘ ${i.blockedBy.length}`
+}
+
+/** The issues the B picker offers for `self`'s blockers, best first: its blockers (those it waits
+ *  on now), then the others that match `query` (a number matches the key's digits from the start,
+ *  words the title, case aside). Never itself or a canceled issue; a done one only while it's a
+ *  blocker (waiting on done work waits on nothing). Sub-issues and backlog issues are offered too. */
+export function blockerChoices(issues: Issue[], self: Issue, query: string, max = 8): Issue[] {
+  const q = query.trim().toLowerCase().replace(/^[a-z]+-(?=\d)/, "")
+  const has = new Set(self.needs)
+  const match = (i: Issue) => {
+    if (!q) return true
+    if (/^#?\d+$/.test(q)) return i.id.startsWith(q.replace("#", ""))
+    const t = `${i.key} ${i.title}`.toLowerCase()
+    return q.split(/\s+/).every((w) => t.includes(w))
+  }
+  const ok = (i: Issue) => i.id !== self.id && i.status !== "canceled" && (i.status !== "done" || has.has(i.id))
+  const mine = issues.filter((i) => has.has(i.id) && match(i))
+  const rest = issues
+    .filter((i) => !has.has(i.id) && ok(i) && match(i))
+    .sort((a, b) => Number(b.id) - Number(a.id)) // newest first: what's being planned now
+  return [...mine, ...rest].slice(0, max)
 }

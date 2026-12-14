@@ -42,8 +42,8 @@ function filled() {
   return { store, watcher: new Watcher(store) }
 }
 
-async function frame(width: number, height: number, keys: string[] = []) {
-  const { store, watcher } = filled()
+async function frame(width: number, height: number, keys: string[] = [], made = filled()) {
+  const { store, watcher } = made
   const s = await testRender(<App store={store} watcher={watcher} config={config} />, { width, height })
   for (const k of keys) {
     await act(async () => {
@@ -145,5 +145,71 @@ test("a progress note on the bottom line is neutral; only a failure gets ✕ in 
   const fail = await bottom([])
   expect(fail.text).toBe("✕ the board is unreachable")
   expect(fail.fg).toEqual(RGBA.fromHex(t.bad!))
+  s.renderer.destroy()
+})
+
+// DEV-2 waits on DEV-3 (in progress).
+function blocked() {
+  const made = filled()
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  const two = roots.get("2")!
+  roots.set("2", { ...two, task: { state: "waiting", needs: ["3"] }, version: two.version + 100 } as unknown as MessageView)
+  return made
+}
+
+test("a blocked card says what it waits on: ⊘ DEV-3", async () => {
+  const f = await frame(120, 16, ["b"], blocked())
+  console.log(f)
+  expect(f).toMatch(/DEV-2\s+⊘ DEV-3/)
+})
+
+test("a thread says what blocks it and what it blocks; r and enter open one", async () => {
+  const two = await frame(100, 18, ["b", "return"], blocked())
+  console.log(two)
+  expect(two).toMatch(/⊘ Blocked by\s+DEV-3\s+Message field keeps history · In Progress/)
+  const three = await frame(100, 18, ["b", "l", "return"], blocked())
+  expect(three).toMatch(/Blocks\s+DEV-2\s+Write the README · Todo/)
+  const jumped = await frame(100, 18, ["b", "return", "r", "return"], blocked())
+  expect(jumped).toContain("DEV-3  Message field keeps history")
+  const back = await frame(100, 18, ["b", "return", "r", "return", "escape"], blocked())
+  expect(back).toContain("DEV-2  Write the README")
+})
+
+test("B opens the blocker picker: its blockers first, then the rest; enter removes or adds one", async () => {
+  const made = blocked()
+  const set: string[][] = []
+  made.store.setNeeds = async (id, needs) => {
+    set.push(needs)
+    const roots = (made.store as any).roots as Map<string, MessageView>
+    const m = roots.get(id)!
+    roots.set(id, { ...m, task: { state: needs.length ? "waiting" : "ready", needs }, version: m.version + 1 } as unknown as MessageView)
+    ;(made.store as any).changed()
+    return null
+  }
+  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 100, height: 24 })
+  const press = async (k: string) => {
+    await act(async () => (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
+    await s.renderOnce()
+  }
+  for (const k of ["b", "return", "B"]) await press(k)
+  await act(async () => new Promise((r) => setTimeout(r, 10)))
+  await s.renderOnce()
+  let f = s.captureCharFrame()
+  console.log(f)
+  expect(f).toContain("What DEV-2 waits on")
+  expect(f).toMatch(/⊘ DEV-3\s+Message field keeps history/)
+  await press("return") // removes DEV-3
+  await act(async () => new Promise((r) => setTimeout(r, 10)))
+  expect(set).toEqual([[]])
+  for (const k of "empty") await press(k)
+  await act(async () => new Promise((r) => setTimeout(r, 10)))
+  await s.renderOnce()
+  f = s.captureCharFrame()
+  console.log(f)
+  expect(f).toMatch(/▌\s+DEV-4\s+Empty states/)
+  expect(f).not.toMatch(/⊘ DEV-3/)
+  await press("return") // adds DEV-4
+  await act(async () => new Promise((r) => setTimeout(r, 10)))
+  expect(set).toEqual([[], ["4"]])
   s.renderer.destroy()
 })

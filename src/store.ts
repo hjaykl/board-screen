@@ -83,7 +83,7 @@ export class Store {
     const out: Issue[] = []
     for (const m of this.roots.values()) {
       const i = toIssue(m, this.teams)
-      if (i) out.push(i)
+      if (i) out.push({ ...i, blockedBy: this.openNeeds(i.id) })
     }
     return out.sort((a, b) => Number(a.id) - Number(b.id))
   }
@@ -121,6 +121,35 @@ export class Store {
     const task = this.roots.get(id)?.task
     if (task?.state !== "waiting") return []
     return task.needs.filter((n) => this.taskState(n) !== "completed")
+  }
+
+  /** The tasks that wait on the task rooted at `id` (it blocks them), by ID, oldest first: those
+   *  held here, unfinished, while `id` hasn't completed. */
+  dependents(id: string): string[] {
+    if (this.taskState(id) === "completed") return []
+    const out: string[] = []
+    for (const m of this.roots.values()) {
+      const s = m.task?.state
+      if (m.re === null && !m.deleted && m.task?.needs?.includes(id) && s !== "completed" && s !== "canceled") out.push(m.id)
+    }
+    return out.sort((a, b) => Number(a) - Number(b))
+  }
+
+  /** Sets what the task rooted at `id` waits for (its blockers), in place of what it waited for.
+   *  The board refuses a cycle, a task someone holds and a finished one: that comes back as the
+   *  reason, and nothing changes. */
+  async setNeeds(id: string, needs: string[]): Promise<string | null> {
+    try {
+      this.take(await this.team.tasks.needs(id, needs))
+      return null
+    } catch (err) {
+      const e = err as Error & { code?: string }
+      const code = e.code ?? e.message
+      if (/invalid_needs/.test(code)) return "that would make it wait on itself (a cycle)"
+      if (/task_claimed/.test(code)) return "its task is held: blockers change only while no one holds it"
+      if (/task_finished/.test(code)) return "its task is finished"
+      return e.message
+    }
   }
 
   /** Makes the task rooted at `id` wait for nothing (Jacob said it's done anyway). */

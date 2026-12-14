@@ -56,7 +56,7 @@ own links the main checkout's `node_modules` (falling back to `npm ci`).
 | a team | a channel in the config |
 | an issue | a task in a team's channel; its first line is the title, the rest the description |
 | its column | label `status`: backlog, todo, progress, review, done (a canceled task is canceled, a completed one done) |
-| what it waits for | its task's needs (`vb tasks needs`) |
+| what it waits for | its task's needs (`vb tasks needs`): the card's `⊘ DEV-12` (or `⊘ 2`, how many) while any hasn't completed; `B` changes them |
 | done | its task completed, so what needs it turns ready. Final: the board can't reopen a completed task, so more work is a follow-up issue, and In Review is the last column an issue moves back out of |
 | a project | a thread labelled `kind=project` and `project=<slug>`; first line its name; its latest reply is the update Home shows |
 | an issue's project | label `project=<slug>` |
@@ -242,9 +242,23 @@ runner.json    its heartbeat and latest error
 | anywhere | `b` board · `gh` home · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
 | home | `j/k` · `enter` open · `c` new issue · on a Needs-you row, the issue keys (`a`, `gd`, `gt`) |
 | board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
-| an issue | `A` start an agent · `R` ask the reviewer · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
-| thread | `i` write · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue |
+| an issue | `A` start an agent · `R` ask the reviewer · `B` what it waits on · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
+| thread | `i` write · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue · `r` walks its Blocked by / Blocks lines, `enter` opens one |
 | writing | `↑` `↓` earlier messages · `@` an issue or agent · `/` a command · `tab` or `enter` takes a suggestion · `esc` closes the list |
+
+## Blockers
+
+An issue waits on others through its task's needs (the board's: it turns ready by itself once they
+all complete, and refuses a cycle). A card waiting on one says `⊘ DEV-12`, on several `⊘ 2`; it
+ranks below `● you` and an agent working. Under a thread's header, `⊘ Blocked by DEV-12 Message
+field · In Progress` for each it still waits on, and `Blocks DEV-15 …` for each unfinished issue
+waiting on it; `r` highlights them in turn and `enter` opens that issue's thread (`esc` back).
+
+`B` (on a card, a thread or a Needs-you row) opens the picker: its blockers first (`⊘`), then the
+issues that match what's typed (a number, `DEV-12`, or words of the title), newest first; never a
+canceled or done one. `enter` adds the highlighted issue or removes it, on the board at once;
+`esc` closes it. The board takes the change only while no one holds the issue's task and it isn't
+finished, so a done issue's can't change.
 
 Below 80 columns the board is one list grouped by column. The Backlog tab is always a plain list
 of the issues with `status=backlog`; a thread opened from it walks the backlog with `[` `]`.

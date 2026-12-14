@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, type Config } from "../config"
 import type { History } from "../field"
-import { COLUMNS, ago, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status } from "../model"
+import { COLUMNS, ago, blockedMark, blockerChoices, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status } from "../model"
 import type { Store } from "../store"
 import type { Live, Watcher } from "../watch"
 import { SPIN, fit, pad, t } from "./theme"
@@ -27,7 +27,9 @@ const TABS: { tab: Tab; name: string }[] = [
 ]
 type BoardView = { kind: "board"; project: string | null; tab: Tab }
 type View = { kind: "home" } | BoardView | { kind: "thread"; id: string }
-type Mode = "normal" | "insert" | "new" | "pick" | "help" | "confirm"
+type Mode = "normal" | "insert" | "new" | "pick" | "blockers" | "help" | "confirm"
+// A line under a thread's header: an issue it waits on (blocked by), or one that waits on it (blocks).
+type Relation = { kind: "by" | "blocks"; id: string }
 
 const BOLD = TextAttributes.BOLD
 
@@ -51,6 +53,9 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const pending = useRef("") // the first key of gg, gt, gh, gb
   const field = useRef<TextareaRenderable>(null)
   const newField = useRef<TextareaRenderable>(null)
+  const blockField = useRef<TextareaRenderable>(null)
+  const [blocking, setBlocking] = useState<{ id: string; query: string; at: number } | null>(null) // the B picker: whose blockers, the search, the highlighted row
+  const [rel, setRel] = useState<{ id: string; at: number } | null>(null) // the highlighted relation line in a thread (r)
   const scroll = useRef<ScrollBoxRenderable>(null)
 
   const issues = store.issues()
@@ -87,6 +92,12 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const failure = store.error ?? watcher.error
   const status: Note | null = note ?? (failure ? { text: failure, bad: true } : null)
   const harness = threadIssue?.agent ? (config.profiles[threadIssue.agent]?.agent ?? threadIssue.agent) : null
+  const relations: Relation[] = threadIssue
+    ? [...threadIssue.blockedBy.map((id) => ({ kind: "by" as const, id })), ...store.dependents(threadIssue.id).map((id) => ({ kind: "blocks" as const, id }))]
+    : []
+  const relAt = rel && threadIssue && rel.id === threadIssue.id && rel.at < relations.length ? rel.at : null
+  const blockFor = blocking ? (byId.get(blocking.id) ?? null) : null
+  const choices = blockFor ? blockerChoices(issues, blockFor, blocking!.query) : []
   const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness }, history)
 
   const go = (v: View) => setStack((s) => [...s, v])
@@ -153,6 +164,30 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const startPick = () => {
     setPick(Math.max(0, profiles.indexOf(config.defaultProfile)))
     setMode("pick")
+  }
+  // B: the picker for an issue's blockers. Each enter adds or removes one on the board at once.
+  const startBlockers = (i: Issue) => {
+    if (i.status === "done" || i.status === "canceled") return setNote({ text: `${i.key} is ${i.status}: what it waits on can't change`, bad: true })
+    field.current?.blur()
+    setBlocking({ id: i.id, query: "", at: 0 })
+    setMode("blockers")
+  }
+  const toggleBlocker = async () => {
+    const i = blockFor
+    const b = choices[blocking?.at ?? 0]
+    if (!i || !b) return
+    const has = i.needs.includes(b.id)
+    const why = await store.setNeeds(i.id, has ? i.needs.filter((n) => n !== b.id) : [...i.needs, b.id])
+    if (why) return setNote({ text: `${i.key} can't wait on ${b.key}: ${why}`, bad: true })
+    setNote({ text: has ? `${i.key} no longer waits on ${b.key}` : `${i.key} waits on ${b.key}` })
+    blockField.current?.setText("")
+    setBlocking((x) => x && { ...x, query: "", at: 0 })
+  }
+  // r in a thread walks its relation lines; enter on one opens that issue's thread.
+  const nextRelation = () => {
+    if (!threadIssue || !relations.length) return setNote({ text: `${threadIssue?.key ?? "it"} has no blockers and blocks nothing · B adds one` })
+    const at = relAt === null ? 0 : relAt + 1
+    setRel(at < relations.length ? { id: threadIssue.id, at } : null)
   }
   const sendField = () => {
     const text = field.current?.plainText.trim() ?? ""
@@ -248,6 +283,14 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       if (key.name === "escape") setMode("normal")
       return
     }
+    if (mode === "blockers") {
+      // The search field has the keys; these move through the list. Enter is the field's submit.
+      const n = choices.length
+      if (key.name === "escape") return (setMode("normal"), setBlocking(null))
+      if (key.name === "down" || (key.ctrl && key.name === "n")) setBlocking((x) => x && { ...x, at: Math.min(n - 1, x.at + 1) })
+      if (key.name === "up" || (key.ctrl && key.name === "p")) setBlocking((x) => x && { ...x, at: Math.max(0, x.at - 1) })
+      return
+    }
     if (mode === "help") return setMode("normal")
     if (mode === "confirm") {
       setMode("normal")
@@ -284,6 +327,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (seq === "gd") return target ? void watcher.openDiff(target, cwdFor(target)) : undefined
     if (seq === "gr") return restartRunner()
     if (k === "?") return setMode("help")
+    if (k === "escape" && relAt !== null) return setRel(null)
     if (k === "escape") return back()
     if (k === "q") return stack.length > 1 ? back() : quit()
 
@@ -304,6 +348,12 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (view.kind === "board" && k === "s") return (setSplit((s) => !s), setFocusThread(false))
 
     if (onThread) {
+      if (k === "return" && relAt !== null) {
+        const r = relations[relAt]!
+        setRel(null)
+        return byId.has(r.id) ? go({ kind: "thread", id: r.id }) : setNote({ text: `${store.keyOf(r.id)} isn't on this board`, bad: true })
+      }
+      if (k === "r") return nextRelation()
       if (k === "i" || k === "return") return setMode("insert")
       if (k === "j" || k === "down") return scroll.current?.scrollBy(1)
       if (k === "k" || k === "up") return scroll.current?.scrollBy(-1)
@@ -326,6 +376,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (!target) return
     if (k === "A") return startPick()
     if (k === "R") return review(target)
+    if (k === "B") return startBlockers(target)
     if (k === ">" || (key.shift && k === ".")) return move(target, 1)
     if (k === "<" || (key.shift && k === ",")) return move(target, -1)
     if (k === "a" && target.status === "review") return approve(target)
@@ -334,6 +385,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   useEffect(() => {
     if (mode === "insert") field.current?.focus()
     if (mode === "new") newField.current?.focus()
+    if (mode === "blockers") blockField.current?.focus()
   }, [mode])
 
   // ---- drawing
@@ -369,7 +421,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
   else if (view.kind === "home") body = <Home needs={needs} facts={facts} rows={rows} row={homeRow} width={width} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
-    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} />
+    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} />
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
   else if (split && threadIssue) {
     const boardH = focusThread ? 1 : Math.floor(bodyH / 2)
@@ -379,16 +431,16 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
           {focusThread ? (
             <text fg={t.dim}>{fit(columns.map((c) => `${c.icon} ${c.name} ${c.issues.length}`).join("   "), width - 2)}</text>
           ) : (
-            <Board columns={columns} selected={selected} width={width} height={boardH} narrow={oneList} watcher={watcher} frame={frame} />
+            <Board columns={columns} selected={selected} width={width} height={boardH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} frame={frame} />
           )}
         </box>
         <box height={1} flexShrink={0}>
           <text fg={focusThread ? t.accent : t.faint}>{"─".repeat(width)}</text>
         </box>
-        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} />
+        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} />
       </box>
     )
-  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} frame={frame} empty={boardProject} />
+  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} frame={frame} empty={boardProject} />
 
   return (
     <box flexDirection="column" width={width} height={height}>
@@ -400,6 +452,17 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
         <NewIssue field={newField} team={(selected?.team ?? config.teams[0]!).key} project={boardProject} onSubmit={() => void createIssue()} />
       ) : null}
       {mode === "pick" ? <Picker profiles={profiles} config={config} at={pick} /> : null}
+      {mode === "blockers" && blockFor ? (
+        <BlockerPicker
+          field={blockField}
+          issue={blockFor}
+          choices={choices}
+          at={blocking!.at}
+          width={width}
+          onQuery={() => setBlocking((x) => x && { ...x, query: blockField.current?.plainText ?? "", at: 0 })}
+          onSubmit={() => void toggleBlocker()}
+        />
+      ) : null}
       {mode === "help" ? <Help /> : null}
       {footer}
     </box>
@@ -417,8 +480,9 @@ function hints(view: View, mode: Mode, split: boolean, focusThread: boolean): st
   if (mode === "insert") return "enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing"
   if (mode === "new") return "enter create · esc cancel"
   if (mode === "pick") return "j/k choose · enter start the agent · esc cancel"
+  if (mode === "blockers") return "type to search · ↑↓ choose · enter adds or removes · esc done"
   if (view.kind === "home") return "j/k move · enter open · a approve · gd diff · b board · c new issue · ? keys · q quit"
-  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · a approve · gd diff · A agent · R review · < > move · gt agent's tab · esc back"
+  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · r blockers, enter opens · B blockers · a approve · gd diff · A agent · R review · < > move · gt agent's tab · esc back"
   const tabs = "[ ] tabs"
   if (view.kind === "board" && view.tab === "backlog") return `j/k move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A agent · > to todo · ? keys`
   return `h/j/k/l move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A agent · < > move · ? keys`
@@ -519,7 +583,7 @@ function Tabs({ at }: { at: Tab }) {
 
 type Column = (typeof COLUMNS)[number] & { issues: Issue[] }
 
-function mark(i: Issue, live: Live | null, frame: number, reviewing: Live | null = null): { s: string; c: string | undefined } {
+export function mark(i: Issue, live: Live | null, frame: number, reviewing: Live | null = null, keyOf: (id: string) => string = (id) => `#${id}`): { s: string; c: string | undefined } {
   if (live?.state === "blocked") return { s: `⚠ ${live.msg ?? "asks"}`, c: t.you }
   if (reviewing?.state === "blocked") return { s: `⚠ reviewer: ${reviewing.msg ?? "asks"}`, c: t.you }
   if (i.merging) return { s: `${SPIN[frame % SPIN.length]} merging`, c: t.working }
@@ -532,11 +596,13 @@ function mark(i: Issue, live: Live | null, frame: number, reviewing: Live | null
   if (i.status === "review" && i.review === "agent") return { s: "◇ reviewer", c: t.dim }
   if (live?.state === "working") return { s: `${SPIN[frame % SPIN.length]} ${i.agent ?? "agent"}`, c: t.working }
   if (live && (live.state === "error" || live.state === "gone") && i.status !== "done") return { s: "✕ stopped", c: t.bad }
+  const blocked = blockedMark(i, keyOf)
+  if (blocked) return { s: blocked, c: t.dim }
   if (i.agent) return { s: `◇ ${i.agent}`, c: t.dim }
   return { s: "", c: t.dim }
 }
 
-function Board(p: { columns: Column[]; selected: Issue | null; width: number; height: number; narrow: boolean; watcher: Watcher; frame: number; empty?: string | null }) {
+function Board(p: { columns: Column[]; selected: Issue | null; width: number; height: number; narrow: boolean; watcher: Watcher; keyOf: (id: string) => string; frame: number; empty?: string | null }) {
   const total = p.columns.reduce((n, c) => n + c.issues.length, 0)
   const backlog = p.columns.length === 1 && p.columns[0]!.status === "backlog"
   if (!total) {
@@ -556,7 +622,7 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
           if ("head" in l) return <text key={`h-${l.head.status}`} fg={t.dim}>{`${l.head.icon} ${l.head.name} ${l.head.issues.length}`}</text>
           const i = l.issue
           const on = p.selected?.id === i.id
-          const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i))
+          const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf)
           return (
             <text key={i.id} bg={on ? t.selBg : undefined}>
               <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
@@ -583,7 +649,7 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
             <text fg={t.faint}>{from > 0 ? `  ↑ ${from} more` : ""}</text>
             {shown.map((i) => {
               const on = p.selected?.id === i.id
-              const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i))
+              const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf)
               return (
                 <box key={i.id} flexDirection="column" height={3}>
                   <text bg={on ? t.selBg : undefined}>
@@ -637,6 +703,9 @@ function Thread(p: {
   onSend: () => void
   popup: Popup | null
   onField: () => void
+  relations: Relation[]
+  relAt: number | null
+  byId: Map<string, Issue>
 }) {
   const { issue, live, reviewing } = p
   const replies = p.store.replies(issue.id)
@@ -670,6 +739,7 @@ function Thread(p: {
         <span fg={t.dim}>{`${statusName(issue.status)} · ${issue.project ?? "no project"} · ${p.diff ? `${p.diff} · ` : ""}`}</span>
         <span fg={state.c}>{state.s}</span>
       </text>
+      <Relations relations={p.relations} at={p.relAt} byId={p.byId} store={p.store} width={p.width} />
       <box height={1} flexShrink={0} />
       <scrollbox ref={p.scroll} flexGrow={1} stickyScroll stickyStart="bottom">
         <Message who="jacob" agent={false} at={issue.createdAt} text={issue.body || issue.title} />
@@ -703,6 +773,31 @@ function Thread(p: {
           onCursorChange={p.onField}
         />
       </box>
+    </box>
+  )
+}
+
+/** Under a thread's header: what it waits on ("Blocked by") and what waits on it ("Blocks"), one
+ *  line each; r highlights one, enter opens it. Nothing when there are none. */
+function Relations(p: { relations: Relation[]; at: number | null; byId: Map<string, Issue>; store: Store; width: number }) {
+  if (!p.relations.length) return null
+  return (
+    <box flexDirection="column" flexShrink={0}>
+      {p.relations.map((r, k) => {
+        const on = p.at === k
+        const first = k === 0 || p.relations[k - 1]!.kind !== r.kind
+        const label = first ? (r.kind === "by" ? "⊘ Blocked by" : "  Blocks") : ""
+        const i = p.byId.get(r.id)
+        const what = i ? `${i.title} · ${statusName(i.status)}` : "not on this board"
+        return (
+          <text key={`${r.kind}-${r.id}`} bg={on ? t.selBg : undefined}>
+            <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+            <span fg={r.kind === "by" ? t.text : t.dim}>{pad(label, 14)}</span>
+            <span fg={t.dim}>{pad(i?.key ?? p.store.keyOf(r.id), 9)}</span>
+            <span fg={t.dim}>{fit(what, p.width - 28)}</span>
+          </text>
+        )
+      })}
     </box>
   )
 }
@@ -754,13 +849,40 @@ function Picker({ profiles, config, at }: { profiles: string[]; config: Config; 
   )
 }
 
+/** B: what an issue waits on. Its blockers first (⊘), then the issues the search matches; enter
+ *  adds the highlighted one or removes it. */
+function BlockerPicker(p: { field: React.RefObject<TextareaRenderable | null>; issue: Issue; choices: Issue[]; at: number; width: number; onQuery: () => void; onSubmit: () => void }) {
+  return (
+    <box flexDirection="column" paddingLeft={1} backgroundColor={t.field} flexShrink={0}>
+      <text fg={t.dim}>{fit(`What ${p.issue.key} waits on: search by number or title · enter adds or removes · ↑↓ choose · esc done`, p.width - 2)}</text>
+      <box flexDirection="row" height={1}>
+        <text fg={t.accent}>{"› "}</text>
+        <textarea ref={p.field} flexGrow={1} height={1} placeholder="DEV-12, or words of a title" placeholderColor={t.dim} textColor={t.text} focusedBackgroundColor={t.field} keyBindings={[{ name: "return", action: "submit" }]} onSubmit={p.onSubmit} onContentChange={p.onQuery} />
+      </box>
+      {p.choices.length === 0 ? <text fg={t.dim}>  No issue matches.</text> : null}
+      {p.choices.map((i, k) => {
+        const has = p.issue.needs.includes(i.id)
+        return (
+          <text key={i.id} bg={k === p.at ? t.selBg : undefined}>
+            <span fg={k === p.at ? t.accent : t.faint}>{k === p.at ? "▌" : " "}</span>
+            <span fg={t.you}>{has ? "⊘ " : "  "}</span>
+            <span fg={t.dim}>{pad(i.key, 9)}</span>
+            <span fg={t.text}>{pad(fit(i.title, p.width - 32), p.width - 30)}</span>
+            <span fg={t.dim}>{statusName(i.status)}</span>
+          </text>
+        )
+      })}
+    </box>
+  )
+}
+
 function Help() {
   const keys = [
     ["anywhere", "b board · gh home · gr restart the runner · ? keys · esc back · q back/quit · ctrl+c quit"],
     ["home", "j/k move · enter open · c new issue · a, gd, gt on a needs-you row"],
     ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · s split · tab switch pane · c new issue"],
-    ["an issue", "A start an agent · R ask the reviewer · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
-    ["thread", "i write · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next"],
+    ["an issue", "A start an agent · R ask the reviewer · B what it waits on · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
+    ["thread", "i write · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next · r walks Blocked by/Blocks, enter opens one"],
     ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit /review, others go to the agent · tab takes a suggestion"],
   ]
   return (

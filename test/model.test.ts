@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { MessageView } from "@vercel/board"
-import { andList, branchOf, cantMove, needsCompleting, needsYou, newest, nextStatus, projectRows, sessionName, splitText, toIssue, toProject, type Team } from "../src/model"
+import { andList, blockedMark, blockerChoices, branchOf, cantMove, needsCompleting, needsYou, newest, nextStatus, projectRows, sessionName, splitText, toIssue, toProject, type Team } from "../src/model"
 
 const team: Team = { channel: "dev", key: "DEV", name: "Dev" }
 let v = 1
@@ -92,4 +92,32 @@ test("an issue's agent works in its project's Rex session, else its parent's pro
 test("an issue's branch is issue-<n>, from an id or a key", () => {
   expect(branchOf("94")).toBe("issue-94")
   expect(branchOf("DEV-94")).toBe("issue-94")
+})
+
+test("blocked: ⊘ and the one issue it waits on, or how many; nothing once done", () => {
+  const wait = (id: string, needs: string[], labels: Record<string, string> = {}) => toIssue(msg({ id, labels, task: { state: "waiting", needs } as any }), [team])!
+  const key = (id: string) => `DEV-${id}`
+  expect(blockedMark(wait("5", ["2"]), key)).toBe("⊘ DEV-2")
+  expect(blockedMark(wait("5", ["2", "3"]), key)).toBe("⊘ 2")
+  expect(blockedMark(wait("5", ["2"], { status: "done" }), key)).toBeNull()
+  // A ready task's needs have all completed: it waits on nothing, though it keeps the list.
+  const ready = toIssue(msg({ id: "6", task: { state: "ready", needs: ["2"] } as any }), [team])!
+  expect([ready.needs, ready.blockedBy, blockedMark(ready, key)]).toEqual([["2"], [], null])
+})
+
+test("the B picker offers its blockers first, then matches by number or title; never itself or canceled", () => {
+  const i = (id: string, text: string, state = "ready", labels: Record<string, string> = {}, needs: string[] = []) => toIssue(msg({ id, text, labels, task: { state, needs } as any }), [team])!
+  const issues = [
+    i("12", "Message field"),
+    i("13", "Board loads", "completed"),
+    i("14", "Message history", "canceled"),
+    i("15", "Blockers mark", "waiting", {}, ["12"]),
+    i("120", "Thread lines"),
+  ]
+  const self = issues[3]!
+  expect(blockerChoices(issues, self, "").map((x) => x.id)).toEqual(["12", "120"]) // its blocker, then the rest newest first; not done 13, canceled 14 or itself
+  expect(blockerChoices(issues, self, "12").map((x) => x.id)).toEqual(["12", "120"])
+  expect(blockerChoices(issues, self, "DEV-120").map((x) => x.id)).toEqual(["120"])
+  expect(blockerChoices(issues, self, "thread").map((x) => x.id)).toEqual(["120"])
+  expect(blockerChoices(issues, self, "message").map((x) => x.id)).toEqual(["12"])
 })

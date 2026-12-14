@@ -29,12 +29,14 @@
 // Everything it needs to carry on after a restart is on the board (turn.at) or in the queue, so a
 // restarted runner neither misses a turn that ended while it was down nor posts one twice.
 
-import { join } from "node:path"
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { basename, join } from "node:path"
 import { answer, closeTab, listAgents, send, spawn, type AgentRow } from "./agents"
 import { cwdFor, type Config } from "./config"
+import { runHook, type HookRun } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
 import { andList, branchOf, isOn, needsCompleting, sessionName, type Issue } from "./model"
-import { done, pending, writeStatus, type Request } from "./requests"
+import { done, pending, stateDir, writeStatus, type Request } from "./requests"
 import { findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, verdictText, type Verdict } from "./review"
 import type { Store } from "./store"
 import { judge, replyKey, TURN } from "./turns"
@@ -50,14 +52,16 @@ export class Runner {
   private told = new Set<string>() // done issues still waiting, told in their thread: <id>:<needs>
   private merging = new Set<string>() // issues being landed (approved), by ID
   private landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
+  private starts = new Map<string, Promise<void>>() // agents being started (worktree, setup, tab), by issue ID
   private running = false
   private error: string | null = null
   private errorAt: number | null = null
 
   constructor(
     private store: Store,
-    private config: Pick<Config, "profiles" | "reviewer" | "repos" | "cwd">,
+    private config: Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks">,
     private stateDir?: string,
+    private worktreeRoot = worktrees.ROOT,
   ) {}
 
   /** Looks once a second until stopped. Never two looks at once: a slow start waits for the last. */
@@ -207,7 +211,7 @@ export class Runner {
     if (!profile) throw new Error(`no agent profile named ${name} to review`)
     const parent = issue.parent ? branchOf(issue.parent) : null
     const branch = this.store.labelOf(issue.id, "branch") ?? branchOf(issue.id)
-    const wt = await worktrees.ensure(repo, branch, parent)
+    const wt = await this.checkout(issue, repo, branch, parent, "the reviewer")
     if (!wt) throw new Error(`${repo} isn't a git repo, so there's no diff to review`)
     const base = await worktrees.baseOf(repo, parent)
     const brief = reviewBrief({ issue, replies: await this.store.thread(issue.id), branch: wt.branch, base, round, last })
@@ -373,7 +377,7 @@ export class Runner {
     if (req.kind === "ready") return this.ready(req)
     const issue = this.issue(req.issue)
     if (!issue) throw new Error("no such issue on the board")
-    if (req.kind === "assign") return this.assign(issue, req.profile, req.cwd)
+    if (req.kind === "assign") return this.start(issue, req.profile, req.cwd)
     if (req.kind === "clearUp") return this.clearUp(issue, req.cwd)
     if (req.kind === "review") return this.review(issue, 1, req.cwd)
     if (req.kind === "approve") return this.approve(issue, req.cwd, req.drop)
@@ -422,12 +426,26 @@ export class Runner {
     }
   }
 
+  /** Starts an agent on an issue in the background, since a new worktree's setup can take minutes
+   *  (npm ci) and the runner keeps looking meanwhile. One start per issue at a time. */
+  private start(issue: Issue, profileName: string, cwd: string) {
+    if (this.starts.has(issue.id)) throw new Error(`${issue.key}'s agent is already starting`)
+    if (!this.config.profiles[profileName]) throw new Error(`no agent profile named ${profileName}`)
+    const job = this.assign(issue, profileName, cwd)
+      .catch((err) => this.fail(`couldn't start ${profileName} on ${issue.key}: ${(err as Error).message}`))
+      .finally(() => this.starts.delete(issue.id))
+    this.starts.set(issue.id, job)
+  }
+
+  /** The starts in flight, for tests and for a clean stop. */
+  started = () => Promise.all(this.starts.values()).then(() => undefined)
+
   /** Starts an agent on an issue, briefed with the issue and its thread so far. */
   private async assign(issue: Issue, profileName: string, cwd: string) {
     const profile = this.config.profiles[profileName]
     if (!profile) throw new Error(`no agent profile named ${profileName}`)
-    // Its own worktree on its own branch (a sub-issue's starts from its parent's).
-    const wt = await worktrees.ensure(cwd, branchOf(issue.id), issue.parent ? branchOf(issue.parent) : null)
+    // Its own worktree on its own branch (a sub-issue's starts from its parent's), set up.
+    const wt = await this.checkout(issue, cwd, branchOf(issue.id), issue.parent ? branchOf(issue.parent) : null, "the agent")
     const replies = await this.store.thread(issue.id)
     const brief = [
       `You're working on ${issue.key}: ${issue.title}`,
@@ -444,6 +462,32 @@ export class Runner {
     const status = issue.status === "todo" || issue.status === "backlog" ? "progress" : issue.status
     await this.store.label(issue.id, { agent: profileName, "rex.block": r.block_id, [TURN]: started, ...(wt ? { branch: wt.branch } : {}), status }, ["waiting", "waiting.at"])
     this.log(`started ${profileName} on ${issue.key}`)
+  }
+
+  /** The issue's worktree (null when `repo` isn't a git checkout), made if need be. A new one is set
+   *  up first by the repo's "worktree created" hook (src/hooks.ts), so what works in it finds its
+   *  packages; so is one whose setup didn't finish (it failed, or the runner stopped mid-way). When
+   *  the setup fails the issue's thread says so, with its log's end, it's Jacob's, and this throws:
+   *  `who` doesn't start. */
+  private async checkout(issue: Issue, repo: string, branch: string, base: string | null, who: string): Promise<worktrees.Worktree | null> {
+    const wt = await worktrees.ensure(repo, branch, base, this.worktreeRoot)
+    if (!wt) return null
+    const main = (await worktrees.list(repo))[0]!.path
+    const log = join(this.stateDir ?? stateDir(), "worktrees", basename(main), `${worktrees.slug(branch)}.log`)
+    const unfinished = log.replace(/\.log$/, ".unfinished")
+    if (!wt.created && !existsSync(unfinished)) return wt
+    mkdirSync(join(log, ".."), { recursive: true })
+    writeFileSync(unfinished, "")
+    const configured = this.config.hooks?.[repo] ?? this.config.hooks?.[main]
+    const r = await runHook("worktree created", { cwd: wt.path, repo: main, env: { BOARD_BRANCH: branch }, configured, log })
+    if (r && r.code !== 0) {
+      await this.store.reply(issue.id, setupFailedText(who, r), { author: "runner", kind: "setup-failed" })
+      await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() })
+      throw new Error(`its worktree's setup (${r.source}) failed with exit ${r.code}; see ${log}`)
+    }
+    rmSync(unfinished)
+    if (r) this.log(`set up ${issue.key}'s worktree (${r.source})`)
+    return wt
   }
 
   private parentOf(issue: Issue): Issue | null {
@@ -487,6 +531,17 @@ export function landedText(branch: string, r: Landed): string {
   if (r.already) return `**Approved**: ${branch} is already on ${r.base} (${r.to.slice(0, 7)}), so there was nothing to merge${r.pushed ? ` (${r.base} pushed to origin)` : ""}.`
   const tests = r.test ? `the tests passed (\`${r.test.replace(/^\[ -d node_modules \] \|\| [^;]+; /, "")}\`)` : "no tests to run (the project has none: label test=<command> on its root names some)"
   return `**Approved and merged**: ${branch} rebased onto ${r.base}, ${tests}, and ${r.base} fast-forwarded to ${r.to.slice(0, 7)} (${r.commits} commit${r.commits === 1 ? "" : "s"})${r.pushed ? ", pushed to origin" : ""}.`
+}
+
+/** The thread's note of a new worktree's setup that failed, so `who` didn't start. */
+export function setupFailedText(who: string, r: HookRun): string {
+  const fence = "`".repeat(3)
+  const out = tail(r.output, 20).replaceAll(fence, "` ` `")
+  return [
+    `**${who[0]!.toUpperCase()}${who.slice(1)} didn't start**: its new worktree's setup (\`${r.source}\`) failed (exit ${r.code}). Fix it and start it again: the setup runs again first.`,
+    `Its log, \`${r.log}\`, ends:`,
+    `${fence}\n${out}\n${fence}`,
+  ].join("\n\n")
 }
 
 /** What the worker is told when Jacob's approval didn't land because of its branch. */

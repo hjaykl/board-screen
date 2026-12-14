@@ -1,0 +1,12 @@
+#!/bin/sh
+# A new worktree's packages (DEV-389; src/hooks.ts runs this). Run in the worktree, with BOARD_REPO
+# the main checkout and BOARD_BRANCH its branch. The main checkout's node_modules, linked (fast, and
+# the same versions) when its package-lock.json is this branch's; else a clean install.
+set -e
+[ -e node_modules ] && exit 0
+if [ -d "$BOARD_REPO/node_modules" ] && cmp -s "$BOARD_REPO/package-lock.json" package-lock.json; then
+  ln -s "$BOARD_REPO/node_modules" node_modules
+  echo "linked $BOARD_REPO/node_modules"
+else
+  npm ci
+fi

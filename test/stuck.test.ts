@@ -221,3 +221,21 @@ test("a finished issue's stuck label goes", async () => {
   r.stuck()
   expect(issues[0]!.labels.stuck).toBeUndefined()
 })
+
+test("a tab-gone mark survives a runner restart: kept, with its stuck.at, though the new runner has only just looked", async () => {
+  const markedAt = new Date(Date.now() - 10 * MIN).toISOString()
+  const issues = [
+    { id: "1", status: "progress", labels: { "rex.block": "block:gone", stuck: "gone", "stuck.at": markedAt } as Labels },
+    { id: "2", status: "progress", labels: { "rex.block": "block:gone2", stuck: "gone", "stuck.at": "not a time" } as Labels },
+  ]
+  const r = runnerOn(issues, {}) // a fresh runner: nothing in memory about when panes went missing
+  r.stuck()
+  r.stuck()
+  expect(issues[0]!.labels.stuck).toBe("gone")
+  expect(issues[0]!.labels["stuck.at"]).toBe(markedAt)
+  expect(issues[1]!.labels.stuck).toBe("gone")
+  // and it still clears once the pane is back
+  r.rows.set("block:gone", { block_id: "block:gone", state: "idle" })
+  r.stuck()
+  expect(issues[0]!.labels.stuck).toBeUndefined()
+})

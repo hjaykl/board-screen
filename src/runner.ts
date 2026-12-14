@@ -62,7 +62,7 @@ import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type 
 import { catchUp, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
 import { findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
-import { ASKED, asks, STUCK, STUCK_MSG, stuckLabels, stuckNow, workingLimit } from "./stuck"
+import { ASKED, asks, goneFrom, STUCK, STUCK_AT, STUCK_MSG, stuckLabels, stuckNow, workingLimit } from "./stuck"
 import { judge, replyKey, TURN } from "./turns"
 import * as worktrees from "./worktrees"
 
@@ -252,7 +252,7 @@ export class Runner {
         continue
       }
       const row = block ? this.rows.get(block) : undefined
-      if (block && !row && !this.goneSince.has(issue.id)) this.goneSince.set(issue.id, now)
+      if (block && !row && !this.goneSince.has(issue.id)) this.goneSince.set(issue.id, had === "gone" ? goneFrom(this.store.labelOf(issue.id, STUCK_AT), now) : now)
       if (row) this.goneSince.delete(issue.id)
       const verdict = stuckNow({
         status: issue.status,

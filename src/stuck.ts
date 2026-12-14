@@ -39,6 +39,14 @@ export function workingLimit(v: string | null): number {
   return Number.isFinite(n) && n > 0 ? n : WORKING_LIMIT
 }
 
+/** When the pane of an issue already marked gone went missing, for a runner that has only just
+ *  started looking (it keeps that in memory): by stuck.at it had been gone GONE_AFTER already, so it
+ *  stays gone, its stuck.at kept, rather than dropping out of Needs you until it's seen gone again. */
+export function goneFrom(stuckAt: string | null, now: number): number {
+  const t = stuckAt ? Date.parse(stuckAt) : NaN
+  return (Number.isNaN(t) ? now : Math.min(t, now)) - GONE_AFTER - 1
+}
+
 export const asKind = (v: string | null): StuckKind | null => ((KINDS as readonly string[]).includes(v ?? "") ? (v as StuckKind) : null)
 
 export type StuckFacts = {

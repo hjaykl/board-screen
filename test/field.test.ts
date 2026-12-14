@@ -59,7 +59,7 @@ test("@ suggests profiles and other issues, by key or a word of the title", () =
 })
 
 test("/ suggests the screen's commands, then the agent's own", () => {
-  expect(suggest(tokenAt("/", 1)!, ctx).map((s) => s.label)).toEqual(["/agent [profile]", "/move <status>", "/edit", "/review", "/model <model>", "/compact"])
+  expect(suggest(tokenAt("/", 1)!, ctx).map((s) => s.label)).toEqual(["/agent [profile]", "/move <status>", "/edit", "/review", "/changes <what>", "/model <model>"])
   expect(suggest(tokenAt("/m", 2)!, { ...ctx, harness: null }).map((s) => s.label)).toEqual(["/move <status>"])
 })
 
@@ -77,6 +77,8 @@ test("a sent /command: the screen's, the agent's, or a mistake", () => {
   expect(command("/agent pi", ctx)).toEqual({ kind: "screen", name: "agent", profile: "pi" })
   expect(command("/agent gpt", ctx)?.kind).toBe("bad")
   expect(command("/model opus", ctx)).toEqual({ kind: "agent", text: "/model opus" })
+  expect(command("/changes keep the old flag too", ctx)).toEqual({ kind: "screen", name: "changes", text: "keep the old flag too" })
+  expect(command("/changes", ctx)?.kind).toBe("bad")
 })
 
 test("the agent's copy says what each @issue is; the board's keeps Jacob's words", () => {

@@ -218,8 +218,15 @@ started) and, under it, the first line of the worker's summary. Then:
   merged; with an older `hunk-open`, or no running agent, they go to the session's listener and the
   screen says so). When the agent starts on them the runner moves the issue back to In Progress, as it does
   for anything typed in the agent's tab while Jacob has the review.
-- Writing in the thread asks for changes: the issue goes back to In Progress and the message to the
-  same agent, its context intact. Its next `issue ready` goes through agent review again.
+- Writing in the thread asks the worker something: the message goes to it (told it's a question, not
+  a request for changes) and its answer comes back to the thread, while the issue stays In Review,
+  waiting for Jacob (DEV-830).
+- `x` requests changes: it opens the message field for what to change (or `/changes <what>`), and
+  sending it moves the issue back to In Progress, the message to the same agent, its context intact.
+  Its next `issue ready` goes through agent review again. Hunk notes (`gd`) count as asking for
+  changes too.
+
+The thread's review line says so: `a approve · x request changes · gd diff · write to ask`.
 - `a` approves (`Approved.` goes on the thread). Where the project has no team stage, approving is
   the merge: the runner rebases the branch onto main (a sub-issue's onto its parent's branch, the base
   its review and diff used, so the parent's unreviewed work never rides along) in the issue's worktree, runs the project's
@@ -323,7 +330,7 @@ start.log        what `issue runner start --wait` said, started by Rex's config 
 | a project | its view: its description and branch, its latest update (the keeper's) and its age, then its board with the board's keys |
 | board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
 | an issue | `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer · `B` what it waits on · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
-| thread | `i` write · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue · `r` walks its Blocked by / Blocks lines, `enter` opens one |
+| thread | `i` write (in your review, a question: it stays there) · `x` request changes (back to In Progress) · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue · `r` walks its Blocked by / Blocks lines, `enter` opens one |
 | writing | `↑` `↓` earlier messages · `@` an issue or agent · `/` a command · `tab` or `enter` takes a suggestion · `esc` closes the list |
 
 ## Blockers
@@ -347,7 +354,7 @@ The message field keeps every message sent from the screen, shared by all thread
 history (`$XDG_STATE_HOME/board-screen/history.json`); `↑` at its top line brings back the one
 before, `↓` at its bottom line the next, then what was being written. `@DEV-12` mentions an issue:
 the board keeps the words as written, and the agent's copy gets a line saying what the issue is.
-`/agent [profile]`, `/move <status>`, `/edit` and `/review` are the screen's; any other `/command` (`/model
+`/agent [profile]`, `/move <status>`, `/edit`, `/review` and `/changes <what>` are the screen's; any other `/command` (`/model
 opus`, `/compact`) goes to the issue's agent as typed and is not put on the board.
 
 ## Layout

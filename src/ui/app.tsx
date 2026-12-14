@@ -14,7 +14,7 @@ import type { History } from "../field"
 import { COLUMNS, ago, blockedMark, firstLine, blockerChoices, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status } from "../model"
 import { stoppedLine, stoppedQuestion, type Choice } from "../resurrect"
 import type { Store } from "../store"
-import type { Live, Watcher } from "../watch"
+import { hisReview, type Live, type Watcher } from "../watch"
 import { SPIN, fit, pad, t } from "./theme"
 import { command, forAgent } from "../field"
 import { Suggestions, useField, type Popup } from "./field"
@@ -59,6 +59,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const newField = useRef<TextareaRenderable>(null)
   const blockField = useRef<TextareaRenderable>(null)
   const [blocking, setBlocking] = useState<{ id: string; query: string; at: number } | null>(null) // the B picker: whose blockers, the search, the highlighted row
+  const [changes, setChanges] = useState(false) // the field is open for what to change (x): sending it asks for changes
   const [rel, setRel] = useState<{ id: string; at: number } | null>(null) // the highlighted relation line in a thread (r)
   const scroll = useRef<ScrollBoxRenderable>(null)
 
@@ -214,13 +215,17 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (cmd?.kind === "bad") return setNote({ text: cmd.why, bad: true }) // the text stays, to be fixed
     msg.history.add(text)
     field.current?.setText("")
-    if (!cmd) {
+    const asked = changes
+    setChanges(false)
+    if (!cmd && !asked) {
       const i = threadIssue
       return void watcher.message(i, text, forAgent(text, issues)).then((r) => r === "stopped" && askStopped(i))
     }
+    if (!cmd) return void requestChanges(threadIssue, text)
     if (cmd.kind === "agent") {
       return void watcher.command(threadIssue, text).then((ok) => ok && setNote({ text: `sent ${text.split(" ")[0]} to ${threadIssue.agent}` }))
     }
+    if (cmd.name === "changes") return void requestChanges(threadIssue, cmd.text)
     if (cmd.name === "edit") return void editField()
     if (cmd.name === "move") return void moveTo(threadIssue, cmd.status)
     if (cmd.name === "review") return review(threadIssue)
@@ -228,6 +233,16 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     setMode("normal")
     if (cmd.profile) return void watcher.assign(threadIssue, cmd.profile, cwdFor(threadIssue)).then((text) => setNote({ text }))
     startPick()
+  }
+  // x, or /changes: Jacob's words go to the same agent, and an issue in his review goes back to In
+  // Progress. Writing alone is a question and leaves it in his review (DEV-830).
+  const requestChanges = async (i: Issue, text: string) => {
+    field.current?.blur()
+    setMode("normal")
+    const was = hisReview(i)
+    const r = await watcher.requestChanges(i, text, forAgent(text, issues))
+    if (r === "stopped") return askStopped(i)
+    if (was) setNote({ text: `asked for changes on ${i.key}: back to In Progress${r === "sent" ? `, with ${i.agent ?? "its agent"}` : ""}` })
   }
   const editField = async () => {
     const dir = mkdtempSync(join(tmpdir(), "board-screen-"))
@@ -296,6 +311,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       if (msg.onKey(key)) return
       if (key.name === "escape") {
         field.current?.blur()
+        setChanges(false)
         setMode("normal")
       } else if (key.ctrl && key.name === "g") void editField()
       return
@@ -384,7 +400,11 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
         return byId.has(r.id) ? go({ kind: "thread", id: r.id }) : setNote({ text: `${store.keyOf(r.id)} isn't on this board`, bad: true })
       }
       if (k === "r") return nextRelation()
-      if (k === "i" || k === "return") return setMode("insert")
+      if (k === "i" || k === "return") return (setChanges(false), setMode("insert"))
+      if (k === "x" && threadIssue) {
+        if (!hisReview(threadIssue)) return setNote({ text: `${threadIssue.key} isn't in your review: x requests changes on one that is` })
+        return (setChanges(true), setMode("insert"))
+      }
       if (k === "j" || k === "down") return scroll.current?.scrollBy(1)
       if (k === "k" || k === "up") return scroll.current?.scrollBy(-1)
       if (key.ctrl && k === "d") return scroll.current?.scrollBy(0.5, "viewport")
@@ -446,7 +466,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       ) : mode === "stopped" && revive ? (
         <text fg={t.you}>{fit(`? ${revive.text}`, width - 2)}</text>
       ) : (
-        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim}>{fit(status ? noteLine(status) : hints(view, mode, split, focusThread), width - 2)}</text>
+        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim}>{fit(status ? noteLine(status) : hints(view, mode, split, focusThread, changes), width - 2)}</text>
       )}
     </box>
   )
@@ -459,7 +479,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
   else if (view.kind === "home") body = <Home needs={needs} facts={facts} rows={rows} row={homeRow} width={width} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
-    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} />
+    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} changes={changes} />
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
   else if (split && threadIssue) {
     const boardH = focusThread ? 1 : Math.floor(bodyH / 2)
@@ -475,7 +495,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
         <box height={1} flexShrink={0}>
           <text fg={focusThread ? t.accent : t.faint}>{"─".repeat(width)}</text>
         </box>
-        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} />
+        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} changes={changes} />
       </box>
     )
   } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} frame={frame} empty={boardProject} />
@@ -521,13 +541,14 @@ function crumbs(view: View, projects: Project[], byId: Map<string, Issue>, width
   return i ? `${i.key}  ${i.title}` : `#${view.id}`
 }
 
-function hints(view: View, mode: Mode, split: boolean, focusThread: boolean): string {
+function hints(view: View, mode: Mode, split: boolean, focusThread: boolean, changes = false): string {
+  if (mode === "insert" && changes) return "write what to change · enter sends it (back to In Progress) · ctrl+g editor · esc cancel"
   if (mode === "insert") return "enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing"
   if (mode === "new") return "enter create · esc cancel"
   if (mode === "pick") return "j/k choose · enter assigns (it starts in Todo, once nothing blocks it) · esc cancel"
   if (mode === "blockers") return "type to search · ↑↓ choose · enter adds or removes · esc done"
   if (view.kind === "home") return "j/k move · enter open · a approve · gd diff · b board · c new issue · ? keys · q quit"
-  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · r blockers, enter opens · B blockers · a approve · gd diff · A assign · R review · < > move · gt agent's tab · esc back"
+  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · r blockers, enter opens · B blockers · a approve · x request changes · gd diff · A assign · R review · < > move · gt agent's tab · esc back"
   const tabs = "[ ] tabs"
   if (view.kind === "board" && view.tab === "backlog") return `j/k move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A assign · > to todo · ? keys`
   return `h/j/k/l move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A assign · < > move · ? keys`
@@ -791,6 +812,7 @@ function Thread(p: {
   relations: Relation[]
   relAt: number | null
   byId: Map<string, Issue>
+  changes?: boolean // the field is open for what to change (x)
 }) {
   const { issue, live, reviewing } = p
   const replies = p.store.replies(issue.id)
@@ -813,7 +835,7 @@ function Thread(p: {
       : p.stopped && issue.status !== "review"
         ? { s: stoppedLine(issue.agent ?? "agent", p.stopped), c: t.bad }
       : issue.waitingYou || (issue.status === "review" && issue.review !== "agent")
-        ? { s: issue.status === "review" ? "● your review · a approve · gd diff · write to ask for changes" : "● your turn", c: t.you }
+        ? { s: issue.status === "review" ? "● your review · a approve · x request changes · gd diff · write to ask" : "● your turn", c: t.you }
         : live && live.state !== "gone"
           ? { s: `◇ ${issue.agent} · ${live.state}`, c: t.dim }
           : issue.agent
@@ -844,7 +866,7 @@ function Thread(p: {
           ref={p.field}
           flexGrow={1}
           height={4}
-          placeholder={issue.agent ? `Message ${issue.agent}…  (i)` : "Write in the thread…  (i)"}
+          placeholder={p.changes ? `What should ${issue.agent ?? "it"} change?` : issue.agent ? `Message ${issue.agent}…  (i)` : "Write in the thread…  (i)"}
           placeholderColor={t.dim}
           textColor={t.text}
           focusedBackgroundColor={t.field}
@@ -969,8 +991,8 @@ function Help() {
     ["home", "j/k move · enter open · c new issue · a, gd, gt on a needs-you row"],
     ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · s split · tab switch pane · c new issue"],
     ["an issue", "A assign an agent (it starts in Todo, once nothing blocks it) · R ask the reviewer · B what it waits on · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
-    ["thread", "i write · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next · r walks Blocked by/Blocks, enter opens one"],
-    ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit /review, others go to the agent · tab takes a suggestion"],
+    ["thread", "i write (in your review: a question, it stays there) · x request changes (back to In Progress) · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next · r walks Blocked by/Blocks, enter opens one"],
+    ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit /review /changes, others go to the agent · tab takes a suggestion"],
   ]
   return (
     <box flexDirection="column" paddingLeft={1} backgroundColor={t.field}>

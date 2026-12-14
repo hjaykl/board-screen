@@ -312,12 +312,24 @@ export class Watcher {
   }
 
   /** Jacob's message: onto the board, then (by the runner) to the issue's agent if it has one (as
-   *  `agentText` when given: his words plus what his @mentions refer to). */
+   *  `agentText` when given: his words plus what his @mentions refer to). Writing during his review
+   *  is a question: the issue stays In Review, waiting for him (DEV-830); requestChanges() is what
+   *  sends it back. */
   async message(issue: Issue, text: string, agentText = text): Promise<"sent" | "stopped" | null> {
-    const m = await this.store.reply(issue.id, text)
+    return this.write(issue, text, hisReview(issue) ? questionForWorker(agentText) : agentText, false)
+  }
+
+  /** Jacob asks for changes (x, /changes): his words go on the board and to the same agent, and an
+   *  issue in his review goes back to In Progress, its context intact. Elsewhere it's a message. */
+  async requestChanges(issue: Issue, text: string, agentText = text): Promise<"sent" | "stopped" | null> {
+    if (!hisReview(issue)) return this.message(issue, text, agentText)
+    return this.write(issue, text, changesForWorker(agentText), true)
+  }
+
+  private async write(issue: Issue, text: string, agentText: string, changes: boolean): Promise<"sent" | "stopped" | null> {
+    const m = await this.store.reply(issue.id, text, changes ? { kind: "changes" } : undefined)
     const block = this.blockOf(issue)
-    // Writing during his review asks for changes: back to In Progress, to the same agent.
-    if (issue.status === "review" && issue.review !== "agent" && issue.review !== "team" && !issue.merging) await this.store.label(issue.id, { status: "progress" }, ["review", "review.fix", "waiting", "waiting.at"])
+    if (changes) await this.store.label(issue.id, { status: "progress" }, ["review", "review.fix", "waiting", "waiting.at"])
     else if (issue.waitingYou) await this.store.label(issue.id, {}, ["waiting", "waiting.at"])
     if (!block) return null
     // Its tab closed: the screen asks whether to resurrect it or re-assign it, and either gets this.
@@ -373,6 +385,17 @@ export class Watcher {
     await focus(row).catch((err) => ((this.local = (err as Error).message), this.changed()))
   }
 }
+
+/** Whether the issue waits on Jacob's own review: In Review, past any reviewer agent, not handed
+ *  to the team, not landing. */
+export const hisReview = (i: Issue) => i.status === "review" && i.review !== "agent" && i.review !== "team" && i.review !== "handoff" && !i.merging
+
+/** What the worker gets of a question Jacob asks while he has its review: answer it, and leave the
+ *  work as it is, since he hasn't asked for changes. */
+export const questionForWorker = (text: string) => `${text}\n\n(Your work is in Jacob's review. This is a question, not a request for changes: answer it, and change nothing unless he asks.)`
+
+/** What the worker gets when Jacob asks for changes in his review. */
+export const changesForWorker = (text: string) => `Jacob asks for changes:\n\n${text}`
 
 /** The installed hunk-open's text (the first on the PATH), or null when there is none. */
 function hunkOpenScript(): string | null {

@@ -77,10 +77,17 @@ test("a review on home shows the reviewer's verdict and the worker's summary", a
   expect(f).toContain("Empty states for every view")
 })
 
-test("an issue in Jacob's review says how to approve, diff or ask for changes", async () => {
-  const f = await frame(100, 16, ["j", "return"])
+test("an issue in Jacob's review says how to approve, request changes, diff or ask", async () => {
+  const f = await frame(120, 16, ["j", "return"])
   console.log(f)
-  expect(f).toContain("your review · a approve · gd diff")
+  expect(f).toContain("your review · a approve · x request changes · gd diff · write to ask")
+})
+
+test("x in Jacob's review opens the field for what to change", async () => {
+  const f = await frame(120, 16, ["j", "return", "x"])
+  console.log(f)
+  expect(f).toMatch(/What should \S+ change\?/)
+  expect(f).toContain("enter sends it (back to In Progress)")
 })
 
 test("the board at 120 columns is four columns; at 60 it is one grouped list", async () => {

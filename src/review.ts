@@ -52,12 +52,13 @@ export function stageAfter(from: Stage | null, s: Stages): Stage | "land" {
 }
 
 /** `R`'s note: who reviews, on what (`reviewer (claude · opus)`), and when that's the same harness
- *  and model as the issue's worker, so a same-model review isn't taken for a second opinion. A
- *  profile with no model runs its harness's default, which the screen can't know: never "same". */
+ *  and model as the issue's worker (its own profile, or one that names the same model, or both name
+ *  none), so a same-model review isn't taken for a second opinion. When only one names a model, the
+ *  other runs its harness's default, which the screen can't know: it doesn't say. */
 export function askedNote(key: string, reviewer: { name: string; profile: Profile }, worker: Profile | null): string {
   const p = reviewer.profile
   const what = [p.agent, p.model, p.effort].filter(Boolean).join(" · ")
-  const same = worker && p.model && worker.agent === p.agent && worker.model === p.model
+  const same = worker && worker.agent === p.agent && worker.model === p.model
   return `asked ${reviewer.name} (${what}) to review ${key}${same ? ": the same harness and model as its worker, so no second opinion" : ""}`
 }
 

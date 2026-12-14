@@ -35,7 +35,10 @@ that can't carry its own setup script (below).
 `reviewer` is the profile that reviews (`R`); left out, a profile named `reviewer`, else
 `defaultProfile`. Make it another model or harness than the workers', for a second opinion. `R`'s
 note names what it runs (`asked reviewer (claude · opus) to review DEV-445`) and says when that is
-the issue's worker's own harness and model (a worker on its harness's default model can't be told apart).
+the issue's worker's own harness and model (its own profile, or both name the same model or none).
+When only one names a model, the other's is its harness's default, which the screen can't know, so it
+doesn't say: `claude` and `claude · opus` aren't flagged, though with Claude Code defaulting to Opus
+they're the same.
 
 Only the channels named as teams are read or written. Never name `work`: the dispatcher acts on
 its tasks.

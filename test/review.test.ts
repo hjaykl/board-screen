@@ -369,5 +369,7 @@ test("R's note names what the reviewer runs, and says when it's the worker's own
   expect(askedNote("DEV-1", reviewer, { agent: "claude", model: "opus", effort: "high" })).toBe("asked reviewer (claude · opus) to review DEV-1: the same harness and model as its worker, so no second opinion")
   // A worker on its harness's default model: can't tell, so it doesn't say.
   expect(askedNote("DEV-1", reviewer, { agent: "claude" })).toBe("asked reviewer (claude · opus) to review DEV-1")
-  expect(askedNote("DEV-1", { name: "pi", profile: { agent: "pi" } }, { agent: "pi" })).toBe("asked pi (pi) to review DEV-1")
+  // Neither names a model (no reviewer profile: it falls back to the worker's own): the same.
+  expect(askedNote("DEV-1", { name: "claude", profile: { agent: "claude" } }, { agent: "claude" })).toBe("asked claude (claude) to review DEV-1: the same harness and model as its worker, so no second opinion")
+  expect(askedNote("DEV-1", { name: "pi", profile: { agent: "pi" } }, { agent: "claude" })).toBe("asked pi (pi) to review DEV-1")
 })

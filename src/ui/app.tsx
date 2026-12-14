@@ -132,6 +132,14 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     setAsk({ text: q.question, yes: () => void watcher.approve(i, cwdFor(i), q.drop).then(() => setNote({ text: `approved ${i.key}: merging` })) })
     setMode("confirm")
   }
+  // Restarts the runner: straight away when it's failing or down, after a yes when it looks fine.
+  const restartRunner = () => {
+    const go = () => (setNote({ text: "restarting the runner" }), void watcher.restartRunner())
+    if (watcher.runner !== "running") return go()
+    field.current?.blur()
+    setAsk({ text: "The runner looks fine. Restart it anyway?", yes: go })
+    setMode("confirm")
+  }
   // What Jacob's review row shows: the worker's summary, the reviewer's verdict, the diff's size.
   const facts = (n: NeedsYou): ReviewRow | null => {
     if (n.kind !== "review") return null
@@ -274,6 +282,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (seq === "gb" || k === "b") return setStack((s) => [...s.filter((v) => v.kind === "home"), { kind: "board", project: null, tab: "board" }])
     if (seq === "gt") return target ? void watcher.goTo(target) : undefined
     if (seq === "gd") return target ? void watcher.openDiff(target, cwdFor(target)) : undefined
+    if (seq === "gr") return restartRunner()
     if (k === "?") return setMode("help")
     if (k === "escape") return back()
     if (k === "q") return stack.length > 1 ? back() : quit()
@@ -340,7 +349,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
         {"  "}
         {needs.length ? <span fg={t.you}>● {needs.length} need you</span> : <span fg={t.dim}>nothing needs you</span>}
         {store.feed !== "live" ? <span fg={t.bad}>{`  ◌ ${store.feed}`}</span> : ""}
-        {watcher.runner !== "running" ? <span fg={t.bad}>{`  ◌ runner ${watcher.runner}`}</span> : ""}
+        {watcher.runner === "failing" ? <span fg={t.bad}>{`  ◌ runner failing: ${fit(watcher.runnerFailing ?? "", 50)} · gr restarts`}</span> : watcher.runner !== "running" ? <span fg={t.bad}>{`  ◌ runner ${watcher.runner}`}</span> : ""}
       </text>
     </box>
   )
@@ -741,7 +750,7 @@ function Picker({ profiles, config, at }: { profiles: string[]; config: Config; 
 
 function Help() {
   const keys = [
-    ["anywhere", "b board · gh home · ? keys · esc back · q back/quit · ctrl+c quit"],
+    ["anywhere", "b board · gh home · gr restart the runner · ? keys · esc back · q back/quit · ctrl+c quit"],
     ["home", "j/k move · enter open · c new issue · a, gd, gt on a needs-you row"],
     ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · s split · tab switch pane · c new issue"],
     ["an issue", "A start an agent · R ask the reviewer · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],

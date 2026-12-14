@@ -1,6 +1,7 @@
 #!/bin/sh
 # What an agent runs to tell the board about its issue (src/issue-main.ts):
 #   issue ready "what changed"   the work is finished: In Review, with the summary on its thread
+#   issue runner restart         stop the board's runner and start a new one
 # It needs no board secret: the runner does the board's part.
 here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
 exec "$here/node_modules/.bin/bun" "$here/src/issue-main.ts" "$@"

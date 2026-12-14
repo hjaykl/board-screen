@@ -1,15 +1,17 @@
 // The agents' side of the board (bin/issue): an agent says what it has done to its issue.
 //   issue ready "what changed"   the work is finished: the summary is posted to the issue's thread
 //                                and the issue moves to In Review (`-` reads the summary from stdin)
+//   issue runner restart         stops the board's runner and starts a new one (after a merge, or
+//                                when the screen says it's failing)
 // It never talks to the board itself (agents have no board secret): it asks the runner through the
 // queue (src/requests.ts), then waits a little to say whether the runner did it. Its issue is the
 // one whose agent runs in this pane ($REX_BLOCK, the issue's rex.block), else its branch issue-<n>.
 
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
-import { enqueue, readStatus, runnerPid } from "./requests"
+import { enqueue, readStatus, restartRunner, runnerPid } from "./requests"
 
-const USAGE = 'usage: issue ready "what changed"   (or: issue ready - < summary.md)'
+const USAGE = 'usage: issue ready "what changed"   (or: issue ready - < summary.md)\n       issue runner restart'
 const die = (why: string, code = 1): never => {
   console.error(`issue: ${why}`)
   process.exit(code)
@@ -28,6 +30,16 @@ const [cmd, ...rest] = process.argv.slice(2)
 if (cmd === "-h" || cmd === "--help" || cmd === "help") {
   console.log(USAGE)
   process.exit(0)
+}
+if (cmd === "runner") {
+  if (rest.join(" ") !== "restart") die(`runner takes one command, restart\n${USAGE}`, 2)
+  try {
+    const was = await restartRunner()
+    console.log(`issue: ${was === null ? "no runner was running" : `stopped the runner (process ${was})`}; started a new one in a background tab`)
+    process.exit(0)
+  } catch (err) {
+    die(`couldn't restart the runner: ${(err as Error).message}`)
+  }
 }
 if (cmd !== "ready") die(cmd ? `no command ${cmd}\n${USAGE}` : USAGE, 2)
 const text = (rest.length === 1 && rest[0] === "-" ? await Bun.stdin.text() : rest.join(" ")).trim()

@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { focus, listAgents, steps, type AgentRow, type Step } from "./agents"
 import { andList, branchOf, cantMove, type Issue, type Status } from "./model"
-import { enqueue, readStatus, runnerPid, startRunner } from "./requests"
+import { enqueue, failing, readStatus, restartRunner, runnerPid, startRunner } from "./requests"
 import type { Store } from "./store"
 import { TURN } from "./turns"
 import * as worktrees from "./worktrees"
@@ -28,7 +28,9 @@ export class Watcher {
   private seenUntil = Date.now() // runner errors up to here are dismissed
   private startedAt = 0
   private diffs = new Map<string, { text: string | null; at: number }>() // an issue's diff size, by ID, and when it was read
-  runner: "running" | "starting" | "down" = "starting"
+  // failing: alive, but every look has failed for a while (runnerFailing says why); gr restarts it
+  runner: "running" | "starting" | "down" | "failing" = "starting"
+  runnerFailing: string | null = null
   version = 0
 
   constructor(private store: Store) {}
@@ -128,7 +130,9 @@ export class Watcher {
   private keepRunner() {
     const s = readStatus()
     if (s?.error && s.errorAt) this.runnerError = { text: s.error, at: s.errorAt }
-    if (runnerPid() !== null) return void (this.runner = "running")
+    const pid = runnerPid()
+    this.runnerFailing = failing(s, pid)
+    if (pid !== null) return void (this.runner = this.runnerFailing ? "failing" : "running")
     if (Date.now() - this.startedAt < RESTART_EVERY) return void (this.runner = "starting")
     this.runner = "starting"
     this.startedAt = Date.now()
@@ -137,6 +141,21 @@ export class Watcher {
       this.local = `the runner isn't running and couldn't be started: ${(err as Error).message}`
       this.changed()
     })
+  }
+
+  /** Stops the runner and starts a new one (gr). */
+  async restartRunner() {
+    this.startedAt = Date.now() // so keepRunner doesn't start one too meanwhile
+    this.runner = "starting"
+    this.runnerFailing = null
+    this.changed()
+    try {
+      await restartRunner()
+      this.startedAt = Date.now()
+    } catch (err) {
+      this.local = `couldn't restart the runner: ${(err as Error).message}`
+      this.changed()
+    }
   }
 
   /** The size of an issue's work ("+120 −3 · 4 files"), read from git now and then (every 30s at

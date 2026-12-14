@@ -2,7 +2,8 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { done, enqueue, lock, pending, runnerPid, unlock } from "../src/requests"
+import { pickSession } from "../src/agents"
+import { done, enqueue, failing, FAILING_AFTER, lock, pending, readStatus, runnerPid, unlock } from "../src/requests"
 import type { MessageView } from "@vercel/board"
 import { toIssue, type Team } from "../src/model"
 import { Runner } from "../src/runner"
@@ -164,4 +165,68 @@ test("ready finds the issue by its branch when not in an agent's pane, and refus
   expect(r.handle({ kind: "ready", issue: "7", text: "again", id: "r3" })).rejects.toThrow("already done")
   expect(r.handle({ kind: "ready", issue: "9", block: "block:x", text: "x", id: "r4" })).rejects.toThrow("no issue has the agent")
   expect(r.handle({ kind: "ready", issue: "7", text: "  ", id: "r5" })).rejects.toThrow()
+})
+
+// ---- DEV-449: a runner whose pane is gone stops; one that's alive but failing counts as down
+
+const emptyStore = () => ({ error: null, issues: () => [] }) as unknown as Store
+const stateDir = () => mkdtempSync(join(tmpdir(), "runner-state-"))
+
+test("a runner whose pane is gone stops", async () => {
+  const asked: string[] = []
+  let listed = 0
+  const r = new Runner(emptyStore(), CONFIG, stateDir(), undefined, {
+    pane: "block:gone",
+    paneExists: async (b) => (asked.push(b), false),
+    listAgents: async () => (listed++, []),
+  })
+  await r.run() // returns: no one has to stop it
+  expect(r.orphaned).toBe(true)
+  expect(asked).toEqual(["block:gone"])
+  expect(listed).toBe(0)
+})
+
+test("a runner keeps going while its pane is open, or Rex can't say, or it has no pane", async () => {
+  for (const deps of [
+    { pane: "block:here", paneExists: async () => true },
+    { pane: "block:here", paneExists: async () => Promise.reject(new Error("rex: connection refused")) },
+    { pane: null, paneExists: async () => Promise.reject(new Error("never asked")) },
+  ]) {
+    const dir = stateDir()
+    const r = new Runner(emptyStore(), CONFIG, dir, undefined, { ...deps, listAgents: async () => [] })
+    await r.tick()
+    expect(r.orphaned).toBe(false)
+    expect(readStatus(dir)?.okAt).toBeNumber()
+    expect(readStatus(dir)?.block).toBe(deps.pane)
+  }
+})
+
+test("a live runner whose every look fails counts as down after 30 s, with its error", async () => {
+  const dir = stateDir()
+  const r = new Runner(emptyStore(), CONFIG, dir, undefined, { listAgents: async () => Promise.reject(new Error("block target default is ambiguous")) })
+  await r.tick()
+  const s = readStatus(dir)!
+  expect(s.okAt).toBeNull()
+  expect(failing(s, process.pid, s.since! + FAILING_AFTER - 1)).toBeNull()
+  expect(failing(s, process.pid, s.since! + FAILING_AFTER)).toBe("couldn't list agents: block target default is ambiguous")
+  // the process holding the lock isn't the one that wrote it (it died, another started)
+  expect(failing(s, process.pid + 1, s.since! + FAILING_AFTER)).toBeNull()
+  // a runner from before DEV-449 says neither when it started nor when it last did well
+  expect(failing({ pid: process.pid, beat: 0, error: "x", errorAt: 0 }, process.pid, Date.now())).toBeNull()
+})
+
+test("a runner that fails now and then isn't down: only one whose every look fails", () => {
+  const now = Date.now()
+  const s = { pid: 1, beat: now, error: "couldn't send DEV-1 a message", errorAt: now, since: now - 600_000, okAt: now - 1000 }
+  expect(failing(s, 1, now)).toBeNull()
+  expect(failing({ ...s, okAt: now - FAILING_AFTER }, 1, now)).toBe("couldn't send DEV-1 a message")
+})
+
+test("rex do runs in an open session: $REX_SESSION's when it's open, else the first", () => {
+  const sessions = [{ session_id: "session:a", label: "agents" }, { session_id: "session:b", label: "board-screen" }]
+  expect(pickSession(sessions, "session:b")).toBe("session:b")
+  expect(pickSession(sessions, "board-screen")).toBe("session:b")
+  expect(pickSession(sessions, "session:closed")).toBe("session:a")
+  expect(pickSession(sessions)).toBe("session:a")
+  expect(pickSession([])).toBeNull()
 })

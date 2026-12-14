@@ -41,7 +41,59 @@ function rex(args: string[], timeout = 15000): Promise<string> {
 }
 const rexJSON = async <T>(args: string[]): Promise<T> => JSON.parse(await rex([...args, "--json"])) as T
 
-export const listAgents = () => rexJSON<AgentRow[]>(["do", join(HERE, "rex/agents.lua")])
+// `rex do` acts in a session: without -s it takes the one holding $REX_BLOCK, and fails when that
+// pane is gone ("block target default is ambiguous", DEV-449). The scripts and actions it runs here
+// name their sessions and blocks themselves, so any open session does: $REX_SESSION when it is
+// open, else the first. Kept until a call says it is gone.
+let scope: string | null = null
+
+/** The open session `rex do` runs in: `want` (an id or label) when it is open, else the first. */
+export function pickSession(sessions: { session_id: string; label?: string }[], want?: string): string | null {
+  return (want ? sessions.find((s) => s.session_id === want || s.label === want) : undefined)?.session_id ?? sessions[0]?.session_id ?? null
+}
+
+async function rexDo<T>(args: string[]): Promise<T> {
+  if (!scope) {
+    const { sessions } = await rexJSON<{ sessions: { session_id: string; label?: string }[] }>(["ls"])
+    scope = pickSession(sessions, process.env.REX_SESSION)
+    if (!scope) throw new Error("Rex has no sessions open")
+  }
+  const s = scope
+  try {
+    return await rexJSON<T>(["do", "-s", s, ...args])
+  } catch (err) {
+    if ((err as Error).message.includes(s)) scope = null // its session closed: pick again next time
+    throw err
+  }
+}
+
+/** Where to start a tab of the board's own (the runner's): $REX_SESSION when it is open, else this
+ *  pane's session while the pane is open, else the first open session. */
+export async function homeSession(): Promise<string> {
+  const { sessions } = await rexJSON<{ sessions: { session_id: string; label?: string }[] }>(["ls"])
+  const want = process.env.REX_SESSION
+  const here = process.env.REX_BLOCK
+  const named = want ? sessions.find((s) => s.session_id === want || s.label === want) : undefined
+  if (named) return named.session_id
+  if (here && (await paneExists(here).catch(() => false))) return here // a block names its session
+  const first = pickSession(sessions)
+  if (!first) throw new Error("Rex has no sessions open")
+  return first
+}
+
+export const listAgents = () => rexDo<AgentRow[]>([join(HERE, "rex/agents.lua")])
+
+/** Whether a pane is still open. Throws when Rex can't say (it's down, a timeout), so only a pane
+ *  Rex says is gone counts as gone. */
+export async function paneExists(block: string): Promise<boolean> {
+  try {
+    await rex(["block", "inspect", block, "-s", block, "--json"])
+    return true
+  } catch (err) {
+    if (/not found/.test((err as Error).message)) return false
+    throw err
+  }
+}
 
 /** A Rex session's id, by its label; null when there is none. */
 async function sessionNamed(label: string): Promise<string | null> {
@@ -56,11 +108,11 @@ export async function spawn(o: { profile: Profile; cwd: string; label: string; b
   const file = join(dir, "brief.md")
   writeFileSync(file, o.brief)
   const id = await sessionNamed(o.session)
-  const args = ["do", "agent_spawn", `agent=${o.profile.agent}`, `label=${o.label}`, "focus=false", `cwd=${o.cwd}`, `prompt_file=${file}`, "reply=false"]
+  const args = ["agent_spawn", `agent=${o.profile.agent}`, `label=${o.label}`, "focus=false", `cwd=${o.cwd}`, `prompt_file=${file}`, "reply=false"]
   args.push(id ? `session=${id}` : `new_session=${o.session}`)
   if (o.profile.model) args.push(`model=${o.profile.model}`)
   if (o.profile.effort) args.push(`effort=${o.profile.effort}`)
-  return rexJSON(args)
+  return rexDo(args)
 }
 
 type Where = { session_id: string; block: { window_id?: string } }
@@ -90,12 +142,12 @@ export async function closeTab(block: string, hint?: string): Promise<boolean> {
   return true
 }
 
-export const send = (block: string, text: string) => rexJSON<{ queued: boolean }>(["do", "agent_send", `block=${block}`, `text=${text}`, "reply=false"])
+export const send = (block: string, text: string) => rexDo<{ queued: boolean }>(["agent_send", `block=${block}`, `text=${text}`, "reply=false"])
 
 /** The agent's last reply, from its transcript. Empty when only its screen has one: a screen is a
  *  guess (a dialog, a half-drawn frame) and never goes on the board. */
 export const answer = (block: string) =>
-  rexJSON<{ text: string; from: string }>(["do", join(HERE, "rex/answer.lua"), `block=${block}`]).then((r) => (r.from === "transcript" ? r.text : ""))
+  rexDo<{ text: string; from: string }>([join(HERE, "rex/answer.lua"), `block=${block}`]).then((r) => (r.from === "transcript" ? r.text : ""))
 
 /** Brings the agent's tab into view: the one place the screen moves Jacob's view, because he asked. */
 export const focus = (row: AgentRow) => rex(["block", "focus", row.block_id, "-s", row.session_id])

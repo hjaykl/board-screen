@@ -5,12 +5,14 @@
 //                           runner is busy or restarting
 //   runner.lock             the running runner's process id: one runner at a time
 //   runner.json             the runner's heartbeat and its latest error, which the screen shows
-// The screen starts the runner (a background Rex tab labelled `runner`) when none is running.
+// The screen starts the runner (a background Rex tab labelled `runner`) when none is running, and
+// offers to restart one that's alive but failing (gr, or `issue runner restart`).
 
 import { execFile } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { closeTab, homeSession } from "./agents"
 
 export const stateDir = () => process.env.BOARD_SCREEN_STATE || join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "board-screen")
 
@@ -115,7 +117,9 @@ export function unlock(dir = stateDir(), pid = process.pid) {
 
 // ---- the runner's heartbeat
 
-export type Status = { pid: number; beat: number; error: string | null; errorAt: number | null }
+// `since`: when it started; `okAt`: its last look that could list the agents (null: none yet);
+// `block`: its own pane, when it runs in one. A runner from before these were written has none.
+export type Status = { pid: number; beat: number; error: string | null; errorAt: number | null; since?: number; okAt?: number | null; block?: string | null }
 
 export const writeStatus = (s: Status, dir = stateDir()) => writeAtomic(join(dir, "runner.json"), JSON.stringify(s))
 
@@ -127,10 +131,48 @@ export function readStatus(dir = stateDir()): Status | null {
   }
 }
 
-/** Starts the runner in a background Rex tab of the screen's session, without moving Jacob's view.
- *  The runner's lock makes a second start harmless. */
-export function startRunner(): Promise<void> {
+/** How long every look of a live runner has to fail before it counts as down (DEV-449). */
+export const FAILING_AFTER = 30000
+
+/** Why the runner counts as down though it's alive: every look has failed for FAILING_AFTER (its
+ *  latest error). Null while it's fine, or when `pid` (the lock's live process) isn't the one that
+ *  wrote the status. */
+export function failing(s: Status | null, pid: number | null, now = Date.now()): string | null {
+  if (!s || pid === null || s.pid !== pid) return null
+  const ok = s.okAt ?? s.since
+  if (ok === undefined || now - ok < FAILING_AFTER) return null
+  return s.error ?? "every look fails"
+}
+
+/** Starts the runner in a background Rex tab (the session $REX_SESSION names, else this pane's, else
+ *  any open one), without moving Jacob's view. The runner's lock makes a second start harmless. */
+export async function startRunner(): Promise<void> {
   const here = new URL("..", import.meta.url).pathname
-  const args = ["run", ...(process.env.REX_SESSION ? ["-s", process.env.REX_SESSION] : []), "--focus=false", "--keep-open", "--cwd", here, "--label", "runner", "--", join(here, "bin/board-screen"), join(here, "src/runner-main.ts")]
+  const session = await homeSession()
+  const args = ["run", "-s", session, "--focus=false", "--keep-open", "--cwd", here, "--label", "runner", "--", join(here, "bin/board-screen"), join(here, "src/runner-main.ts")]
   return new Promise((resolve, reject) => execFile("rex", args, { timeout: 15000 }, (err, _out, stderr) => (err ? reject(new Error((stderr || err.message).trim().split("\n")[0])) : resolve())))
+}
+
+/** Stops the running runner (TERM, then KILL after 5 s) and closes its tab, which --keep-open
+ *  would leave behind. Its process id, or null when none ran. */
+export async function stopRunner(dir = stateDir()): Promise<number | null> {
+  const pid = runnerPid(dir)
+  if (pid === null) return null
+  const block = readStatus(dir)?.pid === pid ? readStatus(dir)?.block : null
+  process.kill(pid, "SIGTERM")
+  for (let i = 0; i < 50 && alive(pid); i++) await Bun.sleep(100)
+  if (alive(pid)) {
+    process.kill(pid, "SIGKILL")
+    for (let i = 0; i < 20 && alive(pid); i++) await Bun.sleep(100)
+  }
+  unlock(dir, pid) // a killed runner can't release its own lock
+  if (block) await closeTab(block).catch(() => false)
+  return pid
+}
+
+/** Stops the runner, if one runs, and starts a new one: `issue runner restart`, gr on the screen. */
+export async function restartRunner(dir = stateDir()): Promise<number | null> {
+  const pid = await stopRunner(dir)
+  await startRunner()
+  return pid
 }

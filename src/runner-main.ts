@@ -1,6 +1,7 @@
 // The runner (src/runner.ts), on its own: bin/board-screen src/runner-main.ts. The screen starts it
 // in a background Rex tab labelled `runner` when none is running; starting a second one is harmless,
-// it sees the lock and exits.
+// it sees the lock and exits. It stops when its pane is gone, and `issue runner restart` (gr on the
+// screen) stops it and starts a new one.
 import { loadConfig } from "./config"
 import { lock, runnerPid, stateDir, unlock } from "./requests"
 import { Runner } from "./runner"
@@ -23,4 +24,8 @@ try {
   process.exit(1)
 }
 console.log(`board-runner: running (process ${process.pid}, state in ${stateDir()})`)
-await new Runner(store, config).run()
+// Its own pane: when that closes, it stops (DEV-449), and the screen starts a new one.
+const runner = new Runner(store, config, undefined, undefined, { pane: process.env.REX_BLOCK || null })
+await runner.run()
+if (runner.orphaned) console.log("board-runner: its pane is gone, so it stopped")
+process.exit(0)

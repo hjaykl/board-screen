@@ -26,12 +26,16 @@
 // stage is on, approving hands it to the team (label review=team; the PR is DEV-188). One landing
 // at a time per repo, in the background, so turns are still watched while tests run (label merge).
 //
+// It runs in a Rex tab, and stops (lock released) when that tab is gone (DEV-449): a runner whose
+// pane closed is no use to anyone looking for it, and the screen starts a new one. Its rex calls
+// don't lean on its pane (src/agents.ts), so until it notices it still works.
+//
 // Everything it needs to carry on after a restart is on the board (turn.at) or in the queue, so a
 // restarted runner neither misses a turn that ended while it was down nor posts one twice.
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
-import { answer, closeTab, listAgents, send, spawn, type AgentRow } from "./agents"
+import { answer, closeTab, listAgents, paneExists, send, spawn, type AgentRow } from "./agents"
 import { cwdFor, type Config } from "./config"
 import { runHook, type HookRun } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
@@ -43,6 +47,10 @@ import { judge, replyKey, TURN } from "./turns"
 import * as worktrees from "./worktrees"
 
 const ISSUE_CLI = join(new URL("..", import.meta.url).pathname, "bin/issue")
+
+/** What the runner asks Rex, swappable in tests. `pane`: its own pane ($REX_BLOCK), whose closing
+ *  stops it; none when it runs outside Rex. */
+export type RunnerDeps = { pane: string | null; listAgents: () => Promise<AgentRow[]>; paneExists: (block: string) => Promise<boolean> }
 
 export class Runner {
   private rows = new Map<string, AgentRow>()
@@ -56,13 +64,21 @@ export class Runner {
   private running = false
   private error: string | null = null
   private errorAt: number | null = null
+  private since = Date.now()
+  private okAt: number | null = null // the last look that could list the agents
+  private deps: RunnerDeps
+  /** Its pane closed, so it stopped. */
+  orphaned = false
 
   constructor(
     private store: Store,
     private config: Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks">,
     private stateDir?: string,
     private worktreeRoot = worktrees.ROOT,
-  ) {}
+    deps: Partial<RunnerDeps> = {},
+  ) {
+    this.deps = { pane: null, listAgents, paneExists, ...deps }
+  }
 
   /** Looks once a second until stopped. Never two looks at once: a slow start waits for the last. */
   async run() {
@@ -70,6 +86,7 @@ export class Runner {
     while (this.running) {
       const t = Date.now()
       await this.tick()
+      if (!this.running) break
       await Bun.sleep(Math.max(0, 1000 - (Date.now() - t)))
     }
   }
@@ -88,9 +105,21 @@ export class Runner {
 
   private blockOf = (issue: Issue) => this.store.labelOf(issue.id, "rex.block")
 
+  /** Its pane is gone, as far as Rex can say (a Rex that can't answer isn't proof). */
+  private async paneGone(): Promise<boolean> {
+    const pane = this.deps.pane
+    return !!pane && (await this.deps.paneExists(pane).then((yes) => !yes, () => false))
+  }
+
   async tick() {
+    if (await this.paneGone()) {
+      this.orphaned = true
+      this.stop()
+      return this.log(`stopping: its pane (${this.deps.pane}) is gone`)
+    }
     try {
-      this.rows = new Map((await listAgents()).map((r) => [r.block_id, r]))
+      this.rows = new Map((await this.deps.listAgents()).map((r) => [r.block_id, r]))
+      this.okAt = Date.now()
       this.turns()
       this.unstick()
       this.settle()
@@ -106,7 +135,7 @@ export class Runner {
       this.fail(this.store.error)
       this.store.error = null
     }
-    writeStatus({ pid: process.pid, beat: Date.now(), error: this.error, errorAt: this.errorAt }, this.stateDir)
+    writeStatus({ pid: process.pid, beat: Date.now(), error: this.error, errorAt: this.errorAt, since: this.since, okAt: this.okAt, block: this.deps.pane }, this.stateDir)
   }
 
   private turns() {

@@ -17,6 +17,7 @@ import type { Live, Watcher } from "../watch"
 import { SPIN, fit, pad, t } from "./theme"
 import { command, forAgent } from "../field"
 import { Suggestions, useField, type Popup } from "./field"
+import { Markdown } from "./markdown"
 
 // A board view has tabs, [ and ] switch them: the kanban, and the backlog as a plain list.
 type Tab = "board" | "backlog"
@@ -616,7 +617,7 @@ function Message({ who, agent, at, text }: { who: string; agent: boolean; at: st
         </span>
         <span fg={t.faint}>{`  ${ago(at)}`}</span>
       </text>
-      <text fg={t.text}>{text}</text>
+      <Markdown text={text} />
     </box>
   )
 }

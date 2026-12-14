@@ -67,10 +67,8 @@ mock.module("../src/agents", () => ({
   listAgents: async () => [],
   answer: async () => "",
   spawn: async (o: any) => (spawned.push({ ...o, node_modules: existsSync(join(o.cwd, "node_modules")) }), { block_id: `block:${spawned.length}`, session_id: "s" }),
-  send: async () => ({ queued: true }),
   closeTab: async () => true,
   paneExists: async () => true,
-  homeSession: async () => "s",
 }))
 
 const issue = { id: "7", key: "DEV-7", title: "Do it", body: "", status: "todo", project: null, agent: null, parent: null, waitingYou: false, waitingSince: null, review: null, needs: [], createdAt: "2026-12-14T10:00:00Z", version: 1, team: { channel: "dev", key: "DEV", name: "Dev" } } as unknown as Issue

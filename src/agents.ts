@@ -1,6 +1,6 @@
-// Agents behind the board: started, messaged and watched through Rex and the `lead` tooling in the
-// dotfiles (agent_spawn, agent_send, lib.lua). The harness never shows here: an agent is a pane
-// with a state, a conversation (its session file), and a last finished reply.
+// Agents behind the board: started and watched through Rex and the `lead` tooling in the dotfiles
+// (agent_spawn, lib.lua); messages to them go through src/deliver.ts. The harness never shows here:
+// an agent is a pane with a state, a conversation (its session file), and a last finished reply.
 //
 // Where agents run: a tab named after the issue (DEV-221) in a Rex session named after its project
 // (board-screen), or its team (dev) when it has none. The screen stays in its own session.
@@ -17,7 +17,6 @@ const HERE = new URL("..", import.meta.url).pathname
 const HOME = homedir()
 
 export type Profile = { agent: string; model?: string; effort?: string }
-export type AgentState = "working" | "done" | "blocked" | "error" | "idle" | "gone"
 export type AgentRow = {
   block_id: string
   session_id: string
@@ -133,8 +132,6 @@ export async function closeTab(block: string, hint?: string): Promise<boolean> {
   else await rex(["block", "close", block, "-s", at.session_id])
   return true
 }
-
-export const send = (block: string, text: string) => rexDo<{ queued: boolean }>(["agent_send", `block=${block}`, `text=${text}`, "reply=false"])
 
 /** The agent's last reply, from its transcript. Empty when only its screen has one: a screen is a
  *  guess (a dialog, a half-drawn frame) and never goes on the board. */

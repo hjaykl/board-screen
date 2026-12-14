@@ -71,10 +71,8 @@ mock.module("../src/agents", () => ({
   listAgents: async () => rows,
   answer: async (b: string) => answers[b] ?? "",
   spawn: async (o: any) => (calls.spawn.push(o), { block_id: `block:rev${calls.spawn.length}`, session_id: "s" }),
-  send: async (b: string, text: string) => (calls.send.push({ b, text }), { queued: true }),
   closeTab: async (b: string) => (calls.closed.push(b), true),
   paneExists: async () => true,
-  homeSession: async () => "s",
 }))
 // A real repo whose issue-9 worktree already exists (git, not mocked: a mock would leak into
 // worktrees.test.ts).

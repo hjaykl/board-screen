@@ -81,16 +81,22 @@ export function testCommand(dir: string): string | null {
   return null
 }
 
-/** Lands `branch` on the repo's main branch: rebase onto it, run the tests (`test`, else what
- *  testCommand finds; "none" for none), fast-forward main, push when `push`. Throws a LandError
+/** Lands `branch` on the branch above it: `parent` (a sub-issue's parent's branch) when that
+ *  exists, the same base its review diffed against, else the repo's main branch. Rebase onto it, run the tests (`test`, else what
+ *  testCommand finds; "none" for none), fast-forward it, push when `push` and it is main (a
+ *  parent's branch stays local: it reaches main when the parent is approved). Throws a LandError
  *  when anything stops it, with nothing landed. A rebase that conflicts is undone; one that
  *  worked stays on the branch when the tests then fail (they failed on top of main). */
-export async function land(o: { repo: string; branch: string; push: boolean; test?: string | null; testTimeout?: number; remote?: string; root?: string }): Promise<Landed> {
+export async function land(o: { repo: string; branch: string; push: boolean; test?: string | null; testTimeout?: number; remote?: string; root?: string; parent?: string | null }): Promise<Landed> {
   const { repo, branch } = o
   const remote = o.remote ?? "origin"
   if ((await git(repo, "rev-parse", "--show-toplevel")).code !== 0) throw new LandError("repo", `${repo} isn't a git repo`)
-  const base = await worktrees.mainBranch(repo)
+  // Never main under a sub-issue: its branch was cut from its parent's, so a rebase onto main would
+  // carry the parent's unreviewed commits with it.
+  const onParent = !!o.parent && (await git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${o.parent}`)).code === 0
+  const base = onParent ? o.parent! : await worktrees.mainBranch(repo)
   if (!base) throw new LandError("repo", `${repo} has no main (or master) branch`)
+  const push = o.push && !onParent
   if (base === branch) throw new LandError("repo", `${branch} is the main branch itself`)
   const from = await must("repo", `there's no branch ${branch}`, git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`))
   // Its worktree (made again if it was removed by hand), where the rebase and the tests run.
@@ -136,9 +142,9 @@ export async function land(o: { repo: string; branch: string; push: boolean; tes
     if (clash.length) throw new LandError("main", `${at.path} has uncommitted changes to ${clash.join(", ")}, which this changes`)
   }
 
-  if (o.push) await must("push", `couldn't push to ${remote}`, run("git", ["push", remote, `${to}:refs/heads/${base}`], repo, { timeout: 120000 }))
+  if (push) await must("push", `couldn't push to ${remote}`, run("git", ["push", remote, `${to}:refs/heads/${base}`], repo, { timeout: 120000 }))
 
-  if (at) await must("main", `couldn't fast-forward ${base} in ${at.path}${o.push ? ` (it is pushed to ${remote}: pull it there by hand)` : ""}`, git(at.path, "merge", "--ff-only", "--quiet", to))
+  if (at) await must("main", `couldn't fast-forward ${base} in ${at.path}${push ? ` (it is pushed to ${remote}: pull it there by hand)` : ""}`, git(at.path, "merge", "--ff-only", "--quiet", to))
   else await must("main", `couldn't move ${base}`, git(repo, "update-ref", `refs/heads/${base}`, to, was))
-  return { base, from, to, was, commits, test, pushed: o.push }
+  return { base, from, to, was, commits, test, pushed: push }
 }

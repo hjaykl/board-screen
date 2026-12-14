@@ -18,7 +18,8 @@
 // per-project settings (DEV-180).
 //
 // Jacob's approval (`a`, src/land.ts): where the project has no team stage (its root's label
-// review.team off or unset), approving is the merge. The issue's branch is rebased onto main in its
+// review.team off or unset), approving is the merge. The issue's branch is rebased onto main (a
+// sub-issue's onto its parent's branch, the base its review diffed against) in its
 // worktree, the project's tests run, main is fast-forwarded (pushed first when the root says push=true),
 // and the issue goes to Done, which clears up as usual. A rebase or tests that fail land nothing: the
 // issue goes back to In Progress, to the same agent, with the error in the thread. Where the team
@@ -312,7 +313,8 @@ export class Runner {
     let r: Landed
     try {
       this.log(`landing ${issue.key} (${branch})`)
-      r = await land({ repo: cwd, branch, push: isOn(this.store.projectLabel(project, "push")), test: this.store.projectLabel(project, "test") })
+      const parent = issue.parent ? branchOf(issue.parent) : null // a sub-issue lands on its parent's branch
+      r = await land({ repo: cwd, branch, parent, push: isOn(this.store.projectLabel(project, "push")), test: this.store.projectLabel(project, "test") })
     } catch (err) {
       const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
       return this.notLanded(issue, branch, e)
@@ -355,7 +357,7 @@ export class Runner {
     if (!running) return void (await this.store.label(issue.id, { status: "progress", waiting: "you", "waiting.at": now }, unset))
     await this.store.label(issue.id, { status: "progress", [TURN]: now }, [...unset, "waiting", "waiting.at"])
     try {
-      await send(worker!, notLandedForWorker(issue.key, branch, e, ISSUE_CLI))
+      await send(worker!, notLandedForWorker(issue.key, branch, issue.parent ? branchOf(issue.parent) : "main", e, ISSUE_CLI))
       this.log(`sent ${issue.key}'s merge error to its agent`)
     } catch (err) {
       this.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)
@@ -487,15 +489,16 @@ export function landedText(branch: string, r: Landed): string {
 }
 
 /** What the worker is told when Jacob's approval didn't land because of its branch. */
-export function notLandedForWorker(key: string, branch: string, e: LandError, cli: string): string {
+/** `onto`: the branch it was landing on (main, or a sub-issue's parent's). */
+export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string): string {
   const fix =
     e.step === "rebase"
-      ? "Rebase your branch onto main yourself (`git rebase main`), resolve the conflicts, and check the tests still pass."
+      ? `Rebase your branch onto ${onto} yourself (\`git rebase ${onto}\`), resolve the conflicts, and check the tests still pass.`
       : e.step === "tests"
-        ? `Your branch is now rebased onto main (the rebase worked), and the tests fail there. Fix them on ${branch}.`
+        ? `Your branch is now rebased onto ${onto} (the rebase worked), and the tests fail there. Fix them on ${branch}.`
         : "Commit (or drop) your uncommitted changes."
   return [
-    `Jacob approved your work on ${key}, but it didn't merge: ${e.message}. Nothing landed on main.`,
+    `Jacob approved your work on ${key}, but it didn't merge: ${e.message}. Nothing landed on ${onto}.`,
     e.output ? "The output:\n\n" + tail(e.output) : "",
     fix,
     `Then commit and hand off again with \`${cli} ready "what you changed"\`: it goes through review again.`,

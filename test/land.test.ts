@@ -70,7 +70,7 @@ test("tests that fail land nothing", async () => {
   expect(e.step).toBe("tests")
   expect(e.output).toContain("FAIL: one")
   expect(git(repo, "rev-parse", "main")).toBe(main)
-  expect(notLandedForWorker("DEV-1", "issue-1", e, "issue")).toContain("FAIL: one")
+  expect(notLandedForWorker("DEV-1", "issue-1", "main", e, "issue")).toContain("FAIL: one")
 })
 
 test("uncommitted work in the issue's worktree stops it", async () => {
@@ -108,6 +108,38 @@ test("with push it goes to origin first; a refused push lands nothing", async ()
   const e = await land({ root, repo, branch: "issue-2", push: true, test: "none" }).catch((e) => e)
   expect(e.step).toBe("push")
   expect(git(repo, "rev-parse", "main")).toBe(main)
+})
+
+test("a sub-issue lands on its parent's branch, never on main with the parent's work", async () => {
+  // issue-1 (the parent) has unreviewed work; issue-2 was cut from it and adds its own.
+  const sub = (await ensure(repo, "issue-2", "issue-1", root))!.path
+  commit(sub, "s", "sub\n", "the sub-issue's work")
+  commit(wt, "p", "more\n", "the parent's later work") // so this is a rebase, not a plain fast-forward
+  const main = git(repo, "rev-parse", "main")
+  const r = await land({ root, repo, branch: "issue-2", parent: "issue-1", push: true, test: "none" })
+  expect(r).toMatchObject({ base: "issue-1", commits: 1, pushed: false }) // only its own commit; a parent's branch isn't pushed
+  expect(git(repo, "rev-parse", "issue-1")).toBe(r.to)
+  expect(existsSync(join(wt, "s"))).toBe(true) // the parent's worktree follows
+  expect(git(repo, "rev-parse", "main")).toBe(main)
+  // A parent with no branch of its own: main, as its branch was cut from there.
+  const lone = (await ensure(repo, "issue-4", null, root))!.path
+  commit(lone, "l", "x\n")
+  expect((await land({ root, repo, branch: "issue-4", parent: "issue-99", push: false, test: "none" })).base).toBe("main")
+})
+
+test("approving a sub-issue lands it on its parent's branch", async () => {
+  const sub = (await ensure(repo, "issue-2", "issue-1", root))!.path
+  commit(sub, "s", "sub\n")
+  const b = board({ branch: "issue-2" }, { test: "none" })
+  b.store.issues = () => [{ ...b.toIssue(), parent: "1" }] as Issue[] // parent label 1: branch issue-1
+  const r = new Runner(b.store, CONFIG(repo))
+  const main = git(repo, "rev-parse", "main")
+  await r.approve({ ...b.toIssue(), parent: "1" }, repo)
+  await r.landed()
+  expect(b.issue.labels.status).toBe("done")
+  expect(b.posted.at(-1)?.text).toContain("issue-2 rebased onto issue-1")
+  expect(git(repo, "rev-parse", "main")).toBe(main)
+  expect(git(repo, "rev-parse", "issue-1")).toBe(git(repo, "rev-parse", "issue-2"))
 })
 
 test("a missing branch, or one with nothing new, is refused", async () => {

@@ -129,7 +129,8 @@ started) and, under it, the first line of the worker's summary. Then:
 - Writing in the thread asks for changes: the issue goes back to In Progress and the message to the
   same agent, its context intact. Its next `issue ready` goes through agent review again.
 - `a` approves (`Approved.` goes on the thread). Where the project has no team stage, approving is
-  the merge: the runner rebases the branch onto main in the issue's worktree, runs the project's
+  the merge: the runner rebases the branch onto main (a sub-issue's onto its parent's branch, the base
+  its review and diff used, so the parent's unreviewed work never rides along) in the issue's worktree, runs the project's
   tests there, fast-forwards main (and the main checkout with it), and pushes first when the project
   says so. Then the issue goes to Done, which clears up as usual. It runs in the background, one at a
   time per repo, with the issue marked `⠹ merging`. If anything fails, nothing lands:
@@ -152,7 +153,7 @@ Labels on a project's root (`vb label <root> review.team=pr` and so on):
 | Label | Means |
 | --- | --- |
 | `review.team` | the team stage: anything but `off`/`false` turns it on, so approving goes to the team rather than merging (off when unset) |
-| `push=true` | a landing pushes main to `origin` (before moving main here, so a refused push lands nothing) |
+| `push=true` | a landing on main pushes it to `origin` first (so a refused push lands nothing); a sub-issue lands on its parent's branch, which stays local |
 | `test=<command>` | the tests a landing runs (`sh -c`, in the worktree); `none` for none. Unset: the repo's `package.json` test script (installing its packages first in a fresh worktree), else `make test`, else no tests, which the thread says |
 
 ## The runner

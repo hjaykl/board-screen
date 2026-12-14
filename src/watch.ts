@@ -1,7 +1,8 @@
 // The screen's view of the agents. Once a second it lists the agent panes (Rex) for what only shows
 // while the screen is open: each agent's state and live steps (never written to the board). Turns,
 // replies and waiting=you are the runner's (src/runner.ts); what the screen asks of agents goes to
-// the runner through the queue (src/requests.ts), and the screen starts the runner when none runs.
+// the runner through the queue (src/requests.ts), and the screen starts the runner when none runs
+// (as Rex's config does when its server starts).
 
 import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"
@@ -9,7 +10,7 @@ import { join } from "node:path"
 import { focus, listAgents, steps, type AgentRow, type Step } from "./agents"
 import { andList, branchOf, cantMove, sessionName, type Issue, type Status } from "./model"
 import { maxAgents, startNote, working } from "./starting"
-import { enqueue, failing, readStatus, restartRunner, runnerPid, startRunner } from "./requests"
+import { enqueue, ensureRunner, failing, readStatus, restartRunner, runnerPid } from "./requests"
 import type { Store } from "./store"
 import { choiceFor, parseResume, RESUME, type Choice } from "./resurrect"
 import { TURN } from "./turns"
@@ -33,6 +34,7 @@ export class Watcher {
   // failing: alive, but every look has failed for a while (runnerFailing says why); gr restarts it
   runner: "running" | "starting" | "down" | "failing" = "starting"
   runnerFailing: string | null = null
+  runnerSince: number | null = null // when the running runner started (Home's header)
   version = 0
 
   constructor(private store: Store) {}
@@ -128,17 +130,19 @@ export class Watcher {
     this.changed()
   }
 
-  /** Reads the runner's heartbeat, and starts it when none is running. */
+  /** Reads the runner's heartbeat, and starts it when none is running (unless another starter, such
+   *  as Rex's config, just did). */
   private keepRunner() {
     const s = readStatus()
     if (s?.error && s.errorAt) this.runnerError = { text: s.error, at: s.errorAt }
     const pid = runnerPid()
     this.runnerFailing = failing(s, pid)
+    this.runnerSince = pid !== null && s?.pid === pid ? (s.since ?? null) : null
     if (pid !== null) return void (this.runner = this.runnerFailing ? "failing" : "running")
     if (Date.now() - this.startedAt < RESTART_EVERY) return void (this.runner = "starting")
     this.runner = "starting"
     this.startedAt = Date.now()
-    startRunner().catch((err) => {
+    ensureRunner().catch((err) => {
       this.runner = "down"
       this.local = `the runner isn't running and couldn't be started: ${(err as Error).message}`
       this.changed()

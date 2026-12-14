@@ -5,14 +5,16 @@
 //                           runner is busy or restarting
 //   runner.lock             the running runner's process id: one runner at a time
 //   runner.json             the runner's heartbeat and its latest error, which the screen shows
-// The screen starts the runner (a background Rex tab labelled `runner`) when none is running, and
-// offers to restart one that's alive but failing (gr, or `issue runner restart`).
+//   runner.starting         when a starter last started one (a short claim, so two don't race)
+// The runner is a background tab labelled `runner` in the Rex session `board`. Rex's config starts it
+// when the Rex server starts, the screen when it finds none, and a runner whose pane is gone starts
+// its replacement (ensureRunner); gr, or `issue runner restart`, restarts one that's failing.
 
 import { execFile } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { closeTab, homeSession } from "./agents"
+import { closeTab } from "./agents"
 
 export const stateDir = () => process.env.BOARD_SCREEN_STATE || join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "board-screen")
 
@@ -147,13 +149,85 @@ export function failing(s: Status | null, pid: number | null, now = Date.now()):
   return s.error ?? "every look fails"
 }
 
-/** Starts the runner in a background Rex tab (the session $REX_SESSION names, else this pane's, else
- *  any open one), without moving Jacob's view. The runner's lock makes a second start harmless. */
+// ---- starting it
+
+/** The Rex session the runner's tab goes in, made when there is none ($BOARD_RUNNER_SESSION moves it). */
+export const RUNNER_SESSION = () => process.env.BOARD_RUNNER_SESSION || "board"
+
+/** How long a start is given to take the lock before another starter may try (DEV-620). */
+export const START_GRACE = 20000
+
+/** Claims the right to start a runner, for START_GRACE: false when another starter (the screen, Rex's
+ *  config, a runner whose pane is gone) claimed it more recently, so two never race to start two
+ *  tabs. The lock still decides which runner runs; this only keeps the second tab from appearing. */
+export function claimStart(dir = stateDir(), now = Date.now()): boolean {
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, "runner.starting")
+  for (let i = 0; i < 2; i++) {
+    try {
+      writeFileSync(path, String(now), { flag: "wx" })
+      return true
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err
+      let at = 0
+      try {
+        at = Number(readFileSync(path, "utf8").trim()) || 0
+      } catch {}
+      if (now - at < START_GRACE) return false
+      rmSync(path, { force: true })
+    }
+  }
+  return false
+}
+
+/** Starts a runner when none runs: "running" when one already does, "starting" when another starter
+ *  has just started one, "started" when this call did. Every starter goes through here: Rex's config
+ *  when its server starts (`issue runner start --wait`), the screen, and a runner whose pane is gone. */
+export async function ensureRunner(dir = stateDir(), start: () => Promise<void> = startRunner): Promise<"running" | "starting" | "started"> {
+  if (runnerPid(dir) !== null) return "running"
+  if (!claimStart(dir)) return "starting"
+  await start()
+  return "started"
+}
+
+// Every rex call here says --autostart=false: starting the runner must never start a Rex server.
+const REX = () => process.env.REX_BIN || "rex"
+function rexRun(args: string[], timeout = 15000): Promise<string> {
+  return new Promise((resolve, reject) =>
+    execFile(REX(), ["--autostart=false", ...args], { timeout }, (err, out, stderr) => (err ? reject(new Error((stderr || err.message).trim().split("\n")[0])) : resolve(out))),
+  )
+}
+
+/** Waits until Rex's server answers, for up to `ms`: Rex's config runs `issue runner start --wait`
+ *  while the server is still loading it. False when it never did. */
+export async function waitForRex(ms: number): Promise<boolean> {
+  const until = Date.now() + ms
+  for (;;) {
+    try {
+      await rexRun(["ls", "--json"], 5000)
+      return true
+    } catch {
+      if (Date.now() >= until) return false
+      await Bun.sleep(1000)
+    }
+  }
+}
+
+/** Where the runner's tab goes: the session labelled `label`, or null to make it. */
+export function runnerSession(sessions: { session_id: string; label?: string }[], label = RUNNER_SESSION()): string | null {
+  return sessions.find((s) => s.label === label)?.session_id ?? null
+}
+
+/** Starts the runner in a background tab labelled `runner` of the Rex session `board` (made with this
+ *  tab as its first when there is none), without moving Jacob's view. The runner's lock makes a
+ *  second start harmless. */
 export async function startRunner(): Promise<void> {
   const here = new URL("..", import.meta.url).pathname
-  const session = await homeSession()
-  const args = ["run", "-s", session, "--focus=false", "--keep-open", "--cwd", here, "--label", "runner", "--", join(here, "bin/board-screen"), join(here, "src/runner-main.ts")]
-  return new Promise((resolve, reject) => execFile("rex", args, { timeout: 15000 }, (err, _out, stderr) => (err ? reject(new Error((stderr || err.message).trim().split("\n")[0])) : resolve())))
+  const cmd = [join(here, "bin/board-screen"), join(here, "src/runner-main.ts")]
+  const { sessions } = JSON.parse(await rexRun(["ls", "--json"])) as { sessions: { session_id: string; label?: string }[] }
+  const id = runnerSession(sessions)
+  if (id) await rexRun(["run", "-s", id, "--focus=false", "--keep-open", "--cwd", here, "--label", "runner", "--", ...cmd])
+  else await rexRun(["session", "new", RUNNER_SESSION(), "--window", "runner", "--keep-open", "--cwd", here, "--", ...cmd])
 }
 
 /** Stops the running runner (TERM, then KILL after 5 s) and closes its tab, which --keep-open
@@ -176,6 +250,8 @@ export async function stopRunner(dir = stateDir()): Promise<number | null> {
 /** Stops the runner, if one runs, and starts a new one: `issue runner restart`, gr on the screen. */
 export async function restartRunner(dir = stateDir()): Promise<number | null> {
   const pid = await stopRunner(dir)
+  rmSync(join(dir, "runner.starting"), { force: true }) // a restart starts one whatever the claim
+  claimStart(dir)
   await startRunner()
   return pid
 }

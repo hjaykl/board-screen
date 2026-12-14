@@ -1,0 +1,62 @@
+// Starting the runner (DEV-620): every starter (Rex's config, the screen, a runner whose pane is gone)
+// goes through ensureRunner, and only one of them starts a tab at a time.
+import { expect, test } from "bun:test"
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { claimStart, ensureRunner, lock, runnerSession, START_GRACE, unlock } from "../src/requests"
+import { runnerMark } from "../src/ui/app"
+
+const fresh = () => mkdtempSync(join(tmpdir(), "board-start-"))
+
+test("a running runner is left alone: nothing is started", async () => {
+  const dir = fresh()
+  expect(lock(dir)).toBe(true)
+  let started = 0
+  expect(await ensureRunner(dir, async () => void started++)).toBe("running")
+  expect(started).toBe(0)
+  unlock(dir)
+})
+
+test("with none running, the first starter starts one and a second straight after doesn't", async () => {
+  const dir = fresh()
+  let started = 0
+  const start = async () => void started++
+  expect(await ensureRunner(dir, start)).toBe("started")
+  expect(await ensureRunner(dir, start)).toBe("starting") // Rex's config and the screen at once
+  expect(started).toBe(1)
+})
+
+test("a start claim older than the grace is taken over, so a start that never took the lock is retried", () => {
+  const dir = fresh()
+  const now = Date.now()
+  expect(claimStart(dir, now)).toBe(true)
+  expect(claimStart(dir, now + START_GRACE - 1)).toBe(false)
+  expect(claimStart(dir, now + START_GRACE)).toBe(true)
+  writeFileSync(join(dir, "runner.starting"), "junk") // unreadable: as old as can be
+  expect(claimStart(dir, now)).toBe(true)
+})
+
+test("a start that fails says why, and the next starter waits out the grace", async () => {
+  const dir = fresh()
+  await expect(ensureRunner(dir, async () => { throw new Error("Rex has no server") })).rejects.toThrow("Rex has no server")
+  expect(await ensureRunner(dir, async () => {})).toBe("starting")
+})
+
+test("the runner's tab goes in the session labelled board, else a new one", () => {
+  const sessions = [{ session_id: "s:1", label: "board-screen" }, { session_id: "s:2", label: "board" }]
+  expect(runnerSession(sessions)).toBe("s:2")
+  expect(runnerSession([{ session_id: "s:1", label: "board-screen" }])).toBeNull()
+  expect(runnerSession(sessions, "board-screen")).toBe("s:1")
+})
+
+test("the top line: down, starting and failing everywhere; up only on Home", () => {
+  const now = Date.now()
+  const up = { runner: "running", runnerFailing: null, runnerSince: now - 2 * 3600e3 }
+  expect(runnerMark(up, true, now)).toEqual({ text: "runner up 2h" })
+  expect(runnerMark(up, false, now)).toBeNull()
+  expect(runnerMark({ ...up, runnerSince: null }, true, now)).toEqual({ text: "runner up" })
+  expect(runnerMark({ runner: "down", runnerFailing: null, runnerSince: null }, false)).toEqual({ text: "◌ runner down", bad: true })
+  expect(runnerMark({ runner: "starting", runnerFailing: null, runnerSince: null }, true)).toEqual({ text: "◌ runner starting", bad: true })
+  expect(runnerMark({ runner: "failing", runnerFailing: "rex: timeout", runnerSince: now }, true)?.text).toBe("◌ runner failing: rex: timeout · gr restarts")
+})

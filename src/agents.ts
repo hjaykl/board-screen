@@ -67,20 +67,6 @@ async function rexDo<T>(args: string[]): Promise<T> {
   }
 }
 
-/** Where to start a tab of the board's own (the runner's): $REX_SESSION when it is open, else this
- *  pane's session while the pane is open, else the first open session. */
-export async function homeSession(): Promise<string> {
-  const { sessions } = await rexJSON<{ sessions: { session_id: string; label?: string }[] }>(["ls"])
-  const want = process.env.REX_SESSION
-  const here = process.env.REX_BLOCK
-  const named = want ? sessions.find((s) => s.session_id === want || s.label === want) : undefined
-  if (named) return named.session_id
-  if (here && (await paneExists(here).catch(() => false))) return here // a block names its session
-  const first = pickSession(sessions)
-  if (!first) throw new Error("Rex has no sessions open")
-  return first
-}
-
 export const listAgents = () => rexDo<AgentRow[]>([join(HERE, "rex/agents.lua")])
 
 /** Whether a pane is still open. Throws when Rex can't say (it's down, a timeout), so only a pane

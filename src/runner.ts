@@ -35,7 +35,7 @@
 // at a time per repo, in the background, so turns are still watched while tests run (label merge).
 //
 // It runs in a Rex tab, and stops (lock released) when that tab is gone (DEV-449): a runner whose
-// pane closed is no use to anyone looking for it, and the screen starts a new one. Its rex calls
+// pane closed is no use to anyone looking for it, and runner-main starts its replacement in a new tab. Its rex calls
 // don't lean on its pane (src/agents.ts), so until it notices it still works.
 //
 // A stopped agent (its tab closed) can be resurrected (DEV-96, src/resurrect.ts): the runner keeps

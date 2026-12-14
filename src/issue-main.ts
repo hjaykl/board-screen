@@ -3,15 +3,17 @@
 //                                and the issue moves to In Review (`-` reads the summary from stdin)
 //   issue runner restart         stops the board's runner and starts a new one (after a merge, or
 //                                when the screen says it's failing)
+//   issue runner start [--wait]  starts the runner when none runs (Rex's config runs it, with --wait,
+//                                when the Rex server starts: it waits up to a minute for Rex to answer)
 // It never talks to the board itself (agents have no board secret): it asks the runner through the
 // queue (src/requests.ts), then waits a little to say whether the runner did it. Its issue is the
 // one whose agent runs in this pane ($REX_BLOCK, the issue's rex.block), else its branch issue-<n>.
 
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
-import { enqueue, readStatus, restartRunner, runnerPid } from "./requests"
+import { enqueue, ensureRunner, readStatus, restartRunner, runnerPid, waitForRex } from "./requests"
 
-const USAGE = 'usage: issue ready "what changed"   (or: issue ready - < summary.md)\n       issue runner restart'
+const USAGE = 'usage: issue ready "what changed"   (or: issue ready - < summary.md)\n       issue runner restart\n       issue runner start [--wait]'
 const die = (why: string, code = 1): never => {
   console.error(`issue: ${why}`)
   process.exit(code)
@@ -32,7 +34,19 @@ if (cmd === "-h" || cmd === "--help" || cmd === "help") {
   process.exit(0)
 }
 if (cmd === "runner") {
-  if (rest.join(" ") !== "restart") die(`runner takes one command, restart\n${USAGE}`, 2)
+  const sub = rest.join(" ")
+  if (sub === "start" || sub === "start --wait") {
+    if (sub.endsWith("--wait") && runnerPid() === null && !(await waitForRex(60000))) die("Rex's server didn't answer within a minute, so no runner was started")
+    try {
+      const how = await ensureRunner()
+      const pid = runnerPid()
+      console.log(`issue: ${how === "running" ? `the runner is running (process ${pid})` : how === "starting" ? "a runner was started moments ago" : "started the runner in a background tab of the Rex session board"}`)
+      process.exit(0)
+    } catch (err) {
+      die(`couldn't start the runner: ${(err as Error).message}`)
+    }
+  }
+  if (sub !== "restart") die(`runner takes start or restart\n${USAGE}`, 2)
   try {
     const was = await restartRunner()
     console.log(`issue: ${was === null ? "no runner was running" : `stopped the runner (process ${was})`}; started a new one in a background tab`)

@@ -431,7 +431,10 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
         {"  "}
         {needs.length ? <span fg={t.you}>● {needs.length} need you</span> : <span fg={t.dim}>nothing needs you</span>}
         {store.feed !== "live" ? <span fg={t.bad}>{`  ◌ ${store.feed}`}</span> : ""}
-        {watcher.runner === "failing" ? <span fg={t.bad}>{`  ◌ runner failing: ${fit(watcher.runnerFailing ?? "", 50)} · gr restarts`}</span> : watcher.runner !== "running" ? <span fg={t.bad}>{`  ◌ runner ${watcher.runner}`}</span> : ""}
+        {(() => {
+          const m = runnerMark(watcher, view.kind === "home")
+          return m ? <span fg={m.bad ? t.bad : t.dim}>{`  ${m.text}`}</span> : ""
+        })()}
       </text>
     </box>
   )
@@ -521,6 +524,15 @@ function hints(view: View, mode: Mode, split: boolean, focusThread: boolean): st
 }
 
 // ---- Home
+
+/** The runner's state on the top line: on every view when it's down, starting or failing; on Home
+ *  also when it runs (`runner up 2h`, dim), so Home always says whether the board drives itself. */
+export function runnerMark(w: { runner: string; runnerFailing: string | null; runnerSince: number | null }, home: boolean, now = Date.now()): Note | null {
+  if (w.runner === "failing") return { text: `◌ runner failing: ${fit(w.runnerFailing ?? "", 50)} · gr restarts`, bad: true }
+  if (w.runner !== "running") return { text: `◌ runner ${w.runner}`, bad: true }
+  if (!home) return null
+  return { text: w.runnerSince ? `runner up ${ago(new Date(w.runnerSince).toISOString(), now)}` : "runner up" }
+}
 
 type ReviewRow = { summary: string | null; verdict: string | null; reviewer: string | null; diff: string | null }
 

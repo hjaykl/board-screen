@@ -261,11 +261,30 @@ the agent panes for their live state and steps, and it writes its own board chan
 messages, moves). What it asks of agents goes in a queue the runner works through, so nothing is
 lost while the runner is busy or restarting.
 
-The screen starts the runner when none is running: a background tab labelled `runner` in the
-screen's Rex session (it never takes focus), which shows what it posted and anything that failed;
-the screen's top line says `◌ runner starting` or `down` until one runs, and the runner's errors
-show in the screen too. By hand: `bin/board-screen src/runner-main.ts`. A second runner sees the
-lock and exits, so two never post the same reply.
+**Always running.** The runner is up whenever Rex is, screen open or not. It runs in a background tab labelled `runner`
+in the Rex session `board` (made when there is none; `$BOARD_RUNNER_SESSION` names another), which
+never takes focus and shows what it posted and anything that failed. Three things start it, all
+through `issue runner start` (`ensureRunner`), which does nothing when one already runs:
+
+- **Rex.** The dotfiles' Rex config (`~/.config/rex/init.lua`) runs `issue runner start --wait`,
+  detached, each time the server loads it: when Rex starts, and on `rex config reload`. It waits up
+  to a minute for the server to answer, then starts one unless one runs. What it says goes to
+  `<state>/start.log`.
+- **A runner whose tab is closed** stops (DEV-449) and starts its replacement in a new tab of
+  `board` (the session too, if that was closed), so closing the tab is a restart, not a stop.
+- **The screen**, when it finds none, as before; the top line says `◌ runner starting` or `down`
+  until one runs, and the runner's errors show in the screen too. Home's header says
+  `runner up 2h` while it runs.
+
+The lock decides: a second runner sees it and exits, so two never post the same reply; and a
+starter that just started one leaves a short claim (`runner.starting`, 20 s), so Rex and the screen
+starting at once make one tab, not two. By hand: `bin/issue runner start`, or `bin/board-screen
+src/runner-main.ts` in a terminal of your own; `gr` or `issue runner restart` restarts it.
+
+Not launchd. Without Rex nothing the runner drives can happen: agents and reviewers are Rex tabs,
+the screen is a Rex popup, and a turn ending is something Rex reports. A runner started by launchd
+while Rex is down would only hold the lock, out of sight, and keep the visible one from starting
+when Rex comes up. Rex starting it is enough, and keeps it where Jacob can watch it.
 
 Done completes the issue's task (the board only completes a task someone holds, so the runner
 claims it first, as Jacob). It does this for every issue in Done whose task isn't completed, however
@@ -284,9 +303,11 @@ down is the one thing missed.
 State, in `$XDG_STATE_HOME/board-screen` (`$BOARD_SCREEN_STATE` moves it):
 
 ```
-queue/*.json   what the screen (or an agent's `issue ready`) asked, oldest first; deleted once done
-runner.lock    the running runner's process id
-runner.json    its heartbeat and latest error
+queue/*.json     what the screen (or an agent's `issue ready`) asked, oldest first; deleted once done
+runner.lock      the running runner's process id
+runner.json      its heartbeat and latest error
+runner.starting  when a starter last started one (a 20 s claim)
+start.log        what Rex's config's `issue runner start --wait` said
 ```
 
 ## Keys
@@ -333,14 +354,14 @@ src/store.ts     the board snapshot + live feed, and the writes
 src/agents.ts    Rex: list, start (in the project's session), message, focus agents, close a tab; live steps
 src/worktrees.ts an issue's git worktree: made, reused, removed; its diff's size (test/worktrees.test.ts)
 src/land.ts      landing an approved branch: rebase, tests, fast-forward, push (test/land.test.ts)
-src/watch.ts     the screen's view of agents: live state and steps; asks the runner, and starts it
+src/watch.ts     the screen's view of agents: live state and steps; asks the runner, and starts it when none runs
 src/runner.ts    the runner: turns, replies, waiting=you, starting, resurrecting and messaging agents, reviews, clearing up
 src/resurrect.ts a stopped agent: its resume command, what it missed, whether its pane is at a shell, what the screen offers (pure; test/resurrect.test.ts)
 src/review.ts    agent review: the verdict, where it sends the issue, the reviewer's brief (pure; test/review.test.ts)
 src/starting.ts  when work starts: the start rule, the per-project limit, the status line's note, the brief (pure; test/starting.test.ts)
 src/turns.ts     when a turn starts and ends (pure; test/runner.test.ts)
-src/requests.ts  the screen↔runner queue, the runner's lock and heartbeat
-src/issue-main.ts  bin/issue, the agents' side: `issue ready` hands an issue to review via the queue
+src/requests.ts  the screen↔runner queue, the runner's lock and heartbeat, starting it (test/start.test.ts)
+src/issue-main.ts  bin/issue, the agents' side: `issue ready` hands an issue to review via the queue; `issue runner start|restart`
 src/ui/          the screen (OpenTUI React)
 rex/             the Lua scripts rex do runs
 test/            bun tests; seed.ts and peek.ts fill and read the test/screen channel

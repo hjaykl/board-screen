@@ -37,7 +37,9 @@ its tasks.
 | --- | --- |
 | a team | a channel in the config |
 | an issue | a task in a team's channel; its first line is the title, the rest the description |
-| its column | label `status`: backlog, todo, progress, review, done (a canceled task is canceled) |
+| its column | label `status`: backlog, todo, progress, review, done (a canceled task is canceled, a completed one done) |
+| what it waits for | its task's needs (`vb tasks needs`). An issue that waits lives in Backlog with its needs set; Todo is what's ready to start |
+| done | its task completed, so what needs it turns ready. Final: the board can't reopen a completed task, so more work is a follow-up issue, and In Review is the last column an issue moves back out of |
 | a project | a thread labelled `kind=project` and `project=<slug>`; first line its name; its latest reply is the update Home shows |
 | an issue's project | label `project=<slug>` |
 | where its agent works | label `repo=<name>`, a folder from `repos`; else `cwd` |
@@ -63,7 +65,9 @@ so does a branch already checked out elsewhere.
 
 Moving an issue to done clears up after its agent: that one tab closes (never the session) and the
 worktree is removed; the branch stays. A worktree with uncommitted changes stays, with its tab, and
-the screen says so.
+the screen says so. When the branch has commits that aren't on main, the screen asks first
+(`issue-176 has 2 commits not on main: Done anyway?`), so work isn't left on a branch nobody looks
+at; only `y` moves it and clears up. Merging is approval's (DEV-184).
 
 Messages written in the thread go to the board, and then to the agent (`agent_send`). While an
 agent works, its steps show under the thread (read from its session file, never stored); when its
@@ -74,7 +78,7 @@ turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the iss
 
 Everything that should happen with the screen closed is the runner's (`src/runner.ts`): noticing a
 turn ended, posting the reply, `waiting=you`, starting agents, sending them messages and commands,
-and clearing up at done. The screen is only the view: once a second it lists the agent panes for
+and, at done, completing the issue's task and clearing up. The screen is only the view: once a second it lists the agent panes for
 their live state and steps, and it writes its own board changes (Jacob's messages, moves). What it
 asks of agents goes in a queue the runner works through, so nothing is lost while the runner is
 busy or restarting.
@@ -84,6 +88,13 @@ screen's Rex session (it never takes focus), which shows what it posted and anyt
 the screen's top line says `◌ runner starting` or `down` until one runs, and the runner's errors
 show in the screen too. By hand: `bin/board-screen src/runner-main.ts`. A second runner sees the
 lock and exits, so two never post the same reply.
+
+Done completes the issue's task (the board only completes a task someone holds, so the runner
+claims it first, as Jacob). It does this for every issue in Done whose task isn't completed, however
+it got there, so one moved while the runner was down is completed when it comes back. What stops a
+claim is taken down first: a held task is unblocked, a failed one reopened, and one still waiting is
+made to need nothing (Jacob said it's done; the runner's tab logs what it dropped). Each issue in
+Backlog that then needs nothing open moves to Todo.
 
 A turn lives on the board (label `turn.at`) and its reply is posted with the turn as idempotency
 key, so a restarted runner posts the replies of turns that ended while it was down, and never one
@@ -105,7 +116,7 @@ runner.json    its heartbeat and latest error
 | anywhere | `b` board · `gh` home · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
 | home | `j/k` · `enter` open · `c` new issue |
 | board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
-| an issue | `A` start an agent · `<` `>` move a column · `a` approve a review · `gt` the agent's tab |
+| an issue | `A` start an agent · `<` `>` move a column (never out of Done) · `a` approve a review · `gt` the agent's tab |
 | thread | `i` write · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue |
 | writing | `↑` `↓` earlier messages · `@` an issue or agent · `/` a command · `tab` or `enter` takes a suggestion · `esc` closes the list |
 

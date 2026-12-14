@@ -27,7 +27,7 @@ const TABS: { tab: Tab; name: string }[] = [
 ]
 type BoardView = { kind: "board"; project: string | null; tab: Tab }
 type View = { kind: "home" } | BoardView | { kind: "thread"; id: string }
-type Mode = "normal" | "insert" | "new" | "pick" | "help"
+type Mode = "normal" | "insert" | "new" | "pick" | "help" | "confirm"
 
 const BOLD = TextAttributes.BOLD
 
@@ -46,6 +46,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const [homeRow, setHomeRow] = useState(0)
   const [pick, setPick] = useState(0)
   const [note, setNote] = useState<string | null>(null)
+  const [ask, setAsk] = useState<{ text: string; yes: () => void } | null>(null) // a yes/no question, in confirm mode
   const [frame, setFrame] = useState(0)
   const pending = useRef("") // the first key of gg, gt, gh, gb
   const field = useRef<TextareaRenderable>(null)
@@ -109,7 +110,15 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
 
   const move = (i: Issue, dir: 1 | -1) => {
     const s = nextStatus(i.status, dir)
-    if (s !== i.status) void watcher.move(i, s, cwdFor(i))
+    if (s !== i.status) void moveTo(i, s)
+  }
+  // Into Done asks first when the issue's branch has work that isn't on main.
+  const moveTo = async (i: Issue, s: Status) => {
+    const q = s === "done" && i.status !== "done" ? await watcher.beforeDone(i, cwdFor(i)) : null
+    if (!q) return void watcher.move(i, s, cwdFor(i))
+    field.current?.blur()
+    setAsk({ text: q, yes: () => void watcher.move(i, s, cwdFor(i)) })
+    setMode("confirm")
   }
   const cwdFor = (i: Issue) => {
     const repo = store.labelOf(i.id, "repo")
@@ -132,7 +141,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       return void watcher.command(threadIssue, text).then((ok) => ok && setNote(`sent ${text.split(" ")[0]} to ${threadIssue.agent}`))
     }
     if (cmd.name === "edit") return void editField()
-    if (cmd.name === "move") return void watcher.move(threadIssue, cmd.status, cwdFor(threadIssue))
+    if (cmd.name === "move") return void moveTo(threadIssue, cmd.status)
     field.current?.blur()
     setMode("normal")
     if (cmd.profile) return void watcher.assign(threadIssue, cmd.profile, cwdFor(threadIssue))
@@ -214,6 +223,12 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       return
     }
     if (mode === "help") return setMode("normal")
+    if (mode === "confirm") {
+      setMode("normal")
+      setAsk(null)
+      if (key.name === "y" && !key.ctrl) ask?.yes()
+      return
+    }
     if (mode === "pick") {
       if (key.name === "escape") setMode("normal")
       else if (key.name === "j" || key.name === "down") setPick((p) => Math.min(profiles.length - 1, p + 1))
@@ -284,7 +299,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (k === "A") return startPick()
     if (k === ">" || (key.shift && k === ".")) return move(target, 1)
     if (k === "<" || (key.shift && k === ",")) return move(target, -1)
-    if (k === "a" && target.status === "review") return void watcher.move(target, "done", cwdFor(target))
+    if (k === "a" && target.status === "review") return void moveTo(target, "done")
   })
 
   useEffect(() => {
@@ -312,7 +327,11 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
 
   const footer = (
     <box height={1} paddingLeft={1}>
-      <text fg={err ? t.bad : t.dim}>{fit(err ? `✕ ${err}` : hints(view, mode, split, focusThread), width - 2)}</text>
+      {mode === "confirm" && ask ? (
+        <text fg={t.you}>{fit(`? ${ask.text}  y yes · any other key no`, width - 2)}</text>
+      ) : (
+        <text fg={err ? t.bad : t.dim}>{fit(err ? `✕ ${err}` : hints(view, mode, split, focusThread), width - 2)}</text>
+      )}
     </box>
   )
 

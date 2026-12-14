@@ -3,7 +3,7 @@
 // tells them when it changed.
 
 import { board, type MessageView } from "@vercel/board"
-import { newest, toIssue, toProject, toReply, type Issue, type Project, type Reply, type Team } from "./model"
+import { newest, toIssue, toProject, toReply, type Issue, type Project, type Reply, type TaskState, type Team } from "./model"
 
 type Listener = () => void
 
@@ -101,6 +101,11 @@ export class Store {
     return this.roots.get(id)?.labels?.[key] ?? null
   }
 
+  /** The state of the task rooted at `id`, as held here; null when it isn't a task held here. */
+  taskState(id: string): TaskState | null {
+    return this.roots.get(id)?.task?.state ?? null
+  }
+
   /** An issue's replies, oldest first. Loads the thread the first time it's asked for. */
   replies(id: string): Reply[] | null {
     const t = this.threads.get(id)
@@ -174,6 +179,47 @@ export class Store {
       newest(this.threads.get(id) ?? this.threads.set(id, new Map()).get(id)!, v.replies)
     }
     return this.replies(id) ?? []
+  }
+
+  /** Completes the task rooted at `id`, as Jacob, for an issue moved to Done. The board can't
+   *  complete a task no one holds, so it claims it first, after taking down what stops a claim: a
+   *  failed task is reopened, a held one unblocked, one kept for a profile returned to the pool,
+   *  and a waiting one's needs are dropped (Jacob says it's done). Answers the needs it dropped.
+   *  Throws when it can't: canceled, or held by an agent's live claim. */
+  async completeTask(id: string): Promise<{ dropped: string[] }> {
+    const tasks = this.team.tasks
+    let task = (await this.team.thread(id, { limit: 1 })).message.task
+    if (!task) throw new Error("it isn't a task")
+    const dropped: string[] = []
+    const step = (m: MessageView) => (this.take(m), (task = m.task))
+    if (task.state === "completed") return { dropped }
+    if (task.state === "canceled") throw new Error("its task was canceled")
+    if (task.state === "failed") step(await tasks.reopen(id))
+    if (task?.state === "blocked") step(await tasks.unblock(id))
+    if (task?.state === "waiting") {
+      dropped.push(...task.needs)
+      step(await tasks.needs(id, []))
+    }
+    if (task?.for) step(await tasks.assign(id, null))
+    const claim = await tasks.claim(id, { lease: 60 })
+    this.take(await claim.complete("moved to Done"))
+    return { dropped }
+  }
+
+  /** The tasks that wait for (or waited for) the task rooted at `id`, in the teams' channels:
+   *  fresh from the board, since completing a task changes them. */
+  async dependents(id: string): Promise<MessageView[]> {
+    const channels = new Set(this.teams.map((t) => t.channel))
+    const out: MessageView[] = []
+    for (let after: string | undefined; ; ) {
+      const page = await this.team.tasks.list({ needs: id, state: "all", limit: 200, ...(after ? { after } : {}) })
+      out.push(...page.tasks.map((t) => t.message).filter((m) => channels.has(m.channel)))
+      if (page.tasks.length < 200) break
+      after = page.cursor
+    }
+    newest(this.roots, out)
+    this.changed()
+    return out
   }
 
   /** `key` makes it idempotent: the same key never posts twice (the board's idempotency key). */

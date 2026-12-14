@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ensure, list, remove, slug } from "../src/worktrees"
+import { ensure, list, remove, slug, unmerged } from "../src/worktrees"
 
 // A throwaway repo (named "proj") and worktree root, both in a temp folder.
 let tmp: string, repo: string, root: string
@@ -113,4 +113,19 @@ test("remove forgets a worktree whose folder was deleted by hand", async () => {
 test("slug: a branch as wt names its folder", () => {
   expect(slug("issue-1")).toBe("issue-1")
   expect(slug("feat/thing x")).toBe("feat-thing-x")
+})
+
+test("unmerged: the commits a branch has that main hasn't", async () => {
+  git(repo, "branch", "issue-50")
+  expect(await unmerged(repo, "issue-50")).toEqual({ commits: 0, base: "main" })
+  const w = await ensure(repo, "issue-50", null, root)
+  writeFileSync(join(w!.path, "c"), "1")
+  git(w!.path, "add", ".")
+  git(w!.path, "commit", "-qm", "one")
+  git(w!.path, "commit", "-qm", "two", "--allow-empty")
+  expect(await unmerged(repo, "issue-50")).toEqual({ commits: 2, base: "main" })
+  git(repo, "merge", "-q", "--ff-only", "issue-50")
+  expect(await unmerged(repo, "issue-50")).toEqual({ commits: 0, base: "main" })
+  expect(await unmerged(repo, "no-such-branch")).toBeNull()
+  expect(await unmerged(join(tmp, "plain"), "issue-50")).toBeNull()
 })

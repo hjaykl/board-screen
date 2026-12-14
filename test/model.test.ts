@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { MessageView } from "@vercel/board"
-import { branchOf, needsYou, newest, nextStatus, projectRows, sessionName, splitText, toIssue, toProject, type Team } from "../src/model"
+import { branchOf, cantMove, needsCompleting, needsYou, unblocked, newest, nextStatus, projectRows, sessionName, splitText, toIssue, toProject, type Team } from "../src/model"
 
 const team: Team = { channel: "dev", key: "DEV", name: "Dev" }
 let v = 1
@@ -18,6 +18,31 @@ test("a task root in a team's channel is an issue; others are not", () => {
 test("status: unknown labels fall back to todo; a canceled task is canceled", () => {
   expect(toIssue(task("1", { status: "weird" }), [team])!.status).toBe("todo")
   expect(toIssue(task("1", { status: "progress" }, "canceled"), [team])!.status).toBe("canceled")
+  expect(toIssue(task("1", { status: "review" }, "completed"), [team])!.status).toBe("done")
+})
+
+test("done is final: a done issue moves back nowhere, In Review is the last column out", () => {
+  expect(nextStatus("done", -1)).toBe("done")
+  expect(nextStatus("review", -1)).toBe("progress")
+  expect(cantMove("done", "review")).toContain("follow-up issue")
+  expect(cantMove("review", "progress")).toBeNull()
+  expect(cantMove("todo", "done")).toBeNull()
+})
+
+test("an issue in Done needs its task completed until it's completed (or canceled)", () => {
+  expect(needsCompleting("done", "ready")).toBe(true)
+  expect(needsCompleting("done", "waiting")).toBe(true)
+  expect(needsCompleting("done", "completed")).toBe(false)
+  expect(needsCompleting("done", "canceled")).toBe(false)
+  expect(needsCompleting("review", "ready")).toBe(false)
+  expect(needsCompleting("done", null)).toBe(false)
+})
+
+test("a task is free once none of what it needs is open", () => {
+  const completed = new Set(["1", "2"])
+  expect(unblocked(["1", "2"], (n) => completed.has(n))).toBe(true)
+  expect(unblocked(["1", "3"], (n) => completed.has(n))).toBe(false)
+  expect(unblocked([], () => false)).toBe(true)
 })
 
 test("the newer view of a message wins, whatever order they arrive in", () => {

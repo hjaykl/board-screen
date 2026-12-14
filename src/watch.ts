@@ -4,10 +4,11 @@
 // the runner through the queue (src/requests.ts), and the screen starts the runner when none runs.
 
 import { focus, listAgents, steps, type AgentRow, type Step } from "./agents"
-import type { Issue, Status } from "./model"
+import { cantMove, type Issue, type Status } from "./model"
 import { enqueue, readStatus, runnerPid, startRunner } from "./requests"
 import type { Store } from "./store"
 import { TURN } from "./turns"
+import * as worktrees from "./worktrees"
 
 // state: working, blocked (stopped at a question in its tab: msg says which), done, error, idle, gone
 export type Live = { row: AgentRow | null; state: string; msg: string | null; since: number; steps: Step[] }
@@ -125,10 +126,28 @@ export class Watcher {
     enqueue({ kind: "assign", issue: issue.id, profile: profileName, cwd })
   }
 
-  /** Moves an issue to a status. Into done, the runner clears up after its agent: its tab closes
-   *  and its worktree goes (the branch stays). `cwd` is the issue's repo. */
+  /** What stands in the way of moving an issue to Done, as a question for Jacob: its branch has
+   *  commits that aren't on main, so its work would be left on a branch nobody looks at. Null when
+   *  nothing does. `cwd` is the issue's repo. */
+  async beforeDone(issue: Issue, cwd: string): Promise<string | null> {
+    const branch = this.store.labelOf(issue.id, "branch")
+    if (!branch) return null
+    try {
+      const u = await worktrees.unmerged(cwd, branch)
+      if (!u?.commits) return null
+      return `${branch} has ${u.commits} commit${u.commits === 1 ? "" : "s"} not on ${u.base}: Done anyway?`
+    } catch (err) {
+      return `couldn't tell whether ${branch} is on main (${(err as Error).message}): Done anyway?`
+    }
+  }
+
+  /** Moves an issue to a status. Into done, the runner completes its task (what needs it turns
+   *  ready) and clears up after its agent: its tab closes and its worktree goes (the branch stays).
+   *  Out of done it can't: the screen says so. `cwd` is the issue's repo. */
   async move(issue: Issue, status: Status, cwd: string) {
     if (status === issue.status) return
+    const why = cantMove(issue.status, status)
+    if (why) return void ((this.local = `${issue.key} ${why}`), this.changed())
     await this.store.label(issue.id, { status }, status === "done" ? ["waiting", "waiting.at"] : [])
     if (status === "done" && (this.blockOf(issue) || this.store.labelOf(issue.id, "branch"))) enqueue({ kind: "clearUp", issue: issue.id, cwd })
   }

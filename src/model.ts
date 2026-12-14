@@ -64,8 +64,8 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
   const team = teamOf(m.channel, teams)
   if (!team) return null
   const l = m.labels ?? {}
-  // A canceled task is canceled whatever its status label says.
-  const status = m.task.state === "canceled" ? "canceled" : asStatus(l.status)
+  // A canceled task is canceled, and a completed one done, whatever its status label says.
+  const status = m.task.state === "canceled" ? "canceled" : m.task.state === "completed" ? "done" : asStatus(l.status)
   return {
     id: m.id,
     key: `${team.key}-${m.id}`,
@@ -154,9 +154,28 @@ export function ago(iso: string | null, now = Date.now()): string {
 export function nextStatus(s: Status, dir: 1 | -1): Status {
   const order: Status[] = ["backlog", "todo", "progress", "review", "done"]
   const i = order.indexOf(s)
-  if (i < 0) return s
+  if (i < 0 || s === "done") return s // done is final: see cantMove
   return order[Math.max(0, Math.min(order.length - 1, i + dir))]!
 }
+
+/** Why an issue can't move from one status to another, or null when it can. Done completes the
+ *  issue's task, and the board can't reopen a completed task: more work is a follow-up issue, so
+ *  In Review is the last column an issue moves back out of. */
+export function cantMove(from: Status, to: Status): string | null {
+  if (from === "done" && to !== "done") return "is done, and a done issue can't reopen: make a follow-up issue"
+  return null
+}
+
+/** A task's state, as the board keeps it. */
+export type TaskState = NonNullable<MessageView["task"]>["state"]
+
+/** Whether an issue's task still needs completing: it's in Done (by its label) and its task is
+ *  neither completed nor canceled. */
+export const needsCompleting = (status: Status, task: TaskState | null) => status === "done" && task !== null && task !== "completed" && task !== "canceled"
+
+/** Whether a task that waited on others is free to start now: none of its needs is open. `done`
+ *  says whether one is completed. */
+export const unblocked = (needs: string[], done: (id: string) => boolean) => needs.every(done)
 
 /** The Rex session an issue's agent works in: its project's (board-screen), else its parent's
  *  project's, else its team's (dev). One per project, so an issue's tab sits with its project's. */

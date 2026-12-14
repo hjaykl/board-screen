@@ -19,6 +19,7 @@ function git(cwd: string, args: string[], timeout = 60000): Promise<string> {
   })
 }
 const ok = (p: Promise<unknown>) => p.then(() => true, () => false)
+const hasRef = (repo: string, ref: string) => ok(git(repo, ["show-ref", "--verify", "--quiet", ref]))
 
 /** A branch as a folder name, as wt makes it. */
 export const slug = (branch: string) => branch.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "")
@@ -53,7 +54,7 @@ export async function ensure(repo: string, branch: string, base?: string | null,
   const path = join(root, basename(all[0]!.path), slug(branch))
   if (existsSync(path)) throw new Error(`${path} exists but isn't ${branch}'s worktree`)
   mkdirSync(dirname(path), { recursive: true })
-  const has = (ref: string) => ok(git(repo, ["show-ref", "--verify", "--quiet", ref]))
+  const has = (ref: string) => hasRef(repo, ref)
   let from: string | null = null
   if (await has(`refs/heads/${branch}`)) await git(repo, ["worktree", "add", path, branch])
   else if (base && (await has(`refs/heads/${base}`))) {
@@ -87,4 +88,15 @@ export async function remove(repo: string, branch: string): Promise<string | nul
   // Its folder deleted by hand: only git's record of it is left.
   await git(repo, existsSync(path) ? ["worktree", "remove", path] : ["worktree", "prune"])
   return path
+}
+
+/** What `branch` has that the repo's main branch (main, else master) hasn't: how many commits, and
+ *  that branch's name. Null when there's nothing to compare: `repo` isn't a git checkout, or it has
+ *  no such branch, or no main branch. */
+export async function unmerged(repo: string, branch: string): Promise<{ commits: number; base: string } | null> {
+  if (!(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
+  if (!(await hasRef(repo, `refs/heads/${branch}`))) return null
+  const base = (await hasRef(repo, "refs/heads/main")) ? "main" : (await hasRef(repo, "refs/heads/master")) ? "master" : null
+  if (!base || base === branch) return null
+  return { commits: Number(await git(repo, ["rev-list", "--count", `${base}..${branch}`])), base }
 }

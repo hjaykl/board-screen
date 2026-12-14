@@ -10,6 +10,10 @@ bun test                  # the model and the frames, no network
 npm run check             # types
 ```
 
+`bun test` never reaches your own state, config, history, worktrees, board or Rex: test/preload.ts
+points them all at a temporary folder (and fakes `rex` and `hunk-open` so a stray call fails), and
+under test a default folder throws (src/guard.ts) rather than reaching the runner's queue.
+
 `bin/board-screen` finds the board as `vb-as` does: the address in `~/.config/vb/settings`, the
 caller's secret in `~/.config/vb/callers.env` (`BOARD_CALLER=<name>` picks another caller). It runs
 the project's own Bun (`node_modules/.bin/bun`), so nothing is installed globally.
@@ -546,4 +550,6 @@ src/thread.ts    an issue's thread as Markdown, for `issue thread` (pure; test/i
 src/ui/          the screen (OpenTUI React)
 rex/             the Lua scripts rex do runs
 test/            bun tests; seed.ts and peek.ts fill and read the test/screen channel
+test/preload.ts  loaded before every test (bunfig.toml): temporary folders, no board, no Rex
+src/guard.ts     a default folder of yours asked for under `bun test` throws
 ```

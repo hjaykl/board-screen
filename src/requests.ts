@@ -22,8 +22,10 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { closeTab } from "./agents"
 import { ensurePinned } from "./checkout"
+import { notUnderTest } from "./guard"
 
-export const stateDir = () => process.env.BOARD_SCREEN_STATE || join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "board-screen")
+/** The state folder; a test that reaches the default throws (src/guard.ts). */
+export const stateDir = () => process.env.BOARD_SCREEN_STATE || notUnderTest(join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "board-screen"), "BOARD_SCREEN_STATE")
 
 export type Request =
   | { kind: "assign"; issue: string; profile: string; cwd: string }

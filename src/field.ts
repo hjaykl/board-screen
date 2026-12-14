@@ -11,6 +11,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
+import { notUnderTest } from "./guard"
 import type { Issue, Status } from "./model"
 
 // ---- history
@@ -20,7 +21,7 @@ const MAX = 200
 export function historyPath(): string {
   if (process.env.BOARD_SCREEN_HISTORY) return process.env.BOARD_SCREEN_HISTORY
   const state = process.env.XDG_STATE_HOME || join(homedir(), ".local/state")
-  return join(state, "board-screen/history.json")
+  return notUnderTest(join(state, "board-screen/history.json"), "BOARD_SCREEN_HISTORY")
 }
 
 /** Up/down through what was sent. While browsing, the text being written is kept as the draft and

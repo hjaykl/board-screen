@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Profile } from "./agents"
+import { notUnderTest } from "./guard"
 import { HOOKS, type RepoHooks } from "./hooks"
 import type { Team } from "./model"
 
@@ -22,7 +23,7 @@ type RepoEntry = string | ({ path: string } & RepoHooks)
 const tilde = (p: string) => p.replace(/^~(?=\/|$)/, homedir())
 
 export function loadConfig(): Config {
-  const path = process.env.BOARD_SCREEN_CONFIG ?? join(homedir(), ".config/board-screen/config.json")
+  const path = process.env.BOARD_SCREEN_CONFIG ?? notUnderTest(join(homedir(), ".config/board-screen/config.json"), "BOARD_SCREEN_CONFIG")
   if (!existsSync(path)) throw new Error(`no config at ${path} (README.md shows one)`)
   const c = JSON.parse(readFileSync(path, "utf8")) as Partial<Omit<Config, "repos">> & { repos?: Record<string, RepoEntry> }
   if (!c.teams?.length) throw new Error(`${path} names no teams`)

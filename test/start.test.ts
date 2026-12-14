@@ -45,9 +45,16 @@ test("a start that fails says why, and the next starter waits out the grace", as
 
 test("the runner's tab goes in the session labelled board, else a new one", () => {
   const sessions = [{ session_id: "s:1", label: "board-screen" }, { session_id: "s:2", label: "board" }]
-  expect(runnerSession(sessions)).toBe("s:2")
-  expect(runnerSession([{ session_id: "s:1", label: "board-screen" }])).toBeNull()
+  const moved = process.env.BOARD_RUNNER_SESSION // test/preload.ts moves it away from Jacob's
+  delete process.env.BOARD_RUNNER_SESSION
+  try {
+    expect(runnerSession(sessions)).toBe("s:2")
+    expect(runnerSession([{ session_id: "s:1", label: "board-screen" }])).toBeNull()
+  } finally {
+    process.env.BOARD_RUNNER_SESSION = moved
+  }
   expect(runnerSession(sessions, "board-screen")).toBe("s:1")
+  expect(runnerSession([{ session_id: "s:3", label: "board-screen-tests" }])).toBe("s:3") // the tests' own
 })
 
 test("the top line: down, starting and failing everywhere; up only on Home", () => {

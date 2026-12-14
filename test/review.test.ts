@@ -1,0 +1,184 @@
+// Agent review: the verdict, where it sends the issue, and the runner's rounds (Rex, git and the
+// board faked: no network, no panes).
+import { expect, mock, test } from "bun:test"
+import { mkdtempSync, realpathSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import type { Issue, Reply } from "../src/model"
+import { needsYou } from "../src/model"
+import { next, parseVerdict, reviewBrief, verdictText } from "../src/review"
+
+test("a verdict is its VERDICT line; the rest are its findings", () => {
+  expect(parseVerdict("VERDICT: approve\nTests pass.")).toEqual({ verdict: "approve", findings: "Tests pass." })
+  expect(parseVerdict("Looked at it.\n\n**VERDICT: changes**\n- src/a.ts:3 off by one")).toEqual({ verdict: "changes", findings: "Looked at it.\n\n- src/a.ts:3 off by one" })
+  expect(parseVerdict("verdict: Changes requested\n- x").verdict).toBe("changes")
+  expect(parseVerdict("Seems fine to me")).toEqual({ verdict: "unclear", findings: "Seems fine to me" })
+  expect(parseVerdict("VERDICT: maybe\nhmm").verdict).toBe("unclear")
+})
+
+test("changes go to the worker for one more round, then to Jacob; approval goes to Jacob", () => {
+  const changes = { verdict: "changes" as const, findings: "- x" }
+  expect(next(changes, 1, true)).toBe("worker")
+  expect(next(changes, 2, true)).toBe("you")
+  expect(next(changes, 1, false)).toBe("you") // no worker to send them to
+  expect(next({ verdict: "approve", findings: "" }, 1, true)).toBe("you")
+  expect(next({ verdict: "unclear", findings: "?" }, 1, true)).toBe("you")
+  expect(verdictText(changes, 2, "you")).toContain("no agreement after 2 reviews")
+})
+
+const issue = (extra: Partial<Issue> = {}): Issue =>
+  ({ id: "9", key: "DEV-9", title: "Do the thing", body: "Details", status: "progress", project: null, agent: "claude", parent: null, waitingYou: false, waitingSince: null, review: null, createdAt: "2026-12-14T10:00:00Z", version: 1, team: { channel: "dev", key: "DEV", name: "Dev" }, ...extra }) as Issue
+
+test("the reviewer's brief has the issue and Jacob's words, not the worker's replies", () => {
+  const replies: Reply[] = [
+    { id: "1", who: "jacob", agent: false, kind: null, text: "Use the runner.", at: "", version: 1 },
+    { id: "2", who: "claude", agent: true, kind: null, text: "Done, it's great.", at: "", version: 1 },
+  ]
+  const b = reviewBrief({ issue: issue(), replies, branch: "issue-9", base: "main", round: 1 })
+  expect(b).toContain("Details")
+  expect(b).toContain("Use the runner.")
+  expect(b).not.toContain("it's great")
+  expect(b).toContain("git diff main...HEAD")
+  expect(b).toContain("VERDICT: approve")
+  const b2 = reviewBrief({ issue: issue(), replies, branch: "issue-9", base: "main", round: 2, last: { findings: "- fix a", answer: "fixed a" } })
+  expect(b2).toContain("review 2 of 2")
+  expect(b2).toContain("fixed a")
+})
+
+test("an issue a reviewer has isn't Jacob's review yet", () => {
+  expect(needsYou([issue({ status: "review", review: "agent" })])).toEqual([])
+  expect(needsYou([issue({ status: "review", review: "you", waitingYou: true, waitingSince: "x" })]).map((n) => n.kind)).toEqual(["review"])
+})
+
+// ---- the runner, end to end with fakes
+
+const calls: { spawn: any[]; send: any[]; closed: string[] } = { spawn: [], send: [], closed: [] }
+let rows: any[] = []
+let answers: Record<string, string> = {}
+mock.module("../src/agents", () => ({
+  listAgents: async () => rows,
+  answer: async (b: string) => answers[b] ?? "",
+  spawn: async (o: any) => (calls.spawn.push(o), { block_id: `block:rev${calls.spawn.length}`, session_id: "s" }),
+  send: async (b: string, text: string) => (calls.send.push({ b, text }), { queued: true }),
+  closeTab: async (b: string) => (calls.closed.push(b), true),
+}))
+// A real repo whose issue-9 worktree already exists (git, not mocked: a mock would leak into
+// worktrees.test.ts).
+function repo() {
+  const dir = mkdtempSync(join(tmpdir(), "review-repo-"))
+  const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: dir, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } })
+  git("init", "-q", "-b", "main")
+  git("commit", "-q", "--allow-empty", "-m", "first")
+  const wt = join(dir, "..", `${dir.split("/").pop()}-issue-9`)
+  git("worktree", "add", "-q", "-b", "issue-9", wt)
+  return { dir, wt: realpathSync(wt) }
+}
+
+class FakeStore {
+  labels: Record<string, string> = { status: "progress", agent: "claude", "rex.block": "block:w", branch: "issue-9" }
+  posted: { text: string; labels?: Record<string, string> }[] = []
+  error: string | null = null
+  issues = () => [issue({ status: this.labels.status as any, review: this.labels.review ?? null })]
+  labelOf = (_id: string, k: string) => this.labels[k] ?? null
+  taskState = () => "ready"
+  label = async (_id: string, set: Record<string, string>, unset: string[] = []) => {
+    Object.assign(this.labels, set)
+    for (const k of unset) delete this.labels[k]
+  }
+  reply = async (_id: string, text: string, labels?: Record<string, string>) => (this.posted.push({ text, labels }), { id: "r" })
+  thread = async (): Promise<Reply[]> => this.posted.map((p, i) => ({ id: String(i), who: p.labels?.author ?? "jacob", agent: !!p.labels?.author, kind: p.labels?.kind ?? null, text: p.text, at: "", version: 1 }))
+}
+
+function setup() {
+  calls.spawn.length = calls.send.length = calls.closed.length = 0
+  answers = {}
+  const dir = mkdtempSync(join(tmpdir(), "review-"))
+  const store = new FakeStore()
+  const r = repo()
+  return { dir, store, r, config: { profiles: { claude: { agent: "claude" }, reviewer: { agent: "pi" } }, reviewer: "reviewer", repos: {}, cwd: r.dir } }
+}
+const later = () => new Date(Date.now() + 1000).toISOString()
+// The runner acts on a turn's end in the background: wait until it has.
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 200 && !ok(); i++) await Bun.sleep(10)
+}
+
+test("R asks the reviewer now, in the issue's worktree", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, r, config } = setup()
+  const runner = new Runner(store as any, config, dir)
+  rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
+  await runner.tick()
+  expect(calls.spawn[0]).toMatchObject({ profile: { agent: "pi" }, label: "DEV-9 review" })
+  expect(realpathSync(calls.spawn[0].cwd)).toBe(r.wt)
+  expect(calls.spawn[0].brief).toContain("git diff main...HEAD")
+  expect(store.labels).toMatchObject({ review: "agent", "review.block": "block:rev1", "review.round": "1", status: "review", reviewer: "reviewer" })
+})
+
+test("a hand-off starts the review; changes go to the worker; its next hand-off is review 2; then it's Jacob's", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, config } = setup()
+  const runner = new Runner(store as any, config, dir)
+  store.labels["turn.at"] = new Date().toISOString()
+
+  // The worker hands off during its turn: summary posted, review 1 starts.
+  rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did the thing.", id: "h1" }, dir)
+  await runner.tick()
+  expect(store.posted.at(-1)).toMatchObject({ text: "Did the thing.", labels: { kind: "summary" } })
+  expect(calls.spawn).toHaveLength(1)
+  expect(calls.spawn[0].brief).not.toContain("Did the thing.") // a fresh context: not the worker's word
+  expect(store.labels).toMatchObject({ review: "agent", "review.round": "1", status: "review" })
+
+  // Its turn ends while the reviewer has it: not Jacob's move.
+  rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }, { block_id: "block:rev1", session_id: "s", state: "working", agent: "pi" }]
+  answers["block:w"] = "Handed off."
+  await runner.tick()
+  await until(() => !store.labels["turn.at"])
+  expect(store.labels.waiting).toBeUndefined()
+
+  // The reviewer finishes: changes, to the worker.
+  rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
+  answers["block:rev1"] = "VERDICT: changes\n- src/a.ts:1 wrong"
+  await runner.tick()
+  await until(() => calls.send.length > 0)
+  expect(store.posted.at(-1)!.labels).toMatchObject({ author: "reviewer", kind: "review", verdict: "changes", round: "1" })
+  expect(calls.closed).toContain("block:rev1")
+  expect(calls.send.at(-1)).toMatchObject({ b: "block:w" })
+  expect(calls.send.at(-1).text).toContain("src/a.ts:1 wrong")
+  expect(calls.send.at(-1).text).toContain("bin/issue ready")
+  expect(store.labels).toMatchObject({ status: "progress", "review.fix": "1" })
+  expect(store.labels["review.block"]).toBeUndefined()
+
+  // A turn that ends without a hand-off is only a turn: no review.
+  rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
+  answers["block:w"] = "Should I also rename it?"
+  await Bun.sleep(5)
+  await runner.tick()
+  await until(() => store.labels.waiting === "you")
+  expect(calls.spawn).toHaveLength(1)
+  expect(store.labels["review.fix"]).toBe("1")
+
+  // It hands off again: review 2, told the findings and the worker's summary.
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Fixed src/a.ts.", id: "h2" }, dir)
+  await runner.tick()
+  expect(calls.spawn).toHaveLength(2)
+  expect(calls.spawn[1].brief).toContain("Fixed src/a.ts.")
+  expect(calls.spawn[1].brief).toContain("src/a.ts:1 wrong")
+  expect(store.labels).toMatchObject({ review: "agent", "review.round": "2", status: "review" })
+  expect(store.labels["review.fix"]).toBeUndefined()
+  expect(store.labels.waiting).toBeUndefined()
+
+  // Still changes after two reviews: Jacob's, and nothing more to the worker.
+  const sends = calls.send.length
+  rows = [rows[0]!, { block_id: "block:rev2", session_id: "s", state: "done", since: later(), agent: "pi" }]
+  answers["block:rev2"] = "VERDICT: changes\n- still wrong"
+  await runner.tick()
+  await until(() => store.labels.review === "you")
+  expect(calls.send).toHaveLength(sends)
+  expect(store.labels).toMatchObject({ review: "you", status: "review", waiting: "you" })
+  expect(store.posted.at(-1)!.text).toContain("no agreement after 2 reviews")
+})

@@ -9,6 +9,9 @@ import { Runner } from "../src/runner"
 import type { Store } from "../src/store"
 import { judge, replyKey } from "../src/turns"
 
+// No reviewer profile, so a hand-off's review can't start here (test/review.test.ts covers it).
+const CONFIG = { profiles: {}, reviewer: "reviewer", repos: {}, cwd: tmpdir() }
+
 const at = "2026-12-14T10:00:00.000Z"
 const t = Date.parse(at)
 const after = (ms: number) => new Date(t + ms).toISOString()
@@ -83,7 +86,7 @@ test("completing a done issue's task leaves what needs it where it is", async ()
     completeTask: async (id: string) => void completed.push(id),
     label: async (id: string) => void labelled.push(id),
   } as unknown as Store
-  await new Runner(store, {}).complete(store.issues()[0]!)
+  await new Runner(store, CONFIG).complete(store.issues()[0]!)
   expect(completed).toEqual(["1"])
   expect(labelled).toEqual([]) // #2 stays in Backlog: nothing leaves it by itself
 })
@@ -103,7 +106,7 @@ test("a done issue whose task still waits is left open, and its thread told once
     completeTask: async (id: string) => void completed.push(id),
     reply: async (_id: string, text: string, _l: unknown, key?: string) => (replies.push({ text, key }), { id: "r" }),
   } as unknown as Store
-  const runner = new Runner(store, {}) as unknown as { settle(): void }
+  const runner = new Runner(store, CONFIG) as unknown as { settle(): void }
   runner.settle()
   runner.settle()
   await Bun.sleep(0)
@@ -143,7 +146,7 @@ test("ready posts the summary and moves the agent's issue to In Review", async (
     { id: "8", key: "DEV-8", status: "progress", labels: { agent: "pi", "rex.block": "block:b" } },
   ]
   const { store, posted } = fakeStore(issues)
-  const r = new Runner(store as unknown as Store, {})
+  const r = new Runner(store as unknown as Store, CONFIG)
   const req = { kind: "ready" as const, issue: "", block: "block:b", text: " Added X; tests pass. ", id: "r1" }
   await r.handle(req)
   await r.handle(req) // tried again: posted once
@@ -154,7 +157,7 @@ test("ready posts the summary and moves the agent's issue to In Review", async (
 test("ready finds the issue by its branch when not in an agent's pane, and refuses a done one", async () => {
   const issues = [{ id: "7", key: "DEV-7", status: "progress", labels: {} as Labels }]
   const { store } = fakeStore(issues)
-  const r = new Runner(store as unknown as Store, {})
+  const r = new Runner(store as unknown as Store, CONFIG)
   await r.handle({ kind: "ready", issue: "7", text: "done", id: "r2" })
   expect(issues[0]!.status).toBe("review")
   issues[0]!.status = "done"

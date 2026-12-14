@@ -10,13 +10,22 @@
 // task of every issue in Done whose task isn't completed, whoever moved it there and whenever (which
 // also completed the ones in Done before this).
 //
+// Agent review (src/review.ts): a reviewer agent (the config's reviewer profile) reviews in the
+// issue's worktree with a fresh context, when its agent hands it off (`issue ready`) or Jacob asks
+// (R). Its turn is kept as a worker's (labels review.block, review.at); when it ends its verdict is
+// posted, its tab closes, and the findings go to the worker (back to In Progress; label review.fix,
+// so its next hand-off is the next round) or the issue comes to Jacob. On for every project until
+// per-project settings (DEV-180).
+//
 // Everything it needs to carry on after a restart is on the board (turn.at) or in the queue, so a
 // restarted runner neither misses a turn that ended while it was down nor posts one twice.
 
 import { join } from "node:path"
-import { answer, closeTab, listAgents, send, spawn, type AgentRow, type Profile } from "./agents"
+import { answer, closeTab, listAgents, send, spawn, type AgentRow } from "./agents"
+import { cwdFor, type Config } from "./config"
 import { andList, branchOf, needsCompleting, sessionName, type Issue } from "./model"
 import { done, pending, writeStatus, type Request } from "./requests"
+import { findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, verdictText, type Verdict } from "./review"
 import type { Store } from "./store"
 import { judge, replyKey, TURN } from "./turns"
 import * as worktrees from "./worktrees"
@@ -35,7 +44,7 @@ export class Runner {
 
   constructor(
     private store: Store,
-    private profiles: Record<string, Profile>,
+    private config: Pick<Config, "profiles" | "reviewer" | "repos" | "cwd">,
     private stateDir?: string,
   ) {}
 
@@ -68,6 +77,7 @@ export class Runner {
       this.rows = new Map((await listAgents()).map((r) => [r.block_id, r]))
       this.turns()
       this.settle()
+      this.reviews()
       for (const q of pending(this.stateDir)) {
         await this.handle(q.req).catch((err) => this.fail(`couldn't ${q.req.kind} on #${q.req.issue}: ${(err as Error).message}`))
         done(q)
@@ -113,7 +123,81 @@ export class Runner {
       if (!m) return // the store's error says why; the turn stays open, so the next look tries again
       this.log(`posted ${issue.key}'s reply`)
     }
+    // Handed off during the turn, and a reviewer has it now: not Jacob's move yet.
+    if (this.store.labelOf(issue.id, "review") === "agent") return void (await this.store.label(issue.id, {}, [TURN]))
     await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() }, [TURN])
+  }
+
+  private repoOf = (issue: Issue) => cwdFor(this.config, this.store.labelOf(issue.id, "repo"))
+
+  /** Watches each reviewer's turn as turns() does a worker's: when it ends, its verdict is acted on. */
+  private reviews() {
+    const now = Date.now()
+    for (const issue of this.store.issues()) {
+      const block = this.store.labelOf(issue.id, "review.block")
+      if (!block || this.posting.has(block)) continue
+      const row = this.rows.get(block)
+      const at = this.store.labelOf(issue.id, "review.at") ?? ""
+      if (judge({ turnAt: at, state: row ? (row.state ?? "idle") : "gone", since: row?.since, now }) !== "end") continue
+      this.posting.add(block)
+      void this.reviewed(issue, block, row?.state ?? "gone", at)
+        .catch((err) => this.fail(`couldn't finish ${issue.key}'s review: ${(err as Error).message}`))
+        .finally(() => this.posting.delete(block))
+    }
+  }
+
+  /** The reviewer's turn ended: its verdict goes on the board, its tab closes (its steps aren't
+   *  kept), and the issue goes to the worker with the findings, or to Jacob. */
+  private async reviewed(issue: Issue, block: string, state: string, at: string) {
+    let text = ""
+    try {
+      text = (await answer(block)).trim()
+    } catch (err) {
+      if (state !== "gone") this.fail(`couldn't read ${issue.key}'s review: ${(err as Error).message}`)
+    }
+    const round = Number(this.store.labelOf(issue.id, "review.round")) || 1
+    const reviewer = this.store.labelOf(issue.id, "reviewer") ?? this.config.reviewer
+    const why = state === "gone" ? "the reviewer's tab closed before it gave a verdict" : state === "error" ? "the reviewer stopped with an error" : "couldn't read the reviewer's verdict from its transcript; its tab stays open"
+    const v: Verdict = text ? parseVerdict(text) : { verdict: "unclear", findings: `(${why})` }
+    const worker = this.blockOf(issue)
+    const to = next(v, round, !!worker && this.rows.has(worker))
+    const m = await this.store.reply(issue.id, verdictText(v, round, to), { author: reviewer, kind: "review", verdict: v.verdict, round: String(round) }, `review:${block}:${at}`.slice(0, 200))
+    if (!m) return // the store's error says why; the review stays open, so the next look tries again
+    this.log(`posted ${issue.key}'s review ${round}: ${v.verdict}`)
+    // Kept when its verdict couldn't be read, so its tab still shows it.
+    if (text || state !== "done") await closeTab(block, this.rows.get(block)?.session_id).catch((err) => this.fail(`couldn't close ${issue.key}'s reviewer tab: ${(err as Error).message}`))
+    const now = new Date().toISOString()
+    const toYou = () => this.store.label(issue.id, { review: "you", status: "review", waiting: "you", "waiting.at": now }, ["review.block", "review.at", "review.fix"])
+    if (to === "you") return void (await toYou())
+    await this.store.label(issue.id, { status: "progress", "review.fix": "1", [TURN]: now }, ["review", "review.block", "review.at", "waiting", "waiting.at"])
+    try {
+      await send(worker!, findingsForWorker(reviewer, round, v.findings, ISSUE_CLI))
+      this.log(`sent ${issue.key}'s findings to its agent`)
+    } catch (err) {
+      this.fail(`couldn't send ${issue.key}'s findings to its agent, so they're yours: ${(err as Error).message}`)
+      await this.store.label(issue.id, {}, [TURN])
+      await toYou()
+    }
+  }
+
+  /** Starts the reviewer on an issue: in its worktree (made if it has none), briefed with the issue,
+   *  where its work is, and on a later round the last findings and the worker's answer. */
+  async review(issue: Issue, round: number, repo: string, last: { findings: string; answer: string } | null = null) {
+    const running = this.store.labelOf(issue.id, "review.block")
+    if (running && this.rows.has(running)) throw new Error("a reviewer is already on it")
+    const name = this.config.reviewer
+    const profile = this.config.profiles[name]
+    if (!profile) throw new Error(`no agent profile named ${name} to review`)
+    const parent = issue.parent ? branchOf(issue.parent) : null
+    const branch = this.store.labelOf(issue.id, "branch") ?? branchOf(issue.id)
+    const wt = await worktrees.ensure(repo, branch, parent)
+    if (!wt) throw new Error(`${repo} isn't a git repo, so there's no diff to review`)
+    const base = await worktrees.baseOf(repo, parent)
+    const brief = reviewBrief({ issue, replies: await this.store.thread(issue.id), branch: wt.branch, base, round, last })
+    const at = new Date().toISOString()
+    const r = await spawn({ profile, cwd: wt.path, label: `${issue.key} review`, brief, session: sessionName(issue, this.parentOf(issue)) })
+    await this.store.label(issue.id, { review: "agent", "review.block": r.block_id, "review.at": at, "review.round": String(round), reviewer: name, status: "review", branch: wt.branch }, ["waiting", "waiting.at", "review.fix"])
+    this.log(`started ${name} reviewing ${issue.key} (review ${round})`)
   }
 
   /** Completes the tasks of issues in Done. One that fails is tried again a minute later. One whose
@@ -171,6 +255,7 @@ export class Runner {
     if (!issue) throw new Error("no such issue on the board")
     if (req.kind === "assign") return this.assign(issue, req.profile, req.cwd)
     if (req.kind === "clearUp") return this.clearUp(issue, req.cwd)
+    if (req.kind === "review") return this.review(issue, 1, req.cwd)
     const block = this.blockOf(issue)
     if (!block || !this.rows.has(block)) throw new Error(`${issue.key}'s agent isn't running`)
     if (req.kind === "command") return void (await send(block, req.text))
@@ -201,11 +286,24 @@ export class Runner {
     }
     await this.store.label(issue.id, { status: "review" })
     this.log(`${issue.key} is ready for review`)
+    // Agent review is on for every project until per-project settings (DEV-180). A hand-off that
+    // answers a review's findings is its next round, told what was asked and the worker's summary.
+    const reviewer = this.store.labelOf(issue.id, "review.block")
+    if (reviewer && this.rows.has(reviewer)) return
+    const fixing = this.store.labelOf(issue.id, "review.fix") !== null
+    const round = fixing ? (Number(this.store.labelOf(issue.id, "review.round")) || 1) + 1 : 1
+    try {
+      const last = fixing ? { findings: lastVerdict(await this.store.thread(issue.id))?.text ?? "", answer: text } : null
+      await this.review(issue, round, this.repoOf(issue), last)
+    } catch (err) {
+      this.fail(`${issue.key} is in review, but its reviewer didn't start, so it's yours: ${(err as Error).message}`)
+      await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() }, ["review.fix"])
+    }
   }
 
   /** Starts an agent on an issue, briefed with the issue and its thread so far. */
   private async assign(issue: Issue, profileName: string, cwd: string) {
-    const profile = this.profiles[profileName]
+    const profile = this.config.profiles[profileName]
     if (!profile) throw new Error(`no agent profile named ${profileName}`)
     // Its own worktree on its own branch (a sub-issue's starts from its parent's).
     const wt = await worktrees.ensure(cwd, branchOf(issue.id), issue.parent ? branchOf(issue.parent) : null)
@@ -255,6 +353,9 @@ export class Runner {
         return fail("its tab didn't close", err)
       }
     }
+    const reviewer = this.store.labelOf(issue.id, "review.block")
+    if (reviewer) await closeTab(reviewer, this.rows.get(reviewer)?.session_id).catch((err) => fail("its reviewer's tab didn't close", err))
+    if (REVIEW_LABELS.some((k) => this.store.labelOf(issue.id, k))) await this.store.label(issue.id, {}, REVIEW_LABELS)
     if (branch) await worktrees.remove(cwd, branch).catch((err) => fail("its worktree stays", err))
     this.log(`cleared up after ${issue.key}`)
   }

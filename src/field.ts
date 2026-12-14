@@ -5,7 +5,7 @@
 //   history    every message sent from the screen, newest last, shared by all threads like a shell's,
 //              kept in $XDG_STATE_HOME/board-screen/history.json (or $BOARD_SCREEN_HISTORY)
 //   @          an issue (by key or title) or an agent profile
-//   /          the screen's own commands (/agent, /move, /edit), then the issue's agent's own
+//   /          the screen's own commands (/agent, /move, /edit, /review), then the issue's agent's own
 //              (/model, /compact…), which go to the agent's pane as typed and never onto the board
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -124,6 +124,7 @@ export const SCREEN_COMMANDS: { name: string; args?: string; about: string }[] =
   { name: "agent", args: "[profile]", about: "start an agent on this issue" },
   { name: "move", args: "<status>", about: `move the issue: ${STATUS_WORDS.join(", ")}` },
   { name: "edit", about: "write the message in $EDITOR" },
+  { name: "review", about: "ask the reviewer agent to review this issue now" },
 ]
 
 // The agents' own commands worth offering; any other /word also goes to the agent as typed.
@@ -183,6 +184,7 @@ export type Command =
   | { kind: "screen"; name: "agent"; profile: string | null }
   | { kind: "screen"; name: "move"; status: Status }
   | { kind: "screen"; name: "edit" }
+  | { kind: "screen"; name: "review" }
   | { kind: "agent"; text: string }
   | { kind: "bad"; why: string }
 
@@ -201,6 +203,7 @@ export function command(text: string, ctx: Pick<FieldContext, "profiles">): Comm
     return s ? { kind: "screen", name: "move", status: s } : { kind: "bad", why: `move to what? ${STATUS_WORDS.join(", ")}` }
   }
   if (name === "edit") return { kind: "screen", name: "edit" }
+  if (name === "review") return { kind: "screen", name: "review" }
   return { kind: "agent", text: text.trim() }
 }
 

@@ -1,6 +1,6 @@
 // How the screen and the runner talk, through files in the state folder
 // ($XDG_STATE_HOME/board-screen, or $BOARD_SCREEN_STATE):
-//   queue/<time>-<id>.json  what the screen asks of agents (start one, message one, clear up); the
+//   queue/<time>-<id>.json  what the screen asks of agents (start one, message one, review, clear up); the
 //                           runner does each in order and deletes it, so nothing is lost while the
 //                           runner is busy or restarting
 //   runner.lock             the running runner's process id: one runner at a time
@@ -22,6 +22,7 @@ export type Request =
   // The agent says its work is finished (`issue ready`): its summary is posted and the issue moves
   // to In Review. Its issue is the one whose agent runs in `block`, else `issue` (from its branch).
   | { kind: "ready"; issue: string; block?: string; text: string; id: string }
+  | { kind: "review"; issue: string; cwd: string } // ask the reviewer now (R): a first review
 export type Queued = { file: string; req: Request }
 
 function writeAtomic(path: string, data: string) {

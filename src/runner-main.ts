@@ -23,4 +23,4 @@ try {
   process.exit(1)
 }
 console.log(`board-runner: running (process ${process.pid}, state in ${stateDir()})`)
-await new Runner(store, config.profiles).run()
+await new Runner(store, config).run()

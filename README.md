@@ -23,10 +23,14 @@ the project's own Bun (`node_modules/.bin/bun`), so nothing is installed globall
   "teams": [{ "channel": "dev", "key": "DEV", "name": "Dev" }],
   "profiles": { "claude": { "agent": "claude" }, "opus": { "agent": "claude", "model": "opus" }, "pi": { "agent": "pi" } },
   "defaultProfile": "claude",
+  "reviewer": "pi",
   "repos": { "board-screen": "~/Dev/board-screen" },
   "cwd": "~/Dev"
 }
 ```
+
+`reviewer` is the profile that reviews (`R`); left out, a profile named `reviewer`, else
+`defaultProfile`. Make it another model or harness than the workers', for a second opinion.
 
 Only the channels named as teams are read or written. Never name `work`: the dispatcher acts on
 its tasks.
@@ -49,6 +53,8 @@ its tasks.
 | its agent's open turn | label `turn.at`: when it started (a message, a start, or the agent working on its own); gone once its reply is posted |
 | an agent's reply | a reply labelled `author=<profile>` (posted by the runner as Jacob: the `agent` caller may only post in `work`), with the turn as its idempotency key |
 | its agent's handoff | a reply labelled `author=<profile>` and `kind=summary` (`issue ready`), shown as `◑ ready for review` |
+| its review | labels `review=agent\|you` (who has it), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.fix` while the worker answers findings |
+| a review's verdict | a reply labelled `author=<reviewer profile>`, `kind=review`, `verdict=approve\|changes\|unclear`, `round` |
 
 ## Agents
 
@@ -79,20 +85,44 @@ turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the iss
 
 Finishing is said on purpose. The brief teaches the agent `bin/issue ready "what changed"` (by
 its full path, in the runner's checkout): its summary is posted to the thread and the issue moves to
-In Review. A turn that ends without it is only a turn, and the issue stays In Progress. `issue`
-needs no board secret: it finds its issue from the pane it runs in (`$REX_BLOCK`, the issue's
-`rex.block`), else from its branch `issue-<n>`, and asks the runner through the queue, then waits a
-few seconds to say whether the runner did it (or that it is queued, when no runner runs).
+In Review, where the reviewer takes it (below). A turn that ends without it is only a turn, and the
+issue stays In Progress. `issue` needs no board secret: it finds its issue from the pane it runs in
+(`$REX_BLOCK`, the issue's `rex.block`), else from its branch `issue-<n>`, and asks the runner
+through the queue, then waits a few seconds to say whether the runner did it (or that it is queued,
+when no runner runs).
+
+## Agent review
+
+When an agent hands off (`issue ready`), or on `R` on an issue (or `/review` in its thread) at any
+time, the `reviewer` profile starts in a background tab (`DEV-182 review`) in the issue's worktree,
+with a fresh context: the issue, what Jacob said in its thread (not the worker's replies or
+summary), the branch and its base for `git diff`, and an ask to run the tests. It gives findings
+only, never edits, and ends with `VERDICT: approve` or `VERDICT: changes` and its findings. The
+issue sits in In Review, marked `reviewing`, with the reviewer's steps live under the thread; the
+end of the worker's turn doesn't make it Jacob's while the reviewer has it.
+
+When its turn ends the runner posts the verdict (its steps aren't kept), closes the reviewer's tab,
+and then:
+
+- **changes, review 1:** the findings go to the worker and the issue goes back to In Progress; the
+  worker fixes them and hands off again with `issue ready`, which is review 2, told the last
+  findings and the worker's summary;
+- **approved, changes at review 2, or no clear verdict:** it comes to Jacob (`● you`, In Review,
+  `review=you`); `a` approves as before.
+
+Findings that can't reach the worker (its tab is gone), and a reviewer that can't start, leave it
+with Jacob too. Moving the issue to done closes a reviewer still at work. Agent review is on for
+every project until per-project settings (DEV-180).
 
 ## The runner
 
 Everything that should happen with the screen closed is the runner's (`src/runner.ts`): noticing a
 turn ended, posting the reply, `waiting=you`, starting agents, sending them messages and commands,
-handing an issue to review when its agent runs `issue ready`, and, at done, completing the issue's
-task and clearing up. The screen is only the view: once a second it lists the agent panes for their
-live state and steps, and it writes its own board changes (Jacob's messages, moves). What it asks
-of agents goes in a queue the runner works through, so nothing is lost while the runner is busy or
-restarting.
+handing an issue to review when its agent runs `issue ready`, running the reviewer, and, at done,
+completing the issue's task and clearing up. The screen is only the view: once a second it lists
+the agent panes for their live state and steps, and it writes its own board changes (Jacob's
+messages, moves). What it asks of agents goes in a queue the runner works through, so nothing is
+lost while the runner is busy or restarting.
 
 The screen starts the runner when none is running: a background tab labelled `runner` in the
 screen's Rex session (it never takes focus), which shows what it posted and anything that failed;
@@ -129,7 +159,7 @@ runner.json    its heartbeat and latest error
 | anywhere | `b` board · `gh` home · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
 | home | `j/k` · `enter` open · `c` new issue |
 | board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
-| an issue | `A` start an agent · `<` `>` move a column (never out of Done) · `a` approve a review · `gt` the agent's tab |
+| an issue | `A` start an agent · `R` ask the reviewer · `<` `>` move a column (never out of Done) · `a` approve a review · `gt` the agent's tab |
 | thread | `i` write · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue |
 | writing | `↑` `↓` earlier messages · `@` an issue or agent · `/` a command · `tab` or `enter` takes a suggestion · `esc` closes the list |
 
@@ -140,7 +170,7 @@ The message field keeps every message sent from the screen, shared by all thread
 history (`$XDG_STATE_HOME/board-screen/history.json`); `↑` at its top line brings back the one
 before, `↓` at its bottom line the next, then what was being written. `@DEV-12` mentions an issue:
 the board keeps the words as written, and the agent's copy gets a line saying what the issue is.
-`/agent [profile]`, `/move <status>` and `/edit` are the screen's; any other `/command` (`/model
+`/agent [profile]`, `/move <status>`, `/edit` and `/review` are the screen's; any other `/command` (`/model
 opus`, `/compact`) goes to the issue's agent as typed and is not put on the board.
 
 ## Layout
@@ -152,7 +182,8 @@ src/store.ts     the board snapshot + live feed, and the writes
 src/agents.ts    Rex: list, start (in the project's session), message, focus agents, close a tab; live steps
 src/worktrees.ts an issue's git worktree: made, reused, removed (test/worktrees.test.ts)
 src/watch.ts     the screen's view of agents: live state and steps; asks the runner, and starts it
-src/runner.ts    the runner: turns, replies, waiting=you, starting and messaging agents, clearing up
+src/runner.ts    the runner: turns, replies, waiting=you, starting and messaging agents, reviews, clearing up
+src/review.ts    agent review: the verdict, where it sends the issue, the reviewer's brief (pure; test/review.test.ts)
 src/turns.ts     when a turn starts and ends (pure; test/runner.test.ts)
 src/requests.ts  the screen↔runner queue, the runner's lock and heartbeat
 src/issue-main.ts  bin/issue, the agents' side: `issue ready` hands an issue to review via the queue

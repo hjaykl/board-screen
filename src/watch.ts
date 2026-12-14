@@ -59,6 +59,17 @@ export class Watcher {
 
   private blockOf = (issue: Issue) => this.store.labelOf(issue.id, "rex.block")
 
+  /** Its reviewer, while one reviews it: working (or blocked at a question in its tab) since its
+   *  review started. */
+  reviewing(issue: Issue): Live | null {
+    const block = this.store.labelOf(issue.id, "review.block")
+    if (!block) return null
+    const row = this.rows.get(block) ?? null
+    const since = Date.parse(this.store.labelOf(issue.id, "review.at") ?? "")
+    const state = row?.state === "blocked" ? "blocked" : "working"
+    return { row, state, msg: row?.msg ?? null, since: Number.isNaN(since) ? Date.now() : since, steps: this.stepsOf.get(block) ?? [] }
+  }
+
   live(issue: Issue): Live | null {
     const block = this.blockOf(issue)
     if (!block) return null
@@ -82,7 +93,7 @@ export class Watcher {
 
   working(): Set<string> {
     const out = new Set<string>()
-    for (const i of this.store.issues()) if (this.live(i)?.state === "working") out.add(i.id)
+    for (const i of this.store.issues()) if (this.live(i)?.state === "working" || this.reviewing(i)) out.add(i.id)
     return out
   }
 
@@ -102,6 +113,9 @@ export class Watcher {
       const block = this.blockOf(issue)
       const row = block ? this.rows.get(block) : undefined
       if (row && (row.state === "working" || this.store.labelOf(issue.id, TURN))) this.stepsOf.set(block!, steps(row))
+      const reviewer = this.store.labelOf(issue.id, "review.block")
+      const rrow = reviewer ? this.rows.get(reviewer) : undefined
+      if (rrow) this.stepsOf.set(reviewer!, steps(rrow))
     }
     this.changed()
   }
@@ -124,6 +138,18 @@ export class Watcher {
   /** Starts an agent on an issue (the runner does it). */
   async assign(issue: Issue, profileName: string, cwd: string) {
     enqueue({ kind: "assign", issue: issue.id, profile: profileName, cwd })
+  }
+
+  /** Asks the reviewer to review the issue now (the runner starts it): a first review. */
+  review(issue: Issue, cwd: string): boolean {
+    const block = this.store.labelOf(issue.id, "review.block")
+    if (block && this.rows.has(block)) {
+      this.local = `${issue.key} is already being reviewed`
+      this.changed()
+      return false
+    }
+    enqueue({ kind: "review", issue: issue.id, cwd })
+    return true
   }
 
   /** What stands in the way of moving an issue to Done, as a question for Jacob, and the needs a
@@ -164,8 +190,9 @@ export class Watcher {
       const them = andList(drop.map((n) => this.store.keyOf(n)))
       await this.store.reply(issue.id, `Moved to Done while it still waited on ${them}: ${drop.length === 1 ? "that need was" : "those needs were"} dropped, so its task completes.`)
     }
-    await this.store.label(issue.id, { status }, status === "done" ? ["waiting", "waiting.at"] : [])
-    if (status === "done" && (this.blockOf(issue) || this.store.labelOf(issue.id, "branch"))) enqueue({ kind: "clearUp", issue: issue.id, cwd })
+    await this.store.label(issue.id, { status }, status === "done" ? ["waiting", "waiting.at", "review", "review.fix"] : [])
+    const leftover = this.blockOf(issue) || this.store.labelOf(issue.id, "branch") || this.store.labelOf(issue.id, "review.block")
+    if (status === "done" && leftover) enqueue({ kind: "clearUp", issue: issue.id, cwd })
   }
 
   /** Jacob's message: onto the board, then (by the runner) to the issue's agent if it has one (as

@@ -59,7 +59,7 @@ test("@ suggests profiles and other issues, by key or a word of the title", () =
 })
 
 test("/ suggests the screen's commands, then the agent's own", () => {
-  expect(suggest(tokenAt("/", 1)!, ctx).map((s) => s.label)).toEqual(["/agent [profile]", "/move <status>", "/edit", "/model <model>", "/compact", "/clear"])
+  expect(suggest(tokenAt("/", 1)!, ctx).map((s) => s.label)).toEqual(["/agent [profile]", "/move <status>", "/edit", "/review", "/model <model>", "/compact"])
   expect(suggest(tokenAt("/m", 2)!, { ...ctx, harness: null }).map((s) => s.label)).toEqual(["/move <status>"])
 })
 

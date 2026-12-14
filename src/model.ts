@@ -33,6 +33,7 @@ export type Issue = {
   parent: string | null
   waitingYou: boolean // the agent's turn ended: Jacob's move
   waitingSince: string | null
+  review: string | null // its review stage (label review): agent (a reviewer has it) or you
   createdAt: string
   version: number
 }
@@ -46,7 +47,7 @@ export type Project = {
   updateAt: string | null
 }
 
-export type Reply = { id: string; who: string; agent: boolean; text: string; at: string; version: number; summary?: boolean } // summary: the agent's handoff to review
+export type Reply = { id: string; who: string; agent: boolean; kind: string | null; text: string; at: string; version: number; summary?: boolean } // summary: the agent's handoff to review
 
 const asStatus = (s: string | undefined): Status => ((STATUSES as readonly string[]).includes(s ?? "") ? (s as Status) : "todo")
 
@@ -77,6 +78,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     parent: l.parent ?? null,
     waitingYou: l.waiting === "you",
     waitingSince: l["waiting.at"] ?? null,
+    review: l.review ?? null,
     createdAt: m.createdAt,
     version: m.version,
   }
@@ -93,7 +95,7 @@ export function toProject(root: MessageView, last: MessageView | null): Project 
 export function toReply(m: MessageView): Reply | null {
   if (m.deleted) return null
   const agent = m.labels?.author ?? null
-  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, text: m.text, at: m.createdAt, version: m.version, ...(m.labels?.kind === "summary" ? { summary: true } : {}) }
+  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, kind: m.labels?.kind ?? null, text: m.text, at: m.createdAt, version: m.version, ...(m.labels?.kind === "summary" ? { summary: true } : {}) }
 }
 
 /** Keep the newer of each message, by `version` (the board's guide: views arrive in any order). */
@@ -111,7 +113,7 @@ export function newest(known: Map<string, MessageView>, views: MessageView[]): b
 export type NeedsYou = { issue: Issue; kind: "reply" | "review" | "question"; since: string; msg?: string }
 
 /** What waits for Jacob: an agent stopped at a question in its tab, an agent's turn that ended, or
- *  a review. Oldest first. `blocked` is live (from Rex), never on the board. */
+ *  a review (not while a reviewer agent has it). Oldest first. `blocked` is live (from Rex), never on the board. */
 export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; since: string }> = new Map()): NeedsYou[] {
   const out: NeedsYou[] = []
   for (const i of issues) {
@@ -119,7 +121,7 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
     if (q) out.push({ issue: i, kind: "question", since: q.since, msg: q.msg })
     else if (i.status === "done" || i.status === "canceled" || i.status === "backlog") continue
     else if (i.waitingYou) out.push({ issue: i, kind: i.status === "review" ? "review" : "reply", since: i.waitingSince ?? i.createdAt })
-    else if (i.status === "review") out.push({ issue: i, kind: "review", since: i.createdAt })
+    else if (i.status === "review" && i.review !== "agent") out.push({ issue: i, kind: "review", since: i.createdAt })
   }
   return out.sort((a, b) => a.since.localeCompare(b.since))
 }

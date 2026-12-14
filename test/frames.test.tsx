@@ -10,7 +10,7 @@ import type { Config } from "../src/config"
 
 process.env.BOARD_URL ??= "http://127.0.0.1:9/api/board"
 process.env.BOARD_TOKEN ??= "test"
-const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", repos: {}, cwd: "/tmp" }
+const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", repos: {}, cwd: "/tmp" }
 
 function filled() {
   const store = new Store(config.teams)

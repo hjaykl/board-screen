@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import type { Config } from "../config"
+import { cwdFor as repoCwd, type Config } from "../config"
 import type { History } from "../field"
 import { COLUMNS, ago, needsYou, nextStatus, projectRows, type Issue, type Project, type Status } from "../model"
 import type { Store } from "../store"
@@ -121,9 +121,9 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     setAsk({ text: q.question, yes: () => void watcher.move(i, s, cwdFor(i), q.drop) })
     setMode("confirm")
   }
-  const cwdFor = (i: Issue) => {
-    const repo = store.labelOf(i.id, "repo")
-    return (repo && config.repos[repo]) || config.cwd
+  const cwdFor = (i: Issue) => repoCwd(config, store.labelOf(i.id, "repo"))
+  const review = (i: Issue) => {
+    if (watcher.review(i, cwdFor(i))) setNote(`asked ${config.reviewer} to review ${i.key}`)
   }
   const profiles = Object.keys(config.profiles)
   const startPick = () => {
@@ -143,6 +143,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     }
     if (cmd.name === "edit") return void editField()
     if (cmd.name === "move") return void moveTo(threadIssue, cmd.status)
+    if (cmd.name === "review") return review(threadIssue)
     field.current?.blur()
     setMode("normal")
     if (cmd.profile) return void watcher.assign(threadIssue, cmd.profile, cwdFor(threadIssue))
@@ -298,6 +299,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     }
     if (!target) return
     if (k === "A") return startPick()
+    if (k === "R") return review(target)
     if (k === ">" || (key.shift && k === ".")) return move(target, 1)
     if (k === "<" || (key.shift && k === ",")) return move(target, -1)
     if (k === "a" && target.status === "review") return void moveTo(target, "done")
@@ -341,7 +343,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
   else if (view.kind === "home") body = <Home needs={needs} rows={rows} row={homeRow} width={width} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
-    body = <Thread issue={threadIssue} store={store} live={watcher.live(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} />
+    body = <Thread issue={threadIssue} store={store} live={watcher.live(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} />
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
   else if (split && threadIssue) {
     const boardH = focusThread ? 1 : Math.floor(bodyH / 2)
@@ -357,7 +359,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
         <box height={1} flexShrink={0}>
           <text fg={focusThread ? t.accent : t.faint}>{"─".repeat(width)}</text>
         </box>
-        <Thread issue={threadIssue} store={store} live={watcher.live(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} />
+        <Thread issue={threadIssue} store={store} live={watcher.live(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} />
       </box>
     )
   } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} frame={frame} empty={boardProject} />
@@ -390,7 +392,7 @@ function hints(view: View, mode: Mode, split: boolean, focusThread: boolean): st
   if (mode === "new") return "enter create · esc cancel"
   if (mode === "pick") return "j/k choose · enter start the agent · esc cancel"
   if (view.kind === "home") return "j/k move · enter open · b board · c new issue · ? keys · q quit"
-  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · A agent · < > move · gt agent's tab · esc back"
+  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · A agent · R review · < > move · gt agent's tab · esc back"
   const tabs = "[ ] tabs"
   if (view.kind === "board" && view.tab === "backlog") return `j/k move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A agent · > to todo · ? keys`
   return `h/j/k/l move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A agent · < > move · ? keys`
@@ -466,9 +468,11 @@ function Tabs({ at }: { at: Tab }) {
 
 type Column = (typeof COLUMNS)[number] & { issues: Issue[] }
 
-function mark(i: Issue, live: Live | null, frame: number): { s: string; c: string | undefined } {
+function mark(i: Issue, live: Live | null, frame: number, reviewing: Live | null = null): { s: string; c: string | undefined } {
   if (live?.state === "blocked") return { s: `⚠ ${live.msg ?? "asks"}`, c: t.you }
+  if (reviewing?.state === "blocked") return { s: `⚠ reviewer: ${reviewing.msg ?? "asks"}`, c: t.you }
   if (i.waitingYou) return { s: "● you", c: t.you }
+  if (reviewing) return { s: `${SPIN[frame % SPIN.length]} reviewing`, c: t.working }
   if (live?.state === "working") return { s: `${SPIN[frame % SPIN.length]} ${i.agent ?? "agent"}`, c: t.working }
   if (live && (live.state === "error" || live.state === "gone") && i.status !== "done") return { s: "✕ stopped", c: t.bad }
   if (i.agent) return { s: `◇ ${i.agent}`, c: t.dim }
@@ -495,7 +499,7 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
           if ("head" in l) return <text key={`h-${l.head.status}`} fg={t.dim}>{`${l.head.icon} ${l.head.name} ${l.head.issues.length}`}</text>
           const i = l.issue
           const on = p.selected?.id === i.id
-          const m = mark(i, p.watcher.live(i), p.frame)
+          const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i))
           return (
             <text key={i.id} bg={on ? t.selBg : undefined}>
               <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
@@ -522,7 +526,7 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
             <text fg={t.faint}>{from > 0 ? `  ↑ ${from} more` : ""}</text>
             {shown.map((i) => {
               const on = p.selected?.id === i.id
-              const m = mark(i, p.watcher.live(i), p.frame)
+              const m = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i))
               return (
                 <box key={i.id} flexDirection="column" height={3}>
                   <text bg={on ? t.selBg : undefined}>
@@ -547,10 +551,26 @@ function Board(p: { columns: Column[]; selected: Issue | null; width: number; he
 
 // ---- An issue's thread
 
+/** An agent's steps in its current turn, live under the thread; never kept. */
+function Steps(p: { live: Live; frame: number; width: number; what: string }) {
+  return (
+    <box flexDirection="column" paddingLeft={2} paddingBottom={1}>
+      {p.live.steps.length === 0 ? <text fg={t.dim}>Thinking…</text> : null}
+      {p.live.steps.map((s, k) => (
+        <text key={k} fg={t.dim}>
+          {`✓ ${fit(s.text, p.width - 10)}`}
+        </text>
+      ))}
+      <text fg={t.working}>{`${SPIN[p.frame % SPIN.length]} ${p.what}`}</text>
+    </box>
+  )
+}
+
 function Thread(p: {
   issue: Issue
   store: Store
   live: Live | null
+  reviewing: Live | null
   frame: number
   width: number
   mode: Mode
@@ -560,11 +580,17 @@ function Thread(p: {
   popup: Popup | null
   onField: () => void
 }) {
-  const { issue, live } = p
+  const { issue, live, reviewing } = p
   const replies = p.store.replies(issue.id)
+  const reviewer = p.store.labelOf(issue.id, "reviewer") ?? "reviewer"
+  const round = p.store.labelOf(issue.id, "review.round")
   const state =
     live?.state === "blocked"
       ? { s: `⚠ ${issue.agent} waits in its tab: ${live.msg ?? "a question"} · gt to answer`, c: t.you }
+      : reviewing?.state === "blocked"
+      ? { s: `⚠ ${reviewer} waits in its tab (${issue.key} review): ${reviewing.msg ?? "a question"}`, c: t.you }
+      : reviewing
+      ? { s: `${SPIN[p.frame % SPIN.length]} ${reviewer} reviewing${round ? ` (review ${round})` : ""} · ${ago(new Date(reviewing.since).toISOString())}`, c: t.working }
       : live?.state === "working"
       ? { s: `${SPIN[p.frame % SPIN.length]} ${issue.agent} working · ${ago(new Date(live.since).toISOString())}`, c: t.working }
       : issue.waitingYou
@@ -588,17 +614,8 @@ function Thread(p: {
         {(replies ?? []).map((r) => (
           <Message key={r.id} who={r.who} agent={r.agent} at={r.at} text={r.text} summary={r.summary} />
         ))}
-        {live?.state === "working" ? (
-          <box flexDirection="column" paddingLeft={2} paddingBottom={1}>
-            {live.steps.length === 0 ? <text fg={t.dim}>Thinking…</text> : null}
-            {live.steps.map((s, k) => (
-              <text key={k} fg={t.dim}>
-                {`✓ ${fit(s.text, p.width - 10)}`}
-              </text>
-            ))}
-            <text fg={t.working}>{`${SPIN[p.frame % SPIN.length]} working`}</text>
-          </box>
-        ) : null}
+        {live?.state === "working" ? <Steps live={live} frame={p.frame} width={p.width} what="working" /> : null}
+        {reviewing ? <Steps live={reviewing} frame={p.frame} width={p.width} what={`${reviewer} reviewing`} /> : null}
       </scrollbox>
       {typing && p.popup ? <Suggestions popup={p.popup} width={p.width} /> : null}
       <box flexDirection="row" height={4} flexShrink={0} backgroundColor={typing ? t.field : undefined}>
@@ -679,9 +696,9 @@ function Help() {
     ["anywhere", "b board · gh home · ? keys · esc back · q back/quit · ctrl+c quit"],
     ["home", "j/k move · enter open · c new issue"],
     ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · s split · tab switch pane · c new issue"],
-    ["an issue", "A start an agent · < > move between columns · a approve a review · gt agent's tab"],
+    ["an issue", "A start an agent · R ask the reviewer · < > move between columns · a approve a review · gt agent's tab"],
     ["thread", "i write · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next"],
-    ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit, others go to the agent · tab takes a suggestion"],
+    ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit /review, others go to the agent · tab takes a suggestion"],
   ]
   return (
     <box flexDirection="column" paddingLeft={1} backgroundColor={t.field}>

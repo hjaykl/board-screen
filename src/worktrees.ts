@@ -100,3 +100,11 @@ export async function unmerged(repo: string, branch: string): Promise<{ commits:
   if (!base || base === branch) return null
   return { commits: Number(await git(repo, ["rev-list", "--count", `${base}..${branch}`])), base }
 }
+
+/** Where `branch`'s work started, for a reviewer's diff: `parent` (a sub-issue's parent's branch)
+ *  when that exists, else the branch (or commit) the repo's main checkout has. */
+export async function baseOf(repo: string, parent?: string | null): Promise<string> {
+  if (parent && (await hasRef(repo, `refs/heads/${parent}`))) return parent
+  const main = (await list(repo))[0]!
+  return main.branch ?? main.head
+}

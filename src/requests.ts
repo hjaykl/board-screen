@@ -19,6 +19,9 @@ export type Request =
   | { kind: "send"; issue: string; text: string } // a message: opens a turn
   | { kind: "command"; issue: string; text: string } // one of the agent's own commands: no turn
   | { kind: "clearUp"; issue: string; cwd: string } // the issue is done
+  // The agent says its work is finished (`issue ready`): its summary is posted and the issue moves
+  // to In Review. Its issue is the one whose agent runs in `block`, else `issue` (from its branch).
+  | { kind: "ready"; issue: string; block?: string; text: string; id: string }
 export type Queued = { file: string; req: Request }
 
 function writeAtomic(path: string, data: string) {
@@ -29,13 +32,15 @@ function writeAtomic(path: string, data: string) {
 
 let asked = 0 // this process's requests so far: orders two asked in the same millisecond
 
-export function enqueue(req: Request, dir = stateDir()) {
+/** Queues a request; returns its file, which is gone once the runner has done it. */
+export function enqueue(req: Request, dir = stateDir()): string {
   const q = join(dir, "queue")
   mkdirSync(q, { recursive: true })
   // Time first and zero-padded, then this process's count, so a sorted listing is the order they
   // were asked in.
   const name = `${String(Date.now()).padStart(15, "0")}-${String(asked++).padStart(9, "0")}-${crypto.randomUUID().slice(0, 8)}.json`
   writeAtomic(join(q, name), JSON.stringify(req))
+  return join(q, name)
 }
 
 /** The waiting requests, oldest first. A file that doesn't parse is dropped. */

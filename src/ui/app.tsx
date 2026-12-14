@@ -586,7 +586,7 @@ function Thread(p: {
         <Message who="jacob" agent={false} at={issue.createdAt} text={issue.body || issue.title} />
         {replies === null ? <text fg={t.dim}>Reading the thread…</text> : null}
         {(replies ?? []).map((r) => (
-          <Message key={r.id} who={r.who} agent={r.agent} at={r.at} text={r.text} />
+          <Message key={r.id} who={r.who} agent={r.agent} at={r.at} text={r.text} summary={r.summary} />
         ))}
         {live?.state === "working" ? (
           <box flexDirection="column" paddingLeft={2} paddingBottom={1}>
@@ -629,13 +629,14 @@ function Thread(p: {
 
 const statusName = (s: Status) => COLUMNS.find((c) => c.status === s)?.name ?? s[0]!.toUpperCase() + s.slice(1)
 
-function Message({ who, agent, at, text }: { who: string; agent: boolean; at: string; text: string }) {
+function Message({ who, agent, at, text, summary }: { who: string; agent: boolean; at: string; text: string; summary?: boolean }) {
   return (
     <box flexDirection="column" paddingBottom={1}>
       <text>
         <span fg={agent ? t.agent : t.accent} attributes={BOLD}>
           {who}
         </span>
+        {summary ? <span fg={t.dim}>{"  ◑ ready for review"}</span> : null}
         <span fg={t.faint}>{`  ${ago(at)}`}</span>
       </text>
       <Markdown text={text} />

@@ -3,7 +3,8 @@
 // (label rex.block) keeps its turn (label turn.at, src/turns.ts): when a turn ends, the agent's final
 // reply is posted to the issue's thread (labelled author=<profile>) and the issue is marked
 // waiting=you. It also does what the screen asks through the queue (src/requests.ts): start an agent,
-// send it a message or a command, and clear up after it when the issue is done.
+// send it a message or a command, clear up after it when the issue is done, and hand an issue to
+// review when its agent says it is finished (`issue ready`, src/issue-main.ts).
 //
 // Done completes an issue's task (DEV-106), so what needs it turns ready: the runner completes the
 // task of every issue in Done whose task isn't completed, whoever moved it there and whenever (which
@@ -12,12 +13,15 @@
 // Everything it needs to carry on after a restart is on the board (turn.at) or in the queue, so a
 // restarted runner neither misses a turn that ended while it was down nor posts one twice.
 
+import { join } from "node:path"
 import { answer, closeTab, listAgents, send, spawn, type AgentRow, type Profile } from "./agents"
 import { andList, branchOf, needsCompleting, sessionName, type Issue } from "./model"
 import { done, pending, writeStatus, type Request } from "./requests"
 import type { Store } from "./store"
 import { judge, replyKey, TURN } from "./turns"
 import * as worktrees from "./worktrees"
+
+const ISSUE_CLI = join(new URL("..", import.meta.url).pathname, "bin/issue")
 
 export class Runner {
   private rows = new Map<string, AgentRow>()
@@ -158,10 +162,11 @@ export class Runner {
   }
 
   private issue(id: string): Issue | null {
-    return this.store.issues().find((i) => i.id === id) ?? null
+    return this.store.issues().find((i) => i.id === id || i.key === id) ?? null
   }
 
   async handle(req: Request) {
+    if (req.kind === "ready") return this.ready(req)
     const issue = this.issue(req.issue)
     if (!issue) throw new Error("no such issue on the board")
     if (req.kind === "assign") return this.assign(issue, req.profile, req.cwd)
@@ -180,6 +185,24 @@ export class Runner {
     }
   }
 
+  /** The agent says its work is finished: its summary goes on the thread (labelled kind=summary,
+   *  posted once however often the request is tried) and the issue moves to In Review. */
+  private async ready(req: Extract<Request, { kind: "ready" }>) {
+    const issue = (req.block ? this.store.issues().find((i) => this.blockOf(i) === req.block) : undefined) ?? this.issue(req.issue)
+    if (!issue) throw new Error(req.block ? `no issue has the agent in ${req.block}` : "no such issue on the board")
+    if (issue.status === "done" || issue.status === "canceled") throw new Error(`${issue.key} is already ${issue.status}`)
+    const text = req.text.trim()
+    if (!text) throw new Error("ready needs a summary of what changed")
+    const m = await this.store.reply(issue.id, text, { author: issue.agent ?? "agent", kind: "summary" }, `ready:${req.id}`)
+    if (!m) {
+      const why = this.store.error ?? "couldn't post the summary"
+      this.store.error = null // said once, by this request's failure
+      throw new Error(why)
+    }
+    await this.store.label(issue.id, { status: "review" })
+    this.log(`${issue.key} is ready for review`)
+  }
+
   /** Starts an agent on an issue, briefed with the issue and its thread so far. */
   private async assign(issue: Issue, profileName: string, cwd: string) {
     const profile = this.profiles[profileName]
@@ -193,6 +216,7 @@ export class Runner {
       replies.length ? "The thread so far:\n" + replies.map((r) => `${r.who}: ${r.text}`).join("\n\n") : "",
       wt ? `This folder is your own git worktree, on branch ${wt.branch}${wt.base ? ` (from ${wt.base})` : ""}: commit your work there. Other agents work in other worktrees of the repo.` : "",
       "Work in this folder. Messages from Jacob reach you here, sent from his board. When you finish a turn, end with a short reply for him: it is posted to the issue's thread. If you need a decision from him, ask it as your last message.",
+      `When the work is finished (committed, tests passing), hand it off by running \`${ISSUE_CLI} ready "what changed"\`: the issue moves to In Review with that summary posted to its thread, so write it for Jacob's review (what changed, how you checked it, anything left). Only you can say it is finished: a turn that ends without it leaves the issue In Progress, so don't run it while you still have a question or work left.`,
     ]
       .filter(Boolean)
       .join("\n\n")

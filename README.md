@@ -48,6 +48,7 @@ its tasks.
 | Jacob's move | labels `waiting=you` and `waiting.at` (set when an agent's turn ends; cleared when he writes or moves it to done) |
 | its agent's open turn | label `turn.at`: when it started (a message, a start, or the agent working on its own); gone once its reply is posted |
 | an agent's reply | a reply labelled `author=<profile>` (posted by the runner as Jacob: the `agent` caller may only post in `work`), with the turn as its idempotency key |
+| its agent's handoff | a reply labelled `author=<profile>` and `kind=summary` (`issue ready`), shown as `◑ ready for review` |
 
 ## Agents
 
@@ -76,14 +77,22 @@ agent works, its steps show under the thread (read from its session file, never 
 turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob.
 `gt` brings the agent's tab into view: its full TUI is always there.
 
+Finishing is said on purpose. The brief teaches the agent `bin/issue ready "what changed"` (by
+its full path, in the runner's checkout): its summary is posted to the thread and the issue moves to
+In Review. A turn that ends without it is only a turn, and the issue stays In Progress. `issue`
+needs no board secret: it finds its issue from the pane it runs in (`$REX_BLOCK`, the issue's
+`rex.block`), else from its branch `issue-<n>`, and asks the runner through the queue, then waits a
+few seconds to say whether the runner did it (or that it is queued, when no runner runs).
+
 ## The runner
 
 Everything that should happen with the screen closed is the runner's (`src/runner.ts`): noticing a
 turn ended, posting the reply, `waiting=you`, starting agents, sending them messages and commands,
-and, at done, completing the issue's task and clearing up. The screen is only the view: once a second it lists the agent panes for
-their live state and steps, and it writes its own board changes (Jacob's messages, moves). What it
-asks of agents goes in a queue the runner works through, so nothing is lost while the runner is
-busy or restarting.
+handing an issue to review when its agent runs `issue ready`, and, at done, completing the issue's
+task and clearing up. The screen is only the view: once a second it lists the agent panes for their
+live state and steps, and it writes its own board changes (Jacob's messages, moves). What it asks
+of agents goes in a queue the runner works through, so nothing is lost while the runner is busy or
+restarting.
 
 The screen starts the runner when none is running: a background tab labelled `runner` in the
 screen's Rex session (it never takes focus), which shows what it posted and anything that failed;
@@ -108,7 +117,7 @@ down is the one thing missed.
 State, in `$XDG_STATE_HOME/board-screen` (`$BOARD_SCREEN_STATE` moves it):
 
 ```
-queue/*.json   what the screen asked, oldest first; deleted once done
+queue/*.json   what the screen (or an agent's `issue ready`) asked, oldest first; deleted once done
 runner.lock    the running runner's process id
 runner.json    its heartbeat and latest error
 ```
@@ -146,6 +155,7 @@ src/watch.ts     the screen's view of agents: live state and steps; asks the run
 src/runner.ts    the runner: turns, replies, waiting=you, starting and messaging agents, clearing up
 src/turns.ts     when a turn starts and ends (pure; test/runner.test.ts)
 src/requests.ts  the screen↔runner queue, the runner's lock and heartbeat
+src/issue-main.ts  bin/issue, the agents' side: `issue ready` hands an issue to review via the queue
 src/ui/          the screen (OpenTUI React)
 rex/             the Lua scripts rex do runs
 test/            bun tests; seed.ts and peek.ts fill and read the test/screen channel

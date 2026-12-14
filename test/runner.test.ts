@@ -112,3 +112,53 @@ test("a done issue whose task still waits is left open, and its thread told once
   expect(replies[0]!.text).toContain("still waits on DEV-12")
   expect(replies[0]!.key).toBe("waits-15:12")
 })
+
+// ---- issue ready: the agent hands its issue to review
+
+type Labels = Record<string, string>
+function fakeStore(issues: { id: string; key: string; status: string; labels: Labels }[]) {
+  const posted: { id: string; text: string; labels?: Labels; key: string }[] = []
+  const keys = new Set<string>()
+  const store = {
+    error: null as string | null,
+    issues: () => issues.map((i) => ({ id: i.id, key: i.key, status: i.status, agent: i.labels.agent ?? null })),
+    labelOf: (id: string, k: string) => issues.find((i) => i.id === id)?.labels[k] ?? null,
+    async reply(id: string, text: string, labels: Labels | undefined, key: string) {
+      if (!keys.has(key)) posted.push({ id, text, labels, key })
+      keys.add(key)
+      return { id: "m" }
+    },
+    async label(id: string, set: Labels) {
+      const i = issues.find((x) => x.id === id)!
+      Object.assign(i.labels, set)
+      if (set.status) i.status = set.status
+    },
+  }
+  return { store, posted }
+}
+
+test("ready posts the summary and moves the agent's issue to In Review", async () => {
+  const issues = [
+    { id: "7", key: "DEV-7", status: "progress", labels: { agent: "claude", "rex.block": "block:a" } },
+    { id: "8", key: "DEV-8", status: "progress", labels: { agent: "pi", "rex.block": "block:b" } },
+  ]
+  const { store, posted } = fakeStore(issues)
+  const r = new Runner(store as unknown as Store, {})
+  const req = { kind: "ready" as const, issue: "", block: "block:b", text: " Added X; tests pass. ", id: "r1" }
+  await r.handle(req)
+  await r.handle(req) // tried again: posted once
+  expect(posted).toEqual([{ id: "8", text: "Added X; tests pass.", labels: { author: "pi", kind: "summary" }, key: "ready:r1" }])
+  expect(issues.map((i) => i.status)).toEqual(["progress", "review"])
+})
+
+test("ready finds the issue by its branch when not in an agent's pane, and refuses a done one", async () => {
+  const issues = [{ id: "7", key: "DEV-7", status: "progress", labels: {} as Labels }]
+  const { store } = fakeStore(issues)
+  const r = new Runner(store as unknown as Store, {})
+  await r.handle({ kind: "ready", issue: "7", text: "done", id: "r2" })
+  expect(issues[0]!.status).toBe("review")
+  issues[0]!.status = "done"
+  expect(r.handle({ kind: "ready", issue: "7", text: "again", id: "r3" })).rejects.toThrow("already done")
+  expect(r.handle({ kind: "ready", issue: "9", block: "block:x", text: "x", id: "r4" })).rejects.toThrow("no issue has the agent")
+  expect(r.handle({ kind: "ready", issue: "7", text: "  ", id: "r5" })).rejects.toThrow()
+})

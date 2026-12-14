@@ -46,7 +46,7 @@ export type Project = {
   updateAt: string | null
 }
 
-export type Reply = { id: string; who: string; agent: boolean; text: string; at: string; version: number }
+export type Reply = { id: string; who: string; agent: boolean; text: string; at: string; version: number; summary?: boolean } // summary: the agent's handoff to review
 
 const asStatus = (s: string | undefined): Status => ((STATUSES as readonly string[]).includes(s ?? "") ? (s as Status) : "todo")
 
@@ -93,7 +93,7 @@ export function toProject(root: MessageView, last: MessageView | null): Project 
 export function toReply(m: MessageView): Reply | null {
   if (m.deleted) return null
   const agent = m.labels?.author ?? null
-  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, text: m.text, at: m.createdAt, version: m.version }
+  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, text: m.text, at: m.createdAt, version: m.version, ...(m.labels?.kind === "summary" ? { summary: true } : {}) }
 }
 
 /** Keep the newer of each message, by `version` (the board's guide: views arrive in any order). */

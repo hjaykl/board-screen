@@ -81,9 +81,9 @@ export function catchUp(messages: Reply[]): string | null {
 export type Choice = { resurrect: boolean; reassign: true }
 export const choiceFor = (resume: string[] | null): Choice => ({ resurrect: resume !== null, reassign: true })
 
-/** The thread's state line for a stopped agent. */
+/** The thread's state line for a stopped agent: writing to it asks whether to resurrect it. */
 export function stoppedLine(agent: string, c: Choice): string {
-  return c.resurrect ? `✕ ${agent} stopped · r resurrect · A re-assign` : `✕ ${agent} stopped · A re-assign (no conversation to resume)`
+  return c.resurrect ? `✕ ${agent} stopped · write to bring it back · A re-assign` : `✕ ${agent} stopped · A re-assign (no conversation to resume)`
 }
 
 /** The question when Jacob writes to a stopped agent: his message is on the board already, and goes

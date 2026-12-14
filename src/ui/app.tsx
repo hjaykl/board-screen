@@ -166,7 +166,8 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const review = (i: Issue) => {
     if (watcher.review(i, cwdFor(i))) setNote({ text: `asked ${config.reviewer} to review ${i.key}` })
   }
-  // A stopped agent (its tab closed): r brings back the same conversation, A starts a new one.
+  // A stopped agent (its tab closed) is brought back by writing to it: the question's r resurrects
+  // the same conversation, A starts a new one. r is never a key of its own (it walks relation lines).
   const resurrect = (i: Issue) => {
     if (watcher.resurrect(i, cwdFor(i)) === "queued") setNote({ text: `resurrecting ${i.key}'s ${i.agent ?? "agent"}` })
   }
@@ -382,8 +383,6 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
         setRel(null)
         return byId.has(r.id) ? go({ kind: "thread", id: r.id }) : setNote({ text: `${store.keyOf(r.id)} isn't on this board`, bad: true })
       }
-      // r resurrects a stopped agent, else walks the relation lines (and goes on walking once one is lit).
-      if (k === "r" && relAt === null && threadIssue && watcher.stopped(threadIssue)?.resurrect) return resurrect(threadIssue)
       if (k === "r") return nextRelation()
       if (k === "i" || k === "return") return setMode("insert")
       if (k === "j" || k === "down") return scroll.current?.scrollBy(1)
@@ -407,7 +406,6 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (!target) return
     if (k === "A") return startPick()
     if (k === "R") return review(target)
-    if (k === "r") return watcher.stopped(target) ? resurrect(target) : setNote({ text: `${target.key}'s agent isn't stopped` })
     if (k === "B") return startBlockers(target)
     if (k === ">" || (key.shift && k === ".")) return move(target, 1)
     if (k === "<" || (key.shift && k === ",")) return move(target, -1)

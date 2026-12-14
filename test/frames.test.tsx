@@ -226,24 +226,24 @@ function stopped(resume: boolean) {
   return made
 }
 
-test("a stopped agent's thread offers resurrect and re-assign; r asks the runner to resurrect it (DEV-96)", async () => {
+test("a stopped agent's thread says writing brings it back; r alone resurrects nothing (DEV-96)", async () => {
   const f = await frame(100, 18, ["b", "l", "return"], stopped(true))
   console.log(f)
-  expect(f).toContain("✕ claude stopped · r resurrect · A re-assign")
+  expect(f).toContain("✕ claude stopped · write to bring it back · A re-assign")
   const card = await frame(120, 16, ["b"], stopped(true))
   expect(card).toMatch(/DEV-3\s+✕ stopped/)
-  const { mkdtempSync, readdirSync, readFileSync } = await import("node:fs")
+  const { existsSync, mkdtempSync } = await import("node:fs")
   const { tmpdir } = await import("node:os")
   const { join } = await import("node:path")
   const dir = mkdtempSync(join(tmpdir(), "frames-state-"))
   const had = process.env.BOARD_SCREEN_STATE
   process.env.BOARD_SCREEN_STATE = dir
   try {
-    const after = await frame(100, 18, ["b", "l", "return", "r"], stopped(true))
-    expect(after).toContain("resurrecting DEV-3's claude")
-    const q = readdirSync(join(dir, "queue"))
-    expect(q.length).toBe(1)
-    expect(JSON.parse(readFileSync(join(dir, "queue", q[0]!), "utf8"))).toEqual({ kind: "resurrect", issue: "3", cwd: "/tmp" })
+    // On a card and in the thread, r is never resurrect: nothing is asked of the runner.
+    const thread = await frame(100, 18, ["b", "l", "return", "r"], stopped(true))
+    expect(thread).not.toContain("resurrecting")
+    await frame(120, 16, ["b", "l", "r"], stopped(true))
+    expect(existsSync(join(dir, "queue"))).toBe(false)
   } finally {
     if (had === undefined) delete process.env.BOARD_SCREEN_STATE
     else process.env.BOARD_SCREEN_STATE = had

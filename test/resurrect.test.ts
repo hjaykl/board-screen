@@ -67,7 +67,7 @@ test("a stopped agent with a conversation offers resurrect and re-assign; withou
   const only = choiceFor(null)
   expect(both).toEqual({ resurrect: true, reassign: true })
   expect(only).toEqual({ resurrect: false, reassign: true })
-  expect(stoppedLine("claude", both)).toBe("✕ claude stopped · r resurrect · A re-assign")
+  expect(stoppedLine("claude", both)).toBe("✕ claude stopped · write to bring it back · A re-assign")
   expect(stoppedLine("pi", only)).toBe("✕ pi stopped · A re-assign (no conversation to resume)")
   expect(stoppedQuestion("DEV-96", "claude", both)).toContain("r resurrect it · A re-assign")
   expect(stoppedQuestion("DEV-96", "pi", only)).not.toContain("resurrect")

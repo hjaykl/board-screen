@@ -131,22 +131,24 @@ turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the iss
 ### A stopped agent
 
 When an issue's agent isn't running (its tab closed, Rex restarted without it, its session
-closed), its card says `✕ stopped` and its thread `✕ claude stopped · r resurrect · A re-assign`.
-Writing to it asks the same (`r` / `A`, any other key leaves it), and the message goes to the one
-picked.
+closed), its card says `✕ stopped` and its thread `✕ claude stopped · write to bring it back · A
+re-assign`. Writing to it asks whether to resurrect it (`r`) or re-assign it (`A`); any other key
+leaves it, with the message on the board. The message goes to the one picked. `r` is only that
+answer, never a key of its own (in a thread it walks the relation lines).
 
-- **Resurrect (`r`)** resumes the same conversation. Rex forgets a pane's resume record when the
+- **Resurrect (`r`, in the question)** resumes the same conversation. Rex forgets a pane's resume record when the
   pane closes, so the runner keeps it on the issue (label `resume`) while the agent runs, keeping
   only the conversation's ID and the model and effort flags. It opens that command as the issue's
   tab, in the project's session and the issue's worktree (made again, and set up, when it's gone),
   sets `rex.block` to the new pane, and passes what Jacob wrote while it was down (his replies after
   `sent.upto`, else after the agent's last reply) as its first message, which opens a turn.
-  A pane that's still open is only brought into view.
-- **Re-assign (`A`)** starts a new conversation, briefed with the issue and the thread so far, as
-  `A` always does: for when the old one is lost, too long or went wrong.
+  A pane its agent still runs in is only brought into view; one left at a shell (the agent exited,
+  or Rex restored the pane without it) gets the resume line typed in.
+- **Re-assign (`A`, in the question or on the issue)** starts a new conversation, briefed with the
+  issue and the thread so far, as `A` always does: for when the old one is lost, too long or went
+  wrong.
 
-With no conversation to resume (a pane that never reported one), only re-assign is offered. In a
-thread, `r` resurrects while its agent is stopped and walks the relation lines otherwise.
+With no conversation to resume (a pane that never reported one), only re-assign is offered.
 
 Finishing is said on purpose. The brief teaches the agent `bin/issue ready "what changed"` (by
 its full path, in the runner's checkout): its summary is posted to the thread and the issue moves to
@@ -292,7 +294,7 @@ runner.json    its heartbeat and latest error
 | anywhere | `b` board · `gh` home · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
 | home | `j/k` · `enter` open · `c` new issue · on a Needs-you row, the issue keys (`a`, `gd`, `gt`) |
 | board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
-| an issue | `A` assign an agent (it starts in Todo, once nothing blocks it) · `r` resurrect a stopped one · `R` ask the reviewer · `B` what it waits on · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
+| an issue | `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer · `B` what it waits on · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
 | thread | `i` write · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue · `r` walks its Blocked by / Blocks lines, `enter` opens one |
 | writing | `↑` `↓` earlier messages · `@` an issue or agent · `/` a command · `tab` or `enter` takes a suggestion · `esc` closes the list |
 

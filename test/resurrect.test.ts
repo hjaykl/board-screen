@@ -77,3 +77,15 @@ test("a pane back at its shell gets its line cleared, then the folder and the re
   const { inPane } = await import("../src/resurrect")
   expect(inPane("/w/issue-7", "claude --resume x")).toBe("\x15cd /w/issue-7 && claude --resume x\r")
 })
+
+test("only a shell in front counts as a shell: a resume line is never typed into anything else", async () => {
+  const { isShell } = await import("../src/resurrect")
+  expect(isShell({ name: "zsh", argv0: "-zsh" })).toBe(true)
+  expect(isShell({ name: "bash", argv0: "/bin/bash" })).toBe(true)
+  expect(isShell({ name: "fish" })).toBe(true)
+  expect(isShell({ name: "2.1.347", argv0: "claude" })).toBe(false) // claude, though its process name is its version
+  expect(isShell({ name: "zsh", argv0: "claude" })).toBe(false)
+  expect(isShell({ name: "nvim", argv0: "nvim" })).toBe(false)
+  expect(isShell({})).toBe(false)
+  expect(isShell(null)).toBe(false)
+})

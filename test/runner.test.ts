@@ -227,7 +227,8 @@ test("resurrect opens the conversation in a new tab, told what Jacob wrote meanw
   const dir = stateDir()
   const r = new Runner(store as unknown as Store, CONFIG, dir, undefined, {
     resume: async (o) => (calls.resume.push(o), { block_id: "block:new", session_id: "s" }),
-    typeInto: async (b, t) => (calls.typed.push([b, t]), false), // its pane is gone
+    foreground: async () => null, // its pane is gone
+    typeInto: async (b, t) => (calls.typed.push([b, t]), false),
     focusBlock: async (b) => (calls.focused.push(b), true),
   })
   await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
@@ -250,6 +251,7 @@ test("resurrect types the resume line into its pane when that's open at a shell"
   const { issue, store, calls } = resurrecting({ "sent.upto": "5" }) // nothing missed
   const r = new Runner(store as unknown as Store, CONFIG, stateDir(), undefined, {
     resume: async (o) => (calls.resume.push(o), { block_id: "block:new", session_id: "s" }),
+    foreground: async () => ({ name: "zsh", argv0: "-zsh" }),
     typeInto: async (b, t) => (calls.typed.push([b, t]), true),
     focusBlock: async (b) => (calls.focused.push(b), true),
   })
@@ -261,10 +263,33 @@ test("resurrect types the resume line into its pane when that's open at a shell"
   expect(issue.labels["turn.at"]).toBeUndefined() // no first message: it waits for Jacob
 })
 
+test("an open pane with anything but a shell in front, or that Rex can't tell, is left alone: a new tab opens", async () => {
+  for (const fg of [
+    async () => ({ name: "2.1.347", argv0: "claude" }), // claude, missed by Rex's agent list
+    async () => ({ name: "nvim", argv0: "nvim" }),
+    async () => ({}), // Rex can't say what runs there
+    async () => Promise.reject(new Error("rex: timeout")),
+  ]) {
+    const { issue, store, calls } = resurrecting()
+    const r = new Runner(store as unknown as Store, CONFIG, stateDir(), undefined, {
+      resume: async (o) => (calls.resume.push(o), { block_id: "block:new", session_id: "s" }),
+      foreground: fg,
+      typeInto: async (b, t) => (calls.typed.push([b, t]), true),
+      focusBlock: async (b) => (calls.focused.push(b), true),
+    })
+    await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
+    await r.started()
+    expect(calls.typed).toEqual([])
+    expect(calls.resume.length).toBe(1)
+    expect(issue.labels["rex.block"]).toBe("block:new")
+  }
+})
+
 test("resurrecting an agent that's still running only brings it into view", async () => {
   const { issue, store, calls } = resurrecting()
   const r = new Runner(store as unknown as Store, CONFIG, stateDir(), undefined, {
     resume: async (o) => (calls.resume.push(o), { block_id: "block:new", session_id: "s" }),
+    foreground: async () => ({ name: "zsh" }),
     typeInto: async (b, t) => (calls.typed.push([b, t]), true),
     focusBlock: async (b) => (calls.focused.push(b), true),
   })

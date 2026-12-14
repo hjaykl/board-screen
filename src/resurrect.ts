@@ -56,6 +56,17 @@ export function resumeShell(command: string[], promptFile?: string | null): stri
   return `${line} "$(cat ${f} && rm -f ${f})"`
 }
 
+const SHELLS = new Set(["zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "csh", "nu", "elvish", "xonsh"])
+
+/** Whether what runs in front in a pane is a shell, so a resume line may be typed into it. Anything
+ *  else (an agent Rex's list missed, vim, a server) or not knowing is no: the line would go to that
+ *  program, so a new tab opens instead. */
+export function isShell(fg: { name?: string; argv0?: string } | null | undefined): boolean {
+  if (!fg) return false
+  const names = [fg.name, fg.argv0].filter((n): n is string => !!n).map((n) => n.split("/").pop()!.replace(/^-/, ""))
+  return names.length > 0 && names.every((n) => SHELLS.has(n))
+}
+
 /** What's typed into a pane that's open but back at its shell (the agent exited, or Rex restored the
  *  pane without it): the line cleared first (ctrl+u), then into the folder and the resume line. */
 export const inPane = (dir: string, line: string) => `\x15cd ${quote(dir)} && ${line}\r`

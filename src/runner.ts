@@ -47,14 +47,14 @@
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
-import { answer, closeTab, focusBlock, listAgents, paneExists, resume, send, spawn, typeInto, type AgentRow } from "./agents"
+import { answer, closeTab, focusBlock, foreground, listAgents, paneExists, resume, send, spawn, typeInto, type AgentRow } from "./agents"
 import { cwdFor, type Config } from "./config"
 import { runHook, type HookRun } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
 import { andList, branchOf, isOn, needsCompleting, sessionName, type Issue } from "./model"
 import { done, pending, stateDir, writeStatus, type Request } from "./requests"
 import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
-import { catchUp, inPane, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
+import { catchUp, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
 import { findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
 import { judge, replyKey, TURN } from "./turns"
@@ -68,9 +68,10 @@ export type RunnerDeps = {
   pane: string | null
   listAgents: () => Promise<AgentRow[]>
   paneExists: (block: string) => Promise<boolean>
-  // Resurrecting an agent (DEV-96): a new tab running a resume line, a line typed into an open pane
-  // (false when it's gone), a pane brought into view.
+  // Resurrecting an agent (DEV-96): a new tab running a resume line, what runs in front in a pane
+  // (null when it's gone), a line typed into an open pane (false when it's gone), a pane brought into view.
   resume: typeof resume
+  foreground: typeof foreground
   typeInto: (block: string, text: string) => Promise<boolean>
   focusBlock: (block: string) => Promise<boolean>
 }
@@ -100,7 +101,7 @@ export class Runner {
     private worktreeRoot = worktrees.ROOT,
     deps: Partial<RunnerDeps> = {},
   ) {
-    this.deps = { pane: null, listAgents, paneExists, resume, typeInto, focusBlock, ...deps }
+    this.deps = { pane: null, listAgents, paneExists, resume, foreground, typeInto, focusBlock, ...deps }
   }
 
   /** Looks once a second until stopped. Never two looks at once: a slow start waits for the last. */
@@ -680,7 +681,10 @@ export class Runner {
     }
     const dir = wt?.path ?? cwd
     const line = resumeShell(command, file)
-    const reused = !!block && (await this.deps.typeInto(block, inPane(dir, line)))
+    // Typed into its old pane only when a shell runs in front there; an agent Rex's list missed, any
+    // other program, or not knowing gets a new tab, and the old pane is left as it is.
+    const atShell = !!block && isShell(await this.deps.foreground(block).catch(() => null))
+    const reused = atShell && (await this.deps.typeInto(block!, inPane(dir, line)))
     const r = reused ? { block_id: block! } : await this.deps.resume({ agent: command[0]!, cwd: dir, label: issue.key, line, session: sessionName(issue, this.parentOf(issue)) })
     // Its first message opens a turn, as a sent one does; without one it waits for Jacob.
     const upto = missed.at(-1)?.id

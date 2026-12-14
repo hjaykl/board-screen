@@ -158,6 +158,13 @@ export const answer = (block: string) =>
 /** Brings the agent's tab into view: the one place the screen moves Jacob's view, because he asked. */
 export const focus = (row: AgentRow) => rex(["block", "focus", row.block_id, "-s", row.session_id])
 
+/** What runs in front in a pane (its name and argv0, as Rex reports them): null when the pane is
+ *  gone, `{}` when Rex can't say what runs in it. */
+export async function foreground(block: string): Promise<{ name?: string; argv0?: string } | null> {
+  const r = await rexDo<{ found: boolean; name?: string; argv0?: string }>([join(HERE, "rex/foreground.lua"), `block=${block}`])
+  return r.found ? { name: r.name, argv0: r.argv0 } : null
+}
+
 /** Types `text` into a pane wherever it is (a shell left behind by an agent that exited). False
  *  when it's gone. */
 export async function typeInto(block: string, text: string): Promise<boolean> {

@@ -143,7 +143,9 @@ answer, never a key of its own (in a thread it walks the relation lines).
   sets `rex.block` to the new pane, and passes what Jacob wrote while it was down (his replies after
   `sent.upto`, else after the agent's last reply) as its first message, which opens a turn.
   A pane its agent still runs in is only brought into view; one left at a shell (the agent exited,
-  or Rex restored the pane without it) gets the resume line typed in.
+  or Rex restored the pane without it) gets the resume line typed in. Only a shell: anything else in
+  front there (an agent Rex's list missed, vim, a server), or Rex not saying, gets a new tab, and the
+  old pane is left as it is.
 - **Re-assign (`A`, in the question or on the issue)** starts a new conversation, briefed with the
   issue and the thread so far, as `A` always does: for when the old one is lost, too long or went
   wrong.
@@ -333,7 +335,7 @@ src/worktrees.ts an issue's git worktree: made, reused, removed; its diff's size
 src/land.ts      landing an approved branch: rebase, tests, fast-forward, push (test/land.test.ts)
 src/watch.ts     the screen's view of agents: live state and steps; asks the runner, and starts it
 src/runner.ts    the runner: turns, replies, waiting=you, starting, resurrecting and messaging agents, reviews, clearing up
-src/resurrect.ts a stopped agent: its resume command, what it missed, what the screen offers (pure; test/resurrect.test.ts)
+src/resurrect.ts a stopped agent: its resume command, what it missed, whether its pane is at a shell, what the screen offers (pure; test/resurrect.test.ts)
 src/review.ts    agent review: the verdict, where it sends the issue, the reviewer's brief (pure; test/review.test.ts)
 src/starting.ts  when work starts: the start rule, the per-project limit, the status line's note, the brief (pure; test/starting.test.ts)
 src/turns.ts     when a turn starts and ends (pure; test/runner.test.ts)

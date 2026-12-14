@@ -4,7 +4,7 @@
 -- Run: rex do resume.lua agent=claude label=DEV-96 cwd=<folder> session=<label> line=<shell line> --json
 local lib = dofile(os.getenv("HOME") .. "/.config/rex/agents/lib.lua")
 local args = rex.args or {}
-local line = args.line or error("line= is required")
+local line = args.line ~= nil and tostring(args.line) or error("line= is required")
 local label = args.session or error("session= is required")
 lib.spawn_command = function() return line end
 local o = { agent = args.agent or "claude", label = args.label, cwd = args.cwd, focus = false }

@@ -11,6 +11,7 @@ import { andList, branchOf, cantMove, sessionName, type Issue, type Status } fro
 import { maxAgents, startNote, working } from "./starting"
 import { enqueue, failing, readStatus, restartRunner, runnerPid, startRunner } from "./requests"
 import type { Store } from "./store"
+import { choiceFor, parseResume, RESUME, type Choice } from "./resurrect"
 import { TURN } from "./turns"
 import * as worktrees from "./worktrees"
 
@@ -308,18 +309,39 @@ export class Watcher {
 
   /** Jacob's message: onto the board, then (by the runner) to the issue's agent if it has one (as
    *  `agentText` when given: his words plus what his @mentions refer to). */
-  async message(issue: Issue, text: string, agentText = text) {
-    await this.store.reply(issue.id, text)
+  async message(issue: Issue, text: string, agentText = text): Promise<"sent" | "stopped" | null> {
+    const m = await this.store.reply(issue.id, text)
     const block = this.blockOf(issue)
     // Writing during his review asks for changes: back to In Progress, to the same agent.
     if (issue.status === "review" && issue.review !== "agent" && issue.review !== "team" && !issue.merging) await this.store.label(issue.id, { status: "progress" }, ["review", "review.fix", "waiting", "waiting.at"])
     else if (issue.waitingYou) await this.store.label(issue.id, {}, ["waiting", "waiting.at"])
-    if (!block) return
-    if (!this.rows.has(block)) {
-      this.local = `${issue.key}'s agent isn't running (its tab was closed); your message is on the board`
-      return this.changed()
+    if (!block) return null
+    // Its tab closed: the screen asks whether to resurrect it or re-assign it, and either gets this.
+    if (!this.rows.has(block)) return "stopped"
+    enqueue({ kind: "send", issue: issue.id, text: agentText, ...(m ? { upto: m.id } : {}) })
+    return "sent"
+  }
+
+  /** What an issue whose agent stopped (its tab closed, Rex restarted) offers: resurrect it, when
+   *  its conversation can be resumed, or re-assign it. Null while its agent runs, or it has none. */
+  stopped(issue: Issue): Choice | null {
+    if (issue.status === "done" || issue.status === "canceled") return null
+    if (this.live(issue)?.state !== "gone") return null
+    return choiceFor(parseResume(this.store.labelOf(issue.id, RESUME)))
+  }
+
+  /** Brings back the issue's agent in the same conversation (queued: the runner does it): one still
+   *  running is only brought into view (focused). Null, with the screen saying why, when it can't. */
+  resurrect(issue: Issue, cwd: string): "queued" | "focused" | null {
+    const block = this.blockOf(issue)
+    if (block && this.rows.has(block)) return void this.goTo(issue), "focused"
+    if (!parseResume(this.store.labelOf(issue.id, RESUME))) {
+      this.local = `${issue.key}'s agent has no conversation to resume: A re-assigns it`
+      this.changed()
+      return null
     }
-    enqueue({ kind: "send", issue: issue.id, text: agentText })
+    enqueue({ kind: "resurrect", issue: issue.id, cwd })
+    return "queued"
   }
 
   /** One of the agent's own commands (/model opus): typed into its pane by the runner, never put on

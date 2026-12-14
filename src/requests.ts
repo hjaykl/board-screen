@@ -1,6 +1,6 @@
 // How the screen and the runner talk, through files in the state folder
 // ($XDG_STATE_HOME/board-screen, or $BOARD_SCREEN_STATE):
-//   queue/<time>-<id>.json  what the screen asks of agents (start one, message one, review, clear up); the
+//   queue/<time>-<id>.json  what the screen asks of agents (start, resurrect or message one, review, clear up); the
 //                           runner does each in order and deletes it, so nothing is lost while the
 //                           runner is busy or restarting
 //   runner.lock             the running runner's process id: one runner at a time
@@ -18,7 +18,10 @@ export const stateDir = () => process.env.BOARD_SCREEN_STATE || join(process.env
 
 export type Request =
   | { kind: "assign"; issue: string; profile: string; cwd: string }
-  | { kind: "send"; issue: string; text: string } // a message: opens a turn
+  | { kind: "send"; issue: string; text: string; upto?: string } // a message (upto: its reply's board ID): opens a turn
+  // Bring back the issue's agent whose tab closed, in the same conversation (its `resume` label),
+  // told what Jacob wrote meanwhile (DEV-96). A pane that's still open is only brought into view.
+  | { kind: "resurrect"; issue: string; cwd: string }
   | { kind: "command"; issue: string; text: string } // one of the agent's own commands: no turn
   | { kind: "clearUp"; issue: string; cwd: string } // the issue is done
   // The agent says its work is finished (`issue ready`): its summary is posted and the issue moves

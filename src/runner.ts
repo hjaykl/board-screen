@@ -38,18 +38,23 @@
 // pane closed is no use to anyone looking for it, and the screen starts a new one. Its rex calls
 // don't lean on its pane (src/agents.ts), so until it notices it still works.
 //
+// A stopped agent (its tab closed) can be resurrected (DEV-96, src/resurrect.ts): the runner keeps
+// each running agent's resume record on its issue (label resume), since Rex forgets it with the
+// pane, and opens it again on request, told what Jacob wrote meanwhile (after label sent.upto).
+//
 // Everything it needs to carry on after a restart is on the board (turn.at) or in the queue, so a
 // restarted runner neither misses a turn that ended while it was down nor posts one twice.
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
-import { answer, closeTab, listAgents, paneExists, send, spawn, type AgentRow } from "./agents"
+import { answer, closeTab, focusBlock, listAgents, paneExists, resume, send, spawn, type AgentRow } from "./agents"
 import { cwdFor, type Config } from "./config"
 import { runHook, type HookRun } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
 import { andList, branchOf, isOn, needsCompleting, sessionName, type Issue } from "./model"
 import { done, pending, stateDir, writeStatus, type Request } from "./requests"
 import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
+import { catchUp, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
 import { findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
 import { judge, replyKey, TURN } from "./turns"
@@ -129,6 +134,7 @@ export class Runner {
     try {
       this.rows = new Map((await this.deps.listAgents()).map((r) => [r.block_id, r]))
       this.okAt = Date.now()
+      this.keepResume()
       this.turns()
       this.unstick()
       this.settle()
@@ -150,6 +156,19 @@ export class Runner {
       this.store.error = null
     }
     writeStatus({ pid: process.pid, beat: Date.now(), error: this.error, errorAt: this.errorAt, since: this.since, okAt: this.okAt, block: this.deps.pane }, this.stateDir)
+  }
+
+  /** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
+   *  once the pane closes, and that's when it's needed (DEV-96). */
+  private keepResume() {
+    for (const issue of this.store.issues()) {
+      const block = this.blockOf(issue)
+      const row = block ? this.rows.get(block) : undefined
+      const c = row ? resumeCommand(row.resume) : null
+      if (!c) continue
+      const label = JSON.stringify(c)
+      if (this.store.labelOf(issue.id, RESUME) !== label) void this.store.label(issue.id, { [RESUME]: label })
+    }
   }
 
   private turns() {
@@ -479,6 +498,7 @@ export class Runner {
     if (req.kind === "clearUp") return this.clearUp(issue, req.cwd)
     if (req.kind === "review") return this.review(issue, 1, req.cwd, null, true)
     if (req.kind === "approve") return this.approve(issue, req.cwd, req.drop)
+    if (req.kind === "resurrect") return this.resurrect(issue, req.cwd)
     const block = this.blockOf(issue)
     if (!block || !this.rows.has(block)) throw new Error(`${issue.key}'s agent isn't running`)
     if (req.kind === "command") return void (await send(block, req.text))
@@ -486,6 +506,7 @@ export class Runner {
     await this.store.label(issue.id, { [TURN]: new Date().toISOString() })
     try {
       await send(block, req.text)
+      if (req.upto) await this.store.label(issue.id, { [SENT_UPTO]: req.upto })
       this.log(`sent ${issue.key} a message`)
     } catch (err) {
       await this.store.label(issue.id, {}, [TURN])
@@ -585,7 +606,8 @@ export class Runner {
     const started = new Date().toISOString()
     const r = await spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: sessionName(issue, this.parentOf(issue)) })
     const status = issue.status === "todo" || issue.status === "backlog" ? "progress" : issue.status
-    await this.store.label(issue.id, { agent: profileName, "rex.block": r.block_id, [TURN]: started, ...(wt ? { branch: wt.branch } : {}), status }, ["waiting", "waiting.at", "start"])
+    const upto = replies.at(-1)?.id
+    await this.store.label(issue.id, { agent: profileName, "rex.block": r.block_id, [TURN]: started, ...(wt ? { branch: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), status }, ["waiting", "waiting.at", "start", RESUME, ...(upto ? [] : [SENT_UPTO])])
     this.log(`started ${profileName} on ${issue.key}`)
   }
 
@@ -611,6 +633,46 @@ export class Runner {
       }
     }
     return out
+  }
+
+  /** Brings back the issue's agent whose tab closed, in the same conversation: its resume command
+   *  (label resume) in a new tab named after the issue, in the project's session and the issue's
+   *  worktree (made again, and set up, when it's gone), told what Jacob wrote while it was down.
+   *  A pane that's still open is only brought into view. In the background, as a start is. */
+  private resurrect(issue: Issue, cwd: string) {
+    if (this.starts.has(issue.id)) throw new Error(`${issue.key}'s agent is already starting`)
+    const job = this.bringBack(issue, cwd)
+      .catch((err) => this.fail(`couldn't resurrect ${issue.key}'s agent: ${(err as Error).message}`))
+      .finally(() => this.starts.delete(issue.id))
+    this.starts.set(issue.id, job)
+  }
+
+  private async bringBack(issue: Issue, cwd: string) {
+    const block = this.blockOf(issue)
+    if (block && (this.rows.has(block) || (await this.deps.paneExists(block).catch(() => false)))) {
+      await focusBlock(block)
+      return this.log(`${issue.key}'s agent is still open: brought it into view`)
+    }
+    const command = parseResume(this.store.labelOf(issue.id, RESUME))
+    if (!command) throw new Error("it has no conversation to resume (A re-assigns it)")
+    const branch = this.store.labelOf(issue.id, "branch")
+    const wt = branch ? await this.checkout(issue, cwd, branch, issue.parent ? branchOf(issue.parent) : null, "the agent") : null
+    const replies = await this.store.thread(issue.id)
+    const missed = unsent(replies, this.store.labelOf(issue.id, SENT_UPTO))
+    const text = catchUp(missed)
+    let file: string | null = null
+    if (text) {
+      const dir = join(this.stateDir ?? stateDir(), "prompts")
+      mkdirSync(dir, { recursive: true })
+      file = join(dir, `${issue.id}-${Date.now()}.md`)
+      writeFileSync(file, text)
+    }
+    const r = await resume({ agent: command[0]!, cwd: wt?.path ?? cwd, label: issue.key, line: resumeShell(command, file), session: sessionName(issue, this.parentOf(issue)) })
+    // Its first message opens a turn, as a sent one does; without one it waits for Jacob.
+    const upto = missed.at(-1)?.id
+    const status = issue.status === "todo" || issue.status === "backlog" ? "progress" : issue.status
+    await this.store.label(issue.id, { "rex.block": r.block_id, status, ...(text ? { [TURN]: new Date().toISOString() } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}) }, text ? ["waiting", "waiting.at"] : [TURN])
+    this.log(`resurrected ${issue.key}'s agent${missed.length ? `, with ${missed.length} message${missed.length === 1 ? "" : "s"} from while it was down` : ""}`)
   }
 
   /** The issue's worktree (null when `repo` isn't a git checkout), made if need be. A new one is set

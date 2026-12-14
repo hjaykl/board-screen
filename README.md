@@ -62,6 +62,7 @@ own links the main checkout's `node_modules` (falling back to `npm ci`).
 | an issue's project | label `project=<slug>` |
 | where its agent works | label `repo=<name>`, a folder from `repos`; else `cwd` |
 | its assignee | label `agent=<profile>` (`A`); its agent once started, `rex.block=<pane>`; `start=failed` when its last start failed |
+| its agent's conversation | label `resume`: the command that resumes it (`["claude","--resume","<id>"]`, plus the model and effort it ran with), copied from Rex's resume record while its pane is open; `sent.upto`: the board ID of the last of Jacob's replies it was sent |
 | its branch | label `branch=issue-<n>`, checked out in the agent's worktree |
 | Jacob's move | labels `waiting=you` and `waiting.at` (set when an agent's turn ends; cleared when he writes or moves it to done) |
 | its agent's open turn | label `turn.at`: when it started (a message, a start, or the agent working on its own); gone once its reply is posted |
@@ -126,6 +127,26 @@ Messages written in the thread go to the board, and then to the agent (`agent_se
 agent works, its steps show under the thread (read from its session file, never stored); when its
 turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob.
 `gt` brings the agent's tab into view: its full TUI is always there.
+
+### A stopped agent
+
+When an issue's agent isn't running (its tab closed, Rex restarted without it, its session
+closed), its card says `✕ stopped` and its thread `✕ claude stopped · r resurrect · A re-assign`.
+Writing to it asks the same (`r` / `A`, any other key leaves it), and the message goes to the one
+picked.
+
+- **Resurrect (`r`)** resumes the same conversation. Rex forgets a pane's resume record when the
+  pane closes, so the runner keeps it on the issue (label `resume`) while the agent runs, keeping
+  only the conversation's ID and the model and effort flags. It opens that command as the issue's
+  tab, in the project's session and the issue's worktree (made again, and set up, when it's gone),
+  sets `rex.block` to the new pane, and passes what Jacob wrote while it was down (his replies after
+  `sent.upto`, else after the agent's last reply) as its first message, which opens a turn.
+  A pane that's still open is only brought into view.
+- **Re-assign (`A`)** starts a new conversation, briefed with the issue and the thread so far, as
+  `A` always does: for when the old one is lost, too long or went wrong.
+
+With no conversation to resume (a pane that never reported one), only re-assign is offered. In a
+thread, `r` resurrects while its agent is stopped and walks the relation lines otherwise.
 
 Finishing is said on purpose. The brief teaches the agent `bin/issue ready "what changed"` (by
 its full path, in the runner's checkout): its summary is posted to the thread and the issue moves to
@@ -271,7 +292,7 @@ runner.json    its heartbeat and latest error
 | anywhere | `b` board · `gh` home · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
 | home | `j/k` · `enter` open · `c` new issue · on a Needs-you row, the issue keys (`a`, `gd`, `gt`) |
 | board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
-| an issue | `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer · `B` what it waits on · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
+| an issue | `A` assign an agent (it starts in Todo, once nothing blocks it) · `r` resurrect a stopped one · `R` ask the reviewer · `B` what it waits on · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
 | thread | `i` write · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue · `r` walks its Blocked by / Blocks lines, `enter` opens one |
 | writing | `↑` `↓` earlier messages · `@` an issue or agent · `/` a command · `tab` or `enter` takes a suggestion · `esc` closes the list |
 
@@ -309,7 +330,8 @@ src/agents.ts    Rex: list, start (in the project's session), message, focus age
 src/worktrees.ts an issue's git worktree: made, reused, removed; its diff's size (test/worktrees.test.ts)
 src/land.ts      landing an approved branch: rebase, tests, fast-forward, push (test/land.test.ts)
 src/watch.ts     the screen's view of agents: live state and steps; asks the runner, and starts it
-src/runner.ts    the runner: turns, replies, waiting=you, starting and messaging agents, reviews, clearing up
+src/runner.ts    the runner: turns, replies, waiting=you, starting, resurrecting and messaging agents, reviews, clearing up
+src/resurrect.ts a stopped agent: its resume command, what it missed, what the screen offers (pure; test/resurrect.test.ts)
 src/review.ts    agent review: the verdict, where it sends the issue, the reviewer's brief (pure; test/review.test.ts)
 src/starting.ts  when work starts: the start rule, the per-project limit, the status line's note, the brief (pure; test/starting.test.ts)
 src/turns.ts     when a turn starts and ends (pure; test/runner.test.ts)

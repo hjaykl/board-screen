@@ -168,6 +168,41 @@ test("ready finds the issue by its branch when not in an agent's pane, and refus
   expect(r.handle({ kind: "ready", issue: "7", text: "  ", id: "r5" })).rejects.toThrow()
 })
 
+// ---- DEV-96: a stopped agent's conversation is kept on its issue, to resurrect it
+
+test("the runner copies a running agent's resume record onto its issue, once", async () => {
+  const issues = [
+    { id: "7", key: "DEV-7", status: "progress", labels: { agent: "claude", "rex.block": "block:a" } as Labels },
+    { id: "8", key: "DEV-8", status: "progress", labels: { agent: "claude", "rex.block": "block:b" } as Labels },
+    { id: "9", key: "DEV-9", status: "progress", labels: { agent: "claude", "rex.block": "block:gone" } as Labels },
+  ]
+  const { store } = fakeStore(issues)
+  let labelled = 0
+  const label = store.label
+  store.label = async (id, set) => (labelled++, label(id, set))
+  const r = new Runner(store as unknown as Store, CONFIG) as unknown as { rows: Map<string, unknown>; keepResume(): void }
+  r.rows = new Map([
+    ["block:a", { block_id: "block:a", resume: { command: ["claude", "--resume", "conv-a", "--model", "opus", "--allowedTools", "Bash"], trusted: true } }],
+    ["block:b", { block_id: "block:b", resume: { command: ["claude"] } }], // no conversation yet
+  ])
+  r.keepResume()
+  r.keepResume()
+  expect(issues[0]!.labels.resume).toBe(JSON.stringify(["claude", "--resume", "conv-a", "--model", "opus"]))
+  expect(issues[1]!.labels.resume).toBeUndefined()
+  expect(issues[2]!.labels.resume).toBeUndefined()
+  expect(labelled).toBe(1)
+})
+
+test("resurrecting an agent with no conversation to resume fails, saying re-assign", async () => {
+  const issues = [{ id: "7", key: "DEV-7", status: "progress", labels: { agent: "pi", "rex.block": "block:gone" } as Labels }]
+  const { store } = fakeStore(issues)
+  const r = new Runner(store as unknown as Store, CONFIG, stateDir(), undefined, { paneExists: async () => false })
+  await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
+  await r.started()
+  expect((r as unknown as { error: string }).error).toBe("couldn't resurrect DEV-7's agent: it has no conversation to resume (A re-assigns it)")
+  expect(issues[0]!.labels["rex.block"]).toBe("block:gone")
+})
+
 // ---- DEV-449: a runner whose pane is gone stops; one that's alive but failing counts as down
 
 const emptyStore = () => ({ error: null, issues: () => [] }) as unknown as Store

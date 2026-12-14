@@ -129,3 +129,15 @@ test("unmerged: the commits a branch has that main hasn't", async () => {
   expect(await unmerged(repo, "no-such-branch")).toBeNull()
   expect(await unmerged(join(tmp, "plain"), "issue-50")).toBeNull()
 })
+
+test("a worktree whose folder was deleted by hand is made again, on its branch (DEV-96)", async () => {
+  const w = await ensure(repo, "issue-96", null, root)
+  writeFileSync(join(w!.path, "b"), "2")
+  git(w!.path, "add", ".")
+  git(w!.path, "commit", "-qm", "work")
+  const head = git(w!.path, "rev-parse", "HEAD")
+  rmSync(w!.path, { recursive: true, force: true })
+  const again = await ensure(repo, "issue-96", null, root)
+  expect(again).toEqual({ path: w!.path, branch: "issue-96", base: null, created: true })
+  expect(git(again!.path, "rev-parse", "HEAD")).toBe(head)
+})

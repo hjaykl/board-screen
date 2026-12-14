@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { cwdFor as repoCwd, type Config } from "../config"
 import type { History } from "../field"
 import { COLUMNS, ago, blockedMark, blockerChoices, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status } from "../model"
+import { stoppedLine, stoppedQuestion, type Choice } from "../resurrect"
 import type { Store } from "../store"
 import type { Live, Watcher } from "../watch"
 import { SPIN, fit, pad, t } from "./theme"
@@ -27,11 +28,13 @@ const TABS: { tab: Tab; name: string }[] = [
 ]
 type BoardView = { kind: "board"; project: string | null; tab: Tab }
 type View = { kind: "home" } | BoardView | { kind: "thread"; id: string }
-type Mode = "normal" | "insert" | "new" | "pick" | "blockers" | "help" | "confirm"
+type Mode = "normal" | "insert" | "new" | "pick" | "blockers" | "help" | "confirm" | "stopped"
 // A line under a thread's header: an issue it waits on (blocked by), or one that waits on it (blocks).
 type Relation = { kind: "by" | "blocks"; id: string }
 
 const BOLD = TextAttributes.BOLD
+// A key as the screen names it: a shifted letter as its capital.
+const k0 = (key: { name: string; shift?: boolean }) => (key.shift && key.name.length === 1 ? key.name.toUpperCase() : key.name)
 
 export function App({ store, watcher, config, history }: { store: Store; watcher: Watcher; config: Config; history?: History }) {
   useSyncExternalStore(store.subscribe, () => store.version)
@@ -49,6 +52,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const [pick, setPick] = useState(0)
   const [note, setNote] = useState<Note | null>(null)
   const [ask, setAsk] = useState<{ text: string; yes: () => void } | null>(null) // a yes/no question, in confirm mode
+  const [revive, setRevive] = useState<{ id: string; text: string; resurrect: boolean } | null>(null) // resurrect or re-assign a stopped agent, in stopped mode
   const [frame, setFrame] = useState(0)
   const pending = useRef("") // the first key of gg, gt, gh, gb
   const field = useRef<TextareaRenderable>(null)
@@ -162,6 +166,18 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const review = (i: Issue) => {
     if (watcher.review(i, cwdFor(i))) setNote({ text: `asked ${config.reviewer} to review ${i.key}` })
   }
+  // A stopped agent (its tab closed): r brings back the same conversation, A starts a new one.
+  const resurrect = (i: Issue) => {
+    if (watcher.resurrect(i, cwdFor(i)) === "queued") setNote({ text: `resurrecting ${i.key}'s ${i.agent ?? "agent"}` })
+  }
+  // Writing to a stopped agent: the message is on the board, and goes to whichever Jacob picks.
+  const askStopped = (i: Issue) => {
+    const c = watcher.stopped(i)
+    if (!c) return
+    field.current?.blur()
+    setRevive({ id: i.id, text: stoppedQuestion(i.key, i.agent ?? "agent", c), resurrect: c.resurrect })
+    setMode("stopped")
+  }
   const profiles = Object.keys(config.profiles)
   const startPick = () => {
     setPick(Math.max(0, profiles.indexOf(config.defaultProfile)))
@@ -198,7 +214,10 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (cmd?.kind === "bad") return setNote({ text: cmd.why, bad: true }) // the text stays, to be fixed
     msg.history.add(text)
     field.current?.setText("")
-    if (!cmd) return void watcher.message(threadIssue, text, forAgent(text, issues))
+    if (!cmd) {
+      const i = threadIssue
+      return void watcher.message(i, text, forAgent(text, issues)).then((r) => r === "stopped" && askStopped(i))
+    }
     if (cmd.kind === "agent") {
       return void watcher.command(threadIssue, text).then((ok) => ok && setNote({ text: `sent ${text.split(" ")[0]} to ${threadIssue.agent}` }))
     }
@@ -300,6 +319,15 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       if (key.name === "y" && !key.ctrl) ask?.yes()
       return
     }
+    if (mode === "stopped") {
+      const i = revive ? (byId.get(revive.id) ?? null) : null
+      setMode("normal")
+      setRevive(null)
+      if (!i) return
+      if (k0(key) === "r" && revive!.resurrect) return resurrect(i)
+      if (k0(key) === "A") return startPick()
+      return setNote({ text: `your message is on the board; ${revive!.resurrect ? "r resurrects" : "A re-assigns"} ${i.key}'s agent` })
+    }
     if (mode === "pick") {
       if (key.name === "escape") setMode("normal")
       else if (key.name === "j" || key.name === "down") setPick((p) => Math.min(profiles.length - 1, p + 1))
@@ -313,7 +341,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     }
 
     if (status) clearErr()
-    const k = key.shift && key.name.length === 1 ? key.name.toUpperCase() : key.name
+    const k = k0(key)
     const seq = pending.current + k
     pending.current = ""
     const onThread = view.kind === "thread" || (split && focusThread)
@@ -355,6 +383,8 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
         setRel(null)
         return byId.has(r.id) ? go({ kind: "thread", id: r.id }) : setNote({ text: `${store.keyOf(r.id)} isn't on this board`, bad: true })
       }
+      // r resurrects a stopped agent, else walks the relation lines (and goes on walking once one is lit).
+      if (k === "r" && relAt === null && threadIssue && watcher.stopped(threadIssue)?.resurrect) return resurrect(threadIssue)
       if (k === "r") return nextRelation()
       if (k === "i" || k === "return") return setMode("insert")
       if (k === "j" || k === "down") return scroll.current?.scrollBy(1)
@@ -378,6 +408,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (!target) return
     if (k === "A") return startPick()
     if (k === "R") return review(target)
+    if (k === "r") return watcher.stopped(target) ? resurrect(target) : setNote({ text: `${target.key}'s agent isn't stopped` })
     if (k === "B") return startBlockers(target)
     if (k === ">" || (key.shift && k === ".")) return move(target, 1)
     if (k === "<" || (key.shift && k === ",")) return move(target, -1)
@@ -412,6 +443,8 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     <box height={1} paddingLeft={1}>
       {mode === "confirm" && ask ? (
         <text fg={t.you}>{fit(`? ${ask.text}  y yes · any other key no`, width - 2)}</text>
+      ) : mode === "stopped" && revive ? (
+        <text fg={t.you}>{fit(`? ${revive.text}`, width - 2)}</text>
       ) : (
         <text fg={status ? (status.bad ? t.bad : t.text) : t.dim}>{fit(status ? noteLine(status) : hints(view, mode, split, focusThread), width - 2)}</text>
       )}
@@ -423,7 +456,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
   else if (view.kind === "home") body = <Home needs={needs} facts={facts} rows={rows} row={homeRow} width={width} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
-    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} />
+    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} />
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
   else if (split && threadIssue) {
     const boardH = focusThread ? 1 : Math.floor(bodyH / 2)
@@ -439,7 +472,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
         <box height={1} flexShrink={0}>
           <text fg={focusThread ? t.accent : t.faint}>{"─".repeat(width)}</text>
         </box>
-        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} />
+        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} />
       </box>
     )
   } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} frame={frame} empty={boardProject} />
@@ -696,6 +729,7 @@ function Thread(p: {
   diff: string | null
   store: Store
   live: Live | null
+  stopped?: Choice | null // its agent's tab closed: what bringing it back offers
   reviewing: Live | null
   frame: number
   width: number
@@ -727,6 +761,8 @@ function Thread(p: {
         ? { s: "◇ approved: the team has it", c: t.dim }
       : issue.status === "review" && issue.review === "handoff"
         ? { s: `◌ cleared to merge: merges when ${issue.agent ?? "its agent"}'s turn ends`, c: t.dim }
+      : p.stopped && issue.status !== "review"
+        ? { s: stoppedLine(issue.agent ?? "agent", p.stopped), c: t.bad }
       : issue.waitingYou || (issue.status === "review" && issue.review !== "agent")
         ? { s: issue.status === "review" ? "● your review · a approve · gd diff · write to ask for changes" : "● your turn", c: t.you }
         : live && live.state !== "gone"

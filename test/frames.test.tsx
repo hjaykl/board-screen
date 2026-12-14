@@ -213,3 +213,44 @@ test("B opens the blocker picker: its blockers first, then the rest; enter remov
   expect(set).toEqual([[], ["4"]])
   s.renderer.destroy()
 })
+
+// DEV-3's agent tab was closed: its pane is on the board (rex.block), but Rex has no such agent.
+function stopped(resume: boolean) {
+  const made = filled()
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  const three = roots.get("3")!
+  const labels: Record<string, string> = { ...three.labels, "rex.block": "block:closed" }
+  delete labels.waiting
+  if (resume) labels.resume = JSON.stringify(["claude", "--resume", "conv-3"])
+  roots.set("3", { ...three, labels } as MessageView)
+  return made
+}
+
+test("a stopped agent's thread offers resurrect and re-assign; r asks the runner to resurrect it (DEV-96)", async () => {
+  const f = await frame(100, 18, ["b", "l", "return"], stopped(true))
+  console.log(f)
+  expect(f).toContain("✕ claude stopped · r resurrect · A re-assign")
+  const card = await frame(120, 16, ["b"], stopped(true))
+  expect(card).toMatch(/DEV-3\s+✕ stopped/)
+  const { mkdtempSync, readdirSync, readFileSync } = await import("node:fs")
+  const { tmpdir } = await import("node:os")
+  const { join } = await import("node:path")
+  const dir = mkdtempSync(join(tmpdir(), "frames-state-"))
+  const had = process.env.BOARD_SCREEN_STATE
+  process.env.BOARD_SCREEN_STATE = dir
+  try {
+    const after = await frame(100, 18, ["b", "l", "return", "r"], stopped(true))
+    expect(after).toContain("resurrecting DEV-3's claude")
+    const q = readdirSync(join(dir, "queue"))
+    expect(q.length).toBe(1)
+    expect(JSON.parse(readFileSync(join(dir, "queue", q[0]!), "utf8"))).toEqual({ kind: "resurrect", issue: "3", cwd: "/tmp" })
+  } finally {
+    if (had === undefined) delete process.env.BOARD_SCREEN_STATE
+    else process.env.BOARD_SCREEN_STATE = had
+  }
+})
+
+test("a stopped agent with no conversation to resume offers only re-assign", async () => {
+  const f = await frame(100, 18, ["b", "l", "return"], stopped(false))
+  expect(f).toContain("✕ claude stopped · A re-assign (no conversation to resume)")
+})

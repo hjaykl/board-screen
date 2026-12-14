@@ -27,7 +27,7 @@ export type AgentRow = {
   cwd?: string
   tab?: string
   since?: string // when Rex last saw its state change
-  resume?: { command?: string[] }
+  resume?: { command?: string[]; trusted?: boolean }
 }
 export type Step = { done: boolean; text: string }
 
@@ -115,6 +115,12 @@ export async function spawn(o: { profile: Profile; cwd: string; label: string; b
   return rexDo(args)
 }
 
+/** Opens a background tab labelled `label` that runs `line` (a resumed agent: src/resurrect.ts), in
+ *  the Rex session called `session`, made with this tab as its first when there is none yet. */
+export async function resume(o: { agent: string; cwd: string; label: string; line: string; session: string }): Promise<{ block_id: string; session_id: string }> {
+  return rexDo([join(HERE, "rex/resume.lua"), `agent=${o.agent}`, `label=${o.label}`, `cwd=${o.cwd}`, `session=${o.session}`, `line=${o.line}`])
+}
+
 type Where = { session_id: string; block: { window_id?: string } }
 
 /** Where a block is: Rex looks for it only in the session named, so `hint` (the session it is
@@ -151,6 +157,14 @@ export const answer = (block: string) =>
 
 /** Brings the agent's tab into view: the one place the screen moves Jacob's view, because he asked. */
 export const focus = (row: AgentRow) => rex(["block", "focus", row.block_id, "-s", row.session_id])
+
+/** Brings a pane into view wherever it is (one that's open but runs no agent). False when it's gone. */
+export async function focusBlock(block: string): Promise<boolean> {
+  const at = await findBlock(block)
+  if (!at) return false
+  await rex(["block", "focus", block, "-s", at.session_id])
+  return true
+}
 
 // ---- live steps, from the agent's session file -------------------------------------------------
 

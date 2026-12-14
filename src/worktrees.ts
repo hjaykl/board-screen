@@ -47,7 +47,12 @@ export type Worktree = { path: string; branch: string; base: string | null; crea
 export async function ensure(repo: string, branch: string, base?: string | null, root = ROOT): Promise<Worktree | null> {
   if (!(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
   await git(repo, ["check-ref-format", "--branch", branch])
-  const all = await list(repo)
+  let all = await list(repo)
+  // A worktree whose folder was deleted by hand is still listed until pruned: made again below.
+  if (all.some((c) => c.branch === branch && !existsSync(c.path))) {
+    await git(repo, ["worktree", "prune"])
+    all = await list(repo)
+  }
   const have = all.find((c) => c.branch === branch)
   if (have) return { path: have.path, branch, base: null, created: false }
 

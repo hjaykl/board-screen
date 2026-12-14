@@ -114,6 +114,18 @@ export async function baseOf(repo: string, parent?: string | null): Promise<stri
   return main.branch ?? main.head
 }
 
+/** Whether the repo has a local branch named `branch` (false when `repo` isn't a git checkout). */
+export const hasBranch = (repo: string, branch: string) => hasRef(repo, `refs/heads/${branch}`)
+
+/** The repo's main checkout's folder, or null when `repo` isn't a git checkout. */
+export async function mainCheckout(repo: string): Promise<string | null> {
+  try {
+    return (await list(repo))[0]?.path ?? null
+  } catch {
+    return null
+  }
+}
+
 /** The repo's main branch: main, else master; null when it has neither. */
 export async function mainBranch(repo: string): Promise<string | null> {
   return (await hasRef(repo, "refs/heads/main")) ? "main" : (await hasRef(repo, "refs/heads/master")) ? "master" : null

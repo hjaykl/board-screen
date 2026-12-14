@@ -44,6 +44,10 @@ export type Request =
   // An agent files an issue (`issue new`): in its issue's team and project, labelled from=<its key>,
   // noted in its thread. `needs`: keys (DEV-12) of what the new one waits for. Answered as `thread`.
   | { kind: "file"; issue: string; block?: string; id: string; title: string; body?: string; status: "backlog" | "todo"; needs?: string[] }
+  // A Done issue's resurrected agent's work needs another landing (`issue follow-up`, DEV-828): a
+  // follow-up issue linked to it, which the agent moves onto. Found as `ready` finds its issue; the
+  // runner writes what it made to results/<id>.json for the command to say.
+  | { kind: "followUp"; issue: string; block?: string; text: string; id: string }
   | { kind: "review"; issue: string; cwd: string } // ask the reviewer now (R): a first review
   // Jacob approved (a): with no team stage, land the branch on main (rebase, tests, fast-forward,
   // push if the project says so), then Done; with one, hand it to the team. `drop`: needs he said

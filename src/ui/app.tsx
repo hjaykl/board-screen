@@ -262,6 +262,8 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const resurrect = (i: Issue) => {
     if (watcher.resurrect(i, cwdFor(i)) === "queued") setNote({ text: `resurrecting ${i.key}'s ${i.agent ?? "agent"}` })
   }
+  // Writing to a Done issue brought its agent back (DEV-828): the state line said it would.
+  const revived = (i: Issue) => setNote({ text: `bringing back ${i.agent ?? "its agent"} on ${i.key} with your message (it stays Done)` })
   // Writing to a stopped agent: the message is on the board, and goes to whichever Jacob picks.
   const askStopped = (i: Issue) => {
     const c = watcher.choice(i)
@@ -309,7 +311,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     setChanges(false)
     if (!cmd && !asked) {
       const i = threadIssue
-      return void watcher.message(i, text, forAgent(text, issues)).then((r) => r === "stopped" && askStopped(i))
+      return void watcher.message(i, text, forAgent(text, issues), cwdFor(i)).then((r) => (r === "stopped" ? askStopped(i) : r === "revived" && revived(i)))
     }
     if (!cmd) return void requestChanges(threadIssue, text)
     if (cmd.kind === "agent") {
@@ -330,8 +332,9 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     field.current?.blur()
     setMode("normal")
     const was = hisReview(i)
-    const r = await watcher.requestChanges(i, text, forAgent(text, issues))
+    const r = await watcher.requestChanges(i, text, forAgent(text, issues), cwdFor(i))
     if (r === "stopped") return askStopped(i)
+    if (r === "revived") return revived(i)
     if (was) setNote({ text: `asked for changes on ${i.key}: back to In Progress${r === "sent" ? `, with ${i.agent ?? "its agent"}` : ""}` })
   }
   const editField = async () => {
@@ -700,7 +703,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       ) : mode === "stopped" && revive ? (
         <text fg={t.you} selectable={false}>{fit(`? ${revive.text}`, width - 2)}</text>
       ) : (
-        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{fit(status ? noteLine(status) : hints(view, mode, split, focusThread, changes), width - 2)}</text>
+        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{fit(status ? noteLine(status) : (mode === "insert" && !changes && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(view, mode, split, focusThread, changes), width - 2)}</text>
       )}
     </box>
   )
@@ -719,7 +722,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
   else if (view.kind === "home") body = <Home needs={needs} alerts={watcher.alerts} facts={facts} reason={reason} rows={rows} row={homeRow} width={width} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
-    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} unfolded={unfolded} byId={byId} changes={changes} />
+    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} afterDone={watcher.afterDone(threadIssue)?.line ?? null} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} unfolded={unfolded} byId={byId} changes={changes} />
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
   else if (split && threadIssue) {
     const boardH = focusThread ? 1 : Math.floor(bodyH / 2)
@@ -735,7 +738,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
         <box height={1} flexShrink={0}>
           <text fg={focusThread ? t.accent : t.faint} selectable={false}>{"─".repeat(width)}</text>
         </box>
-        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} unfolded={unfolded} byId={byId} changes={changes} />
+        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} afterDone={watcher.afterDone(threadIssue)?.line ?? null} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} unfolded={unfolded} byId={byId} changes={changes} />
       </box>
     )
   } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={open} empty={boardProject} filtered={!!(filt.query.trim() || filt.team || filt.repo)} />
@@ -1123,6 +1126,7 @@ function Thread(p: {
   store: Store
   live: Live | null
   stopped?: Choice | null // its agent's tab closed: what bringing it back offers
+  afterDone?: string | null // a Done issue whose agent isn't running: what writing to it does (DEV-828)
   reviewing: Live | null
   frame: number
   width: number
@@ -1157,6 +1161,8 @@ function Thread(p: {
         ? { s: "◇ approved: the team has it", c: t.dim }
       : issue.status === "review" && issue.review === "handoff"
         ? { s: `◌ cleared to merge: merges when ${issue.agent ?? "its agent"}'s turn ends`, c: t.dim }
+      : p.afterDone
+        ? { s: p.afterDone, c: t.dim }
       : p.stopped && issue.status !== "review"
         ? { s: stoppedLine(issue.agent ?? "agent", p.stopped), c: t.bad }
       : issue.stuck?.kind === "stopped"

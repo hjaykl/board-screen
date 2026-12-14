@@ -13,7 +13,7 @@ import { maxAgents, startNote, working } from "./starting"
 import { enqueue, ensureRunner, failing, readDown, readStatus, readUpdate, restartRunner, runnerPid } from "./requests"
 import { touchesScreen } from "./update"
 import type { Store } from "./store"
-import { choiceFor, parseResume, RESUME, type Choice } from "./resurrect"
+import { choiceFor, doneHint, doneLine, onWrite, parseResume, RESUME, type Choice } from "./resurrect"
 import { TURN } from "./turns"
 import * as worktrees from "./worktrees"
 
@@ -357,28 +357,47 @@ export class Watcher {
   /** Jacob's message: onto the board, then (by the runner) to the issue's agent if it has one (as
    *  `agentText` when given: his words plus what his @mentions refer to). Writing during his review
    *  is a question: the issue stays In Review, waiting for him (DEV-830); requestChanges() is what
-   *  sends it back. */
-  async message(issue: Issue, text: string, agentText = text): Promise<"sent" | "stopped" | null> {
-    return this.write(issue, text, hisReview(issue) ? questionForWorker(agentText) : agentText, false)
+   *  sends it back. Writing to a Done issue brings its agent back (DEV-828): "revived". `cwd` is the
+   *  issue's repo. */
+  async message(issue: Issue, text: string, agentText = text, cwd?: string): Promise<Written> {
+    return this.write(issue, text, hisReview(issue) ? questionForWorker(agentText) : agentText, false, cwd)
   }
 
   /** Jacob asks for changes (x, /changes): his words go on the board and to the same agent, and an
    *  issue in his review goes back to In Progress, its context intact. Elsewhere it's a message. */
-  async requestChanges(issue: Issue, text: string, agentText = text): Promise<"sent" | "stopped" | null> {
-    if (!hisReview(issue)) return this.message(issue, text, agentText)
-    return this.write(issue, text, changesForWorker(agentText), true)
+  async requestChanges(issue: Issue, text: string, agentText = text, cwd?: string): Promise<Written> {
+    if (!hisReview(issue)) return this.message(issue, text, agentText, cwd)
+    return this.write(issue, text, changesForWorker(agentText), true, cwd)
   }
 
-  private async write(issue: Issue, text: string, agentText: string, changes: boolean): Promise<"sent" | "stopped" | null> {
+  private async write(issue: Issue, text: string, agentText: string, changes: boolean, cwd?: string): Promise<Written> {
     const m = await this.store.reply(issue.id, text, changes ? { kind: "changes" } : undefined)
     const block = this.blockOf(issue)
     if (changes) await this.store.label(issue.id, { status: "progress" }, ["review", "review.fix", "waiting", "waiting.at"])
     else if (issue.waitingYou) await this.store.label(issue.id, {}, ["waiting", "waiting.at"])
-    if (!block) return null
+    const resume = this.choice(issue).resurrect && !(issue.status === "done" && this.store.labelOf(issue.id, "followed"))
+    const what = onWrite({ status: issue.status, block, running: !!block && this.rows.has(block), resume })
+    if (what === "send") {
+      enqueue({ kind: "send", issue: issue.id, text: agentText, ...(m ? { upto: m.id } : {}) })
+      return "sent"
+    }
     // Its tab closed: the screen asks whether to resurrect it or re-assign it, and either gets this.
-    if (!this.rows.has(block)) return "stopped"
-    enqueue({ kind: "send", issue: issue.id, text: agentText, ...(m ? { upto: m.id } : {}) })
-    return "sent"
+    if (what === "ask") return "stopped"
+    // Done, its tab closed by the clear-up: it comes back, told so, with what he wrote (the runner).
+    if (what === "revive" && cwd) return enqueue({ kind: "resurrect", issue: issue.id, cwd }), "revived"
+    return null
+  }
+
+  /** What a Done issue whose agent isn't running says of writing to it (DEV-828): the thread's state
+   *  line, and the status line while he types. Null for any other issue, or one with no agent. */
+  afterDone(issue: Issue): { line: string; hint: string } | null {
+    if (issue.status !== "done" || !issue.agent) return null
+    const block = this.blockOf(issue)
+    if (block && this.rows.has(block)) return null
+    const resume = this.choice(issue).resurrect
+    const f = this.store.labelOf(issue.id, "followed")
+    const followed = f ? this.store.keyOf(f) : null
+    return { line: doneLine(issue.agent, resume, followed), hint: doneHint(issue.agent, resume, followed) }
   }
 
   /** What an issue whose agent stopped (its tab closed, Rex restarted) offers: resurrect it, when
@@ -428,6 +447,10 @@ export class Watcher {
     await focus(row).catch((err) => ((this.local = (err as Error).message), this.changed()))
   }
 }
+
+/** What became of a message to an issue's agent: sent; its tab closed (the screen asks what to do);
+ *  a Done issue's agent being brought back (DEV-828); or nothing (only posted). */
+export type Written = "sent" | "stopped" | "revived" | null
 
 /** Whether the issue waits on Jacob's own review: In Review, past any reviewer agent, not handed
  *  to the team, not landing. */

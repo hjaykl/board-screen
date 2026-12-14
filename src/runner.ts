@@ -41,6 +41,8 @@
 // A stopped agent (its tab closed) can be resurrected (DEV-96, src/resurrect.ts): the runner keeps
 // each running agent's resume record on its issue (label resume), since Rex forgets it with the
 // pane, and opens it again on request, told what Jacob wrote meanwhile (after label sent.upto).
+// That includes a Done issue's agent, which Done's clear-up closed (DEV-828): it comes back told the
+// issue is Done, and work that needs another landing goes on a follow-up issue it moves onto.
 //
 // Stuck agents come to Jacob (DEV-624, src/stuck.ts): on every look it judges whether each issue's
 // agent has stopped making progress (working past the project's limit, waiting at a prompt in its
@@ -61,12 +63,12 @@ import { deliver, Undelivered } from "./deliver"
 import { cwdFor, type Config } from "./config"
 import { runHook, type HookRun } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
-import { andList, branchOf, isOn, needsCompleting, repoOf, sessionName, type Issue } from "./model"
+import { andList, branchOf, isOn, needsCompleting, repoOf, sessionName, splitText, type Issue } from "./model"
 import { pinnedLink } from "./checkout"
 import { done, pending, stateDir, writeAnswer, writeStatus, type Request } from "./requests"
 import { threadMarkdown } from "./thread"
 import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
-import { catchUp, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
+import { catchUp, doneBrief, doneWhere, followUpText, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
 import { approvalNoteForWorker, findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
 import { ASKED, asks, goneFrom, STUCK, STUCK_AT, STUCK_MSG, stuckLabels, stuckNow, workingLimit } from "./stuck"
@@ -637,6 +639,7 @@ export class Runner {
     if (req.kind === "ready") return this.ready(req)
     if (req.kind === "thread") return this.answer(req, () => this.thread(req))
     if (req.kind === "file") return this.answer(req, () => this.file(req))
+    if (req.kind === "followUp") return this.answer(req, () => this.followUp(req))
     const issue = this.issue(req.issue)
     if (!issue) throw new Error("no such issue on the board")
     if (req.kind === "assign") return this.start(issue, req.profile, req.cwd)
@@ -758,7 +761,8 @@ export class Runner {
    *  posted once however often the request is tried) and the issue moves to In Review. */
   private async ready(req: Extract<Request, { kind: "ready" }>) {
     const issue = this.agentIssue(req)
-    if (issue.status === "done" || issue.status === "canceled") throw new Error(`${issue.key} is already ${issue.status}`)
+    if (issue.status === "done") throw new Error(`${issue.key} is already done: work that needs another landing goes on a follow-up issue (\`issue follow-up "what's left"\`), handed off from there`)
+    if (issue.status === "canceled") throw new Error(`${issue.key} is already canceled`)
     const text = req.text.trim()
     if (!text) throw new Error("ready needs a summary of what changed")
     const m = await this.store.reply(issue.id, text, { author: issue.agent ?? "agent", kind: "summary" }, `ready:${req.id}`)
@@ -785,6 +789,54 @@ export class Runner {
       this.fail(`${issue.key} is in review, but its reviewer didn't start, so it's yours: ${(err as Error).message}`)
       await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() }, ["review.fix"])
     }
+  }
+
+  /** A Done issue's agent (brought back by Jacob writing to it) has work that needs another landing
+   *  (DEV-828): a follow-up issue, linked to the Done one (label follows), In Progress with the same
+   *  agent, which moves onto it (its pane, conversation and turn), so its hand-off goes to review
+   *  from there. It works on the Done issue's branch while that's there, else on its own, in a new
+   *  worktree. Made once per request, however often it's tried. */
+  private async followUp(req: Extract<Request, { kind: "followUp" }>): Promise<string> {
+    const issue = this.agentIssue(req)
+    const { title, body } = splitText(req.text)
+    if (!title) throw new Error("follow-up needs a title: what's left")
+    const made = this.store.issues().find((i) => this.store.labelOf(i.id, "follows.req") === req.id)
+    if (!made && issue.status !== "done") throw new Error(`${issue.key} isn't Done: hand off with \`issue ready\`, no follow-up needed`)
+    const done = made ? (this.issue(this.store.labelOf(made.id, "follows") ?? "") ?? issue) : issue
+    const repo = this.repoOf(done)
+    const project = this.projectOf(done)
+    const old = this.store.labelOf(done.id, "branch")
+    const keep = !!old && (await worktrees.hasBranch(repo, old))
+    const l = (k: string) => this.store.labelOf(done.id, k)
+    const follow =
+      made ??
+      (await this.store.createIssue(
+        done.team,
+        followUpText(title, body, done.key),
+        {
+          status: "progress",
+          follows: done.id,
+          "follows.req": req.id,
+          ...(project ? { project } : {}),
+          ...Object.fromEntries((["repo", "agent", "parent", RESUME, SENT_UPTO] as const).flatMap((k) => (l(k) ? [[k, l(k)!]] : []))),
+        },
+        { key: `follow-up:${req.id}` },
+      ))
+    if (!follow) {
+      const why = this.store.error ?? "couldn't create the follow-up issue"
+      this.store.error = null
+      throw new Error(why)
+    }
+    const branch = keep ? old! : branchOf(follow.id)
+    const wt = await this.checkout(follow, repo, branch, done.parent ? branchOf(done.parent) : null, "the follow-up")
+    const block = l("rex.block")
+    // The agent and its open turn move over: its turn's reply goes on the follow-up's thread.
+    await this.store.label(follow.id, { branch, ...(block ? { "rex.block": block, [TURN]: l(TURN) ?? new Date().toISOString() } : {}) })
+    // The conversation is the follow-up's now: writing to the Done issue no longer brings it back.
+    await this.store.label(done.id, { followed: follow.id }, block ? ["rex.block", TURN] : [])
+    await this.store.reply(done.id, `Follow-up: ${follow.key}, ${title}. ${done.agent ?? "Its agent"} carries on there.`, { author: "runner", kind: "follow-up" }, `follow-up-note:${req.id}`)
+    this.log(`opened ${follow.key}, a follow-up to ${done.key}`)
+    return `opened ${follow.key}, a follow-up linked to ${done.key}, and moved you onto it. Work on branch ${branch}${wt ? ` in ${wt.path}` : ""}, commit there, and hand off with \`issue ready "what changed"\`: it goes through review.`
   }
 
   /** What the start rule (src/starting.ts) reads of the board and Rex. */
@@ -897,10 +949,15 @@ export class Runner {
     const command = parseResume(this.store.labelOf(issue.id, RESUME))
     if (!command) throw new Error("it has no conversation to resume (A re-assigns it)")
     const branch = this.store.labelOf(issue.id, "branch")
-    const wt = branch ? await this.checkout(issue, cwd, branch, issue.parent ? branchOf(issue.parent) : null, "the agent") : null
+    // A Done issue's (DEV-828) comes back on its branch while that's there, else in the main checkout.
+    const done = issue.status === "done"
+    const where = done ? doneWhere(!!branch && (await worktrees.hasBranch(cwd, branch))) : branch ? "worktree" : null
+    const wt = where === "worktree" ? await this.checkout(issue, cwd, branch!, issue.parent ? branchOf(issue.parent) : null, "the agent") : null
+    const home = where === "main" ? ((await worktrees.mainCheckout(cwd)) ?? cwd) : cwd
     const replies = await this.store.thread(issue.id)
     const missed = unsent(replies, this.store.labelOf(issue.id, SENT_UPTO))
-    const text = catchUp(missed)
+    const unmerged = done && branch && where === "worktree" ? ((await worktrees.unmerged(cwd, branch).catch(() => null))?.commits ?? 0) : 0
+    const text = done && missed.length ? doneBrief({ key: issue.key, branch, where: where!, dir: wt?.path ?? home, unmerged, messages: missed, cli: ISSUE_CLI }) : catchUp(missed)
     let file: string | null = null
     if (text) {
       const dir = join(this.stateDir ?? stateDir(), "prompts")
@@ -908,7 +965,7 @@ export class Runner {
       file = join(dir, `${issue.id}-${Date.now()}.md`)
       writeFileSync(file, text)
     }
-    const dir = wt?.path ?? cwd
+    const dir = wt?.path ?? home
     const line = resumeShell(command, file)
     // Typed into its old pane only when a shell runs in front there; an agent Rex's list missed, any
     // other program, or not knowing gets a new tab, and the old pane is left as it is.

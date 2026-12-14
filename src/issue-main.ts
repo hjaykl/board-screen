@@ -6,6 +6,11 @@
 //   issue new "title" [--body <text>|-] [--status backlog|todo] [--needs DEV-a]...
 //                                files an issue in this issue's team and project, labelled from=<it>,
 //                                in Backlog unless --status todo, noted in this issue's thread
+//   issue follow-up "what's left"
+//                                a Done issue's agent, brought back by Jacob writing to it, has work
+//                                that needs another landing (DEV-828): a follow-up issue linked to the
+//                                Done one, which this agent moves onto; it says where to work (the
+//                                first line is its title, the rest its text; `-` reads stdin)
 //   issue runner restart         stops the board's runner and starts a new one, from its pinned
 //                                checkout (when the screen says it's failing, or it gave up)
 //   issue runner start [--wait]  starts the runner when none runs (Rex's config runs it, with --wait,
@@ -24,6 +29,7 @@ const USAGE = [
   'usage: issue ready "what changed"   (or: issue ready - < summary.md)',
   "       issue thread [--since <id>]",
   '       issue new "title" [--body "text" | --body - < body.md] [--status backlog|todo] [--needs DEV-a]...',
+  '       issue follow-up "what\'s left"   (a Done issue\'s work that needs another landing; `-` reads stdin)',
   "       issue runner restart",
   "       issue runner start [--wait]",
 ].join("\n")
@@ -69,7 +75,7 @@ if (cmd === "runner") {
     die(`couldn't restart the runner: ${(err as Error).message}`)
   }
 }
-if (cmd !== "ready" && cmd !== "thread" && cmd !== "new") die(cmd ? `no command ${cmd}\n${USAGE}` : USAGE, 2)
+if (cmd !== "ready" && cmd !== "thread" && cmd !== "new" && cmd !== "follow-up") die(cmd ? `no command ${cmd}\n${USAGE}` : USAGE, 2)
 
 const block = process.env.REX_BLOCK || undefined
 const issue = branchIssue()
@@ -82,7 +88,7 @@ async function ask(req: Request & { id: string }, ms = 30000): Promise<never> {
   if (runnerPid() === null) {
     if (req.kind === "thread") die("the board's runner isn't running, so it can't read the thread: `issue runner start` starts it")
     enqueue(req)
-    console.log("issue: queued; the board's runner isn't running, so it's filed when it starts (`issue thread` then shows it)")
+    console.log(`issue: queued; the board's runner isn't running, so it's ${req.kind === "followUp" ? "opened" : "filed"} when it starts (\`issue thread\` then shows it)`)
     process.exit(0)
   }
   const file = enqueue(req)
@@ -100,7 +106,7 @@ async function ask(req: Request & { id: string }, ms = 30000): Promise<never> {
     rmSync(file, { force: true })
     die("the runner is busy and didn't get to it; try again in a minute")
   }
-  console.log(req.kind === "thread" ? "issue: the runner didn't answer in time; try again" : "issue: queued; the runner hasn't answered yet, so check `issue thread` for its \"filed\" note before filing it again")
+  console.log(req.kind === "thread" ? "issue: the runner didn't answer in time; try again" : `issue: queued; the runner hasn't answered yet, so check \`issue thread\` for its ${req.kind === "followUp" ? '"Follow-up:"' : '"filed"'} note before asking again`)
   process.exit(req.kind === "thread" ? 1 : 0)
 }
 
@@ -118,6 +124,12 @@ if (cmd === "new") {
 }
 
 const text = (rest.length === 1 && rest[0] === "-" ? await Bun.stdin.text() : rest.join(" ")).trim()
+if (cmd === "follow-up") {
+  if (!text) die(`follow-up needs a title: what's left\n${USAGE}`, 2)
+  which()
+  // Its answer is where to work; a new worktree's setup can take a while.
+  await ask({ kind: "followUp", issue, ...(block ? { block } : {}), text, id: crypto.randomUUID() }, 120000)
+}
 if (!text) die(`ready needs a summary of what changed\n${USAGE}`, 2)
 which()
 

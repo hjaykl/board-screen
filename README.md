@@ -192,6 +192,29 @@ answer, never a key of its own (in a thread it walks the relation lines).
 
 With no conversation to resume (a pane that never reported one), only re-assign is offered.
 
+### Writing to a Done issue
+
+Done's clear-up closes the agent's tab and removes its worktree, but keeps its conversation
+(label `resume`). Writing in a Done issue's thread brings that agent back, with no question: its
+state line says so before Jacob writes (`✓ done · writing brings claude back (it stays Done)`), and
+so does the status line while he types. It comes back as a resurrect does, in a worktree on the
+issue's branch (made again; the branch stays after Done), or in the repo's main checkout when the
+branch is gone, and its first message says the issue is Done and merged (or how many commits never
+reached main), where it is, and what Jacob wrote. A Done issue with no conversation to resume only
+takes the reply.
+
+The issue stays Done. When the agent's work needs another landing it runs `issue follow-up "what's
+left"`: the board can't reopen a completed task, so the runner opens a follow-up issue In Progress
+(label `follows=<id>`, its text saying which issue it follows), on the Done issue's branch while
+that's there, else its own in a new worktree, and moves the agent onto it (its `rex.block`, `resume`
+and open turn). The command tells the agent where to work; it hands off from there with `issue
+ready`, through review as usual. The Done issue's thread says `Follow-up: DEV-n`, and it's labelled
+`followed=<id>`, so writing to it again posts only (`claude carries on in DEV-n: write there`).
+
+The brought-back agent's tab (and a worktree made again for it) stays after it answers, since Jacob
+may write again; a follow-up's Done clears them up. Closing the tab by hand is fine: writing brings
+it back again.
+
 ### Stuck agents
 
 An agent that stops making progress comes to Jacob by itself, with the reason, rather than him
@@ -560,7 +583,7 @@ src/worktrees.ts an issue's git worktree: made, reused, removed; its diff's size
 src/land.ts      landing an approved branch: rebase, tests, fast-forward, push (test/land.test.ts)
 src/watch.ts     the screen's view of agents: live state and steps; asks the runner, and starts it when none runs
 src/runner.ts    the runner: turns, replies, waiting=you, starting, resurrecting and messaging agents, reviews, clearing up
-src/resurrect.ts a stopped agent: its resume command, what it missed, whether its pane is at a shell, what the screen offers (pure; test/resurrect.test.ts)
+src/resurrect.ts a stopped agent: its resume command, what it missed, whether its pane is at a shell, what the screen offers; a Done issue's agent brought back by writing to it (pure; test/resurrect.test.ts)
 src/events.ts    a thread's event lines (approval, verdict, landing, hand-off) and the card's verdict mark (pure; test/events.test.ts)
 src/review.ts    agent review: the verdict, where it sends the issue, the reviewer's brief (pure; test/review.test.ts)
 src/starting.ts  when work starts: the start rule, the per-project limit, the status line's note, the brief (pure; test/starting.test.ts)

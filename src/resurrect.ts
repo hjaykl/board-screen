@@ -102,3 +102,69 @@ export function stoppedLine(agent: string, c: Choice): string {
 export function stoppedQuestion(key: string, agent: string, c: Choice): string {
   return `${key}'s ${agent} isn't running (its tab was closed); your message is on the board. ${c.resurrect ? "r resurrect it · " : ""}A re-assign · any other key leaves it`
 }
+
+// ---- DEV-828: writing in a Done issue's thread brings its agent back. Done's clear-up closes the
+// agent's tab and drops its rex.block, but keeps its resume label, so the same conversation comes
+// back, told the issue is Done, with Jacob's message. The issue stays Done: work that needs another
+// landing goes on a follow-up issue (`issue follow-up`), since the board can't reopen a completed task.
+
+/** What writing to an issue does once Jacob's message is on the board: send it to its running
+ *  agent, ask whether to bring back one whose tab closed, bring back a Done issue's agent (no
+ *  question: the state line said so before he wrote), or nothing more (no agent, or a Done one with
+ *  no conversation to resume). */
+export type OnWrite = "send" | "ask" | "revive" | "post"
+export function onWrite(o: { status: string; block: string | null; running: boolean; resume: boolean }): OnWrite {
+  if (o.block && o.running) return "send"
+  if (o.status === "done") return o.resume ? "revive" : "post"
+  return o.block ? "ask" : "post"
+}
+
+/** The thread's state line for a Done issue whose agent isn't running: what writing to it will do.
+ *  `followed`: its agent moved onto that follow-up issue, so it doesn't come back here. */
+export function doneLine(agent: string, resume: boolean, followed: string | null = null): string {
+  if (followed) return `✓ done · ${agent} carries on in ${followed}: write there`
+  return resume ? `✓ done · writing brings ${agent} back (it stays Done)` : `✓ done · writing only posts: ${agent} has no conversation to resume`
+}
+
+/** The status line while Jacob writes in a Done issue's thread, before he sends. */
+export function doneHint(agent: string, resume: boolean, followed: string | null = null): string {
+  if (followed) return `enter posts it (${agent} carries on in ${followed}: write there to reach it) · esc stop typing`
+  return resume ? `enter sends it and brings ${agent} back (the issue stays Done) · ctrl+g editor · esc stop typing` : `enter posts it (no agent comes back: ${agent} has no conversation to resume) · esc stop typing`
+}
+
+/** Where a Done issue's agent comes back: in a worktree on its branch while the branch is there
+ *  (made again when the clear-up removed it), else, the branch merged and gone, the repo's main
+ *  checkout. */
+export const doneWhere = (branchExists: boolean): "worktree" | "main" => (branchExists ? "worktree" : "main")
+
+export type DoneFacts = {
+  key: string
+  branch: string | null
+  where: "worktree" | "main"
+  dir: string
+  unmerged: number // the branch's commits not on main: 0 once it landed (or it's gone)
+  messages: Reply[] // what Jacob wrote that it never got
+  cli: string // the board's issue command
+}
+
+/** A Done issue's resurrected agent's first message: the issue is Done (and merged), where it is
+ *  now, what Jacob wrote, and how work that needs another landing goes (a follow-up issue). */
+export function doneBrief(f: DoneFacts): string {
+  const merged = f.unmerged ? `Done, but ${f.branch} has ${f.unmerged} commit${f.unmerged === 1 ? "" : "s"} that never reached main` : "Done and merged"
+  const where =
+    f.where === "worktree"
+      ? `Its worktree was cleared up at Done; you're back in one on ${f.branch}, at ${f.dir}.`
+      : `${f.branch ? `Its branch ${f.branch} is gone, so you're` : "You're"} in the repo's main checkout, ${f.dir}: don't commit there.`
+  const one = f.messages.length === 1
+  return [
+    `${f.key} is ${merged}. ${where}`,
+    `Jacob wrote ${one ? "this" : "these"} in its thread after that:`,
+    ...f.messages.map((m) => m.text.trim()),
+    `If it needs no change that lands, just answer: the issue stays Done. If your work needs another landing, first run \`${f.cli} follow-up "what's left"\`: it opens a follow-up issue linked to ${f.key} (a Done issue can't reopen), moves you onto it and says where to work. Commit there and hand off with \`${f.cli} ready "what changed"\` as usual: it goes through review.`,
+  ].join("\n\n")
+}
+
+/** The follow-up issue's text: its title, that it follows the Done one, and what else was said. */
+export function followUpText(title: string, body: string, key: string): string {
+  return [title, `Follows ${key}, which is Done.`, body].filter(Boolean).join("\n\n")
+}

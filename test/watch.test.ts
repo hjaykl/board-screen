@@ -78,3 +78,42 @@ test("outside Jacob's review, writing and asking for changes are both plain mess
   expect(did).toEqual(["reply: how's it going?", "reply: also this"])
   expect(sent()).toEqual(["how's it going?", "also this"])
 })
+
+// DEV-828: writing in a Done issue's thread brings its agent back, with no question.
+function doneWorld(labels: Record<string, string>) {
+  const state = mkdtempSync(join(tmpdir(), "board-screen-test-"))
+  process.env.BOARD_SCREEN_STATE = state
+  const store = {
+    labelOf: (_id: string, k: string) => labels[k] ?? null,
+    keyOf: (id: string) => `DEV-${id}`,
+    reply: async () => ({ id: "m1" }),
+    label: async () => {},
+  } as unknown as Store
+  const queued = () => {
+    const q = join(state, "queue")
+    try {
+      return readdirSync(q).sort().map((f) => JSON.parse(readFileSync(join(q, f), "utf8")))
+    } catch {
+      return []
+    }
+  }
+  return { watcher: new Watcher(store), queued }
+}
+const done = { ...issue, status: "done" as const, agent: "claude" }
+const resume = JSON.stringify(["claude", "--resume", "c1"])
+
+test("writing to a Done issue (cleared up: no rex.block) queues its agent's resurrect", async () => {
+  const { watcher, queued } = doneWorld({ resume })
+  expect(watcher.afterDone(done)?.line).toBe("✓ done · writing brings claude back (it stays Done)")
+  expect(await watcher.message(done, "merged now do the follow up dotfiles steps", undefined, "/repo")).toBe("revived")
+  expect(queued()).toEqual([{ kind: "resurrect", issue: "15", cwd: "/repo" }])
+})
+
+test("a Done issue with no conversation, or whose agent moved to a follow-up, only takes the reply", async () => {
+  for (const labels of [{}, { resume, followed: "901" }] as Record<string, string>[]) {
+    const { watcher, queued } = doneWorld(labels)
+    expect(await watcher.message(done, "thanks", undefined, "/repo")).toBeNull()
+    expect(queued()).toEqual([])
+  }
+  expect(doneWorld({ resume, followed: "901" }).watcher.afterDone(done)?.line).toBe("✓ done · claude carries on in DEV-901: write there")
+})

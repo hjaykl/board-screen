@@ -510,6 +510,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
         if (homeRow < needs.length) go({ kind: "thread", id: needs[homeRow]!.issue.id })
         else if (rows[homeRow - needs.length]) go({ kind: "board", project: rows[homeRow - needs.length]!.project.slug, tab: "board" })
       } else if (k === "c") setMode("new")
+      else if (k === "y" && target) copy(issueText(target)) // a Needs-you row; a project row has no issue
       return
     }
 

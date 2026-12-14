@@ -140,10 +140,13 @@ test("a plain click copies nothing and leaves nothing selected", async () => {
   expect(selected).toBe(false)
 })
 
-test("y copies the issue on the board, and in a thread the newest message, or the one { } focused", async () => {
+test("y copies the issue on the board or a Needs-you row, and in a thread the newest message, or the one { } focused", async () => {
   const board = await run(120, 16, ["b", "y"])
   expect(board.copied).toEqual(["DEV-2 Write the README"])
   expect(board.after).toContain("› copied 22 characters")
+
+  const home = await run(120, 16, ["y"]) // Home: the first Needs-you row
+  expect(home.copied).toEqual(["DEV-3 Message field keeps history"])
 
   const newest = await run(80, 24, ["b", "l", "l", "return", "y"])
   expect(newest.copied).toEqual([`${LONG}\n\n- one \`code\`\n- two`])

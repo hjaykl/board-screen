@@ -58,7 +58,7 @@ own links the main checkout's `node_modules` (falling back to `npm ci`).
 | its column | label `status`: backlog, todo, progress, review, done (a canceled task is canceled, a completed one done) |
 | what it waits for | its task's needs (`vb tasks needs`): the card's `⊘ DEV-12` (or `⊘ 2`, how many) while any hasn't completed; `B` changes them |
 | done | its task completed, so what needs it turns ready. Final: the board can't reopen a completed task, so more work is a follow-up issue, and In Review is the last column an issue moves back out of |
-| a project | a thread labelled `kind=project` and `project=<slug>`; first line its name; its latest reply is the update Home shows |
+| a project | a thread labelled `kind=project` and `project=<slug>`; first line its name, the rest its description; its latest reply is the update Home and its view show; label `branch=<name>` its branch |
 | an issue's project | label `project=<slug>` |
 | where its agent works | label `repo=<name>`, a folder from `repos`; else `cwd` |
 | its assignee | label `agent=<profile>` (`A`); its agent once started, `rex.block=<pane>`; `start=failed` when its last start failed |
@@ -247,6 +247,7 @@ Labels on a project's root (`vb label <root> review.team=pr` and so on):
 | `review.agent` | agent review (the reviewer after each hand-off): `off`/`false` turns it off (on when unset) |
 | `review.you` | Jacob's review: `off`/`false` turns it off (on when unset), so the reviewer's approval goes on without him |
 | `review.team` | the team stage: anything but `off`/`false` turns it on, so approving goes to the team rather than merging (off when unset) |
+| `branch=<name>` | the project's branch, shown in its view (unset: `main`). Only shown so far: issues still land on their repo's main branch |
 | `push=true` | a landing on main pushes it to `origin` first (so a refused push lands nothing); a sub-issue lands on its parent's branch, which stays local |
 | `agents=<n>` | how many agents may be at work in the project at once (default 3); the rest wait in Todo, oldest first |
 | `test=<command>` | the tests a landing runs (`sh -c`, in the worktree); `none` for none. Unset: the repo's `package.json` test script (installing its packages first in a fresh worktree), else `make test`, else no tests, which the thread says |
@@ -319,6 +320,7 @@ start.log        what `issue runner start --wait` said, started by Rex's config 
 | --- | --- |
 | anywhere | `b` board · `gh` home · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
 | home | `j/k` · `enter` open · `c` new issue · on a Needs-you row, the issue keys (`a`, `gd`, `gt`) |
+| a project | its view: its description and branch, its latest update (the keeper's) and its age, then its board with the board's keys |
 | board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
 | an issue | `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer · `B` what it waits on · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
 | thread | `i` write · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue · `r` walks its Blocked by / Blocks lines, `enter` opens one |

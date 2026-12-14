@@ -46,6 +46,7 @@ export type Project = {
   id: string // its thread's root
   name: string
   about: string
+  branch: string | null // label branch: where its work collects (unset: its issues land on main)
   update: string | null // its latest reply
   updateAt: string | null
 }
@@ -96,7 +97,7 @@ export function toProject(root: MessageView, last: MessageView | null): Project 
   if (root.re !== null || l.kind !== "project" || !l.project || root.deleted) return null
   const { title, body } = splitText(root.text)
   const update = last && !last.deleted ? last : null
-  return { slug: l.project, id: root.id, name: title || l.project, about: body, update: update?.text ?? null, updateAt: update?.createdAt ?? null }
+  return { slug: l.project, id: root.id, name: title || l.project, about: body, branch: l.branch ?? null, update: update?.text ?? null, updateAt: update?.createdAt ?? null }
 }
 
 export function toReply(m: MessageView): Reply | null {
@@ -153,6 +154,12 @@ export function projectRows(projects: Project[], issues: Issue[], working: Set<s
     .filter((r) => r.total > r.done)
 }
 
+/** The first line of a message that says something, its Markdown marks (#, *, -, **) dropped: what
+ *  one line shows of a longer text. */
+export function firstLine(text: string): string {
+  return (text.split("\n").find((l) => l.trim()) ?? "").replace(/^[#>*\s-]+/, "").replace(/\*\*/g, "").trim()
+}
+
 export function ago(iso: string | null, now = Date.now()): string {
   if (!iso) return ""
   const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000))
@@ -207,7 +214,7 @@ export const isOn = (v: string | null) => v !== null && !/^(off|false|no|0)$/i.t
 export function reviewFacts(replies: Reply[]): { summary: string | null; verdict: string | null; reviewer: string | null } {
   const summary = replies.findLast((r) => r.summary)
   const verdict = replies.findLast((r) => r.kind === "review")
-  const first = summary ? (summary.text.trim().split("\n").find((l) => l.trim()) ?? "").replace(/^[#*\s-]+/, "").replace(/\*\*/g, "") : null
+  const first = summary ? firstLine(summary.text) : null
   return { summary: first, verdict: verdict ? (verdict.verdict ?? "unclear") : null, reviewer: verdict?.who ?? null }
 }
 

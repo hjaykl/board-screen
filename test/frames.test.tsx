@@ -93,6 +93,29 @@ test("the board at 120 columns is four columns; at 60 it is one grouped list", a
   expect(narrow).toContain("● you")
 })
 
+test("a project opens on its own view: description and branch, its latest update, then its board (DEV-88)", async () => {
+  const made = filled()
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  roots.set("1", { ...roots.get("1")!, labels: { kind: "project", project: "screen", branch: "proj-screen" }, version: 99 } as MessageView)
+  ;(made.store as any).lastReply.set("1", { id: "9", re: "1", text: "## Field done\nDetails follow", deleted: false, createdAt: new Date(Date.now() - 2 * 3600e3).toISOString() })
+  // Home lists the two that need Jacob first, then the project.
+  const f = await frame(120, 20, ["j", "j", "return"], made)
+  console.log(f)
+  expect(f).toContain("Projects › Board screen")
+  expect(f).toMatch(/The TUI\s+⎇ proj-screen/)
+  expect(f).toMatch(/Field done\s+2h/)
+  expect(f).not.toContain("Details follow")
+  expect(f).toMatch(/Todo.*In Progress.*In Review.*Done/)
+  // All issues has no project head; a project with no update or branch says so plainly.
+  expect(await frame(120, 20, ["b"])).not.toContain("⎇")
+  const bare = await frame(60, 20, ["j", "j", "return"])
+  console.log(bare)
+  expect(bare).toContain("Board screen") // narrow, the header gives the name, not Projects ›
+  expect(bare).toMatch(/The TUI\s+⎇ main/)
+  expect(bare).toContain("No update yet.")
+  expect(bare).toContain("Write the README")
+})
+
 test("an issue's thread has its status line and the message field", async () => {
   const f = await frame(80, 18, ["b", "l", "return"])
   console.log(f)

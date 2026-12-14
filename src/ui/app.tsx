@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, type Config } from "../config"
 import type { History } from "../field"
-import { COLUMNS, ago, blockedMark, blockerChoices, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status } from "../model"
+import { COLUMNS, ago, blockedMark, firstLine, blockerChoices, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status } from "../model"
 import { stoppedLine, stoppedQuestion, type Choice } from "../resurrect"
 import type { Store } from "../store"
 import type { Live, Watcher } from "../watch"
@@ -422,8 +422,8 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
 
   const header = (
     <box height={1} flexDirection="row" paddingLeft={1} paddingRight={1}>
-      <text fg={t.text} attributes={BOLD}>
-        {crumbs(view, projects, byId)}
+      <text fg={t.text} attributes={BOLD} flexShrink={view.kind === "board" ? 0 : 1}>
+        {crumbs(view, projects, byId, width)}
       </text>
       {view.kind === "board" ? <Tabs at={view.tab} /> : null}
       <box flexGrow={1} />
@@ -451,7 +451,10 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     </box>
   )
 
-  const bodyH = height - 2
+  // A project's board opens under the project's head: what it is, its branch, its latest update.
+  const project = view.kind === "board" && boardProject ? (projects.find((p) => p.slug === boardProject) ?? null) : null
+  const head = project && !(split && focusThread) ? <ProjectHead project={project} width={width - 2} /> : null
+  const bodyH = height - 2 - (head ? PROJECT_HEAD : 0)
   let body: React.ReactNode
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
   else if (view.kind === "home") body = <Home needs={needs} facts={facts} rows={rows} row={homeRow} width={width} frame={frame} />
@@ -481,6 +484,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     <box flexDirection="column" width={width} height={height}>
       {header}
       <box flexGrow={1} flexDirection="column" paddingLeft={1} paddingRight={1}>
+        {head}
         {body}
       </box>
       {mode === "new" ? (
@@ -504,9 +508,15 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   )
 }
 
-function crumbs(view: View, projects: Project[], byId: Map<string, Issue>): string {
+/** Where Jacob is, on the top line. Narrow, a project's view gives just its name, so the name isn't
+ *  the part that's cut. */
+function crumbs(view: View, projects: Project[], byId: Map<string, Issue>, width = 120): string {
   if (view.kind === "home") return "Home"
-  if (view.kind === "board") return view.project ? `Projects › ${projects.find((p) => p.slug === view.project)?.name ?? view.project}` : "All issues"
+  if (view.kind === "board" && view.project) {
+    const name = fit(projects.find((p) => p.slug === view.project)?.name ?? view.project, Math.max(12, width - 40))
+    return width < 100 ? name : `Projects › ${name}`
+  }
+  if (view.kind === "board") return "All issues"
   const i = byId.get(view.id)
   return i ? `${i.key}  ${i.title}` : `#${view.id}`
 }
@@ -604,6 +614,36 @@ function Home({ needs, facts, rows, row, width, frame }: { needs: NeedsYou[]; fa
           </box>
         )
       })}
+    </box>
+  )
+}
+
+// ---- A project's head
+
+const PROJECT_HEAD = 3 // its lines, the gap under them included
+
+/** Above a project's board: its description and branch, then its latest update (the keeper's) and
+ *  its age. Two lines and a gap, whatever the width; the name is in the header already. */
+export function ProjectHead({ project, width }: { project: Project; width: number }) {
+  const branch = `⎇ ${project.branch ?? "main"}`
+  const bw = Bun.stringWidth(branch)
+  const about = fit(firstLine(project.about), width - bw - 2)
+  const age = project.updateAt ? `  ${ago(project.updateAt)}` : ""
+  const update = project.update ? firstLine(project.update) : null
+  return (
+    <box flexDirection="column" height={PROJECT_HEAD} flexShrink={0}>
+      <text>
+        <span fg={t.dim}>{pad(about, width - bw)}</span>
+        <span fg={project.branch ? t.text : t.dim}>{branch}</span>
+      </text>
+      {update ? (
+        <text>
+          <span fg={t.text}>{fit(update, width - Bun.stringWidth(age))}</span>
+          <span fg={t.dim}>{age}</span>
+        </text>
+      ) : (
+        <text fg={t.faint}>No update yet.</text>
+      )}
     </box>
   )
 }

@@ -45,7 +45,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const [sel, setSel] = useState<string | null>(null) // the selected issue on a board
   const [homeRow, setHomeRow] = useState(0)
   const [pick, setPick] = useState(0)
-  const [note, setNote] = useState<string | null>(null)
+  const [note, setNote] = useState<Note | null>(null)
   const [ask, setAsk] = useState<{ text: string; yes: () => void } | null>(null) // a yes/no question, in confirm mode
   const [frame, setFrame] = useState(0)
   const pending = useRef("") // the first key of gg, gt, gh, gb
@@ -84,7 +84,8 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const oneList = narrow || tab === "backlog"
   const selected = (sel && flat.find((i) => i.id === sel)) || flat[0] || null
   const threadIssue = view.kind === "thread" ? (byId.get(view.id) ?? null) : split && view.kind === "board" ? selected : null
-  const err = note ?? store.error ?? watcher.error
+  const failure = store.error ?? watcher.error
+  const status: Note | null = note ?? (failure ? { text: failure, bad: true } : null)
   const harness = threadIssue?.agent ? (config.profiles[threadIssue.agent]?.agent ?? threadIssue.agent) : null
   const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness }, history)
 
@@ -124,11 +125,11 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const cwdFor = (i: Issue) => repoCwd(config, store.labelOf(i.id, "repo"))
   // Approving merges (the runner lands it); it asks first when the issue still waits on others.
   const approve = (i: Issue) => {
-    if (i.merging) return setNote(`${i.key} is already being merged`)
+    if (i.merging) return setNote({ text: `${i.key} is already being merged`, bad: true })
     const q = watcher.beforeApprove(i)
-    if (!q) return void watcher.approve(i, cwdFor(i)).then(() => setNote(`approved ${i.key}: merging`))
+    if (!q) return void watcher.approve(i, cwdFor(i)).then(() => setNote({ text: `approved ${i.key}: merging` }))
     field.current?.blur()
-    setAsk({ text: q.question, yes: () => void watcher.approve(i, cwdFor(i), q.drop).then(() => setNote(`approved ${i.key}: merging`)) })
+    setAsk({ text: q.question, yes: () => void watcher.approve(i, cwdFor(i), q.drop).then(() => setNote({ text: `approved ${i.key}: merging` })) })
     setMode("confirm")
   }
   // What Jacob's review row shows: the worker's summary, the reviewer's verdict, the diff's size.
@@ -138,7 +139,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     return { ...f, diff: watcher.diffSize(n.issue, cwdFor(n.issue)) }
   }
   const review = (i: Issue) => {
-    if (watcher.review(i, cwdFor(i))) setNote(`asked ${config.reviewer} to review ${i.key}`)
+    if (watcher.review(i, cwdFor(i))) setNote({ text: `asked ${config.reviewer} to review ${i.key}` })
   }
   const profiles = Object.keys(config.profiles)
   const startPick = () => {
@@ -149,12 +150,12 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     const text = field.current?.plainText.trim() ?? ""
     if (!text || !threadIssue) return
     const cmd = command(text, { profiles })
-    if (cmd?.kind === "bad") return setNote(cmd.why) // the text stays, to be fixed
+    if (cmd?.kind === "bad") return setNote({ text: cmd.why, bad: true }) // the text stays, to be fixed
     msg.history.add(text)
     field.current?.setText("")
     if (!cmd) return void watcher.message(threadIssue, text, forAgent(text, issues))
     if (cmd.kind === "agent") {
-      return void watcher.command(threadIssue, text).then((ok) => ok && setNote(`sent ${text.split(" ")[0]} to ${threadIssue.agent}`))
+      return void watcher.command(threadIssue, text).then((ok) => ok && setNote({ text: `sent ${text.split(" ")[0]} to ${threadIssue.agent}` }))
     }
     if (cmd.name === "edit") return void editField()
     if (cmd.name === "move") return void moveTo(threadIssue, cmd.status)
@@ -258,7 +259,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       return
     }
 
-    if (err) clearErr()
+    if (status) clearErr()
     const k = key.shift && key.name.length === 1 ? key.name.toUpperCase() : key.name
     const seq = pending.current + k
     pending.current = ""
@@ -349,7 +350,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       {mode === "confirm" && ask ? (
         <text fg={t.you}>{fit(`? ${ask.text}  y yes · any other key no`, width - 2)}</text>
       ) : (
-        <text fg={err ? t.bad : t.dim}>{fit(err ? `✕ ${err}` : hints(view, mode, split, focusThread), width - 2)}</text>
+        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim}>{fit(status ? noteLine(status) : hints(view, mode, split, focusThread), width - 2)}</text>
       )}
     </box>
   )
@@ -419,6 +420,11 @@ function hints(view: View, mode: Mode, split: boolean, focusThread: boolean): st
 type ReviewRow = { summary: string | null; verdict: string | null; reviewer: string | null; diff: string | null }
 
 /** A review row's "what": who reviewed it and how, and the diff's size. */
+/** The screen's bottom line when it has something to say: a failure (✕, red) or a progress note
+ *  (what was just done, neutral). */
+export type Note = { text: string; bad?: boolean }
+export const noteLine = (n: Note) => (n.bad ? `✕ ${n.text}` : `› ${n.text}`)
+
 export function reviewWhat(f: ReviewRow): string {
   const v = f.verdict === "approve" ? `✓ ${f.reviewer ?? "agent"} approved` : f.verdict === "changes" ? `✕ ${f.reviewer ?? "agent"}: changes` : f.verdict ? `? ${f.reviewer ?? "agent"}: no verdict` : "no agent review"
   return ["review", v, f.diff].filter(Boolean).join(" · ")

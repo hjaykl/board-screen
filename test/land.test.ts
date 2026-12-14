@@ -143,10 +143,22 @@ test("approving a sub-issue lands it on its parent's branch", async () => {
   expect(git(repo, "rev-parse", "issue-1")).toBe(git(repo, "rev-parse", "issue-2"))
 })
 
-test("a missing branch, or one with nothing new, is refused", async () => {
+test("a missing branch is refused; one with nothing new is already landed, untouched", async () => {
   expect((await land({ root, repo, branch: "issue-9", push: false }).catch((e) => e)).message).toContain("no branch issue-9")
   git(repo, "branch", "issue-3")
-  expect((await land({ root, repo, branch: "issue-3", push: false, test: "none" }).catch((e) => e)).message).toContain("nothing that isn't on main")
+  const main = git(repo, "rev-parse", "main")
+  const r = await land({ root, repo, branch: "issue-3", push: true, test: "exit 1" })
+  expect(r).toMatchObject({ base: "main", to: main, was: main, commits: 0, test: null, pushed: false, already: true })
+  expect(landedText("issue-3", r)).toContain("already on main")
+  expect(existsSync(join(root, "proj", "issue-3"))).toBe(false) // no worktree made for it
+})
+
+test("commits already on main under other hashes land as already there", async () => {
+  git(repo, "cherry-pick", "issue-1")
+  const main = git(repo, "rev-parse", "main")
+  const r = await land({ root, repo, branch: "issue-1", push: false, test: "exit 1" })
+  expect(r).toMatchObject({ commits: 0, already: true, to: main })
+  expect(git(repo, "rev-parse", "main")).toBe(main)
 })
 
 test("the project's tests: its test script (installing first), else make test, else none", () => {
@@ -213,6 +225,22 @@ test("approving lands it and moves it to Done, which clears up its worktree", as
   expect(b.posted.at(-1)?.text).toContain("**Approved and merged**")
   expect(git(repo, "rev-parse", "main")).toBe(git(repo, "rev-parse", "issue-1"))
   expect(existsSync(wt)).toBe(false) // cleared up; the branch stays
+})
+
+test("approving a branch already on main ends in Done, as a merge would", async () => {
+  git(repo, "merge", "-q", "--ff-only", "issue-1") // its agent merged it
+  const main = git(repo, "rev-parse", "main")
+  const b = board({}, { test: "exit 1" }) // never run
+  const r = new Runner(b.store, CONFIG(repo))
+  await r.approve(b.toIssue(), repo)
+  await r.landed()
+  expect(b.issue.labels.status).toBe("done")
+  expect(b.issue.labels.merge).toBeUndefined()
+  expect(b.issue.labels.waiting).toBeUndefined()
+  expect(b.posted.some((p) => p.text.includes("didn't merge"))).toBe(false)
+  expect(b.posted.find((p) => p.labels?.kind === "merged")?.text).toContain("issue-1 is already on main")
+  expect(git(repo, "rev-parse", "main")).toBe(main)
+  expect(existsSync(wt)).toBe(false) // cleared up
 })
 
 test("tests that fail send it back to In Progress with the error in the thread", async () => {

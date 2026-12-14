@@ -320,7 +320,7 @@ export class Runner {
       return this.notLanded(issue, branch, e)
     }
     await this.store.reply(id, landedText(branch, r), { author: "runner", kind: "merged" }, `merged:${id}:${r.to}`)
-    this.log(`landed ${issue.key} on ${r.base} (${r.to.slice(0, 7)})`)
+    this.log(r.already ? `${issue.key} was already on ${r.base}` : `landed ${issue.key} on ${r.base} (${r.to.slice(0, 7)})`)
     await this.toDone(issue, cwd, drop)
   }
 
@@ -484,6 +484,7 @@ export class Runner {
 
 /** The thread's note of a landing. */
 export function landedText(branch: string, r: Landed): string {
+  if (r.already) return `**Approved**: ${branch} is already on ${r.base} (${r.to.slice(0, 7)}), so there was nothing to merge.`
   const tests = r.test ? `the tests passed (\`${r.test.replace(/^\[ -d node_modules \] \|\| [^;]+; /, "")}\`)` : "no tests to run (the project has none: label test=<command> on its root names some)"
   return `**Approved and merged**: ${branch} rebased onto ${r.base}, ${tests}, and ${r.base} fast-forwarded to ${r.to.slice(0, 7)} (${r.commits} commit${r.commits === 1 ? "" : "s"})${r.pushed ? ", pushed to origin" : ""}.`
 }

@@ -7,6 +7,8 @@ import { App } from "../src/ui/app"
 import { Store } from "../src/store"
 import { Watcher } from "../src/watch"
 import type { Config } from "../src/config"
+import { t } from "../src/ui/theme"
+import { RGBA } from "@opentui/core"
 
 process.env.BOARD_URL ??= "http://127.0.0.1:9/api/board"
 process.env.BOARD_TOKEN ??= "test"
@@ -116,4 +118,32 @@ test("a thread opened from the backlog keeps the backlog under it", async () => 
   const f = await frame(80, 18, ["b", "]", "return", "escape"])
   expect(f).toContain("▸ Backlog")
   expect(f).toContain("Backlog view")
+})
+
+test("a progress note on the bottom line is neutral; only a failure gets ✕ in red", async () => {
+  const { store, watcher } = filled()
+  watcher.approve = async () => {} // no board, no runner
+  const s = await testRender(<App store={store} watcher={watcher} config={config} />, { width: 100, height: 16 })
+  const bottom = async (keys: string[]) => {
+    for (const k of keys) {
+      await act(async () => (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
+      await s.renderOnce()
+    }
+    await act(async () => new Promise((r) => setTimeout(r, 10)))
+    await s.renderOnce()
+    const line = s.captureSpans().lines.at(-1)!.spans.filter((x) => x.text.trim())
+    return { text: line.map((x) => x.text).join("").trim(), fg: line[0]!.fg }
+  }
+  const note = await bottom(["j", "return", "a"]) // DEV-4, in Jacob's review
+  expect(note.text).toBe("› approved DEV-4: merging")
+  expect(note.fg).toEqual(RGBA.fromHex(t.text!))
+  expect((await bottom(["j"])).text).not.toContain("approved") // a key clears it
+  await act(async () => {
+    store.error = "the board is unreachable"
+    ;(store as any).changed()
+  })
+  const fail = await bottom([])
+  expect(fail.text).toBe("✕ the board is unreachable")
+  expect(fail.fg).toEqual(RGBA.fromHex(t.bad!))
+  s.renderer.destroy()
 })

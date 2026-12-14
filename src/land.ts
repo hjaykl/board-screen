@@ -31,6 +31,7 @@ export type Landed = {
   commits: number // how many commits landed
   test: string | null // the test command that passed; null when the project has none
   pushed: boolean
+  already: boolean // the branch had nothing that wasn't on base: nothing was rebased, tested or moved
 }
 
 type Run = { code: number; out: string }
@@ -84,7 +85,8 @@ export function testCommand(dir: string): string | null {
 /** Lands `branch` on the branch above it: `parent` (a sub-issue's parent's branch) when that
  *  exists, the same base its review diffed against, else the repo's main branch. Rebase onto it, run the tests (`test`, else what
  *  testCommand finds; "none" for none), fast-forward it, push when `push` and it is main (a
- *  parent's branch stays local: it reaches main when the parent is approved). Throws a LandError
+ *  parent's branch stays local: it reaches main when the parent is approved). A branch with no
+ *  commits that aren't on it already is landed as it is (`already`), skipping all that. Throws a LandError
  *  when anything stops it, with nothing landed. A rebase that conflicts is undone; one that
  *  worked stays on the branch when the tests then fail (they failed on top of main). */
 export async function land(o: { repo: string; branch: string; push: boolean; test?: string | null; testTimeout?: number; remote?: string; root?: string; parent?: string | null }): Promise<Landed> {
@@ -99,6 +101,12 @@ export async function land(o: { repo: string; branch: string; push: boolean; tes
   const push = o.push && !onParent
   if (base === branch) throw new LandError("repo", `${branch} is the main branch itself`)
   const from = await must("repo", `there's no branch ${branch}`, git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`))
+  // Already on base (its agent merged it, say): that is landed, with nothing to do.
+  const ahead = Number(await must("repo", "couldn't count commits", git(repo, "rev-list", "--count", `${base}..${branch}`)))
+  if (ahead === 0) {
+    const at = await must("repo", `couldn't read ${base}`, git(repo, "rev-parse", `refs/heads/${base}`))
+    return { base, from, to: at, was: at, commits: 0, test: null, pushed: false, already: true }
+  }
   // Its worktree (made again if it was removed by hand), where the rebase and the tests run.
   const wt = await worktrees.ensure(repo, branch, null, o.root)
   if (!wt) throw new LandError("repo", `${repo} isn't a git repo`)
@@ -116,7 +124,8 @@ export async function land(o: { repo: string; branch: string; push: boolean; tes
   }
   const to = await must("repo", `couldn't read ${branch}`, git(dir, "rev-parse", "HEAD"))
   const commits = Number(await must("repo", "couldn't count commits", git(repo, "rev-list", "--count", `${was}..${to}`)))
-  if (commits === 0) throw new LandError("repo", `${branch} has nothing that isn't on ${base} already`)
+  // Its commits were on base under other hashes (cherry-picked, rebased there): the rebase dropped them.
+  if (commits === 0) return { base, from, to, was, commits, test: null, pushed: false, already: true }
 
   // The tests, in the worktree, with the runner's own bun on the PATH (a fresh worktree has none),
   // and without the runner's board address and secret: a test never reaches the real board.
@@ -146,5 +155,5 @@ export async function land(o: { repo: string; branch: string; push: boolean; tes
 
   if (at) await must("main", `couldn't fast-forward ${base} in ${at.path}${push ? ` (it is pushed to ${remote}: pull it there by hand)` : ""}`, git(at.path, "merge", "--ff-only", "--quiet", to))
   else await must("main", `couldn't move ${base}`, git(repo, "update-ref", `refs/heads/${base}`, to, was))
-  return { base, from, to, was, commits, test, pushed: push }
+  return { base, from, to, was, commits, test, pushed: push, already: false }
 }

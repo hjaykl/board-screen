@@ -127,6 +127,7 @@ function fakeStore(issues: { id: string; key: string; status: string; labels: La
     error: null as string | null,
     issues: () => issues.map((i) => ({ id: i.id, key: i.key, status: i.status, agent: i.labels.agent ?? null })),
     labelOf: (id: string, k: string) => issues.find((i) => i.id === id)?.labels[k] ?? null,
+    projectLabel: () => null,
     async reply(id: string, text: string, labels: Labels | undefined, key: string) {
       if (!keys.has(key)) posted.push({ id, text, labels, key })
       keys.add(key)

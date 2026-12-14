@@ -5,18 +5,48 @@
 // without agreement, or at an approval, it comes to Jacob. Pure, so it can be tested; the runner
 // (src/runner.ts) does the work.
 //
+// Stages (DEV-180): agent, you (Jacob's review), team (the pull request, DEV-188), in that order. A
+// project turns each on or off with labels on its root: review.agent, review.you, review.team (agent
+// and you on unless off, team off unless on). A stage that's off is skipped; past the last one that's
+// on, with the team stage off, the branch lands (src/land.ts) and the issue goes to Done, so with all
+// off a hand-off goes straight there. Only an approval moves past the agent stage: changes after the
+// last round, no clear verdict or a reviewer that can't start bring it to Jacob whatever the settings.
+//
 // On the issue, while it lasts:
-//   review         the stage: agent (a reviewer has it), you (Jacob's)
+//   review         the stage, who has it: agent (a reviewer), you (Jacob), team;
+//                  handoff: no stage is on and it lands once the worker's turn (its reply) ends
 //   review.block   the reviewer's pane; review.at when its review started (its turn)
 //   review.round   which review this is, from 1
 //   review.fix     the worker is answering a review's findings: its next hand-off is the next round
 //   reviewer       the reviewer's profile
+//   review.asked   Jacob asked for this review (R): its approval comes to him, whatever the stages
 // Its verdict: a reply labelled author=<reviewer profile>, kind=review, verdict=approve|changes.
 
-import type { Issue, Reply } from "./model"
+import { isOn, type Issue, type Reply } from "./model"
 
 export const ROUNDS = 2
-export const REVIEW_LABELS = ["review", "review.block", "review.at", "review.round", "review.fix", "reviewer"]
+export const REVIEW_LABELS = ["review", "review.block", "review.at", "review.round", "review.fix", "review.asked", "reviewer"]
+
+export const STAGES = ["agent", "you", "team"] as const
+export type Stage = (typeof STAGES)[number]
+export type Stages = Record<Stage, boolean>
+const ON_BY_DEFAULT: Stages = { agent: true, you: true, team: false }
+
+/** A project's stages, from its root's labels (`get("review.agent")` and so on). */
+export function stagesOf(get: (key: string) => string | null): Stages {
+  const on = (s: Stage) => {
+    const v = get(`review.${s}`)
+    return v === null || v.trim() === "" ? ON_BY_DEFAULT[s] : isOn(v)
+  }
+  return { agent: on("agent"), you: on("you"), team: on("team") }
+}
+
+/** Where an issue goes once past `from` (null: just handed off): the next stage that's on, or
+ *  land (merge, then Done) when none is left. Past the team stage is the team's (its PR). */
+export function stageAfter(from: Stage | null, s: Stages): Stage | "land" {
+  const rest = from === null ? STAGES : STAGES.slice(STAGES.indexOf(from) + 1)
+  return rest.find((x) => s[x]) ?? "land"
+}
 
 export type Verdict = { verdict: "approve" | "changes" | "unclear"; findings: string }
 

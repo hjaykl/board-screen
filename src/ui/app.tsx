@@ -525,7 +525,11 @@ function mark(i: Issue, live: Live | null, frame: number, reviewing: Live | null
   if (i.merging) return { s: `${SPIN[frame % SPIN.length]} merging`, c: t.working }
   if (i.waitingYou) return { s: "● you", c: t.you }
   if (i.status === "review" && i.review === "team") return { s: "◇ team", c: t.dim }
+  if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", c: t.dim }
   if (reviewing) return { s: `${SPIN[frame % SPIN.length]} reviewing`, c: t.working }
+  // Who has its review, when nothing live says more.
+  if (i.status === "review" && i.review === "you") return { s: "● you", c: t.you }
+  if (i.status === "review" && i.review === "agent") return { s: "◇ reviewer", c: t.dim }
   if (live?.state === "working") return { s: `${SPIN[frame % SPIN.length]} ${i.agent ?? "agent"}`, c: t.working }
   if (live && (live.state === "error" || live.state === "gone") && i.status !== "done") return { s: "✕ stopped", c: t.bad }
   if (i.agent) return { s: `◇ ${i.agent}`, c: t.dim }
@@ -650,6 +654,8 @@ function Thread(p: {
       ? { s: `${SPIN[p.frame % SPIN.length]} ${issue.agent} working · ${ago(new Date(live.since).toISOString())}`, c: t.working }
       : issue.status === "review" && issue.review === "team"
         ? { s: "◇ approved: the team has it", c: t.dim }
+      : issue.status === "review" && issue.review === "handoff"
+        ? { s: `◌ no review stage is on: merges when ${issue.agent ?? "its agent"}'s turn ends`, c: t.dim }
       : issue.waitingYou || (issue.status === "review" && issue.review !== "agent")
         ? { s: issue.status === "review" ? "● your review · a approve · gd diff · write to ask for changes" : "● your turn", c: t.you }
         : live && live.state !== "gone"

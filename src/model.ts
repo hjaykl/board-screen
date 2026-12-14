@@ -33,7 +33,7 @@ export type Issue = {
   parent: string | null
   waitingYou: boolean // the agent's turn ended: Jacob's move
   waitingSince: string | null
-  review: string | null // its review stage (label review): agent (a reviewer has it), you, or team
+  review: string | null // its review stage (label review): agent (a reviewer has it), you, or team; handoff: lands when its agent's turn ends
   merging: boolean // approved, and the runner is landing it (label merge)
   createdAt: string
   version: number
@@ -124,6 +124,7 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
     if (q) out.push({ issue: i, kind: "question", since: q.since, msg: q.msg })
     else if (i.status === "done" || i.status === "canceled" || i.status === "backlog" || i.merging) continue
     else if (i.status === "review" && i.review === "team") continue // a teammate has it (the PR), not Jacob
+    else if (i.status === "review" && i.review === "handoff") continue // lands once its agent's turn ends
     else if (i.waitingYou) out.push({ issue: i, kind: i.status === "review" ? "review" : "reply", since: i.waitingSince ?? i.createdAt })
     else if (i.status === "review" && i.review !== "agent") out.push({ issue: i, kind: "review", since: i.createdAt })
   }

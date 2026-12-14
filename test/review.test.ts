@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Issue, Reply } from "../src/model"
 import { needsYou } from "../src/model"
-import { next, parseVerdict, reviewBrief, verdictText } from "../src/review"
+import { next, parseVerdict, reviewBrief, stageAfter, stagesOf, verdictText } from "../src/review"
 
 test("a verdict is its VERDICT line; the rest are its findings", () => {
   expect(parseVerdict("VERDICT: approve\nTests pass.")).toEqual({ verdict: "approve", findings: "Tests pass." })
@@ -24,6 +24,18 @@ test("changes go to the worker for one more round, then to Jacob; approval goes 
   expect(next({ verdict: "approve", findings: "" }, 1, true)).toBe("you")
   expect(next({ verdict: "unclear", findings: "?" }, 1, true)).toBe("you")
   expect(verdictText(changes, 2, "you")).toContain("no agreement after 2 reviews")
+})
+
+test("a project's stages: agent and you on unless off, team off unless on; off ones are skipped", () => {
+  const s = (labels: Record<string, string>) => stagesOf((k) => labels[k] ?? null)
+  expect(s({})).toEqual({ agent: true, you: true, team: false })
+  expect(s({ "review.agent": "off", "review.you": "false", "review.team": "pr" })).toEqual({ agent: false, you: false, team: true })
+  expect(stageAfter(null, s({}))).toBe("agent")
+  expect(stageAfter("agent", s({}))).toBe("you")
+  expect(stageAfter("you", s({}))).toBe("land")
+  expect(stageAfter(null, s({ "review.agent": "off" }))).toBe("you")
+  expect(stageAfter("agent", s({ "review.you": "off", "review.team": "on" }))).toBe("team")
+  expect(stageAfter(null, s({ "review.agent": "off", "review.you": "off" }))).toBe("land") // all off: straight to Done
 })
 
 const issue = (extra: Partial<Issue> = {}): Issue =>
@@ -79,7 +91,9 @@ class FakeStore {
   posted: { text: string; labels?: Record<string, string> }[] = []
   error: string | null = null
   issues = () => [issue({ status: this.labels.status as any, review: this.labels.review ?? null })]
+  project: Record<string, string> = {} // the project root's labels: its settings
   labelOf = (_id: string, k: string) => this.labels[k] ?? null
+  projectLabel = (_slug: string | null, k: string) => this.project[k] ?? null
   taskState = () => "ready"
   label = async (_id: string, set: Record<string, string>, unset: string[] = []) => {
     Object.assign(this.labels, set)
@@ -181,4 +195,86 @@ test("a hand-off starts the review; changes go to the worker; its next hand-off 
   expect(calls.send).toHaveLength(sends)
   expect(store.labels).toMatchObject({ review: "you", status: "review", waiting: "you" })
   expect(store.posted.at(-1)!.text).toContain("no agreement after 2 reviews")
+})
+
+// ---- per-project stages (DEV-180)
+
+test("with agent review off, a hand-off is Jacob's review straight away", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, config } = setup()
+  store.project["review.agent"] = "off"
+  const runner = new Runner(store as any, config, dir)
+  rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "s1" }, dir)
+  await runner.tick()
+  expect(calls.spawn).toHaveLength(0)
+  expect(store.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+})
+
+test("with your review off, the reviewer's approval goes on to the team stage", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, config } = setup()
+  Object.assign(store.project, { "review.you": "off", "review.team": "pr" })
+  const runner = new Runner(store as any, config, dir)
+  rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "s2" }, dir)
+  await runner.tick()
+  expect(store.labels.review).toBe("agent")
+  rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
+  answers["block:rev1"] = "VERDICT: approve\nLooks right."
+  await runner.tick()
+  await until(() => store.labels.review === "team")
+  expect(store.labels).toMatchObject({ status: "review", review: "team" })
+  expect(store.labels.waiting).toBeUndefined()
+  expect(store.labels["review.block"]).toBeUndefined()
+  expect(store.posted.at(-1)!.text).toContain("your review is off")
+})
+
+test("a review Jacob asked for (R) is his, even with his review off; so is no agreement", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, r, config } = setup()
+  store.project["review.you"] = "off"
+  const runner = new Runner(store as any, config, dir)
+  rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
+  await runner.tick()
+  expect(store.labels["review.asked"]).toBe("1")
+  rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
+  answers["block:rev1"] = "VERDICT: approve\nFine."
+  await runner.tick()
+  await until(() => store.labels.review === "you")
+  expect(store.labels).toMatchObject({ review: "you", waiting: "you" })
+  expect(store.labels["review.asked"]).toBeUndefined()
+})
+
+test("with every stage off, a hand-off lands it and it goes to Done", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, r, config } = setup()
+  Object.assign(store.project, { "review.agent": "off", "review.you": "off", test: "none" })
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+  Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "the work"], { cwd: r.wt, env })
+  const runner = new Runner(store as any, config, dir)
+  // Handed off mid-turn: it waits for the turn to end (landing closes the worker's tab at Done).
+  store.labels["turn.at"] = new Date().toISOString()
+  rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "s3" }, dir)
+  await runner.tick()
+  await runner.landed()
+  expect(store.labels).toMatchObject({ status: "review", review: "handoff" })
+  expect(needsYou([issue({ status: "review", review: "handoff" })])).toEqual([])
+  rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
+  answers["block:w"] = "Handed off."
+  await runner.tick()
+  await until(() => store.labels.merge === "running" || store.labels.status === "done")
+  await runner.landed()
+  expect(store.posted.some((p) => p.text === "Handed off.")).toBe(true)
+  expect(calls.spawn).toHaveLength(0)
+  expect(store.labels.status).toBe("done")
+  expect(store.posted.at(-1)!.text).toContain("**Not reviewed (review is off for this project) and merged**")
+  const head = (ref: string) => Bun.spawnSync(["git", "rev-parse", ref], { cwd: r.dir }).stdout.toString().trim()
+  expect(head("main")).toBe(head("issue-9"))
 })

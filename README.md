@@ -67,10 +67,10 @@ own links the main checkout's `node_modules` (falling back to `npm ci`).
 | its agent's open turn | label `turn.at`: when it started (a message, a start, or the agent working on its own); gone once its reply is posted |
 | an agent's reply | a reply labelled `author=<profile>` (posted by the runner as Jacob: the `agent` caller may only post in `work`), with the turn as its idempotency key |
 | its agent's handoff | a reply labelled `author=<profile>` and `kind=summary` (`issue ready`), shown as `◑ ready for review` |
-| its review | labels `review=agent\|you` (who has it), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.fix` while the worker answers findings |
+| its review | labels `review=agent\|you\|team` (who has it, the card's mark; `handoff` while it waits to land, every stage off), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.fix` while the worker answers findings; `review.asked` when Jacob asked for it (`R`) |
 | a review's verdict | a reply labelled `author=<reviewer profile>`, `kind=review`, `verdict=approve\|changes\|unclear`, `round` |
 | its approval | Jacob's reply `Approved.`; while the runner lands it, labels `merge=running` and `merge.at`; then a reply labelled `author=runner`, `kind=merged` (or `kind=merge-failed`, with the error) |
-| a project's settings | labels on its root: `review.team`, `push`, `test` (Your review) |
+| a project's settings | labels on its root: `review.agent`, `review.you`, `review.team`, `push`, `test` (Project settings) |
 
 ## Agents
 
@@ -127,8 +127,27 @@ and then:
   `review=you`): his review, below.
 
 Findings that can't reach the worker (its tab is gone), and a reviewer that can't start, leave it
-with Jacob too. Moving the issue to done closes a reviewer still at work. Agent review is on for
-every project until per-project settings (DEV-180).
+with Jacob too. Moving the issue to done closes a reviewer still at work.
+
+## Stages
+
+A hand-off goes through the project's review stages in order: **agent** (the reviewer, above),
+**you** (Jacob's review, below), **team** (the pull request, DEV-188). Each is on or off per project
+(labels on its root, below; agent and you are on unless turned off, team is off unless turned on).
+A stage that's off is skipped, and the card's mark says who has the issue (`⠹ reviewing` or
+`◇ reviewer`, `● you`, `◇ team`):
+
+- agent review off: a hand-off is Jacob's review straight away;
+- your review off: the reviewer's approval goes on to the team, or, with no team stage, lands it
+  (the thread says `Approved by the reviewer (your review is off) and merged`);
+- all off: a hand-off lands and goes straight to Done (`Not reviewed … and merged`), once the
+  worker's turn ends so its reply is posted before Done closes its tab (`review=handoff`, `◌ to
+  merge`, meanwhile); with only the team on, it goes straight to the team.
+
+Only an approval moves past the reviewer: changes after its last round, no clear verdict, or a
+reviewer that can't start still come to Jacob, as does a landing that fails for reasons that aren't
+the worker's. So does a review he asked for with `R`, whatever its verdict. `R` works whether agent
+review is on or not.
 
 ## Your review
 
@@ -168,6 +187,8 @@ Labels on a project's root (`vb label <root> review.team=pr` and so on):
 
 | Label | Means |
 | --- | --- |
+| `review.agent` | agent review (the reviewer after each hand-off): `off`/`false` turns it off (on when unset) |
+| `review.you` | Jacob's review: `off`/`false` turns it off (on when unset), so the reviewer's approval goes on without him |
 | `review.team` | the team stage: anything but `off`/`false` turns it on, so approving goes to the team rather than merging (off when unset) |
 | `push=true` | a landing on main pushes it to `origin` first (so a refused push lands nothing); a sub-issue lands on its parent's branch, which stays local |
 | `test=<command>` | the tests a landing runs (`sh -c`, in the worktree); `none` for none. Unset: the repo's `package.json` test script (installing its packages first in a fresh worktree), else `make test`, else no tests, which the thread says |
@@ -176,7 +197,7 @@ Labels on a project's root (`vb label <root> review.team=pr` and so on):
 
 Everything that should happen with the screen closed is the runner's (`src/runner.ts`): noticing a
 turn ended, posting the reply, `waiting=you`, starting agents, sending them messages and commands,
-handing an issue to review when its agent runs `issue ready`, running the reviewer, landing an
+handing an issue to review when its agent runs `issue ready` (to the project's first stage that's on), running the reviewer, landing an
 approved issue, and, at done, completing the issue's task and clearing up. The screen is only the view: once a second it lists
 the agent panes for their live state and steps, and it writes its own board changes (Jacob's
 messages, moves). What it asks of agents goes in a queue the runner works through, so nothing is

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Issue, Reply } from "../src/model"
 import { needsYou } from "../src/model"
-import { next, parseVerdict, reviewBrief, stageAfter, stagesOf, verdictText } from "../src/review"
+import { askedNote, next, parseVerdict, reviewBrief, stageAfter, stagesOf, verdictText } from "../src/review"
 
 test("a verdict is its VERDICT line; the rest are its findings", () => {
   expect(parseVerdict("VERDICT: approve\nTests pass.")).toEqual({ verdict: "approve", findings: "Tests pass." })
@@ -361,4 +361,13 @@ test("a hand-off waiting to land still lands when the worker's tab closes mid-tu
   await runner.landed()
   expect(store.labels.status).toBe("done")
   expect(store.labels.review).toBeUndefined()
+})
+
+test("R's note names what the reviewer runs, and says when it's the worker's own harness and model", () => {
+  const reviewer = { name: "reviewer", profile: { agent: "claude", model: "opus" } }
+  expect(askedNote("DEV-1", reviewer, { agent: "pi" })).toBe("asked reviewer (claude · opus) to review DEV-1")
+  expect(askedNote("DEV-1", reviewer, { agent: "claude", model: "opus", effort: "high" })).toBe("asked reviewer (claude · opus) to review DEV-1: the same harness and model as its worker, so no second opinion")
+  // A worker on its harness's default model: can't tell, so it doesn't say.
+  expect(askedNote("DEV-1", reviewer, { agent: "claude" })).toBe("asked reviewer (claude · opus) to review DEV-1")
+  expect(askedNote("DEV-1", { name: "pi", profile: { agent: "pi" } }, { agent: "pi" })).toBe("asked pi (pi) to review DEV-1")
 })

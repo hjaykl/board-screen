@@ -13,6 +13,7 @@ import { cwdFor as repoCwd, type Config } from "../config"
 import type { History } from "../field"
 import { COLUMNS, FILTER_FIELDS, ago, blockedMark, firstLine, blockerChoices, filterValues, matchesQuery, needsYou, nextStatus, passes, projectRows, reviewFacts, type Filter, type FilterField, type Issue, type NeedsYou, type Project, type Status } from "../model"
 import { stoppedLine, stoppedQuestion, type Choice } from "../resurrect"
+import { askedNote } from "../review"
 import { stuckMark, stuckText } from "../stuck"
 import type { Store } from "../store"
 import { hisReview, type Live, type Watcher } from "../watch"
@@ -177,7 +178,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   // A stuck agent's row says why (src/stuck.ts); one whose tab is gone, what bringing it back offers.
   const reason = (n: NeedsYou) => (n.issue.stuck ? stuckText(n.issue.stuck, { turnAt: n.issue.turnAt, resurrect: watcher.choice(n.issue).resurrect }) : "")
   const review = (i: Issue) => {
-    if (watcher.review(i, cwdFor(i))) setNote({ text: `asked ${config.reviewer} to review ${i.key}` })
+    if (watcher.review(i, cwdFor(i))) setNote({ text: askedNote(i.key, { name: config.reviewer, profile: config.profiles[config.reviewer]! }, i.agent ? (config.profiles[i.agent] ?? null) : null) })
   }
   // A stopped agent (its tab closed) is brought back by writing to it: the question's r resurrects
   // the same conversation, A starts a new one. r is never a key of its own (it walks relation lines).

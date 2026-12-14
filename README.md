@@ -33,7 +33,9 @@ A repo's entry is its folder, or `{ "path": "~/Dev/x", "worktreeSetup": "uv sync
 that can't carry its own setup script (below).
 
 `reviewer` is the profile that reviews (`R`); left out, a profile named `reviewer`, else
-`defaultProfile`. Make it another model or harness than the workers', for a second opinion.
+`defaultProfile`. Make it another model or harness than the workers', for a second opinion. `R`'s
+note names what it runs (`asked reviewer (claude · opus) to review DEV-445`) and says when that is
+the issue's worker's own harness and model (a worker on its harness's default model can't be told apart).
 
 Only the channels named as teams are read or written. Never name `work`: the dispatcher acts on
 its tasks.

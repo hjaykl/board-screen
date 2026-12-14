@@ -24,6 +24,7 @@
 //                  through its fix round too
 // Its verdict: a reply labelled author=<reviewer profile>, kind=review, verdict=approve|changes.
 
+import type { Profile } from "./agents"
 import { isOn, type Issue, type Reply } from "./model"
 
 export const ROUNDS = 2
@@ -48,6 +49,16 @@ export function stagesOf(get: (key: string) => string | null): Stages {
 export function stageAfter(from: Stage | null, s: Stages): Stage | "land" {
   const rest = from === null ? STAGES : STAGES.slice(STAGES.indexOf(from) + 1)
   return rest.find((x) => s[x]) ?? "land"
+}
+
+/** `R`'s note: who reviews, on what (`reviewer (claude · opus)`), and when that's the same harness
+ *  and model as the issue's worker, so a same-model review isn't taken for a second opinion. A
+ *  profile with no model runs its harness's default, which the screen can't know: never "same". */
+export function askedNote(key: string, reviewer: { name: string; profile: Profile }, worker: Profile | null): string {
+  const p = reviewer.profile
+  const what = [p.agent, p.model, p.effort].filter(Boolean).join(" · ")
+  const same = worker && p.model && worker.agent === p.agent && worker.model === p.model
+  return `asked ${reviewer.name} (${what}) to review ${key}${same ? ": the same harness and model as its worker, so no second opinion" : ""}`
 }
 
 export type Verdict = { verdict: "approve" | "changes" | "unclear"; findings: string }

@@ -63,10 +63,11 @@ import { runHook, type HookRun } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
 import { andList, branchOf, isOn, needsCompleting, sessionName, type Issue } from "./model"
 import { pinnedLink } from "./checkout"
-import { done, pending, stateDir, writeStatus, type Request } from "./requests"
+import { done, pending, stateDir, writeAnswer, writeStatus, type Request } from "./requests"
+import { threadMarkdown } from "./thread"
 import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
 import { catchUp, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
-import { findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
+import { approvalNoteForWorker, findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
 import { ASKED, asks, goneFrom, STUCK, STUCK_AT, STUCK_MSG, stuckLabels, stuckNow, workingLimit } from "./stuck"
 import { judge, replyKey, TURN } from "./turns"
@@ -395,6 +396,19 @@ export class Runner {
     // An approval moves on to the project's next stage, unless Jacob asked for this review (R): then
     // it's his. Anything else that isn't the worker's is his whatever the stages.
     const asked = this.store.labelOf(issue.id, "review.asked") !== null
+    // An approval's note goes to the worker as information (DEV-1280), so a non-blocking finding
+    // isn't lost. It opens the worker's turn first: its answer isn't a request for changes, and a
+    // landing waits for that turn to end (onward: handoff), as for the turn it handed off in.
+    if (v.verdict === "approve" && v.findings && worker && this.rows.has(worker)) {
+      await this.store.label(issue.id, { [TURN]: now })
+      try {
+        await this.toAgent(worker, approvalNoteForWorker(reviewer, round, v.findings, ISSUE_CLI))
+        this.log(`sent ${issue.key}'s approval note to its agent`)
+      } catch (err) {
+        await this.store.label(issue.id, {}, [TURN])
+        this.fail(`couldn't send ${issue.key}'s approval note to its agent (it's in the thread): ${(err as Error).message}`)
+      }
+    }
     if (to === "you" && v.verdict === "approve" && !asked) {
       await this.store.label(issue.id, {}, ["review.block", "review.at", "review.fix"])
       return this.onward(issue, "agent")
@@ -620,6 +634,8 @@ export class Runner {
 
   async handle(req: Request) {
     if (req.kind === "ready") return this.ready(req)
+    if (req.kind === "thread") return this.answer(req, () => this.thread(req))
+    if (req.kind === "file") return this.answer(req, () => this.file(req))
     const issue = this.issue(req.issue)
     if (!issue) throw new Error("no such issue on the board")
     if (req.kind === "assign") return this.start(issue, req.profile, req.cwd)
@@ -630,6 +646,7 @@ export class Runner {
     const block = this.blockOf(issue)
     if (!block || !this.rows.has(block)) throw new Error(`${issue.key}'s agent isn't running`)
     // A /command is pasted unchecked: the agent's transcript keeps it in a form of its own.
+    if (req.kind !== "send" && req.kind !== "command") throw new Error(`no request ${(req as { kind: string }).kind}`) // a newer version's: refused, not sent as a message
     if (req.kind === "command") return void this.toAgent(block, req.text, { check: false }).catch((err) => this.fail(`couldn't send ${issue.key} ${req.text}: ${(err as Error).message}`))
     // A message opens a turn first, so the turn's end is after it. Delivering waits while someone
     // types in the agent's prompt: not something the runner's looks wait on.
@@ -669,11 +686,77 @@ export class Runner {
     this.log(`sent ${issue.key} a message`)
   }
 
+  /** The issue an agent's request is about: the one whose agent runs in its pane (with `reviewer`,
+   *  or whose reviewer does), else its branch's (`req.issue`). */
+  private agentIssue(req: { issue: string; block?: string }, reviewer = false): Issue {
+    const mine = (i: Issue) => this.blockOf(i) === req.block || (reviewer && this.store.labelOf(i.id, "review.block") === req.block)
+    const issue = (req.block ? this.store.issues().find(mine) : undefined) ?? this.issue(req.issue)
+    if (!issue) throw new Error(req.block ? `no issue has the agent in ${req.block}` : "no such issue on the board")
+    return issue
+  }
+
+  /** Who in the issue's thread an agent's request is from: its reviewer when it runs in the
+   *  reviewer's pane, else its agent. */
+  private authorOf(issue: Issue, block?: string): string {
+    if (block && this.store.labelOf(issue.id, "review.block") === block) return this.store.labelOf(issue.id, "reviewer") ?? this.config.reviewer
+    return issue.agent ?? "agent"
+  }
+
+  /** Answers an agent's request (`issue thread`, `issue new`) in answers/<id>.json, which its
+   *  `issue` prints: what it did, or why it couldn't. A refusal is the agent's to act on, not the
+   *  runner's error. */
+  private async answer(req: { kind: string; id: string; issue: string }, fn: () => Promise<string>) {
+    try {
+      writeAnswer(req.id, { ok: true, text: await fn() }, this.stateDir)
+    } catch (err) {
+      const error = (err as Error).message
+      writeAnswer(req.id, { ok: false, error }, this.stateDir)
+      this.log(`refused an agent's ${req.kind} (#${req.issue || "?"}): ${error}`)
+    }
+  }
+
+  /** The issue's thread as Markdown, for its agent (`issue thread`). */
+  private async thread(req: Extract<Request, { kind: "thread" }>): Promise<string> {
+    const issue = this.agentIssue(req, true)
+    return threadMarkdown(issue, await this.store.thread(issue.id), req.since)
+  }
+
+  /** An agent files an issue (`issue new`): in its issue's team and project (and repo), labelled
+   *  from=<its key>, waiting on `needs`, and noted in its issue's thread. Made once however often the
+   *  request is tried. Refused from an issue that's done or canceled. */
+  private async file(req: Extract<Request, { kind: "file" }>): Promise<string> {
+    const from = this.agentIssue(req, true)
+    if (from.status === "done" || from.status === "canceled") throw new Error(`${from.key} is ${from.status}, so nothing is filed from it`)
+    const title = req.title.replace(/\s+/g, " ").trim()
+    if (!title) throw new Error("a new issue needs a title")
+    if (req.status !== "backlog" && req.status !== "todo") throw new Error(`a new issue goes in backlog or todo, not ${req.status}`)
+    const needs = (req.needs ?? []).map((k) => {
+      const want = k.trim().replace(/^#/, "").toUpperCase()
+      const n = this.issue(want)
+      if (!n) throw new Error(`no issue ${k} on the board`)
+      return n.id
+    })
+    const project = this.projectOf(from)
+    const repo = this.store.labelOf(from.id, "repo")
+    const labels = { status: req.status, from: from.key, ...(project ? { project } : {}), ...(repo ? { repo } : {}) }
+    const body = req.body?.trim()
+    const made = await this.store.createIssue(from.team, body ? `${title}\n\n${body}` : title, labels, { needs, key: `file:${req.id}` })
+    if (!made) {
+      const why = this.store.error ?? "couldn't create the issue"
+      this.store.error = null // said once, in the answer
+      throw new Error(why)
+    }
+    this.log(`${from.key}'s agent filed ${made.key}`)
+    const noted = await this.store.reply(from.id, `filed ${made.key}: ${title}`, { author: this.authorOf(from, req.block), kind: "filed", filed: made.id }, `filed:${req.id}`)
+    if (!noted) this.store.error = null
+    const where = req.status === "backlog" ? "Backlog" : "Todo"
+    return `filed ${made.key}: ${title} (${where}${project ? `, project ${project}` : ""})${noted ? "" : `; couldn't note it in ${from.key}'s thread`}`
+  }
+
   /** The agent says its work is finished: its summary goes on the thread (labelled kind=summary,
    *  posted once however often the request is tried) and the issue moves to In Review. */
   private async ready(req: Extract<Request, { kind: "ready" }>) {
-    const issue = (req.block ? this.store.issues().find((i) => this.blockOf(i) === req.block) : undefined) ?? this.issue(req.issue)
-    if (!issue) throw new Error(req.block ? `no issue has the agent in ${req.block}` : "no such issue on the board")
+    const issue = this.agentIssue(req)
     if (issue.status === "done" || issue.status === "canceled") throw new Error(`${issue.key} is already ${issue.status}`)
     const text = req.text.trim()
     if (!text) throw new Error("ready needs a summary of what changed")

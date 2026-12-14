@@ -1,6 +1,9 @@
 #!/bin/sh
 # What an agent runs to tell the board about its issue (src/issue-main.ts):
 #   issue ready "what changed"   the work is finished: In Review, with the summary on its thread
+#   issue thread [--since <id>]  print the issue's thread as Markdown
+#   issue new "title" [--body …] [--status backlog|todo] [--needs DEV-a]
+#                                file an issue in this one's team and project (Backlog by default)
 #   issue runner restart         stop the board's runner and start a new one
 #   issue runner start [--wait]  start the runner if none runs (Rex's config, when its server starts)
 # It needs no board secret: the runner does the board's part.

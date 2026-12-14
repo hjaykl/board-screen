@@ -200,3 +200,11 @@ test("the runner starts an assigned Todo issue whose blockers completed, and mar
   // no profile named ghost: it can't start, so it's marked and left alone
   expect(labelled).toEqual([{ start: "failed" }])
 })
+
+test("the brief teaches issue thread and issue new next to issue ready (DEV-1280)", () => {
+  const brief = workerBrief({ issue: { key: "DEV-1", title: "T", body: "" }, replies: [], blockers: [], worktree: null, cli: "/x/bin/issue" })
+  expect(brief).toContain("`/x/bin/issue thread`")
+  expect(brief).toContain('`/x/bin/issue new "title" --body "what and why"`')
+  expect(brief).toContain("Backlog")
+  expect(brief.indexOf("ready")).toBeLessThan(brief.indexOf("issue thread"))
+})

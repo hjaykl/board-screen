@@ -1,8 +1,10 @@
 // How the screen and the runner talk, through files in the state folder
 // ($XDG_STATE_HOME/board-screen, or $BOARD_SCREEN_STATE):
-//   queue/<time>-<id>.json  what the screen asks of agents (start, resurrect or message one, review, clear up); the
-//                           runner does each in order and deletes it, so nothing is lost while the
-//                           runner is busy or restarting
+//   queue/<time>-<id>.json  what the screen asks of agents (start, resurrect or message one, review, clear up),
+//                           and agents of the board (`issue ready|thread|new`); the runner does each in
+//                           order and deletes it, so nothing is lost while the runner is busy or restarting
+//   answers/<id>.json       the runner's answer to an agent's `issue thread` or `issue new`, which its
+//                           `issue` prints and deletes
 //   runner.lock             the running runner's process id: one runner at a time
 //   runner.json             the runner's heartbeat and its latest error, which the screen shows
 //   runner.starting         when a starter last started one (a short claim, so two don't race)
@@ -15,7 +17,7 @@
 // moves itself to new code after a merge (src/update.ts).
 
 import { execFile, spawn } from "node:child_process"
-import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { closeTab } from "./agents"
@@ -34,6 +36,12 @@ export type Request =
   // The agent says its work is finished (`issue ready`): its summary is posted and the issue moves
   // to In Review. Its issue is the one whose agent runs in `block`, else `issue` (from its branch).
   | { kind: "ready"; issue: string; block?: string; text: string; id: string }
+  // An agent reads its issue's thread (`issue thread`, DEV-1280): the runner answers in
+  // answers/<id>.json (writeAnswer), as Markdown, only the messages after `since` when given.
+  | { kind: "thread"; issue: string; block?: string; id: string; since?: string }
+  // An agent files an issue (`issue new`): in its issue's team and project, labelled from=<its key>,
+  // noted in its thread. `needs`: keys (DEV-12) of what the new one waits for. Answered as `thread`.
+  | { kind: "file"; issue: string; block?: string; id: string; title: string; body?: string; status: "backlog" | "todo"; needs?: string[] }
   | { kind: "review"; issue: string; cwd: string } // ask the reviewer now (R): a first review
   // Jacob approved (a): with no team stage, land the branch on main (rebase, tests, fast-forward,
   // push if the project says so), then Done; with one, hand it to the team. `drop`: needs he said
@@ -77,6 +85,38 @@ export function pending(dir = stateDir()): Queued[] {
 }
 
 export const done = (q: Queued) => rmSync(q.file, { force: true })
+
+// ---- answers to an agent's request (`issue thread`, `issue new`): answers/<id>.json, which the
+// agent's `issue` prints and deletes
+
+export type Answer = { ok: true; text: string } | { ok: false; error: string }
+const answerFile = (id: string, dir: string) => join(dir, "answers", `${id.replace(/[^\w-]/g, "")}.json`)
+
+/** How long an answer nobody read is kept: the asker gave up waiting long before. */
+const ANSWER_KEPT = 10 * 60_000
+
+export function writeAnswer(id: string, a: Answer, dir = stateDir(), now = Date.now()) {
+  const d = join(dir, "answers")
+  mkdirSync(d, { recursive: true })
+  for (const name of readdirSync(d)) {
+    try {
+      if (now - statSync(join(d, name)).mtimeMs > ANSWER_KEPT) rmSync(join(d, name), { force: true })
+    } catch {}
+  }
+  writeAtomic(answerFile(id, dir), JSON.stringify(a))
+}
+
+/** The runner's answer to request `id`, taken (its file deleted); null while there's none. */
+export function takeAnswer(id: string, dir = stateDir()): Answer | null {
+  const f = answerFile(id, dir)
+  try {
+    const a = JSON.parse(readFileSync(f, "utf8")) as Answer
+    rmSync(f, { force: true })
+    return a
+  } catch {
+    return null
+  }
+}
 
 // ---- one runner at a time
 

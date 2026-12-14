@@ -373,3 +373,54 @@ test("R's note names what the reviewer runs, and says when it's the worker's own
   expect(askedNote("DEV-1", { name: "claude", profile: { agent: "claude" } }, { agent: "claude" })).toBe("asked claude (claude) to review DEV-1: the same harness and model as its worker, so no second opinion")
   expect(askedNote("DEV-1", { name: "pi", profile: { agent: "pi" } }, { agent: "claude" })).toBe("asked pi (pi) to review DEV-1")
 })
+
+// ---- DEV-1280: an approval's note reaches the worker
+
+test("the reviewer's approval note goes to the worker as information, and its answer isn't a request for changes", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, config } = setup()
+  const runner = new Runner(store as any, config, dir, undefined, { deliver: async (row, text) => void calls.send.push({ b: row.block_id, text }) })
+  rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "n1" }, dir)
+  await runner.tick()
+  rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
+  answers["block:rev1"] = "VERDICT: approve\nTests pass.\n- src/a.ts:9 could be a follow-up."
+  await runner.tick()
+  await until(() => store.labels.review === "you")
+  expect(calls.send).toHaveLength(1)
+  expect(calls.send[0]).toMatchObject({ b: "block:w" })
+  expect(calls.send[0].text).toContain("approved your work on this issue (review 1), with a note:")
+  expect(calls.send[0].text).toContain("src/a.ts:9 could be a follow-up.")
+  expect(calls.send[0].text).toContain("not a request for changes")
+  expect(calls.send[0].text).toContain("bin/issue new")
+  expect(store.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(store.labels["turn.at"]).toBeDefined() // its answer is a turn the runner opened
+
+  // The worker answers: still in Jacob's review, its reply on the thread.
+  rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
+  await runner.tick()
+  expect(store.labels).toMatchObject({ status: "review", review: "you" })
+  rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
+  answers["block:w"] = "Noted; filed DEV-12 for it."
+  await runner.tick()
+  await until(() => !store.labels["turn.at"])
+  expect(store.posted.at(-1)).toMatchObject({ text: "Noted; filed DEV-12 for it.", labels: { author: "claude" } })
+  expect(store.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+})
+
+test("an approval with nothing to say, or with no worker running, sends nothing", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, config } = setup()
+  const runner = new Runner(store as any, config, dir, undefined, { deliver: async (row, text) => void calls.send.push({ b: row.block_id, text }) })
+  rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "q1" }, dir)
+  await runner.tick()
+  rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
+  answers["block:rev1"] = "VERDICT: approve"
+  await runner.tick()
+  await until(() => store.labels.review === "you")
+  expect(calls.send).toHaveLength(0)
+  expect(store.labels["turn.at"]).toBeUndefined()
+})

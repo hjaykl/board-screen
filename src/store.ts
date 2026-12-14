@@ -208,8 +208,11 @@ export class Store {
     this.changed()
   }
 
-  async createIssue(team: Team, title: string, labels: Record<string, string>): Promise<Issue | null> {
-    const r = await this.attempt("couldn't create the issue", () => this.team.tasks.create(team.channel, { text: title, labels: { status: "todo", ...labels } }))
+  /** `o.needs`: the task IDs it waits for; `o.key`: an idempotency key, so a retry makes it once. */
+  async createIssue(team: Team, title: string, labels: Record<string, string>, o: { needs?: string[]; key?: string } = {}): Promise<Issue | null> {
+    const r = await this.attempt("couldn't create the issue", () =>
+      this.team.tasks.create(team.channel, { text: title, labels: { status: "todo", ...labels }, ...(o.needs?.length ? { needs: o.needs } : {}), ...(o.key ? { id: o.key } : {}) }),
+    )
     if (!r) return null
     this.take(r.task)
     return toIssue(r.task, this.teams)

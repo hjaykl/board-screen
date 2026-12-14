@@ -1,19 +1,32 @@
 // The agents' side of the board (bin/issue): an agent says what it has done to its issue.
 //   issue ready "what changed"   the work is finished: the summary is posted to the issue's thread
 //                                and the issue moves to In Review (`-` reads the summary from stdin)
+//   issue thread [--since <id>]  prints the issue's thread as Markdown, each message under who wrote
+//                                it and its ID (--since: only the messages after that one)
+//   issue new "title" [--body <text>|-] [--status backlog|todo] [--needs DEV-a]...
+//                                files an issue in this issue's team and project, labelled from=<it>,
+//                                in Backlog unless --status todo, noted in this issue's thread
 //   issue runner restart         stops the board's runner and starts a new one, from its pinned
 //                                checkout (when the screen says it's failing, or it gave up)
 //   issue runner start [--wait]  starts the runner when none runs (Rex's config runs it, with --wait,
 //                                when the Rex server starts: it waits up to a minute for Rex to answer)
 // It never talks to the board itself (agents have no board secret): it asks the runner through the
-// queue (src/requests.ts), then waits a little to say whether the runner did it. Its issue is the
+// queue (src/requests.ts), then waits a little to say whether the runner did it; `thread` and `new`
+// wait for its answer (answers/<id>.json). Its issue is the
 // one whose agent runs in this pane ($REX_BLOCK, the issue's rex.block), else its branch issue-<n>.
 
 import { execFileSync } from "node:child_process"
-import { existsSync } from "node:fs"
-import { enqueue, ensureRunner, readDown, readStatus, restartRunner, runnerPid, waitForRex } from "./requests"
+import { existsSync, rmSync } from "node:fs"
+import { parseNew, parseThread } from "./issue-args"
+import { enqueue, ensureRunner, readDown, readStatus, restartRunner, runnerPid, takeAnswer, waitForRex, type Request } from "./requests"
 
-const USAGE = 'usage: issue ready "what changed"   (or: issue ready - < summary.md)\n       issue runner restart\n       issue runner start [--wait]'
+const USAGE = [
+  'usage: issue ready "what changed"   (or: issue ready - < summary.md)',
+  "       issue thread [--since <id>]",
+  '       issue new "title" [--body "text" | --body - < body.md] [--status backlog|todo] [--needs DEV-a]...',
+  "       issue runner restart",
+  "       issue runner start [--wait]",
+].join("\n")
 const die = (why: string, code = 1): never => {
   console.error(`issue: ${why}`)
   process.exit(code)
@@ -56,13 +69,57 @@ if (cmd === "runner") {
     die(`couldn't restart the runner: ${(err as Error).message}`)
   }
 }
-if (cmd !== "ready") die(cmd ? `no command ${cmd}\n${USAGE}` : USAGE, 2)
-const text = (rest.length === 1 && rest[0] === "-" ? await Bun.stdin.text() : rest.join(" ")).trim()
-if (!text) die(`ready needs a summary of what changed\n${USAGE}`, 2)
+if (cmd !== "ready" && cmd !== "thread" && cmd !== "new") die(cmd ? `no command ${cmd}\n${USAGE}` : USAGE, 2)
 
 const block = process.env.REX_BLOCK || undefined
 const issue = branchIssue()
-if (!block && !issue) die("can't tell which issue this is: not in an agent's Rex pane, nor on a branch issue-<n>")
+const which = () => {
+  if (!block && !issue) die("can't tell which issue this is: not in an agent's Rex pane, nor on a branch issue-<n>")
+}
+
+/** Asks the runner and prints its answer (`thread`, `new`), waiting up to `ms` for it. */
+async function ask(req: Request & { id: string }, ms = 30000): Promise<never> {
+  if (runnerPid() === null) {
+    if (req.kind === "thread") die("the board's runner isn't running, so it can't read the thread: `issue runner start` starts it")
+    enqueue(req)
+    console.log("issue: queued; the board's runner isn't running, so it's filed when it starts (`issue thread` then shows it)")
+    process.exit(0)
+  }
+  const file = enqueue(req)
+  for (let waited = 0; waited < ms; waited += 200) {
+    const a = takeAnswer(req.id)
+    if (a?.ok) {
+      console.log(a.text)
+      process.exit(0)
+    }
+    if (a) die(a.error)
+    await Bun.sleep(200)
+  }
+  // Not taken yet: a thread read later is no use, so it goes; a new issue is still filed.
+  if (req.kind === "thread" && existsSync(file)) {
+    rmSync(file, { force: true })
+    die("the runner is busy and didn't get to it; try again in a minute")
+  }
+  console.log(req.kind === "thread" ? "issue: the runner didn't answer in time; try again" : "issue: queued; the runner hasn't answered yet, so check `issue thread` for its \"filed\" note before filing it again")
+  process.exit(req.kind === "thread" ? 1 : 0)
+}
+
+if (cmd === "thread") {
+  const a = parseThread(rest)
+  if (typeof a === "string") throw die(`${a}\n${USAGE}`, 2)
+  which()
+  await ask({ kind: "thread", issue, ...(block ? { block } : {}), id: crypto.randomUUID(), ...a })
+}
+if (cmd === "new") {
+  const a = await parseNew(rest)
+  if (typeof a === "string") throw die(`${a}\n${USAGE}`, 2)
+  which()
+  await ask({ kind: "file", issue, ...(block ? { block } : {}), id: crypto.randomUUID(), title: a.title, status: a.status, ...(a.body ? { body: a.body } : {}), ...(a.needs.length ? { needs: a.needs } : {}) })
+}
+
+const text = (rest.length === 1 && rest[0] === "-" ? await Bun.stdin.text() : rest.join(" ")).trim()
+if (!text) die(`ready needs a summary of what changed\n${USAGE}`, 2)
+which()
 
 const asked = Date.now()
 const file = enqueue({ kind: "ready", issue, ...(block ? { block } : {}), text, id: crypto.randomUUID() })

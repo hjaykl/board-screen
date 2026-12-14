@@ -103,6 +103,16 @@ export function findingsForWorker(reviewer: string, round: number, findings: str
   ].join("\n\n")
 }
 
+/** What the worker is sent when the reviewer approves with a note: information, not a request for
+ *  changes (DEV-1280). It may file what deserves work of its own (`issue new`). */
+export function approvalNoteForWorker(reviewer: string, round: number, note: string, cli: string): string {
+  return [
+    `A reviewer (${reviewer}) approved your work on this issue (review ${round}), with a note:`,
+    note,
+    `This is for your information, not a request for changes: the issue has moved on, so don't commit to its branch. If something in the note deserves work of its own, file it with \`${cli} new "title" --body "what and why"\` (it goes to Backlog, noted in this thread). Then a short reply is enough.`,
+  ].join("\n\n")
+}
+
 /** The reviewer's brief: the issue and what Jacob said about it (not the worker's replies: a fresh
  *  context), where the work is, and how to answer. On a later round, the last findings and the
  *  worker's answer, so it checks those rather than starting over. */
@@ -125,7 +135,7 @@ export function reviewBrief(o: {
     o.last
       ? `This is review ${o.round} of ${ROUNDS}. The last review asked for:\n\n${o.last.findings}\n\nThe worker answered:\n\n${o.last.answer}\n\nCheck those were fixed, or soundly declined; raise anything new only if it matters.`
       : "",
-    "End with your verdict as your final message. Its first line is exactly one of:\nVERDICT: approve\nVERDICT: changes\nFor changes, then the findings as a short list, most important first: what's wrong, where (file:line), and why it matters. Leave out nits and style. For approve, a few lines on what you checked.",
+    "End with your verdict as your final message. Its first line is exactly one of:\nVERDICT: approve\nVERDICT: changes\nFor changes, then the findings as a short list, most important first: what's wrong, where (file:line), and why it matters. Leave out nits and style. For approve, a few lines on what you checked, then any finding that doesn't block it but deserves a follow-up: it goes to the worker as a note.",
   ]
     .filter(Boolean)
     .join("\n\n")

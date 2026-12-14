@@ -213,6 +213,22 @@ issue stays In Progress. `issue` needs no board secret: it finds its issue from 
 through the queue, then waits a few seconds to say whether the runner did it (or that it is queued,
 when no runner runs).
 
+That command is an agent's only way to the board (DEV-1280), and the brief teaches two more:
+
+- **`issue thread [--since <id>]`** prints the issue's thread as Markdown: the issue, then each
+  message under who wrote it (with `hand-off` or `review: approve` where it is one), when, and its
+  ID; `--since` shows only what came after that message. So an agent reads Jacob's earlier messages
+  and the reviewer's verdicts, which it otherwise never sees whole.
+- **`issue new "title" [--body …|--body -] [--status backlog|todo] [--needs DEV-a]`** files an
+  issue in the agent's issue's team and project (and repo), labelled `from=DEV-n`, waiting on what
+  `--needs` names, and noted in the original thread (`filed DEV-x: title`, labelled `kind=filed`).
+  It goes to Backlog unless `--status todo`: agents propose, Jacob commits. Refused from an issue
+  that's done or canceled.
+
+Both work from the reviewer's pane too (as the reviewer). The runner answers each in
+`<state>/answers/<id>.json`, which `issue` prints and deletes; it waits up to 30 s. With no runner,
+`thread` fails and `new` is queued (filed when it starts).
+
 ## Agent review
 
 When an agent hands off (`issue ready`), or on `R` on an issue (or `/review` in its thread) at any
@@ -231,6 +247,11 @@ and then:
   findings and the worker's summary;
 - **approved, changes at review 2, or no clear verdict:** it comes to Jacob (`● you`, In Review,
   `review=you`): his review, below.
+
+An approval with anything under its verdict line (what the reviewer checked, a non-blocking
+finding) also goes to the worker, as information: "approved, with a note", told not to commit and
+to file what deserves its own work with `issue new`. The runner opens the worker's turn for it, so
+its answer isn't taken for Jacob asking for changes, and a landing waits for that turn to end.
 
 Findings that can't reach the worker (its tab is gone), and a reviewer that can't start, leave it
 with Jacob too. Moving the issue to done closes a reviewer still at work.
@@ -407,7 +428,8 @@ down is the one thing missed.
 State, in `$XDG_STATE_HOME/board-screen` (`$BOARD_SCREEN_STATE` moves it):
 
 ```
-queue/*.json     what the screen (or an agent's `issue ready`) asked, oldest first; deleted once done
+queue/*.json     what the screen (or an agent's `issue ready|thread|new`) asked, oldest first; deleted once done
+answers/*.json   the runner's answer to an agent's `issue thread` or `issue new`; `issue` prints and deletes it
 runner.lock      the running runner's process id
 runner.json      its heartbeat and latest error
 runner.starting  when a starter last started one (a 20 s claim)
@@ -519,7 +541,8 @@ src/requests.ts  the screen↔runner queue, the runner's lock and heartbeat, sta
 src/supervise.ts the runner's supervisor: restarts after a crash, with backoff, and gives up (test/supervise.test.ts)
 src/checkout.ts  the runner's own pinned checkouts (test/update.test.ts)
 src/update.ts    the runner moving itself to new code after a merge: the check, the trial, the hand-over (test/update.test.ts)
-src/issue-main.ts  bin/issue, the agents' side: `issue ready` hands an issue to review via the queue; `issue runner start|restart`
+src/issue-main.ts  bin/issue, the agents' side: `issue ready` hands an issue to review via the queue; `issue thread|new` (src/issue-args.ts); `issue runner start|restart`
+src/thread.ts    an issue's thread as Markdown, for `issue thread` (pure; test/issue.test.ts)
 src/ui/          the screen (OpenTUI React)
 rex/             the Lua scripts rex do runs
 test/            bun tests; seed.ts and peek.ts fill and read the test/screen channel

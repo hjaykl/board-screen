@@ -122,6 +122,7 @@ export function workerBrief(p: { issue: Pick<Issue, "key" | "title" | "body">; r
     wt ? `This folder is your own git worktree, on branch ${wt.branch}${wt.base ? ` (from ${wt.base})` : ""}: commit your work there. Other agents work in other worktrees of the repo.` : "",
     "Work in this folder. Messages from Jacob reach you here, sent from his board. When you finish a turn, end with a short reply for him: it is posted to the issue's thread. If you need a decision from him, ask it as your last message.",
     `When the work is finished (committed, tests passing), hand it off by running \`${p.cli} ready "what changed"\`: the issue moves to In Review with that summary posted to its thread, so write it for Jacob's review (what changed, how you checked it, anything left). Only you can say it is finished: a turn that ends without it leaves the issue In Progress, so don't run it while you still have a question or work left.`,
+    `The board is reached only through that command. \`${p.cli} thread\` prints this issue's thread as it stands, with Jacob's messages and the reviewer's notes (\`--since <id>\` for only what came after a message). \`${p.cli} new "title" --body "what and why"\` files a follow-up issue in this one's team and project, noted in this thread: it goes to Backlog (Jacob decides what's next; \`--status todo\` only when he asked for it), and \`--needs DEV-n\` says what it waits on. File what you find that's out of this issue's scope rather than doing it here.`,
   ]
     .filter(Boolean)
     .join("\n\n")

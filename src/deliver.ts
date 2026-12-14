@@ -12,7 +12,6 @@
 import { readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-// A namespace, read at call time: tests that mock ./agents leave this module whole.
 import * as agents from "./agents"
 
 const CLI = join(homedir(), ".config/rex/agents/cli.lua")

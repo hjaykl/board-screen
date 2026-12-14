@@ -96,12 +96,17 @@ const yourReview = (at?: string) => ({ review: "you", status: "review", ...waits
 /** An issue's status once its agent runs: In Progress, unless it was further on. */
 const onceStarted = (s: Status): Status => (s === "todo" || s === "backlog" ? "progress" : s)
 
-/** What the runner asks Rex, swappable in tests. `pane`: its own pane ($REX_BLOCK), whose closing
+/** Everything the runner asks Rex, swappable in tests (which pass fakes here rather than mocking
+ *  src/agents.ts for the whole test process). `pane`: its own pane ($REX_BLOCK), whose closing
  *  stops it; none when it runs outside Rex. */
 export type RunnerDeps = {
   pane: string | null
   listAgents: () => Promise<AgentRow[]>
   paneExists: (block: string) => Promise<boolean>
+  // A new agent's tab (a worker's or a reviewer's), a pane's last finished reply, a tab closed.
+  spawn: typeof spawn
+  answer: (block: string) => Promise<string>
+  closeTab: (block: string, hint?: string) => Promise<boolean>
   // Resurrecting an agent (DEV-96): a new tab running a resume line, what runs in front in a pane
   // (null when it's gone), a line typed into an open pane (false when it's gone), a pane brought into view.
   resume: typeof resume
@@ -149,7 +154,7 @@ export class Runner {
     private worktreeRoot = worktrees.ROOT,
     deps: Partial<RunnerDeps> = {},
   ) {
-    this.deps = { pane: null, listAgents, paneExists, resume, foreground, typeInto, focusBlock, deliver, ...deps }
+    this.deps = { pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, ...deps }
   }
 
   /** Looks once a second until stopped. Never two looks at once: a slow start waits for the last. */
@@ -322,7 +327,7 @@ export class Runner {
    *  reviewer's review. */
   private async lastReply(issue: Issue, block: string, state: string, what: "reply" | "review"): Promise<string> {
     try {
-      return (await answer(block)).trim()
+      return (await this.deps.answer(block)).trim()
     } catch (err) {
       if (state !== "gone") this.fail(`couldn't read ${issue.key}'s ${what}: ${(err as Error).message}`)
       return ""
@@ -409,7 +414,7 @@ export class Runner {
     if (!m) return // the store's error says why; the review stays open, so the next look tries again
     this.log(`posted ${issue.key}'s review ${round}: ${v.verdict}`)
     // Kept when its verdict couldn't be read, so its tab still shows it.
-    if (text || state !== "done") await closeTab(block, this.rows.get(block)?.session_id).catch((err) => this.fail(`couldn't close ${issue.key}'s reviewer tab: ${(err as Error).message}`))
+    if (text || state !== "done") await this.deps.closeTab(block, this.rows.get(block)?.session_id).catch((err) => this.fail(`couldn't close ${issue.key}'s reviewer tab: ${(err as Error).message}`))
     const now = new Date().toISOString()
     const toYou = () => this.store.label(issue.id, yourReview(now), ["review.block", "review.at", "review.fix", "review.asked"])
     // An approval moves on to the project's next stage, unless Jacob asked for this review (R): then
@@ -459,7 +464,7 @@ export class Runner {
     const base = await worktrees.baseOf(repo, parent)
     const brief = reviewBrief({ issue, replies: await this.store.thread(issue.id), branch: wt.branch, base, round, last })
     const at = new Date().toISOString()
-    const r = await spawn({ profile, cwd: wt.path, label: `${issue.key} review`, brief, session: sessionName(issue, this.parentOf(issue)) })
+    const r = await this.deps.spawn({ profile, cwd: wt.path, label: `${issue.key} review`, brief, session: sessionName(issue, this.parentOf(issue)) })
     await this.store.label(issue.id, { review: "agent", "review.block": r.block_id, "review.at": at, "review.round": String(round), reviewer: name, status: "review", branch: wt.branch, ...(asked ? { "review.asked": "1" } : {}) }, [...WAITING, "review.fix", ...(asked ? [] : ["review.asked"])])
     this.log(`started ${name} reviewing ${issue.key} (review ${round})`)
   }
@@ -908,7 +913,7 @@ export class Runner {
     const replies = await this.store.thread(issue.id)
     const brief = workerBrief({ issue, replies, blockers: await this.blockerWork(issue), worktree: wt, cli: ISSUE_CLI })
     const started = new Date().toISOString()
-    const r = await spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: sessionName(issue, this.parentOf(issue)) })
+    const r = await this.deps.spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: sessionName(issue, this.parentOf(issue)) })
     const status = onceStarted(issue.status)
     const upto = replies.at(-1)?.id
     await this.store.label(issue.id, { agent: profileName, "rex.block": r.block_id, [TURN]: started, ...(wt ? { branch: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), status }, [...WAITING, "start", RESUME, ...(upto ? [] : [SENT_UPTO])])
@@ -1064,14 +1069,14 @@ export class Runner {
     }
     if (block) {
       try {
-        await closeTab(block, this.rows.get(block)?.session_id)
+        await this.deps.closeTab(block, this.rows.get(block)?.session_id)
         await this.store.label(issue.id, {}, ["rex.block", TURN])
       } catch (err) {
         return fail("its tab didn't close", err)
       }
     }
     const reviewer = this.store.labelOf(issue.id, "review.block")
-    if (reviewer) await closeTab(reviewer, this.rows.get(reviewer)?.session_id).catch((err) => fail("its reviewer's tab didn't close", err))
+    if (reviewer) await this.deps.closeTab(reviewer, this.rows.get(reviewer)?.session_id).catch((err) => fail("its reviewer's tab didn't close", err))
     if (REVIEW_LABELS.some((k) => this.store.labelOf(issue.id, k))) await this.store.label(issue.id, {}, REVIEW_LABELS)
     if (branch) await worktrees.remove(cwd, branch).catch((err) => fail("its worktree stays", err))
     this.log(`cleared up after ${issue.key}`)

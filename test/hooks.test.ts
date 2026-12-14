@@ -1,7 +1,7 @@
 // A repo's hooks (src/hooks.ts): the "worktree created" setup found and run in the right folder with
 // the right variables, the config's command when the repo has no script, and a failing setup
 // stopping the agent's start (Rex and the board faked; git real).
-import { expect, mock, test } from "bun:test"
+import { expect, test } from "bun:test"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -63,13 +63,14 @@ test("a repo's config entry is its folder, or { path, worktreeSetup }", () => {
 // ---- the runner: the setup runs before the agent starts, and a failing one stops it
 
 const spawned: any[] = []
-mock.module("../src/agents", () => ({
+// What the runner asks Rex, faked (its RunnerDeps): passed to each Runner below.
+const rex = {
   listAgents: async () => [],
   answer: async () => "",
   spawn: async (o: any) => (spawned.push({ ...o, node_modules: existsSync(join(o.cwd, "node_modules")) }), { block_id: `block:${spawned.length}`, session_id: "s" }),
   closeTab: async () => true,
   paneExists: async () => true,
-}))
+}
 
 const issue = { id: "7", key: "DEV-7", title: "Do it", body: "", status: "todo", project: null, agent: null, parent: null, waitingYou: false, waitingSince: null, review: null, needs: [], createdAt: "2026-12-14T10:00:00Z", version: 1, team: { channel: "dev", key: "DEV", name: "Dev" } } as unknown as Issue
 
@@ -112,7 +113,7 @@ test("a new worktree is set up before its agent starts", async () => {
   const { enqueue } = await import("../src/requests")
   const w = world()
   writeFileSync(join(w.tmp, "ok"), "")
-  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root)
+  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root, rex)
   enqueue({ kind: "assign", issue: "7", profile: "claude", cwd: w.repo }, w.state)
   await runner.tick()
   await runner.started()
@@ -134,7 +135,7 @@ test("a sub-issue with no repo of its own starts in its parent's repo, from its 
   w.store.labelOf = (id: string, k: string) => (id === "6" ? ((parent as any)[k] ?? null) : (w.store.labels[k] ?? null))
   mkdirSync(w.state, { recursive: true })
   // cwd is elsewhere: a start there would be the wrong folder.
-  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { proj: w.repo }, cwd: temp("elsewhere") }, w.state, w.root)
+  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { proj: w.repo }, cwd: temp("elsewhere") }, w.state, w.root, rex)
   await runner.tick()
   await runner.started()
   expect(spawned).toHaveLength(1)
@@ -145,7 +146,7 @@ test("a failing setup stops the start and says why in the thread; started again,
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const w = world()
-  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root)
+  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root, rex)
   enqueue({ kind: "assign", issue: "7", profile: "claude", cwd: w.repo }, w.state)
   await runner.tick()
   await runner.started()
@@ -173,7 +174,7 @@ test("a repo with no script uses its config entry's worktreeSetup", async () => 
   const { enqueue } = await import("../src/requests")
   const w = world("")
   const hooks = { [w.repo]: { worktreeSetup: 'echo "$BOARD_BRANCH" > from-config' } }
-  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { proj: w.repo }, hooks, cwd: w.repo }, w.state, w.root)
+  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { proj: w.repo }, hooks, cwd: w.repo }, w.state, w.root, rex)
   enqueue({ kind: "assign", issue: "7", profile: "claude", cwd: w.repo }, w.state)
   await runner.tick()
   await runner.started()
@@ -191,7 +192,7 @@ test("an assigned issue in Todo starts by itself, briefed with what its finished
   w.store.taskState = () => "completed"
   mkdirSync(w.state, { recursive: true })
   w.store.thread = async () => [{ id: "s", who: "pi", agent: true, kind: "summary", summary: true, text: "Laid the groundwork.", at: "", version: 1 }]
-  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root)
+  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root, rex)
   await runner.tick()
   await runner.tick() // already starting: not started twice
   await runner.started()

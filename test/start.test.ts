@@ -4,7 +4,8 @@ import { expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { claimStart, ensureRunner, lock, runnerPid, runnerSession, START_GRACE, unlock } from "../src/requests"
+import { claimStart, lock, runnerPid, START_GRACE, unlock } from "../src/requests"
+import { ensureRunner, runnerSession } from "../src/start"
 import { runnerMark } from "../src/ui/app"
 
 const fresh = () => mkdtempSync(join(tmpdir(), "board-start-"))

@@ -23,7 +23,8 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, rmSync } from "node:fs"
 import { parseNew, parseThread } from "./issue-args"
-import { enqueue, ensureRunner, readDown, readStatus, restartRunner, runnerPid, takeAnswer, waitForRex, type Request } from "./requests"
+import { enqueue, readDown, readStatus, runnerPid, takeAnswer, type Request } from "./requests"
+import { ensureRunner, restartRunner, waitForRex } from "./start"
 
 const USAGE = [
   'usage: issue ready "what changed"   (or: issue ready - < summary.md)',

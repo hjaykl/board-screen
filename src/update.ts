@@ -21,7 +21,8 @@ import { readFileSync, realpathSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { closeTab } from "./agents"
 import { changedFiles, headOf, isAncestor, keysBetween, mainSha, pin, pinnedLink, prepareNext, slots } from "./checkout"
-import { alive, openRunnerTab, readStatus, readUpdate, runnerPid, writeAtomic, writeUpdate, type Update } from "./requests"
+import { alive, clearTrialError, readStatus, readTrialError, readUpdate, retakeLock, runnerPid, writeUpdate, type Update } from "./requests"
+import { openRunnerTab } from "./start"
 
 /** What only the screen loads: a change to nothing else leaves the runner where it is. */
 export const SCREEN_ONLY = [/^src\/ui\//, /^src\/main\.tsx$/, /^src\/watch\.ts$/]
@@ -72,22 +73,18 @@ export async function tryHandover(o: TrialOpts): Promise<TrialResult> {
   const poll = o.poll ?? 500
   const me = process.pid
   const base: Update = { to: o.to, from: o.from, phase: "trying", at: Date.now(), old: me, oldBlock: o.block ?? null }
-  rmSync(join(o.dir, "runner.trial-error.json"), { force: true })
+  clearTrialError(o.dir)
   writeUpdate(base, o.dir)
   let block: string | null = null
   let pid: number | null = null
   const trialError = () => {
-    try {
-      const e = JSON.parse(readFileSync(join(o.dir, "runner.trial-error.json"), "utf8")) as { sha: string; error: string }
-      return e.sha === o.to ? e.error : null
-    } catch {
-      return null
-    }
+    const e = readTrialError(o.dir)
+    return e?.sha === o.to ? e.error : null
   }
   const failed = async (why: string): Promise<TrialResult> => {
     writeUpdate({ ...base, phase: "failed", error: why, at: Date.now() }, o.dir)
     // The lock back first, so nothing can start a runner in the gap, then the new one stopped.
-    writeAtomic(join(o.dir, "runner.lock"), String(me))
+    retakeLock(o.dir, me)
     if (pid !== null && pid !== me && alive(pid)) {
       process.kill(pid, "SIGTERM")
       for (let i = 0; i < 50 && alive(pid); i++) await Bun.sleep(100)

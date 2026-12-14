@@ -4,7 +4,8 @@ import { execFileSync } from "node:child_process"
 import { homedir, tmpdir } from "node:os"
 import { loadConfig } from "../src/config"
 import { historyPath } from "../src/field"
-import { enqueue, RUNNER_SESSION, stateDir } from "../src/requests"
+import { enqueue, stateDir } from "../src/requests"
+import { RUNNER_SESSION } from "../src/start"
 
 /** Runs `fn` with `vars` unset, as a test that forgot them (or cleared them) would. */
 function without<T>(vars: string[], fn: () => T): T {

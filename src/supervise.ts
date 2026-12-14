@@ -14,9 +14,8 @@
 // mid-hand-over, DEV-1278) it's the runner, and its crashes are restarted like any other. The crash's error goes to
 // runner.trial-error.json for the old one to report.
 
-import { rmSync } from "node:fs"
 import { join } from "node:path"
-import { alive, readUpdate, stateDir, writeAtomic, type Down } from "./requests"
+import { alive, clearDown, readUpdate, stateDir, writeDown, writeTrialError, type Down } from "./requests"
 
 /** How long to wait before each restart, by its place in the run of crashes (each within WINDOW of
  *  the one before): the first, the second, the third and after. */
@@ -103,7 +102,7 @@ export async function supervise(o: SuperviseOpts): Promise<number> {
       const why = crashLine(tail) || (signal ? `killed by ${signal}` : `exited with ${code}`)
       // A trial's crash: the old runner is still there, and reports it.
       if (o.trial && onTrial(dir, o.trial)) {
-        writeAtomic(join(dir, "runner.trial-error.json"), JSON.stringify({ sha: o.trial, error: why, at: Date.now() }))
+        writeTrialError({ sha: o.trial, error: why, at: Date.now() }, dir)
         log(`the new version crashed on trial (${why}); the old runner stays`)
         return 1
       }
@@ -112,7 +111,7 @@ export async function supervise(o: SuperviseOpts): Promise<number> {
       const wait = afterCrash(crashes, now, o.backoff, o.window)
       if (wait === null) {
         const down: Down = { error: why, at: now, crashes: crashes.filter((t) => now - t < (o.window ?? WINDOW)).length, block: process.env.REX_BLOCK || null }
-        writeAtomic(join(dir, "runner.down.json"), JSON.stringify(down))
+        writeDown(down, dir)
         log(`it crashed ${down.crashes} times within ${Math.round((o.window ?? WINDOW) / 60000)} minutes, so it stays down: ${why}. \`issue runner restart\` (gr) starts it again`)
         return 1
       }
@@ -138,7 +137,7 @@ export const onTrial = (dir: string, sha: string) => {
 if (import.meta.main) {
   const here = new URL("..", import.meta.url).pathname
   const dir = stateDir()
-  rmSync(join(dir, "runner.down.json"), { force: true })
+  clearDown(dir)
   const code = await supervise({ argv: [process.execPath, join(here, "src/runner-main.ts")], dir, trial: process.env.BOARD_RUNNER_TRIAL || null })
   process.exit(code)
 }

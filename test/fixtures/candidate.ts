@@ -1,7 +1,8 @@
 // A stand-in for a new version's runner, for test/update.test.ts: takes the lock over from the old
 // runner (BOARD_RUNNER_TAKEOVER) as runner-main does, then writes a heartbeat as the runner does,
 // behaving as `mode` says: clean, error (its looks fail), crash (it dies), never (never takes the lock).
-import { holdLock, runnerPid, writeStatus } from "../../src/requests"
+import { runnerPid, writeStatus } from "../../src/requests"
+import { holdLock } from "../../src/start"
 
 const [dir, mode] = process.argv.slice(2) as [string, string]
 if (mode === "never") setInterval(() => {}, 1000)

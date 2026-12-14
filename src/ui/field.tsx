@@ -1,0 +1,110 @@
+// The message field's keys and its suggestion list. The App's key handler runs before the text
+// area's, so it asks `onKey` first while Jacob types: up/down walk the history at the field's top
+// and bottom lines, and while a list of @ or / suggestions is open, up/down (ctrl+p/n) choose,
+// tab or enter take one and esc closes it.
+
+import type { KeyEvent, TextareaRenderable } from "@opentui/core"
+import { useMemo, useRef, useState } from "react"
+import { History, accept, suggest, tokenAt, type FieldContext, type Suggestion, type Token } from "../field"
+import { fit, pad, t } from "./theme"
+
+export type Popup = { items: Suggestion[]; at: number; kind: "@" | "/" }
+
+export function useField(ref: React.RefObject<TextareaRenderable | null>, ctx: FieldContext, history?: History) {
+  const hist = useMemo(() => history ?? new History(), [history])
+  const [tok, setTok] = useState<Token | null>(null)
+  const [at, setAt] = useState(0)
+  const closed = useRef<string | null>(null) // the token esc closed, so it stays closed until it changes
+  const items = tok ? suggest(tok, ctx) : []
+  const popup: Popup | null = tok && items.length ? { items, at: Math.min(at, items.length - 1), kind: tok.kind } : null
+
+  const sync = () => {
+    const ta = ref.current
+    if (!ta) return
+    const next = tokenAt(ta.plainText, indexOf(ta.plainText, ta.cursorOffset))
+    const id = next && `${next.start}:${next.kind}${next.query}`
+    if (id !== closed.current) closed.current = null
+    const shown = next && !closed.current ? next : null
+    if (shown?.start !== tok?.start || shown?.query !== tok?.query || shown?.kind !== tok?.kind) setAt(0)
+    setTok(shown)
+  }
+
+  const set = (text: string, cursor = text.length) => {
+    const ta = ref.current!
+    ta.setText(text)
+    ta.cursorOffset = offsetOf(text, cursor)
+  }
+
+  /** True when the key was the field's: the App and the text area leave it alone. */
+  const onKey = (key: KeyEvent): boolean => {
+    const ta = ref.current
+    if (!ta) return false
+    const name = key.name
+    const up = name === "up" || (key.ctrl && name === "p")
+    const down = name === "down" || (key.ctrl && name === "n")
+    if (popup) {
+      if (up || down) setAt((popup.at + (up ? -1 : 1) + popup.items.length) % popup.items.length)
+      else if (name === "tab" || (name === "return" && !key.shift && !key.meta)) {
+        const r = accept(ta.plainText, tok!, popup.items[popup.at]!)
+        set(r.text, r.cursor)
+        setTok(null)
+      } else if (name === "escape") {
+        closed.current = `${tok!.start}:${tok!.kind}${tok!.query}`
+        setTok(null)
+      } else return false
+      key.preventDefault()
+      return true
+    }
+    if (name !== "up" && name !== "down") return false
+    // Move within the text first; only at its top (bottom) line does the history take over.
+    const before = ta.cursorOffset
+    if (name === "up") ta.moveCursorUp()
+    else ta.moveCursorDown()
+    if (ta.cursorOffset === before) {
+      const text = name === "up" ? hist.older(ta.plainText) : hist.newer(ta.plainText)
+      if (text !== null) set(text)
+    }
+    key.preventDefault()
+    return true
+  }
+
+  return { popup, sync, onKey, history: hist, close: () => setTok(null) }
+}
+
+/** The text area counts one cell per newline and per column; this is the offset of a JS index in
+ *  plain text (the same for text without wide characters, close enough for a cursor otherwise). */
+function offsetOf(text: string, index: number): number {
+  let cells = 0
+  for (const ch of text.slice(0, index)) cells += ch === "\n" ? 1 : Math.max(1, Bun.stringWidth(ch))
+  return cells
+}
+
+/** The JS index in the text of a cell offset: the other way round. */
+function indexOf(text: string, offset: number): number {
+  let cells = 0
+  let i = 0
+  for (const ch of text) {
+    if (cells >= offset) break
+    cells += ch === "\n" ? 1 : Math.max(1, Bun.stringWidth(ch))
+    i += ch.length
+  }
+  return i
+}
+
+export function Suggestions({ popup, width }: { popup: Popup; width: number }) {
+  const labelW = Math.min(18, Math.max(...popup.items.map((s) => Bun.stringWidth(s.label))) + 2)
+  return (
+    <box flexDirection="column" flexShrink={0} backgroundColor={t.selBg} paddingLeft={1}>
+      {popup.items.map((s, k) => {
+        const on = k === popup.at
+        return (
+          <text key={s.label} bg={on ? t.field : undefined}>
+            <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+            <span fg={on ? t.text : t.dim}>{pad(fit(s.label, labelW - 1), labelW)}</span>
+            <span fg={t.dim}>{fit(s.about, width - labelW - 4)}</span>
+          </text>
+        )
+      })}
+    </box>
+  )
+}

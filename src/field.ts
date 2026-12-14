@@ -1,0 +1,219 @@
+// The message field's brains, without a terminal: what Jacob wrote before (up/down), what an `@` or
+// a `/` under the cursor could become, and what a sent `/command` means. The UI (ui/field.tsx) asks
+// these; the web app later can too.
+//
+//   history    every message sent from the screen, newest last, shared by all threads like a shell's,
+//              kept in $XDG_STATE_HOME/board-screen/history.json (or $BOARD_SCREEN_HISTORY)
+//   @          an issue (by key or title) or an agent profile
+//   /          the screen's own commands (/agent, /move, /edit), then the issue's agent's own
+//              (/model, /compact…), which go to the agent's pane as typed and never onto the board
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { dirname, join } from "node:path"
+import type { Issue, Status } from "./model"
+
+// ---- history
+
+const MAX = 200
+
+export function historyPath(): string {
+  if (process.env.BOARD_SCREEN_HISTORY) return process.env.BOARD_SCREEN_HISTORY
+  const state = process.env.XDG_STATE_HOME || join(homedir(), ".local/state")
+  return join(state, "board-screen/history.json")
+}
+
+/** Up/down through what was sent. While browsing, the text being written is kept as the draft and
+ *  comes back past the newest entry. Editing a recalled entry starts browsing again from there. */
+export class History {
+  private items: string[]
+  private at: number | null = null // the entry shown, or null while not browsing
+  private draft = ""
+  private shown = "" // what the field was set to, to tell an edit
+
+  constructor(private path: string | null = historyPath()) {
+    this.items = path ? load(path) : []
+  }
+
+  get entries(): readonly string[] {
+    return this.items
+  }
+
+  /** The entry before the one shown, or null when there is none (the field stays as it is). */
+  older(current: string): string | null {
+    if (this.at !== null && current !== this.shown) this.at = null // edited: browse from the newest again
+    if (this.at === null) {
+      if (!this.items.length) return null
+      this.draft = current
+      this.at = this.items.length
+    }
+    if (this.at === 0) return null
+    this.at--
+    return (this.shown = this.items[this.at]!)
+  }
+
+  /** The entry after the one shown, the draft past the newest, or null when not browsing. */
+  newer(current: string): string | null {
+    if (this.at === null || current !== this.shown) return (this.at = null), null
+    this.at++
+    if (this.at >= this.items.length) {
+      this.at = null
+      return this.draft
+    }
+    return (this.shown = this.items[this.at]!)
+  }
+
+  get browsing(): boolean {
+    return this.at !== null
+  }
+
+  add(text: string) {
+    this.at = null
+    this.draft = ""
+    const t = text.trim()
+    if (!t) return
+    this.items = [...this.items.filter((x) => x !== t), t].slice(-MAX)
+    if (!this.path) return
+    try {
+      mkdirSync(dirname(this.path), { recursive: true })
+      writeFileSync(this.path, JSON.stringify(this.items, null, 1))
+    } catch {
+      // history is a convenience: a read-only disk mustn't stop a message
+    }
+  }
+}
+
+function load(path: string): string[] {
+  try {
+    if (!existsSync(path)) return []
+    const v = JSON.parse(readFileSync(path, "utf8"))
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(-MAX) : []
+  } catch {
+    return []
+  }
+}
+
+// ---- @ and / under the cursor
+
+export type Token = { kind: "@" | "/"; query: string; start: number; end: number }
+
+/** The `@word` or leading `/word` that ends at the cursor, if any. `/` counts only at the very start
+ *  of the message (a path like a/b is not a command); `@` after a space or at a line's start. */
+export function tokenAt(text: string, cursor: number): Token | null {
+  const before = text.slice(0, cursor)
+  const cmd = /^\/([\w-]*)$/.exec(before)
+  if (cmd) return { kind: "/", query: cmd[1]!, start: 0, end: cursor }
+  const at = /(^|\s)@([\w.-]*)$/.exec(before)
+  if (at) return { kind: "@", query: at[2]!, start: cursor - at[2]!.length - 1, end: cursor }
+  return null
+}
+
+export type Suggestion = { label: string; about: string; insert: string }
+
+export type FieldContext = {
+  issues: Issue[]
+  profiles: string[]
+  issue: Issue | null // the thread's issue
+  harness: string | null // its agent's harness (claude, pi), when it has one
+}
+
+const STATUS_WORDS: Status[] = ["backlog", "todo", "progress", "review", "done"]
+
+// The screen's own commands: handled here, never sent to an agent or posted.
+export const SCREEN_COMMANDS: { name: string; args?: string; about: string }[] = [
+  { name: "agent", args: "[profile]", about: "start an agent on this issue" },
+  { name: "move", args: "<status>", about: `move the issue: ${STATUS_WORDS.join(", ")}` },
+  { name: "edit", about: "write the message in $EDITOR" },
+]
+
+// The agents' own commands worth offering; any other /word also goes to the agent as typed.
+export const AGENT_COMMANDS: Record<string, { name: string; args?: string; about: string }[]> = {
+  claude: [
+    { name: "model", args: "<model>", about: "change the agent's model" },
+    { name: "compact", about: "compact the agent's context" },
+    { name: "clear", about: "start the agent's conversation afresh" },
+    { name: "context", about: "show the agent's context use (in its tab)" },
+  ],
+  pi: [
+    { name: "model", args: "<model>", about: "change the agent's model" },
+    { name: "compact", about: "compact the agent's context" },
+  ],
+}
+
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+
+/** What the token could become, best first, at most `max`. */
+export function suggest(tok: Token, ctx: FieldContext, max = 6): Suggestion[] {
+  const q = tok.query.toLowerCase()
+  if (tok.kind === "/") {
+    const own = SCREEN_COMMANDS.map((c) => ({ ...c, about: c.about }))
+    const agent = (ctx.harness && AGENT_COMMANDS[ctx.harness]) || []
+    const all = [...own, ...agent.map((c) => ({ ...c, about: `${c.about} · to ${ctx.issue?.agent ?? "the agent"}` }))]
+    return all
+      .filter((c) => c.name.startsWith(q))
+      .slice(0, max)
+      .map((c) => ({ label: `/${c.name}${c.args ? " " + c.args : ""}`, about: c.about, insert: `/${c.name} ` }))
+  }
+  const out: { s: Suggestion; rank: number }[] = []
+  for (const p of ctx.profiles) {
+    if (p.startsWith(q)) out.push({ s: { label: `@${p}`, about: "agent", insert: `@${p} ` }, rank: p === q ? 0 : 1 })
+  }
+  for (const i of ctx.issues) {
+    if (i.id === ctx.issue?.id || i.status === "canceled") continue
+    const key = i.key.toLowerCase()
+    const rank = !q ? 3 : key === q ? 0 : key.startsWith(q) || i.id.startsWith(q) ? 1 : words(i.title).some((w) => w.startsWith(q)) ? 2 : -1
+    if (rank >= 0) out.push({ s: { label: `@${i.key}`, about: i.title, insert: `@${i.key} ` }, rank: rank + (i.status === "done" ? 0.5 : 0) })
+  }
+  return out
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, max)
+    .map((x) => x.s)
+}
+
+/** The text with the token replaced by the suggestion, and where the cursor goes. */
+export function accept(text: string, tok: Token, s: Suggestion): { text: string; cursor: number } {
+  const rest = text.slice(tok.end).replace(/^\S*/, "") // the rest of a word being completed in the middle
+  const head = text.slice(0, tok.start) + s.insert
+  return { text: head + rest.replace(/^ /, ""), cursor: head.length }
+}
+
+// ---- sending
+
+export type Command =
+  | { kind: "screen"; name: "agent"; profile: string | null }
+  | { kind: "screen"; name: "move"; status: Status }
+  | { kind: "screen"; name: "edit" }
+  | { kind: "agent"; text: string }
+  | { kind: "bad"; why: string }
+
+/** A message that is a /command, or null for an ordinary message. */
+export function command(text: string, ctx: Pick<FieldContext, "profiles">): Command | null {
+  const m = /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(text.trim())
+  if (!m) return null
+  const [, name, arg = ""] = m
+  const a = arg.trim()
+  if (name === "agent") {
+    if (a && !ctx.profiles.includes(a)) return { kind: "bad", why: `no agent profile named ${a} (${ctx.profiles.join(", ")})` }
+    return { kind: "screen", name: "agent", profile: a || null }
+  }
+  if (name === "move") {
+    const s = STATUS_WORDS.find((w) => w === a.toLowerCase() || (a.length >= 2 && w.startsWith(a.toLowerCase())))
+    return s ? { kind: "screen", name: "move", status: s } : { kind: "bad", why: `move to what? ${STATUS_WORDS.join(", ")}` }
+  }
+  if (name === "edit") return { kind: "screen", name: "edit" }
+  return { kind: "agent", text: text.trim() }
+}
+
+/** The issues a message mentions (@DEV-12), so the agent's copy can say what they are. */
+export function mentioned(text: string, issues: Issue[]): Issue[] {
+  const keys = new Set([...text.matchAll(/(?:^|\s)@([A-Za-z]+-\d+)\b/g)].map((m) => m[1]!.toUpperCase()))
+  return issues.filter((i) => keys.has(i.key.toUpperCase()))
+}
+
+/** What the agent gets for a message: Jacob's words, then one line per issue mentioned. The board
+ *  keeps only his words. */
+export function forAgent(text: string, issues: Issue[]): string {
+  const refs = mentioned(text, issues)
+  if (!refs.length) return text
+  return text + "\n\n" + refs.map((i) => `(@${i.key} is the issue "${i.title}", ${i.status}${i.agent ? `, with ${i.agent}` : ""})`).join("\n")
+}

@@ -10,10 +10,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import type { Config } from "../config"
+import type { History } from "../field"
 import { COLUMNS, ago, needsYou, nextStatus, projectRows, type Issue, type Project, type Status } from "../model"
 import type { Store } from "../store"
 import type { Live, Watcher } from "../watch"
 import { SPIN, fit, pad, t } from "./theme"
+import { command, forAgent } from "../field"
+import { Suggestions, useField, type Popup } from "./field"
 
 // A board view has tabs, [ and ] switch them: the kanban, and the backlog as a plain list.
 type Tab = "board" | "backlog"
@@ -27,7 +30,7 @@ type Mode = "normal" | "insert" | "new" | "pick" | "help"
 
 const BOLD = TextAttributes.BOLD
 
-export function App({ store, watcher, config }: { store: Store; watcher: Watcher; config: Config }) {
+export function App({ store, watcher, config, history }: { store: Store; watcher: Watcher; config: Config; history?: History }) {
   useSyncExternalStore(store.subscribe, () => store.version)
   useSyncExternalStore(watcher.subscribe, () => watcher.version)
   const renderer = useRenderer()
@@ -80,6 +83,8 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
   const selected = (sel && flat.find((i) => i.id === sel)) || flat[0] || null
   const threadIssue = view.kind === "thread" ? (byId.get(view.id) ?? null) : split && view.kind === "board" ? selected : null
   const err = note ?? store.error ?? watcher.error
+  const harness = threadIssue?.agent ? (config.profiles[threadIssue.agent]?.agent ?? threadIssue.agent) : null
+  const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness }, history)
 
   const go = (v: View) => setStack((s) => [...s, v])
   const back = () => {
@@ -117,8 +122,20 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
   const sendField = () => {
     const text = field.current?.plainText.trim() ?? ""
     if (!text || !threadIssue) return
+    const cmd = command(text, { profiles })
+    if (cmd?.kind === "bad") return setNote(cmd.why) // the text stays, to be fixed
+    msg.history.add(text)
     field.current?.setText("")
-    void watcher.message(threadIssue, text)
+    if (!cmd) return void watcher.message(threadIssue, text, forAgent(text, issues))
+    if (cmd.kind === "agent") {
+      return void watcher.command(threadIssue, text).then((ok) => ok && setNote(`sent ${text.split(" ")[0]} to ${threadIssue.agent}`))
+    }
+    if (cmd.name === "edit") return void editField()
+    if (cmd.name === "move") return void store.label(threadIssue.id, { status: cmd.status }, cmd.status === "done" ? ["waiting", "waiting.at"] : [])
+    field.current?.blur()
+    setMode("normal")
+    if (cmd.profile) return void watcher.assign(threadIssue, cmd.profile, cwdFor(threadIssue))
+    startPick()
   }
   const editField = async () => {
     const dir = mkdtempSync(join(tmpdir(), "board-screen-"))
@@ -184,6 +201,7 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
   useKeyboard((key) => {
     if (key.ctrl && key.name === "c") return quit()
     if (mode === "insert") {
+      if (msg.onKey(key)) return
       if (key.name === "escape") {
         field.current?.blur()
         setMode("normal")
@@ -301,7 +319,7 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
   else if (view.kind === "home") body = <Home needs={needs} rows={rows} row={homeRow} width={width} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
-    body = <Thread issue={threadIssue} store={store} live={watcher.live(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} />
+    body = <Thread issue={threadIssue} store={store} live={watcher.live(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} />
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
   else if (split && threadIssue) {
     const boardH = focusThread ? 1 : Math.floor(bodyH / 2)
@@ -317,7 +335,7 @@ export function App({ store, watcher, config }: { store: Store; watcher: Watcher
         <box height={1} flexShrink={0}>
           <text fg={focusThread ? t.accent : t.faint}>{"─".repeat(width)}</text>
         </box>
-        <Thread issue={threadIssue} store={store} live={watcher.live(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} />
+        <Thread issue={threadIssue} store={store} live={watcher.live(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} />
       </box>
     )
   } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} frame={frame} empty={boardProject} />
@@ -346,7 +364,7 @@ function crumbs(view: View, projects: Project[], byId: Map<string, Issue>): stri
 }
 
 function hints(view: View, mode: Mode, split: boolean, focusThread: boolean): string {
-  if (mode === "insert") return "enter send · shift+enter new line · ctrl+g editor · esc stop typing"
+  if (mode === "insert") return "enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing"
   if (mode === "new") return "enter create · esc cancel"
   if (mode === "pick") return "j/k choose · enter start the agent · esc cancel"
   if (view.kind === "home") return "j/k move · enter open · b board · c new issue · ? keys · q quit"
@@ -517,6 +535,8 @@ function Thread(p: {
   field: React.RefObject<TextareaRenderable | null>
   scroll: React.RefObject<ScrollBoxRenderable | null>
   onSend: () => void
+  popup: Popup | null
+  onField: () => void
 }) {
   const { issue, live } = p
   const replies = p.store.replies(issue.id)
@@ -558,6 +578,7 @@ function Thread(p: {
           </box>
         ) : null}
       </scrollbox>
+      {typing && p.popup ? <Suggestions popup={p.popup} width={p.width} /> : null}
       <box flexDirection="row" height={4} flexShrink={0} backgroundColor={typing ? t.field : undefined}>
         <text fg={typing ? t.accent : t.faint}>{"▌\n▌\n▌\n▌"}</text>
         <textarea
@@ -576,6 +597,8 @@ function Thread(p: {
             { name: "j", ctrl: true, action: "newline" },
           ]}
           onSubmit={p.onSend}
+          onContentChange={p.onField}
+          onCursorChange={p.onField}
         />
       </box>
     </box>
@@ -635,6 +658,7 @@ function Help() {
     ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · s split · tab switch pane · c new issue"],
     ["an issue", "A start an agent · < > move between columns · a approve a review · gt agent's tab"],
     ["thread", "i write · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next"],
+    ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit, others go to the agent · tab takes a suggestion"],
   ]
   return (
     <box flexDirection="column" paddingLeft={1} backgroundColor={t.field}>

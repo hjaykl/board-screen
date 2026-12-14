@@ -156,8 +156,9 @@ export class Watcher {
     this.changed()
   }
 
-  /** Jacob's message: onto the board, then to the issue's agent if it has one. */
-  async message(issue: Issue, text: string) {
+  /** Jacob's message: onto the board, then to the issue's agent if it has one (as `agentText` when
+   *  given: his words plus what his @mentions refer to). */
+  async message(issue: Issue, text: string, agentText = text) {
     await this.store.reply(issue.id, text)
     const block = this.blockOf(issue)
     if (issue.waitingYou) await this.store.label(issue.id, {}, ["waiting", "waiting.at"])
@@ -167,13 +168,27 @@ export class Watcher {
       return this.changed()
     }
     try {
-      await send(block, text)
+      await send(block, agentText)
       this.awaiting.set(block, Date.now())
       this.since.set(block, Date.now())
     } catch (err) {
       this.error = `couldn't send to ${issue.key}'s agent: ${(err as Error).message}`
     }
     this.changed()
+  }
+
+  /** One of the agent's own commands (/model opus): typed into its pane, never put on the board.
+   *  It isn't a turn, so the issue isn't marked working. */
+  async command(issue: Issue, text: string): Promise<boolean> {
+    const block = this.blockOf(issue)
+    const fail = (why: string) => ((this.error = why), this.changed(), false)
+    if (!block || !this.rows.has(block)) return fail(`${issue.key} has no running agent for ${text.split(" ")[0]}`)
+    try {
+      await send(block, text)
+      return true
+    } catch (err) {
+      return fail(`couldn't send ${text.split(" ")[0]} to ${issue.key}'s agent: ${(err as Error).message}`)
+    }
   }
 
   async goTo(issue: Issue) {

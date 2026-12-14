@@ -63,14 +63,23 @@ the issue waits for Jacob. `gt` brings the agent's tab into view: its full TUI i
 | board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
 | an issue | `A` start an agent · `<` `>` move a column · `a` approve a review · `gt` the agent's tab |
 | thread | `i` write · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue |
+| writing | `↑` `↓` earlier messages · `@` an issue or agent · `/` a command · `tab` or `enter` takes a suggestion · `esc` closes the list |
 
 Below 80 columns the board is one list grouped by column. The Backlog tab is always a plain list
 of the issues with `status=backlog`; a thread opened from it walks the backlog with `[` `]`.
+
+The message field keeps every message sent from the screen, shared by all threads like a shell's
+history (`$XDG_STATE_HOME/board-screen/history.json`); `↑` at its top line brings back the one
+before, `↓` at its bottom line the next, then what was being written. `@DEV-12` mentions an issue:
+the board keeps the words as written, and the agent's copy gets a line saying what the issue is.
+`/agent [profile]`, `/move <status>` and `/edit` are the screen's; any other `/command` (`/model
+opus`, `/compact`) goes to the issue's agent as typed and is not put on the board.
 
 ## Layout
 
 ```
 src/model.ts     messages → issues, projects, needs-you (pure; test/model.test.ts)
+src/field.ts     the message field: history, @ and / suggestions, /commands (pure; test/field.test.ts)
 src/store.ts     the board snapshot + live feed, and the writes
 src/agents.ts    Rex: list, start, message, focus agents; live steps from session files
 src/watch.ts     ties issues to their agents: turns, replies, waiting=you

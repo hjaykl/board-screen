@@ -10,6 +10,11 @@ import { runnerAlerts } from "../src/watch"
 
 const fresh = () => mkdtempSync(join(tmpdir(), "board-supervise-"))
 const crasher = join(import.meta.dir, "fixtures/crasher.ts")
+/** A process id that has exited. */
+const deadPid = () => {
+  const p = Bun.spawnSync([process.execPath, "-e", ""])
+  return p.pid
+}
 const runs = (dir: string) => (existsSync(join(dir, "runs")) ? readFileSync(join(dir, "runs"), "utf8").length : 0)
 
 test("the backoff: 2 s after the first crash, 10 s after the second, gives up at the third within 5 minutes", () => {
@@ -102,4 +107,20 @@ test("once its trial has passed it's the runner, and is restarted like any other
   writeUpdate({ to: "abc123", from: "000", phase: "passed", at: Date.now(), old: 1, oldBlock: null }, dir)
   expect(await supervise({ argv: [process.execPath, crasher, dir, "2"], dir, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe(0)
   expect(runs(dir)).toBe(2)
+})
+
+test("a new runner whose old runner died mid-hand-over is restarted after a crash, and gives up after three (DEV-1278)", async () => {
+  const dir = fresh()
+  // The old runner died after the new one took the lock: nothing moved the file on from trying.
+  writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: deadPid(), oldBlock: null }, dir)
+  expect(await supervise({ argv: [process.execPath, crasher, dir, "2"], dir, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe(0)
+  expect(runs(dir)).toBe(2)
+  expect(existsSync(join(dir, "runner.trial-error.json"))).toBe(false)
+  // One that crashes on gives up and says so, so Needs you shows it.
+  const again = fresh()
+  writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: deadPid(), oldBlock: null }, again)
+  expect(await supervise({ argv: [process.execPath, crasher, again, "0"], dir: again, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe(1)
+  expect(runs(again)).toBe(3)
+  expect(readDown(again)?.crashes).toBe(3)
+  expect(existsSync(join(again, "runner.trial-error.json"))).toBe(false)
 })

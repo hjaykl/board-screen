@@ -8,7 +8,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
 import { checkoutAt, pin, pinned, prepareNext, slots } from "../src/checkout"
 import { lock, readUpdate, runnerPid, unlock, writeUpdate } from "../src/requests"
-import { ownCheckout, SCREEN_ONLY, SelfUpdate, touchesRunner, touchesScreen, tryHandover, type Updatable } from "../src/update"
+import { closeOldTab, ownCheckout, SCREEN_ONLY, SelfUpdate, touchesRunner, touchesScreen, tryHandover, type Updatable } from "../src/update"
 import { runnerAlerts } from "../src/watch"
 
 const fresh = () => realpathSync(mkdtempSync(join(tmpdir(), "board-update-")))
@@ -266,4 +266,19 @@ test("a commit tried and failed by an earlier runner isn't tried again; a later 
   expect(prepared).toBe(1)
   expect(calls).toEqual(["pause", "resume"])
   unlock(dir)
+})
+
+test("the new runner writes passed for itself when the old one died mid-hand-over, and closes its tab (DEV-1278)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "board-update-"))
+  const dead = Bun.spawnSync([process.execPath, "-e", ""]).pid
+  writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: dead, oldBlock: "block:old" }, dir)
+  const closed: string[] = []
+  await closeOldTab(dir, "abc123", async (b) => void closed.push(b), Date.now() + 5000)
+  expect(readUpdate(dir)?.phase).toBe("passed")
+  expect(closed).toEqual(["block:old"])
+  // While the old one is alive and waiting, it's left alone.
+  writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: process.pid, oldBlock: "block:old" }, dir)
+  await closeOldTab(dir, "abc123", async (b) => void closed.push(b), Date.now() + 50)
+  expect(readUpdate(dir)?.phase).toBe("trying")
+  expect(closed).toEqual(["block:old"])
 })

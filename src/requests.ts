@@ -80,7 +80,8 @@ export const done = (q: Queued) => rmSync(q.file, { force: true })
 
 // ---- one runner at a time
 
-const alive = (pid: number) => {
+/** Whether process `pid` is still running. */
+export const alive = (pid: number) => {
   try {
     process.kill(pid, 0)
     return true

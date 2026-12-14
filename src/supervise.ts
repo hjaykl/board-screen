@@ -10,12 +10,13 @@
 //
 // A runner on trial (a new version starting beside the old one, src/update.ts) is started with
 // BOARD_RUNNER_TRIAL=<sha>: while the old runner waits on it (runner.update.json: trying <sha>), a crash isn't
-// restarted, since the old runner is still there to carry on. The crash's error goes to
+// restarted, since the old runner is still there to carry on. Once the old runner has gone (it died
+// mid-hand-over, DEV-1278) it's the runner, and its crashes are restarted like any other. The crash's error goes to
 // runner.trial-error.json for the old one to report.
 
 import { rmSync } from "node:fs"
 import { join } from "node:path"
-import { readUpdate, stateDir, writeAtomic, type Down } from "./requests"
+import { alive, readUpdate, stateDir, writeAtomic, type Down } from "./requests"
 
 /** How long to wait before each restart, by its place in the run of crashes (each within WINDOW of
  *  the one before): the first, the second, the third and after. */
@@ -127,11 +128,11 @@ export async function supervise(o: SuperviseOpts): Promise<number> {
 }
 
 /** Whether `sha` is still on trial: the old runner is waiting on it (runner.update.json says trying,
- *  for this commit). Once it passed it's the runner, for good: the file moves on to the next commit
+ *  for this commit, and the old runner is alive: one that died mid-hand-over isn't there to report). Once it passed it's the runner, for good: the file moves on to the next commit
  *  this runner tries, and a failed try of that one says nothing about this one. */
 export const onTrial = (dir: string, sha: string) => {
   const u = readUpdate(dir)
-  return u?.to === sha && u.phase === "trying"
+  return u?.to === sha && u.phase === "trying" && alive(u.old)
 }
 
 if (import.meta.main) {

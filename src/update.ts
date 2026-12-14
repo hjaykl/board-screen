@@ -21,7 +21,7 @@ import { readFileSync, realpathSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { closeTab } from "./agents"
 import { changedFiles, headOf, isAncestor, keysBetween, mainSha, pin, pinnedLink, prepareNext, slots } from "./checkout"
-import { openRunnerTab, readStatus, readUpdate, runnerPid, writeAtomic, writeUpdate, type Update } from "./requests"
+import { alive, openRunnerTab, readStatus, readUpdate, runnerPid, writeAtomic, writeUpdate, type Update } from "./requests"
 
 /** What only the screen loads: a change to nothing else leaves the runner where it is. */
 export const SCREEN_ONLY = [/^src\/ui\//, /^src\/main\.tsx$/, /^src\/watch\.ts$/]
@@ -45,15 +45,6 @@ export const SETTLE = 30000
 export const START_WITHIN = 60000
 /** A heartbeat older than this (the new one writes one a second) has stopped. */
 export const STALE = 10000
-
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === "EPERM"
-  }
-}
 
 export type TrialOpts = {
   dir: string
@@ -235,12 +226,16 @@ export class SelfUpdate {
   }
 }
 
-/** The new version, once its trial has passed: closes the old runner's tab when it has gone. */
+/** The new version, once its trial has passed: closes the old runner's tab when it has gone. If the old
+ *  runner dies while still waiting on it (after it took the lock, so it carries on as the runner), it
+ *  writes `passed` for itself (DEV-1278): nobody else will, and its supervisor would go on treating it
+ *  as on trial. */
 export async function closeOldTab(dir: string, sha: string, close: (block: string) => Promise<unknown> = closeTab, until = Date.now() + 5 * 60000) {
   while (Date.now() < until) {
     const u = readUpdate(dir)
     if (u?.to !== sha || u.phase === "failed") return
-    if (u.phase === "passed" && !alive(u.old)) {
+    if (!alive(u.old)) {
+      if (u.phase === "trying") writeUpdate({ ...u, phase: "passed", at: Date.now() }, dir)
       if (u.oldBlock) await close(u.oldBlock).catch(() => false)
       return
     }

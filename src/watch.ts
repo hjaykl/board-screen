@@ -5,12 +5,16 @@
 //     and the issue is marked waiting=you.
 // It also does what the screen asks of agents: start one on an issue, and send it a message.
 
-import { answer, focus, listAgents, send, spawn, steps, type AgentRow, type Profile, type Step } from "./agents"
+import { answer, focus, listAgents, send, spawn, steps, worktree, type AgentRow, type Profile, type Step } from "./agents"
 import type { Issue } from "./model"
 import type { Store } from "./store"
 
 // state: working, blocked (stopped at a question in its tab: msg says which), done, error, idle, gone
 export type Live = { row: AgentRow | null; state: string; msg: string | null; since: number; steps: Step[] }
+
+/** An issue's branch: issue-94 for DEV-94 (board message ids are unique across teams). A parent
+ *  label may be an id or a key. */
+export const branchOf = (id: string | number) => `issue-${String(id).match(/(\d+)$/)?.[1] ?? id}`
 
 export class Watcher {
   private rows = new Map<string, AgentRow>()
@@ -136,18 +140,27 @@ export class Watcher {
   async assign(issue: Issue, profileName: string, cwd: string) {
     const profile = this.profiles[profileName]
     if (!profile) return void (this.error = `no agent profile named ${profileName}`)
+    // Its own worktree on its own branch (a sub-issue's starts from its parent's).
+    let wt: Awaited<ReturnType<typeof worktree>> = null
+    try {
+      wt = await worktree(cwd, branchOf(issue.id), issue.parent ? branchOf(issue.parent) : null)
+    } catch (err) {
+      this.error = `couldn't make ${issue.key}'s worktree: ${(err as Error).message}`
+      return this.changed()
+    }
     const replies = this.store.replies(issue.id) ?? []
     const brief = [
       `You're working on ${issue.key}: ${issue.title}`,
       issue.body,
       replies.length ? "The thread so far:\n" + replies.map((r) => `${r.who}: ${r.text}`).join("\n\n") : "",
+      wt ? `This folder is your own git worktree, on branch ${wt.branch}${wt.base ? ` (from ${wt.base})` : ""}: commit your work there. Other agents work in other worktrees of the repo.` : "",
       "Work in this folder. Messages from Jacob reach you here, sent from his board. When you finish a turn, end with a short reply for him: it is posted to the issue's thread. If you need a decision from him, ask it as your last message.",
     ]
       .filter(Boolean)
       .join("\n\n")
     try {
-      const r = await spawn({ profile, cwd, label: issue.key, brief })
-      await this.store.label(issue.id, { agent: profileName, "rex.block": r.block_id, status: issue.status === "todo" || issue.status === "backlog" ? "progress" : issue.status }, ["waiting", "waiting.at"])
+      const r = await spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: wt?.session })
+      await this.store.label(issue.id, { agent: profileName, "rex.block": r.block_id, ...(wt ? { branch: wt.branch } : {}), status: issue.status === "todo" || issue.status === "backlog" ? "progress" : issue.status }, ["waiting", "waiting.at"])
       this.awaiting.set(r.block_id, Date.now())
       this.since.set(r.block_id, Date.now())
     } catch (err) {

@@ -42,13 +42,19 @@ its tasks.
 | an issue's project | label `project=<slug>` |
 | where its agent works | label `repo=<name>`, a folder from `repos`; else `cwd` |
 | its agent | labels `agent=<profile>` and `rex.block=<pane>` |
+| its branch | label `branch=issue-<n>`, checked out in the agent's worktree |
 | Jacob's move | labels `waiting=you` and `waiting.at` (set when an agent's turn ends; cleared when he writes or moves it to done) |
 | an agent's reply | a reply labelled `author=<profile>` (posted by the screen as Jacob: the `agent` caller may only post in `work`) |
 
 ## Agents
 
-`A` starts one through the dotfiles' Rex tooling (`rex do agent_spawn`), in a background tab of the
-screen's Rex session, briefed with the issue and its thread. Messages written in the thread go to
+`A` starts one through the dotfiles' Rex tooling, briefed with the issue and its thread. When the
+issue's folder is a git repo, the agent gets its own worktree on the branch `issue-<n>` (`wt new`,
+under `~/Dev/.worktrees/<repo>/`), so several agents can work on one repo at once. A sub-issue's
+branch starts from its parent's when that exists, any other from the repo checkout's HEAD; starting
+again reuses the worktree. The agent (`rex do agent_spawn`) is a background tab of the worktree's own
+Rex session, not the screen's, because `wt rm` closes every session with a pane in the worktree.
+Otherwise (the config's plain `cwd`) it is a background tab of the screen's session. Messages written in the thread go to
 the board and then to the agent (`agent_send`). Once a second the screen lists the agent panes
 (`rex/agents.lua`); while one works its steps show under the thread (read from its session file,
 never stored); when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and

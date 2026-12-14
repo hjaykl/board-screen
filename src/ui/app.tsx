@@ -818,12 +818,12 @@ export function runnerMark(w: { runner: string; runnerFailing: string | null; ru
 
 type ReviewRow = { summary: string | null; verdict: string | null; reviewer: string | null; diff: string | null }
 
-/** A review row's "what": who reviewed it and how, and the diff's size. */
 /** The screen's bottom line when it has something to say: a failure (✕, red) or a progress note
  *  (what was just done, neutral). */
 export type Note = { text: string; bad?: boolean }
 export const noteLine = (n: Note) => (n.bad ? `✕ ${n.text}` : `› ${n.text}`)
 
+/** A review row's "what": who reviewed it and how, and the diff's size. */
 export function reviewWhat(f: ReviewRow): string {
   const v = f.verdict === "approve" ? `✓ ${f.reviewer ?? "agent"} approved` : f.verdict === "changes" ? `✕ ${f.reviewer ?? "agent"}: changes` : f.verdict ? `? ${f.reviewer ?? "agent"}: no verdict` : "no agent review"
   return ["review", v, f.diff].filter(Boolean).join(" · ")

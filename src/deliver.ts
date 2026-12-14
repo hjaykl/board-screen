@@ -1,9 +1,3 @@
-import { readFileSync, statSync } from "node:fs"
-import { homedir } from "node:os"
-import { join } from "node:path"
-// A namespace, read at call time: tests that mock ./agents leave this module whole.
-import * as agents from "./agents"
-
 // Messages to agents, checked to have arrived (DEV-832).
 //
 // agent_send queues a paste in the background and answers at once, so the board took a message as
@@ -14,6 +8,12 @@ import * as agents from "./agents"
 // transcript (Claude Code writes a person's message, or its queueing while busy, the moment it is
 // submitted), else in its emptied prompt box. Nothing is pressed or cleared to recover one: what is
 // left in a prompt may be Jacob's own typing.
+
+import { readFileSync, statSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
+// A namespace, read at call time: tests that mock ./agents leave this module whole.
+import * as agents from "./agents"
 
 const CLI = join(homedir(), ".config/rex/agents/cli.lua")
 const DRAFT_WAIT = 600 // seconds a send waits while someone is typing in the agent's prompt

@@ -75,10 +75,10 @@ import { ASKED, asks, goneFrom, STUCK, STUCK_AT, STUCK_MSG, stuckLabels, stuckNo
 import { judge, replyKey, TURN } from "./turns"
 import * as worktrees from "./worktrees"
 
-// What agents are told to run to hand off: by the link to the runner's own checkout when it runs from
-// there (DEV-1071), so a brief stays right after the runner moves to a new version.
 const CATCH_UP_FOR = 120_000 // how long a brought-back agent's pane may take to be listed, for what Jacob wrote meanwhile
 
+// What agents are told to run to hand off: by the link to the runner's own checkout when it runs from
+// there (DEV-1071), so a brief stays right after the runner moves to a new version.
 const ISSUE_CLI = (() => {
   const here = new URL("..", import.meta.url).pathname
   try {
@@ -664,7 +664,7 @@ export class Runner {
     void this.message(issue, block, req).catch((err) => this.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
   }
 
-  /** Sends `text` to the agent in `block` and checks it arrived (src/agents.ts deliver): after every
+  /** Sends `text` to the agent in `block` and checks it arrived (src/deliver.ts): after every
    *  message already queued for that pane, so two never go in together. */
   private toAgent(block: string, text: string, o?: { check?: boolean }): Promise<void> {
     const row = this.rows.get(block)
@@ -712,7 +712,7 @@ export class Runner {
     return issue.agent ?? "agent"
   }
 
-  /** Answers an agent's request (`issue thread`, `issue new`) in answers/<id>.json, which its
+  /** Answers an agent's request (`issue thread`, `issue new`, `issue follow-up`) in answers/<id>.json, which its
    *  `issue` prints: what it did, or why it couldn't. A refusal is the agent's to act on, not the
    *  runner's error. */
   private async answer(req: { kind: string; id: string; issue: string }, fn: () => Promise<string>) {
@@ -1102,8 +1102,8 @@ export function setupFailedText(who: string, r: HookRun): string {
   ].join("\n\n")
 }
 
-/** What the worker is told when Jacob's approval didn't land because of its branch. */
-/** `onto`: the branch it was landing on (main, or a sub-issue's parent's). */
+/** What the worker is told when Jacob's approval didn't land because of its branch. `onto`: the
+ *  branch it was landing on (main, or a sub-issue's parent's). */
 export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string): string {
   const fix =
     e.step === "rebase"

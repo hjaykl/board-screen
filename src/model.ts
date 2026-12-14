@@ -5,7 +5,7 @@
 //   a team         a channel named in the config
 //   an issue       a task in a team's channel; labels: status, project, agent, parent, waiting
 //   a project      a thread labelled kind=project (and project=<slug>); first line its name
-//   agent replies  replies labelled author=<profile>, posted by the screen's tooling
+//   agent replies  replies labelled author=<profile>, posted by the runner (src/runner.ts)
 
 import type { MessageView } from "@vercel/board"
 import { asKind, type Stuck } from "./stuck"

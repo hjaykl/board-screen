@@ -1,6 +1,6 @@
-// The board, as the screen holds it: a snapshot of every team's tasks and projects, kept current by
-// the board's live feed, and the writes the screen makes. Views read `snapshot()`; `subscribe`
-// tells them when it changed.
+// The board, as the screen and the runner each hold it: a snapshot of every team's tasks and
+// projects, kept current by the board's live feed, and the writes they make. Readers ask `issues()`,
+// `projects()` and `replies()`; `subscribe` tells them when something changed.
 
 import { board, type MessageView } from "@vercel/board"
 import { andList, newest, toIssue, toProject, toReply, type Issue, type Project, type Reply, type TaskState, type Team } from "./model"

@@ -1,15 +1,22 @@
 // How the screen and the runner talk, through files in the state folder
 // ($XDG_STATE_HOME/board-screen, or $BOARD_SCREEN_STATE):
-//   queue/<time>-<id>.json  what the screen asks of agents (start, resurrect or message one, review, clear up),
-//                           and agents of the board (`issue ready|thread|new`); the runner does each in
-//                           order and deletes it, so nothing is lost while the runner is busy or restarting
-//   answers/<id>.json       the runner's answer to an agent's `issue thread` or `issue new`, which its
-//                           `issue` prints and deletes
+//   queue/<time>-<n>-<id>.json  what the screen asks of agents (start, resurrect or message one, review,
+//                           approve, clear up), and agents of the board (`issue ready|thread|new|follow-up`);
+//                           the runner does each in order and deletes it, so nothing is lost while the
+//                           runner is busy or restarting
+//   answers/<id>.json       the runner's answer to an agent's `issue thread`, `issue new` or
+//                           `issue follow-up`, which its `issue` prints and deletes
 //   runner.lock             the running runner's process id: one runner at a time
 //   runner.json             the runner's heartbeat and its latest error, which the screen shows
 //   runner.starting         when a starter last started one (a short claim, so two don't race)
 //   runner.down.json        the runner crashed too often and its supervisor gave up (src/supervise.ts)
 //   runner.update.json      the runner's move to a new version: trying, passed or failed (src/update.ts)
+//   runner.trial-error.json why a new version on trial crashed, for the old runner to report
+// Others keep their own files there: the runner's checkouts (src/checkout.ts: runner/a, runner/b,
+// runner-checkout), a resurrected agent's first message (prompts/), a worktree's setup log
+// (worktrees/<repo>/<branch>.log), start.log, and the message field's history.json (src/field.ts).
+// docs/architecture.md has the whole folder.
+//
 // The runner is a background tab labelled `runner` in the Rex session `board`. Rex's config starts it
 // when the Rex server starts, the screen when it finds none, and a runner whose pane is gone starts
 // its replacement (ensureRunner); gr, or `issue runner restart`, restarts one that's failing. Its tab
@@ -45,8 +52,8 @@ export type Request =
   // noted in its thread. `needs`: keys (DEV-12) of what the new one waits for. Answered as `thread`.
   | { kind: "file"; issue: string; block?: string; id: string; title: string; body?: string; status: "backlog" | "todo"; needs?: string[] }
   // A Done issue's resurrected agent's work needs another landing (`issue follow-up`, DEV-828): a
-  // follow-up issue linked to it, which the agent moves onto. Found as `ready` finds its issue; the
-  // runner writes what it made to results/<id>.json for the command to say.
+  // follow-up issue linked to it, which the agent moves onto. Found as `ready` finds its issue;
+  // answered as `thread` (where the agent works now).
   | { kind: "followUp"; issue: string; block?: string; text: string; id: string }
   | { kind: "review"; issue: string; cwd: string } // ask the reviewer now (R): a first review
   // Jacob approved (a): with no team stage, land the branch on main (rebase, tests, fast-forward,
@@ -92,8 +99,8 @@ export function pending(dir = stateDir()): Queued[] {
 
 export const done = (q: Queued) => rmSync(q.file, { force: true })
 
-// ---- answers to an agent's request (`issue thread`, `issue new`): answers/<id>.json, which the
-// agent's `issue` prints and deletes
+// ---- answers to an agent's request (`issue thread`, `issue new`, `issue follow-up`):
+// answers/<id>.json, which the agent's `issue` prints and deletes
 
 export type Answer = { ok: true; text: string } | { ok: false; error: string }
 const answerFile = (id: string, dir: string) => join(dir, "answers", `${id.replace(/[^\w-]/g, "")}.json`)

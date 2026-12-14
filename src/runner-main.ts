@@ -1,20 +1,19 @@
 // The runner (src/runner.ts), on its own: bin/board-screen src/runner-main.ts. It runs in a background
 // Rex tab labelled `runner` of the session `board`, started by Rex's config when the Rex server starts
 // (`issue runner start --wait`) and by the screen when it finds none; starting a second one is
-// harmless, it sees the lock and exits. When its pane is gone it stops and starts its replacement in
-// a new tab, so it is up whenever Rex is; `issue runner restart` (gr on the screen) restarts it.
+// harmless, it sees the lock and exits. When its tab is closed (SIGHUP) it hands over to a detached
+// `issue runner start --wait`, and when it notices its pane is gone it starts its replacement itself,
+// so it is up whenever Rex is; `issue runner restart` (gr on the screen) restarts it.
 import { loadConfig } from "./config"
-import { ensureRunner, lock, runnerPid, stateDir, unlock } from "./requests"
+import { ensureRunner, holdLock, runnerPid, stateDir, unlock } from "./requests"
 import { Runner } from "./runner"
 import { Store } from "./store"
 
-if (!lock()) {
+// The lock, and what each signal does: a closed tab (HUP) hands over to a new runner (DEV-620).
+if (!holdLock()) {
   console.log(`board-runner: one is already running (process ${runnerPid()}); nothing to do`)
   process.exit(0)
 }
-const release = () => unlock()
-process.on("exit", release)
-for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => process.exit(0))
 
 const config = loadConfig()
 const store = new Store(config.teams)

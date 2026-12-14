@@ -10,8 +10,8 @@
 // when the Rex server starts, the screen when it finds none, and a runner whose pane is gone starts
 // its replacement (ensureRunner); gr, or `issue runner restart`, restarts one that's failing.
 
-import { execFile } from "node:child_process"
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { execFile, spawn } from "node:child_process"
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { closeTab } from "./agents"
@@ -180,6 +180,41 @@ export function claimStart(dir = stateDir(), now = Date.now()): boolean {
   return false
 }
 
+/** Drops the start claim: a runner calls it once it holds the lock, so a replacement it starts soon
+ *  after (its tab closed within the grace) isn't held back by its own start's claim. */
+export const clearStart = (dir = stateDir()) => rmSync(join(dir, "runner.starting"), { force: true })
+
+/** The runner's tab was closed (SIGHUP): Rex kills it within seconds, too soon to notice its pane is
+ *  gone on a tick. So it releases the lock and starts `issue runner start --wait` detached (its own
+ *  session, so the hangup doesn't reach it), which starts the replacement in a new tab of `board`.
+ *  Its output goes to <state>/start.log. `argv` replaces the starter in tests. Returns its pid. */
+export function handOver(dir = stateDir(), argv = [join(new URL("..", import.meta.url).pathname, "bin/issue"), "runner", "start", "--wait"]): number | undefined {
+  unlock(dir)
+  mkdirSync(dir, { recursive: true })
+  const log = openSync(join(dir, "start.log"), "a")
+  const child = spawn(argv[0]!, argv.slice(1), { detached: true, stdio: ["ignore", log, log], env: { ...process.env, BOARD_SCREEN_STATE: dir, REX_BLOCK: "", REX_SESSION: "" } })
+  child.unref()
+  return child.pid
+}
+
+/** What a runner does first: takes the lock (false when another runner has it), drops the start
+ *  claim, releases the lock on exit, and stops on INT (by hand) and TERM (`issue runner restart`,
+ *  which starts the next one itself). HUP is its tab closing: Rex kills it within seconds, so it hands
+ *  over to a detached starter at once (handOver). `starter` replaces the starter in tests. */
+export function holdLock(dir = stateDir(), starter?: string[]): boolean {
+  if (!lock(dir)) return false
+  clearStart(dir)
+  process.on("exit", () => unlock(dir))
+  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => process.exit(0))
+  process.on("SIGHUP", () => {
+    try {
+      handOver(dir, starter)
+    } catch {}
+    process.exit(0)
+  })
+  return true
+}
+
 /** Starts a runner when none runs: "running" when one already does, "starting" when another starter
  *  has just started one, "started" when this call did. Every starter goes through here: Rex's config
  *  when its server starts (`issue runner start --wait`), the screen, and a runner whose pane is gone. */
@@ -250,7 +285,7 @@ export async function stopRunner(dir = stateDir()): Promise<number | null> {
 /** Stops the runner, if one runs, and starts a new one: `issue runner restart`, gr on the screen. */
 export async function restartRunner(dir = stateDir()): Promise<number | null> {
   const pid = await stopRunner(dir)
-  rmSync(join(dir, "runner.starting"), { force: true }) // a restart starts one whatever the claim
+  clearStart(dir) // a restart starts one whatever the claim
   claimStart(dir)
   await startRunner()
   return pid

@@ -270,14 +270,17 @@ through `issue runner start` (`ensureRunner`), which does nothing when one alrea
   detached, each time the server loads it: when Rex starts, and on `rex config reload`. It waits up
   to a minute for the server to answer, then starts one unless one runs. What it says goes to
   `<state>/start.log`.
-- **A runner whose tab is closed** stops (DEV-449) and starts its replacement in a new tab of
-  `board` (the session too, if that was closed), so closing the tab is a restart, not a stop.
+- **A runner whose tab is closed** gets SIGHUP, and Rex kills it within seconds, so it releases the
+  lock and leaves a detached `issue runner start --wait` behind, which starts its replacement in a
+  new tab of `board` (the session too, if that was closed). A runner that outlives its pane notices
+  on its next look (DEV-449) and starts the replacement itself. Closing the tab is a restart, not a
+  stop; `ctrl+c` in it (INT) and `issue runner restart` (TERM) stop it without one.
 - **The screen**, when it finds none, as before; the top line says `◌ runner starting` or `down`
   until one runs, and the runner's errors show in the screen too. Home's header says
   `runner up 2h` while it runs.
 
 The lock decides: a second runner sees it and exits, so two never post the same reply; and a
-starter that just started one leaves a short claim (`runner.starting`, 20 s), so Rex and the screen
+starter that just started one leaves a short claim (`runner.starting`, 20 s, dropped once the runner holds the lock), so Rex and the screen
 starting at once make one tab, not two. By hand: `bin/issue runner start`, or `bin/board-screen
 src/runner-main.ts` in a terminal of your own; `gr` or `issue runner restart` restarts it.
 
@@ -307,7 +310,7 @@ queue/*.json     what the screen (or an agent's `issue ready`) asked, oldest fir
 runner.lock      the running runner's process id
 runner.json      its heartbeat and latest error
 runner.starting  when a starter last started one (a 20 s claim)
-start.log        what Rex's config's `issue runner start --wait` said
+start.log        what `issue runner start --wait` said, started by Rex's config or a closed tab
 ```
 
 ## Keys

@@ -1,10 +1,10 @@
 // Starting the runner (DEV-620): every starter (Rex's config, the screen, a runner whose pane is gone)
 // goes through ensureRunner, and only one of them starts a tab at a time.
 import { expect, test } from "bun:test"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { claimStart, ensureRunner, lock, runnerSession, START_GRACE, unlock } from "../src/requests"
+import { claimStart, ensureRunner, lock, runnerPid, runnerSession, START_GRACE, unlock } from "../src/requests"
 import { runnerMark } from "../src/ui/app"
 
 const fresh = () => mkdtempSync(join(tmpdir(), "board-start-"))
@@ -59,4 +59,36 @@ test("the top line: down, starting and failing everywhere; up only on Home", () 
   expect(runnerMark({ runner: "down", runnerFailing: null, runnerSince: null }, false)).toEqual({ text: "◌ runner down", bad: true })
   expect(runnerMark({ runner: "starting", runnerFailing: null, runnerSince: null }, true)).toEqual({ text: "◌ runner starting", bad: true })
   expect(runnerMark({ runner: "failing", runnerFailing: "rex: timeout", runnerSince: now }, true)?.text).toBe("◌ runner failing: rex: timeout · gr restarts")
+})
+
+// A closed tab sends the runner SIGHUP and Rex kills it within seconds, so it can't wait to notice
+// its pane is gone: it releases the lock and leaves a detached starter behind (DEV-620 review 1).
+test("a runner whose tab closes (SIGHUP) releases the lock and leaves a starter that outlives it", async () => {
+  const dir = fresh()
+  const mark = join(dir, "starter-ran")
+  claimStart(dir) // the claim its own start left: it must not hold the replacement back
+  const child = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures/hold.ts"), dir, mark], { stdout: "pipe" })
+  const reader = child.stdout.getReader()
+  expect(new TextDecoder().decode((await reader.read()).value)).toContain("holding")
+  expect(runnerPid(dir)).toBe(child.pid)
+  expect(existsSync(join(dir, "runner.starting"))).toBe(false)
+  child.kill("SIGHUP")
+  expect(await child.exited).toBe(0)
+  for (let i = 0; i < 50 && !existsSync(mark); i++) await Bun.sleep(100)
+  expect(readFileSync(mark, "utf8").trim()).toBe("free")
+  expect(runnerPid(dir)).toBeNull()
+})
+
+test("TERM and INT stop a runner without a starter: restart starts the next one itself", async () => {
+  for (const sig of ["SIGTERM", "SIGINT"] as const) {
+    const dir = fresh()
+    const mark = join(dir, "starter-ran")
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures/hold.ts"), dir, mark], { stdout: "pipe" })
+    await child.stdout.getReader().read()
+    child.kill(sig)
+    await child.exited
+    await Bun.sleep(600)
+    expect(existsSync(mark)).toBe(false)
+    expect(runnerPid(dir)).toBeNull()
+  }
 })

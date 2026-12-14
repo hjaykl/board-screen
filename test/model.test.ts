@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { MessageView } from "@vercel/board"
-import { branchOf, cantMove, needsCompleting, needsYou, unblocked, newest, nextStatus, projectRows, sessionName, splitText, toIssue, toProject, type Team } from "../src/model"
+import { branchOf, cantMove, needsCompleting, needsYou, newest, nextStatus, projectRows, sessionName, splitText, toIssue, toProject, type Team } from "../src/model"
 
 const team: Team = { channel: "dev", key: "DEV", name: "Dev" }
 let v = 1
@@ -36,13 +36,6 @@ test("an issue in Done needs its task completed until it's completed (or cancele
   expect(needsCompleting("done", "canceled")).toBe(false)
   expect(needsCompleting("review", "ready")).toBe(false)
   expect(needsCompleting("done", null)).toBe(false)
-})
-
-test("a task is free once none of what it needs is open", () => {
-  const completed = new Set(["1", "2"])
-  expect(unblocked(["1", "2"], (n) => completed.has(n))).toBe(true)
-  expect(unblocked(["1", "3"], (n) => completed.has(n))).toBe(false)
-  expect(unblocked([], () => false)).toBe(true)
 })
 
 test("the newer view of a message wins, whatever order they arrive in", () => {

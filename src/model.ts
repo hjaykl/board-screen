@@ -173,10 +173,6 @@ export type TaskState = NonNullable<MessageView["task"]>["state"]
  *  neither completed nor canceled. */
 export const needsCompleting = (status: Status, task: TaskState | null) => status === "done" && task !== null && task !== "completed" && task !== "canceled"
 
-/** Whether a task that waited on others is free to start now: none of its needs is open. `done`
- *  says whether one is completed. */
-export const unblocked = (needs: string[], done: (id: string) => boolean) => needs.every(done)
-
 /** The Rex session an issue's agent works in: its project's (board-screen), else its parent's
  *  project's, else its team's (dev). One per project, so an issue's tab sits with its project's. */
 export function sessionName(issue: Issue, parent?: Issue | null): string {

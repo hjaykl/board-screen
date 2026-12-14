@@ -69,42 +69,21 @@ test("one runner at a time; a dead runner's lock is taken over", () => {
   unlock(dir)
 })
 
-// A stand-in for the board: tasks by ID, with their status labels and needs.
-function fakeStore(tasks: { id: string; status: string; state: string; needs?: string[] }[]) {
+test("completing a done issue's task leaves what needs it where it is", async () => {
   const team: Team = { channel: "dev", key: "DEV", name: "Dev" }
-  const view = (t: (typeof tasks)[number]) =>
-    ({ id: t.id, channel: "dev", text: `#${t.id}`, re: null, labels: { status: t.status }, deleted: false, createdAt: "", version: 1, task: { state: t.state, needs: t.needs ?? [] } }) as unknown as MessageView
-  const by = new Map(tasks.map((t) => [t.id, t]))
-  const labelled: [string, Record<string, string>][] = []
+  const view = (id: string, status: string, state: string, needs: string[] = []) =>
+    ({ id, channel: "dev", text: `#${id}`, re: null, labels: { status }, deleted: false, createdAt: "", version: 1, task: { state, needs } }) as unknown as MessageView
+  const completed: string[] = []
+  const labelled: string[] = []
   const store = {
     error: null,
-    issues: () => tasks.map((t) => toIssue(view(t), [team])!),
-    taskState: (id: string) => by.get(id)?.state ?? null,
+    issues: () => [view("1", "done", "ready"), view("2", "backlog", "waiting", ["1"])].map((m) => toIssue(m, [team])!),
+    taskState: () => "ready",
     labelOf: () => null,
-    async completeTask(id: string) {
-      by.get(id)!.state = "completed"
-      return { dropped: [] }
-    },
-    async dependents(id: string) {
-      return tasks.filter((t) => t.needs?.includes(id)).map(view)
-    },
-    async label(id: string, set: Record<string, string>) {
-      labelled.push([id, set])
-    },
-  }
-  return { store: store as unknown as Store, labelled, by }
-}
-
-test("completing a task moves what waited only on it from Backlog to Todo", async () => {
-  const { store, labelled, by } = fakeStore([
-    { id: "1", status: "done", state: "ready" },
-    { id: "2", status: "done", state: "completed" },
-    { id: "3", status: "backlog", state: "waiting", needs: ["1", "2"] }, // now free
-    { id: "4", status: "backlog", state: "waiting", needs: ["1", "5"] }, // 5 is still open
-    { id: "5", status: "todo", state: "ready" },
-    { id: "6", status: "progress", state: "waiting", needs: ["1"] }, // not in Backlog: stays where it is
-  ])
+    completeTask: async (id: string) => (completed.push(id), { dropped: [] }),
+    label: async (id: string) => void labelled.push(id),
+  } as unknown as Store
   await new Runner(store, {}).complete(store.issues()[0]!)
-  expect(by.get("1")!.state).toBe("completed")
-  expect(labelled).toEqual([["3", { status: "todo" }]])
+  expect(completed).toEqual(["1"])
+  expect(labelled).toEqual([]) // #2 stays in Backlog: nothing leaves it by itself
 })

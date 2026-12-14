@@ -206,22 +206,6 @@ export class Store {
     return { dropped }
   }
 
-  /** The tasks that wait for (or waited for) the task rooted at `id`, in the teams' channels:
-   *  fresh from the board, since completing a task changes them. */
-  async dependents(id: string): Promise<MessageView[]> {
-    const channels = new Set(this.teams.map((t) => t.channel))
-    const out: MessageView[] = []
-    for (let after: string | undefined; ; ) {
-      const page = await this.team.tasks.list({ needs: id, state: "all", limit: 200, ...(after ? { after } : {}) })
-      out.push(...page.tasks.map((t) => t.message).filter((m) => channels.has(m.channel)))
-      if (page.tasks.length < 200) break
-      after = page.cursor
-    }
-    newest(this.roots, out)
-    this.changed()
-    return out
-  }
-
   /** `key` makes it idempotent: the same key never posts twice (the board's idempotency key). */
   async reply(id: string, text: string, labels?: Record<string, string>, key: string = crypto.randomUUID()) {
     const m = await this.attempt(`couldn't reply on #${id}`, () => this.team.reply(id, { text, ...(labels ? { labels } : {}), id: key }))

@@ -38,7 +38,7 @@ its tasks.
 | a team | a channel in the config |
 | an issue | a task in a team's channel; its first line is the title, the rest the description |
 | its column | label `status`: backlog, todo, progress, review, done (a canceled task is canceled, a completed one done) |
-| what it waits for | its task's needs (`vb tasks needs`). An issue that waits lives in Backlog with its needs set; Todo is what's ready to start |
+| what it waits for | its task's needs (`vb tasks needs`) |
 | done | its task completed, so what needs it turns ready. Final: the board can't reopen a completed task, so more work is a follow-up issue, and In Review is the last column an issue moves back out of |
 | a project | a thread labelled `kind=project` and `project=<slug>`; first line its name; its latest reply is the update Home shows |
 | an issue's project | label `project=<slug>` |
@@ -93,8 +93,9 @@ Done completes the issue's task (the board only completes a task someone holds, 
 claims it first, as Jacob). It does this for every issue in Done whose task isn't completed, however
 it got there, so one moved while the runner was down is completed when it comes back. What stops a
 claim is taken down first: a held task is unblocked, a failed one reopened, and one still waiting is
-made to need nothing (Jacob said it's done; the runner's tab logs what it dropped). Each issue in
-Backlog that then needs nothing open moves to Todo.
+made to need nothing (Jacob said it's done; the runner's tab logs what it dropped). What needs it
+stays in its column: nothing leaves Backlog by itself, since moving an issue to Todo is what
+commits to it.
 
 A turn lives on the board (label `turn.at`) and its reply is posted with the turn as idempotency
 key, so a restarted runner posts the replies of turns that ended while it was down, and never one

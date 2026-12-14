@@ -7,13 +7,13 @@
 //
 // Done completes an issue's task (DEV-106), so what needs it turns ready: the runner completes the
 // task of every issue in Done whose task isn't completed, whoever moved it there and whenever (which
-// also completed the ones in Done before this), and moves what that frees from Backlog to Todo.
+// also completed the ones in Done before this).
 //
 // Everything it needs to carry on after a restart is on the board (turn.at) or in the queue, so a
 // restarted runner neither misses a turn that ended while it was down nor posts one twice.
 
 import { answer, closeTab, listAgents, send, spawn, type AgentRow, type Profile } from "./agents"
-import { branchOf, needsCompleting, sessionName, unblocked, type Issue } from "./model"
+import { branchOf, needsCompleting, sessionName, type Issue } from "./model"
 import { done, pending, writeStatus, type Request } from "./requests"
 import type { Store } from "./store"
 import { judge, replyKey, TURN } from "./turns"
@@ -122,8 +122,7 @@ export class Runner {
     }
   }
 
-  /** Completes an issue's task, then moves each issue that waited only on it from Backlog to Todo:
-   *  Todo is what's ready to start, and what waits lives in Backlog with its needs set. */
+  /** Completes an issue's task. What needs it stays in its column: nothing leaves Backlog by itself. */
   async complete(issue: Issue) {
     try {
       const { dropped } = await this.store.completeTask(issue.id)
@@ -131,18 +130,7 @@ export class Runner {
       this.log(`completed ${issue.key}'s task${dropped.length ? `, dropping what it needed: ${dropped.map((d) => `#${d}`).join(" ")}` : ""}`)
     } catch (err) {
       this.retryAt.set(issue.id, Date.now() + 60000)
-      return this.fail(`${issue.key} is done, but its task couldn't complete: ${(err as Error).message}`)
-    }
-    try {
-      for (const d of await this.store.dependents(issue.id)) {
-        if (d.labels?.status !== "backlog" || d.deleted || !d.task) continue
-        const free = d.task.state === "ready" || (d.task.state === "waiting" && unblocked(d.task.needs, (n) => n === issue.id || this.store.taskState(n) === "completed"))
-        if (!free) continue
-        await this.store.label(d.id, { status: "todo" })
-        this.log(`${this.issue(d.id)?.key ?? `#${d.id}`} needs nothing open now: Backlog → Todo`)
-      }
-    } catch (err) {
-      this.fail(`${issue.key}'s task completed, but couldn't check what waited on it: ${(err as Error).message}`)
+      this.fail(`${issue.key} is done, but its task couldn't complete: ${(err as Error).message}`)
     }
   }
 

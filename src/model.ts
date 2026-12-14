@@ -1,0 +1,159 @@
+// The board's messages and tasks, turned into what the screen shows: issues, projects, and what
+// needs Jacob. Pure functions, no board calls, so they can be tested without a terminal.
+//
+// Conventions on the board (README.md has the full list):
+//   a team         a channel named in the config
+//   an issue       a task in a team's channel; labels: status, project, agent, parent, waiting
+//   a project      a thread labelled kind=project (and project=<slug>); first line its name
+//   agent replies  replies labelled author=<profile>, posted by the screen's tooling
+
+import type { MessageView } from "@vercel/board"
+
+export const STATUSES = ["backlog", "todo", "progress", "review", "done", "canceled"] as const
+export type Status = (typeof STATUSES)[number]
+// The board columns, in order. Backlog and canceled are out of sight on the board.
+export const COLUMNS: { status: Status; name: string; icon: string }[] = [
+  { status: "todo", name: "Todo", icon: "○" },
+  { status: "progress", name: "In Progress", icon: "◐" },
+  { status: "review", name: "In Review", icon: "◑" },
+  { status: "done", name: "Done", icon: "✓" },
+]
+
+export type Team = { channel: string; key: string; name: string }
+
+export type Issue = {
+  id: string // the board's ID of the task's root
+  key: string // TEAM-<id>, for showing
+  team: Team
+  title: string
+  body: string
+  status: Status
+  project: string | null
+  agent: string | null // the profile it is assigned to
+  parent: string | null
+  waitingYou: boolean // the agent's turn ended: Jacob's move
+  waitingSince: string | null
+  createdAt: string
+  version: number
+}
+
+export type Project = {
+  slug: string
+  id: string // its thread's root
+  name: string
+  about: string
+  update: string | null // its latest reply
+  updateAt: string | null
+}
+
+export type Reply = { id: string; who: string; agent: boolean; text: string; at: string; version: number }
+
+const asStatus = (s: string | undefined): Status => ((STATUSES as readonly string[]).includes(s ?? "") ? (s as Status) : "todo")
+
+export function teamOf(channel: string, teams: Team[]): Team | undefined {
+  return teams.find((t) => t.channel === channel)
+}
+
+export function splitText(text: string): { title: string; body: string } {
+  const [first, ...rest] = text.trim().split("\n")
+  return { title: (first ?? "").trim(), body: rest.join("\n").trim() }
+}
+
+export function toIssue(m: MessageView, teams: Team[]): Issue | null {
+  if (m.re !== null || !m.task || m.deleted) return null
+  const team = teamOf(m.channel, teams)
+  if (!team) return null
+  const l = m.labels ?? {}
+  // A canceled task is canceled whatever its status label says.
+  const status = m.task.state === "canceled" ? "canceled" : asStatus(l.status)
+  return {
+    id: m.id,
+    key: `${team.key}-${m.id}`,
+    team,
+    ...splitText(m.text),
+    status,
+    project: l.project ?? null,
+    agent: l.agent ?? null,
+    parent: l.parent ?? null,
+    waitingYou: l.waiting === "you",
+    waitingSince: l["waiting.at"] ?? null,
+    createdAt: m.createdAt,
+    version: m.version,
+  }
+}
+
+export function toProject(root: MessageView, last: MessageView | null): Project | null {
+  const l = root.labels ?? {}
+  if (root.re !== null || l.kind !== "project" || !l.project || root.deleted) return null
+  const { title, body } = splitText(root.text)
+  const update = last && !last.deleted ? last : null
+  return { slug: l.project, id: root.id, name: title || l.project, about: body, update: update?.text ?? null, updateAt: update?.createdAt ?? null }
+}
+
+export function toReply(m: MessageView): Reply | null {
+  if (m.deleted) return null
+  const agent = m.labels?.author ?? null
+  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, text: m.text, at: m.createdAt, version: m.version }
+}
+
+/** Keep the newer of each message, by `version` (the board's guide: views arrive in any order). */
+export function newest(known: Map<string, MessageView>, views: MessageView[]): boolean {
+  let changed = false
+  for (const v of views) {
+    const had = known.get(v.id)
+    if (had && had.version > v.version) continue
+    known.set(v.id, v)
+    changed = true
+  }
+  return changed
+}
+
+export type NeedsYou = { issue: Issue; kind: "reply" | "review" | "question"; since: string; msg?: string }
+
+/** What waits for Jacob: an agent stopped at a question in its tab, an agent's turn that ended, or
+ *  a review. Oldest first. `blocked` is live (from Rex), never on the board. */
+export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; since: string }> = new Map()): NeedsYou[] {
+  const out: NeedsYou[] = []
+  for (const i of issues) {
+    const q = blocked.get(i.id)
+    if (q) out.push({ issue: i, kind: "question", since: q.since, msg: q.msg })
+    else if (i.status === "done" || i.status === "canceled" || i.status === "backlog") continue
+    else if (i.waitingYou) out.push({ issue: i, kind: i.status === "review" ? "review" : "reply", since: i.waitingSince ?? i.createdAt })
+    else if (i.status === "review") out.push({ issue: i, kind: "review", since: i.createdAt })
+  }
+  return out.sort((a, b) => a.since.localeCompare(b.since))
+}
+
+export type ProjectRow = { project: Project; done: number; total: number; youCount: number; working: number }
+
+/** The home view's projects: counted from their issues. Projects with nothing open drop out. */
+export function projectRows(projects: Project[], issues: Issue[], working: Set<string>, blocked: Map<string, { msg: string; since: string }> = new Map()): ProjectRow[] {
+  return projects
+    .map((project) => {
+      const mine = issues.filter((i) => i.project === project.slug && i.status !== "canceled" && !i.parent)
+      return {
+        project,
+        done: mine.filter((i) => i.status === "done").length,
+        total: mine.length,
+        youCount: needsYou(mine, blocked).length,
+        working: mine.filter((i) => working.has(i.id)).length,
+      }
+    })
+    .filter((r) => r.total > r.done)
+}
+
+export function ago(iso: string | null, now = Date.now()): string {
+  if (!iso) return ""
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000))
+  if (s < 60) return `${s}s`
+  if (s < 3600) return `${Math.round(s / 60)}m`
+  if (s < 86400) return `${Math.round(s / 3600)}h`
+  return `${Math.round(s / 86400)}d`
+}
+
+export function nextStatus(s: Status, dir: 1 | -1): Status {
+  const order: Status[] = ["backlog", "todo", "progress", "review", "done"]
+  const i = order.indexOf(s)
+  if (i < 0) return s
+  return order[Math.max(0, Math.min(order.length - 1, i + dir))]!
+}

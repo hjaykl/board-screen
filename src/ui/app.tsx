@@ -1,0 +1,600 @@
+// The screen: Home (needs you + projects) → a project's board → an issue's thread, with the
+// stacked split as the other layout. One App holds where Jacob is; the board and the agents come
+// from the Store and the Watcher, which tell it when they change.
+
+import { TextAttributes, type TextareaRenderable, type ScrollBoxRenderable } from "@opentui/core"
+import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import type { Config } from "../config"
+import { COLUMNS, ago, needsYou, nextStatus, projectRows, type Issue, type Project, type Status } from "../model"
+import type { Store } from "../store"
+import type { Live, Watcher } from "../watch"
+import { SPIN, fit, pad, t } from "./theme"
+
+type View = { kind: "home" } | { kind: "board"; project: string | null } | { kind: "thread"; id: string }
+type Mode = "normal" | "insert" | "new" | "pick" | "help"
+
+const BOLD = TextAttributes.BOLD
+
+export function App({ store, watcher, config }: { store: Store; watcher: Watcher; config: Config }) {
+  useSyncExternalStore(store.subscribe, () => store.version)
+  useSyncExternalStore(watcher.subscribe, () => watcher.version)
+  const renderer = useRenderer()
+  const { width, height } = useTerminalDimensions()
+
+  const [stack, setStack] = useState<View[]>([{ kind: "home" }])
+  const view = stack[stack.length - 1]!
+  const [mode, setMode] = useState<Mode>("normal")
+  const [split, setSplit] = useState(false)
+  const [focusThread, setFocusThread] = useState(false)
+  const [sel, setSel] = useState<string | null>(null) // the selected issue on a board
+  const [homeRow, setHomeRow] = useState(0)
+  const [pick, setPick] = useState(0)
+  const [note, setNote] = useState<string | null>(null)
+  const [frame, setFrame] = useState(0)
+  const pending = useRef("") // the first key of gg, gt, gh, gb
+  const field = useRef<TextareaRenderable>(null)
+  const newField = useRef<TextareaRenderable>(null)
+  const scroll = useRef<ScrollBoxRenderable>(null)
+
+  const issues = store.issues()
+  const projects = store.projects()
+  const working = watcher.working()
+  const blocked = watcher.blocked()
+  const needs = needsYou(issues, blocked)
+  const rows = projectRows(projects, issues, working, blocked)
+  const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [store.version])
+
+  // A spinner only while something works.
+  useEffect(() => {
+    if (!working.size) return
+    const h = setInterval(() => setFrame((f) => f + 1), 120)
+    return () => clearInterval(h)
+  }, [working.size])
+
+  const boardProject = view.kind === "board" ? view.project : null
+  const columns = COLUMNS.map((c) => ({
+    ...c,
+    issues: issues
+      .filter((i) => i.status === c.status && (boardProject === null || i.project === boardProject) && !i.parent)
+      .sort((a, b) => (c.status === "done" ? Number(b.id) - Number(a.id) : Number(a.id) - Number(b.id))),
+  }))
+  const flat = columns.flatMap((c) => c.issues)
+  const narrow = width < 80
+  const selected = (sel && flat.find((i) => i.id === sel)) || flat[0] || null
+  const threadIssue = view.kind === "thread" ? (byId.get(view.id) ?? null) : split && view.kind === "board" ? selected : null
+  const err = note ?? store.error ?? watcher.error
+
+  const go = (v: View) => setStack((s) => [...s, v])
+  const back = () => {
+    if (mode !== "normal") return setMode("normal")
+    if (split && focusThread) return setFocusThread(false)
+    if (stack.length > 1) setStack((s) => s.slice(0, -1))
+  }
+  const quit = () => {
+    watcher.stop()
+    store.stop()
+    renderer.destroy()
+    process.exit(0)
+  }
+  const clearErr = () => {
+    setNote(null)
+    if (store.error) store.clearError()
+    watcher.error = null
+  }
+
+  // ---- actions on an issue
+
+  const move = (i: Issue, dir: 1 | -1) => {
+    const s = nextStatus(i.status, dir)
+    if (s !== i.status) void store.label(i.id, { status: s }, s === "done" ? ["waiting", "waiting.at"] : [])
+  }
+  const cwdFor = (i: Issue) => {
+    const repo = store.labelOf(i.id, "repo")
+    return (repo && config.repos[repo]) || config.cwd
+  }
+  const profiles = Object.keys(config.profiles)
+  const startPick = () => {
+    setPick(Math.max(0, profiles.indexOf(config.defaultProfile)))
+    setMode("pick")
+  }
+  const sendField = () => {
+    const text = field.current?.plainText.trim() ?? ""
+    if (!text || !threadIssue) return
+    field.current?.setText("")
+    void watcher.message(threadIssue, text)
+  }
+  const editField = async () => {
+    const dir = mkdtempSync(join(tmpdir(), "board-screen-"))
+    const file = join(dir, "message.md")
+    writeFileSync(file, field.current?.plainText ?? "")
+    await renderer.suspend()
+    spawnSync(process.env.VISUAL || process.env.EDITOR || "nvim", [file], { stdio: "inherit" })
+    await renderer.resume()
+    field.current?.setText(readFileSync(file, "utf8").replace(/\n+$/, ""))
+    field.current?.focus()
+  }
+  const createIssue = async () => {
+    const title = newField.current?.plainText.trim() ?? ""
+    setMode("normal")
+    if (!title) return
+    const team = (selected && selected.team) || config.teams[0]!
+    const made = await store.createIssue(team, title, boardProject ? { project: boardProject } : {})
+    if (made) setSel(made.id)
+  }
+
+  // ---- moving the board selection
+
+  const moveSel = (dx: number, dy: number) => {
+    if (!flat.length) return
+    if (narrow) {
+      const k = Math.max(0, flat.indexOf(selected!))
+      return setSel(flat[Math.max(0, Math.min(flat.length - 1, k + dy))]!.id)
+    }
+    let ci = Math.max(0, columns.findIndex((c) => c.issues.includes(selected!)))
+    let ri = columns[ci]!.issues.indexOf(selected!)
+    if (dx) {
+      for (let n = ci + dx; n >= 0 && n < columns.length; n += dx) {
+        if (columns[n]!.issues.length) {
+          ci = n
+          ri = Math.min(ri, columns[n]!.issues.length - 1)
+          break
+        }
+      }
+    }
+    if (dy === Infinity) ri = columns[ci]!.issues.length - 1
+    else if (dy === -Infinity) ri = 0
+    else ri = Math.max(0, Math.min(columns[ci]!.issues.length - 1, ri + dy))
+    setSel(columns[ci]!.issues[ri]!.id)
+  }
+
+  const step = (dir: 1 | -1) => {
+    // [ ] in a thread: the previous or next issue on the board it came from
+    if (view.kind !== "thread") return
+    const k = flat.findIndex((i) => i.id === view.id)
+    const next = flat[k + dir]
+    if (next) setStack((s) => [...s.slice(0, -1), { kind: "thread", id: next.id }])
+  }
+
+  useKeyboard((key) => {
+    if (key.ctrl && key.name === "c") return quit()
+    if (mode === "insert") {
+      if (key.name === "escape") {
+        field.current?.blur()
+        setMode("normal")
+      } else if (key.ctrl && key.name === "g") void editField()
+      return
+    }
+    if (mode === "new") {
+      if (key.name === "escape") setMode("normal")
+      return
+    }
+    if (mode === "help") return setMode("normal")
+    if (mode === "pick") {
+      if (key.name === "escape") setMode("normal")
+      else if (key.name === "j" || key.name === "down") setPick((p) => Math.min(profiles.length - 1, p + 1))
+      else if (key.name === "k" || key.name === "up") setPick((p) => Math.max(0, p - 1))
+      else if (key.name === "return") {
+        setMode("normal")
+        const i = threadIssue ?? selected
+        if (i) void watcher.assign(i, profiles[pick]!, cwdFor(i))
+      }
+      return
+    }
+
+    if (err) clearErr()
+    const k = key.shift && key.name.length === 1 ? key.name.toUpperCase() : key.name
+    const seq = pending.current + k
+    pending.current = ""
+    const onThread = view.kind === "thread" || (split && focusThread)
+    const target = onThread ? threadIssue : view.kind === "board" ? selected : view.kind === "home" ? needs[homeRow]?.issue : null
+
+    // keys anywhere
+    if (k === "g" && !seq.startsWith("gg")) {
+      if (seq === "g") return void (pending.current = "g")
+    }
+    if (seq === "gh") return setStack([{ kind: "home" }])
+    if (seq === "gb" || k === "b") return setStack((s) => [...s.filter((v) => v.kind === "home"), { kind: "board", project: null }])
+    if (seq === "gt") return target ? void watcher.goTo(target) : undefined
+    if (k === "?") return setMode("help")
+    if (k === "escape") return back()
+    if (k === "q") return stack.length > 1 ? back() : quit()
+
+    if (view.kind === "home") {
+      const count = needs.length + rows.length
+      if (k === "j" || k === "down") setHomeRow((r) => Math.min(count - 1, r + 1))
+      else if (k === "k" || k === "up") setHomeRow((r) => Math.max(0, r - 1))
+      else if (seq === "gg") setHomeRow(0)
+      else if (k === "G") setHomeRow(count - 1)
+      else if (k === "return") {
+        if (homeRow < needs.length) go({ kind: "thread", id: needs[homeRow]!.issue.id })
+        else if (rows[homeRow - needs.length]) go({ kind: "board", project: rows[homeRow - needs.length]!.project.slug })
+      } else if (k === "c") setMode("new")
+      return
+    }
+
+    if (split && view.kind === "board" && k === "tab") return setFocusThread((f) => !f)
+    if (view.kind === "board" && k === "s") return (setSplit((s) => !s), setFocusThread(false))
+
+    if (onThread) {
+      if (k === "i" || k === "return") return setMode("insert")
+      if (k === "j" || k === "down") return scroll.current?.scrollBy(1)
+      if (k === "k" || k === "up") return scroll.current?.scrollBy(-1)
+      if (key.ctrl && k === "d") return scroll.current?.scrollBy(0.5, "viewport")
+      if (key.ctrl && k === "u") return scroll.current?.scrollBy(-0.5, "viewport")
+      if (k === "[") return step(-1)
+      if (k === "]") return step(1)
+    } else if (view.kind === "board") {
+      if (k === "h" || k === "left") return moveSel(-1, 0)
+      if (k === "l" || k === "right") return moveSel(1, 0)
+      if (k === "j" || k === "down") return moveSel(0, 1)
+      if (k === "k" || k === "up") return moveSel(0, -1)
+      if (seq === "gg") return moveSel(0, -Infinity)
+      if (k === "G") return moveSel(0, Infinity)
+      if (k === "return" && selected) return split ? setFocusThread(true) : go({ kind: "thread", id: selected.id })
+      if (k === "c") return setMode("new")
+    }
+    if (!target) return
+    if (k === "A") return startPick()
+    if (k === ">" || (key.shift && k === ".")) return move(target, 1)
+    if (k === "<" || (key.shift && k === ",")) return move(target, -1)
+    if (k === "a" && target.status === "review") return void store.label(target.id, { status: "done" }, ["waiting", "waiting.at"])
+  })
+
+  useEffect(() => {
+    if (mode === "insert") field.current?.focus()
+    if (mode === "new") newField.current?.focus()
+  }, [mode])
+
+  // ---- drawing
+
+  const header = (
+    <box height={1} flexDirection="row" paddingLeft={1} paddingRight={1}>
+      <text fg={t.text} attributes={BOLD}>
+        {crumbs(view, projects, byId)}
+      </text>
+      <box flexGrow={1} />
+      <text>
+        {needs.length ? <span fg={t.you}>● {needs.length} need you</span> : <span fg={t.dim}>nothing needs you</span>}
+        {store.feed !== "live" ? <span fg={t.bad}>{`  ◌ ${store.feed}`}</span> : ""}
+      </text>
+    </box>
+  )
+
+  const footer = (
+    <box height={1} paddingLeft={1}>
+      <text fg={err ? t.bad : t.dim}>{fit(err ? `✕ ${err}` : hints(view, mode, split, focusThread), width - 2)}</text>
+    </box>
+  )
+
+  const bodyH = height - 2
+  let body: React.ReactNode
+  if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
+  else if (view.kind === "home") body = <Home needs={needs} rows={rows} row={homeRow} width={width} frame={frame} />
+  else if (view.kind === "thread" && threadIssue)
+    body = <Thread issue={threadIssue} store={store} live={watcher.live(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} />
+  else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
+  else if (split && threadIssue) {
+    const boardH = focusThread ? 1 : Math.floor(bodyH / 2)
+    body = (
+      <box flexDirection="column" flexGrow={1}>
+        <box height={boardH} flexShrink={0}>
+          {focusThread ? (
+            <text fg={t.dim}>{fit(columns.map((c) => `${c.icon} ${c.name} ${c.issues.length}`).join("   "), width - 2)}</text>
+          ) : (
+            <Board columns={columns} selected={selected} width={width} height={boardH} narrow={narrow} watcher={watcher} frame={frame} />
+          )}
+        </box>
+        <box height={1} flexShrink={0}>
+          <text fg={focusThread ? t.accent : t.faint}>{"─".repeat(width)}</text>
+        </box>
+        <Thread issue={threadIssue} store={store} live={watcher.live(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} />
+      </box>
+    )
+  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={narrow} watcher={watcher} frame={frame} empty={boardProject} />
+
+  return (
+    <box flexDirection="column" width={width} height={height}>
+      {header}
+      <box flexGrow={1} flexDirection="column" paddingLeft={1} paddingRight={1}>
+        {body}
+      </box>
+      {mode === "new" ? (
+        <NewIssue field={newField} team={(selected?.team ?? config.teams[0]!).key} project={boardProject} onSubmit={() => void createIssue()} />
+      ) : null}
+      {mode === "pick" ? <Picker profiles={profiles} config={config} at={pick} /> : null}
+      {mode === "help" ? <Help /> : null}
+      {footer}
+    </box>
+  )
+}
+
+function crumbs(view: View, projects: Project[], byId: Map<string, Issue>): string {
+  if (view.kind === "home") return "Home"
+  if (view.kind === "board") return view.project ? `Projects › ${projects.find((p) => p.slug === view.project)?.name ?? view.project}` : "Board"
+  const i = byId.get(view.id)
+  return i ? `${i.key}  ${i.title}` : `#${view.id}`
+}
+
+function hints(view: View, mode: Mode, split: boolean, focusThread: boolean): string {
+  if (mode === "insert") return "enter send · shift+enter new line · ctrl+g editor · esc stop typing"
+  if (mode === "new") return "enter create · esc cancel"
+  if (mode === "pick") return "j/k choose · enter start the agent · esc cancel"
+  if (view.kind === "home") return "j/k move · enter open · b board · c new issue · ? keys · q quit"
+  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · A agent · < > move · gt agent's tab · esc back"
+  return `h/j/k/l move · enter open · ${split ? "tab thread · s zoom" : "s split"} · c new · A agent · < > move · ? keys`
+}
+
+// ---- Home
+
+function Home({ needs, rows, row, width, frame }: { needs: ReturnType<typeof needsYou>; rows: ReturnType<typeof projectRows>; row: number; width: number; frame: number }) {
+  const w = width - 4
+  return (
+    <box flexDirection="column">
+      <box height={1} />
+      <text fg={t.you} attributes={BOLD}>
+        Needs you
+      </text>
+      {needs.length === 0 ? <text fg={t.dim}>  Nothing. Agents are working or idle.</text> : null}
+      {needs.map((n, k) => {
+        const on = row === k
+        const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : n.kind === "review" ? "review" : "your turn"
+        return (
+          <text key={n.issue.id} bg={on ? t.selBg : undefined}>
+            <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+            <span fg={t.you}>● </span>
+            <span fg={t.dim}>{pad(n.issue.key, 8)}</span>
+            <span fg={t.text}>{pad(fit(n.issue.title, w - 46), w - 44)}</span>
+            <span fg={n.kind === "question" ? t.you : t.dim}>{pad(fit(what, 24), 25)}</span>
+            <span fg={t.dim}>{ago(n.since)}</span>
+          </text>
+        )
+      })}
+      <box height={1} />
+      <text fg={t.text} attributes={BOLD}>
+        Projects
+      </text>
+      {rows.length === 0 ? <text fg={t.dim}>  No open projects. A project is a thread labelled kind=project.</text> : null}
+      {rows.map((r, k) => {
+        const on = row === needs.length + k
+        const mark = r.youCount ? { s: `● ${r.youCount} you`, c: t.you } : r.working ? { s: `${SPIN[frame % SPIN.length]} ${r.working}`, c: t.working } : { s: "", c: t.dim }
+        return (
+          <box key={r.project.id} flexDirection="column" backgroundColor={on ? t.selBg : undefined}>
+            <text>
+              <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+              <span fg={t.text} attributes={BOLD}>
+                {pad(fit(r.project.name, 28), 30)}
+              </span>
+              <span fg={t.dim}>{pad(`${r.done}/${r.total}`, 8)}</span>
+              <span fg={mark.c}>{mark.s}</span>
+            </text>
+            <text fg={t.dim}>{"  " + fit(r.project.update ?? r.project.about ?? "", w - 10) + (r.project.updateAt ? `  ${ago(r.project.updateAt)}` : "")}</text>
+          </box>
+        )
+      })}
+    </box>
+  )
+}
+
+// ---- Board
+
+type Column = (typeof COLUMNS)[number] & { issues: Issue[] }
+
+function mark(i: Issue, live: Live | null, frame: number): { s: string; c: string | undefined } {
+  if (live?.state === "blocked") return { s: `⚠ ${live.msg ?? "asks"}`, c: t.you }
+  if (i.waitingYou) return { s: "● you", c: t.you }
+  if (live?.state === "working") return { s: `${SPIN[frame % SPIN.length]} ${i.agent ?? "agent"}`, c: t.working }
+  if (live && (live.state === "error" || live.state === "gone") && i.status !== "done") return { s: "✕ stopped", c: t.bad }
+  if (i.agent) return { s: `◇ ${i.agent}`, c: t.dim }
+  return { s: "", c: t.dim }
+}
+
+function Board(p: { columns: Column[]; selected: Issue | null; width: number; height: number; narrow: boolean; watcher: Watcher; frame: number; empty?: string | null }) {
+  const total = p.columns.reduce((n, c) => n + c.issues.length, 0)
+  if (!total) return <text fg={t.dim}>{p.empty ? `No issues in ${p.empty} yet. c makes one.` : "No issues yet. c makes one."}</text>
+  if (p.narrow) {
+    return (
+      <box flexDirection="column">
+        {p.columns.map((c) => (
+          <box key={c.status} flexDirection="column">
+            <text fg={t.dim}>{`${c.icon} ${c.name} ${c.issues.length}`}</text>
+            {c.issues.map((i) => {
+              const on = p.selected?.id === i.id
+              const m = mark(i, p.watcher.live(i), p.frame)
+              return (
+                <text key={i.id} bg={on ? t.selBg : undefined}>
+                  <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+                  <span fg={t.text}>{pad(fit(i.title, p.width - 22), p.width - 20)}</span>
+                  <span fg={m.c}>{m.s}</span>
+                </text>
+              )
+            })}
+          </box>
+        ))}
+      </box>
+    )
+  }
+  const colW = Math.floor((p.width - 2) / p.columns.length)
+  const fits = Math.max(1, Math.floor((p.height - 2) / 3))
+  return (
+    <box flexDirection="row">
+      {p.columns.map((c) => {
+        const at = Math.max(0, c.issues.findIndex((i) => i.id === p.selected?.id))
+        const from = Math.max(0, Math.min(at - fits + 1, c.issues.length - fits))
+        const shown = c.issues.slice(from, from + fits)
+        return (
+          <box key={c.status} width={colW} flexDirection="column" paddingRight={1}>
+            <text fg={t.dim}>{`${c.icon} ${c.name}  ${c.issues.length}`}</text>
+            <text fg={t.faint}>{from > 0 ? `  ↑ ${from} more` : ""}</text>
+            {shown.map((i) => {
+              const on = p.selected?.id === i.id
+              const m = mark(i, p.watcher.live(i), p.frame)
+              return (
+                <box key={i.id} flexDirection="column" height={3}>
+                  <text bg={on ? t.selBg : undefined}>
+                    <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+                    <span fg={t.text}>{pad(fit(i.title, colW - 3), colW - 2)}</span>
+                  </text>
+                  <text bg={on ? t.selBg : undefined}>
+                    <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+                    <span fg={t.dim}>{pad(i.key, 9)}</span>
+                    <span fg={m.c}>{pad(fit(m.s, colW - 12), colW - 11)}</span>
+                  </text>
+                </box>
+              )
+            })}
+            {from + fits < c.issues.length ? <text fg={t.faint}>{`  ↓ ${c.issues.length - from - fits} more`}</text> : null}
+          </box>
+        )
+      })}
+    </box>
+  )
+}
+
+// ---- An issue's thread
+
+function Thread(p: {
+  issue: Issue
+  store: Store
+  live: Live | null
+  frame: number
+  width: number
+  mode: Mode
+  field: React.RefObject<TextareaRenderable | null>
+  scroll: React.RefObject<ScrollBoxRenderable | null>
+  onSend: () => void
+}) {
+  const { issue, live } = p
+  const replies = p.store.replies(issue.id)
+  const state =
+    live?.state === "blocked"
+      ? { s: `⚠ ${issue.agent} waits in its tab: ${live.msg ?? "a question"} · gt to answer`, c: t.you }
+      : live?.state === "working"
+      ? { s: `${SPIN[p.frame % SPIN.length]} ${issue.agent} working · ${ago(new Date(live.since).toISOString())}`, c: t.working }
+      : issue.waitingYou
+        ? { s: "● your turn", c: t.you }
+        : live && live.state !== "gone"
+          ? { s: `◇ ${issue.agent} · ${live.state}`, c: t.dim }
+          : issue.agent
+            ? { s: `◇ ${issue.agent} · not running`, c: t.dim }
+            : { s: "no agent · A starts one", c: t.dim }
+  const typing = p.mode === "insert"
+  return (
+    <box flexDirection="column" flexGrow={1}>
+      <text flexShrink={0}>
+        <span fg={t.dim}>{`${statusName(issue.status)} · ${issue.project ?? "no project"} · `}</span>
+        <span fg={state.c}>{state.s}</span>
+      </text>
+      <box height={1} flexShrink={0} />
+      <scrollbox ref={p.scroll} flexGrow={1} stickyScroll stickyStart="bottom">
+        <Message who="jacob" agent={false} at={issue.createdAt} text={issue.body || issue.title} />
+        {replies === null ? <text fg={t.dim}>Reading the thread…</text> : null}
+        {(replies ?? []).map((r) => (
+          <Message key={r.id} who={r.who} agent={r.agent} at={r.at} text={r.text} />
+        ))}
+        {live?.state === "working" ? (
+          <box flexDirection="column" paddingLeft={2} paddingBottom={1}>
+            {live.steps.length === 0 ? <text fg={t.dim}>Thinking…</text> : null}
+            {live.steps.map((s, k) => (
+              <text key={k} fg={t.dim}>
+                {`✓ ${fit(s.text, p.width - 10)}`}
+              </text>
+            ))}
+            <text fg={t.working}>{`${SPIN[p.frame % SPIN.length]} working`}</text>
+          </box>
+        ) : null}
+      </scrollbox>
+      <box flexDirection="row" height={4} flexShrink={0} backgroundColor={typing ? t.field : undefined}>
+        <text fg={typing ? t.accent : t.faint}>{"▌\n▌\n▌\n▌"}</text>
+        <textarea
+          ref={p.field}
+          flexGrow={1}
+          height={4}
+          placeholder={issue.agent ? `Message ${issue.agent}…  (i)` : "Write in the thread…  (i)"}
+          placeholderColor={t.dim}
+          textColor={t.text}
+          focusedBackgroundColor={t.field}
+          keyBindings={[
+            { name: "return", action: "submit" },
+            { name: "return", shift: true, action: "newline" },
+            { name: "return", meta: true, action: "newline" },
+            { name: "linefeed", action: "newline" },
+            { name: "j", ctrl: true, action: "newline" },
+          ]}
+          onSubmit={p.onSend}
+        />
+      </box>
+    </box>
+  )
+}
+
+const statusName = (s: Status) => COLUMNS.find((c) => c.status === s)?.name ?? s[0]!.toUpperCase() + s.slice(1)
+
+function Message({ who, agent, at, text }: { who: string; agent: boolean; at: string; text: string }) {
+  return (
+    <box flexDirection="column" paddingBottom={1}>
+      <text>
+        <span fg={agent ? t.agent : t.accent} attributes={BOLD}>
+          {who}
+        </span>
+        <span fg={t.faint}>{`  ${ago(at)}`}</span>
+      </text>
+      <text fg={t.text}>{text}</text>
+    </box>
+  )
+}
+
+// ---- small overlays, drawn above the footer
+
+function NewIssue({ field, team, project, onSubmit }: { field: React.RefObject<TextareaRenderable | null>; team: string; project: string | null; onSubmit: () => void }) {
+  return (
+    <box flexDirection="column" height={2} paddingLeft={1} backgroundColor={t.field}>
+      <text fg={t.dim}>{`New issue in ${team}${project ? ` · ${project}` : ""}: its title (the description can follow in the thread)`}</text>
+      <textarea ref={field} height={1} textColor={t.text} focusedBackgroundColor={t.field} keyBindings={[{ name: "return", action: "submit" }]} onSubmit={onSubmit} />
+    </box>
+  )
+}
+
+function Picker({ profiles, config, at }: { profiles: string[]; config: Config; at: number }) {
+  return (
+    <box flexDirection="column" paddingLeft={1} backgroundColor={t.field}>
+      <text fg={t.dim}>Start which agent?</text>
+      {profiles.map((name, k) => {
+        const p = config.profiles[name]!
+        const about = [p.agent, p.model, p.effort].filter(Boolean).join(" · ")
+        return (
+          <text key={name}>
+            <span fg={k === at ? t.accent : t.faint}>{k === at ? "▌ " : "  "}</span>
+            <span fg={t.text}>{pad(name, 12)}</span>
+            <span fg={t.dim}>{about + (name === config.defaultProfile ? "  (default)" : "")}</span>
+          </text>
+        )
+      })}
+    </box>
+  )
+}
+
+function Help() {
+  const keys = [
+    ["anywhere", "b board · gh home · ? keys · esc back · q back/quit · ctrl+c quit"],
+    ["home", "j/k move · enter open · c new issue"],
+    ["board", "h/j/k/l move · gg/G · enter thread · s split · tab switch pane · c new issue"],
+    ["an issue", "A start an agent · < > move between columns · a approve a review · gt agent's tab"],
+    ["thread", "i write · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next"],
+  ]
+  return (
+    <box flexDirection="column" paddingLeft={1} backgroundColor={t.field}>
+      {keys.map(([a, b]) => (
+        <text key={a}>
+          <span fg={t.accent}>{pad(a!, 10)}</span>
+          <span fg={t.text}>{b}</span>
+        </text>
+      ))}
+      <text fg={t.dim}>any key closes this</text>
+    </box>
+  )
+}

@@ -1,0 +1,175 @@
+// The board, as the screen holds it: a snapshot of every team's tasks and projects, kept current by
+// the board's live feed, and the writes the screen makes. Views read `snapshot()`; `subscribe`
+// tells them when it changed.
+
+import { board, type MessageView } from "@vercel/board"
+import { newest, toIssue, toProject, toReply, type Issue, type Project, type Reply, type Team } from "./model"
+
+type Listener = () => void
+
+export class Store {
+  private team = board()
+  private roots = new Map<string, MessageView>() // task roots and project roots, by ID
+  private lastReply = new Map<string, MessageView>() // a project's latest reply, by its root's ID
+  private threads = new Map<string, Map<string, MessageView>>() // replies of threads that are open, by root ID
+  private listeners = new Set<Listener>()
+  private abort = new AbortController()
+  version = 0
+  feed: "connecting" | "live" | "retrying" = "connecting"
+  error: string | null = null
+
+  constructor(readonly teams: Team[]) {}
+
+  subscribe = (fn: Listener) => {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+  private changed() {
+    this.version++
+    for (const fn of this.listeners) fn()
+  }
+
+  async load(): Promise<void> {
+    let head: string | undefined
+    for (const t of this.teams) {
+      for (let after: string | undefined; ; ) {
+        const page = await this.team.tasks.list({ channel: t.channel, state: "all", limit: 200, ...(after ? { after } : {}) })
+        newest(this.roots, page.tasks.map((s) => s.message))
+        head = head ?? page.cursor
+        if (page.tasks.length < 200) break
+        after = page.cursor
+      }
+      const projects = await this.team.threads({ channel: t.channel, label: { kind: "project" }, limit: 500 })
+      for (const p of projects.threads) {
+        newest(this.roots, [p.message])
+        if (p.last) this.lastReply.set(p.message.id, p.last)
+      }
+    }
+    this.changed()
+    void this.follow()
+  }
+
+  private async follow() {
+    const channels = new Set(this.teams.map((t) => t.channel))
+    try {
+      for await (const e of this.team.events({}, { signal: this.abort.signal, onState: (s) => ((this.feed = s), this.changed()) })) {
+        const m = e.message
+        if (!m || !channels.has(m.channel)) continue
+        if (m.re === null) newest(this.roots, [m])
+        else {
+          const root = this.roots.get(m.re)
+          if (root?.labels?.kind === "project") {
+            const had = this.lastReply.get(m.re)
+            if (!had || had.createdAt <= m.createdAt) this.lastReply.set(m.re, m)
+          }
+          const open = this.threads.get(m.re)
+          if (open) newest(open, [m])
+        }
+        this.changed()
+      }
+    } catch (err) {
+      if (!this.abort.signal.aborted) {
+        this.error = `the board's feed stopped: ${(err as Error).message}`
+        this.changed()
+      }
+    }
+  }
+
+  stop() {
+    this.abort.abort()
+  }
+
+  issues(): Issue[] {
+    const out: Issue[] = []
+    for (const m of this.roots.values()) {
+      const i = toIssue(m, this.teams)
+      if (i) out.push(i)
+    }
+    return out.sort((a, b) => Number(a.id) - Number(b.id))
+  }
+
+  projects(): Project[] {
+    const out: Project[] = []
+    for (const m of this.roots.values()) {
+      const p = toProject(m, this.lastReply.get(m.id) ?? null)
+      if (p) out.push(p)
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  labelOf(id: string, key: string): string | null {
+    return this.roots.get(id)?.labels?.[key] ?? null
+  }
+
+  /** An issue's replies, oldest first. Loads the thread the first time it's asked for. */
+  replies(id: string): Reply[] | null {
+    const t = this.threads.get(id)
+    if (!t) {
+      this.threads.set(id, new Map())
+      this.team.thread(id).then(
+        (v) => {
+          newest(this.threads.get(id)!, v.replies)
+          this.changed()
+        },
+        (err) => ((this.error = `couldn't read #${id}: ${err.message}`), this.changed()),
+      )
+      return null
+    }
+    return [...t.values()]
+      .map(toReply)
+      .filter((r): r is Reply => r !== null)
+      .sort((a, b) => a.at.localeCompare(b.at) || Number(a.id) - Number(b.id))
+  }
+
+  // ---- writes. Each takes the board's answer straight away rather than waiting for the feed.
+
+  private take(m: MessageView) {
+    if (m.re === null) newest(this.roots, [m])
+    else {
+      const open = this.threads.get(m.re)
+      if (open) newest(open, [m])
+    }
+    this.changed()
+  }
+
+  private async attempt<T>(what: string, fn: () => Promise<T>): Promise<T | null> {
+    try {
+      return await fn()
+    } catch (err) {
+      this.error = `${what}: ${(err as Error).message}`
+      this.changed()
+      return null
+    }
+  }
+
+  clearError() {
+    this.error = null
+    this.changed()
+  }
+
+  async createIssue(team: Team, title: string, labels: Record<string, string>): Promise<Issue | null> {
+    const r = await this.attempt("couldn't create the issue", () => this.team.tasks.create(team.channel, { text: title, labels: { status: "todo", ...labels } }))
+    if (!r) return null
+    this.take(r.task)
+    return toIssue(r.task, this.teams)
+  }
+
+  /** Labels a root. `label` answers no message, so the change shows at once here, and the feed's
+   *  newer view of the message (a higher version) replaces it. */
+  async label(id: string, set: Record<string, string>, unset: string[] = []) {
+    const root = this.roots.get(id)
+    if (root) {
+      const labels = { ...root.labels, ...set }
+      for (const k of unset) delete labels[k]
+      this.roots.set(id, { ...root, labels })
+      this.changed()
+    }
+    await this.attempt(`couldn't label #${id}`, () => this.team.label(id, { set, unset }))
+  }
+
+  async reply(id: string, text: string, labels?: Record<string, string>) {
+    const m = await this.attempt(`couldn't reply on #${id}`, () => this.team.reply(id, { text, ...(labels ? { labels } : {}), id: crypto.randomUUID() }))
+    if (m) this.take(m)
+    return m
+  }
+}

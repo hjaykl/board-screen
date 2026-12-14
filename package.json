@@ -1,0 +1,23 @@
+{
+  "name": "board-screen",
+  "private": true,
+  "type": "module",
+  "description": "A terminal screen for Jacob's Vercel Board: projects, issues, threads, and the coding agents working on them.",
+  "scripts": {
+    "start": "bun src/main.tsx",
+    "test": "bun test",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@opentui/core": "0.9.17",
+    "@opentui/react": "0.9.17",
+    "@vercel/board": "0.54.0",
+    "bun": "1.4.5",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19.3.3",
+    "typescript": "^5.9.3"
+  }
+}

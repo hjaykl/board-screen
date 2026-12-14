@@ -1,0 +1,6 @@
+{
+  "teams": [{ "channel": "test/screen", "key": "TST", "name": "Test" }],
+  "profiles": { "claude": { "agent": "claude", "model": "haiku" } },
+  "repos": {},
+  "cwd": "~/Dev"
+}

@@ -1,0 +1,20 @@
+// The board screen. Start it with bin/board-screen, which finds the board and its caller's secret.
+import { createCliRenderer } from "@opentui/core"
+import { createRoot } from "@opentui/react"
+import { loadConfig } from "./config"
+import { Store } from "./store"
+import { App } from "./ui/app"
+import { Watcher } from "./watch"
+
+const config = loadConfig()
+const store = new Store(config.teams)
+const watcher = new Watcher(store, config.profiles)
+try {
+  await store.load()
+} catch (err) {
+  console.error(`board-screen: couldn't read the board at ${process.env.BOARD_URL}: ${(err as Error).message}`)
+  process.exit(1)
+}
+watcher.start()
+const renderer = await createCliRenderer({ exitOnCtrlC: false })
+createRoot(renderer).render(<App store={store} watcher={watcher} config={config} />)

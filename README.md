@@ -1,0 +1,79 @@
+# board-screen
+
+A terminal screen over Jacob's Vercel Board: projects, issues, their threads, and the coding agents
+working on them. The design is the `board-design` skill in the dotfiles; this is its first working
+slice.
+
+```sh
+bin/board-screen          # the screen, as the settings' `me` (jacob)
+bun test                  # the model and the frames, no network
+npm run check             # types
+```
+
+`bin/board-screen` finds the board as `vb-as` does: the address in `~/.config/vb/settings`, the
+caller's secret in `~/.config/vb/callers.env` (`BOARD_CALLER=<name>` picks another caller). It runs
+the project's own Bun (`node_modules/.bin/bun`), so nothing is installed globally.
+
+## Config
+
+`~/.config/board-screen/config.json` (or `$BOARD_SCREEN_CONFIG`):
+
+```json
+{
+  "teams": [{ "channel": "dev", "key": "DEV", "name": "Dev" }],
+  "profiles": { "claude": { "agent": "claude" }, "opus": { "agent": "claude", "model": "opus" }, "pi": { "agent": "pi" } },
+  "defaultProfile": "claude",
+  "repos": { "board-screen": "~/Dev/board-screen" },
+  "cwd": "~/Dev"
+}
+```
+
+Only the channels named as teams are read or written. Never name `work`: the dispatcher acts on
+its tasks.
+
+## On the board
+
+| Thing | Is |
+| --- | --- |
+| a team | a channel in the config |
+| an issue | a task in a team's channel; its first line is the title, the rest the description |
+| its column | label `status`: backlog, todo, progress, review, done (a canceled task is canceled) |
+| a project | a thread labelled `kind=project` and `project=<slug>`; first line its name; its latest reply is the update Home shows |
+| an issue's project | label `project=<slug>` |
+| where its agent works | label `repo=<name>`, a folder from `repos`; else `cwd` |
+| its agent | labels `agent=<profile>` and `rex.block=<pane>` |
+| Jacob's move | labels `waiting=you` and `waiting.at` (set when an agent's turn ends; cleared when he writes or moves it to done) |
+| an agent's reply | a reply labelled `author=<profile>` (posted by the screen as Jacob: the `agent` caller may only post in `work`) |
+
+## Agents
+
+`A` starts one through the dotfiles' Rex tooling (`rex do agent_spawn`), in a background tab of the
+screen's Rex session, briefed with the issue and its thread. Messages written in the thread go to
+the board and then to the agent (`agent_send`). Once a second the screen lists the agent panes
+(`rex/agents.lua`); while one works its steps show under the thread (read from its session file,
+never stored); when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and
+the issue waits for Jacob. `gt` brings the agent's tab into view: its full TUI is always there.
+
+## Keys
+
+| Where | Keys |
+| --- | --- |
+| anywhere | `b` board · `gh` home · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
+| home | `j/k` · `enter` open · `c` new issue |
+| board | `h/j/k/l` · `gg/G` · `enter` the thread · `s` the stacked split · `tab` between its panes · `c` new issue |
+| an issue | `A` start an agent · `<` `>` move a column · `a` approve a review · `gt` the agent's tab |
+| thread | `i` write · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue |
+
+Below 80 columns the board is one list grouped by column.
+
+## Layout
+
+```
+src/model.ts     messages → issues, projects, needs-you (pure; test/model.test.ts)
+src/store.ts     the board snapshot + live feed, and the writes
+src/agents.ts    Rex: list, start, message, focus agents; live steps from session files
+src/watch.ts     ties issues to their agents: turns, replies, waiting=you
+src/ui/          the screen (OpenTUI React)
+rex/             the Lua scripts rex do runs
+test/            bun tests; seed.ts and peek.ts fill and read the test/screen channel
+```

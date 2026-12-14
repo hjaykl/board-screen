@@ -1,0 +1,90 @@
+// Each issue's own git checkout: a worktree on branch issue-<n>, so several agents can work on one
+// repo at once. Plain `git worktree`, in the dotfiles' wt layout (~/Dev/.worktrees/<repo>/<branch>,
+// $WT_ROOT to move it) so `wt open` still finds them by hand; nothing here calls wt, and nothing here
+// knows about Rex.
+
+import { execFile } from "node:child_process"
+import { existsSync, mkdirSync } from "node:fs"
+import { homedir } from "node:os"
+import { basename, dirname, join } from "node:path"
+
+export const ROOT = process.env.WT_ROOT ?? join(homedir(), "Dev/.worktrees")
+
+function git(cwd: string, args: string[], timeout = 60000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile("git", args, { cwd, timeout, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
+      if (err) reject(new Error(`git ${args[0]}: ${(stderr || err.message).trim().split("\n").pop()}`))
+      else resolve(stdout.trim())
+    })
+  })
+}
+const ok = (p: Promise<unknown>) => p.then(() => true, () => false)
+
+/** A branch as a folder name, as wt makes it. */
+export const slug = (branch: string) => branch.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "")
+
+export type Checkout = { path: string; branch: string | null; head: string }
+
+/** The repo's checkouts, the main one first. */
+export async function list(repo: string): Promise<Checkout[]> {
+  const out: Checkout[] = []
+  let cur: Checkout | null = null
+  for (const line of (await git(repo, ["worktree", "list", "--porcelain"])).split("\n")) {
+    if (line.startsWith("worktree ")) out.push((cur = { path: line.slice(9), branch: null, head: "" }))
+    else if (cur && line.startsWith("HEAD ")) cur.head = line.slice(5)
+    else if (cur && line.startsWith("branch refs/heads/")) cur.branch = line.slice(18)
+  }
+  return out
+}
+
+export type Worktree = { path: string; branch: string; base: string | null; created: boolean }
+
+/** The checkout of `branch` in the repo at `repo`, made if need be. An existing checkout of the
+ *  branch is reused; else it goes in <root>/<repo>/<branch>. A new branch starts from `base` when
+ *  that branch exists (a sub-issue from its parent's), else from origin/<branch> when only the remote
+ *  has it, else from the repo checkout's HEAD. Null when `repo` isn't a git checkout. */
+export async function ensure(repo: string, branch: string, base?: string | null, root = ROOT): Promise<Worktree | null> {
+  if (!(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
+  await git(repo, ["check-ref-format", "--branch", branch])
+  const all = await list(repo)
+  const have = all.find((c) => c.branch === branch)
+  if (have) return { path: have.path, branch, base: null, created: false }
+
+  const path = join(root, basename(all[0]!.path), slug(branch))
+  if (existsSync(path)) throw new Error(`${path} exists but isn't ${branch}'s worktree`)
+  mkdirSync(dirname(path), { recursive: true })
+  const has = (ref: string) => ok(git(repo, ["show-ref", "--verify", "--quiet", ref]))
+  let from: string | null = null
+  if (await has(`refs/heads/${branch}`)) await git(repo, ["worktree", "add", path, branch])
+  else if (base && (await has(`refs/heads/${base}`))) {
+    await git(repo, ["worktree", "add", "-b", branch, path, base])
+    from = base
+  } else if (await has(`refs/remotes/origin/${branch}`)) await git(repo, ["worktree", "add", "--track", "-b", branch, path, `origin/${branch}`])
+  else await git(repo, ["worktree", "add", "-b", branch, path, "HEAD"])
+  return { path, branch, base: from, created: true }
+}
+
+/** The worktree that has `branch` checked out, if it may be removed: its path, or null when no
+ *  worktree has the branch (or `repo` isn't a git checkout). Throws when it may not: it is the
+ *  repo's main checkout, or it has uncommitted changes. */
+export async function removable(repo: string, branch: string): Promise<string | null> {
+  if (!(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
+  const all = await list(repo)
+  const i = all.findIndex((c) => c.branch === branch)
+  if (i < 0) return null
+  const path = all[i]!.path
+  if (i === 0) throw new Error(`${branch} is checked out in the repo's main checkout, not a worktree`)
+  if (existsSync(path) && (await git(path, ["status", "--porcelain"]))) throw new Error(`${path} has uncommitted changes`)
+  return path
+}
+
+/** Removes the worktree that has `branch` checked out; the branch stays. Never the repo's main
+ *  checkout, and never one with uncommitted changes (it throws, and the worktree stays). Returns
+ *  its path, or null when there was none. */
+export async function remove(repo: string, branch: string): Promise<string | null> {
+  const path = await removable(repo, branch)
+  if (!path) return null
+  // Its folder deleted by hand: only git's record of it is left.
+  await git(repo, existsSync(path) ? ["worktree", "remove", path] : ["worktree", "prune"])
+  return path
+}

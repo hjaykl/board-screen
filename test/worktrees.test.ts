@@ -1,0 +1,116 @@
+import { afterAll, beforeAll, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { ensure, list, remove, slug } from "../src/worktrees"
+
+// A throwaway repo (named "proj") and worktree root, both in a temp folder.
+let tmp: string, repo: string, root: string
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } }).trim()
+const branchAt = (p: string) => git(p, "symbolic-ref", "--short", "HEAD")
+
+beforeAll(() => {
+  tmp = realpathSync(mkdtempSync(join(tmpdir(), "board-screen-wt-")))
+  repo = join(tmp, "proj")
+  root = join(tmp, "worktrees")
+  mkdirSync(repo)
+  git(repo, "init", "-q", "-b", "main")
+  git(repo, "config", "user.email", "t@example.com")
+  git(repo, "config", "user.name", "t")
+  writeFileSync(join(repo, "a"), "1")
+  git(repo, "add", ".")
+  git(repo, "commit", "-qm", "first")
+})
+afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+
+test("a folder that isn't a git checkout has no worktree", async () => {
+  const plain = join(tmp, "plain")
+  mkdirSync(plain)
+  expect(await ensure(plain, "issue-1", null, root)).toBeNull()
+  expect(await remove(plain, "issue-1")).toBeNull()
+})
+
+test("a new branch gets a worktree in <root>/<repo>/<branch>, from HEAD", async () => {
+  const w = await ensure(repo, "issue-1", null, root)
+  expect(w).toEqual({ path: join(root, "proj", "issue-1"), branch: "issue-1", base: null, created: true })
+  expect(branchAt(w!.path)).toBe("issue-1")
+  expect(git(w!.path, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", "HEAD"))
+})
+
+test("starting again reuses the worktree", async () => {
+  const w = await ensure(repo, "issue-1", null, root)
+  expect(w).toEqual({ path: join(root, "proj", "issue-1"), branch: "issue-1", base: null, created: false })
+})
+
+test("a sub-issue's branch starts from its parent's", async () => {
+  const parent = join(root, "proj", "issue-1")
+  writeFileSync(join(parent, "b"), "2")
+  git(parent, "add", ".")
+  git(parent, "commit", "-qm", "parent's work")
+  const w = await ensure(repo, "issue-2", "issue-1", root)
+  expect(w).toMatchObject({ branch: "issue-2", base: "issue-1", created: true })
+  expect(git(w!.path, "rev-parse", "HEAD")).toBe(git(parent, "rev-parse", "HEAD"))
+})
+
+test("a parent branch that doesn't exist: from HEAD", async () => {
+  const w = await ensure(repo, "issue-3", "issue-99", root)
+  expect(w).toMatchObject({ base: null, created: true })
+  expect(git(w!.path, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", "main"))
+})
+
+test("an existing branch with no worktree is checked out as it is", async () => {
+  git(repo, "branch", "issue-4", "issue-1")
+  const w = await ensure(repo, "issue-4", "main", root)
+  expect(w).toMatchObject({ path: join(root, "proj", "issue-4"), base: null, created: true })
+  expect(git(w!.path, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", "issue-1"))
+})
+
+test("a branch checked out elsewhere is reused where it is", async () => {
+  const elsewhere = join(tmp, "by-hand")
+  git(repo, "worktree", "add", "-q", "-b", "issue-5", elsewhere)
+  expect(await ensure(repo, "issue-5", null, root)).toMatchObject({ path: elsewhere, created: false })
+})
+
+test("a folder in the way that isn't the branch's worktree is an error", async () => {
+  mkdirSync(join(root, "proj", "issue-6"), { recursive: true })
+  expect(ensure(repo, "issue-6", null, root)).rejects.toThrow("exists but isn't issue-6's worktree")
+})
+
+test("list: the main checkout first, then the worktrees with their branches", async () => {
+  const l = await list(repo)
+  expect(l[0]).toMatchObject({ path: repo, branch: "main" })
+  expect(l.map((c) => c.branch)).toContain("issue-2")
+})
+
+test("remove: the worktree goes, its branch stays", async () => {
+  const path = join(root, "proj", "issue-3")
+  expect(await remove(repo, "issue-3")).toBe(path)
+  expect(existsSync(path)).toBe(false)
+  expect(git(repo, "branch", "--list", "issue-3")).toContain("issue-3")
+  expect(await remove(repo, "issue-3")).toBeNull() // already gone
+})
+
+test("remove refuses uncommitted changes and keeps the worktree", async () => {
+  const path = join(root, "proj", "issue-2")
+  writeFileSync(join(path, "dirty"), "x")
+  expect(remove(repo, "issue-2")).rejects.toThrow("uncommitted changes")
+  expect(existsSync(path)).toBe(true)
+})
+
+test("remove never touches the main checkout", async () => {
+  expect(remove(repo, "main")).rejects.toThrow("main checkout")
+  expect(existsSync(repo)).toBe(true)
+})
+
+test("remove forgets a worktree whose folder was deleted by hand", async () => {
+  const path = join(root, "proj", "issue-4")
+  rmSync(path, { recursive: true })
+  expect(await remove(repo, "issue-4")).toBe(path)
+  expect((await list(repo)).some((c) => c.branch === "issue-4")).toBe(false)
+})
+
+test("slug: a branch as wt names its folder", () => {
+  expect(slug("issue-1")).toBe("issue-1")
+  expect(slug("feat/thing x")).toBe("feat-thing-x")
+})

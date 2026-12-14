@@ -157,3 +157,13 @@ export function nextStatus(s: Status, dir: 1 | -1): Status {
   if (i < 0) return s
   return order[Math.max(0, Math.min(order.length - 1, i + dir))]!
 }
+
+/** The Rex session an issue's agent works in: its project's (board-screen), else its parent's
+ *  project's, else its team's (dev). One per project, so an issue's tab sits with its project's. */
+export function sessionName(issue: Issue, parent?: Issue | null): string {
+  return issue.project ?? parent?.project ?? issue.team.key.toLowerCase()
+}
+
+/** An issue's branch: issue-94 for DEV-94 (board message ids are unique across teams). A parent
+ *  label may be an id or a key. */
+export const branchOf = (id: string | number) => `issue-${String(id).match(/(\d+)$/)?.[1] ?? id}`

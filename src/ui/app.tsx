@@ -108,7 +108,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
 
   const move = (i: Issue, dir: 1 | -1) => {
     const s = nextStatus(i.status, dir)
-    if (s !== i.status) void store.label(i.id, { status: s }, s === "done" ? ["waiting", "waiting.at"] : [])
+    if (s !== i.status) void watcher.move(i, s, cwdFor(i))
   }
   const cwdFor = (i: Issue) => {
     const repo = store.labelOf(i.id, "repo")
@@ -131,7 +131,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       return void watcher.command(threadIssue, text).then((ok) => ok && setNote(`sent ${text.split(" ")[0]} to ${threadIssue.agent}`))
     }
     if (cmd.name === "edit") return void editField()
-    if (cmd.name === "move") return void store.label(threadIssue.id, { status: cmd.status }, cmd.status === "done" ? ["waiting", "waiting.at"] : [])
+    if (cmd.name === "move") return void watcher.move(threadIssue, cmd.status, cwdFor(threadIssue))
     field.current?.blur()
     setMode("normal")
     if (cmd.profile) return void watcher.assign(threadIssue, cmd.profile, cwdFor(threadIssue))
@@ -283,7 +283,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (k === "A") return startPick()
     if (k === ">" || (key.shift && k === ".")) return move(target, 1)
     if (k === "<" || (key.shift && k === ",")) return move(target, -1)
-    if (k === "a" && target.status === "review") return void store.label(target.id, { status: "done" }, ["waiting", "waiting.at"])
+    if (k === "a" && target.status === "review") return void watcher.move(target, "done", cwdFor(target))
   })
 
   useEffect(() => {

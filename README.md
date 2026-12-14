@@ -48,13 +48,23 @@ its tasks.
 
 ## Agents
 
-`A` starts one through the dotfiles' Rex tooling, briefed with the issue and its thread. When the
-issue's folder is a git repo, the agent gets its own worktree on the branch `issue-<n>` (`wt new`,
-under `~/Dev/.worktrees/<repo>/`), so several agents can work on one repo at once. A sub-issue's
-branch starts from its parent's when that exists, any other from the repo checkout's HEAD; starting
-again reuses the worktree. The agent (`rex do agent_spawn`) is a background tab of the worktree's own
-Rex session, not the screen's, because `wt rm` closes every session with a pane in the worktree.
-Otherwise (the config's plain `cwd`) it is a background tab of the screen's session. Messages written in the thread go to
+`A` starts one through the dotfiles' Rex tooling (`rex do agent_spawn`), briefed with the issue and
+its thread. It is a background tab named after the issue (`DEV-221`) in a Rex session named after
+the issue's project (`board-screen`; a sub-issue with no project of its own takes its parent's), or
+its team (`dev`) when it has none; the screen finds that session or makes it, and keeps its own.
+
+When the issue's folder is a git repo, the agent gets its own worktree on the branch `issue-<n>`
+(`src/worktrees.ts`, plain `git worktree`), so several agents can work on one repo at once. It goes
+in `~/Dev/.worktrees/<repo>/<branch>` (`$WT_ROOT` moves it), the dotfiles' `wt` layout, so `wt open`
+still opens one by hand; the screen never calls `wt`. A sub-issue's branch starts from its parent's
+when that exists, any other from the repo checkout's HEAD; starting again reuses the worktree, and
+so does a branch already checked out elsewhere.
+
+Moving an issue to done clears up after its agent: that one tab closes (never the session) and the
+worktree is removed; the branch stays. A worktree with uncommitted changes stays, with its tab, and
+the screen says so. (The runner, DEV-176, will take this over.)
+
+Messages written in the thread go to
 the board and then to the agent (`agent_send`). Once a second the screen lists the agent panes
 (`rex/agents.lua`); while one works its steps show under the thread (read from its session file,
 never stored); when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and
@@ -87,8 +97,9 @@ opus`, `/compact`) goes to the issue's agent as typed and is not put on the boar
 src/model.ts     messages → issues, projects, needs-you (pure; test/model.test.ts)
 src/field.ts     the message field: history, @ and / suggestions, /commands (pure; test/field.test.ts)
 src/store.ts     the board snapshot + live feed, and the writes
-src/agents.ts    Rex: list, start, message, focus agents; live steps from session files
-src/watch.ts     ties issues to their agents: turns, replies, waiting=you
+src/agents.ts    Rex: list, start (in the project's session), message, focus agents, close a tab; live steps
+src/worktrees.ts an issue's git worktree: made, reused, removed (test/worktrees.test.ts)
+src/watch.ts     ties issues to their agents: turns, replies, waiting=you, clearing up at done
 src/ui/          the screen (OpenTUI React)
 rex/             the Lua scripts rex do runs
 test/            bun tests; seed.ts and peek.ts fill and read the test/screen channel

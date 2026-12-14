@@ -3,18 +3,16 @@
 //   - while the agent works: its live steps, held here only (never written to the board);
 //   - when its turn ends: its final reply is posted to the issue's thread (labelled author=<profile>)
 //     and the issue is marked waiting=you.
-// It also does what the screen asks of agents: start one on an issue, and send it a message.
+// It also does what the screen asks of agents: start one on an issue, send it a message, and clear
+// up after it when the issue is done (until the runner, DEV-176, takes that over).
 
-import { answer, focus, listAgents, send, spawn, steps, worktree, type AgentRow, type Profile, type Step } from "./agents"
-import type { Issue } from "./model"
+import { answer, closeTab, focus, listAgents, send, spawn, steps, type AgentRow, type Profile, type Step } from "./agents"
+import { branchOf, sessionName, type Issue, type Status } from "./model"
 import type { Store } from "./store"
+import * as worktrees from "./worktrees"
 
 // state: working, blocked (stopped at a question in its tab: msg says which), done, error, idle, gone
 export type Live = { row: AgentRow | null; state: string; msg: string | null; since: number; steps: Step[] }
-
-/** An issue's branch: issue-94 for DEV-94 (board message ids are unique across teams). A parent
- *  label may be an id or a key. */
-export const branchOf = (id: string | number) => `issue-${String(id).match(/(\d+)$/)?.[1] ?? id}`
 
 export class Watcher {
   private rows = new Map<string, AgentRow>()
@@ -141,9 +139,9 @@ export class Watcher {
     const profile = this.profiles[profileName]
     if (!profile) return void (this.error = `no agent profile named ${profileName}`)
     // Its own worktree on its own branch (a sub-issue's starts from its parent's).
-    let wt: Awaited<ReturnType<typeof worktree>> = null
+    let wt: worktrees.Worktree | null = null
     try {
-      wt = await worktree(cwd, branchOf(issue.id), issue.parent ? branchOf(issue.parent) : null)
+      wt = await worktrees.ensure(cwd, branchOf(issue.id), issue.parent ? branchOf(issue.parent) : null)
     } catch (err) {
       this.error = `couldn't make ${issue.key}'s worktree: ${(err as Error).message}`
       return this.changed()
@@ -159,13 +157,53 @@ export class Watcher {
       .filter(Boolean)
       .join("\n\n")
     try {
-      const r = await spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: wt?.session })
+      const r = await spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: sessionName(issue, this.parentOf(issue)) })
       await this.store.label(issue.id, { agent: profileName, "rex.block": r.block_id, ...(wt ? { branch: wt.branch } : {}), status: issue.status === "todo" || issue.status === "backlog" ? "progress" : issue.status }, ["waiting", "waiting.at"])
       this.awaiting.set(r.block_id, Date.now())
       this.since.set(r.block_id, Date.now())
     } catch (err) {
       this.error = `couldn't start ${profileName}: ${(err as Error).message}`
     }
+    this.changed()
+  }
+
+  private parentOf(issue: Issue): Issue | null {
+    const p = issue.parent
+    return p ? (this.store.issues().find((i) => i.id === p || i.key === p) ?? null) : null
+  }
+
+  /** Moves an issue to a status. Into done, its agent's work is over: its tab closes (that one tab,
+   *  never its session) and its worktree goes (the branch stays). A worktree with uncommitted
+   *  changes stays, and so does its tab, with an error saying so. `cwd` is the issue's repo. */
+  async move(issue: Issue, status: Status, cwd: string) {
+    if (status === issue.status) return
+    await this.store.label(issue.id, { status }, status === "done" ? ["waiting", "waiting.at"] : [])
+    if (status === "done") await this.clearUp(issue, cwd)
+  }
+
+  private async clearUp(issue: Issue, cwd: string) {
+    const block = this.blockOf(issue)
+    const branch = this.store.labelOf(issue.id, "branch")
+    const fail = (what: string, err: unknown) => ((this.error = `${issue.key} is done, but ${what}: ${(err as Error).message}`), this.changed())
+    if (branch) {
+      // Before the tab closes, so a worktree that can't go keeps its agent too.
+      try {
+        await worktrees.removable(cwd, branch)
+      } catch (err) {
+        return fail("its worktree and tab stay", err)
+      }
+    }
+    if (block) {
+      try {
+        await closeTab(block, this.rows.get(block)?.session_id)
+        this.awaiting.delete(block)
+        this.stepsOf.delete(block)
+        await this.store.label(issue.id, {}, ["rex.block"])
+      } catch (err) {
+        return fail("its tab didn't close", err)
+      }
+    }
+    if (branch) await worktrees.remove(cwd, branch).catch((err) => fail("its worktree stays", err))
     this.changed()
   }
 

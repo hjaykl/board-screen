@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { MessageView } from "@vercel/board"
-import { needsYou, newest, nextStatus, projectRows, splitText, toIssue, toProject, type Team } from "../src/model"
+import { branchOf, needsYou, newest, nextStatus, projectRows, sessionName, splitText, toIssue, toProject, type Team } from "../src/model"
 
 const team: Team = { channel: "dev", key: "DEV", name: "Dev" }
 let v = 1
@@ -58,4 +58,16 @@ test("moving between columns stops at the ends", () => {
   expect(nextStatus("done", 1)).toBe("done")
   expect(nextStatus("backlog", -1)).toBe("backlog")
   expect(splitText("  One\n\nTwo  ")).toEqual({ title: "One", body: "Two" })
+})
+
+test("an issue's agent works in its project's Rex session, else its parent's project's, else its team's", () => {
+  const issue = (labels: Record<string, string>) => toIssue(task("7", labels), [team])!
+  expect(sessionName(issue({ project: "board-screen" }))).toBe("board-screen")
+  expect(sessionName(issue({ parent: "3" }), issue({ project: "board-screen" }))).toBe("board-screen")
+  expect(sessionName(issue({}))).toBe("dev")
+})
+
+test("an issue's branch is issue-<n>, from an id or a key", () => {
+  expect(branchOf("94")).toBe("issue-94")
+  expect(branchOf("DEV-94")).toBe("issue-94")
 })

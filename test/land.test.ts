@@ -147,10 +147,22 @@ test("a missing branch is refused; one with nothing new is already landed, untou
   expect((await land({ root, repo, branch: "issue-9", push: false }).catch((e) => e)).message).toContain("no branch issue-9")
   git(repo, "branch", "issue-3")
   const main = git(repo, "rev-parse", "main")
-  const r = await land({ root, repo, branch: "issue-3", push: true, test: "exit 1" })
+  const r = await land({ root, repo, branch: "issue-3", push: false, test: "exit 1" })
   expect(r).toMatchObject({ base: "main", to: main, was: main, commits: 0, test: null, pushed: false, already: true })
   expect(landedText("issue-3", r)).toContain("already on main")
   expect(existsSync(join(root, "proj", "issue-3"))).toBe(false) // no worktree made for it
+})
+
+test("a branch merged into main but not pushed: main is pushed when the project pushes", async () => {
+  const bare = join(tmp, `bare-already-${n}`)
+  git(tmp, "init", "-q", "--bare", "-b", "main", bare)
+  git(repo, "remote", "add", "origin", bare)
+  git(repo, "push", "-q", "origin", "main")
+  git(repo, "merge", "-q", "--ff-only", "issue-1") // its agent merged it, and didn't push
+  const r = await land({ root, repo, branch: "issue-1", push: true, test: "none" })
+  expect(r).toMatchObject({ already: true, pushed: true })
+  expect(git(bare, "rev-parse", "main")).toBe(git(repo, "rev-parse", "issue-1"))
+  expect(landedText("issue-1", r)).toContain("pushed to origin")
 })
 
 test("commits already on main under other hashes land as already there", async () => {

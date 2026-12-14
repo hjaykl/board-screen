@@ -484,7 +484,7 @@ export class Runner {
 
 /** The thread's note of a landing. */
 export function landedText(branch: string, r: Landed): string {
-  if (r.already) return `**Approved**: ${branch} is already on ${r.base} (${r.to.slice(0, 7)}), so there was nothing to merge.`
+  if (r.already) return `**Approved**: ${branch} is already on ${r.base} (${r.to.slice(0, 7)}), so there was nothing to merge${r.pushed ? ` (${r.base} pushed to origin)` : ""}.`
   const tests = r.test ? `the tests passed (\`${r.test.replace(/^\[ -d node_modules \] \|\| [^;]+; /, "")}\`)` : "no tests to run (the project has none: label test=<command> on its root names some)"
   return `**Approved and merged**: ${branch} rebased onto ${r.base}, ${tests}, and ${r.base} fast-forwarded to ${r.to.slice(0, 7)} (${r.commits} commit${r.commits === 1 ? "" : "s"})${r.pushed ? ", pushed to origin" : ""}.`
 }

@@ -100,12 +100,18 @@ export async function land(o: { repo: string; branch: string; push: boolean; tes
   if (!base) throw new LandError("repo", `${repo} has no main (or master) branch`)
   const push = o.push && !onParent
   if (base === branch) throw new LandError("repo", `${branch} is the main branch itself`)
+  // Already landed locally (its agent merged it but may not have pushed): main still goes to the
+  // remote when the project pushes, as a landing would leave it. Pushing what's there does nothing.
+  const pushAlready = async (at: string) => {
+    if (push) await must("push", `couldn't push to ${remote}`, run("git", ["push", remote, `${at}:refs/heads/${base}`], repo, { timeout: 120000 }))
+    return push
+  }
   const from = await must("repo", `there's no branch ${branch}`, git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`))
   // Already on base (its agent merged it, say): that is landed, with nothing to do.
   const ahead = Number(await must("repo", "couldn't count commits", git(repo, "rev-list", "--count", `${base}..${branch}`)))
   if (ahead === 0) {
     const at = await must("repo", `couldn't read ${base}`, git(repo, "rev-parse", `refs/heads/${base}`))
-    return { base, from, to: at, was: at, commits: 0, test: null, pushed: false, already: true }
+    return { base, from, to: at, was: at, commits: 0, test: null, pushed: await pushAlready(at), already: true }
   }
   // Its worktree (made again if it was removed by hand), where the rebase and the tests run.
   const wt = await worktrees.ensure(repo, branch, null, o.root)
@@ -125,7 +131,7 @@ export async function land(o: { repo: string; branch: string; push: boolean; tes
   const to = await must("repo", `couldn't read ${branch}`, git(dir, "rev-parse", "HEAD"))
   const commits = Number(await must("repo", "couldn't count commits", git(repo, "rev-list", "--count", `${was}..${to}`)))
   // Its commits were on base under other hashes (cherry-picked, rebased there): the rebase dropped them.
-  if (commits === 0) return { base, from, to, was, commits, test: null, pushed: false, already: true }
+  if (commits === 0) return { base, from, to, was, commits, test: null, pushed: await pushAlready(was), already: true }
 
   // The tests, in the worktree, with the runner's own bun on the PATH (a fresh worktree has none),
   // and without the runner's board address and secret: a test never reaches the real board.

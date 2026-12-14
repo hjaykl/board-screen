@@ -346,10 +346,10 @@ start.log        what `issue runner start --wait` said, started by Rex's config 
 
 | Where | Keys |
 | --- | --- |
-| anywhere | `b` board · `gh` home · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
+| anywhere | `b` board · `gh` home · `/` search · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
 | home | `j/k` · `enter` open · `c` new issue · on a Needs-you row, the issue keys (`a`, `gd`, `gt`) |
 | a project | its view: its description and branch, its latest update (the keeper's) and its age, then its board with the board's keys |
-| board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
+| board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `/` search, `esc` drops it · `f` filter by team, project, repo · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
 | an issue | `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer · `B` what it waits on · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
 | thread | `i` write (in your review, a question: it stays there) · `x` request changes (back to In Progress) · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue · `r` walks its Blocked by / Blocks lines, `enter` opens one |
 | writing | `↑` `↓` earlier messages · `@` an issue or agent · `/` a command · `tab` or `enter` takes a suggestion · `esc` closes the list |
@@ -367,6 +367,26 @@ issues that match what's typed (a number, `DEV-12`, or words of the title), newe
 canceled or done one. `enter` adds the highlighted issue or removes it, on the board at once;
 `esc` closes it. The board takes the change only while no one holds the issue's task and it isn't
 finished, so a done issue's can't change.
+
+## Search and the filter row
+
+A board view (all issues, or a project's) has one header row under the top line: `team all ·
+project all · repo all`, and the search when there is one, with how many it found (and how many the
+other tab has: `2 found · 1 in the backlog`).
+
+- `/` searches, at the foot like vim's, filtering as it's typed: a number (`92`, `DEV-92`) matches
+  keys from the start, words match the title, each somewhere. `enter` keeps it, `esc` drops it, and
+  `esc` on the board drops a kept one before it goes back. From Home it searches all issues; from a
+  thread, the board it was opened from. `[` `]` in a thread walk only what's shown.
+- `f` changes the row: `h/l` picks team, project or repo, `j/k` walks its values (applied as it
+  moves), `x` sets it back to all, `enter` or `esc` done. The project is the view's own (setting it
+  is the project's board); team and repo stay set across board views, so the row always says what's
+  hidden.
+- An issue's repo is its `repo` label; a sub-issue without one takes its parent's. `c` on a
+  filtered board makes the issue in that team and repo, as it does the project.
+
+The matching and the values are `src/model.ts` (`matchesQuery`, `passes`, `filterValues`; the B
+picker searches the same way).
 
 Below 80 columns the board is one list grouped by column. The Backlog tab is always a plain list
 of the issues with `status=backlog`; a thread opened from it walks the backlog with `[` `]`.

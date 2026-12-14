@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, type Config } from "../config"
 import type { History } from "../field"
-import { COLUMNS, ago, blockedMark, firstLine, blockerChoices, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status } from "../model"
+import { COLUMNS, FILTER_FIELDS, ago, blockedMark, firstLine, blockerChoices, filterValues, needsYou, nextStatus, passes, projectRows, reviewFacts, type Filter, type FilterField, type Issue, type NeedsYou, type Project, type Status } from "../model"
 import { stoppedLine, stoppedQuestion, type Choice } from "../resurrect"
 import { stuckMark, stuckText } from "../stuck"
 import type { Store } from "../store"
@@ -29,7 +29,7 @@ const TABS: { tab: Tab; name: string }[] = [
 ]
 type BoardView = { kind: "board"; project: string | null; tab: Tab }
 type View = { kind: "home" } | BoardView | { kind: "thread"; id: string }
-type Mode = "normal" | "insert" | "new" | "pick" | "blockers" | "help" | "confirm" | "stopped"
+type Mode = "normal" | "insert" | "new" | "pick" | "blockers" | "help" | "confirm" | "stopped" | "search" | "filter"
 // A line under a thread's header: an issue it waits on (blocked by), or one that waits on it (blocks).
 type Relation = { kind: "by" | "blocks"; id: string }
 
@@ -63,6 +63,11 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const [changes, setChanges] = useState(false) // the field is open for what to change (x): sending it asks for changes
   const [rel, setRel] = useState<{ id: string; at: number } | null>(null) // the highlighted relation line in a thread (r)
   const scroll = useRef<ScrollBoxRenderable>(null)
+  // The filter row: team and repo (the project is the board view's own) and the / search. Kept
+  // across board views, and shown on each, so what's hidden is never a surprise.
+  const [filt, setFilt] = useState<Omit<Filter, "project">>({ team: null, repo: null, query: "" })
+  const [filtering, setFiltering] = useState<{ field: number; at: number }>({ field: 0, at: 0 }) // f: the field, and the highlighted value (0 = all)
+  const searchField = useRef<TextareaRenderable>(null)
 
   const issues = store.issues()
   const projects = store.projects()
@@ -84,13 +89,17 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const place = stack.findLast((v): v is BoardView => v.kind === "board")
   const boardProject = place?.project ?? null
   const tab: Tab = place?.tab ?? "board"
+  const filter: Filter = { ...filt, project: boardProject }
+  const shown = (i: Issue) => !i.parent && passes(i, filter)
   const columns = (tab === "backlog" ? [BACKLOG] : COLUMNS).map((c) => ({
     ...c,
-    issues: issues
-      .filter((i) => i.status === c.status && (boardProject === null || i.project === boardProject) && !i.parent)
-      .sort((a, b) => (c.status === "done" ? Number(b.id) - Number(a.id) : Number(a.id) - Number(b.id))),
+    issues: issues.filter((i) => i.status === c.status && shown(i)).sort((a, b) => (c.status === "done" ? Number(b.id) - Number(a.id) : Number(a.id) - Number(b.id))),
   }))
   const flat = columns.flatMap((c) => c.issues)
+  // How many the search finds in the other tab, so a miss on this one says where to look.
+  const elsewhere = filt.query.trim() ? issues.filter((i) => shown(i) && (tab === "backlog" ? COLUMNS.some((c) => c.status === i.status) : i.status === "backlog")).length : 0
+  const repoNames = Object.keys(config.repos)
+  const fieldValues = (f: FilterField) => [{ value: null as string | null, name: "all" }, ...filterValues(f, issues, projects, config.teams, repoNames)]
   const narrow = width < 80
   const oneList = narrow || tab === "backlog"
   const selected = (sel && flat.find((i) => i.id === sel)) || flat[0] || null
@@ -261,8 +270,9 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     const title = newField.current?.plainText.trim() ?? ""
     setMode("normal")
     if (!title) return
-    const team = (selected && selected.team) || config.teams[0]!
+    const team = config.teams.find((x) => x.key === filt.team) || (selected && selected.team) || config.teams[0]!
     const labels: Record<string, string> = boardProject ? { project: boardProject } : {}
+    if (filt.repo) labels.repo = filt.repo
     if (tab === "backlog") labels.status = "backlog"
     const made = await store.createIssue(team, title, labels)
     if (made) setSel(made.id)
@@ -308,8 +318,57 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (next) setStack((s) => [...s.slice(0, -1), { kind: "thread", id: next.id }])
   }
 
+  // ---- the filter row
+
+  // / searches the board on screen; from Home the whole board, from a thread the board it came from.
+  const startSearch = () => {
+    if (view.kind === "home") go({ kind: "board", project: null, tab: "board" })
+    else if (view.kind === "thread") {
+      const at = stack.findLastIndex((v) => v.kind === "board")
+      setStack((s) => (at >= 0 ? s.slice(0, at + 1) : [...s, { kind: "board", project: null, tab: "board" }]))
+    }
+    field.current?.blur()
+    setMode("search")
+  }
+  const setQuery = (query: string) => setFilt((f) => ({ ...f, query }))
+  const fieldNow = (f: FilterField) => (f === "project" ? boardProject : filt[f])
+  const startFilter = () => {
+    const f = FILTER_FIELDS[filtering.field]!
+    setFiltering({ field: filtering.field, at: Math.max(0, fieldValues(f).findIndex((v) => v.value === fieldNow(f))) })
+    setMode("filter")
+  }
+  const setField = (f: FilterField, value: string | null) => {
+    if (f !== "project") return setFilt((x) => ({ ...x, [f]: value }))
+    setStack((s) => s.map((v, k) => (k === s.length - 1 && v.kind === "board" ? { ...v, project: value } : v)))
+  }
+  const filterKey = (key: { name: string; ctrl?: boolean }) => {
+    const f = FILTER_FIELDS[filtering.field]!
+    const values = fieldValues(f)
+    if (key.name === "escape" || key.name === "return" || key.name === "f") return setMode("normal")
+    if (key.name === "j" || key.name === "down" || key.name === "k" || key.name === "up") {
+      const at = Math.max(0, Math.min(values.length - 1, filtering.at + (key.name === "j" || key.name === "down" ? 1 : -1)))
+      setFiltering({ field: filtering.field, at })
+      return setField(f, values[at]!.value)
+    }
+    if (key.name === "h" || key.name === "l" || key.name === "left" || key.name === "right" || key.name === "tab") {
+      const next = (filtering.field + (key.name === "h" || key.name === "left" ? -1 : 1) + FILTER_FIELDS.length) % FILTER_FIELDS.length
+      const g = FILTER_FIELDS[next]!
+      return setFiltering({ field: next, at: Math.max(0, fieldValues(g).findIndex((v) => v.value === fieldNow(g))) })
+    }
+    if (key.name === "x") {
+      setFiltering({ field: filtering.field, at: 0 })
+      return setField(f, null)
+    }
+  }
+
   useKeyboard((key) => {
     if (key.ctrl && key.name === "c") return quit()
+    if (mode === "search") {
+      // The search field has the keys; enter (its submit) keeps the search, esc drops it.
+      if (key.name === "escape") return (setQuery(""), setMode("normal"))
+      return
+    }
+    if (mode === "filter") return filterKey(key)
     if (mode === "insert") {
       if (msg.onKey(key)) return
       if (key.name === "escape") {
@@ -377,7 +436,9 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (seq === "gr") return restartRunner()
     if (k === "?") return setMode("help")
     if (k === "escape" && relAt !== null) return setRel(null)
+    if (k === "escape" && view.kind === "board" && filt.query && mode === "normal") return setQuery("")
     if (k === "escape") return back()
+    if (k === "/") return startSearch()
     if (k === "q") return stack.length > 1 ? back() : quit()
 
     if (view.kind === "home") {
@@ -423,6 +484,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       if (k === "G") return moveSel(0, Infinity)
       if (k === "return" && selected) return split ? setFocusThread(true) : go({ kind: "thread", id: selected.id })
       if (k === "c") return setMode("new")
+      if (k === "f") return startFilter()
       if (k === "[") return switchTab(-1)
       if (k === "]") return switchTab(1)
     }
@@ -439,6 +501,11 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (mode === "insert") field.current?.focus()
     if (mode === "new") newField.current?.focus()
     if (mode === "blockers") blockField.current?.focus()
+    if (mode === "search") {
+      searchField.current?.setText(filt.query)
+      searchField.current?.gotoBufferEnd()
+      searchField.current?.focus()
+    }
   }, [mode])
 
   // ---- drawing
@@ -477,7 +544,13 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   // A project's board opens under the project's head: what it is, its branch, its latest update.
   const project = view.kind === "board" && boardProject ? (projects.find((p) => p.slug === boardProject) ?? null) : null
   const head = project && !(split && focusThread) ? <ProjectHead project={project} width={width - 2} /> : null
-  const bodyH = height - 2 - (head ? PROJECT_HEAD : 0)
+  const row = view.kind === "board" ? (
+    <FilterRow filter={filter} names={(f) => fieldValues(f).find((v) => v.value === fieldNow(f))?.name ?? fieldNow(f) ?? "all"} focus={mode === "filter" ? FILTER_FIELDS[filtering.field]! : null} searching={mode === "search"} found={flat.length} elsewhere={elsewhere} tab={tab} width={width - 2} />
+  ) : null
+  // The search field and the filter picker sit under the board, which shrinks to make room, so it
+  // stays whole while they change it.
+  const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, fieldValues(FILTER_FIELDS[filtering.field]!).length) : 0
+  const bodyH = height - 2 - (head ? PROJECT_HEAD : 0) - (row ? 1 : 0) - overlayH
   let body: React.ReactNode
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
   else if (view.kind === "home") body = <Home needs={needs} facts={facts} reason={reason} rows={rows} row={homeRow} width={width} frame={frame} />
@@ -501,13 +574,14 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
         <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} changes={changes} />
       </box>
     )
-  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} frame={frame} empty={boardProject} />
+  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} frame={frame} empty={boardProject} filtered={!!(filt.query.trim() || filt.team || filt.repo)} />
 
   return (
     <box flexDirection="column" width={width} height={height}>
       {header}
       <box flexGrow={1} flexDirection="column" paddingLeft={1} paddingRight={1}>
         {head}
+        {row}
         {body}
       </box>
       {mode === "new" ? (
@@ -525,6 +599,11 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
           onSubmit={() => void toggleBlocker()}
         />
       ) : null}
+      {mode === "filter" ? (() => {
+        const f = FILTER_FIELDS[filtering.field]!
+        return <FilterPicker field={f} values={fieldValues(f)} at={filtering.at} width={width} />
+      })() : null}
+      {mode === "search" ? <SearchField field={searchField} width={width} onQuery={() => setQuery(searchField.current?.plainText ?? "")} onSubmit={() => setMode("normal")} /> : null}
       {mode === "help" ? <Help /> : null}
       {footer}
     </box>
@@ -550,11 +629,13 @@ function hints(view: View, mode: Mode, split: boolean, focusThread: boolean, cha
   if (mode === "new") return "enter create · esc cancel"
   if (mode === "pick") return "j/k choose · enter assigns (it starts in Todo, once nothing blocks it) · esc cancel"
   if (mode === "blockers") return "type to search · ↑↓ choose · enter adds or removes · esc done"
-  if (view.kind === "home") return "j/k move · enter open · a approve · gd diff · b board · c new issue · ? keys · q quit"
+  if (mode === "search") return "type to search by number or title · enter keeps it · esc drops it"
+  if (mode === "filter") return "j/k choose · h/l team, project, repo · x all · enter done"
+  if (view.kind === "home") return "j/k move · enter open · a approve · gd diff · b board · / search · c new issue · ? keys · q quit"
   if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · r blockers, enter opens · B blockers · a approve · x request changes · gd diff · A assign · R review · < > move · gt agent's tab · esc back"
   const tabs = "[ ] tabs"
-  if (view.kind === "board" && view.tab === "backlog") return `j/k move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A assign · > to todo · ? keys`
-  return `h/j/k/l move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A assign · < > move · ? keys`
+  if (view.kind === "board" && view.tab === "backlog") return `j/k move · enter open · / search · f filter · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A assign · > to todo · ? keys`
+  return `h/j/k/l move · enter open · / search · f filter · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A assign · < > move · ? keys`
 }
 
 // ---- Home
@@ -713,9 +794,10 @@ export function mark(i: Issue, live: Live | null, frame: number, reviewing: Live
   return { s: "", c: t.dim }
 }
 
-function Board(p: { columns: Column[]; selected: Issue | null; width: number; height: number; narrow: boolean; watcher: Watcher; keyOf: (id: string) => string; frame: number; empty?: string | null }) {
+function Board(p: { columns: Column[]; selected: Issue | null; width: number; height: number; narrow: boolean; watcher: Watcher; keyOf: (id: string) => string; frame: number; empty?: string | null; filtered?: boolean }) {
   const total = p.columns.reduce((n, c) => n + c.issues.length, 0)
   const backlog = p.columns.length === 1 && p.columns[0]!.status === "backlog"
+  if (!total && p.filtered) return <text fg={t.dim}>Nothing here matches. esc drops the search · f changes the filter.</text>
   if (!total) {
     const where = p.empty ? ` in ${p.empty}` : ""
     return <text fg={t.dim}>{backlog ? `Nothing in the backlog${where}. c adds one.` : `No issues${where} yet. c makes one.`}</text>
@@ -993,11 +1075,72 @@ function BlockerPicker(p: { field: React.RefObject<TextareaRenderable | null>; i
   )
 }
 
+/** The board view's one header row: team, project and repo (each "all" unless set), and the search
+ *  with how many it found. `focus`: the field f is changing. */
+function FilterRow(p: { filter: Filter; names: (f: FilterField) => string; focus: FilterField | null; searching: boolean; found: number; elsewhere: number; tab: Tab; width: number }) {
+  const q = p.filter.query.trim()
+  const other = p.tab === "backlog" ? "on the board" : "in the backlog"
+  const right = q || p.searching ? `/ ${q}${q ? `  ${p.found} found${p.elsewhere ? ` · ${p.elsewhere} ${other}` : ""}` : ""}` : ""
+  const leftW = FILTER_FIELDS.reduce((n, f, k) => n + (k ? 3 : 0) + f.length + 1 + Bun.stringWidth(fit(p.names(f), 24)), 0)
+  return (
+    <box height={1} flexDirection="row" flexShrink={0}>
+      <text flexShrink={0}>
+        {FILTER_FIELDS.map((f, k) => {
+          const set = p.filter[f] !== null
+          const on = p.focus === f
+          return (
+            <span key={f}>
+              <span fg={t.faint}>{k ? " · " : ""}</span>
+              <span fg={on ? t.accent : t.dim}>{`${f} `}</span>
+              <span fg={on ? t.accent : set ? t.text : t.dim} bg={on ? t.selBg : undefined} attributes={set || on ? BOLD : 0}>
+                {fit(p.names(f), 24)}
+              </span>
+            </span>
+          )
+        })}
+      </text>
+      <box flexGrow={1} />
+      <text fg={p.searching ? t.accent : t.text} flexShrink={0}>{fit(right, Math.max(0, p.width - leftW - 2))}</text>
+    </box>
+  )
+}
+
+/** f: the values of one filter field, "all" first; j/k sets it as it moves. */
+const FILTER_ROWS = 8
+function FilterPicker(p: { field: FilterField; values: { value: string | null; name: string }[]; at: number; width: number }) {
+  const fits = FILTER_ROWS
+  const from = Math.max(0, Math.min(p.at - fits + 1, p.values.length - fits))
+  return (
+    <box flexDirection="column" paddingLeft={1} backgroundColor={t.field} flexShrink={0}>
+      <text fg={t.dim}>{fit(`Show which ${p.field}?`, p.width - 2)}</text>
+      {p.values.slice(from, from + fits).map((v, k) => {
+        const on = from + k === p.at
+        return (
+          <text key={v.value ?? ""} bg={on ? t.selBg : undefined}>
+            <span fg={on ? t.accent : t.faint}>{on ? "▌ " : "  "}</span>
+            <span fg={v.value === null ? t.dim : t.text}>{fit(v.name, p.width - 6)}</span>
+          </text>
+        )
+      })}
+    </box>
+  )
+}
+
+/** /: the search, at the foot like vim's. It filters as it's typed. */
+function SearchField(p: { field: React.RefObject<TextareaRenderable | null>; width: number; onQuery: () => void; onSubmit: () => void }) {
+  return (
+    <box flexDirection="row" height={1} paddingLeft={1} backgroundColor={t.field} flexShrink={0}>
+      <text fg={t.accent}>{"/ "}</text>
+      <textarea ref={p.field} flexGrow={1} height={1} placeholder="DEV-12, or words of a title" placeholderColor={t.dim} textColor={t.text} focusedBackgroundColor={t.field} keyBindings={[{ name: "return", action: "submit" }]} onSubmit={p.onSubmit} onContentChange={p.onQuery} />
+    </box>
+  )
+}
+
 function Help() {
   const keys = [
-    ["anywhere", "b board · gh home · gr restart the runner · ? keys · esc back · q back/quit · ctrl+c quit"],
+    ["anywhere", "b board · gh home · / search · gr restart the runner · ? keys · esc back · q back/quit · ctrl+c quit"],
     ["home", "j/k move · enter open · c new issue · a, gd, gt on a needs-you row"],
-    ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · s split · tab switch pane · c new issue"],
+    ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · / search, esc drops it · f filter by team, project, repo · s split · tab switch pane · c new issue"],
     ["an issue", "A assign an agent (it starts in Todo, once nothing blocks it) · R ask the reviewer · B what it waits on · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
     ["thread", "i write (in your review: a question, it stays there) · x request changes (back to In Progress) · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next · r walks Blocked by/Blocks, enter opens one"],
     ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit /review /changes, others go to the agent · tab takes a suggestion"],

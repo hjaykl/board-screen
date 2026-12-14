@@ -30,6 +30,7 @@ export type Issue = {
   body: string
   status: Status
   project: string | null
+  repo: string | null // where its agent works (label repo, a name from the config's repos)
   agent: string | null // the profile it is assigned to
   parent: string | null
   waitingYou: boolean // the agent's turn ended: Jacob's move
@@ -82,6 +83,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     ...splitText(m.text),
     status,
     project: l.project ?? null,
+    repo: l.repo ?? null,
     agent: l.agent ?? null,
     parent: l.parent ?? null,
     waitingYou: l.waiting === "you",
@@ -237,18 +239,52 @@ export function blockedMark(i: Issue, keyOf: (id: string) => string): string | n
  *  words the title, case aside). Never itself or a canceled issue; a done one only while it's a
  *  blocker (waiting on done work waits on nothing). Sub-issues and backlog issues are offered too. */
 export function blockerChoices(issues: Issue[], self: Issue, query: string, max = 8): Issue[] {
-  const q = query.trim().toLowerCase().replace(/^[a-z]+-(?=\d)/, "")
   const has = new Set(self.needs)
-  const match = (i: Issue) => {
-    if (!q) return true
-    if (/^#?\d+$/.test(q)) return i.id.startsWith(q.replace("#", ""))
-    const t = `${i.key} ${i.title}`.toLowerCase()
-    return q.split(/\s+/).every((w) => t.includes(w))
-  }
+  const match = (i: Issue) => matchesQuery(i, query)
   const ok = (i: Issue) => i.id !== self.id && i.status !== "canceled" && (i.status !== "done" || has.has(i.id))
   const mine = issues.filter((i) => has.has(i.id) && match(i))
   const rest = issues
     .filter((i) => !has.has(i.id) && ok(i) && match(i))
     .sort((a, b) => Number(b.id) - Number(a.id)) // newest first: what's being planned now
   return [...mine, ...rest].slice(0, max)
+}
+
+/** Whether an issue matches a search, as / and the B picker take one: a number (`12`, `#12`,
+ *  `DEV-12`) matches the key's digits from the start, words match the key and title, each
+ *  somewhere, case aside. An empty search matches everything. */
+export function matchesQuery(i: Issue, query: string): boolean {
+  const q = query.trim().toLowerCase().replace(/^[a-z]+-(?=\d)/, "")
+  if (!q) return true
+  if (/^#?\d+$/.test(q)) return i.id.startsWith(q.replace("#", ""))
+  const t = `${i.key} ${i.title}`.toLowerCase()
+  return q.split(/\s+/).every((w) => t.includes(w))
+}
+
+/** The board's filter row: a team (its key), a project (its slug), a repo, each null for all, and
+ *  the / search. */
+export type Filter = { team: string | null; project: string | null; repo: string | null; query: string }
+export const FILTER_FIELDS = ["team", "project", "repo"] as const
+export type FilterField = (typeof FILTER_FIELDS)[number]
+
+/** Whether an issue passes the filter. A sub-issue with no project of its own takes its parent's
+ *  (`parent`), as its Rex session does. */
+export function passes(i: Issue, f: Filter, parent?: Issue | null): boolean {
+  if (f.team && i.team.key !== f.team) return false
+  if (f.project && (i.project ?? parent?.project ?? null) !== f.project) return false
+  if (f.repo && (i.repo ?? parent?.repo ?? null) !== f.repo) return false
+  return matchesQuery(i, f.query)
+}
+
+/** What a filter field can be set to, after "all" (null): the config's teams; the projects (those
+ *  with a thread first, by name, then slugs only issues name); the repos in the config and on
+ *  issues. Each with the name the row shows. */
+export function filterValues(field: FilterField, issues: Issue[], projects: Project[], teams: Team[], repos: string[]): { value: string; name: string }[] {
+  if (field === "team") return teams.map((t) => ({ value: t.key, name: t.name }))
+  if (field === "project") {
+    const named = [...projects].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.slug, name: p.name }))
+    const known = new Set(named.map((p) => p.value))
+    const loose = [...new Set(issues.map((i) => i.project).filter((p): p is string => !!p && !known.has(p)))].sort()
+    return [...named, ...loose.map((p) => ({ value: p, name: p }))]
+  }
+  return [...new Set([...repos, ...issues.map((i) => i.repo).filter((r): r is string => !!r)])].sort().map((r) => ({ value: r, name: r }))
 }

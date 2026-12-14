@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import type { MessageView } from "@vercel/board"
-import { andList, blockedMark, blockerChoices, branchOf, cantMove, needsCompleting, needsYou, newest, nextStatus, projectRows, sessionName, splitText, toIssue, toProject, type Team } from "../src/model"
+import { andList, blockedMark, blockerChoices, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, toProject, type Issue, type Team } from "../src/model"
 
 const team: Team = { channel: "dev", key: "DEV", name: "Dev" }
 let v = 1
@@ -120,4 +120,35 @@ test("the B picker offers its blockers first, then matches by number or title; n
   expect(blockerChoices(issues, self, "DEV-120").map((x) => x.id)).toEqual(["120"])
   expect(blockerChoices(issues, self, "thread").map((x) => x.id)).toEqual(["120"])
   expect(blockerChoices(issues, self, "message").map((x) => x.id)).toEqual(["12"])
+})
+
+describe("the filter row", () => {
+  const teams = [{ channel: "dev", key: "DEV", name: "Dev" }, { channel: "home", key: "HOME", name: "Home" }]
+  const issue = (id: string, title: string, o: Partial<Issue> = {}): Issue => ({ id, key: `DEV-${id}`, team: teams[0]!, title, body: "", status: "todo", project: null, repo: null, agent: null, parent: null, waitingYou: false, waitingSince: null, review: null, merging: false, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: "2026-12-14T10:00:00.000Z", version: 1, ...o })
+  const none = { team: null, project: null, repo: null, query: "" }
+
+  test("a search matches a number from the start, a key, or every word of the title", () => {
+    const i = issue("92", "Search and the filter row")
+    for (const q of ["", "92", "9", "#92", "DEV-92", "dev-92", "filter search", "ROW"]) expect(matchesQuery(i, q)).toBe(true)
+    for (const q of ["2", "93", "filter sort"]) expect(matchesQuery(i, q)).toBe(false)
+  })
+
+  test("team, project and repo each narrow it; a sub-issue takes its parent's project and repo", () => {
+    const parent = issue("1", "Parent", { project: "screen", repo: "board-screen" })
+    const child = issue("2", "Child", { parent: "1" })
+    const other = issue("3", "Other", { team: teams[1]!, project: "lab" })
+    expect(passes(parent, { ...none, project: "screen", repo: "board-screen" })).toBe(true)
+    expect(passes(child, { ...none, project: "screen" }, parent)).toBe(true)
+    expect(passes(child, { ...none, repo: "board-screen" })).toBe(false)
+    expect(passes(other, { ...none, team: "DEV" })).toBe(false)
+    expect(passes(other, { ...none, team: "HOME", project: "lab" })).toBe(true)
+  })
+
+  test("its values: teams, projects by name then loose slugs, repos from the config and issues", () => {
+    const projects = [{ slug: "screen", id: "9", name: "Board screen", about: "", branch: null, update: null, updateAt: null }]
+    const issues = [issue("1", "a", { project: "lab", repo: "lab" }), issue("2", "b", { project: "screen" })]
+    expect(filterValues("team", issues, projects, teams, []).map((v) => v.name)).toEqual(["Dev", "Home"])
+    expect(filterValues("project", issues, projects, teams, [])).toEqual([{ value: "screen", name: "Board screen" }, { value: "lab", name: "lab" }])
+    expect(filterValues("repo", issues, projects, teams, ["dotfiles", "lab"]).map((v) => v.value)).toEqual(["dotfiles", "lab"])
+  })
 })

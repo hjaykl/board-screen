@@ -20,12 +20,21 @@ test("the backoff: 2 s after the first crash, 10 s after the second, gives up at
   expect(afterCrash([t, t + 1000, t + 2000], t + 2000)).toBeNull()
 })
 
-test("crashes older than 5 minutes don't count: a runner that crashes now and then keeps being restarted", () => {
+test("crashes older than 5 minutes don't count to giving up: a runner that crashes now and then keeps being restarted", () => {
   const t = 1_000_000
-  expect(afterCrash([t, t + WINDOW, t + 2 * WINDOW], t + 2 * WINDOW)).toBe(2000)
-  expect(afterCrash([t, t + 60000, t + WINDOW + 1], t + WINDOW + 1)).toBe(10000) // the first has aged out
-  // With a longer backoff list than the limit, the third wait is 60 s.
-  expect(afterCrash([t, t + 1, t + 2], t + 2, BACKOFF, WINDOW, 4)).toBe(60000)
+  expect(afterCrash([t, t + WINDOW, t + 2 * WINDOW], t + 2 * WINDOW)).toBe(2000) // each a window apart: a new run each time
+  expect(afterCrash([t, t + 60000, t + WINDOW + 1], t + WINDOW + 1)).toBe(60000) // the first aged out of the window, not out of the run
+})
+
+test("the 60 s step: a third crash in a run that never has three within one window", () => {
+  const m = 60000
+  const t = 1_000_000
+  expect(afterCrash([t], t)).toBe(2000)
+  expect(afterCrash([t, t + 4 * m], t + 4 * m)).toBe(10000)
+  expect(afterCrash([t, t + 4 * m, t + 8 * m], t + 8 * m)).toBe(60000)
+  expect(afterCrash([t, t + 4 * m, t + 8 * m, t + 12 * m], t + 12 * m)).toBe(60000)
+  // A quiet 5 minutes starts the run again.
+  expect(afterCrash([t, t + 4 * m, t + 8 * m, t + 14 * m], t + 14 * m)).toBe(2000)
 })
 
 test("the error it shows is the line that names it", () => {
@@ -67,10 +76,25 @@ test("a clean exit (stopped, or another runner holds the lock) isn't restarted",
 
 test("a new version on trial isn't restarted: its crash is left for the old runner to report", async () => {
   const dir = fresh()
+  writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: process.pid, oldBlock: null }, dir) // the old runner waits on it
   expect(await supervise({ argv: [process.execPath, crasher, dir, "0"], dir, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe(1)
   expect(runs(dir)).toBe(1)
   expect(JSON.parse(readFileSync(join(dir, "runner.trial-error.json"), "utf8")).error).toContain("run 1 failed")
   expect(readDown(dir)).toBeNull()
+})
+
+test("a runner whose trial passed is restarted after a crash even once a later move has failed (review 1)", async () => {
+  const dir = fresh()
+  // It moved to abc123; then its own try of def456 failed, and the file says so.
+  writeUpdate({ to: "def456", from: "abc123", phase: "failed", at: Date.now(), old: process.pid, oldBlock: null, error: "boom" }, dir)
+  expect(await supervise({ argv: [process.execPath, crasher, dir, "2"], dir, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe(0)
+  expect(runs(dir)).toBe(2)
+  expect(existsSync(join(dir, "runner.trial-error.json"))).toBe(false)
+  // And one that crashes on: it gives up and says so, as any runner does.
+  const again = fresh()
+  writeUpdate({ to: "def456", from: "abc123", phase: "trying", at: Date.now(), old: process.pid, oldBlock: null }, again)
+  expect(await supervise({ argv: [process.execPath, crasher, again, "0"], dir: again, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe(1)
+  expect(readDown(again)?.crashes).toBe(3)
 })
 
 test("once its trial has passed it's the runner, and is restarted like any other", async () => {

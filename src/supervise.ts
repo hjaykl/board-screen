@@ -9,7 +9,7 @@
 // version, or another runner holds the lock) ends the supervisor too.
 //
 // A runner on trial (a new version starting beside the old one, src/update.ts) is started with
-// BOARD_RUNNER_TRIAL=<sha>: until the old runner says it passed (runner.update.json), a crash isn't
+// BOARD_RUNNER_TRIAL=<sha>: while the old runner waits on it (runner.update.json: trying <sha>), a crash isn't
 // restarted, since the old runner is still there to carry on. The crash's error goes to
 // runner.trial-error.json for the old one to report.
 
@@ -17,18 +17,24 @@ import { rmSync } from "node:fs"
 import { join } from "node:path"
 import { readUpdate, stateDir, writeAtomic, type Down } from "./requests"
 
-/** How long to wait before each restart, by how many crashes there have been in the window. */
+/** How long to wait before each restart, by its place in the run of crashes (each within WINDOW of
+ *  the one before): the first, the second, the third and after. */
 export const BACKOFF = [2000, 10000, 60000]
 /** This many crashes within WINDOW and it gives up. */
 export const GIVE_UP_AFTER = 3
 export const WINDOW = 5 * 60000
 
 /** After a crash at `crashes`' last time: how long to wait before starting it again, or null to give
- *  up (GIVE_UP_AFTER crashes within WINDOW). Older crashes don't count. */
+ *  up (GIVE_UP_AFTER crashes within WINDOW of the last). The wait grows along a run of crashes, each
+ *  within WINDOW of the one before, so a runner that keeps crashing every few minutes (never three in
+ *  one window) waits 60 s from its third crash on; a gap of WINDOW without one starts the run again. */
 export function afterCrash(crashes: number[], now: number, backoff = BACKOFF, window = WINDOW, limit = GIVE_UP_AFTER): number | null {
   const recent = crashes.filter((t) => now - t < window).length
   if (recent >= limit) return null
-  return backoff[Math.min(Math.max(recent, 1), backoff.length) - 1]!
+  const sorted = [...crashes].sort((a, b) => a - b)
+  let run = 1
+  for (let i = sorted.length - 1; i > 0 && sorted[i]! - sorted[i - 1]! < window; i--) run++
+  return backoff[Math.min(run, backoff.length) - 1]!
 }
 
 /** The line of a crash's output worth showing: the last that names an error, else the last line. */
@@ -95,7 +101,7 @@ export async function supervise(o: SuperviseOpts): Promise<number> {
       if (code === 0 || stopping || (signal && STOPS.has(signal))) return 0
       const why = crashLine(tail) || (signal ? `killed by ${signal}` : `exited with ${code}`)
       // A trial's crash: the old runner is still there, and reports it.
-      if (o.trial && !trialPassed(dir, o.trial)) {
+      if (o.trial && onTrial(dir, o.trial)) {
         writeAtomic(join(dir, "runner.trial-error.json"), JSON.stringify({ sha: o.trial, error: why, at: Date.now() }))
         log(`the new version crashed on trial (${why}); the old runner stays`)
         return 1
@@ -120,10 +126,12 @@ export async function supervise(o: SuperviseOpts): Promise<number> {
   }
 }
 
-/** Whether the old runner said the trial of `sha` passed, so this is the runner now. */
-export const trialPassed = (dir: string, sha: string) => {
+/** Whether `sha` is still on trial: the old runner is waiting on it (runner.update.json says trying,
+ *  for this commit). Once it passed it's the runner, for good: the file moves on to the next commit
+ *  this runner tries, and a failed try of that one says nothing about this one. */
+export const onTrial = (dir: string, sha: string) => {
   const u = readUpdate(dir)
-  return u?.to === sha && u.phase === "passed"
+  return u?.to === sha && u.phase === "trying"
 }
 
 if (import.meta.main) {

@@ -319,8 +319,10 @@ through `issue runner start` (`ensureRunner`), which does nothing when one alrea
   `runner up 2h` while it runs.
 
 **Restarted after a crash.** The tab runs the runner under a small supervisor (`src/supervise.ts`),
-which starts it again when it exits with an error: after 2 s, then 10 s, then 60 s. Three crashes
-within 5 minutes and it stops trying: the tab says why, Needs you says `runner failing: <error> · gr
+which starts it again when it exits with an error: after 2 s, then 10 s, then 60 s (the wait grows
+along a run of crashes each within 5 minutes of the last, so one that crashes every few minutes waits
+60 s from its third; 5 quiet minutes start it at 2 s again). Three crashes within 5 minutes and it
+stops trying: the tab says why, Needs you says `runner failing: <error> · gr
 restarts`, and nothing starts it again by itself (not the screen, not Rex's config) until `gr` or
 `issue runner restart`, so a crash loop can't spam the board. A clean exit (stopped by hand, a
 restart, its tab closed, another runner holding the lock) ends the supervisor with it.

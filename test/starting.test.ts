@@ -13,7 +13,7 @@ import { landedText } from "../src/runner"
 const team = { channel: "dev", key: "DEV", name: "Dev" }
 let n = 0
 function issue(id: string, o: Partial<Issue> = {}): Issue {
-  return { id, key: `DEV-${id}`, team, title: `#${id}`, body: "", status: "todo", project: "board", agent: "claude", parent: null, waitingYou: false, waitingSince: null, review: null, merging: false, needs: [], blockedBy: [], createdAt: `2026-12-14T10:00:${String(n++ % 60).padStart(2, "0")}.000Z`, version: 1, ...o }
+  return { id, key: `DEV-${id}`, team, title: `#${id}`, body: "", status: "todo", project: "board", agent: "claude", parent: null, waitingYou: false, waitingSince: null, review: null, merging: false, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: `2026-12-14T10:00:${String(n++ % 60).padStart(2, "0")}.000Z`, version: 1, ...o }
 }
 
 // A world for the rule: which issues have an agent, what each waits on, which starts failed.

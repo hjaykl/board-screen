@@ -1,0 +1,126 @@
+// Stuck agents come to Jacob (DEV-624): an agent that stops making progress reaches Needs you on its
+// own, with the reason, instead of him noticing by looking. The runner decides it on every look, so
+// it happens with the screen closed, and keeps it on the issue (labels stuck=<kind>, stuck.at, and
+// stuck.msg for a question in its tab), so it survives restarts; it clears when the agent moves on.
+//
+// What counts as stuck:
+//   working  its turn has been open longer than the project's limit (its root's label
+//            working.limit, in minutes; default 60), the agent still at it
+//   blocked  it has waited at a prompt in its tab (Rex's blocked state) for over 5 minutes
+//   stopped  In Progress, its turn ended over 30 minutes ago without `issue ready` and without asking
+//            Jacob anything (label asked=no, written when the turn ended)
+//   gone     In Progress and its tab is gone: resurrect it or re-assign it (DEV-96)
+//
+// Pure: test/stuck.test.ts.
+
+import type { Status } from "./model"
+
+export const STUCK = "stuck"
+export const STUCK_AT = "stuck.at"
+export const STUCK_MSG = "stuck.msg"
+export const STUCK_LABELS = [STUCK, STUCK_AT, STUCK_MSG]
+/** Whether the agent's last turn ended asking Jacob something: yes or no, written when it ended. */
+export const ASKED = "asked"
+
+export const KINDS = ["working", "blocked", "stopped", "gone"] as const
+export type StuckKind = (typeof KINDS)[number]
+export type Stuck = { kind: StuckKind; at: string; msg: string | null }
+
+const MIN = 60_000
+export const WORKING_LIMIT = 60 // minutes
+export const BLOCKED_AFTER = 5 * MIN
+export const STOPPED_AFTER = 30 * MIN
+/** A pane missing this long is gone: not a blip while Rex restarts or lists. */
+export const GONE_AFTER = 2 * MIN
+
+/** A project's working.limit setting, in minutes. */
+export function workingLimit(v: string | null): number {
+  const n = Number(v?.trim())
+  return Number.isFinite(n) && n > 0 ? n : WORKING_LIMIT
+}
+
+export const asKind = (v: string | null): StuckKind | null => ((KINDS as readonly string[]).includes(v ?? "") ? (v as StuckKind) : null)
+
+export type StuckFacts = {
+  status: Status
+  /** Its agent's pane (label rex.block); null when it has none. */
+  block: string | null
+  /** Being started or resurrected now. */
+  starting: boolean
+  /** Its pane's Rex state, or "gone" when Rex doesn't list it; `since` when that state began, `msg` a question's words. */
+  state: string
+  since?: string
+  msg?: string
+  /** When the runner first saw its pane missing, this time round (ms); null while it's there. */
+  goneSince: number | null
+  turnAt: string | null
+  waitingYou: boolean
+  waitingAt: string | null
+  asked: string | null
+  /** The project's working limit, in minutes. */
+  limit: number
+  now: number
+}
+
+const older = (iso: string | null | undefined, ms: number, now: number) => {
+  const t = iso ? Date.parse(iso) : NaN
+  return !Number.isNaN(t) && now - t > ms
+}
+
+/** Whether, and why, an issue's agent is stuck now. The rules in order: a pane gone, a question
+ *  waiting in its tab, a turn running too long, a turn that ended with nothing for Jacob. */
+export function stuckNow(f: StuckFacts): { kind: StuckKind; msg?: string } | null {
+  if (f.status === "done" || f.status === "canceled" || f.status === "backlog") return null
+  if (!f.block || f.starting) return null
+  if (f.state === "gone") return f.status === "progress" && f.goneSince !== null && f.now - f.goneSince > GONE_AFTER ? { kind: "gone" } : null
+  if (f.state === "blocked" && older(f.since, BLOCKED_AFTER, f.now)) return { kind: "blocked", ...(f.msg ? { msg: f.msg } : {}) }
+  if (f.turnAt && (f.state === "working" || f.state === "blocked") && older(f.turnAt, f.limit * MIN, f.now)) return { kind: "working" }
+  if (f.status === "progress" && !f.turnAt && f.state !== "working" && f.waitingYou && f.asked === "no" && older(f.waitingAt, STOPPED_AFTER, f.now)) return { kind: "stopped" }
+  return null
+}
+
+/** The labels to write so the issue says what `now` says, or null when it already does. stuck.at
+ *  stays while the kind does (a question's words may change under it). */
+export function stuckLabels(had: { kind: string | null; msg: string | null }, now: { kind: StuckKind; msg?: string } | null, at: string): { set: Record<string, string>; unset: string[] } | null {
+  if (!now) return had.kind !== null ? { set: {}, unset: STUCK_LABELS } : null
+  const msg = now.msg ?? null
+  if (had.kind === now.kind && had.msg === msg) return null
+  const set: Record<string, string> = { [STUCK]: now.kind, ...(msg ? { [STUCK_MSG]: msg } : {}) }
+  if (had.kind !== now.kind) set[STUCK_AT] = at
+  return { set, unset: msg ? [] : [STUCK_MSG] }
+}
+
+/** Whether an agent's reply asks Jacob something: its last paragraph has a question mark. */
+export function asks(text: string): boolean {
+  const paras = text.trim().split(/\n\s*\n/)
+  return (paras.at(-1) ?? "").includes("?")
+}
+
+const minutes = (iso: string | null, now: number) => {
+  const t = iso ? Date.parse(iso) : NaN
+  return Number.isNaN(t) ? null : Math.max(0, Math.round((now - t) / MIN))
+}
+
+/** The Needs-you row's reason. `turnAt` for how long it has worked; `resurrect`: whether its
+ *  conversation can be resumed (gone). */
+export function stuckText(s: Pick<Stuck, "kind" | "msg">, o: { turnAt: string | null; resurrect?: boolean; now?: number }): string {
+  const now = o.now ?? Date.now()
+  if (s.kind === "working") {
+    const m = minutes(o.turnAt, now)
+    return m === null ? "working too long" : `working ${m} min`
+  }
+  if (s.kind === "blocked") return s.msg ? `waits in its tab: ${s.msg}` : "waits in its tab"
+  if (s.kind === "stopped") return "stopped without handing off"
+  return o.resurrect ? "tab gone · write to resurrect · A re-assign" : "tab gone · A re-assign"
+}
+
+/** The card's mark for it: short, since cards are narrow. */
+export function stuckMark(s: Pick<Stuck, "kind" | "msg">, o: { turnAt: string | null; now?: number }): string {
+  if (s.kind === "working") {
+    const m = minutes(o.turnAt, o.now ?? Date.now())
+    return m === null ? "⚠ working long" : `⚠ working ${m}m`
+  }
+  if (s.kind === "blocked") return `⚠ ${s.msg ?? "waits in its tab"}`
+  if (s.kind === "stopped") return "⚠ no hand-off"
+  return "✕ tab gone"
+}

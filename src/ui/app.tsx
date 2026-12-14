@@ -13,6 +13,7 @@ import { cwdFor as repoCwd, type Config } from "../config"
 import type { History } from "../field"
 import { COLUMNS, ago, blockedMark, firstLine, blockerChoices, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status } from "../model"
 import { stoppedLine, stoppedQuestion, type Choice } from "../resurrect"
+import { stuckMark, stuckText } from "../stuck"
 import type { Store } from "../store"
 import { hisReview, type Live, type Watcher } from "../watch"
 import { SPIN, fit, pad, t } from "./theme"
@@ -164,6 +165,8 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     const f = reviewFacts(store.replies(n.issue.id) ?? [])
     return { ...f, diff: watcher.diffSize(n.issue, cwdFor(n.issue)) }
   }
+  // A stuck agent's row says why (src/stuck.ts); one whose tab is gone, what bringing it back offers.
+  const reason = (n: NeedsYou) => (n.issue.stuck ? stuckText(n.issue.stuck, { turnAt: n.issue.turnAt, resurrect: watcher.choice(n.issue).resurrect }) : "")
   const review = (i: Issue) => {
     if (watcher.review(i, cwdFor(i))) setNote({ text: `asked ${config.reviewer} to review ${i.key}` })
   }
@@ -477,7 +480,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   const bodyH = height - 2 - (head ? PROJECT_HEAD : 0)
   let body: React.ReactNode
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
-  else if (view.kind === "home") body = <Home needs={needs} facts={facts} rows={rows} row={homeRow} width={width} frame={frame} />
+  else if (view.kind === "home") body = <Home needs={needs} facts={facts} reason={reason} rows={rows} row={homeRow} width={width} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
     body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} byId={byId} changes={changes} />
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
@@ -578,7 +581,7 @@ export function reviewWhat(f: ReviewRow): string {
   return ["review", v, f.diff].filter(Boolean).join(" · ")
 }
 
-function Home({ needs, facts, rows, row, width, frame }: { needs: NeedsYou[]; facts: (n: NeedsYou) => ReviewRow | null; rows: ReturnType<typeof projectRows>; row: number; width: number; frame: number }) {
+function Home({ needs, facts, reason, rows, row, width, frame }: { needs: NeedsYou[]; facts: (n: NeedsYou) => ReviewRow | null; reason: (n: NeedsYou) => string; rows: ReturnType<typeof projectRows>; row: number; width: number; frame: number }) {
   const w = width - 4
   const rowFacts = needs.map(facts)
   // A review's "what" is longer (verdict, diff size): with one in the list, every row gives it room.
@@ -594,14 +597,15 @@ function Home({ needs, facts, rows, row, width, frame }: { needs: NeedsYou[]; fa
       {needs.map((n, k) => {
         const on = row === k
         const f = rowFacts[k]
-        const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : f ? reviewWhat(f) : "your turn"
+        const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : n.kind === "stuck" ? reason(n) : f ? reviewWhat(f) : "your turn"
+        const whatC = n.kind === "question" || n.kind === "stuck" ? (n.issue.stuck?.kind === "gone" ? t.bad : t.you) : t.dim
         const line = (
           <text bg={on ? t.selBg : undefined}>
             <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
             <span fg={t.you}>● </span>
             <span fg={t.dim}>{pad(n.issue.key, 8)}</span>
             <span fg={t.text}>{pad(fit(n.issue.title, titleW - 2), titleW)}</span>
-            <span fg={n.kind === "question" ? t.you : t.dim}>{pad(fit(what, whatW), whatW + 1)}</span>
+            <span fg={whatC}>{pad(fit(what, whatW), whatW + 1)}</span>
             <span fg={t.dim}>{ago(n.since)}</span>
           </text>
         )
@@ -692,6 +696,8 @@ export function mark(i: Issue, live: Live | null, frame: number, reviewing: Live
   if (live?.state === "blocked") return { s: `⚠ ${live.msg ?? "asks"}`, c: t.you }
   if (reviewing?.state === "blocked") return { s: `⚠ reviewer: ${reviewing.msg ?? "asks"}`, c: t.you }
   if (i.merging) return { s: `${SPIN[frame % SPIN.length]} merging`, c: t.working }
+  // Stuck (the runner's judgement, src/stuck.ts): the reason is its mark.
+  if (i.stuck && i.status !== "done" && i.status !== "canceled") return { s: stuckMark(i.stuck, { turnAt: i.turnAt }), c: i.stuck.kind === "gone" ? t.bad : t.you }
   if (i.waitingYou) return { s: "● you", c: t.you }
   if (i.status === "review" && i.review === "team") return { s: "◇ team", c: t.dim }
   if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", c: t.dim }
@@ -834,6 +840,8 @@ function Thread(p: {
         ? { s: `◌ cleared to merge: merges when ${issue.agent ?? "its agent"}'s turn ends`, c: t.dim }
       : p.stopped && issue.status !== "review"
         ? { s: stoppedLine(issue.agent ?? "agent", p.stopped), c: t.bad }
+      : issue.stuck?.kind === "stopped"
+        ? { s: `● ${issue.agent ?? "its agent"} stopped without handing off · write to it`, c: t.you }
       : issue.waitingYou || (issue.status === "review" && issue.review !== "agent")
         ? { s: issue.status === "review" ? "● your review · a approve · x request changes · gd diff · write to ask" : "● your turn", c: t.you }
         : live && live.state !== "gone"

@@ -66,6 +66,8 @@ own links the main checkout's `node_modules` (falling back to `npm ci`).
 | its branch | label `branch=issue-<n>`, checked out in the agent's worktree |
 | Jacob's move | labels `waiting=you` and `waiting.at` (set when an agent's turn ends; cleared when he writes or moves it to done) |
 | its agent's open turn | label `turn.at`: when it started (a message, a start, or the agent working on its own); gone once its reply is posted |
+| whether that turn asked Jacob something | label `asked=yes\|no`, written when the turn ends (a question mark in the reply's last paragraph) |
+| its agent is stuck | labels `stuck=working\|blocked\|stopped\|gone`, `stuck.at` (when the runner judged it so), `stuck.msg` (a question waiting in its tab); gone once it moves on (Stuck agents) |
 | an agent's reply | a reply labelled `author=<profile>` (posted by the runner as Jacob: the `agent` caller may only post in `work`), with the turn as its idempotency key |
 | its agent's handoff | a reply labelled `author=<profile>` and `kind=summary` (`issue ready`), shown as `◑ ready for review` |
 | its review | labels `review=agent\|you\|team` (who has it, the card's mark; `handoff` while it waits to land, every stage off), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.fix` while the worker answers findings; `review.asked` when Jacob asked for it (`R`) |
@@ -151,6 +153,24 @@ answer, never a key of its own (in a thread it walks the relation lines).
   wrong.
 
 With no conversation to resume (a pane that never reported one), only re-assign is offered.
+
+### Stuck agents
+
+An agent that stops making progress comes to Jacob by itself, with the reason, rather than him
+noticing by looking. The runner judges it on every look, so it happens with the screen closed, and
+keeps the reason on the issue (`stuck`, `stuck.at`), so it survives restarts:
+
+| Reason | When | Needs-you row · card |
+| --- | --- | --- |
+| `working` | its turn has run longer than the project's `working.limit` (default 60 min) | `working 75 min` · `⚠ working 75m` |
+| `blocked` | it has waited at a prompt in its tab (Rex's blocked state) for over 5 min | `waits in its tab: trust this folder` · `⚠ trust this folder` |
+| `stopped` | In Progress, its turn ended over 30 min ago without `issue ready` and without asking anything | `stopped without handing off` · `⚠ no hand-off` |
+| `gone` | In Progress and its tab has been gone for over 2 min | `tab gone · write to resurrect · A re-assign` · `✕ tab gone` |
+
+Each is a Needs-you row on Home (`enter` opens the thread), and the reason is the card's mark. It
+clears when the agent moves on: its turn ends, Jacob writes to it (a new turn), it's answered in
+its tab, it's resurrected, it hands off, or the issue leaves In Progress. A turn that ended before
+the runner kept `asked` isn't judged `stopped`. The rules are `src/stuck.ts` (`test/stuck.test.ts`).
 
 Finishing is said on purpose. The brief teaches the agent `bin/issue ready "what changed"` (by
 its full path, in the runner's checkout): its summary is posted to the thread and the issue moves to
@@ -257,12 +277,13 @@ Labels on a project's root (`vb label <root> review.team=pr` and so on):
 | `branch=<name>` | the project's branch, shown in its view (unset: `main`). Only shown so far: issues still land on their repo's main branch |
 | `push=true` | a landing on main pushes it to `origin` first (so a refused push lands nothing); a sub-issue lands on its parent's branch, which stays local |
 | `agents=<n>` | how many agents may be at work in the project at once (default 3); the rest wait in Todo, oldest first |
+| `working.limit=<minutes>` | how long an agent's turn may run before it counts as stuck (default 60) |
 | `test=<command>` | the tests a landing runs (`sh -c`, in the worktree); `none` for none. Unset: the repo's `package.json` test script (installing its packages first in a fresh worktree), else `make test`, else no tests, which the thread says |
 
 ## The runner
 
 Everything that should happen with the screen closed is the runner's (`src/runner.ts`): noticing a
-turn ended, posting the reply, `waiting=you`, starting agents, sending them messages and commands,
+turn ended, posting the reply, `waiting=you`, judging agents stuck, starting agents, sending them messages and commands,
 handing an issue to review when its agent runs `issue ready` (to the project's first stage that's on), running the reviewer, landing an
 approved issue, and, at done, completing the issue's task and clearing up. The screen is only the view: once a second it lists
 the agent panes for their live state and steps, and it writes its own board changes (Jacob's
@@ -372,6 +393,7 @@ src/resurrect.ts a stopped agent: its resume command, what it missed, whether it
 src/review.ts    agent review: the verdict, where it sends the issue, the reviewer's brief (pure; test/review.test.ts)
 src/starting.ts  when work starts: the start rule, the per-project limit, the status line's note, the brief (pure; test/starting.test.ts)
 src/turns.ts     when a turn starts and ends (pure; test/runner.test.ts)
+src/stuck.ts     when an agent is stuck, and what its row and card say (pure; test/stuck.test.ts)
 src/requests.ts  the screen↔runner queue, the runner's lock and heartbeat, starting it (test/start.test.ts)
 src/issue-main.ts  bin/issue, the agents' side: `issue ready` hands an issue to review via the queue; `issue runner start|restart`
 src/ui/          the screen (OpenTUI React)

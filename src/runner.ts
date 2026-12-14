@@ -42,6 +42,11 @@
 // each running agent's resume record on its issue (label resume), since Rex forgets it with the
 // pane, and opens it again on request, told what Jacob wrote meanwhile (after label sent.upto).
 //
+// Stuck agents come to Jacob (DEV-624, src/stuck.ts): on every look it judges whether each issue's
+// agent has stopped making progress (working past the project's limit, waiting at a prompt in its
+// tab, a turn that ended with nothing for Jacob, its tab gone) and keeps the reason on the issue
+// (labels stuck, stuck.at, stuck.msg), which puts it in Needs you; it clears when the agent moves on.
+//
 // Everything it needs to carry on after a restart is on the board (turn.at) or in the queue, so a
 // restarted runner neither misses a turn that ended while it was down nor posts one twice.
 
@@ -57,6 +62,7 @@ import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type 
 import { catchUp, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
 import { findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
+import { ASKED, asks, STUCK, STUCK_MSG, stuckLabels, stuckNow, workingLimit } from "./stuck"
 import { judge, replyKey, TURN } from "./turns"
 import * as worktrees from "./worktrees"
 
@@ -85,6 +91,7 @@ export class Runner {
   private merging = new Set<string>() // issues being landed (approved), by ID
   private landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
   private starts = new Map<string, Promise<void>>() // agents being started (worktree, setup, tab), by issue ID
+  private goneSince = new Map<string, number>() // issues whose agent's pane Rex no longer lists: since when (ms)
   private running = false
   private error: string | null = null
   private errorAt: number | null = null
@@ -146,6 +153,7 @@ export class Runner {
       this.okAt = Date.now()
       this.keepResume()
       this.turns()
+      this.stuck()
       this.unstick()
       this.settle()
       try {
@@ -226,7 +234,47 @@ export class Runner {
       await this.store.label(issue.id, {}, [TURN])
       return this.landWaiting(issue)
     }
-    await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() }, [TURN])
+    // Whether it asked him anything: a turn that ended In Progress with neither that nor a hand-off
+    // is stuck after a while (src/stuck.ts).
+    await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString(), [ASKED]: text && asks(text) ? "yes" : "no" }, [TURN])
+  }
+
+  /** Judges each issue's agent stuck or not (src/stuck.ts) and keeps the labels saying so: set when
+   *  it gets stuck, the reason changed when it changes, gone once it moves on. */
+  private stuck() {
+    const now = Date.now()
+    const at = new Date(now).toISOString()
+    for (const issue of this.store.issues()) {
+      const had = this.store.labelOf(issue.id, STUCK)
+      const block = this.blockOf(issue)
+      if (!had && (!block || issue.status === "done" || issue.status === "canceled")) {
+        this.goneSince.delete(issue.id)
+        continue
+      }
+      const row = block ? this.rows.get(block) : undefined
+      if (block && !row && !this.goneSince.has(issue.id)) this.goneSince.set(issue.id, now)
+      if (row) this.goneSince.delete(issue.id)
+      const verdict = stuckNow({
+        status: issue.status,
+        block,
+        starting: this.starts.has(issue.id),
+        state: row ? (row.state ?? "idle") : "gone",
+        since: row?.since,
+        msg: row?.msg,
+        goneSince: this.goneSince.get(issue.id) ?? null,
+        turnAt: this.store.labelOf(issue.id, TURN),
+        waitingYou: issue.waitingYou,
+        waitingAt: issue.waitingSince,
+        asked: this.store.labelOf(issue.id, ASKED),
+        limit: workingLimit(this.store.projectLabel(this.projectOf(issue), "working.limit")),
+        now,
+      })
+      const change = stuckLabels({ kind: had, msg: this.store.labelOf(issue.id, STUCK_MSG) }, verdict, at)
+      if (!change) continue
+      if (verdict && verdict.kind !== had) this.log(`${issue.key} is stuck: ${verdict.kind}${verdict.msg ? ` (${verdict.msg})` : ""}`)
+      if (!verdict) this.log(`${issue.key} moved on: no longer stuck (${had})`)
+      void this.store.label(issue.id, change.set, change.unset)
+    }
   }
 
   /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is

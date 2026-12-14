@@ -325,3 +325,33 @@ test("writing to a stopped agent asks r or A, even with its turn still open; r r
     else process.env.BOARD_SCREEN_STATE = had
   }
 })
+
+// DEV-624: the runner judged DEV-3's agent stuck (labels stuck, stuck.at).
+function stuck(labels: Record<string, string>, state: string | null = "idle") {
+  const made = filled()
+  if (state) (made.watcher as any).rows = new Map([["block:a", { block_id: "block:a", session_id: "s", agent: "claude", state }]]) // its pane, as Rex lists it
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  const three = roots.get("3")!
+  const l: Record<string, string> = { ...three.labels, "rex.block": "block:a", "stuck.at": new Date(Date.now() - 5 * 60e3).toISOString(), ...labels }
+  delete l.waiting
+  roots.set("3", { ...three, labels: l } as MessageView)
+  return made
+}
+
+test("a stuck agent is a Needs-you row saying why, and the reason is its card's mark (DEV-624)", async () => {
+  const working = stuck({ stuck: "working", "turn.at": new Date(Date.now() - 75 * 60e3).toISOString() }, "working")
+  const home = await frame(100, 16, [], working)
+  console.log(home)
+  expect(home).toMatch(/DEV-3\s+Message field keeps history\s+working 75 min/)
+  const card = await frame(120, 16, ["b"], working)
+  expect(card).toMatch(/DEV-3\s+⚠ working 75m/)
+  const blocked = await frame(100, 16, [], stuck({ stuck: "blocked", "stuck.msg": "trust this folder" }))
+  expect(blocked).toContain("waits in its tab: trust this folder")
+  const quiet = await frame(100, 16, [], stuck({ stuck: "stopped" }))
+  expect(quiet).toContain("stopped without handing off")
+  // enter opens its thread, which says so too
+  const thread = await frame(100, 18, ["j", "return"], stuck({ stuck: "stopped" })) // under DEV-4, Jacob's older review
+  expect(thread).toContain("claude stopped without handing off · write to it")
+  const gone = await frame(120, 16, [], stuck({ stuck: "gone", resume: JSON.stringify(["claude", "--resume", "conv-3"]) }, null))
+  expect(gone).toContain("tab gone · write to resurrect · A re-assign")
+})

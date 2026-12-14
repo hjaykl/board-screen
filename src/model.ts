@@ -8,6 +8,7 @@
 //   agent replies  replies labelled author=<profile>, posted by the screen's tooling
 
 import type { MessageView } from "@vercel/board"
+import { asKind, type Stuck } from "./stuck"
 
 export const STATUSES = ["backlog", "todo", "progress", "review", "done", "canceled"] as const
 export type Status = (typeof STATUSES)[number]
@@ -35,6 +36,8 @@ export type Issue = {
   waitingSince: string | null
   review: string | null // its review stage (label review): agent (a reviewer has it), you, or team; handoff: cleared to land, once its agent's turn ends
   merging: boolean // approved, and the runner is landing it (label merge)
+  stuck: Stuck | null // its agent stopped making progress, and why (labels stuck, stuck.at, stuck.msg; src/stuck.ts)
+  turnAt: string | null // when its agent's open turn started (label turn.at)
   needs: string[] // the task IDs its task waits for (blocked by), done or not
   blockedBy: string[] // those that haven't completed: none unless the board says it's waiting (the store refines it)
   createdAt: string
@@ -85,6 +88,8 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     waitingSince: l["waiting.at"] ?? null,
     review: l.review ?? null,
     merging: !!l.merge,
+    stuck: asKind(l.stuck ?? null) ? { kind: asKind(l.stuck!)!, at: l["stuck.at"] ?? m.createdAt, msg: l["stuck.msg"] ?? null } : null,
+    turnAt: l["turn.at"] ?? null,
     needs: m.task.needs ?? [],
     blockedBy: m.task.state === "waiting" ? (m.task.needs ?? []) : [],
     createdAt: m.createdAt,
@@ -118,16 +123,18 @@ export function newest(known: Map<string, MessageView>, views: MessageView[]): b
   return changed
 }
 
-export type NeedsYou = { issue: Issue; kind: "reply" | "review" | "question"; since: string; msg?: string }
+export type NeedsYou = { issue: Issue; kind: "reply" | "review" | "question" | "stuck"; since: string; msg?: string }
 
-/** What waits for Jacob: an agent stopped at a question in its tab, an agent's turn that ended, or
- *  a review (not while a reviewer agent has it). Oldest first. `blocked` is live (from Rex), never on the board. */
+/** What waits for Jacob: an agent stopped at a question in its tab, a stuck agent (the runner's
+ *  label, src/stuck.ts), an agent's turn that ended, or a review (not while a reviewer agent has it).
+ *  Oldest first. `blocked` is live (from Rex), never on the board. */
 export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; since: string }> = new Map()): NeedsYou[] {
   const out: NeedsYou[] = []
   for (const i of issues) {
     const q = blocked.get(i.id)
     if (q) out.push({ issue: i, kind: "question", since: q.since, msg: q.msg })
     else if (i.status === "done" || i.status === "canceled" || i.status === "backlog" || i.merging) continue
+    else if (i.stuck) out.push({ issue: i, kind: "stuck", since: i.stuck.at })
     else if (i.status === "review" && i.review === "team") continue // a teammate has it (the PR), not Jacob
     else if (i.status === "review" && i.review === "handoff") continue // lands once its agent's turn ends
     else if (i.waitingYou) out.push({ issue: i, kind: i.status === "review" ? "review" : "reply", since: i.waitingSince ?? i.createdAt })

@@ -10,7 +10,8 @@ import { join } from "node:path"
 import { focus, listAgents, steps, type AgentRow, type Step } from "./agents"
 import { andList, branchOf, cantMove, sessionName, type Issue, type Status } from "./model"
 import { maxAgents, startNote, working } from "./starting"
-import { enqueue, ensureRunner, failing, readStatus, restartRunner, runnerPid } from "./requests"
+import { enqueue, ensureRunner, failing, readDown, readStatus, readUpdate, restartRunner, runnerPid } from "./requests"
+import { touchesScreen } from "./update"
 import type { Store } from "./store"
 import { choiceFor, parseResume, RESUME, type Choice } from "./resurrect"
 import { TURN } from "./turns"
@@ -20,6 +21,19 @@ import * as worktrees from "./worktrees"
 export type Live = { row: AgentRow | null; state: string; msg: string | null; since: number; steps: Step[] }
 
 const RESTART_EVERY = 20000 // after starting the runner, how long to give it before starting another
+const VERSION_EVERY = 30000 // how often to look whether main has moved past the screen's own code
+
+/** Something about the runner itself that needs Jacob, shown at the top of Needs you (DEV-1071): it
+ *  crashed too often and gave up, or it couldn't move to a new version. */
+export type RunnerAlert = { text: string; since: string }
+
+/** The runner's Needs-you rows, from its supervisor's and its update's files. */
+export function runnerAlerts(down: { error: string; at: number } | null, update: { to: string; phase: string; error?: string; at: number } | null): RunnerAlert[] {
+  const out: RunnerAlert[] = []
+  if (down) out.push({ text: `runner failing: ${down.error} · gr restarts`, since: new Date(down.at).toISOString() })
+  if (update?.phase === "failed") out.push({ text: `the runner didn't move to ${update.to.slice(0, 7)}: ${update.error ?? "no reason kept"}`, since: new Date(update.at).toISOString() })
+  return out
+}
 
 export class Watcher {
   private rows = new Map<string, AgentRow>()
@@ -35,9 +49,16 @@ export class Watcher {
   runner: "running" | "starting" | "down" | "failing" = "starting"
   runnerFailing: string | null = null
   runnerSince: number | null = null // when the running runner started (Home's header)
+  alerts: RunnerAlert[] = []
+  /** main has moved past the code this screen runs, in what the screen loads: reopen to update. */
+  newVersion = false
+  private startSha: Promise<string | null>
+  private versionAt = 0
   version = 0
 
-  constructor(private store: Store) {}
+  constructor(private store: Store) {
+    this.startSha = gitOut(new URL("..", import.meta.url).pathname, ["rev-parse", "HEAD"]).catch(() => null)
+  }
 
   subscribe = (fn: () => void) => {
     this.listeners.add(fn)
@@ -136,9 +157,14 @@ export class Watcher {
     const s = readStatus()
     if (s?.error && s.errorAt) this.runnerError = { text: s.error, at: s.errorAt }
     const pid = runnerPid()
-    this.runnerFailing = failing(s, pid)
+    const down = pid === null ? readDown() : null
+    this.alerts = runnerAlerts(down, readUpdate())
+    this.keepVersion()
+    this.runnerFailing = down ? down.error : failing(s, pid)
     this.runnerSince = pid !== null && s?.pid === pid ? (s.since ?? null) : null
     if (pid !== null) return void (this.runner = this.runnerFailing ? "failing" : "running")
+    // It crashed too often and its supervisor gave up: not started again until gr.
+    if (down) return void (this.runner = "failing")
     if (Date.now() - this.startedAt < RESTART_EVERY) return void (this.runner = "starting")
     this.runner = "starting"
     this.startedAt = Date.now()
@@ -147,6 +173,22 @@ export class Watcher {
       this.local = `the runner isn't running and couldn't be started: ${(err as Error).message}`
       this.changed()
     })
+  }
+
+  /** Looks now and then whether main has commits past the code this screen started on that change
+   *  what it loads (the top line then says to reopen it). */
+  private keepVersion() {
+    if (this.newVersion || Date.now() - this.versionAt < VERSION_EVERY) return
+    this.versionAt = Date.now()
+    const here = new URL("..", import.meta.url).pathname
+    void this.startSha.then(async (start) => {
+      if (!start) return
+      const files = (await gitOut(here, ["diff", "--name-only", `${start}...refs/heads/main`])).split("\n").filter(Boolean)
+      if (touchesScreen(files)) {
+        this.newVersion = true
+        this.changed()
+      }
+    }).catch(() => {})
   }
 
   /** Stops the runner and starts a new one (gr). */
@@ -414,4 +456,8 @@ export function notesWarning(issue: Issue, running: boolean, hunkOpen: string | 
   if (!running) return `${issue.key}'s agent isn't running, so Hunk sends your notes to this session's listener, not to it`
   if (hunkOpen !== null && !hunkOpen.includes("HUNK_AGENT")) return `this hunk-open can't send notes to ${issue.key}'s agent (it needs the dotfiles' HUNK_AGENT change): they go to this session's listener`
   return null
+}
+
+function gitOut(cwd: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => execFile("git", args, { cwd, timeout: 10000 }, (err, out) => (err ? reject(err) : resolve(out.trim()))))
 }

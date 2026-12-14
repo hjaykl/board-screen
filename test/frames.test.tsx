@@ -441,3 +441,22 @@ test("a new issue the kept search doesn't match drops the search, so it stays in
   expect(f).toContain("DEV-8")
   expect(f).not.toContain("/ hist")
 })
+
+test("the runner's own trouble heads Needs you, and main ahead of the screen says reopen (DEV-1071)", async () => {
+  const made = filled()
+  made.watcher.alerts = [
+    { text: "runner failing: TypeError: x is not a function · gr restarts", since: new Date(Date.now() - 5 * 60e3).toISOString() },
+    { text: "the runner didn't move to 3d0a45f: it didn't take over within 60 s", since: new Date(Date.now() - 60e3).toISOString() },
+  ]
+  made.watcher.newVersion = true
+  const f = await frame(140, 20, [], made)
+  console.log(f)
+  expect(f).toContain("new version: reopen to update")
+  expect(f).toContain("● 4 need you") // the two issues and the two alerts
+  expect(f).toMatch(/✕ runner failing: TypeError: x is not a function · gr restarts\s+5m/)
+  expect(f).toContain("✕ the runner didn't move to 3d0a45f: it didn't take over within 60 s")
+  const lines = f.split("\n")
+  expect(lines.findIndex((l) => l.includes("runner failing"))).toBeLessThan(lines.findIndex((l) => l.includes("DEV-")))
+  // They're not rows: enter still opens the first issue.
+  expect(await frame(140, 20, ["return"], made)).toContain("DEV-")
+})

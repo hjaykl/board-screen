@@ -183,7 +183,7 @@ its tab, it's resurrected, it hands off, or the issue leaves In Progress. A turn
 the runner kept `asked` isn't judged `stopped`. The rules are `src/stuck.ts` (`test/stuck.test.ts`).
 
 Finishing is said on purpose. The brief teaches the agent `bin/issue ready "what changed"` (by
-its full path, in the runner's checkout): its summary is posted to the thread and the issue moves to
+its full path, through the link to the runner's own checkout, `<state>/runner-checkout/bin/issue`): its summary is posted to the thread and the issue moves to
 In Review, where the reviewer takes it (below). A turn that ends without it is only a turn, and the
 issue stays In Progress. `issue` needs no board secret: it finds its issue from the pane it runs in
 (`$REX_BLOCK`, the issue's `rex.block`), else from its branch `issue-<n>`, and asks the runner
@@ -318,6 +318,42 @@ through `issue runner start` (`ensureRunner`), which does nothing when one alrea
   until one runs, and the runner's errors show in the screen too. Home's header says
   `runner up 2h` while it runs.
 
+**Restarted after a crash.** The tab runs the runner under a small supervisor (`src/supervise.ts`),
+which starts it again when it exits with an error: after 2 s, then 10 s, then 60 s. Three crashes
+within 5 minutes and it stops trying: the tab says why, Needs you says `runner failing: <error> · gr
+restarts`, and nothing starts it again by itself (not the screen, not Rex's config) until `gr` or
+`issue runner restart`, so a crash loop can't spam the board. A clean exit (stopped by hand, a
+restart, its tab closed, another runner holding the lock) ends the supervisor with it.
+
+**Its own checkout.** It runs from `<state>/runner-checkout`, a link to one of two detached git
+worktrees of the repo (`<state>/runner/a`, `<state>/runner/b`), pinned to the last version known
+good, never from the main checkout: a merge, or work in progress there, can't change what it runs.
+The first start makes it at `main`. Each gets its packages from the repo's `.board/worktree-setup`
+(the main checkout's `node_modules` linked when the lockfile is the same, else `npm ci`).
+
+**Onto new code after a merge.** Every 30 s it looks at `main`. When `main` has moved past what it
+runs and the change touches what the runner loads (`src/`, `bin/`, `rex/`, the package files; not
+the screen alone: `src/ui/`, `src/main.tsx`, `src/watch.ts`; `src/update.ts` has the rule, and a test
+walks the runner's imports to keep it true), it waits for an idle moment (no merge, start or reply in
+flight, nothing queued), checks the new commit out in its other worktree and starts it beside itself
+in a new tab, on trial:
+
+1. the old one pauses, and the new one takes the lock over from it in one step, so there's never a
+   moment with no runner for a starter to fill;
+2. once the new one has held the lock with a clean heartbeat (no error, the agents listed) for 30 s,
+   the link moves to its worktree, the old one exits, and the new one closes the old tab;
+3. if it doesn't take the lock within a minute, crashes (its supervisor doesn't restart it on
+   trial), reports an error, or its heartbeat stops, the old one takes the lock back, stops it,
+   closes its tab and carries on. The merged issue's thread says `The runner didn't move to 3d0a45f:
+   <why>` (the issue named by the newest commit's subject), so does Needs you, and that commit isn't
+   tried again: the next one on `main` is, and `issue runner restart` forgets the failure.
+
+A runner started by hand from another checkout (`bin/board-screen src/runner-main.ts`) doesn't move
+itself. `issue runner restart` (`gr`) restarts it from the pinned checkout, as it is.
+
+**The screen** doesn't restart itself: its top line says `new version: reopen to update` once
+`main` has commits past the code it started on that change what it loads.
+
 The lock decides: a second runner sees it and exits, so two never post the same reply; and a
 starter that just started one leaves a short claim (`runner.starting`, 20 s, dropped once the runner holds the lock), so Rex and the screen
 starting at once make one tab, not two. By hand: `bin/issue runner start`, or `bin/board-screen
@@ -349,6 +385,10 @@ queue/*.json     what the screen (or an agent's `issue ready`) asked, oldest fir
 runner.lock      the running runner's process id
 runner.json      its heartbeat and latest error
 runner.starting  when a starter last started one (a 20 s claim)
+runner.down.json its supervisor gave up after three crashes: the last error (Needs you; gr clears it)
+runner.update.json  its move to a new version: trying, passed, or failed and why (Needs you)
+runner.trial-error.json  why a new version on trial crashed, for the old one to report
+runner-checkout  the link to the runner's own checkout; runner/a, runner/b the two worktrees
 start.log        what `issue runner start --wait` said, started by Rex's config or a closed tab
 ```
 
@@ -449,6 +489,9 @@ src/starting.ts  when work starts: the start rule, the per-project limit, the st
 src/turns.ts     when a turn starts and ends (pure; test/runner.test.ts)
 src/stuck.ts     when an agent is stuck, and what its row and card say (pure; test/stuck.test.ts)
 src/requests.ts  the screen↔runner queue, the runner's lock and heartbeat, starting it (test/start.test.ts)
+src/supervise.ts the runner's supervisor: restarts after a crash, with backoff, and gives up (test/supervise.test.ts)
+src/checkout.ts  the runner's own pinned checkouts (test/update.test.ts)
+src/update.ts    the runner moving itself to new code after a merge: the check, the trial, the hand-over (test/update.test.ts)
 src/issue-main.ts  bin/issue, the agents' side: `issue ready` hands an issue to review via the queue; `issue runner start|restart`
 src/ui/          the screen (OpenTUI React)
 rex/             the Lua scripts rex do runs

@@ -1,8 +1,8 @@
 // The agents' side of the board (bin/issue): an agent says what it has done to its issue.
 //   issue ready "what changed"   the work is finished: the summary is posted to the issue's thread
 //                                and the issue moves to In Review (`-` reads the summary from stdin)
-//   issue runner restart         stops the board's runner and starts a new one (after a merge, or
-//                                when the screen says it's failing)
+//   issue runner restart         stops the board's runner and starts a new one, from its pinned
+//                                checkout (when the screen says it's failing, or it gave up)
 //   issue runner start [--wait]  starts the runner when none runs (Rex's config runs it, with --wait,
 //                                when the Rex server starts: it waits up to a minute for Rex to answer)
 // It never talks to the board itself (agents have no board secret): it asks the runner through the
@@ -11,7 +11,7 @@
 
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
-import { enqueue, ensureRunner, readStatus, restartRunner, runnerPid, waitForRex } from "./requests"
+import { enqueue, ensureRunner, readDown, readStatus, restartRunner, runnerPid, waitForRex } from "./requests"
 
 const USAGE = 'usage: issue ready "what changed"   (or: issue ready - < summary.md)\n       issue runner restart\n       issue runner start [--wait]'
 const die = (why: string, code = 1): never => {
@@ -40,6 +40,7 @@ if (cmd === "runner") {
     try {
       const how = await ensureRunner()
       const pid = runnerPid()
+      if (how === "down") die(`the runner crashed too often and its supervisor gave up (${readDown()?.error ?? "no error kept"}); \`issue runner restart\` starts it again`)
       console.log(`issue: ${how === "running" ? `the runner is running (process ${pid})` : how === "starting" ? "a runner was started moments ago" : "started the runner in a background tab of the Rex session board"}`)
       process.exit(0)
     } catch (err) {

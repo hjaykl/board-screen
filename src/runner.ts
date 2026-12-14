@@ -47,10 +47,14 @@
 // tab, a turn that ended with nothing for Jacob, its tab gone) and keeps the reason on the issue
 // (labels stuck, stuck.at, stuck.msg), which puts it in Needs you; it clears when the agent moves on.
 //
+// It moves itself to new code after a merge (DEV-1071, src/update.ts): at an idle moment (idle()) it
+// pauses (pause()) while the new version, started beside it, takes the lock over; it carries on
+// (resume()) if that fails, and says so in the merged issue's thread (updateFailed()).
+//
 // Everything it needs to carry on after a restart is on the board (turn.at) or in the queue, so a
 // restarted runner neither misses a turn that ended while it was down nor posts one twice.
 
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
 import { answer, closeTab, focusBlock, foreground, listAgents, paneExists, resume, spawn, typeInto, type AgentRow } from "./agents"
 import { deliver, Undelivered } from "./deliver"
@@ -58,6 +62,7 @@ import { cwdFor, type Config } from "./config"
 import { runHook, type HookRun } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
 import { andList, branchOf, isOn, needsCompleting, sessionName, type Issue } from "./model"
+import { pinnedLink } from "./checkout"
 import { done, pending, stateDir, writeStatus, type Request } from "./requests"
 import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
 import { catchUp, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
@@ -67,7 +72,16 @@ import { ASKED, asks, goneFrom, STUCK, STUCK_AT, STUCK_MSG, stuckLabels, stuckNo
 import { judge, replyKey, TURN } from "./turns"
 import * as worktrees from "./worktrees"
 
-const ISSUE_CLI = join(new URL("..", import.meta.url).pathname, "bin/issue")
+// What agents are told to run to hand off: by the link to the runner's own checkout when it runs from
+// there (DEV-1071), so a brief stays right after the runner moves to a new version.
+const ISSUE_CLI = (() => {
+  const here = new URL("..", import.meta.url).pathname
+  try {
+    const link = pinnedLink(stateDir())
+    if (realpathSync(here).startsWith(realpathSync(join(stateDir(), "runner")))) return join(link, "bin/issue")
+  } catch {}
+  return join(here, "bin/issue")
+})()
 
 /** What the runner asks Rex, swappable in tests. `pane`: its own pane ($REX_BLOCK), whose closing
  *  stops it; none when it runs outside Rex. */
@@ -83,6 +97,9 @@ export type RunnerDeps = {
   focusBlock: (block: string) => Promise<boolean>
   // Jacob's message, sent to the agent and checked to have arrived (throws Undelivered when not).
   deliver: (row: AgentRow, text: string, o?: { check?: boolean }) => Promise<void>
+  /** Whether it still holds the lock: one that lost it (a new version took over and then lost its
+   *  trial) stops. None in tests. */
+  ownsLock?: () => boolean
 }
 
 export class Runner {
@@ -97,6 +114,8 @@ export class Runner {
   private goneSince = new Map<string, number>() // issues whose agent's pane Rex no longer lists: since when (ms)
   private sends = new Map<string, Promise<void>>() // the last message queued per agent pane: one at a time there
   private running = false
+  private paused = false // while a new version is tried beside it (src/update.ts): no looks
+  private ticking: Promise<void> | null = null
   private error: string | null = null
   private errorAt: number | null = null
   private since = Date.now()
@@ -104,6 +123,8 @@ export class Runner {
   private deps: RunnerDeps
   /** Its pane closed, so it stopped. */
   orphaned = false
+  /** Another runner holds the lock, so it stopped. */
+  lostLock = false
 
   constructor(
     private store: Store,
@@ -120,13 +141,49 @@ export class Runner {
     this.running = true
     while (this.running) {
       const t = Date.now()
-      await this.tick()
+      if (!this.paused) {
+        this.ticking = this.tick()
+        await this.ticking
+        this.ticking = null
+      }
       if (!this.running) break
       await Bun.sleep(Math.max(0, 1000 - (Date.now() - t)))
     }
   }
   stop() {
     this.running = false
+  }
+
+  /** Stops looking (and writing its heartbeat) until resumed, once the look under way has finished:
+   *  while a new version is tried beside it, only one runner acts. */
+  async pause() {
+    this.paused = true
+    await this.ticking
+  }
+  resume() {
+    this.paused = false
+  }
+
+  /** Nothing of its own in flight (a landing, an agent or reviewer starting, a reply being posted, a
+   *  message being delivered, a task completing) and nothing queued: a moment it can hand over to a new version without cutting
+   *  anything off. */
+  idle(): boolean {
+    return !this.merging.size && !this.landingsBusy && !this.starts.size && !this.posting.size && !this.completing.size && !this.sends.size && pending(this.stateDir).length === 0
+  }
+  private get landingsBusy() {
+    return this.store.issues().some((i) => i.merging)
+  }
+
+  /** The runner didn't move to a new version (src/update.ts): says so in the merged issue's thread,
+   *  the newest of `keys` (from the commits' subjects) on the board. (Needs you shows it from
+   *  runner.update.json: the merged issue is Done.) Its key, or null when none is on the board. */
+  async updateFailed(to: string, why: string, keys: string[]): Promise<string | null> {
+    const issue = keys.map((k) => this.issue(k)).find((i): i is Issue => !!i)
+    this.fail(`the runner didn't move to ${to.slice(0, 7)}: ${why}`)
+    if (!issue) return null
+    const text = `**The runner didn't move to ${to.slice(0, 7)}**, which this merge brought: ${why}. The old version is still running, so nothing stopped; it tries again when main next moves, or on \`issue runner restart\`.`
+    await this.store.reply(issue.id, text, { author: "runner", kind: "update-failed" }, `update-failed:${to}`)
+    return issue.key
   }
 
   private fail(why: string) {
@@ -147,6 +204,11 @@ export class Runner {
   }
 
   async tick() {
+    if (this.deps.ownsLock && !this.deps.ownsLock()) {
+      this.lostLock = true
+      this.stop()
+      return this.log("stopping: another runner holds the lock")
+    }
     if (await this.paneGone()) {
       this.orphaned = true
       this.stop()

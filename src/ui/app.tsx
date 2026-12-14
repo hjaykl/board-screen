@@ -16,7 +16,7 @@ import { stoppedLine, stoppedQuestion, type Choice } from "../resurrect"
 import { askedNote } from "../review"
 import { stuckMark, stuckText } from "../stuck"
 import type { Store } from "../store"
-import { hisReview, type Live, type Watcher } from "../watch"
+import { hisReview, type Live, type RunnerAlert, type Watcher } from "../watch"
 import { SPIN, fit, pad, t } from "./theme"
 import { command, forAgent } from "../field"
 import { Suggestions, useField, type Popup } from "./field"
@@ -586,12 +586,13 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       <box flexGrow={1} />
       <text selectable={false}>
         {"  "}
-        {needs.length ? <span fg={t.you}>● {needs.length} need you</span> : <span fg={t.dim}>nothing needs you</span>}
+        {needs.length + watcher.alerts.length ? <span fg={t.you}>● {needs.length + watcher.alerts.length} need you</span> : <span fg={t.dim}>nothing needs you</span>}
         {store.feed !== "live" ? <span fg={t.bad}>{`  ◌ ${store.feed}`}</span> : ""}
         {(() => {
           const m = runnerMark(watcher, view.kind === "home")
           return m ? <span fg={m.bad ? t.bad : t.dim}>{`  ${m.text}`}</span> : ""
         })()}
+        {watcher.newVersion ? <span fg={t.you}>{"  new version: reopen to update"}</span> : ""}
       </text>
     </box>
   )
@@ -620,7 +621,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const bodyH = height - 2 - (head ? PROJECT_HEAD : 0) - (row ? 1 : 0) - overlayH
   let body: React.ReactNode
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
-  else if (view.kind === "home") body = <Home needs={needs} facts={facts} reason={reason} rows={rows} row={homeRow} width={width} frame={frame} />
+  else if (view.kind === "home") body = <Home needs={needs} alerts={watcher.alerts} facts={facts} reason={reason} rows={rows} row={homeRow} width={width} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
     body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} byId={byId} changes={changes} />
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
@@ -729,7 +730,7 @@ export function reviewWhat(f: ReviewRow): string {
   return ["review", v, f.diff].filter(Boolean).join(" · ")
 }
 
-function Home({ needs, facts, reason, rows, row, width, frame }: { needs: NeedsYou[]; facts: (n: NeedsYou) => ReviewRow | null; reason: (n: NeedsYou) => string; rows: ReturnType<typeof projectRows>; row: number; width: number; frame: number }) {
+function Home({ needs, alerts = [], facts, reason, rows, row, width, frame }: { needs: NeedsYou[]; alerts?: RunnerAlert[]; facts: (n: NeedsYou) => ReviewRow | null; reason: (n: NeedsYou) => string; rows: ReturnType<typeof projectRows>; row: number; width: number; frame: number }) {
   const w = width - 4
   const rowFacts = needs.map(facts)
   // A review's "what" is longer (verdict, diff size): with one in the list, every row gives it room.
@@ -741,7 +742,15 @@ function Home({ needs, facts, reason, rows, row, width, frame }: { needs: NeedsY
       <text fg={t.you} attributes={BOLD}>
         Needs you
       </text>
-      {needs.length === 0 ? <text fg={t.dim}>  Nothing. Agents are working or idle.</text> : null}
+      {needs.length + alerts.length === 0 ? <text fg={t.dim}>  Nothing. Agents are working or idle.</text> : null}
+      {/* The runner's own trouble (DEV-1071): first, and not a row to open (it has no issue). */}
+      {alerts.map((a) => (
+        <box key={a.text} flexDirection="row" height={1}>
+          <text fg={t.bad} selectable={false}>{" ✕ "}</text>
+          <text fg={t.bad}>{pad(fit(a.text, 8 + titleW + whatW - 1), 8 + titleW + whatW + 1)}</text>
+          <text fg={t.dim} selectable={false}>{ago(a.since)}</text>
+        </box>
+      ))}
       {needs.map((n, k) => {
         const on = row === k
         const f = rowFacts[k]

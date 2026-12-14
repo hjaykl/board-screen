@@ -6,15 +6,20 @@
 //   runner.lock             the running runner's process id: one runner at a time
 //   runner.json             the runner's heartbeat and its latest error, which the screen shows
 //   runner.starting         when a starter last started one (a short claim, so two don't race)
+//   runner.down.json        the runner crashed too often and its supervisor gave up (src/supervise.ts)
+//   runner.update.json      the runner's move to a new version: trying, passed or failed (src/update.ts)
 // The runner is a background tab labelled `runner` in the Rex session `board`. Rex's config starts it
 // when the Rex server starts, the screen when it finds none, and a runner whose pane is gone starts
-// its replacement (ensureRunner); gr, or `issue runner restart`, restarts one that's failing.
+// its replacement (ensureRunner); gr, or `issue runner restart`, restarts one that's failing. Its tab
+// runs it under a supervisor (src/supervise.ts) from its own pinned checkout (src/checkout.ts), and it
+// moves itself to new code after a merge (src/update.ts).
 
 import { execFile, spawn } from "node:child_process"
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { closeTab } from "./agents"
+import { ensurePinned } from "./checkout"
 
 export const stateDir = () => process.env.BOARD_SCREEN_STATE || join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "board-screen")
 
@@ -36,7 +41,7 @@ export type Request =
   | { kind: "approve"; issue: string; cwd: string; drop?: string[] }
 export type Queued = { file: string; req: Request }
 
-function writeAtomic(path: string, data: string) {
+export function writeAtomic(path: string, data: string) {
   const tmp = `${path}.${process.pid}.tmp`
   writeFileSync(tmp, data)
   renameSync(tmp, path)
@@ -111,6 +116,17 @@ export function lock(dir = stateDir(), pid = process.pid): boolean {
     }
   }
   return false
+}
+
+/** A new version's runner takes the lock over from the old one that started it (`from`, which waits
+ *  to see it run: src/update.ts), in one step, so there's never a moment with no runner for a starter
+ *  to fill. False when a runner other than `from` holds it. */
+export function takeLock(from: number, dir = stateDir(), pid = process.pid): boolean {
+  mkdirSync(dir, { recursive: true })
+  const other = runnerPid(dir)
+  if (other !== null && other !== from && other !== pid) return false
+  writeAtomic(join(dir, "runner.lock"), String(pid))
+  return true
 }
 
 export function unlock(dir = stateDir(), pid = process.pid) {
@@ -201,9 +217,10 @@ export function handOver(dir = stateDir(), argv = [join(new URL("..", import.met
  *  claim, releases the lock on exit, and stops on INT (by hand) and TERM (`issue runner restart`,
  *  which starts the next one itself). HUP is its tab closing: Rex kills it within seconds, so it hands
  *  over to a detached starter at once (handOver). `starter` replaces the starter in tests. */
-export function holdLock(dir = stateDir(), starter?: string[]): boolean {
-  if (!lock(dir)) return false
+export function holdLock(dir = stateDir(), starter?: string[], from?: number): boolean {
+  if (!(from ? takeLock(from, dir) : lock(dir))) return false
   clearStart(dir)
+  rmSync(join(dir, "runner.down.json"), { force: true }) // a runner runs: whatever gave up before is over
   process.on("exit", () => unlock(dir))
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => process.exit(0))
   process.on("SIGHUP", () => {
@@ -215,11 +232,40 @@ export function holdLock(dir = stateDir(), starter?: string[]): boolean {
   return true
 }
 
+// ---- a runner that gave up, and moving to a new version
+
+/** Its supervisor gave up after crashing too often (src/supervise.ts): the last error, and its tab. */
+export type Down = { error: string; at: number; crashes: number; block: string | null }
+
+export function readDown(dir = stateDir()): Down | null {
+  try {
+    return JSON.parse(readFileSync(join(dir, "runner.down.json"), "utf8")) as Down
+  } catch {
+    return null
+  }
+}
+
+/** The runner's move to a new version (src/update.ts): `to` the commit, `from` what it ran; `old` the
+ *  old runner's process and pane. Failed: `error` says why, `issue` the merged issue told. */
+export type Update = { to: string; from: string; phase: "trying" | "passed" | "failed"; at: number; old: number; oldBlock: string | null; error?: string; issue?: string | null }
+
+export function readUpdate(dir = stateDir()): Update | null {
+  try {
+    return JSON.parse(readFileSync(join(dir, "runner.update.json"), "utf8")) as Update
+  } catch {
+    return null
+  }
+}
+export const writeUpdate = (u: Update, dir = stateDir()) => writeAtomic(join(dir, "runner.update.json"), JSON.stringify(u))
+
 /** Starts a runner when none runs: "running" when one already does, "starting" when another starter
- *  has just started one, "started" when this call did. Every starter goes through here: Rex's config
- *  when its server starts (`issue runner start --wait`), the screen, and a runner whose pane is gone. */
-export async function ensureRunner(dir = stateDir(), start: () => Promise<void> = startRunner): Promise<"running" | "starting" | "started"> {
+ *  has just started one, "started" when this call did, "down" when the last one crashed too often and
+ *  its supervisor gave up (only a restart starts it again). Every starter goes through here: Rex's
+ *  config when its server starts (`issue runner start --wait`), the screen, and a runner whose pane is
+ *  gone. */
+export async function ensureRunner(dir = stateDir(), start: () => Promise<void> = () => startRunner(dir)): Promise<"running" | "starting" | "started" | "down"> {
   if (runnerPid(dir) !== null) return "running"
+  if (readDown(dir)) return "down"
   if (!claimStart(dir)) return "starting"
   await start()
   return "started"
@@ -253,16 +299,42 @@ export function runnerSession(sessions: { session_id: string; label?: string }[]
   return sessions.find((s) => s.label === label)?.session_id ?? null
 }
 
-/** Starts the runner in a background tab labelled `runner` of the Rex session `board` (made with this
- *  tab as its first when there is none), without moving Jacob's view. The runner's lock makes a
- *  second start harmless. */
-export async function startRunner(): Promise<void> {
-  const here = new URL("..", import.meta.url).pathname
-  const cmd = [join(here, "bin/board-screen"), join(here, "src/runner-main.ts")]
+/** The command a runner's tab runs: its supervisor (src/supervise.ts), from the checkout `code`, with
+ *  `env` set (a new version on trial). */
+export const runnerCommand = (code: string, env: Record<string, string> = {}) => [
+  ...(Object.keys(env).length ? ["env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`)] : []),
+  join(code, "bin/board-screen"),
+  join(code, "src/supervise.ts"),
+]
+
+/** Opens a runner's tab, labelled `runner`, in the Rex session `board` (made with this tab as its first
+ *  when there is none), without moving Jacob's view. Its block, when Rex says. */
+export async function openRunnerTab(code: string, env: Record<string, string> = {}): Promise<string | null> {
+  const cmd = runnerCommand(code, env)
   const { sessions } = JSON.parse(await rexRun(["ls", "--json"])) as { sessions: { session_id: string; label?: string }[] }
   const id = runnerSession(sessions)
-  if (id) await rexRun(["run", "-s", id, "--focus=false", "--keep-open", "--cwd", here, "--label", "runner", "--", ...cmd])
-  else await rexRun(["session", "new", RUNNER_SESSION(), "--window", "runner", "--keep-open", "--cwd", here, "--", ...cmd])
+  const out = id
+    ? await rexRun(["run", "--json", "-s", id, "--focus=false", "--keep-open", "--cwd", code, "--label", "runner", "--", ...cmd])
+    : await rexRun(["session", "new", RUNNER_SESSION(), "--window", "runner", "--keep-open", "--cwd", code, "--", ...cmd])
+  try {
+    return (JSON.parse(out) as { block_ids?: string[] }).block_ids?.[0] ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Starts the runner, under its supervisor, from its own checkout (src/checkout.ts: made at `main` the
+ *  first time), in a background tab. A checkout that can't be made leaves it running from this code,
+ *  as before. The runner's lock makes a second start harmless. */
+export async function startRunner(dir = stateDir()): Promise<void> {
+  const here = new URL("..", import.meta.url).pathname
+  let code = here
+  try {
+    code = await ensurePinned(here, dir)
+  } catch (err) {
+    console.error(`board: the runner's own checkout couldn't be made, so it runs from ${here}: ${(err as Error).message}`)
+  }
+  await openRunnerTab(code)
 }
 
 /** Stops the running runner (TERM, then KILL after 5 s) and closes its tab, which --keep-open
@@ -279,14 +351,27 @@ export async function stopRunner(dir = stateDir()): Promise<number | null> {
   }
   unlock(dir, pid) // a killed runner can't release its own lock
   if (block) await closeTab(block).catch(() => false)
+  // A new version on trial: the old runner waits, paused, behind it. It goes too.
+  const u = readUpdate(dir)
+  if (u?.phase === "trying" && u.old !== pid && alive(u.old)) {
+    writeUpdate({ ...u, phase: "failed", error: "stopped by `issue runner restart`" }, dir)
+    process.kill(u.old, "SIGTERM")
+    if (u.oldBlock) await closeTab(u.oldBlock).catch(() => false)
+  }
   return pid
 }
 
 /** Stops the runner, if one runs, and starts a new one: `issue runner restart`, gr on the screen. */
 export async function restartRunner(dir = stateDir()): Promise<number | null> {
   const pid = await stopRunner(dir)
+  // One that gave up: its tab (kept open to show why) goes, and it's tried again.
+  const down = readDown(dir)
+  if (down?.block) await closeTab(down.block).catch(() => false)
+  rmSync(join(dir, "runner.down.json"), { force: true })
+  // A move to a new version that failed is tried again by the new runner.
+  if (readUpdate(dir)?.phase === "failed") rmSync(join(dir, "runner.update.json"), { force: true })
   clearStart(dir) // a restart starts one whatever the claim
   claimStart(dir)
-  await startRunner()
+  await startRunner(dir)
   return pid
 }

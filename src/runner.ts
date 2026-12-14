@@ -6,6 +6,11 @@
 // send it a message or a command, clear up after it when the issue is done, and hand an issue to
 // review when its agent says it is finished (`issue ready`, src/issue-main.ts).
 //
+// Starting work (DEV-366, src/starting.ts): A only assigns (label agent). On every look the runner
+// starts the agent of each issue in Todo that is assigned, has no agent and nothing open it waits on,
+// a few per project at once (its root's label agents, default 3), oldest first, briefed with what its
+// finished blockers did.
+//
 // Done completes an issue's task (DEV-106), so what needs it turns ready: the runner completes the
 // task of every issue in Done whose task isn't completed, whoever moved it there and whenever (which
 // also completed the ones in Done before this).
@@ -44,6 +49,7 @@ import { runHook, type HookRun } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
 import { andList, branchOf, isOn, needsCompleting, sessionName, type Issue } from "./model"
 import { done, pending, stateDir, writeStatus, type Request } from "./requests"
+import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
 import { findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
 import { judge, replyKey, TURN } from "./turns"
@@ -126,6 +132,11 @@ export class Runner {
       this.turns()
       this.unstick()
       this.settle()
+      try {
+        this.autostart()
+      } catch (err) {
+        this.fail(`couldn't start waiting agents: ${(err as Error).message}`)
+      }
       this.reviews()
       for (const q of pending(this.stateDir)) {
         await this.handle(q.req).catch((err) => this.fail(`couldn't ${q.req.kind} on #${q.req.issue}: ${(err as Error).message}`))
@@ -516,13 +527,46 @@ export class Runner {
     }
   }
 
+  /** What the start rule (src/starting.ts) reads of the board and Rex. */
+  startFacts = (): StartFacts => ({
+    hasAgent: (i) => {
+      const block = this.blockOf(i)
+      return (!!block && this.rows.has(block)) || this.starts.has(i.id)
+    },
+    openNeeds: (i) => this.store.openNeeds(i.id),
+    failed: (i) => this.store.labelOf(i.id, "start") === "failed",
+    group: (i) => sessionName(i, this.parentOf(i)),
+    max: (g) => maxAgents(this.store.projectLabel(g, "agents")),
+  })
+
+  /** Starts the agents of assigned issues in Todo that nothing blocks, as many as their projects
+   *  have room for (DEV-366). On every look, so one starts as soon as its last blocker completes or
+   *  another agent hands off. A start that fails is marked (start=failed) and not tried again until
+   *  Jacob assigns it or moves it to Todo again. */
+  private autostart() {
+    for (const issue of toStart(this.store.issues(), this.startFacts())) {
+      const profile = issue.agent!
+      try {
+        this.start(issue, profile, this.repoOf(issue))
+        this.log(`starting ${profile} on ${issue.key}: it's in Todo, assigned, and nothing blocks it`)
+      } catch (err) {
+        this.fail(`couldn't start ${profile} on ${issue.key}: ${(err as Error).message}`)
+        void this.store.label(issue.id, { start: "failed" })
+      }
+    }
+  }
+
   /** Starts an agent on an issue in the background, since a new worktree's setup can take minutes
-   *  (npm ci) and the runner keeps looking meanwhile. One start per issue at a time. */
+   *  (npm ci) and the runner keeps looking meanwhile. One start per issue at a time. One that fails
+   *  is marked start=failed, so the start rule doesn't try it again by itself. */
   private start(issue: Issue, profileName: string, cwd: string) {
     if (this.starts.has(issue.id)) throw new Error(`${issue.key}'s agent is already starting`)
     if (!this.config.profiles[profileName]) throw new Error(`no agent profile named ${profileName}`)
     const job = this.assign(issue, profileName, cwd)
-      .catch((err) => this.fail(`couldn't start ${profileName} on ${issue.key}: ${(err as Error).message}`))
+      .catch((err) => {
+        this.fail(`couldn't start ${profileName} on ${issue.key}: ${(err as Error).message}`)
+        return this.store.label(issue.id, { start: "failed" })
+      })
       .finally(() => this.starts.delete(issue.id))
     this.starts.set(issue.id, job)
   }
@@ -537,21 +581,36 @@ export class Runner {
     // Its own worktree on its own branch (a sub-issue's starts from its parent's), set up.
     const wt = await this.checkout(issue, cwd, branchOf(issue.id), issue.parent ? branchOf(issue.parent) : null, "the agent")
     const replies = await this.store.thread(issue.id)
-    const brief = [
-      `You're working on ${issue.key}: ${issue.title}`,
-      issue.body,
-      replies.length ? "The thread so far:\n" + replies.map((r) => `${r.who}: ${r.text}`).join("\n\n") : "",
-      wt ? `This folder is your own git worktree, on branch ${wt.branch}${wt.base ? ` (from ${wt.base})` : ""}: commit your work there. Other agents work in other worktrees of the repo.` : "",
-      "Work in this folder. Messages from Jacob reach you here, sent from his board. When you finish a turn, end with a short reply for him: it is posted to the issue's thread. If you need a decision from him, ask it as your last message.",
-      `When the work is finished (committed, tests passing), hand it off by running \`${ISSUE_CLI} ready "what changed"\`: the issue moves to In Review with that summary posted to its thread, so write it for Jacob's review (what changed, how you checked it, anything left). Only you can say it is finished: a turn that ends without it leaves the issue In Progress, so don't run it while you still have a question or work left.`,
-    ]
-      .filter(Boolean)
-      .join("\n\n")
+    const brief = workerBrief({ issue, replies, blockers: await this.blockerWork(issue), worktree: wt, cli: ISSUE_CLI })
     const started = new Date().toISOString()
     const r = await spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: sessionName(issue, this.parentOf(issue)) })
     const status = issue.status === "todo" || issue.status === "backlog" ? "progress" : issue.status
-    await this.store.label(issue.id, { agent: profileName, "rex.block": r.block_id, [TURN]: started, ...(wt ? { branch: wt.branch } : {}), status }, ["waiting", "waiting.at"])
+    await this.store.label(issue.id, { agent: profileName, "rex.block": r.block_id, [TURN]: started, ...(wt ? { branch: wt.branch } : {}), status }, ["waiting", "waiting.at", "start"])
     this.log(`started ${profileName} on ${issue.key}`)
+  }
+
+  /** What the issue's finished blockers did, for its brief: each one's final summary (its hand-off,
+   *  else its agent's last reply) and its commits (what its landing put on main, else what its
+   *  branch has that main hasn't). One that can't be read is left out rather than stop the start. */
+  async blockerWork(issue: Issue): Promise<BlockerWork[]> {
+    const out: BlockerWork[] = []
+    for (const id of issue.needs) {
+      if (this.store.taskState(id) !== "completed") continue
+      const b = this.issue(id)
+      try {
+        const replies = await this.store.thread(id)
+        const summary = replies.findLast((r) => r.summary) ?? replies.findLast((r) => r.agent && r.kind === null && r.who !== "runner")
+        const landed = replies.findLast((r) => r.kind === "merged")
+        const at = landed ? landedCommits(landed.text) : null
+        const branch = this.store.labelOf(id, "branch")
+        const repo = b ? this.repoOf(b) : this.config.cwd
+        const commits = at ? await worktrees.commits(repo, { to: at.to, n: at.commits }) : branch ? await worktrees.commits(repo, { branch }) : []
+        out.push({ key: b?.key ?? this.store.keyOf(id), title: b?.title ?? "", summary: summary?.text ?? null, commits })
+      } catch (err) {
+        this.fail(`couldn't read what ${this.store.keyOf(id)} did for ${issue.key}'s brief: ${(err as Error).message}`)
+      }
+    }
+    return out
   }
 
   /** The issue's worktree (null when `repo` isn't a git checkout), made if need be. A new one is set

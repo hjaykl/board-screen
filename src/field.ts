@@ -121,7 +121,7 @@ const STATUS_WORDS: Status[] = ["backlog", "todo", "progress", "review", "done"]
 
 // The screen's own commands: handled here, never sent to an agent or posted.
 export const SCREEN_COMMANDS: { name: string; args?: string; about: string }[] = [
-  { name: "agent", args: "[profile]", about: "start an agent on this issue" },
+  { name: "agent", args: "[profile]", about: "assign an agent (it starts in Todo, once nothing blocks it)" },
   { name: "move", args: "<status>", about: `move the issue: ${STATUS_WORDS.join(", ")}` },
   { name: "edit", about: "write the message in $EDITOR" },
   { name: "review", about: "ask the reviewer agent to review this issue now" },

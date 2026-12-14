@@ -128,7 +128,9 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
   // on main. Only a yes moves it (and drops what it waits on).
   const moveTo = async (i: Issue, s: Status) => {
     const q = s === "done" && i.status !== "done" ? await watcher.beforeDone(i, cwdFor(i)) : null
-    if (!q) return void watcher.move(i, s, cwdFor(i))
+    if (!q) return void watcher.move(i, s, cwdFor(i)).then(() => {
+      if (s === "todo" || s === "backlog") setNote({ text: watcher.startNote({ ...i, status: s }, true) })
+    })
     field.current?.blur()
     setAsk({ text: q.question, yes: () => void watcher.move(i, s, cwdFor(i), q.drop) })
     setMode("confirm")
@@ -205,7 +207,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     if (cmd.name === "review") return review(threadIssue)
     field.current?.blur()
     setMode("normal")
-    if (cmd.profile) return void watcher.assign(threadIssue, cmd.profile, cwdFor(threadIssue))
+    if (cmd.profile) return void watcher.assign(threadIssue, cmd.profile, cwdFor(threadIssue)).then((text) => setNote({ text }))
     startPick()
   }
   const editField = async () => {
@@ -305,7 +307,7 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
       else if (key.name === "return") {
         setMode("normal")
         const i = threadIssue ?? selected
-        if (i) void watcher.assign(i, profiles[pick]!, cwdFor(i))
+        if (i) void watcher.assign(i, profiles[pick]!, cwdFor(i)).then((text) => setNote({ text }))
       }
       return
     }
@@ -479,13 +481,13 @@ function crumbs(view: View, projects: Project[], byId: Map<string, Issue>): stri
 function hints(view: View, mode: Mode, split: boolean, focusThread: boolean): string {
   if (mode === "insert") return "enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing"
   if (mode === "new") return "enter create · esc cancel"
-  if (mode === "pick") return "j/k choose · enter start the agent · esc cancel"
+  if (mode === "pick") return "j/k choose · enter assigns (it starts in Todo, once nothing blocks it) · esc cancel"
   if (mode === "blockers") return "type to search · ↑↓ choose · enter adds or removes · esc done"
   if (view.kind === "home") return "j/k move · enter open · a approve · gd diff · b board · c new issue · ? keys · q quit"
-  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · r blockers, enter opens · B blockers · a approve · gd diff · A agent · R review · < > move · gt agent's tab · esc back"
+  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · [ ] prev/next · r blockers, enter opens · B blockers · a approve · gd diff · A assign · R review · < > move · gt agent's tab · esc back"
   const tabs = "[ ] tabs"
-  if (view.kind === "board" && view.tab === "backlog") return `j/k move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A agent · > to todo · ? keys`
-  return `h/j/k/l move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A agent · < > move · ? keys`
+  if (view.kind === "board" && view.tab === "backlog") return `j/k move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A assign · > to todo · ? keys`
+  return `h/j/k/l move · enter open · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · A assign · < > move · ? keys`
 }
 
 // ---- Home
@@ -731,7 +733,7 @@ function Thread(p: {
           ? { s: `◇ ${issue.agent} · ${live.state}`, c: t.dim }
           : issue.agent
             ? { s: `◇ ${issue.agent} · not running`, c: t.dim }
-            : { s: "no agent · A starts one", c: t.dim }
+            : { s: "no agent · A assigns one", c: t.dim }
   const typing = p.mode === "insert"
   return (
     <box flexDirection="column" flexGrow={1}>
@@ -881,7 +883,7 @@ function Help() {
     ["anywhere", "b board · gh home · gr restart the runner · ? keys · esc back · q back/quit · ctrl+c quit"],
     ["home", "j/k move · enter open · c new issue · a, gd, gt on a needs-you row"],
     ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · s split · tab switch pane · c new issue"],
-    ["an issue", "A start an agent · R ask the reviewer · B what it waits on · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
+    ["an issue", "A assign an agent (it starts in Todo, once nothing blocks it) · R ask the reviewer · B what it waits on · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
     ["thread", "i write · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next · r walks Blocked by/Blocks, enter opens one"],
     ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit /review, others go to the agent · tab takes a suggestion"],
   ]

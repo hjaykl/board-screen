@@ -134,3 +134,19 @@ export function parseShortstat(s: string): DiffStat {
 
 /** "+120 −3 · 4 files", or "no changes". */
 export const diffText = (d: DiffStat) => (d.files ? `+${d.added} −${d.removed} · ${d.files} file${d.files === 1 ? "" : "s"}` : "no changes")
+
+/** Commits as `<short sha> <subject>`, newest first: the `n` ending at `to` when given (what a
+ *  landing put on its base), else what `branch` has that the main branch hasn't (work that never
+ *  landed). Empty when there's nothing to read: not a git checkout, or no such commit or branch. */
+export async function commits(repo: string, at: { to: string; n: number } | { branch: string }, max = 30): Promise<string[]> {
+  const fmt = "--format=%h %s"
+  try {
+    if ("to" in at) return lines(await git(repo, ["log", fmt, "-n", String(Math.min(at.n, max)), at.to]))
+    const base = await mainBranch(repo)
+    if (!base || base === at.branch || !(await hasRef(repo, `refs/heads/${at.branch}`))) return []
+    return lines(await git(repo, ["log", fmt, "-n", String(max), `${base}..${at.branch}`]))
+  } catch {
+    return []
+  }
+}
+const lines = (s: string) => s.split("\n").filter(Boolean)

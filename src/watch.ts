@@ -7,7 +7,8 @@ import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { focus, listAgents, steps, type AgentRow, type Step } from "./agents"
-import { andList, branchOf, cantMove, type Issue, type Status } from "./model"
+import { andList, branchOf, cantMove, sessionName, type Issue, type Status } from "./model"
+import { maxAgents, startNote, working } from "./starting"
 import { enqueue, failing, readStatus, restartRunner, runnerPid, startRunner } from "./requests"
 import type { Store } from "./store"
 import { TURN } from "./turns"
@@ -217,9 +218,36 @@ export class Watcher {
     return { question: `${issue.key} still waits on ${andList(drop.map((n) => this.store.keyOf(n)))}: approve and merge anyway?`, drop }
   }
 
-  /** Starts an agent on an issue (the runner does it). */
-  async assign(issue: Issue, profileName: string, cwd: string) {
+  /** Assigns an issue to a profile (DEV-366). In Backlog or Todo that's all it does: the runner
+   *  starts the agent once the issue is in Todo and nothing blocks it. Further on (an issue whose
+   *  agent is gone, or a new harness for it), the runner starts it now. Returns what the status line
+   *  says. `cwd` is the issue's repo. */
+  async assign(issue: Issue, profileName: string, cwd: string): Promise<string> {
+    if (issue.status === "done" || issue.status === "canceled") return `${issue.key} is ${issue.status}: nothing to start`
+    if (issue.status === "backlog" || issue.status === "todo") {
+      await this.store.label(issue.id, { agent: profileName }, ["start"])
+      return this.startNote({ ...issue, agent: profileName })
+    }
     enqueue({ kind: "assign", issue: issue.id, profile: profileName, cwd })
+    return `starting ${profileName} on ${issue.key}`
+  }
+
+  /** Whether the issue's agent's pane is open. */
+  private hasAgent = (i: Issue) => {
+    const block = this.blockOf(i)
+    return !!block && this.rows.has(block)
+  }
+
+  /** What the status line says of an issue just moved or assigned: whether its agent starts now,
+   *  and if not, what it waits for (src/starting.ts). */
+  startNote(issue: Issue, moved = false): string {
+    const issues = this.store.issues()
+    const byId = (id: string) => issues.find((i) => i.id === id || i.key === id) ?? null
+    const group = (i: Issue) => sessionName(i, i.parent ? byId(i.parent) : null)
+    const g = group(issue)
+    const blockers = this.store.openNeeds(issue.id).map((n) => ({ key: this.store.keyOf(n), canceled: this.store.taskState(n) === "canceled" }))
+    const busy = working(issues, { hasAgent: this.hasAgent, group }).get(g) ?? 0
+    return startNote(issue, { blockers, hasAgent: this.hasAgent(issue), busy, max: maxAgents(this.store.projectLabel(g, "agents")), group: g }, moved)
   }
 
   /** Asks the reviewer to review the issue now (the runner starts it): a first review. */
@@ -272,7 +300,8 @@ export class Watcher {
       const them = andList(drop.map((n) => this.store.keyOf(n)))
       await this.store.reply(issue.id, `Moved to Done while it still waited on ${them}: ${drop.length === 1 ? "that need was" : "those needs were"} dropped, so its task completes.`)
     }
-    await this.store.label(issue.id, { status }, status === "done" ? ["waiting", "waiting.at", "review", "review.fix"] : [])
+    // Into Todo it may start (the runner's start rule): a start that failed before is tried again.
+    await this.store.label(issue.id, { status }, status === "done" ? ["waiting", "waiting.at", "review", "review.fix"] : status === "todo" ? ["start"] : [])
     const leftover = this.blockOf(issue) || this.store.labelOf(issue.id, "branch") || this.store.labelOf(issue.id, "review.block")
     if (status === "done" && leftover) enqueue({ kind: "clearUp", issue: issue.id, cwd })
   }

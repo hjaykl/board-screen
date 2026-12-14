@@ -69,9 +69,11 @@ mock.module("../src/agents", () => ({
   spawn: async (o: any) => (spawned.push({ ...o, node_modules: existsSync(join(o.cwd, "node_modules")) }), { block_id: `block:${spawned.length}`, session_id: "s" }),
   send: async () => ({ queued: true }),
   closeTab: async () => true,
+  paneExists: async () => true,
+  homeSession: async () => "s",
 }))
 
-const issue = { id: "7", key: "DEV-7", title: "Do it", body: "", status: "todo", project: null, agent: null, parent: null, waitingYou: false, waitingSince: null, review: null, createdAt: "2026-12-14T10:00:00Z", version: 1, team: { channel: "dev", key: "DEV", name: "Dev" } } as unknown as Issue
+const issue = { id: "7", key: "DEV-7", title: "Do it", body: "", status: "todo", project: null, agent: null, parent: null, waitingYou: false, waitingSince: null, review: null, needs: [], createdAt: "2026-12-14T10:00:00Z", version: 1, team: { channel: "dev", key: "DEV", name: "Dev" } } as unknown as Issue
 
 class FakeStore {
   labels: Record<string, string> = {}
@@ -80,6 +82,7 @@ class FakeStore {
   issues = () => [issue]
   labelOf = (_id: string, k: string) => this.labels[k] ?? null
   taskState = () => "ready"
+  openNeeds = () => []
   projectLabel = () => null
   label = async (_id: string, set: Record<string, string>, unset: string[] = []) => {
     Object.assign(this.labels, set)
@@ -160,4 +163,24 @@ test("a repo with no script uses its config entry's worktreeSetup", async () => 
   await runner.started()
   expect(spawned).toHaveLength(1)
   expect(readFileSync(join(w.root, "proj/issue-7/from-config"), "utf8")).toBe("issue-7\n")
+})
+
+test("an assigned issue in Todo starts by itself, briefed with what its finished blocker did", async () => {
+  const { Runner } = await import("../src/runner")
+  const w = world()
+  writeFileSync(join(w.tmp, "ok"), "")
+  const blocker = { ...issue, id: "6", key: "DEV-6", title: "The groundwork", status: "done" } as Issue
+  const mine = { ...issue, agent: "claude", needs: ["6"] } as Issue
+  w.store.issues = () => [blocker, mine]
+  w.store.taskState = () => "completed"
+  mkdirSync(w.state, { recursive: true })
+  w.store.thread = async () => [{ id: "s", who: "pi", agent: true, kind: "summary", summary: true, text: "Laid the groundwork.", at: "", version: 1 }]
+  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root)
+  await runner.tick()
+  await runner.tick() // already starting: not started twice
+  await runner.started()
+  expect(spawned).toHaveLength(1)
+  expect(spawned[0].brief).toContain("### DEV-6: The groundwork")
+  expect(spawned[0].brief).toContain("Laid the groundwork.")
+  expect(w.store.labels).toMatchObject({ agent: "claude", status: "progress", "rex.block": "block:1" })
 })

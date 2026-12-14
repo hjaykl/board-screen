@@ -73,6 +73,8 @@ mock.module("../src/agents", () => ({
   spawn: async (o: any) => (calls.spawn.push(o), { block_id: `block:rev${calls.spawn.length}`, session_id: "s" }),
   send: async (b: string, text: string) => (calls.send.push({ b, text }), { queued: true }),
   closeTab: async (b: string) => (calls.closed.push(b), true),
+  paneExists: async () => true,
+  homeSession: async () => "s",
 }))
 // A real repo whose issue-9 worktree already exists (git, not mocked: a mock would leak into
 // worktrees.test.ts).
@@ -95,6 +97,7 @@ class FakeStore {
   labelOf = (_id: string, k: string) => this.labels[k] ?? null
   projectLabel = (_slug: string | null, k: string) => this.project[k] ?? null
   taskState = () => "ready"
+  openNeeds = () => []
   label = async (_id: string, set: Record<string, string>, unset: string[] = []) => {
     Object.assign(this.labels, set)
     for (const k of unset) delete this.labels[k]

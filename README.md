@@ -61,7 +61,7 @@ own links the main checkout's `node_modules` (falling back to `npm ci`).
 | a project | a thread labelled `kind=project` and `project=<slug>`; first line its name; its latest reply is the update Home shows |
 | an issue's project | label `project=<slug>` |
 | where its agent works | label `repo=<name>`, a folder from `repos`; else `cwd` |
-| its agent | labels `agent=<profile>` and `rex.block=<pane>` |
+| its assignee | label `agent=<profile>` (`A`); its agent once started, `rex.block=<pane>`; `start=failed` when its last start failed |
 | its branch | label `branch=issue-<n>`, checked out in the agent's worktree |
 | Jacob's move | labels `waiting=you` and `waiting.at` (set when an agent's turn ends; cleared when he writes or moves it to done) |
 | its agent's open turn | label `turn.at`: when it started (a message, a start, or the agent working on its own); gone once its reply is posted |
@@ -70,12 +70,39 @@ own links the main checkout's `node_modules` (falling back to `npm ci`).
 | its review | labels `review=agent\|you\|team` (who has it, the card's mark; `handoff` while it waits to land, every stage off), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.fix` while the worker answers findings; `review.asked` when Jacob asked for it (`R`) |
 | a review's verdict | a reply labelled `author=<reviewer profile>`, `kind=review`, `verdict=approve\|changes\|unclear`, `round` |
 | its approval | Jacob's reply `Approved.`; while the runner lands it, labels `merge=running` and `merge.at`; then a reply labelled `author=runner`, `kind=merged` (or `kind=merge-failed`, with the error) |
-| a project's settings | labels on its root: `review.agent`, `review.you`, `review.team`, `push`, `test` (Project settings) |
+| a project's settings | labels on its root: `review.agent`, `review.you`, `review.team`, `push`, `test`, `agents` (Project settings) |
+
+## Starting work
+
+Backlog is for discussing and refining: nothing in it starts or moves by itself. Todo is committed.
+
+- **`A` assigns, it doesn't start.** It sets the issue's profile (`agent=claude`, `opus`, `pi`). In
+  Backlog that's a plan; in Todo the runner starts the agent once nothing blocks it. Moving an
+  assigned issue into Todo does the same. (On an issue further on, In Progress or In Review, `A`
+  starts its agent at once, as before: for one whose tab is gone, or another harness.)
+- **The runner starts** an issue that is in Todo, assigned, has no agent yet (none whose pane is
+  open) and nothing open it waits on, on every look, so it starts as soon as its last blocker
+  completes. It moves it to In Progress.
+- **A few at a time:** at most `agents` (a project setting, default 3) agents at work per project
+  (In Progress with a live pane; a sub-issue counts with its parent's project, an issue with none
+  with its team). The rest wait in Todo, oldest first, and start as others hand off.
+- **The status line says** what happens when an issue is moved or assigned: `→ Todo: claude starts
+  now`, `→ Todo: ⊘ waits for DEV-106; then claude starts`, `claude starts when one of
+  board-screen's 3 agents finishes`, or `claude is assigned; it starts once DEV-12 is in Todo`.
+- **A canceled blocker never completes**, so what waits on it never starts; the status line names
+  it (`B` removes it).
+- **A start that fails** (its worktree's setup, a missing profile) is marked `start=failed` and not
+  tried again by itself: `A` or moving it to Todo again clears that.
+- **The brief carries what its blockers did**, since the code changed after the issue was written:
+  each completed blocker's final summary (its hand-off, else its agent's last reply) and its
+  commits (what its landing put on main, else what its branch has that main hasn't).
+
+The rule, the status line's words and the brief are `src/starting.ts` (`test/starting.test.ts`).
 
 ## Agents
 
-`A` starts one through the dotfiles' Rex tooling (`rex do agent_spawn`), briefed with the issue and
-its thread. It is a background tab named after the issue (`DEV-221`) in a Rex session named after
+The runner starts one (above) through the dotfiles' Rex tooling (`rex do agent_spawn`), briefed with
+the issue and its thread. It is a background tab named after the issue (`DEV-221`) in a Rex session named after
 the issue's project (`board-screen`; a sub-issue with no project of its own takes its parent's), or
 its team (`dev`) when it has none; the screen finds that session or makes it, and keeps its own.
 
@@ -195,6 +222,7 @@ Labels on a project's root (`vb label <root> review.team=pr` and so on):
 | `review.you` | Jacob's review: `off`/`false` turns it off (on when unset), so the reviewer's approval goes on without him |
 | `review.team` | the team stage: anything but `off`/`false` turns it on, so approving goes to the team rather than merging (off when unset) |
 | `push=true` | a landing on main pushes it to `origin` first (so a refused push lands nothing); a sub-issue lands on its parent's branch, which stays local |
+| `agents=<n>` | how many agents may be at work in the project at once (default 3); the rest wait in Todo, oldest first |
 | `test=<command>` | the tests a landing runs (`sh -c`, in the worktree); `none` for none. Unset: the repo's `package.json` test script (installing its packages first in a fresh worktree), else `make test`, else no tests, which the thread says |
 
 ## The runner
@@ -220,7 +248,7 @@ claim is taken down first: a held task is unblocked and a failed one reopened. O
 for another stays open, since only Jacob drops a need (by answering the screen's question): the
 runner says so once in its thread, and completes it when what it waits on completes. What needs it
 stays in its column: nothing leaves Backlog by itself, since moving an issue to Todo is what
-commits to it.
+commits to it. One in Todo and assigned starts once nothing it waits on is open (Starting work).
 
 A turn lives on the board (label `turn.at`) and its reply is posted with the turn as idempotency
 key, so a restarted runner posts the replies of turns that ended while it was down, and never one
@@ -242,7 +270,7 @@ runner.json    its heartbeat and latest error
 | anywhere | `b` board · `gh` home · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
 | home | `j/k` · `enter` open · `c` new issue · on a Needs-you row, the issue keys (`a`, `gd`, `gt`) |
 | board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) |
-| an issue | `A` start an agent · `R` ask the reviewer · `B` what it waits on · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
+| an issue | `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer · `B` what it waits on · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
 | thread | `i` write · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue · `r` walks its Blocked by / Blocks lines, `enter` opens one |
 | writing | `↑` `↓` earlier messages · `@` an issue or agent · `/` a command · `tab` or `enter` takes a suggestion · `esc` closes the list |
 
@@ -282,6 +310,7 @@ src/land.ts      landing an approved branch: rebase, tests, fast-forward, push (
 src/watch.ts     the screen's view of agents: live state and steps; asks the runner, and starts it
 src/runner.ts    the runner: turns, replies, waiting=you, starting and messaging agents, reviews, clearing up
 src/review.ts    agent review: the verdict, where it sends the issue, the reviewer's brief (pure; test/review.test.ts)
+src/starting.ts  when work starts: the start rule, the per-project limit, the status line's note, the brief (pure; test/starting.test.ts)
 src/turns.ts     when a turn starts and ends (pure; test/runner.test.ts)
 src/requests.ts  the screen↔runner queue, the runner's lock and heartbeat
 src/issue-main.ts  bin/issue, the agents' side: `issue ready` hands an issue to review via the queue

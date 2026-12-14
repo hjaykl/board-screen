@@ -1,0 +1,126 @@
+// When work starts (DEV-366, the board-design brief's "Columns and starting work"): assigning (A)
+// only says who does an issue (label agent=<profile>). The runner starts the agent once the issue is
+// in Todo, assigned, has no agent yet and nothing it waits on is open, a few per project at once
+// (label agents=<n> on its root, default 3), oldest first. Backlog is for discussing and refining:
+// nothing there starts. A canceled blocker never completes, so what waits on it never starts.
+// Pure functions, so the rule, the screen's note and the brief are tested without a board.
+
+import { andList, type Issue } from "./model"
+
+export const MAX_AGENTS = 3
+
+/** A project's agents setting (its root's label `agents`): how many may work at once. */
+export function maxAgents(v: string | null): number {
+  const n = Number(v?.trim())
+  return Number.isInteger(n) && n > 0 ? n : MAX_AGENTS
+}
+
+export type StartFacts = {
+  /** It has an agent: one whose pane is open, or one being started now. */
+  hasAgent: (i: Issue) => boolean
+  /** What it waits on that hasn't completed (canceled ones included: they never will). */
+  openNeeds: (i: Issue) => string[]
+  /** Its last automatic start failed (label start=failed): not tried again until A or a move to Todo. */
+  failed: (i: Issue) => boolean
+  /** Which limit it counts against: its project (a sub-issue's parent's), else its team. */
+  group: (i: Issue) => string
+  /** That group's limit. */
+  max: (group: string) => number
+}
+
+/** Whether an issue counts against its project's limit: an agent at work on it (In Progress). One
+ *  in review, waiting for the reviewer or Jacob, has finished its part. */
+export const atWork = (i: Issue, f: Pick<StartFacts, "hasAgent">) => i.status === "progress" && f.hasAgent(i)
+
+/** How many agents are at work in each group. */
+export function working(issues: Issue[], f: Pick<StartFacts, "hasAgent" | "group">): Map<string, number> {
+  const n = new Map<string, number>()
+  for (const i of issues) if (atWork(i, f)) n.set(f.group(i), (n.get(f.group(i)) ?? 0) + 1)
+  return n
+}
+
+/** Whether an issue is ready to start, the limit aside: in Todo, assigned, no agent yet, nothing open
+ *  it waits on, and not a start that just failed. */
+export const ready = (i: Issue, f: StartFacts) => i.status === "todo" && !!i.agent && !f.hasAgent(i) && !f.failed(i) && f.openNeeds(i).length === 0
+
+/** The issues to start now: the ready ones, oldest first, while their project has room. */
+export function toStart(issues: Issue[], f: StartFacts): Issue[] {
+  const busy = working(issues, f)
+  const out: Issue[] = []
+  const oldest = issues.filter((i) => ready(i, f)).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || Number(a.id) - Number(b.id))
+  for (const i of oldest) {
+    const g = f.group(i)
+    const n = busy.get(g) ?? 0
+    if (n >= f.max(g)) continue
+    busy.set(g, n + 1)
+    out.push(i)
+  }
+  return out
+}
+
+export type NoteFacts = {
+  /** Its blockers that are still open, by key, and whether each was canceled. */
+  blockers: { key: string; canceled: boolean }[]
+  hasAgent: boolean
+  /** Agents at work in its group, and the group's limit and name. */
+  busy: number
+  max: number
+  group: string
+}
+
+/** What the status line says when an issue is moved or assigned: whether its work starts now, and
+ *  if not, what it waits for. `moved`: it was just moved to its status (→ Todo). */
+export function startNote(i: Pick<Issue, "key" | "status" | "agent">, f: NoteFacts, moved = false): string {
+  const to = moved ? `→ ${i.status === "todo" ? "Todo" : "Backlog"}: ` : ""
+  const who = i.agent
+  const canceled = f.blockers.filter((b) => b.canceled).map((b) => b.key)
+  const waits = f.blockers.length ? `⊘ waits for ${andList(f.blockers.map((b) => b.key))}${canceled.length ? ` (${andList(canceled)} canceled: B removes ${canceled.length === 1 ? "it" : "them"})` : ""}` : ""
+  if (i.status === "backlog") return `${to}${who ? `${who} is assigned; it starts once ${i.key} is in Todo` : `${i.key} waits in the backlog`}${waits ? ` · ${waits}` : ""}`
+  if (i.status !== "todo") return who ? `${who} is assigned to ${i.key}` : ""
+  if (!who) return `${to}${i.key} starts once it's assigned (A)${waits ? ` · ${waits}` : ""}`
+  if (f.hasAgent) return `${to}${who} is already on ${i.key}`
+  if (waits) return `${to}${waits}; then ${who} starts`
+  if (f.busy >= f.max) return `${to}${who} starts when one of ${f.group}'s ${f.max} agents finishes`
+  return `${to}${who} starts now`
+}
+
+/** What a finished blocker did, for the brief of an issue that waited on it. */
+export type BlockerWork = { key: string; title: string; summary: string | null; commits: string[] }
+
+/** The commits a landing put on its base, from the runner's note of it (landedText): its tip and
+ *  how many. Null when it says nothing landed (already on the base) or isn't such a note. */
+export function landedCommits(text: string): { to: string; commits: number } | null {
+  const m = text.match(/fast-forwarded to ([0-9a-f]{7,40}) \((\d+) commits?\)/)
+  return m ? { to: m[1]!, commits: Number(m[2]) } : null
+}
+
+const MAX_SUMMARY = 3000
+
+/** The brief's part about what its blockers did, since the code changed after the issue was
+ *  written: each one's final summary and its commits. Empty when none finished. */
+export function blockersText(work: BlockerWork[]): string {
+  if (!work.length) return ""
+  const one = (w: BlockerWork) => {
+    const summary = w.summary?.trim() ? (w.summary.trim().length > MAX_SUMMARY ? `${w.summary.trim().slice(0, MAX_SUMMARY)}…` : w.summary.trim()) : "(it left no summary)"
+    const commits = w.commits.length ? `Its commits:\n${w.commits.map((c) => `- ${c}`).join("\n")}` : "Its commits: none found."
+    return `### ${w.key}: ${w.title}\n\nIts final summary:\n\n${summary}\n\n${commits}`
+  }
+  return [`This issue waited on ${andList(work.map((w) => w.key))}, now finished. The code changed after this issue was written, so here is what ${work.length === 1 ? "it" : "they"} did (\`git show <commit>\` for more):`, ...work.map(one)].join("\n\n")
+}
+
+/** An agent's brief: the issue, its thread so far, what its blockers did, where it works, and how
+ *  it hands off. */
+export function workerBrief(p: { issue: Pick<Issue, "key" | "title" | "body">; replies: { who: string; text: string }[]; blockers: BlockerWork[]; worktree: { branch: string; base: string | null } | null; cli: string }): string {
+  const wt = p.worktree
+  return [
+    `You're working on ${p.issue.key}: ${p.issue.title}`,
+    p.issue.body,
+    p.replies.length ? "The thread so far:\n" + p.replies.map((r) => `${r.who}: ${r.text}`).join("\n\n") : "",
+    blockersText(p.blockers),
+    wt ? `This folder is your own git worktree, on branch ${wt.branch}${wt.base ? ` (from ${wt.base})` : ""}: commit your work there. Other agents work in other worktrees of the repo.` : "",
+    "Work in this folder. Messages from Jacob reach you here, sent from his board. When you finish a turn, end with a short reply for him: it is posted to the issue's thread. If you need a decision from him, ask it as your last message.",
+    `When the work is finished (committed, tests passing), hand it off by running \`${p.cli} ready "what changed"\`: the issue moves to In Review with that summary posted to its thread, so write it for Jacob's review (what changed, how you checked it, anything left). Only you can say it is finished: a turn that ends without it leaves the issue In Progress, so don't run it while you still have a question or work left.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+}

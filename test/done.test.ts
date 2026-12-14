@@ -42,6 +42,7 @@ function world(labels: Labels = {}) {
   const posted: { id: string; text: string; labels?: Labels; key: string }[] = []
   const created: { title: string; labels: Labels; key?: string }[] = []
   const reply = (id: string, text: string, agent = false) => ({ id, who: agent ? "claude" : "jacob", agent, kind: null, text, at: "", version: 1 })
+  const thread = [reply("1", "go"), reply("2", "approve it"), reply("3", "merged", true), reply("4", "merged now do the follow up dotfiles steps")]
   const asIssue = (i: (typeof issues)[number]) => ({ id: i.id, key: `DEV-${i.id}`, team: TEAM, title: i.title, status: i.status, agent: i.labels.agent ?? null, parent: i.labels.parent ?? null, project: i.labels.project ?? null })
   const store = {
     error: null as string | null,
@@ -49,7 +50,7 @@ function world(labels: Labels = {}) {
     labelOf: (id: string, k: string) => issues.find((i) => i.id === id)?.labels[k] ?? null,
     keyOf: (id: string) => `DEV-${id}`,
     projectLabel: () => null,
-    thread: async () => [reply("1", "go"), reply("2", "approve it"), reply("3", "merged", true), reply("4", "merged now do the follow up dotfiles steps")],
+    thread: async () => [...thread],
     async label(id: string, set: Labels, unset: string[] = []) {
       const i = issues.find((x) => x.id === id)!
       Object.assign(i.labels, set)
@@ -67,7 +68,7 @@ function world(labels: Labels = {}) {
       return asIssue(i)
     },
   }
-  return { issues, store, posted, created }
+  return { issues, store, posted, created, thread, reply }
 }
 
 function runner(store: unknown, dir: string, calls: { resume: { cwd: string; line: string; label: string }[] }) {
@@ -102,6 +103,7 @@ test("writing to a Done issue resurrects its agent on its branch, its worktree m
   expect(issues[0]!.labels["rex.block"]).toBe("block:new")
   expect(issues[0]!.labels["turn.at"]).toBeString()
   expect(issues[0]!.labels["sent.upto"]).toBe("4")
+  expect(issues[0]!.labels.back).toBe("yes") // what it answers comes to Home
   git(repo, "worktree", "remove", wt)
 })
 
@@ -160,4 +162,42 @@ test("with its branch gone the follow-up gets its own branch and worktree; an is
   await r2.handle({ kind: "followUp", issue: "", block: "block:c", text: "More", id: "f3" })
   expect(takeAnswer("f3", dir)).toMatchObject({ ok: false, error: expect.stringContaining("isn't Done") })
   expect(open.created.length).toBe(0)
+})
+
+test("what Jacob writes while its agent is coming back reaches it once its pane is up, and opens no second tab", async () => {
+  const { issues, store, thread, reply } = world({ branch: "issue-621" }) // the main checkout: nothing to set up
+  const calls = { resume: [] as { cwd: string; line: string; label: string }[] }
+  let open!: () => void
+  const opening = new Promise<void>((resolve) => (open = resolve))
+  const delivered: [string, string][] = []
+  const r = new Runner(store as unknown as Store, config(), mkdtempSync(join(tmpdir(), "runner-state-")), root, {
+    resume: async (o) => (calls.resume.push(o), await opening, { block_id: "block:new", session_id: "s" }),
+    foreground: async () => null,
+    typeInto: async () => false,
+    focusBlock: async () => true,
+    deliver: async (row, text) => void delivered.push([row.block_id, text]),
+  })
+  await r.handle({ kind: "resurrect", issue: "620", cwd: repo })
+  while (!calls.resume.length) await Bun.sleep(1) // its first message is made: up to reply 4
+  thread.push(reply("5", "actually only the zsh part"))
+  await r.handle({ kind: "resurrect", issue: "620", cwd: repo }) // his second write, while it comes back
+  open()
+  await r.started()
+  await r.handle({ kind: "resurrect", issue: "620", cwd: repo }) // a third, before Rex lists its pane
+  await r.started()
+  expect(calls.resume.length).toBe(1)
+  expect((r as unknown as { error: string | null }).error).toBeNull()
+  expect(issues[0]!.labels["sent.upto"]).toBe("4")
+  const rows = (r as unknown as { rows: Map<string, unknown> }).rows
+  await r.catchUp() // its pane isn't listed yet: it waits
+  expect(delivered).toEqual([])
+  rows.set("block:new", { block_id: "block:new" })
+  await r.catchUp()
+  await r.delivered()
+  expect(delivered).toEqual([["block:new", "actually only the zsh part"]])
+  expect(issues[0]!.labels["sent.upto"]).toBe("5")
+  expect(issues[0]!.labels["turn.at"]).toBeString()
+  await r.catchUp() // sent once
+  await r.delivered()
+  expect(delivered.length).toBe(1)
 })

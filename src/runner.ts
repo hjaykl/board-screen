@@ -77,6 +77,8 @@ import * as worktrees from "./worktrees"
 
 // What agents are told to run to hand off: by the link to the runner's own checkout when it runs from
 // there (DEV-1071), so a brief stays right after the runner moves to a new version.
+const CATCH_UP_FOR = 120_000 // how long a brought-back agent's pane may take to be listed, for what Jacob wrote meanwhile
+
 const ISSUE_CLI = (() => {
   const here = new URL("..", import.meta.url).pathname
   try {
@@ -115,6 +117,9 @@ export class Runner {
   private landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
   private starts = new Map<string, Promise<void>>() // agents being started (worktree, setup, tab), by issue ID
   private goneSince = new Map<string, number>() // issues whose agent's pane Rex no longer lists: since when (ms)
+  // Issues whose agent was just brought back: what Jacob wrote after its first message (while it
+  // came back) is sent once its pane is listed, or dropped after CATCH_UP_FOR. By issue ID: since when.
+  private catchUps = new Map<string, number>()
   private sends = new Map<string, Promise<void>>() // the last message queued per agent pane: one at a time there
   private running = false
   private paused = false // while a new version is tried beside it (src/update.ts): no looks
@@ -231,6 +236,7 @@ export class Runner {
         this.fail(`couldn't start waiting agents: ${(err as Error).message}`)
       }
       this.reviews()
+      await this.catchUp()
       for (const q of pending(this.stateDir)) {
         await this.handle(q.req).catch((err) => this.fail(`couldn't ${q.req.kind} on #${q.req.issue}: ${(err as Error).message}`))
         done(q)
@@ -931,11 +937,37 @@ export class Runner {
    *  worktree (made again, and set up, when it's gone), told what Jacob wrote while it was down.
    *  A pane that's still open is only brought into view. In the background, as a start is. */
   private resurrect(issue: Issue, cwd: string) {
-    if (this.starts.has(issue.id)) throw new Error(`${issue.key}'s agent is already starting`)
+    // Jacob wrote again while it's coming back (a Done issue's agent comes back on every write,
+    // DEV-828): that message goes to it once it's up (catchUp), not to a second one.
+    // So does one written after it came back but before Rex lists its new pane.
+    if (this.starts.has(issue.id) || this.catchUps.has(issue.id)) return void this.log(`${issue.key}'s agent is already coming back: what Jacob wrote meanwhile goes to it once it's up`)
     const job = this.bringBack(issue, cwd)
+      .then(() => void this.catchUps.set(issue.id, Date.now()))
       .catch((err) => this.fail(`couldn't resurrect ${issue.key}'s agent: ${(err as Error).message}`))
       .finally(() => this.starts.delete(issue.id))
     this.starts.set(issue.id, job)
+  }
+
+  /** Sends each just-brought-back agent what Jacob wrote after its first message was made (while
+   *  its worktree was set up and its tab opened): his replies after sent.upto, once its pane is
+   *  listed, as a message he sent (a turn, sent.upto moved on). */
+  async catchUp(now = Date.now()) {
+    for (const [id, since] of this.catchUps) {
+      const issue = this.issue(id)
+      const block = issue ? this.blockOf(issue) : null
+      if (!issue || !block || now - since > CATCH_UP_FOR) {
+        this.catchUps.delete(id)
+        continue
+      }
+      if (!this.rows.has(block)) continue
+      this.catchUps.delete(id)
+      const missed = unsent(await this.store.thread(id), this.store.labelOf(id, SENT_UPTO))
+      if (!missed.length) continue
+      await this.store.label(id, { [TURN]: this.store.labelOf(id, TURN) ?? new Date(now).toISOString() }, ["waiting", "waiting.at"])
+      const text = missed.map((m) => m.text.trim()).join("\n\n")
+      void this.message(issue, block, { kind: "send", issue: id, text, upto: missed.at(-1)!.id }).catch((err) => this.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
+      this.log(`sent ${issue.key}'s agent ${missed.length} message${missed.length === 1 ? "" : "s"} written while it came back`)
+    }
   }
 
   private async bringBack(issue: Issue, cwd: string) {
@@ -975,7 +1007,8 @@ export class Runner {
     // Its first message opens a turn, as a sent one does; without one it waits for Jacob.
     const upto = missed.at(-1)?.id
     const status = issue.status === "todo" || issue.status === "backlog" ? "progress" : issue.status
-    await this.store.label(issue.id, { "rex.block": r.block_id, status, ...(text ? { [TURN]: new Date().toISOString() } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}) }, text ? ["waiting", "waiting.at"] : [TURN])
+    // A Done issue's (DEV-828) is labelled back, so what it answers comes to Home though it stays Done.
+    await this.store.label(issue.id, { "rex.block": r.block_id, status, ...(text ? { [TURN]: new Date().toISOString() } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), ...(done ? { back: "yes" } : {}) }, text ? ["waiting", "waiting.at"] : [TURN])
     this.log(`resurrected ${issue.key}'s agent${reused ? " in its open pane" : ""}${missed.length ? `, with ${missed.length} message${missed.length === 1 ? "" : "s"} from while it was down` : ""}`)
   }
 

@@ -201,7 +201,9 @@ so does the status line while he types. It comes back as a resurrect does, in a 
 issue's branch (made again; the branch stays after Done), or in the repo's main checkout when the
 branch is gone, and its first message says the issue is Done and merged (or how many commits never
 reached main), where it is, and what Jacob wrote. A Done issue with no conversation to resume only
-takes the reply.
+takes the reply. What he writes while it's coming back (its worktree's setup can take minutes) opens
+no second tab: the runner sends it to the agent once its pane is listed. The issue is labelled
+`back`, so when the agent answers, the issue comes to Home's Needs you, though it stays Done.
 
 The issue stays Done. When the agent's work needs another landing it runs `issue follow-up "what's
 left"`: the board can't reopen a completed task, so the runner opens a follow-up issue In Progress

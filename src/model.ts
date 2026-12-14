@@ -35,6 +35,7 @@ export type Issue = {
   parent: string | null
   waitingYou: boolean // the agent's turn ended: Jacob's move
   waitingSince: string | null
+  back: boolean // Done, and its agent was brought back by Jacob writing to it (label back, DEV-828): its replies still need him
   review: string | null // its review stage (label review): agent (a reviewer has it), you, or team; handoff: cleared to land, once its agent's turn ends
   merging: boolean // approved, and the runner is landing it (label merge)
   stuck: Stuck | null // its agent stopped making progress, and why (labels stuck, stuck.at, stuck.msg; src/stuck.ts)
@@ -89,6 +90,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     parent: parentId(l.parent),
     waitingYou: l.waiting === "you",
     waitingSince: l["waiting.at"] ?? null,
+    back: !!l.back,
     review: l.review ?? null,
     merging: !!l.merge,
     stuck: asKind(l.stuck ?? null) ? { kind: asKind(l.stuck!)!, at: l["stuck.at"] ?? m.createdAt, msg: l["stuck.msg"] ?? null } : null,
@@ -140,6 +142,8 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
   for (const i of issues) {
     const q = blocked.get(i.id)
     if (q) out.push({ issue: i, kind: "question", since: q.since, msg: q.msg })
+    // A Done issue's brought-back agent answered (DEV-828): the issue stays Done, but that's his move.
+    else if (i.status === "done" && i.back && i.waitingYou) out.push({ issue: i, kind: "reply", since: i.waitingSince ?? i.createdAt })
     else if (i.status === "done" || i.status === "canceled" || i.status === "backlog" || i.merging) continue
     else if (i.stuck) out.push({ issue: i, kind: "stuck", since: i.stuck.at })
     else if (i.status === "review" && i.review === "team") continue // a teammate has it (the PR), not Jacob

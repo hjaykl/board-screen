@@ -84,7 +84,8 @@ Backlog is for discussing and refining: nothing in it starts or moves by itself.
   open) and nothing open it waits on, on every look, so it starts as soon as its last blocker
   completes. It moves it to In Progress.
 - **A few at a time:** at most `agents` (a project setting, default 3) agents at work per project
-  (In Progress with a live pane; a sub-issue counts with its parent's project, an issue with none
+  (In Progress with a live pane, or still starting: it stays in Todo until its worktree is set up
+  and its tab open; a sub-issue counts with its parent's project, an issue with none
   with its team). The rest wait in Todo, oldest first, and start as others hand off.
 - **The status line says** what happens when an issue is moved or assigned: `→ Todo: claude starts
   now`, `→ Todo: ⊘ waits for DEV-106; then claude starts`, `claude starts when one of

@@ -67,6 +67,17 @@ test("at most N agents per project at work; the rest wait, oldest first", () => 
   expect(ids(toStart([...reviewing, ...waiting], f))).toEqual(["5", "3", "4"])
 })
 
+test("agents still starting count against the limit, look after look", () => {
+  const issues = ["1", "2", "3", "4", "5"].map((id) => issue(id))
+  const starting: string[] = []
+  // each look starts what it may; those stay in Todo while they start (minutes, for a fresh worktree)
+  for (let look = 0; look < 3; look++) starting.push(...ids(toStart(issues, facts({ agents: starting }))))
+  expect(starting).toEqual(["1", "2", "3"])
+  // one starts and hands off: the next waiting one starts
+  issues[0]!.status = "review"
+  expect(ids(toStart(issues, facts({ agents: starting })))).toEqual(["4"])
+})
+
 test("each project has its own limit", () => {
   const issues = [issue("1", { status: "progress" }), issue("2"), issue("3", { project: "other" }), issue("4", { project: null })]
   expect(ids(toStart(issues, facts({ agents: ["1"], max: 1 })))).toEqual(["3", "4"])

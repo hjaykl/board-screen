@@ -28,9 +28,11 @@ export type StartFacts = {
   max: (group: string) => number
 }
 
-/** Whether an issue counts against its project's limit: an agent at work on it (In Progress). One
- *  in review, waiting for the reviewer or Jacob, has finished its part. */
-export const atWork = (i: Issue, f: Pick<StartFacts, "hasAgent">) => i.status === "progress" && f.hasAgent(i)
+/** Whether an issue counts against its project's limit: an agent at work on it (In Progress), or
+ *  one still starting (it stays in Todo until its worktree is set up and its tab open, which can take
+ *  minutes, and the runner looks every second). One in review, waiting for the reviewer or Jacob,
+ *  has finished its part. */
+export const atWork = (i: Issue, f: Pick<StartFacts, "hasAgent">) => (i.status === "progress" || i.status === "todo") && f.hasAgent(i)
 
 /** How many agents are at work in each group. */
 export function working(issues: Issue[], f: Pick<StartFacts, "hasAgent" | "group">): Map<string, number> {

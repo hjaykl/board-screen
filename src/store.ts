@@ -3,7 +3,7 @@
 // tells them when it changed.
 
 import { board, type MessageView } from "@vercel/board"
-import { newest, toIssue, toProject, toReply, type Issue, type Project, type Reply, type TaskState, type Team } from "./model"
+import { andList, newest, toIssue, toProject, toReply, type Issue, type Project, type Reply, type TaskState, type Team } from "./model"
 
 type Listener = () => void
 
@@ -101,6 +101,25 @@ export class Store {
     return this.roots.get(id)?.labels?.[key] ?? null
   }
 
+  /** An issue's key (DEV-12) when it's one held here, else its ID (#12). */
+  keyOf(id: string): string {
+    const m = this.roots.get(id)
+    return (m && toIssue(m, this.teams)?.key) || `#${id}`
+  }
+
+  /** What the task rooted at `id` waits for and hasn't completed, by ID: none unless the board says
+   *  it's waiting. A need not held here counts as open. */
+  openNeeds(id: string): string[] {
+    const task = this.roots.get(id)?.task
+    if (task?.state !== "waiting") return []
+    return task.needs.filter((n) => this.taskState(n) !== "completed")
+  }
+
+  /** Makes the task rooted at `id` wait for nothing (Jacob said it's done anyway). */
+  async dropNeeds(id: string): Promise<void> {
+    this.take(await this.team.tasks.needs(id, []))
+  }
+
   /** The state of the task rooted at `id`, as held here; null when it isn't a task held here. */
   taskState(id: string): TaskState | null {
     return this.roots.get(id)?.task?.state ?? null
@@ -183,27 +202,22 @@ export class Store {
 
   /** Completes the task rooted at `id`, as Jacob, for an issue moved to Done. The board can't
    *  complete a task no one holds, so it claims it first, after taking down what stops a claim: a
-   *  failed task is reopened, a held one unblocked, one kept for a profile returned to the pool,
-   *  and a waiting one's needs are dropped (Jacob says it's done). Answers the needs it dropped.
-   *  Throws when it can't: canceled, or held by an agent's live claim. */
-  async completeTask(id: string): Promise<{ dropped: string[] }> {
+   *  failed task is reopened, a held one unblocked, and one kept for a profile returned to the
+   *  pool. Throws when it can't: canceled, still waiting for a task it needs (only Jacob drops a
+   *  need, when he answers the screen's question), or held by an agent's live claim. */
+  async completeTask(id: string): Promise<void> {
     const tasks = this.team.tasks
     let task = (await this.team.thread(id, { limit: 1 })).message.task
     if (!task) throw new Error("it isn't a task")
-    const dropped: string[] = []
     const step = (m: MessageView) => (this.take(m), (task = m.task))
-    if (task.state === "completed") return { dropped }
+    if (task.state === "completed") return
     if (task.state === "canceled") throw new Error("its task was canceled")
     if (task.state === "failed") step(await tasks.reopen(id))
     if (task?.state === "blocked") step(await tasks.unblock(id))
-    if (task?.state === "waiting") {
-      dropped.push(...task.needs)
-      step(await tasks.needs(id, []))
-    }
+    if (task?.state === "waiting") throw new Error(`it still waits on ${andList(task.needs.map((n) => this.keyOf(n)))}`)
     if (task?.for) step(await tasks.assign(id, null))
     const claim = await tasks.claim(id, { lease: 60 })
     this.take(await claim.complete("moved to Done"))
-    return { dropped }
   }
 
   /** `key` makes it idempotent: the same key never posts twice (the board's idempotency key). */

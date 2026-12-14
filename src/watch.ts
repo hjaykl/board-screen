@@ -4,7 +4,7 @@
 // the runner through the queue (src/requests.ts), and the screen starts the runner when none runs.
 
 import { focus, listAgents, steps, type AgentRow, type Step } from "./agents"
-import { cantMove, type Issue, type Status } from "./model"
+import { andList, cantMove, type Issue, type Status } from "./model"
 import { enqueue, readStatus, runnerPid, startRunner } from "./requests"
 import type { Store } from "./store"
 import { TURN } from "./turns"
@@ -126,28 +126,44 @@ export class Watcher {
     enqueue({ kind: "assign", issue: issue.id, profile: profileName, cwd })
   }
 
-  /** What stands in the way of moving an issue to Done, as a question for Jacob: its branch has
+  /** What stands in the way of moving an issue to Done, as a question for Jacob, and the needs a
+   *  yes drops: its task still waits on others (DEV-15 still waits on DEV-12), or its branch has
    *  commits that aren't on main, so its work would be left on a branch nobody looks at. Null when
    *  nothing does. `cwd` is the issue's repo. */
-  async beforeDone(issue: Issue, cwd: string): Promise<string | null> {
+  async beforeDone(issue: Issue, cwd: string): Promise<{ question: string; drop: string[] } | null> {
+    const why: string[] = []
+    const drop = this.store.openNeeds(issue.id)
+    if (drop.length) why.push(`${issue.key} still waits on ${andList(drop.map((n) => this.store.keyOf(n)))}`)
     const branch = this.store.labelOf(issue.id, "branch")
-    if (!branch) return null
-    try {
-      const u = await worktrees.unmerged(cwd, branch)
-      if (!u?.commits) return null
-      return `${branch} has ${u.commits} commit${u.commits === 1 ? "" : "s"} not on ${u.base}: Done anyway?`
-    } catch (err) {
-      return `couldn't tell whether ${branch} is on main (${(err as Error).message}): Done anyway?`
+    if (branch) {
+      try {
+        const u = await worktrees.unmerged(cwd, branch)
+        if (u?.commits) why.push(`${branch} has ${u.commits} commit${u.commits === 1 ? "" : "s"} not on ${u.base}`)
+      } catch (err) {
+        why.push(`couldn't tell whether ${branch} is on main (${(err as Error).message})`)
+      }
     }
+    return why.length ? { question: `${why.join(", and ")}: Done anyway?`, drop } : null
   }
 
   /** Moves an issue to a status. Into done, the runner completes its task (what needs it turns
    *  ready) and clears up after its agent: its tab closes and its worktree goes (the branch stays).
-   *  Out of done it can't: the screen says so. `cwd` is the issue's repo. */
-  async move(issue: Issue, status: Status, cwd: string) {
+   *  `drop` are needs Jacob said to drop: they go first, and the thread says which. Out of done it
+   *  can't: the screen says so. `cwd` is the issue's repo. */
+  async move(issue: Issue, status: Status, cwd: string, drop: string[] = []) {
     if (status === issue.status) return
     const why = cantMove(issue.status, status)
     if (why) return void ((this.local = `${issue.key} ${why}`), this.changed())
+    if (status === "done" && drop.length) {
+      try {
+        await this.store.dropNeeds(issue.id)
+      } catch (err) {
+        this.local = `${issue.key} stays where it is: couldn't drop what it waits on: ${(err as Error).message}`
+        return this.changed()
+      }
+      const them = andList(drop.map((n) => this.store.keyOf(n)))
+      await this.store.reply(issue.id, `Moved to Done while it still waited on ${them}: ${drop.length === 1 ? "that need was" : "those needs were"} dropped, so its task completes.`)
+    }
     await this.store.label(issue.id, { status }, status === "done" ? ["waiting", "waiting.at"] : [])
     if (status === "done" && (this.blockOf(issue) || this.store.labelOf(issue.id, "branch"))) enqueue({ kind: "clearUp", issue: issue.id, cwd })
   }

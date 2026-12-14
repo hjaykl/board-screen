@@ -166,6 +166,11 @@ export function cantMove(from: Status, to: Status): string | null {
   return null
 }
 
+/** "A", "A and B", "A, B and C". */
+export function andList(xs: string[]): string {
+  return xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`
+}
+
 /** A task's state, as the board keeps it. */
 export type TaskState = NonNullable<MessageView["task"]>["state"]
 

@@ -80,10 +80,35 @@ test("completing a done issue's task leaves what needs it where it is", async ()
     issues: () => [view("1", "done", "ready"), view("2", "backlog", "waiting", ["1"])].map((m) => toIssue(m, [team])!),
     taskState: () => "ready",
     labelOf: () => null,
-    completeTask: async (id: string) => (completed.push(id), { dropped: [] }),
+    completeTask: async (id: string) => void completed.push(id),
     label: async (id: string) => void labelled.push(id),
   } as unknown as Store
   await new Runner(store, {}).complete(store.issues()[0]!)
   expect(completed).toEqual(["1"])
   expect(labelled).toEqual([]) // #2 stays in Backlog: nothing leaves it by itself
+})
+
+test("a done issue whose task still waits is left open, and its thread told once", async () => {
+  const team: Team = { channel: "dev", key: "DEV", name: "Dev" }
+  const m = { id: "15", channel: "dev", text: "x", re: null, labels: { status: "done" }, deleted: false, createdAt: "", version: 1, task: { state: "waiting", needs: ["12"] } } as unknown as MessageView
+  const completed: string[] = []
+  const replies: { text: string; key?: string }[] = []
+  const store = {
+    error: null,
+    issues: () => [toIssue(m, [team])!],
+    taskState: () => "waiting",
+    openNeeds: () => ["12"],
+    keyOf: (id: string) => `DEV-${id}`,
+    labelOf: () => null,
+    completeTask: async (id: string) => void completed.push(id),
+    reply: async (_id: string, text: string, _l: unknown, key?: string) => (replies.push({ text, key }), { id: "r" }),
+  } as unknown as Store
+  const runner = new Runner(store, {}) as unknown as { settle(): void }
+  runner.settle()
+  runner.settle()
+  await Bun.sleep(0)
+  expect(completed).toEqual([])
+  expect(replies).toHaveLength(1)
+  expect(replies[0]!.text).toContain("still waits on DEV-12")
+  expect(replies[0]!.key).toBe("waits-15:12")
 })

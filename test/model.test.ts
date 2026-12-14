@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { MessageView } from "@vercel/board"
-import { branchOf, cantMove, needsCompleting, needsYou, newest, nextStatus, projectRows, sessionName, splitText, toIssue, toProject, type Team } from "../src/model"
+import { andList, branchOf, cantMove, needsCompleting, needsYou, newest, nextStatus, projectRows, sessionName, splitText, toIssue, toProject, type Team } from "../src/model"
 
 const team: Team = { channel: "dev", key: "DEV", name: "Dev" }
 let v = 1
@@ -27,6 +27,10 @@ test("done is final: a done issue moves back nowhere, In Review is the last colu
   expect(cantMove("done", "review")).toContain("follow-up issue")
   expect(cantMove("review", "progress")).toBeNull()
   expect(cantMove("todo", "done")).toBeNull()
+})
+
+test("andList: A, B and C", () => {
+  expect([andList([]), andList(["A"]), andList(["A", "B"]), andList(["A", "B", "C"])]).toEqual(["", "A", "A and B", "A, B and C"])
 })
 
 test("an issue in Done needs its task completed until it's completed (or canceled)", () => {

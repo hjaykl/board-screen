@@ -65,9 +65,11 @@ so does a branch already checked out elsewhere.
 
 Moving an issue to done clears up after its agent: that one tab closes (never the session) and the
 worktree is removed; the branch stays. A worktree with uncommitted changes stays, with its tab, and
-the screen says so. When the branch has commits that aren't on main, the screen asks first
-(`issue-176 has 2 commits not on main: Done anyway?`), so work isn't left on a branch nobody looks
-at; only `y` moves it and clears up. Merging is approval's (DEV-184).
+the screen says so. The screen asks first when the issue still waits on others (`DEV-15 still
+waits on DEV-12: Done anyway?`) or its branch has commits that aren't on main (`issue-176 has 2
+commits not on main: Done anyway?`), so nothing is dropped silently and work isn't left on a branch
+nobody looks at. Only `y` moves it: it drops what the issue waits on, says which in its thread, and
+clears up. Merging is approval's (DEV-184).
 
 Messages written in the thread go to the board, and then to the agent (`agent_send`). While an
 agent works, its steps show under the thread (read from its session file, never stored); when its
@@ -92,8 +94,9 @@ lock and exits, so two never post the same reply.
 Done completes the issue's task (the board only completes a task someone holds, so the runner
 claims it first, as Jacob). It does this for every issue in Done whose task isn't completed, however
 it got there, so one moved while the runner was down is completed when it comes back. What stops a
-claim is taken down first: a held task is unblocked, a failed one reopened, and one still waiting is
-made to need nothing (Jacob said it's done; the runner's tab logs what it dropped). What needs it
+claim is taken down first: a held task is unblocked and a failed one reopened. One still waiting
+for another stays open, since only Jacob drops a need (by answering the screen's question): the
+runner says so once in its thread, and completes it when what it waits on completes. What needs it
 stays in its column: nothing leaves Backlog by itself, since moving an issue to Todo is what
 commits to it.
 

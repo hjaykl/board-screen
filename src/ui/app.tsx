@@ -112,12 +112,13 @@ export function App({ store, watcher, config, history }: { store: Store; watcher
     const s = nextStatus(i.status, dir)
     if (s !== i.status) void moveTo(i, s)
   }
-  // Into Done asks first when the issue's branch has work that isn't on main.
+  // Into Done asks first when the issue still waits on others, or its branch has work that isn't
+  // on main. Only a yes moves it (and drops what it waits on).
   const moveTo = async (i: Issue, s: Status) => {
     const q = s === "done" && i.status !== "done" ? await watcher.beforeDone(i, cwdFor(i)) : null
     if (!q) return void watcher.move(i, s, cwdFor(i))
     field.current?.blur()
-    setAsk({ text: q, yes: () => void watcher.move(i, s, cwdFor(i)) })
+    setAsk({ text: q.question, yes: () => void watcher.move(i, s, cwdFor(i), q.drop) })
     setMode("confirm")
   }
   const cwdFor = (i: Issue) => {

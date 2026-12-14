@@ -13,7 +13,7 @@
 // restarted runner neither misses a turn that ended while it was down nor posts one twice.
 
 import { answer, closeTab, listAgents, send, spawn, type AgentRow, type Profile } from "./agents"
-import { branchOf, needsCompleting, sessionName, type Issue } from "./model"
+import { andList, branchOf, needsCompleting, sessionName, type Issue } from "./model"
 import { done, pending, writeStatus, type Request } from "./requests"
 import type { Store } from "./store"
 import { judge, replyKey, TURN } from "./turns"
@@ -24,6 +24,7 @@ export class Runner {
   private posting = new Set<string>() // blocks whose reply is being posted
   private completing = new Set<string>() // issues whose task is being completed
   private retryAt = new Map<string, number>() // issues whose task couldn't complete: when to try again
+  private told = new Set<string>() // done issues still waiting, told in their thread: <id>:<needs>
   private running = false
   private error: string | null = null
   private errorAt: number | null = null
@@ -111,23 +112,45 @@ export class Runner {
     await this.store.label(issue.id, { waiting: "you", "waiting.at": new Date().toISOString() }, [TURN])
   }
 
-  /** Completes the tasks of issues in Done. One that fails is tried again a minute later. */
+  /** Completes the tasks of issues in Done. One that fails is tried again a minute later. One whose
+   *  task still waits for another is left open (only Jacob drops a need, when the screen asks him),
+   *  and its thread says so; it completes once what it waits on does. */
   private settle() {
     const now = Date.now()
     for (const issue of this.store.issues()) {
-      if (!needsCompleting(issue.status, this.store.taskState(issue.id))) continue
+      const state = this.store.taskState(issue.id)
+      if (!needsCompleting(issue.status, state)) continue
+      if (state === "waiting") {
+        this.tellWaiting(issue)
+        continue
+      }
       if (this.completing.has(issue.id) || (this.retryAt.get(issue.id) ?? 0) > now) continue
       this.completing.add(issue.id)
       void this.complete(issue).finally(() => this.completing.delete(issue.id))
     }
   }
 
+  /** Says once in a done issue's thread that its task still waits, so it isn't completed. The
+   *  board's idempotency key keeps a restarted runner from saying it again for the same needs. */
+  private tellWaiting(issue: Issue) {
+    const needs = this.store.openNeeds(issue.id)
+    const key = `${issue.id}:${needs.join(",")}`
+    if (!needs.length || this.told.has(key)) return
+    this.told.add(key)
+    const them = andList(needs.map((n) => this.store.keyOf(n)))
+    const text = `${issue.key} is in Done but still waits on ${them}, so its task isn't completed and what needs ${issue.key} keeps waiting. It completes once ${them} ${needs.length === 1 ? "does" : "do"}.`
+    void this.store.reply(issue.id, text, { author: "runner" }, `waits-${key}`).then((m) => {
+      if (m) this.log(`told ${issue.key}'s thread it still waits on ${them}`)
+      else this.told.delete(key)
+    })
+  }
+
   /** Completes an issue's task. What needs it stays in its column: nothing leaves Backlog by itself. */
   async complete(issue: Issue) {
     try {
-      const { dropped } = await this.store.completeTask(issue.id)
+      await this.store.completeTask(issue.id)
       this.retryAt.delete(issue.id)
-      this.log(`completed ${issue.key}'s task${dropped.length ? `, dropping what it needed: ${dropped.map((d) => `#${d}`).join(" ")}` : ""}`)
+      this.log(`completed ${issue.key}'s task`)
     } catch (err) {
       this.retryAt.set(issue.id, Date.now() + 60000)
       this.fail(`${issue.key} is done, but its task couldn't complete: ${(err as Error).message}`)

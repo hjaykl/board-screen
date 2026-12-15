@@ -45,6 +45,13 @@ export function conflictForWorker(branch: string, r: Extract<HandOffRebase, { do
   return `${r.onto} moved since ${branch} left it: rebase onto ${r.onto} (${r.at.slice(0, 7)}), ${what}, then hand off again. Nothing was handed off, no review started, and your branch is as you left it`
 }
 
+/** The answer to a hand-off refused because a rebase, merge, cherry-pick or revert of the worker's
+ *  is under way in its worktree: the reviewer couldn't read a worktree in that state (DEV-15260
+ *  review 1). */
+export function busyForWorker(r: Extract<HandOffRebase, { done: "busy" }>): string {
+  return `not handed off: ${r.why}. Finish it (\`git rebase --continue\`, or commit the merge) or abort it, then hand off again. Nothing was handed off and no review started`
+}
+
 /** The refused hand-off's note in the thread, for Jacob: why no review started. */
 export function conflictNote(agent: string, branch: string, r: Extract<HandOffRebase, { done: "conflict" }>): string {
   const why = r.files.length ? `conflicts in ${files(r.files)}` : lastLine(r.output) || "git stopped"

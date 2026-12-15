@@ -224,47 +224,78 @@ async function rebase(dir: string, branch: string, onto: string, approved: () =>
 }
 
 /** What rebasing a handed-off branch onto its base did (DEV-15260): `rebased`, cleanly; `current`,
- *  nothing to do, its base not having moved since the branch left it; `dirty`, not tried, `why`
- *  saying what in its worktree stopped it; `conflict`, tried and undone, the branch as it was, with
- *  the files that conflicted (none when git stopped for another reason: `output` says); `none`, no
- *  worktree has the branch checked out. `onto` is the base as named, `at` its commit. */
+ *  nothing to do, its base not having moved since the branch left it; `dirty`, not tried, its
+ *  worktree having uncommitted changes; `busy`, not tried, a rebase, merge, cherry-pick or revert of
+ *  the worker's under way there; `conflict`, tried and undone, the branch as it was, with the files
+ *  that conflicted (none when git stopped for another reason: `output` says); `none`, no worktree
+ *  has the branch checked out. `onto` is the base as named, `at` its commit. */
 export type HandOffRebase =
   | { done: "rebased" | "current"; onto: string; at: string }
   | { done: "dirty"; onto: string; why: string }
+  | { done: "busy"; onto: string; why: string }
   | { done: "conflict"; onto: string; at: string; files: string[]; output: string }
   | { done: "none" }
+
+/** The reflog's name for the hand-off's rebase, so one the runner was stopped in the middle of is
+ *  known for its own after a restart, and undone, never left for the reviewer or Jacob. */
+const HANDOFF_REBASE = "board-handoff"
+
+/** Whether the rebase under way in `dir` is the hand-off's own: the newest rebase started in that
+ *  worktree's HEAD reflog is the runner's. The worker waits for its answer meanwhile, so nothing of
+ *  its own can be in it. */
+async function oursUnderWay(dir: string): Promise<boolean> {
+  const r = await git(dir, "reflog", "show", "-n", "200", "--format=%gs", "HEAD")
+  const started = r.out.split("\n").find((l) => / \(start\): /.test(l))
+  return !!started && started.startsWith(`${HANDOFF_REBASE} (start)`)
+}
+
+/** What is under way in `dir`: the git operation's name, or null. */
+async function underWay(dir: string): Promise<string | null> {
+  for (const [busy, what] of [["rebase-merge", "rebase"], ["rebase-apply", "rebase"], ["MERGE_HEAD", "merge"], ["CHERRY_PICK_HEAD", "cherry-pick"], ["REVERT_HEAD", "revert"]] as const) {
+    const path = (await git(dir, "rev-parse", "--git-path", busy)).out
+    if (path && existsSync(resolve(dir, path))) return what
+  }
+  return null
+}
 
 /** Rebases a handed-off branch onto `onto` (main, origin/main, a parent's branch) in the worktree
  *  that has it checked out, before its review (DEV-15260): conflicts are found while the work is
  *  still the worker's, not at the landing hours later. Never over work in progress: uncommitted
- *  changes, or a rebase, merge, cherry-pick or revert the worker left under way, leave it alone
- *  (`dirty`), so an abort here never throws away a rebase of the worker's. One that conflicts is
- *  undone. Throws a LandError when git can't say (no such base). */
+ *  changes (`dirty`), or a rebase, merge, cherry-pick or revert the worker left under way (`busy`),
+ *  so an abort here never throws away the worker's. One that conflicts is undone; one of its own a
+ *  restart cut off (named HANDOFF_REBASE in the reflog) is undone first. Throws a LandError when git
+ *  can't say (no such base). */
 export async function rebaseAtHandOff(o: { repo: string; branch: string; onto: string }): Promise<HandOffRebase> {
-  const all = (await worktrees.list(o.repo)).filter((c) => existsSync(c.path))
-  const at = all.find((c) => c.branch === o.branch)
-  if (!at) {
-    // Mid-rebase, git lists the worktree as detached: the rebase's own record names the branch.
-    for (const c of all.filter((c) => c.branch === null))
-      for (const busy of ["rebase-merge", "rebase-apply"]) {
-        const path = resolve(c.path, (await git(c.path, "rev-parse", "--git-path", `${busy}/head-name`)).out)
-        if (existsSync(path) && readFileSync(path, "utf8").trim() === `refs/heads/${o.branch}`) return { done: "dirty", onto: o.onto, why: "a rebase or merge is under way in its worktree" }
-      }
-    return { done: "none" }
+  const dir = await checkedOut(o.repo, o.branch)
+  if (!dir) return { done: "none" }
+  let what = await underWay(dir)
+  if (what === "rebase" && (await oursUnderWay(dir))) {
+    await must("rebase", "couldn't undo the hand-off's own rebase, cut off by a restart", git(dir, "rebase", "--abort"))
+    what = await underWay(dir)
   }
-  const dir = at.path
+  if (what) return { done: "busy", onto: o.onto, why: `a ${what} is under way in its worktree` }
   const base = await must("repo", `couldn't read ${o.onto}`, git(dir, "rev-parse", "--verify", "--quiet", `${o.onto}^{commit}`))
   if ((await git(dir, "merge-base", "--is-ancestor", base, "HEAD")).code === 0) return { done: "current", onto: o.onto, at: base }
-  for (const busy of ["rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]) {
-    const path = (await git(dir, "rev-parse", "--git-path", busy)).out
-    if (path && existsSync(resolve(dir, path))) return { done: "dirty", onto: o.onto, why: "a rebase or merge is under way in its worktree" }
-  }
   if (await must("dirty", "couldn't read its worktree", git(dir, "status", "--porcelain"))) return { done: "dirty", onto: o.onto, why: "its worktree has uncommitted changes" }
-  const rb = await git(dir, "-c", "core.editor=true", "rebase", base)
+  const rb = await run("git", ["-c", "core.editor=true", "rebase", base], dir, { env: { ...withoutBoard(process.env), GIT_REFLOG_ACTION: HANDOFF_REBASE } })
   if (rb.code === 0) return { done: "rebased", onto: o.onto, at: base }
   const files = (await git(dir, "diff", "--name-only", "--diff-filter=U")).out.split("\n").filter(Boolean)
   await git(dir, "rebase", "--abort")
   return { done: "conflict", onto: o.onto, at: base, files, output: rb.out }
+}
+
+/** The worktree that has `branch` checked out, or is mid-rebase of it (git lists that one as
+ *  detached: the rebase's own record names the branch). Null when none does. */
+async function checkedOut(repo: string, branch: string): Promise<string | null> {
+  const all = (await worktrees.list(repo)).filter((c) => existsSync(c.path))
+  const at = all.find((c) => c.branch === branch)
+  if (at) return at.path
+  for (const c of all.filter((c) => c.branch === null))
+    for (const busy of ["rebase-merge", "rebase-apply"]) {
+      const path = resolve(c.path, (await git(c.path, "rev-parse", "--git-path", `${busy}/head-name`)).out)
+      if (existsSync(path) && readFileSync(path, "utf8").trim() === `refs/heads/${branch}`) return c.path
+    }
+  return null
 }
 
 /** The project's tests in `dir` (`test`, else what testCommand finds; "none" for none), with the

@@ -124,11 +124,15 @@ export async function unmerged(repo: string, branch: string, parent?: string | n
 /** Where `branch`'s work started, for a reviewer's diff, `gd` and the diff's size: `parent` (a
  *  sub-issue's parent's branch) when that exists; else, with pull requests on (`remote`), the
  *  remote's main branch as last fetched (origin/main, DEV-12755), throwing when there's none (never
- *  local main, which shows a teammate's merged commits as the issue's); else the branch (or commit)
- *  the repo's main checkout has. */
+ *  local main, which shows a teammate's merged commits as the issue's); else main (or master), what
+ *  the landing lands on, and only in a repo with neither the branch (or commit) its main checkout
+ *  has. Not whatever that checkout is on (DEV-15260 review 1): a hand-off is rebased onto this, and
+ *  a feature branch there would have ridden onto main, unreviewed, with the issue's work. */
 export async function baseOf(repo: string, parent?: string | null, remote = false): Promise<string> {
   if (parent && (await hasRef(repo, `refs/heads/${parent}`))) return parent
   if (remote) return mustRemoteMain(repo)
+  const named = await mainBranch(repo)
+  if (named) return named
   const main = (await list(repo))[0]!
   return main.branch ?? main.head
 }

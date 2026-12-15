@@ -11,7 +11,8 @@ hand-off is rebased onto its base before anyone reviews it, while the work is st
 (DEV-15260, `src/handoff.ts`, `src/runner/handoff.ts`).
 
 When an agent runs `issue ready`, the runner rebases its branch, in its worktree, onto the base its
-review diffs against: main; with pull requests on, `origin/main` after a fetch (one that fails is
+review diffs against and its landing lands on: main (or master: never whatever branch the main
+checkout happens to have, which would ride onto main unreviewed); with pull requests on, `origin/main` after a fetch (one that fails is
 said once, and `origin/main` as last fetched is used); a sub-issue's parent's branch when that
 exists. It does so inside the hand-off, while the worker waits for `issue ready`'s answer with its
 work handed off, so no agent is ever rebased under mid-work, and the answer carries what happened
@@ -30,9 +31,14 @@ work handed off, so no agent is ever rebased under mid-work, and the answer carr
   src/a.ts). Back to claude to rebase; no review started.`); the issue stays In Progress with its
   labels as they were, so no review starts and no round is counted: the next hand-off is the same
   round the refused one would have been.
-- **Uncommitted work, or a rebase or merge the worker left under way:** not rebased, never aborted;
-  the hand-off goes on, its line saying `· not rebased onto main: its worktree has uncommitted
-  changes` (`rebased=no` and `why`), and so does the worker's answer.
+- **Uncommitted work:** not rebased; the hand-off goes on, its line saying `· not rebased onto main:
+  its worktree has uncommitted changes` (`rebased=no` and `why`), and so does the worker's answer.
+- **A rebase, merge, cherry-pick or revert of the worker's under way:** never aborted, and the
+  hand-off refused (`not handed off: a rebase is under way in its worktree. Finish it … or abort it,
+  then hand off again`), since no reviewer could start in a worktree in that state. The runner's
+  own rebase is named in the reflog (`board-handoff`), so one a restart cut off between its conflict
+  and its abort is known as the runner's when the replayed `issue ready` finds it: undone, and the
+  rebase tried again, never left for the worker or Jacob.
 
 It isn't tried when no review follows (handed off again in Jacob's review with nothing new), while a
 reviewer reads the worktree or is starting, or once the issue is approved and on its way (landing,

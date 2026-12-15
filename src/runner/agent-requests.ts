@@ -15,7 +15,7 @@ import { type Ctx } from "./context"
 import { hasRoom, onward, review, reviewerDidntStart, waitForRoom } from "./reviews"
 import { rebaseCheck } from "./rebase"
 import { checkText } from "../rebase"
-import { conflictForWorker, conflictNote, rebasedForWorker, rebasedLabels } from "../handoff"
+import { busyForWorker, conflictForWorker, conflictNote, rebasedForWorker, rebasedLabels } from "../handoff"
 import { rebaseAtHandOff } from "./handoff"
 import { evidenceOf, testsLabels } from "./evidence"
 import { logEntryFor, logHandOff } from "./log-entries"
@@ -118,7 +118,8 @@ async function log(c: Ctx, req: Extract<Request, { kind: "log" }>): Promise<stri
  *  it stays his. A pass of the project's tests the board saw on its code as it is now goes on the
  *  issue (tests.passed, src/runner/evidence.ts). First its branch is rebased onto its base
  *  (DEV-15260, src/runner/handoff.ts): one that conflicts is refused, back to the worker with the
- *  files, no review started and nothing posted but a note for Jacob. Its answer says so, or why it couldn't. Once it is In Review it is handed off,
+ *  files, no review started and nothing posted but a note for Jacob; so is one with a rebase or
+ *  merge of its own under way, which no reviewer could read. Its answer says so, or why it couldn't. Once it is In Review it is handed off,
  *  and the answer says so even when what comes next fails (DEV-11390): told it failed, the agent
  *  would hand off again. */
 async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<string> {
@@ -143,6 +144,8 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
     await c.note(issue, conflictNote(issue.agent ?? "its agent", branch, rebased), { [AUTHOR]: "runner" }, `handoff-conflict:${req.id}`)
     throw new Error(conflictForWorker(branch, rebased))
   }
+  // Its own rebase or merge under way: the reviewer can't read the worktree like that.
+  if (rebased?.done === "busy") throw new Error(busyForWorker(rebased))
   if (!(await summaryPosted(c, issue, turn, text))) await c.reply(issue.id, text, { [AUTHOR]: issue.agent ?? "agent", [KIND]: KINDS.handOff, ...(turn ? { [REPLY_TURN]: turn } : {}), ...rebasedLabels(rebased) }, `ready:${req.id}`)
   if (same) {
     c.log(`${issue.key} was handed off again with nothing new since its review: it stays in your review`)

@@ -113,8 +113,22 @@ test("uncommitted work, or a rebase the worker left under way, is never rebased 
   try {
     git(wt, "rebase", "main")
   } catch {}
-  expect(await rebaseAtHandOff({ repo, branch: "issue-9", onto: "main" })).toMatchObject({ done: "dirty", why: "a rebase or merge is under way in its worktree" })
+  expect(await rebaseAtHandOff({ repo, branch: "issue-9", onto: "main" })).toEqual({ done: "busy", onto: "main", why: "a rebase is under way in its worktree" })
   expect(existsSync(join(git(wt, "rev-parse", "--absolute-git-dir"), "rebase-merge"))).toBe(true)
+}, GIT_TIMEOUT)
+
+test("the hand-off's own rebase, cut off by a restart, is undone and tried again", async () => {
+  commit(wt, "a", "theirs\n")
+  commit(repo, "a", "main's\n")
+  const was = head()
+  // The runner stopped between the conflict and its abort: the rebase is still under way, by its name.
+  try {
+    execFileSync("git", ["rebase", "main"], { cwd: wt, env: { ...env, GIT_REFLOG_ACTION: "board-handoff" }, stdio: "ignore" })
+  } catch {}
+  expect(existsSync(join(git(wt, "rev-parse", "--absolute-git-dir"), "rebase-merge"))).toBe(true)
+  expect(await rebaseAtHandOff({ repo, branch: "issue-9", onto: "main" })).toMatchObject({ done: "conflict", files: ["a"] })
+  expect(existsSync(join(git(wt, "rev-parse", "--absolute-git-dir"), "rebase-merge"))).toBe(false)
+  expect(head()).toBe(was)
 }, GIT_TIMEOUT)
 
 test("a branch no worktree has checked out isn't rebased", async () => {
@@ -217,6 +231,39 @@ test("uncommitted work at hand-off isn't rebased: the hand-off goes on, saying s
   expect(head()).toBe(was)
   expect(b.summary!.labels).toMatchObject({ rebased: "no", "rebased.onto": "main", why: "its worktree has uncommitted changes" })
   expect(b.briefs).toHaveLength(1)
+}, GIT_TIMEOUT)
+
+test("a hand-off with a rebase of the worker's under way is refused: no reviewer could read it", async () => {
+  commit(wt, "a", "theirs\n")
+  commit(repo, "a", "main's\n")
+  try {
+    git(wt, "rebase", "main")
+  } catch {}
+  const b = board()
+  const a = await b.handOff()
+  expect(!a.ok && a.error).toBe("not handed off: a rebase is under way in its worktree. Finish it (`git rebase --continue`, or commit the merge) or abort it, then hand off again. Nothing was handed off and no review started")
+  expect(existsSync(join(git(wt, "rev-parse", "--absolute-git-dir"), "rebase-merge"))).toBe(true) // the worker's, left alone
+  expect(b.briefs).toEqual([])
+  expect(b.labels.status).toBe("progress")
+  expect(b.summary).toBeUndefined()
+}, GIT_TIMEOUT)
+
+// Review 1: the main checkout on a branch of Jacob's own; the hand-off goes onto main, as the
+// landing does, and the reviewer diffs against main, so that branch never rides along.
+test("a hand-off is rebased onto main, not onto whatever the main checkout has", async () => {
+  git(repo, "checkout", "-q", "-b", "jacobs-wip")
+  commit(repo, "wip", "unfinished\n")
+  git(repo, "checkout", "-q", "main")
+  commit(repo, "c", "main's\n")
+  const main = git(repo, "rev-parse", "main")
+  git(repo, "checkout", "-q", "jacobs-wip")
+  const b = board()
+  const a = await b.handOff()
+  expect(a.ok && a.text).toContain(`rebased onto main (${main.slice(0, 7)})`)
+  expect(git(wt, "rev-parse", "HEAD^")).toBe(main)
+  expect(git(wt, "log", "--format=%s", "main..HEAD")).toBe("b")
+  expect(b.briefs[0]).toContain("main...")
+  expect(b.briefs[0]).not.toContain("jacobs-wip")
 }, GIT_TIMEOUT)
 
 test("a hand-off while a reviewer reads its worktree isn't rebased under it", async () => {

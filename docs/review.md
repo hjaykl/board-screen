@@ -2,6 +2,53 @@
 
 A hand-off goes to the reviewer, then to Jacob, then lands: the stages, and what each does.
 
+## Rebased at hand-off
+
+Conflicts used to be found when a branch landed: after hours of work and sometimes many review
+rounds, with the approval spent, the worker on to something else and main far ahead (four of six
+failed landings on 15 Dec 2026 were conflicts; DEV-12682's was in 12 files after 7 rounds). So a
+hand-off is rebased onto its base before anyone reviews it, while the work is still the worker's
+(DEV-15260, `src/handoff.ts`, `src/runner/handoff.ts`).
+
+When an agent runs `issue ready`, the runner rebases its branch, in its worktree, onto the base its
+review diffs against: main; with pull requests on, `origin/main` after a fetch (one that fails is
+said once, and `origin/main` as last fetched is used); a sub-issue's parent's branch when that
+exists. It does so inside the hand-off, while the worker waits for `issue ready`'s answer with its
+work handed off, so no agent is ever rebased under mid-work, and the answer carries what happened
+(`issue ready` waits up to 90s for it, under the agents' two-minute limit on a command).
+
+- **Clean:** the hand-off goes on as before and the reviewer reads the rebased code. Nobody is told,
+  beyond the hand-off's line (`◑ claude: ready for review · rebased onto main (1a2b3c4)`, labels
+  `rebased` and `rebased.onto` on the summary) and a sentence in the worker's answer, since its branch
+  moved under it. A base that hasn't moved since the branch left it changes nothing and says nothing.
+  The landing after approval is then usually a fast-forward, and the [rebase check](#after-a-rebase)
+  rarely has anything to compare.
+- **Conflict:** the rebase is undone (`git rebase --abort`: the branch as the worker left it) and the
+  hand-off refused: `issue ready` fails with `main moved since issue-9 left it: rebase onto main
+  (1a2b3c4), resolving the conflicts in src/a.ts, then hand off again`. Nothing is posted but a note
+  for Jacob (`↻ Not handed off: main moved, and issue-9 doesn't rebase onto it (conflicts in
+  src/a.ts). Back to claude to rebase; no review started.`); the issue stays In Progress with its
+  labels as they were, so no review starts and no round is counted: the next hand-off is the same
+  round the refused one would have been.
+- **Uncommitted work, or a rebase or merge the worker left under way:** not rebased, never aborted;
+  the hand-off goes on, its line saying `· not rebased onto main: its worktree has uncommitted
+  changes` (`rebased=no` and `why`), and so does the worker's answer.
+
+It isn't tried when no review follows (handed off again in Jacob's review with nothing new), while a
+reviewer reads the worktree or is starting, or once the issue is approved and on its way (landing,
+`review=handoff`, `review=pr`, its PR's description being written). Git that can't say (no such
+base) is the runner's error, and the hand-off goes on unrebased. The tests aren't run here: the
+reviewer runs them on what it reviews, and a rebase that changed nothing keeps the worker's pass
+([below](#test-results-as-evidence)).
+
+**With pull requests on**, before the PR exists the rule is the same, onto `origin/main`: the
+branch is only on this machine, so rebasing it costs nobody anything, and the approval step's own
+fetch, rebase and tests stay ([Opening the pull request](#opening-the-pull-request)). Once its PR is
+open (label `pr`), never at hand-off: a force-push makes teammates' review comments outdated and
+breaks GitHub's changes since the last review. The PR's branch is updated only when GitHub needs it
+(a conflict, or branch protection requiring an up-to-date branch), the team's way, which is
+DEV-12697's ([pr-stage.md](proposals/pr-stage.md#the-build)).
+
 ## Agent review
 
 When an agent hands off (`issue ready`), or on `R` on an issue (or `/review` in its thread), the

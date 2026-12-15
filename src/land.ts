@@ -6,7 +6,7 @@
 
 import { execFile } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fingerprint, forget, lookup, repoKey } from "./evidence"
 import { withoutBoard } from "./hooks"
 import { take } from "./slots"
@@ -221,6 +221,50 @@ async function rebase(dir: string, branch: string, onto: string, approved: () =>
   const conflicts = (await git(dir, "diff", "--name-only", "--diff-filter=U")).out
   await git(dir, "rebase", "--abort")
   throw new LandError("rebase", `${branch} doesn't rebase cleanly onto ${onto}${conflicts ? `: conflicts in ${conflicts.split("\n").join(", ")}` : ""}`, rb.out, onto, await approved())
+}
+
+/** What rebasing a handed-off branch onto its base did (DEV-15260): `rebased`, cleanly; `current`,
+ *  nothing to do, its base not having moved since the branch left it; `dirty`, not tried, `why`
+ *  saying what in its worktree stopped it; `conflict`, tried and undone, the branch as it was, with
+ *  the files that conflicted (none when git stopped for another reason: `output` says); `none`, no
+ *  worktree has the branch checked out. `onto` is the base as named, `at` its commit. */
+export type HandOffRebase =
+  | { done: "rebased" | "current"; onto: string; at: string }
+  | { done: "dirty"; onto: string; why: string }
+  | { done: "conflict"; onto: string; at: string; files: string[]; output: string }
+  | { done: "none" }
+
+/** Rebases a handed-off branch onto `onto` (main, origin/main, a parent's branch) in the worktree
+ *  that has it checked out, before its review (DEV-15260): conflicts are found while the work is
+ *  still the worker's, not at the landing hours later. Never over work in progress: uncommitted
+ *  changes, or a rebase, merge, cherry-pick or revert the worker left under way, leave it alone
+ *  (`dirty`), so an abort here never throws away a rebase of the worker's. One that conflicts is
+ *  undone. Throws a LandError when git can't say (no such base). */
+export async function rebaseAtHandOff(o: { repo: string; branch: string; onto: string }): Promise<HandOffRebase> {
+  const all = (await worktrees.list(o.repo)).filter((c) => existsSync(c.path))
+  const at = all.find((c) => c.branch === o.branch)
+  if (!at) {
+    // Mid-rebase, git lists the worktree as detached: the rebase's own record names the branch.
+    for (const c of all.filter((c) => c.branch === null))
+      for (const busy of ["rebase-merge", "rebase-apply"]) {
+        const path = resolve(c.path, (await git(c.path, "rev-parse", "--git-path", `${busy}/head-name`)).out)
+        if (existsSync(path) && readFileSync(path, "utf8").trim() === `refs/heads/${o.branch}`) return { done: "dirty", onto: o.onto, why: "a rebase or merge is under way in its worktree" }
+      }
+    return { done: "none" }
+  }
+  const dir = at.path
+  const base = await must("repo", `couldn't read ${o.onto}`, git(dir, "rev-parse", "--verify", "--quiet", `${o.onto}^{commit}`))
+  if ((await git(dir, "merge-base", "--is-ancestor", base, "HEAD")).code === 0) return { done: "current", onto: o.onto, at: base }
+  for (const busy of ["rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]) {
+    const path = (await git(dir, "rev-parse", "--git-path", busy)).out
+    if (path && existsSync(resolve(dir, path))) return { done: "dirty", onto: o.onto, why: "a rebase or merge is under way in its worktree" }
+  }
+  if (await must("dirty", "couldn't read its worktree", git(dir, "status", "--porcelain"))) return { done: "dirty", onto: o.onto, why: "its worktree has uncommitted changes" }
+  const rb = await git(dir, "-c", "core.editor=true", "rebase", base)
+  if (rb.code === 0) return { done: "rebased", onto: o.onto, at: base }
+  const files = (await git(dir, "diff", "--name-only", "--diff-filter=U")).out.split("\n").filter(Boolean)
+  await git(dir, "rebase", "--abort")
+  return { done: "conflict", onto: o.onto, at: base, files, output: rb.out }
 }
 
 /** The project's tests in `dir` (`test`, else what testCommand finds; "none" for none), with the

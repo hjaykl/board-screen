@@ -240,5 +240,7 @@ if (cmd === "follow-up") {
 if (!text) die(`ready needs a summary of what changed\n${USAGE}`, 2)
 which()
 
-// Answered once its reviewer has started, whose worktree may need setting up first.
-await ask({ kind: "ready", issue, ...(block ? { block } : {}), text, id: crypto.randomUUID() })
+// Answered once its reviewer has started, whose worktree may need setting up first, and its branch
+// rebased onto its base, after a fetch of up to 30s with pull requests on (DEV-15260): a conflict
+// there is the answer, so it is worth the wait. Under the agents' own two-minute limit on a command.
+await ask({ kind: "ready", issue, ...(block ? { block } : {}), text, id: crypto.randomUUID() }, 90000)

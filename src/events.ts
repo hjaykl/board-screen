@@ -7,7 +7,8 @@
 // The labels, by kind:
 //   approval       by=jacob                                   Jacob's `a` (actions.ts)
 //   review         author=<reviewer>, verdict, round, to=worker|you
-//   summary        author=<worker>                            `issue ready` (runner.ts)
+//   summary        author=<worker>                            `issue ready` (runner.ts); rebased=<sha>|no,
+//                  rebased.onto and (when not) why: its rebase onto its base before review (DEV-15260)
 //   merged         by=jacob|<reviewer>|none, into, commits, already, pushed; stands=<when> when
 //                  Jacob's approval was from before a fix (src/approval.ts); tests.at=<when> when its
 //                  tests weren't run again, having passed on exactly this code then (DEV-14206)
@@ -24,7 +25,8 @@
 // `into` shows its first line; a failed one without `why` takes it from its text.
 
 import { firstLine, type Reply } from "./model"
-import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PR, PR_EVENT, PUSHED, ROUND, SCOPE, STANDS, TESTS_AT, TO, WHY } from "./labels"
+import { rebasedTail } from "./handoff"
+import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PR, PR_EVENT, PUSHED, REBASED, REBASED_ONTO, ROUND, SCOPE, STANDS, TESTS_AT, TO, WHY } from "./labels"
 
 export type Tone = "good" | "bad" | "warn" | "handOff" | "info"
 
@@ -72,7 +74,8 @@ export function toItem(r: Reply): ThreadItem {
       return ev("?", `${r.who} gave no clear verdict${rebase ? " on the rebase" : ""}${round}`, "warn", { label: "its reply", text: findings })
     }
     case KINDS.handOff:
-      return ev("◑", `${r.who}: ready for review`, "handOff", { label: "summary", text: r.text.trim() })
+      // Rebased onto its base at hand-off, or why not (DEV-15260).
+      return ev("◑", `${r.who}: ready for review${rebasedTail(l[REBASED], l[REBASED_ONTO], l[WHY])}`, "handOff", { label: "summary", text: r.text.trim() })
     case KINDS.merged:
     case KINDS.mergedOld: {
       if (!l[INTO]) return ev("✓", firstLine(r.text), "good", { label: "details", text: rest(r.text) })

@@ -45,7 +45,7 @@ export async function checkout(c: Ctx, issue: Issue, repo: string, branch: strin
 /** Fetches origin in `repo`, for a project with pull requests on (DEV-12755). One that fails
  *  (offline) is said once, until a fetch there works again, and what was fetched last is compared
  *  with: never local main. */
-async function fetched(c: Ctx, repo: string) {
+export async function fetched(c: Ctx, repo: string) {
   try {
     await worktrees.fetchOrigin(repo)
     c.unfetched.delete(repo)

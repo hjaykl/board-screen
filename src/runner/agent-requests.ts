@@ -15,6 +15,8 @@ import { type Ctx } from "./context"
 import { hasRoom, onward, review, reviewerDidntStart, waitForRoom } from "./reviews"
 import { rebaseCheck } from "./rebase"
 import { checkText } from "../rebase"
+import { conflictForWorker, conflictNote, rebasedForWorker, rebasedLabels } from "../handoff"
+import { rebaseAtHandOff } from "./handoff"
 import { evidenceOf, testsLabels } from "./evidence"
 import { logEntryFor, logHandOff } from "./log-entries"
 import { AGENT_ENTRIES, AGENT_ENTRY_MAX, agentEntry } from "../log"
@@ -114,7 +116,9 @@ async function log(c: Ctx, req: Extract<Request, { kind: "log" }>): Promise<stri
  *  moves to In Review. Handed off again while in Jacob's review with nothing changed since the
  *  reviewer read it (agents run it again after answering a question, DEV-10407), the summary is all:
  *  it stays his. A pass of the project's tests the board saw on its code as it is now goes on the
- *  issue (tests.passed, src/runner/evidence.ts). Its answer says so, or why it couldn't. Once it is In Review it is handed off,
+ *  issue (tests.passed, src/runner/evidence.ts). First its branch is rebased onto its base
+ *  (DEV-15260, src/runner/handoff.ts): one that conflicts is refused, back to the worker with the
+ *  files, no review started and nothing posted but a note for Jacob. Its answer says so, or why it couldn't. Once it is In Review it is handed off,
  *  and the answer says so even when what comes next fails (DEV-11390): told it failed, the agent
  *  would hand off again. */
 async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<string> {
@@ -130,8 +134,17 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   const text = req.text.trim()
   if (!text) throw new Error("ready needs a summary of what changed")
   const turn = c.store.labelOf(issue.id, TURN)
-  if (!(await summaryPosted(c, issue, turn, text))) await c.reply(issue.id, text, { [AUTHOR]: issue.agent ?? "agent", [KIND]: KINDS.handOff, ...(turn ? { [REPLY_TURN]: turn } : {}) }, `ready:${req.id}`)
-  if (his && (await reviewedAlready(c, issue))) {
+  const same = his && (await reviewedAlready(c, issue))
+  // Rebased onto its base before anyone reviews it (DEV-15260): a conflict is found now, while the
+  // work is the worker's, and refuses the hand-off: no review, no round, the issue as it was.
+  const rebased = await rebaseAtHandOff(c, issue, same)
+  if (rebased?.done === "conflict") {
+    const branch = c.store.labelOf(issue.id, BRANCH) ?? "its branch"
+    await c.note(issue, conflictNote(issue.agent ?? "its agent", branch, rebased), { [AUTHOR]: "runner" }, `handoff-conflict:${req.id}`)
+    throw new Error(conflictForWorker(branch, rebased))
+  }
+  if (!(await summaryPosted(c, issue, turn, text))) await c.reply(issue.id, text, { [AUTHOR]: issue.agent ?? "agent", [KIND]: KINDS.handOff, ...(turn ? { [REPLY_TURN]: turn } : {}), ...rebasedLabels(rebased) }, `ready:${req.id}`)
+  if (same) {
     c.log(`${issue.key} was handed off again with nothing new since its review: it stays in your review`)
     return "nothing changed since its review, so it stays in Jacob's review, with your summary on its thread"
   }
@@ -148,11 +161,11 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   c.log(`${issue.key} is ready for review`)
   try {
     await toItsReview(c, issue, text, req.id)
-    return handedOff
+    return `${handedOff}${rebasedForWorker(rebased)}`
   } catch (err) {
     const why = (err as Error).message
     c.fail(`${issue.key} is In Review, but what comes after its hand-off didn't work: ${why}`)
-    return `${handedOff}, so don't hand off again. What comes next didn't work, and Jacob has been told: ${why}`
+    return `${handedOff}, so don't hand off again. What comes next didn't work, and Jacob has been told: ${why}${rebasedForWorker(rebased)}`
   }
 }
 

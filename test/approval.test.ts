@@ -149,6 +149,13 @@ function board(settings: Labels = {}, extra: Labels = {}, others: ReturnType<typ
     },
     /** The worker's turn (the one the merge error or the findings opened) ends with `issue ready`. */
     async handOff() {
+      // At work until it hands off: left "done" from its last turn, the turn the merge error opened
+      // would end at once and land again (DEV-14988), racing this hand-off.
+      // (Only in a turn: starting work in Jacob's review would ask for changes.)
+      if (store.labels("9")["turn.at"]) {
+        worker("working")
+        await runner.tick()
+      }
       enqueue({ kind: "ready", issue: "", block: "block:w", text: "Fixed it.", id: `h${store.posted.length}` }, state)
       await runner.tick()
       worker("done")
@@ -417,8 +424,10 @@ test("with pull requests turned on meanwhile, the passed fix goes to its pull re
 
 // ---- DEV-10407: a second hand-off of reviewed work, and the answer to an approval note
 
-/** An issue its worker hands off for the first time, from In Progress. */
+/** An issue its worker hands off for the first time, from In Progress, its branch already on main
+ *  (a hand-off that conflicts with main is refused: DEV-15260). */
 function working() {
+  resolve()
   const b = board()
   b.labels.status = "progress"
   for (const k of ["review", "waiting"] as const) delete b.labels[k]
@@ -544,7 +553,10 @@ test("the reviewer's approval, with Jacob's review off, also gets a rebase revie
   const b = board({ "review.you": "off" })
   b.store.relabel("9", { status: "progress", review: undefined, waiting: undefined }) // its worker at work
   await b.runner.tick()
+  // main's change lands while the reviewer reads: at hand-off it would have been caught (DEV-15260).
+  git(repo, "reset", "-q", "--hard", "HEAD~1")
   await b.handOff()
+  commit(repo, "a", "main's\n")
   expect(b.labels).toMatchObject({ review: "agent", "review.round": "1" })
   await b.verdict("VERDICT: approve") // its landing conflicts
   expect(b.labels).toMatchObject({ status: "progress", "approved.fails": "1" })

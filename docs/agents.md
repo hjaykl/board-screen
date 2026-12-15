@@ -356,7 +356,10 @@ fixes, and a morning run on a schedule.
 Finishing is said on purpose. The brief teaches the agent `bin/issue ready "what changed"` (by
 its full path, through the link to the runner's own checkout, `<state>/runner-checkout/bin/issue`,
 after the runner's overrides, `BOARD_SCREEN_STATE=<dir> …`, when it has a state folder of its own): its summary is posted to the thread and the issue moves to
-In Review, where the reviewer takes it ([review.md](review.md)). After an approved landing's rebase
+In Review, where the reviewer takes it ([review.md](review.md)). First its branch is rebased onto
+its base: a rebase that conflicts is undone and the hand-off refused, its answer naming the files
+to resolve before handing off again, with no review started and no round counted ([Rebased at
+hand-off](review.md#rebased-at-hand-off), DEV-15260). After an approved landing's rebase
 conflicted, the worker is told to hand off only the rebase: a hand-off with the approved commits'
 commits exactly as git would rebase them lands without a review, one that differs in the conflicts
 and at most a few small edits beyond them, which main's changes made necessary, gets a rebase review

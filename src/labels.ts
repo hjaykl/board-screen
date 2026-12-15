@@ -249,6 +249,11 @@ export const ORDER = "order" as const
 export const TARGET = "target" as const
 /** On a hand-off, the turn it was posted in (its TURN), so the same one isn't posted twice in it. */
 export const REPLY_TURN = "turn" as const
+/** On a hand-off, its rebase onto its base before review (DEV-15260, src/handoff.ts): the base's
+ *  commit it was rebased onto, or `no` (WHY says why), and the base as named (main, origin/main, a
+ *  parent's branch). None when there was nothing to rebase. */
+export const REBASED = "rebased" as const
+export const REBASED_ONTO = "rebased.onto" as const
 
 // ---- the daily log (DEV-133, src/log.ts): a thread a day in the log channel; PROJECT and AUTHOR too
 

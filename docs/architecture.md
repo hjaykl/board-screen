@@ -207,15 +207,17 @@ dotfiles and board-screen land separately. That fallback goes once the dotfiles 
 ## What it needs from GitHub
 
 Pull requests go through the `gh` CLI (`src/github.ts`), logged in as Jacob: no token in our config,
-no new dependency. For each repo that an open issue of a project with pull requests on names (today
-`review.team`; `prs=on` after DEV-12608), the runner reads the repo's `origin` once and asks
+no new dependency. For each repo that an open issue of a project with pull requests on names (`prs=on`),
+the runner reads the repo's `origin` once and asks
 `gh auth status --hostname <its host>`, in the background (`src/runner/github.ts`). What's missing
 (a login, the token's `repo` scope, a GitHub origin) is said in its tab and kept in its heartbeat
 (`github`), each with its fix, which the screen's top line shows after what the dotfiles lack and a
-failing runner's error (`◌ gh isn't logged in to github.com · gh auth login`). It isn't the runner's
-error. What's missing is looked at again every 5 minutes, so a login made meanwhile clears the line
+failing runner's error (`◌ gh isn't logged in to github.com · gh auth login`), for as long as an
+open issue of such a project still names that repo or host: one done, or its project's pull requests
+turned off, drops out at the next look. It isn't the runner's error. What's missing is looked at again every 5 minutes, so a login made meanwhile clears the line
 by itself; once all is well it isn't asked again. A host `gh` can't reach (the network down at
-start: `gh auth status` then calls the token invalid) is called nothing, and asked again 30 s later,
+start: `gh auth status` then calls the token invalid; or a `gh` killed by its 60 s timeout, 143 with
+nothing said) is called nothing, and asked again 30 s later,
 as the dotfiles' check does when Rex can't answer.
 
 An SSO 403 (the org wants the token authorised again) backs `gh` off for that org (host and owner),

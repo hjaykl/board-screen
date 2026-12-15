@@ -5,10 +5,10 @@
 
 import { expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync } from "node:fs"
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { BACK_OFF, checksSay, GhError, GitHub, latestChecks, latestReviews, parseRemote, repoArg, runGh, type GhRun, type Repo } from "../src/github"
+import { BACK_OFF, checksSay, GhError, ghRunner, GitHub, latestChecks, latestReviews, parseRemote, repoArg, runGh, type GhRun, type Repo } from "../src/github"
 import { readStatus } from "../src/requests"
 import { Runner } from "../src/runner"
 import { GH_AGAIN } from "../src/runner/github"
@@ -348,6 +348,23 @@ test("under test, the real gh is test/preload.ts's, which fails", async () => {
   expect(r.stderr).toContain("isn't reachable from tests")
 })
 
+test("a gh killed by its timeout is unreachable, not logged out", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "board-gh-slow-"))
+  const slow = join(dir, "gh")
+  writeFileSync(slow, "#!/bin/sh\nsleep 5\n")
+  chmodSync(slow, 0o755)
+  const run = ghRunner(100, slow)
+  const r = await run(["auth", "status"])
+  expect(r.code).not.toBe(0)
+  expect(r.stderr).toContain("gh timed out after 0.1s")
+  await expect(new GitHub(run).authStatus("github.com")).rejects.toMatchObject({ trouble: "unreachable" })
+  await expect(new GitHub(run).prView(REPO, 1)).rejects.toMatchObject({ trouble: "unreachable" })
+  // A fake's bare 143, with nothing said, reads the same.
+  const killed: GhRun = async () => ({ code: 143, stdout: "", stderr: "" })
+  await expect(new GitHub(killed).authStatus("github.com")).rejects.toMatchObject({ trouble: "unreachable" })
+  await expect(new GitHub(killed).prView(REPO, 1)).rejects.toMatchObject({ trouble: "unreachable" })
+})
+
 // ---- the runner's start check
 
 function gitRepo(origin: string | null) {
@@ -366,7 +383,7 @@ const looks = async (r: Runner, ok: () => boolean) => {
   }
 }
 
-function prRunner(repos: Record<string, string>, auth: (host: string) => { code: number; stdout?: string }, settings: Record<string, string> = { "review.team": "on" }) {
+function prRunner(repos: Record<string, string>, auth: (host: string) => { code: number; stdout?: string }, settings: Record<string, string> = { prs: "on" }) {
   const state = mkdtempSync(join(tmpdir(), "board-gh-state-"))
   const store = new FakeStore([project("p1", "sandbox", settings), task("10", { project: "sandbox", repo: "app" }), task("11", { project: "sandbox", repo: "lib", status: "done" })])
   const asked: string[] = []
@@ -375,7 +392,7 @@ function prRunner(repos: Record<string, string>, auth: (host: string) => { code:
     return { stdout: "", stderr: "", ...auth(args[3]!) }
   })
   const r = new Runner(store, { profiles: {}, reviewer: "reviewer", repos, cwd: state }, state, join(state, "wt"), { listAgents: async () => [], waits: [], dotfiles: async () => [], github })
-  return { r, state, asked }
+  return { r, state, asked, store }
 }
 
 test("the runner checks gh's login once for each host of an open issue's repo in a project with pull requests on", async () => {
@@ -473,4 +490,32 @@ test("a login made after the runner started clears the top line by itself, a few
   await r.look([], Date.now() + 10 * GH_AGAIN.missing)
   await Bun.sleep(20)
   expect(asked).toHaveLength(2)
+})
+
+test("what's missing is said only while an open issue of a project with pull requests on names its repo", async () => {
+  const { r, state, store } = prRunner({ app: gitRepo("git@github.com:hjaykl/app.git") }, () => ({ code: 1 }))
+  const err = console.error
+  console.error = () => {}
+  try {
+    await looks(r, () => readStatus(state)?.github?.length === 1)
+  } finally {
+    console.error = err
+  }
+  store.relabel("10", { status: "done" })
+  await r.tick()
+  expect(readStatus(state)?.github).toEqual([])
+})
+
+test("a repo with no GitHub origin drops out of the heartbeat with its project's pull requests turned off", async () => {
+  const { r, state, store } = prRunner({ app: gitRepo(null) }, () => ({ code: 0 }))
+  const err = console.error
+  console.error = () => {}
+  try {
+    await looks(r, () => readStatus(state)?.github?.length === 1)
+  } finally {
+    console.error = err
+  }
+  store.put(project("p1", "sandbox", {}))
+  await r.tick()
+  expect(readStatus(state)?.github).toEqual([])
 })

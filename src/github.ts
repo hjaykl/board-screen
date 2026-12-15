@@ -230,24 +230,38 @@ export type GhRun = (args: string[], o?: { input?: string }) => Promise<{ code: 
 
 const GH_TIMEOUT = 60000
 
-/** The real gh: no prompts (it runs with no one at the keyboard), no update notice, no colour. Code
- *  127 when it isn't on the PATH. */
-export const runGh: GhRun = async (args, o = {}) => {
-  let p
-  try {
-    p = Bun.spawn(["gh", ...args], {
-      stdin: o.input === undefined ? "ignore" : new Blob([o.input]),
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: GH_TIMEOUT,
-      env: { ...withoutBoard(process.env), GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", GH_SPINNER_DISABLED: "1", NO_COLOR: "1", CLICOLOR: "0" },
-    })
-  } catch {
-    return { code: 127, stdout: "", stderr: "gh isn't on the PATH" }
+/** A gh run with `timeout` (ms), from `bin` (tests point it at a script). No prompts (it runs with no
+ *  one at the keyboard), no update notice, no colour. Code 127 when it isn't on the PATH. One killed
+ *  by the timeout exits 143 with nothing said, so it's given stderr that says it timed out, which
+ *  reads as `unreachable`, not as logged out. */
+export function ghRunner(timeout = GH_TIMEOUT, bin = "gh"): GhRun {
+  return async (args, o = {}) => {
+    let p
+    try {
+      p = Bun.spawn([bin, ...args], {
+        stdin: o.input === undefined ? "ignore" : new Blob([o.input]),
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout,
+        env: { ...withoutBoard(process.env), GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", GH_SPINNER_DISABLED: "1", NO_COLOR: "1", CLICOLOR: "0" },
+      })
+    } catch {
+      return { code: 127, stdout: "", stderr: "gh isn't on the PATH" }
+    }
+    const said = Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()])
+    const code = await p.exited
+    if (p.signalCode || p.killed) {
+      // A child it left may hold its output open: what it said by now, or nothing.
+      const [stdout, stderr] = await Promise.race([said, Bun.sleep(500).then(() => ["", ""])])
+      return { code, stdout, stderr: `gh timed out after ${timeout / 1000}s\n${stderr}` }
+    }
+    const [stdout, stderr] = await said
+    return { code, stdout, stderr }
   }
-  const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return { code, stdout, stderr }
 }
+
+/** The real gh, killed after a minute. */
+export const runGh: GhRun = ghRunner()
 
 /** Why a call failed. `missing`: no gh; `unreachable`: GitHub couldn't be reached or failed (the
  *  network, a timeout, a 5xx): nothing is known, ask later; `auth`: not logged in (or the login
@@ -270,9 +284,13 @@ export class GhError extends Error {
  *  (offline, `gh auth status` says the token is invalid, with this on a later line), a timeout, a 5xx. */
 const UNREACHABLE = /error connecting to|dial tcp|no such host|i\/o timeout|connection (refused|reset)|network is unreachable|TLS handshake timeout|context deadline exceeded|timed out|HTTP 5\d\d/i
 
+/** A gh ended by a signal (143 is the timeout's SIGTERM) without a word: nothing is known. */
+const killed = (code: number, said: string) => code > 128 && !said.trim()
+
 /** What kind of failure gh's stderr describes. */
 function troubleOf(code: number, stderr: string): Trouble {
   if (code === 127) return "missing"
+  if (killed(code, stderr)) return "unreachable"
   if (/SAML|single sign-on|\bSSO\b/i.test(stderr)) return "sso"
   if (/rate limit|HTTP 429/i.test(stderr)) return "rate"
   if (UNREACHABLE.test(stderr)) return "unreachable"
@@ -323,7 +341,7 @@ export class GitHub {
     const h = host === "github.com" ? "" : ` -h ${host}`
     const r = await this.run(["auth", "status", "--hostname", host])
     if (r.code === 127) return "gh isn't on the PATH"
-    if (r.code !== 0 && UNREACHABLE.test(`${r.stdout}\n${r.stderr}`)) throw new GhError("unreachable", `couldn't reach ${host}: ${firstLine(r.stderr || r.stdout)}`)
+    if (r.code !== 0 && (UNREACHABLE.test(`${r.stdout}\n${r.stderr}`) || killed(r.code, r.stdout + r.stderr))) throw new GhError("unreachable", `couldn't reach ${host}: ${r.stderr.trim() || r.stdout.trim() ? firstLine(r.stderr || r.stdout) : `gh ended with ${r.code}`}`)
     if (r.code !== 0) return `gh isn't logged in to ${host} · gh auth login${h}`
     const scopes = r.stdout.match(/Token scopes:\s*(.*)/)?.[1]
     if (scopes !== undefined && !/'repo'/.test(scopes)) return `gh's token for ${host} lacks repo · gh auth refresh${h} -s repo`

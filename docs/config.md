@@ -31,7 +31,8 @@ even with the project's pull requests off (DEV-12806): agents' briefs say the ru
 with the board's key, the reviewer makes a break of it a finding, and `push=true` checks what it
 would push first ([review.md](review.md#the-board-stays-private)). Off unless it says (Jacob's own
 repos name their issues' keys, as board-screen's commits do); anything but `true` or `false` is
-refused. A project with pull requests on gets all that whatever its repo says.
+refused. It goes by the folder: an issue with no `repo` label working in that folder (the config's
+`cwd`) is private too. A project with pull requests on gets all that whatever its repo says.
 
 `reviewer` is the profile that reviews (`R`); left out, a profile named `reviewer`, else
 `defaultProfile`. Make it another model or harness than the workers', for a second opinion. `R`'s

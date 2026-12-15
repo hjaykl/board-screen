@@ -217,7 +217,8 @@ its PR stage, whose agents commit all the same and where `push=true` pushes main
   push of main (`pushLeaks` in `src/land.ts`, DEV-12806): after the rebase and before the tests,
   every commit the push would send that the remote's main hasn't, the rebased branch's the worker's,
   the rest of local main's Jacob's (as below); a branch its agent already merged into main is all
-  local main's. Without `push=true` nothing is pushed, so nothing is checked: the briefs' rule is
+  local main's. With no `origin/<main>` here (a remote with no main yet, or never fetched) all of
+  main's history is checked, since the push may send it all. Without `push=true` nothing is pushed, so nothing is checked: the briefs' rule is
   what keeps a key out of local main. A hit pushes nothing: it is a failed landing that is the worker's to fix, back
   to In Progress (`**Approved, but it can't go to a pull request**: it names the board: DEV-31 in
   src/a.ts:3 in commit 1a2b3c4, and 2 more. Nothing was pushed.`, or `but it can't be pushed to the

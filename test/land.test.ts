@@ -554,7 +554,7 @@ test("in a team's repo, work that names the board isn't pushed by push=true: bac
   commit(wt, "c", "// DEV-31\n", "Retry the fetch")
   const main = git(repo, "rev-parse", "main")
   const b = board({ repo: "work" }, { push: "true" })
-  const r = new Runner(b, { ...CONFIG(tmp), repos: { work: repo }, privateRepos: ["work"] })
+  const r = new Runner(b, { ...CONFIG(tmp), repos: { work: repo }, privateRepos: [repo] })
   await r.approve(b.issue("1"), repo)
   await r.landed()
   expect(b.labels("1")).toMatchObject({ status: "progress", approved: "jacob", "approved.fails": "1", waiting: "you" })
@@ -565,11 +565,44 @@ test("in a team's repo, work that names the board isn't pushed by push=true: bac
   expect(git(repo, "rev-parse", "main")).toBe(main)
 })
 
+test("an issue with no repo label, working in a private repo's folder (the config's cwd), is checked too", async () => {
+  origin()
+  commit(wt, "c", "// DEV-31\n", "Retry the fetch")
+  const b = board({}, { push: "true" })
+  const r = new Runner(b, { ...CONFIG(repo), repos: { work: repo }, privateRepos: [repo] })
+  await r.approve(b.issue("1"), repo)
+  await r.landed()
+  expect(b.labels("1").status).toBe("progress")
+  expect(b.posted.at(-1)!.text).toStartWith("**Approved, but it can't be pushed to the team**")
+})
+
+test("with no origin/main here, push=true checks all of main: the push may send it all", async () => {
+  const bare = join(tmp, `unfetched-${n}.git`)
+  git(tmp, "init", "-q", "--bare", "-b", "main", bare)
+  git(repo, "remote", "add", "origin", bare) // never pushed to nor fetched: no origin/main
+  commit(repo, "local", "x\n", "DEV-9: on local main")
+  const e = await land({ root, repo, branch: "issue-1", push: true, leaks: RULES, test: "none" }).catch((e) => e)
+  expect(e.step).toBe("inherited")
+  expect(e.message).toContain("there's no origin/main here, so all of main was checked")
+  expect(git(bare, "branch", "--list")).toBe("") // nothing pushed
+
+  // The branch already on main, merged by its agent: main is checked all the same.
+  git(repo, "merge", "-q", "--ff-only", "issue-1")
+  const e2 = await land({ root, repo, branch: "issue-1", push: true, leaks: RULES, test: "none" }).catch((e) => e)
+  expect(e2.step).toBe("inherited")
+  expect(git(bare, "branch", "--list")).toBe("")
+
+  // A worker's own commit is still the worker's.
+  const w2 = (await ensure(repo, "issue-2", null, root))!.path
+  commit(w2, "d", "// OPS-4\n", "more")
+  expect((await land({ root, repo, branch: "issue-2", push: true, leaks: RULES, test: "none" }).catch((e) => e)).step).toBe("leak")
+})
+
 test("a repo that isn't a team's lands with push=true as before, whatever its commits say", async () => {
   const bare = origin()
   commit(wt, "c", "// DEV-31\n", "DEV-31: retry the fetch")
   const b = board({ repo: "mine" }, { push: "true" })
-  const r = new Runner(b, { ...CONFIG(tmp), repos: { mine: repo, work: tmp }, privateRepos: ["work"] })
+  const r = new Runner(b, { ...CONFIG(tmp), repos: { mine: repo, work: tmp }, privateRepos: [tmp] })
   await r.approve(b.issue("1"), repo)
   await r.landed()
   expect(b.labels("1").status).toBe("done")

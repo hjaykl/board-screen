@@ -121,7 +121,7 @@ test("a name taken only on the remote is taken; with pull requests off the remot
 // and the branch stays issue-<n>, which stays local.
 test("in a repo the config calls a team's, with pull requests off, the brief has the rule and not the board's key", async () => {
   const w = world({})
-  await start(w.runner(undefined, ["proj"]))
+  await start(w.runner(undefined, [w.repo]))
   expect(w.store.labels("7").branch).toBe("issue-7")
   const brief = spawned[0]!.brief!
   expect(brief).toStartWith("You're working on: Add a retry to the poll\n\n")
@@ -131,7 +131,7 @@ test("in a repo the config calls a team's, with pull requests off, the brief has
 
 test("in a repo the config doesn't call a team's, with pull requests off, the brief is as before", async () => {
   const w = world({})
-  await start(w.runner(undefined, ["other"]))
+  await start(w.runner(undefined, ["/elsewhere"]))
   expect(spawned[0]!.brief).toStartWith("You're working on DEV-7: Add a retry to the poll")
   expect(spawned[0]!.brief).not.toContain("the board is private")
 })

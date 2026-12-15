@@ -225,8 +225,10 @@ export async function leakCheck(o: { repo: string; branch: string; rules: LeakRu
  *  push would send that the remote's main hasn't. The branch's own, rebased (`was..to`), are the
  *  worker's to fix (step `leak`, `base` where they start); what local main had already (`was`) that
  *  the remote hasn't would go too, but is Jacob's (step `inherited`). `to` null: the branch is on
- *  main already, so only main is pushed, and all of it is inherited. A remote with no main yet is
- *  checked against local main only, as leakCheck is. Step `repo` when git can't say. */
+ *  main already, so only main is pushed, and all of it is inherited. With no `<remote>/<main>` here
+ *  (a remote with no main yet, or one never fetched) the push may send all of main's history, so all
+ *  of it is checked: a hit there is Jacob's, who can fetch if the remote has it. Step `repo` when git
+ *  can't say. */
 async function pushLeaks(repo: string, rules: LeakRules, remote: string, base: string, was: string, to: string | null): Promise<void> {
   const theirs = `refs/remotes/${remote}/${base}`
   const onRemote = (await git(repo, "rev-parse", "--verify", "--quiet", theirs)).code === 0
@@ -234,9 +236,9 @@ async function pushLeaks(repo: string, rules: LeakRules, remote: string, base: s
     const own = await readLeaks(repo, rules, to, "--not", was, ...(onRemote ? [theirs] : []))
     if (own.length) throw new LandError("leak", leakSummary(own), leakList(own), base)
   }
-  if (!onRemote) return
-  const inherited = await readLeaks(repo, rules, was, "--not", theirs)
-  if (inherited.length) throw new LandError("inherited", `${base} has commits that aren't on ${remote} and would be pushed with it, and ${leakSummary(inherited)}`, leakList(inherited))
+  const inherited = await readLeaks(repo, rules, was, ...(onRemote ? ["--not", theirs] : []))
+  const unknown = onRemote ? "" : ` (there's no ${remote}/${base} here, so all of ${base} was checked: fetch ${remote} if it has ${base})`
+  if (inherited.length) throw new LandError("inherited", `${base} has commits that aren't on ${remote} and would be pushed with it, and ${leakSummary(inherited)}${unknown}`, leakList(inherited))
 }
 
 /** The leaks in each commit of `range`, read one commit at a time: its message, then (after a NUL,

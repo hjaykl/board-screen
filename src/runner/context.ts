@@ -242,9 +242,10 @@ export class Ctx {
   stagesFor = (issue: Issue): Stages => stagesOf((k) => this.store.projectLabel(this.projectOf(issue), k))
 
   /** Whether the board stays private in the issue's work: its project has pull requests on
-   *  (DEV-12676), or its repo is a team's (`private: true` in the config, DEV-12806), where a work
+   *  (DEV-12676), or its repo is a team's (`private: true` in the config, DEV-12806: by the folder it works in, so an issue with no repo
+   *  label in that folder too), where a work
    *  repo's agents commit before there is a PR stage and push=true pushes main to the team. */
-  isPrivate = (issue: Issue): boolean => this.stagesFor(issue).prs || !!this.config.privateRepos?.includes(this.repoName(issue) ?? "")
+  isPrivate = (issue: Issue): boolean => this.stagesFor(issue).prs || !!this.config.privateRepos?.includes(this.repoOf(issue))
   /** Where the board stays private (isPrivate): the keys of the board's teams and the issue's Linear
    *  key, for the briefs and notes that tell an agent the rule. Null elsewhere. */
   privateFor = (issue: Issue): Private | null => (this.isPrivate(issue) ? { keys: this.store.teams.map((t) => t.key), linear: this.store.labelOf(issue.id, LINEAR) } : null)

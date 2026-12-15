@@ -31,8 +31,10 @@ import { andList, type Team } from "./model"
 import { defaultSlots } from "./slots"
 
 /** `repos`: each repo's folder, by name. `hooks`: the hooks a repo's config entry names, by its
- *  folder (the repo's own .board scripts come first: src/hooks.ts). `privateRepos`: the names of the
- *  repos whose entry says `private: true`, a team's, where the board stays private (DEV-12806). */
+ *  folder (the repo's own .board scripts come first: src/hooks.ts). `privateRepos`: the folders of the
+ *  repos whose entry says `private: true`, a team's, where the board stays private (DEV-12806); by
+ *  folder, as `hooks` is, so an issue with no repo label working in the same folder (the config's
+ *  cwd) is private too. */
 export type Config = { teams: Team[]; profiles: Record<string, Profile>; defaultProfile: string; reviewer: string; keeper: string; repos: Record<string, string>; hooks?: Record<string, RepoHooks>; privateRepos?: string[]; cwd: string; log: LogConfig; testSlots: number; branchPrefix?: string; linear?: LinearConfig }
 
 /** Where Linear's issues land: by Linear team key, the board team's key and the project (if any);
@@ -145,8 +147,8 @@ export function repoProblem(config: Pick<Config, "repos">, repo: string | null, 
 
 const untilde = (p: string) => (p === homedir() || p.startsWith(`${homedir()}/`) ? `~${p.slice(homedir().length)}` : p)
 
-/** The config's repos: a folder each, the hooks an entry names (by folder), and the names of those
- *  whose entry says `private: true` (DEV-12806). */
+/** The config's repos: a folder each, the hooks an entry names (by folder), and the folders of
+ *  those whose entry says `private: true` (DEV-12806). */
 export function readRepos(entries: Record<string, RepoEntry>, path = "the config") {
   const repos: Record<string, string> = {}
   const hooks: Record<string, RepoHooks> = {}
@@ -163,7 +165,7 @@ export function readRepos(entries: Record<string, RepoEntry>, path = "the config
     if (Object.keys(h).length) hooks[repos[name]] = h
     // a typo here would leave a team's repo unchecked, so anything but true or false is refused
     if (e.private !== undefined && typeof e.private !== "boolean") throw new Error(`${path}: repos.${name}.private is neither true nor false`)
-    if (e.private) privateRepos.push(name)
+    if (e.private) privateRepos.push(repos[name])
   }
   return { repos, hooks, privateRepos }
 }

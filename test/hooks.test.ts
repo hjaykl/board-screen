@@ -71,7 +71,7 @@ test("a repo's config entry is its folder, or { path, worktreeSetup, private }",
   expect(readRepos({ a: "/x/a", b: { path: "/x/b", worktreeSetup: "uv sync" }, c: { path: "/x/c" }, w: { path: "/x/w", private: true }, o: { path: "/x/o", private: false } })).toEqual({
     repos: { a: "/x/a", b: "/x/b", c: "/x/c", w: "/x/w", o: "/x/o" },
     hooks: { "/x/b": { worktreeSetup: "uv sync" } },
-    privateRepos: ["w"],
+    privateRepos: ["/x/w"],
   })
   expect(() => readRepos({ d: {} as any })).toThrow("repos.d names no path")
   // a typo mustn't leave a team's repo unchecked

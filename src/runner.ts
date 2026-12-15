@@ -83,7 +83,7 @@ import { pinnedLink } from "./checkout"
 import { done, pending, stateDir, writeAnswer, writeStatus, type Request } from "./requests"
 import { threadMarkdown } from "./thread"
 import { landedCommits, maxAgents, repoRefusedText, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
-import { catchUp, doneBrief, doneWhere, followUpText, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
+import { doneBrief, doneWhere, followUpText, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
 import { approvalNoteForWorker, cantReview, findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
 import { forGood, persist, WAITS, whyOf, WriteError } from "./writes"
@@ -99,11 +99,10 @@ import { askedReview, onward, review, reviews } from "./runner/reviews"
 import { approve, unstick } from "./runner/landing"
 import { keepResume, turns } from "./runner/turns"
 import { autostart, blockerWork, start, startFacts } from "./runner/starts"
+import { catchUp, resurrect } from "./runner/resurrect"
 import { ASKED_TO, Ctx, defaultDeps, ISSUE_CLI, onceStarted, refusal, TURN_NOTE, WAITING, waitsForYou, yourReview, type RunnerConfig, type RunnerDeps } from "./runner/context"
 
 export type { RunnerDeps }
-
-const CATCH_UP_FOR = 120_000 // how long a brought-back agent's pane may take to be listed, for what Jacob wrote meanwhile
 
 export class Runner {
   private c: Ctx
@@ -226,7 +225,7 @@ export class Runner {
     await this.step("complete Done issues", () => settle(this.c, now))
     await this.step("start waiting agents", () => autostart(this.c))
     await this.step("follow the reviews", () => reviews(this.c, now))
-    await this.step("catch up agents brought back", () => this.catchUp(now))
+    await this.step("catch up agents brought back", () => catchUp(this.c, now))
     await this.step("work through the queue", () => this.queue())
     await this.step("clear up after Done issues", () => clearLeftover(this.c, now))
   }
@@ -273,13 +272,13 @@ export class Runner {
     if (req.kind === "clearUp") return clearUp(this.c, issue, req.cwd)
     if (req.kind === "review") return askedReview(this.c, issue, req.cwd)
     if (req.kind === "approve") return approve(this.c, issue, req.cwd, req.drop)
-    if (req.kind === "resurrect") return this.resurrect(issue, req.cwd)
+    if (req.kind === "resurrect") return resurrect(this.c, issue, req.cwd)
     const block = this.c.blockOf(issue)
     if (!block || !this.c.rows.has(block)) {
       // A Done issue's, cleared up between his writing and now: it comes back with what he wrote,
       // which is in the thread, as if its tab had been gone already.
       const back = req.kind === "send" && issue.status === "done" && !this.c.store.labelOf(issue.id, "followed") && parseResume(this.c.store.labelOf(issue.id, RESUME))
-      if (back) return this.resurrect(issue, this.c.repoOf(issue))
+      if (back) return resurrect(this.c, issue, this.c.repoOf(issue))
       throw new Error(`${issue.key}'s agent isn't running`)
     }
     if (req.kind !== "send" && req.kind !== "command") throw new Error(`no request ${(req as { kind: string }).kind}`) // a newer version's: refused, not sent as a message
@@ -459,99 +458,6 @@ export class Runner {
   /** The starts in flight, for tests and for a clean stop. */
   started = () => Promise.all(this.c.starts.values()).then(() => undefined)
 
-  /** Brings back the issue's agent whose tab closed, in the same conversation: its resume command
-   *  (label resume) in a new tab named after the issue, in the project's session and the issue's
-   *  worktree (made again, and set up, when it's gone), told what Jacob wrote while it was down.
-   *  A pane that's still open is only brought into view. In the background, as a start is. */
-  private resurrect(issue: Issue, cwd: string) {
-    // Jacob wrote again while it's coming back (a Done issue's agent comes back on every write,
-    // DEV-828): that message goes to it once it's up (catchUp), not to a second one.
-    // So does one written after it came back but before Rex lists its new pane.
-    if (this.c.starts.has(issue.id) || this.c.catchUps.has(issue.id)) return void this.c.log(`${issue.key}'s agent is already coming back: what Jacob wrote meanwhile goes to it once it's up`)
-    const job = this.bringBack(issue, cwd)
-      .then(() => void this.c.catchUps.set(issue.id, Date.now()))
-      .catch((err) => this.c.fail(`couldn't resurrect ${issue.key}'s agent: ${(err as Error).message}`))
-      .finally(() => this.c.starts.delete(issue.id))
-    this.c.starts.set(issue.id, job)
-  }
-
-  /** Sends each just-brought-back agent what Jacob wrote after its first message was made (while
-   *  its worktree was set up and its tab opened): his replies after sent.upto, once its pane is
-   *  listed, as a message he sent (a turn, sent.upto moved on). */
-  async catchUp(now = Date.now()) {
-    for (const [id, since] of this.c.catchUps) {
-      const issue = this.c.store.find(id)
-      const block = issue ? this.c.blockOf(issue) : null
-      if (!issue || !block || now - since > CATCH_UP_FOR) {
-        this.c.catchUps.delete(id)
-        continue
-      }
-      if (!this.c.rows.has(block)) continue
-      // Forgotten only once the board has taken it: a look that can't read or label leaves it to the next.
-      let missed: ReturnType<typeof unsent>
-      try {
-        missed = unsent(await this.c.store.thread(id), this.c.store.labelOf(id, SENT_UPTO))
-        if (missed.length) await this.c.store.label(id, { [TURN]: this.c.store.labelOf(id, TURN) ?? new Date(now).toISOString() }, WAITING)
-      } catch (err) {
-        if (forGood(err)) this.c.catchUps.delete(id)
-        await this.c.notTaken(issue, `catch-up:${id}:${since}`, `send ${issue.key}'s agent what you wrote while it came back`, err)
-        continue
-      }
-      this.c.catchUps.delete(id)
-      if (!missed.length) continue
-      const text = missed.map((m) => m.text.trim()).join("\n\n")
-      void message(this.c, issue, block, { kind: "send", issue: id, text, upto: missed.at(-1)!.id }).catch((err) => this.c.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
-      this.c.log(`sent ${issue.key}'s agent ${missed.length} message${missed.length === 1 ? "" : "s"} written while it came back`)
-    }
-  }
-
-  private async bringBack(issue: Issue, cwd: string) {
-    const block = this.c.blockOf(issue)
-    // Only a pane its agent still runs in is brought into view. One left at a shell (the agent
-    // exited, or Rex restored the pane without it) gets the resume line typed in, below.
-    if (block && this.c.rows.has(block)) {
-      await this.c.deps.focusBlock(block)
-      return this.c.log(`${issue.key}'s agent is still running: brought it into view`)
-    }
-    const command = parseResume(this.c.store.labelOf(issue.id, RESUME))
-    if (!command) throw new Error("it has no conversation to resume (A re-assigns it)")
-    this.c.mustHaveRepo(issue)
-    const branch = this.c.store.labelOf(issue.id, "branch")
-    // A Done issue's (DEV-828) comes back on its branch while that's there, else in the main checkout.
-    const done = issue.status === "done"
-    const where = done ? doneWhere(!!branch && (await worktrees.hasBranch(cwd, branch))) : branch ? "worktree" : null
-    const wt = where === "worktree" ? await checkout(this.c, issue, cwd, branch!, parentBranch(issue), "the agent") : null
-    const home = where === "main" ? ((await worktrees.mainCheckout(cwd)) ?? cwd) : cwd
-    const replies = await this.c.store.thread(issue.id)
-    const missed = unsent(replies, this.c.store.labelOf(issue.id, SENT_UPTO))
-    const unmerged = done && branch && where === "worktree" ? ((await worktrees.unmerged(cwd, branch).catch(() => null))?.commits ?? 0) : 0
-    const text = done && missed.length ? doneBrief({ key: issue.key, branch, where: where!, dir: wt?.path ?? home, unmerged, messages: missed, cli: ISSUE_CLI }) : catchUp(missed)
-    let file: string | null = null
-    if (text) {
-      const dir = join(this.c.stateDir ?? stateDir(), "prompts")
-      mkdirSync(dir, { recursive: true })
-      file = join(dir, `${issue.id}-${Date.now()}.md`)
-      writeFileSync(file, text)
-    }
-    const dir = wt?.path ?? home
-    const line = resumeShell(command, file)
-    // Typed into its old pane only when a shell runs in front there; an agent Rex's list missed, any
-    // other program, or not knowing gets a new tab, and the old pane is left as it is.
-    const atShell = !!block && isShell(await this.c.deps.foreground(block).catch(() => null))
-    const reused = atShell && (await this.c.deps.typeInto(block!, inPane(dir, line)))
-    const r = reused ? { block_id: block! } : await this.c.openTab(() => this.c.deps.resume({ agent: command[0]!, cwd: dir, label: issue.key, line, session: sessionName(issue, this.c.parentOf(issue)) }))
-    // Its first message opens a turn, as a sent one does; without one it waits for Jacob.
-    const upto = missed.at(-1)?.id
-    const status = onceStarted(issue.status)
-    // A Done issue's (DEV-828) is labelled back, so what it answers comes to Home though it stays Done,
-    // and seen.at says Jacob was just there (he wrote), which is what its quiet while counts from.
-    const set = { "rex.block": r.block_id, status, ...(text ? { [TURN]: new Date().toISOString() } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), ...(done ? { [BACK]: "yes", [SEEN]: new Date().toISOString() } : {}) }
-    const unset = [...(text ? WAITING : [TURN]), ...(done ? [LEFTOVER, LEFTOVER_AT] : [])]
-    // Its old pane isn't the runner's to close, whatever the board says.
-    await (reused ? this.c.label(issue.id, set, unset) : this.c.attach(issue, r, set, unset))
-    this.c.log(`resurrected ${issue.key}'s agent${reused ? " in its open pane" : ""}${missed.length ? `, with ${missed.length} message${missed.length === 1 ? "" : "s"} from while it was down` : ""}`)
-  }
-
   /** Clears up after one Done issue that may go (src/runner/clear-up.ts), as a look's last step does;
    *  at `now`, for tests. */
   clearLeftover(now?: number) {
@@ -576,5 +482,11 @@ export class Runner {
   /** What the issue's finished blockers did, for its brief (src/runner/starts.ts). */
   blockerWork(issue: Issue) {
     return blockerWork(this.c, issue)
+  }
+
+  /** Sends each just-resurrected agent what Jacob wrote while it came back (src/runner/resurrect.ts),
+   *  as a look does; at `now`, for tests. */
+  catchUp(now?: number) {
+    return catchUp(this.c, now)
   }
 }

@@ -66,7 +66,9 @@ An issue in Jacob's review is a Needs-you row on Home: the reviewer's verdict (`
 started) and, under it, the first line of the worker's summary. Then:
 
 - `gd` opens the diff in Hunk (`hunk-open diff <base>...<branch>`, the "hunk" tab of the screen's
-  Rex session). Its notes go to the issue's agent: the screen sets `HUNK_AGENT` to its pane, and the
+  Rex session). Rex gives a pane only `REX_BLOCK`, so the screen finds its session from its pane and
+  passes it as `REX_SESSION` (without one `hunk-open` would run hunk inline, into a pipe); it then
+  checks the "hunk" tab is there, and says `couldn't open Hunk: …` when it isn't. Its notes go to the issue's agent: the screen sets `HUNK_AGENT` to its pane, and the
   dotfiles' `hunk-open` and agent-send send to it (with an older `hunk-open`, or no running agent, they go to the
   session's listener and the screen says so). When the agent starts on them the runner moves the issue back to In Progress, as it does
   for anything typed in the agent's tab while Jacob has the review.

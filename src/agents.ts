@@ -42,9 +42,32 @@ const rexJSON = async <T>(args: string[], timeout?: number): Promise<T> => JSON.
 
 // `rex do` acts in a session: without -s it takes the one holding $REX_BLOCK, and fails when that
 // pane is gone ("block target default is ambiguous", DEV-449). The scripts and actions it runs here
-// name their sessions and blocks themselves, so any open session does: $REX_SESSION when it is
-// open, else the first. Kept until a call says it is gone.
+// name their sessions and blocks themselves, so any open session does: this process's own
+// (mySession) when it is open, else the first. Kept until a call says it is gone.
 let scope: string | null = null
+
+/** The Rex session this process runs in: $REX_SESSION when set, else the one holding its pane
+ *  ($REX_BLOCK, found by `inspect`). Rex gives a pane only REX_BLOCK, REX_SERVER and REX_BIN_DIR,
+ *  not REX_SESSION (DEV-10181). Null outside Rex, or when its pane can't be found. */
+export async function sessionOf(env: NodeJS.ProcessEnv, inspect: (block: string) => Promise<string>): Promise<string | null> {
+  if (env.REX_SESSION) return env.REX_SESSION
+  if (!env.REX_BLOCK) return null
+  return inspect(env.REX_BLOCK).catch(() => null)
+}
+
+let mine: string | null = null
+/** This process's Rex session (sessionOf), found once: the screen's `gd` opens Hunk there, and
+ *  `rex do` prefers it. A pane stays in its session, so a found one is kept. */
+export async function mySession(): Promise<string | null> {
+  mine ??= await sessionOf(process.env, async (b) => (await rexJSON<{ session_id: string }>(["block", "inspect", b, "-s", b])).session_id)
+  return mine
+}
+
+/** Whether `session` has a tab labelled `label` (hunk-open's "hunk"). */
+export async function hasTab(session: string, label: string): Promise<boolean> {
+  const { windows } = await rexJSON<{ windows: { label?: string }[] }>(["window", "ls", "-s", session])
+  return windows.some((w) => w.label === label)
+}
 
 /** The open session `rex do` runs in: `want` (an id or label) when it is open, else the first. */
 export function pickSession(sessions: { session_id: string; label?: string }[], want?: string): string | null {
@@ -54,7 +77,7 @@ export function pickSession(sessions: { session_id: string; label?: string }[], 
 export async function rexDo<T>(args: string[], timeout?: number): Promise<T> {
   if (!scope) {
     const { sessions } = await rexJSON<{ sessions: { session_id: string; label?: string }[] }>(["ls"])
-    scope = pickSession(sessions, process.env.REX_SESSION)
+    scope = pickSession(sessions, (await mySession()) ?? undefined)
     if (!scope) throw new Error("Rex has no sessions open")
   }
   const s = scope

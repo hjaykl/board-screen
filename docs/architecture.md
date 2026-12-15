@@ -146,7 +146,7 @@ These are used by path or name, unversioned, so a rename there breaks the runner
 | `lib.agents`, `lib.session_of`, `lib.last_answer`, `lib.foreground`, `lib.spawn`, `lib.find_session`, `lib.spawn_command` | `~/.config/rex/agents/lib.lua` | `rex/*.lua` (`dofile`) |
 | `cmd=send`, `cmd=draft` | `~/.config/rex/agents/cli.lua` | `src/deliver.ts` |
 | the `agent_spawn` action | `~/.config/rex/agents/init.lua` | `src/agents.ts` |
-| `hunk-open`, honouring `HUNK_AGENT` | `~/.bin/hunk-open` | `src/watch.ts` (`gd`) |
+| `hunk-open`, honouring `HUNK_AGENT` and `REX_SESSION` | `~/.bin/hunk-open` | `src/watch.ts` (`gd`) |
 | the popup (`cmd+j`) and `issue runner start --wait` at Rex's start | `~/.config/rex/init.lua` | starts the screen and the runner |
 | `vb-as`'s settings and callers file | `~/.config/vb/` | `bin/board-screen` (the screen and the runner; `bin/issue` needs neither) |
 

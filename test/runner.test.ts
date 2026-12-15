@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { pickSession, type AgentRow } from "../src/agents"
+import { pickSession, sessionOf, type AgentRow } from "../src/agents"
 import { Undelivered } from "../src/deliver"
 import { done, enqueue, failing, FAILING_AFTER, lock, pending, readStatus, runnerPid, unlock } from "../src/requests"
 import { Runner } from "../src/runner"
@@ -291,13 +291,24 @@ test("a runner that fails now and then isn't down: only one whose every look fai
   expect(failing({ ...s, okAt: now - FAILING_AFTER }, 1, now)).toBe("couldn't send DEV-1 a message")
 })
 
-test("rex do runs in an open session: $REX_SESSION's when it's open, else the first", () => {
+test("rex do runs in an open session: its own when it's open, else the first", () => {
   const sessions = [{ session_id: "session:a", label: "agents" }, { session_id: "session:b", label: "board-screen" }]
   expect(pickSession(sessions, "session:b")).toBe("session:b")
   expect(pickSession(sessions, "board-screen")).toBe("session:b")
   expect(pickSession(sessions, "session:closed")).toBe("session:a")
   expect(pickSession(sessions)).toBe("session:a")
   expect(pickSession([])).toBeNull()
+})
+
+test("a process's own Rex session comes from its pane when Rex gives it only $REX_BLOCK (DEV-10181)", async () => {
+  const asked: string[] = []
+  const inspect = async (b: string) => (asked.push(b), b === "block:screen" ? "session:board" : Promise.reject(new Error("block not found")))
+  expect(await sessionOf({ REX_BLOCK: "block:screen" }, inspect)).toBe("session:board")
+  expect(await sessionOf({ REX_SESSION: "session:set", REX_BLOCK: "block:screen" }, inspect)).toBe("session:set")
+  expect(await sessionOf({ REX_BLOCK: "block:gone" }, inspect)).toBeNull()
+  expect(await sessionOf({}, inspect)).toBeNull() // outside Rex: gd says so instead of running hunk inline
+  expect(await sessionOf({ REX_BLOCK: "" }, inspect)).toBeNull() // the runner start.ts detaches
+  expect(asked).toEqual(["block:screen", "block:gone"])
 })
 
 // DEV-832: a message from the thread that hadn't reached the agent (it waited behind text typed in

@@ -8,7 +8,7 @@ import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { APPROVED } from "./approval"
-import { focus, listAgents, steps, type AgentRow, type Step } from "./agents"
+import { focus, hasTab, listAgents, mySession, steps, type AgentRow, type Step } from "./agents"
 import { git } from "./git"
 import { verdictMark } from "./events"
 import { andList, branchOf, cantMove, parentBranch, sessionName, type Issue, type Status } from "./model"
@@ -233,7 +233,10 @@ export class Watcher {
 
   /** Opens the issue's diff in Hunk (hunk-open: the "hunk" tab of this Rex session). Jacob's notes
    *  go to the issue's agent (HUNK_AGENT, read by the dotfiles' agent-send), which starts a turn,
-   *  so the runner moves it back to In Progress. `cwd` is the issue's repo. */
+   *  so the runner moves it back to In Progress. `cwd` is the issue's repo.
+   *  hunk-open finds the session from $REX_SESSION, which Rex doesn't set in a pane; without it,
+   *  it runs hunk inline, printing the diff into our pipe and exiting 0 (DEV-10181). So the screen
+   *  gives it the session its own pane is in, and checks the tab is there afterwards. */
   async openDiff(issue: Issue, cwd: string) {
     const say = (e: string) => ((this.local = e), this.changed())
     const branch = this.store.labelOf(issue.id, "branch")
@@ -245,12 +248,17 @@ export class Watcher {
     } catch (err) {
       return say(`couldn't diff ${issue.key}: ${(err as Error).message}`)
     }
+    const session = await mySession()
+    if (!session) return say("couldn't open Hunk: no Rex session for this screen")
     const block = this.blockOf(issue)
     const running = !!block && this.rows.has(block)
-    const env = { ...process.env, ...(running ? { HUNK_AGENT: block! } : {}) }
+    const env = { ...process.env, REX_SESSION: session, ...(running ? { HUNK_AGENT: block! } : {}) }
     const warn = notesWarning(issue, running, hunkOpenScript())
-    execFile("hunk-open", ["diff", `${base}...${branch}`], { cwd: dir, env, timeout: 20000 }, (err, _o, stderr) => {
-      if (err) say(`couldn't open Hunk: ${(stderr || err.message).trim().split("\n").pop()}`)
+    execFile("hunk-open", ["diff", `${base}...${branch}`], { cwd: dir, env, timeout: 20000 }, async (err, _o, stderr) => {
+      if (err) return say(`couldn't open Hunk: ${(stderr || err.message).trim().split("\n").pop()}`)
+      // A clean exit isn't proof (above): the review is open when its tab is.
+      const open = await hasTab(session, "hunk").catch(() => true) // Rex can't say: trust the exit
+      if (!open) say(`couldn't open Hunk: no "hunk" tab in this screen's session`)
       else if (warn) say(warn)
     })
   }

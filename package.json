@@ -5,7 +5,7 @@
   "description": "A terminal screen for Jacob's Vercel Board: projects, issues, threads, and the coding agents working on them.",
   "scripts": {
     "start": "bun src/main.tsx",
-    "test": "bun test && NO_COLOR=1 bun test test/frames.test.tsx",
+    "test": "bun test --timeout 30000 && NO_COLOR=1 bun test --timeout 30000 test/frames.test.tsx",
     "check": "tsc --noEmit"
   },
   "dependencies": {

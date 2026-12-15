@@ -19,12 +19,16 @@ refactors already filed, so you don't start one by accident.
 ```sh
 npm test                       # every test, then the frames again with NO_COLOR=1; no network
 npm run check                  # tsc --noEmit
-node_modules/.bin/bun test test/land.test.ts   # one file
+node_modules/.bin/bun test --timeout 30000 test/land.test.ts   # one file
 ```
 
 - Both must pass before every commit, not only the last one. `npm test` is `bun test` plus a second
   run of `test/frames.test.tsx` under `NO_COLOR=1` (its own process: `src/ui/theme.ts` reads the
   variable once, on load), since some faults only show without colour.
+- `npm test` gives every test 30 s, not bun's 5 s (`--timeout`, DEV-12225): the heavy ones (69 frame
+  renders, a landing in real git) pass 5 s when other agents load the machine. Bun starts each file
+  at its own default again, so neither a preload nor bunfig.toml can set it; run one heavy file with
+  `--timeout 30000` too. Don't give a test its own shorter timeout unless it is about one.
 - Commit to your branch as you go. Messages are `DEV-<n>: what is true now` (for a review round,
   `DEV-<n>: review 1: …`), with a body that says why. Don't push and don't merge: landing is the
   runner's, when Jacob approves.

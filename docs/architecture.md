@@ -264,6 +264,10 @@ temporary folder and puts fake `rex`, `hunk-open` and `gh` on the PATH that fail
 makes a default path throw under test, so a test that forgets to pass a folder fails rather than
 writing to the live queue.
 
+Both give each test 30 s (`--timeout 30000`), not bun's 5 s default: the heavy ones (69 frame renders, a
+landing in real git) took past 5 s when other agents loaded the machine, and failed only for that
+(DEV-12225). Bun starts each file at its own default again, so a preload or `bunfig.toml` can't set it.
+
 A test that needs the board uses `test/fakes.ts`: `FakeStore` is the real `Store` over a board kept in
 memory (`FakeBoard`), so `toIssue` and every read and write run for real; it records the writes and can
 refuse one. The store keeps its own copy of the messages, apart from the board's, so a write whose

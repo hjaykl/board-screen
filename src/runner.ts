@@ -100,6 +100,7 @@ import { approve, unstick } from "./runner/landing"
 import { keepResume, turns } from "./runner/turns"
 import { autostart, blockerWork, start, startFacts } from "./runner/starts"
 import { catchUp, resurrect } from "./runner/resurrect"
+import { agentRequest } from "./runner/agent-requests"
 import { ASKED_TO, Ctx, defaultDeps, ISSUE_CLI, onceStarted, refusal, TURN_NOTE, WAITING, waitsForYou, yourReview, type RunnerConfig, type RunnerDeps } from "./runner/context"
 
 export type { RunnerDeps }
@@ -262,10 +263,7 @@ export class Runner {
   landed = () => Promise.all(this.c.landings.values()).then(() => undefined)
 
   async handle(req: Request) {
-    if (req.kind === "ready") return this.answer(req, () => this.ready(req))
-    if (req.kind === "thread") return this.answer(req, () => this.thread(req))
-    if (req.kind === "file") return this.answer(req, () => this.file(req))
-    if (req.kind === "followUp") return this.answer(req, () => this.followUp(req))
+    if (req.kind === "ready" || req.kind === "thread" || req.kind === "file" || req.kind === "followUp") return agentRequest(this.c, req)
     const issue = this.c.store.find(req.issue)
     if (!issue) throw new Error("no such issue on the board")
     if (req.kind === "assign") return start(this.c, issue, req.profile, req.cwd)
@@ -288,171 +286,6 @@ export class Runner {
   /** Every message being delivered, done (for tests). */
   async delivered() {
     while (this.c.sends.size) await Promise.allSettled(this.c.sends.values())
-  }
-
-  /** The issue an agent's request is about: the one whose agent runs in its pane (with `reviewer`,
-   *  or whose reviewer does), else its branch's (`req.issue`). */
-  private agentIssue(req: { issue: string; block?: string }, reviewer = false): Issue {
-    const mine = (i: Issue) => this.c.blockOf(i) === req.block || (reviewer && this.c.store.labelOf(i.id, "review.block") === req.block)
-    const issue = (req.block ? this.c.store.issues().find(mine) : undefined) ?? this.c.store.find(req.issue)
-    if (!issue) throw new Error(req.block ? `no issue has the agent in ${req.block}` : "no such issue on the board")
-    return issue
-  }
-
-  /** Who in the issue's thread an agent's request is from: its reviewer when it runs in the
-   *  reviewer's pane, else its agent. */
-  private authorOf(issue: Issue, block?: string): string {
-    if (block && this.c.store.labelOf(issue.id, "review.block") === block) return this.c.store.labelOf(issue.id, "reviewer") ?? this.c.config.reviewer
-    return issue.agent ?? "agent"
-  }
-
-  /** Answers an agent's request (`issue ready|thread|new|follow-up`) in answers/<id>.json, which its
-   *  `issue` prints: what it did, or why it couldn't. A refusal is the agent's to act on, not the
-   *  runner's error; the board not taking a write is both. */
-  private async answer(req: { kind: string; id: string; issue: string }, fn: () => Promise<string>) {
-    try {
-      writeAnswer(req.id, { ok: true, text: await fn() }, this.c.stateDir)
-    } catch (err) {
-      const error = (err as Error).message
-      writeAnswer(req.id, { ok: false, error }, this.c.stateDir)
-      if (err instanceof WriteError) this.c.fail(`couldn't do what an agent asked (${req.kind}, #${req.issue || "?"}): ${error}`)
-      else this.c.log(`refused an agent's ${req.kind} (#${req.issue || "?"}): ${error}`)
-    }
-  }
-
-  /** The issue's thread as Markdown, for its agent (`issue thread`). */
-  private async thread(req: Extract<Request, { kind: "thread" }>): Promise<string> {
-    const issue = this.agentIssue(req, true)
-    return threadMarkdown(issue, await this.c.store.thread(issue.id), req.since)
-  }
-
-  /** An agent files an issue (`issue new`): in its issue's team and project (and repo), labelled
-   *  from=<its key>, waiting on `needs`, and noted in its issue's thread. Made once however often the
-   *  request is tried. Refused from an issue that's done or canceled. */
-  private async file(req: Extract<Request, { kind: "file" }>): Promise<string> {
-    const from = this.agentIssue(req, true)
-    if (from.status === "done" || from.status === "canceled") throw new Error(`${from.key} is ${from.status}, so nothing is filed from it`)
-    const title = req.title.replace(/\s+/g, " ").trim()
-    if (!title) throw new Error("a new issue needs a title")
-    if (req.status !== "backlog" && req.status !== "todo") throw new Error(`a new issue goes in backlog or todo, not ${req.status}`)
-    const needs = (req.needs ?? []).map((k) => {
-      const want = k.trim().replace(/^#/, "").toUpperCase()
-      const n = this.c.store.find(want)
-      if (!n) throw new Error(`no issue ${k} on the board`)
-      return n.id
-    })
-    const project = this.c.projectOf(from)
-    const repo = this.c.store.labelOf(from.id, "repo")
-    const labels = { status: req.status, from: from.key, ...(project ? { project } : {}), ...(repo ? { repo } : {}) }
-    const body = req.body?.trim()
-    const made = await persist(() => this.c.store.createIssue(from.team, body ? `${title}\n\n${body}` : title, labels, { needs, key: `file:${req.id}` }), this.c.deps.waits)
-    this.c.log(`${from.key}'s agent filed ${made.key}`)
-    const noted = await this.c.note(from, `filed ${made.key}: ${title}`, { author: this.authorOf(from, req.block), kind: "filed", filed: made.id }, `filed:${req.id}`)
-    const where = req.status === "backlog" ? "Backlog" : "Todo"
-    return `filed ${made.key}: ${title} (${where}${project ? `, project ${project}` : ""})${noted ? "" : `; couldn't note it in ${from.key}'s thread`}`
-  }
-
-  /** The agent says its work is finished: its summary goes on the thread (labelled kind=summary,
-   *  posted once however often the request is tried) and the issue moves to In Review. Handed off
-   *  again while in Jacob's review with nothing changed since the reviewer read it (agents run it
-   *  again after answering a question, DEV-10407), the summary is all: it stays his. Its answer says
-   *  so, or why it couldn't. */
-  private async ready(req: Extract<Request, { kind: "ready" }>): Promise<string> {
-    const issue = this.agentIssue(req)
-    const his = issue.status === "review" && this.c.store.labelOf(issue.id, "review") === "you" && this.c.store.labelOf(issue.id, "review.fix") === null
-    if (issue.status === "done") throw new Error(`${issue.key} is already done: work that needs another landing goes on a follow-up issue (\`issue follow-up "what's left"\`), handed off from there`)
-    if (issue.status === "canceled") throw new Error(`${issue.key} is already canceled`)
-    const text = req.text.trim()
-    if (!text) throw new Error("ready needs a summary of what changed")
-    await this.c.reply(issue.id, text, { author: issue.agent ?? "agent", kind: "summary" }, `ready:${req.id}`)
-    if (his && (await this.reviewedAlready(issue))) {
-      this.c.log(`${issue.key} was handed off again with nothing new since its review: it stays in your review`)
-      return "nothing changed since its review, so it stays in Jacob's review, with your summary on its thread"
-    }
-    await this.c.label(issue.id, { status: "review" })
-    const handedOff = "handed off; it is In Review with your summary on its thread"
-    this.c.log(`${issue.key} is ready for review`)
-    // A hand-off that answers a review's findings is its next round, told what was asked and the
-    // worker's summary, even where the project's agent review is off (the review was Jacob's R), and
-    // still his when he asked for it. Otherwise, with agent review off, it goes on to the next stage.
-    const reviewer = this.c.store.labelOf(issue.id, "review.block")
-    if (reviewer && this.c.rows.has(reviewer)) return handedOff
-    const fixing = this.c.store.labelOf(issue.id, "review.fix") !== null
-    if (!fixing && !this.c.stagesFor(issue).agent) {
-      await onward(this.c, issue, null)
-      return handedOff
-    }
-    const round = fixing ? (Number(this.c.store.labelOf(issue.id, "review.round")) || 1) + 1 : 1
-    const asked = fixing && this.c.store.labelOf(issue.id, "review.asked") !== null
-    try {
-      const last = fixing ? { findings: lastVerdict(await this.c.store.thread(issue.id))?.text ?? "", answer: text } : null
-      await review(this.c, issue, round, this.c.repoOf(issue), last, asked)
-    } catch (err) {
-      this.c.fail(`${issue.key} is in review, but its reviewer didn't start, so it's yours: ${(err as Error).message}`)
-      await this.c.label(issue.id, waitsForYou(), ["review.fix", ...APPROVED])
-    }
-    return handedOff
-  }
-
-  /** Whether the issue's branch is as its last reviewer read it (label review.head): the same
-   *  commit, and nothing uncommitted then or now. Not when it can't be told. */
-  private async reviewedAlready(issue: Issue): Promise<boolean> {
-    const read = this.c.store.labelOf(issue.id, "review.head")
-    const branch = this.c.store.labelOf(issue.id, "branch")
-    if (!read || read.endsWith("+dirty") || !branch) return false
-    return (await worktrees.tip(this.c.repoOf(issue), branch).catch(() => null)) === read
-  }
-
-  /** A Done issue's agent (brought back by Jacob writing to it) has work that needs another landing
-   *  (DEV-828): a follow-up issue, linked to the Done one (label follows), In Progress with the same
-   *  agent, which moves onto it (its pane, conversation and turn), so its hand-off goes to review
-   *  from there. It works on the Done issue's branch while that's there, else on its own, in a new
-   *  worktree. Made once per request, however often it's tried. */
-  private async followUp(req: Extract<Request, { kind: "followUp" }>): Promise<string> {
-    const issue = this.agentIssue(req)
-    const { title, body } = splitText(req.text)
-    if (!title) throw new Error("follow-up needs a title: what's left")
-    const made = this.c.store.issues().find((i) => this.c.store.labelOf(i.id, "follows.req") === req.id)
-    if (!made && issue.status !== "done") throw new Error(`${issue.key} isn't Done: hand off with \`issue ready\`, no follow-up needed`)
-    const done = made ? (this.c.store.find(this.c.store.labelOf(made.id, "follows") ?? "") ?? issue) : issue
-    // One follow-up per Done issue (DEV-10407): asked by branch, with no pane the runner knows (by
-    // hand, or a lost pane label), each new request used to open another, with nobody on it.
-    const followed = made ? null : this.c.store.labelOf(done.id, "followed")
-    if (followed) throw new Error(`${done.key} already has a follow-up, ${this.c.store.keyOf(followed)}: carry on there, and hand off with \`issue ready\` from it`)
-    const repo = this.c.repoOf(done)
-    const project = this.c.projectOf(done)
-    const old = this.c.store.labelOf(done.id, "branch")
-    const keep = !!old && (await worktrees.hasBranch(repo, old))
-    const l = (k: string) => this.c.store.labelOf(done.id, k)
-    const follow =
-      made ??
-      (await persist(
-        () =>
-          this.c.store.createIssue(
-            done.team,
-            followUpText(title, body, done.key),
-            {
-              status: "progress",
-              follows: done.id,
-              "follows.req": req.id,
-              ...(project ? { project } : {}),
-              ...Object.fromEntries((["repo", "agent", "parent", RESUME, SENT_UPTO] as const).flatMap((k) => (l(k) ? [[k, l(k)!]] : []))),
-            },
-            { key: `follow-up:${req.id}` },
-          ),
-        this.c.deps.waits,
-      ))
-    const branch = keep ? old! : branchOf(follow.id)
-    const wt = await checkout(this.c, follow, repo, branch, parentBranch(done), "the follow-up")
-    const block = l("rex.block")
-    // The agent and its open turn move over: its turn's reply goes on the follow-up's thread.
-    await this.c.label(follow.id, { branch, ...(block ? { "rex.block": block, [TURN]: l(TURN) ?? new Date().toISOString() } : {}) })
-    // The conversation is the follow-up's now: writing to the Done issue no longer brings it back.
-    // Its pane and branch are the follow-up's too, so nothing of the Done one is left to clear up.
-    await this.c.label(done.id, { followed: follow.id }, [...(block ? ["rex.block", TURN] : []), ...AFTER_DONE, ...WAITING])
-    await this.c.note(done, `Follow-up: ${follow.key}, ${title}. ${done.agent ?? "Its agent"} carries on there.`, { author: "runner", kind: "follow-up" }, `follow-up-note:${req.id}`)
-    this.c.log(`opened ${follow.key}, a follow-up to ${done.key}`)
-    return `opened ${follow.key}, a follow-up linked to ${done.key}, and moved you onto it. Work on branch ${branch}${wt ? ` in ${wt.path}` : ""}, commit there, and hand off with \`issue ready "what changed"\`: it goes through review.`
   }
 
   /** The starts in flight, for tests and for a clean stop. */

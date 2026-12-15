@@ -16,7 +16,8 @@ import { forAgent } from "./field"
 import type { LinearConfig } from "./config"
 import { answered } from "./leftover"
 import { LinearError, linearRef, type Linear, type LinearIssue, type LinearIssueRef, type LinearTrouble } from "./linear"
-import { beforeText, importPlace, importText, linearAt, linearKeyOf, linearLabels, parentLine } from "./linear-import"
+import { finishImport } from "./linear-finish"
+import { importPlace, importText, linearKeyOf, linearLabels, parentLine } from "./linear-import"
 import { andList, cantMove, hisReview, inLoop, inOrder, milestoneRows, milestoneSlug, parentCantMove, projectOf, reorder, repoOf, subIssues, type Issue, type Milestone, type MilestoneRow, type Status, type Team } from "./model"
 import { enqueue } from "./requests"
 import { keeperWrites } from "./keeper"
@@ -282,7 +283,7 @@ export class Actions {
     const notes: string[] = []
     if (open) {
       if (!this.store.labelOf(open.id, LINEAR_AT)) notes.push(...(await this.blocksOnBoard(open, li)))
-      const finished = await this.finishImport(open, li, open.createdAt)
+      const finished = await finishImport(this.store, open, li, open.createdAt)
       if (finished !== null && typeof finished === "object") return finished
       if (finished) notes.unshift(finished)
       notes.push(...(o.withSubs ? await this.importSubs(li, open, o) : this.subsNote(li)))
@@ -326,7 +327,7 @@ export class Actions {
     }
     if (!made) return { refused: `${li.identifier} isn't imported: each key it tried was taken by another issue` }
     notes.push(...(await this.blocksOnBoard(made, li)))
-    const finished = await this.finishImport(made, li)
+    const finished = await finishImport(this.store, made, li)
     if (finished !== null && typeof finished === "object") return { refused: `${li.identifier} is ${made.key}, but ${finished.refused}: importing it again finishes it` }
     if (finished) notes.unshift(finished)
     notes.push(...(o.withSubs ? await this.importSubs(li, made, o) : this.subsNote(li)))
@@ -355,7 +356,7 @@ export class Actions {
     } catch (err) {
       return { refused: `${issue.key} isn't tied to ${li.identifier}: ${whyOf(err)}` }
     }
-    const finished = await this.finishImport(this.store.find(issue.id) ?? issue, li)
+    const finished = await finishImport(this.store, this.store.find(issue.id) ?? issue, li)
     if (finished !== null && typeof finished === "object") return { refused: `${issue.key} is tied to ${li.identifier}, but ${finished.refused}: \`issue edit ${issue.key} --linear ${li.identifier}\` again finishes it` }
     return { text: `${issue.key} is ${li.identifier} in Linear${finished ? `; ${finished}` : ""}` }
   }
@@ -412,43 +413,6 @@ export class Actions {
       out.push(no ? `${b.key} is blocked by it in Linear, but couldn't wait on it here: ${no}` : `${b.key} waits on it, as in Linear`)
     }
     return out
-  }
-
-  /** Finishes an import: an issue with no `linear.at` gets the comments so far, as one event keyed
-   *  `linear:<its ID>:<Linear's UUID>:before` (an issue tied to another Linear issue by hand gets that
-   *  one's own), then `linear.at`, the newest time read. When the key hands back an event posted before
-   *  (an import that stopped after it, with comments added since), `linear.at` is that event's time at
-   *  most, so the look brings what came after. `madeAt`: when the issue was made, for an import that
-   *  stopped and is finished now: its text is Linear's as it was then, so it is finished as of then
-   *  (the comments up to then, `linear.at` then), and the look brings any edit, state change or
-   *  comment since rather than `linear.at` passing over them. Null when there was nothing to finish;
-   *  else what it did, or why it couldn't. */
-  private async finishImport(issue: Issue, read: LinearIssue, madeAt: string | null = null): Promise<string | null | { refused: string }> {
-    if (this.store.labelOf(issue.id, LINEAR_AT)) return null
-    const asOf = madeAt && Date.parse(madeAt) < Date.parse(linearAt(read)) ? madeAt : null
-    const li = asOf ? { ...read, updatedAt: asOf, comments: read.comments.filter((c) => Date.parse(c.createdAt) <= Date.parse(asOf)) } : read
-    let at = linearAt(li)
-    const text = beforeText(li)
-    let said: string | null = null
-    if (text) {
-      try {
-        const m = await this.store.reply(issue.id, text, { [KIND]: KINDS.linear }, `linear:${issue.id}:${li.id}:before`)
-        const n = li.comments.length
-        if (m.text === text) said = `${n} comment${n === 1 ? "" : "s"} from Linear in its thread`
-        else {
-          said = "its comments from Linear were in its thread already; those since come with the look"
-          if (Date.parse(m.createdAt) < Date.parse(at)) at = m.createdAt
-        }
-      } catch (err) {
-        return { refused: `its comments from Linear didn't go in its thread: ${whyOf(err)}` }
-      }
-    }
-    try {
-      await this.store.label(issue.id, { [LINEAR_AT]: at })
-    } catch (err) {
-      return { refused: `couldn't note what was read from Linear: ${whyOf(err)}` }
-    }
-    return said
   }
 
   /** What an import says of the issue's Linear sub-issues: which, which are on the board, and that

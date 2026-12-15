@@ -17,6 +17,7 @@ import { deliver } from "../deliver"
 import { dotfilesProbe, missingFromDotfiles } from "../dotfiles"
 import { GitHub, type Repo } from "../github"
 import { leakRules, type LeakRules, type Private } from "../leak"
+import { Linear } from "../linear"
 import { repoOf, type Issue, type Status } from "../model"
 import { stateDir, type Request } from "../requests"
 import { stagesOf, type Stages } from "../review"
@@ -56,11 +57,17 @@ export type RunnerDeps = {
   dotfiles: () => Promise<string[]>
   /** GitHub, through gh (src/github.ts, DEV-12611): tests pass one over a fake gh. */
   github: GitHub
+  /** Linear, read only (src/linear.ts, DEV-13108): tests pass one over a fake fetch. Called only when
+   *  the config has a `linear` entry (linearOn). */
+  linear: Linear
 }
 
-export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, waits: WAITS, dotfiles: () => missingFromDotfiles(dotfilesProbe()), github: deps.github ?? new GitHub(), ...deps })
+export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, waits: WAITS, dotfiles: () => missingFromDotfiles(dotfilesProbe()), github: deps.github ?? new GitHub(), linear: deps.linear ?? new Linear(), ...deps })
 
-export type RunnerConfig = Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks"> & Partial<Pick<Config, "log" | "testSlots" | "branchPrefix" | "keeper">>
+export type RunnerConfig = Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks"> & Partial<Pick<Config, "log" | "testSlots" | "branchPrefix" | "keeper" | "linear">>
+
+/** Whether the config turns Linear on: without its `linear` entry nothing reads Linear. */
+export const linearOn = (config: RunnerConfig) => config.linear !== undefined
 
 // What agents are told to run to hand off: by the link to the runner's own checkout when it runs from
 // there (DEV-1071), so a brief stays right after the runner moves to a new version. A runner with a

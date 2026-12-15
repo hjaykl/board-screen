@@ -15,6 +15,10 @@
 //                   of the cores unless it says
 //   branchPrefix    what a branch in a project with pull requests on starts with (`jacob/`; none
 //                   unless it says): src/model.ts branchName
+//   linear          turns Linear on (src/linear.ts, DEV-13108): { teams, projects }, a Linear team's
+//                   key to the board team (and project) its issues land in, and a Linear project's
+//                   name to a board project. None: nothing reads Linear. The key isn't here: it is
+//                   in the keychain (docs/setup.md)
 import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -27,7 +31,11 @@ import { defaultSlots } from "./slots"
 
 /** `repos`: each repo's folder, by name. `hooks`: the hooks a repo's config entry names, by its
  *  folder (the repo's own .board scripts come first: src/hooks.ts). */
-export type Config = { teams: Team[]; profiles: Record<string, Profile>; defaultProfile: string; reviewer: string; keeper: string; repos: Record<string, string>; hooks?: Record<string, RepoHooks>; cwd: string; log: LogConfig; testSlots: number; branchPrefix?: string }
+export type Config = { teams: Team[]; profiles: Record<string, Profile>; defaultProfile: string; reviewer: string; keeper: string; repos: Record<string, string>; hooks?: Record<string, RepoHooks>; cwd: string; log: LogConfig; testSlots: number; branchPrefix?: string; linear?: LinearConfig }
+
+/** Where Linear's issues land: by Linear team key, the board team's key and the project (if any);
+ *  by Linear project name, the board project, which wins over the team's. */
+export type LinearConfig = { teams: Record<string, { team: string; project?: string }>; projects: Record<string, string> }
 
 /** The daily log's channel, and the folder its nightly export goes to (null: no export). */
 export type LogConfig = { channel: string; export: string | null }
@@ -51,7 +59,7 @@ const configPath = () => process.env.BOARD_SCREEN_CONFIG ?? notUnderTest(join(ho
 export function loadConfig(): Config {
   const path = configPath()
   if (!existsSync(path)) throw new Error(`no config at ${path} (README.md shows one)`)
-  const c = parse(path) as Partial<Omit<Config, "repos" | "log">> & { repos?: Record<string, RepoEntry>; log?: Partial<LogConfig> }
+  const c = parse(path) as Partial<Omit<Config, "repos" | "log" | "linear">> & { repos?: Record<string, RepoEntry>; log?: Partial<LogConfig>; linear?: unknown }
   if (!c.teams?.length) throw new Error(`${path} names no teams`)
   const profiles = c.profiles ?? { claude: { agent: "claude" } }
   const { repos, hooks } = readRepos(c.repos ?? {}, path)
@@ -61,7 +69,31 @@ export function loadConfig(): Config {
   const keeper = c.keeper ?? (profiles.keeper ? "keeper" : reviewer)
   if (!profiles[keeper]) throw new Error(`${path}: keeper names no profile (${keeper})`)
   if (c.branchPrefix !== undefined && (typeof c.branchPrefix !== "string" || /\s/.test(c.branchPrefix))) throw new Error(`${path}: branchPrefix isn't the start of a branch name`)
-  return { teams: c.teams, profiles, defaultProfile, reviewer, keeper, repos, hooks, cwd: tilde(c.cwd ?? "~"), log: readLog(c.log ?? {}, c.teams, path), testSlots: readSlots(c.testSlots, path), ...(c.branchPrefix ? { branchPrefix: c.branchPrefix } : {}) }
+  return { teams: c.teams, profiles, defaultProfile, reviewer, keeper, repos, hooks, cwd: tilde(c.cwd ?? "~"), log: readLog(c.log ?? {}, c.teams, path), testSlots: readSlots(c.testSlots, path), ...(c.branchPrefix ? { branchPrefix: c.branchPrefix } : {}), ...(c.linear !== undefined ? { linear: readLinear(c.linear, c.teams, path) } : {}) }
+}
+
+const isRecord = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x)
+
+/** The config's `linear`: each Linear team key (as Linear writes it, ENG) to a team of the config, by
+ *  its key or channel, and a project name if it says; each Linear project name to a board project. */
+export function readLinear(linear: unknown, teams: Team[], path = "the config"): LinearConfig {
+  if (!isRecord(linear)) throw new Error(`${path}: linear isn't { teams, projects }`)
+  const { teams: t = {}, projects: p = {} } = linear
+  if (!isRecord(t)) throw new Error(`${path}: linear.teams isn't a map of Linear team keys`)
+  if (!isRecord(p)) throw new Error(`${path}: linear.projects isn't a map of Linear project names`)
+  const out: LinearConfig = { teams: {}, projects: {} }
+  for (const [key, e] of Object.entries(t)) {
+    if (!isRecord(e) || typeof e.team !== "string") throw new Error(`${path}: linear.teams.${key} names no team`)
+    const team = teams.find((x) => x.key === e.team || x.channel === e.team)
+    if (!team) throw new Error(`${path}: linear.teams.${key} names ${e.team}, which isn't one of its teams (${andList(teams.map((x) => x.key))})`)
+    if (e.project !== undefined && (typeof e.project !== "string" || !e.project)) throw new Error(`${path}: linear.teams.${key}.project isn't a project's name`)
+    out.teams[key.toUpperCase()] = { team: team.key, ...(e.project ? { project: e.project } : {}) }
+  }
+  for (const [name, project] of Object.entries(p)) {
+    if (typeof project !== "string" || !project) throw new Error(`${path}: linear.projects.${name} isn't a project's name`)
+    out.projects[name] = project
+  }
+  return out
 }
 
 /** The config's `testSlots`: a whole number from 1, else the default (about a third of the cores). */

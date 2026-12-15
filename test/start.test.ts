@@ -95,6 +95,13 @@ test("the top line: down, starting and failing everywhere; up only on Home", () 
   expect(runnerMark({ ...gh, runner: "failing", runnerFailing: "x" }, false, now)?.text).toBe("◌ runner failing: x · gr restarts")
   expect(runnerMark({ ...gh, runnerGitHub: [] }, false, now)).toBeNull()
   expect(runnerMark(gh, false, now, 9)).toEqual({ text: "◌ gh", bad: true })
+
+  // What stops Linear (DEV-13108), the same way, after gh's.
+  const linear = { ...up, runnerLinear: ["no Linear key in the keychain · docs/setup.md"] }
+  for (const home of [true, false]) expect(runnerMark(linear, home, now)).toEqual({ text: "◌ no Linear key in the keychain · docs/setup.md", bad: true })
+  expect(runnerMark({ ...linear, runnerGitHub: gh.runnerGitHub }, false, now)?.text).toBe("◌ gh isn't logged in to github.com · gh auth login;…") // gh's first, cut to 50
+  expect(runnerMark(linear, false, now, 9)).toEqual({ text: "◌ Linear", bad: true })
+  expect(runnerMark({ ...linear, runnerLinear: [] }, false, now)).toBeNull()
 })
 
 // A closed tab sends the runner SIGHUP and Rex kills it within seconds, so it can't wait to notice

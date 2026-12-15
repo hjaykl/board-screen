@@ -116,6 +116,38 @@ Rex's config runs the screen and the runner from `~/Dev/board-screen`, so clone 
    Leave `push` unset: with `push=true` a landing pushes main, with the agents' commits, to the
    team's remote, and nothing yet checks those commits for the board's keys (below).
 
+## Linear
+
+Only where the team's issues are in Linear (DEV-13108). The board reads Linear, never writes to it,
+with a personal API key that can only read, kept in the keychain.
+
+1. **Check you may make one.** A workspace's admins choose whether members can make API keys
+   (in the workspace's API settings). If they can't, there is no Linear on this machine yet: the
+   `linear` label goes on by hand.
+
+2. **Make the key** in Linear: Settings → Account → Security & access → Personal API keys → New
+   key. Give it **Read** only (none of "Create comments", "Create and update issues", "Admin"), and,
+   if it offers, only the teams the board needs. Copy it: Linear shows it once.
+
+3. **Store it in the keychain**, under the service `board-screen-linear`, the account your
+   workspace's name (any name: it is only read by service). `-w` last, with no value, asks for the key,
+   so it isn't left in your shell's history:
+
+   ```sh
+   security add-generic-password -s board-screen-linear -a <workspace> -w
+   ```
+
+   `security find-generic-password -s board-screen-linear -w` prints it back, which is how the runner
+   reads it. A new key replaces the old with the same command and `-U`.
+
+4. **Turn Linear on** with a `linear` entry in the config, mapping Linear's team keys to board teams
+   ([config.md](config.md)).
+
+A key that's missing, or that Linear refuses (revoked, expired), is said once on the screen's top line
+(`◌ no Linear key in the keychain`, `◌ Linear refused its key: revoked?`), and Linear is left alone for 5
+minutes, then longer, before the keychain is read again: storing a new key clears it within the
+wait, with no restart. Linear's rate limit is said the same way, with when it ends.
+
 ## The internal-only rule
 
 The board is Jacob's own tool. Its keys (`DEV-31`), its name and its links must never reach anything

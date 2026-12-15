@@ -13,7 +13,11 @@
   "cwd": "~/Dev",
   "log": { "channel": "log", "export": "~/Notes/log" },
   "testSlots": 3,
-  "branchPrefix": "jacob/"
+  "branchPrefix": "jacob/",
+  "linear": {
+    "teams": { "ENG": { "team": "DEV", "project": "checkout" } },
+    "projects": { "Payments v2": "payments" }
+  }
 }
 ```
 
@@ -44,6 +48,14 @@ says).
 `branchPrefix` (none unless it says) goes in front of each new branch in a project with pull
 requests on (`prs`), where the team's convention wants one: `jacob/add-a-retry`. Branches in a
 project with them off stay `issue-<n>` ([board.md](board.md), the `branch` label).
+
+`linear` turns Linear on (DEV-13108, `src/linear.ts`): without it nothing reads Linear. `teams` maps
+a Linear team's key (ENG, as its issues' keys start) to the board team its issues land in, by the
+team's key or channel, and optionally a project there; `projects` maps a Linear project's name to a
+board project, which wins over the team's. Both may be empty (`"linear": {}`): Linear is on, and an
+issue lands in the default team. The API key isn't here: it is in the macOS keychain
+([setup.md](setup.md#linear)). The import and the look that use it are DEV-13111 and DEV-13125
+([the proposal](proposals/linear.md)).
 
 ## A new worktree's setup
 

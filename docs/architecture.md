@@ -45,6 +45,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **GitHub** | `src/github.ts`, `src/runner/github.ts` | Pull requests through the `gh` CLI (DEV-12611): list by branch, open a draft, ready and back, view, the tracked PRs by number (one GraphQL query for up to 100), the open PRs paged and the recently merged (to find new ones), re-run failed checks, a run's failed log; the required checks, read once a repo; the back-off from an SSO 403 (per org) or a rate limit (per host). Taken through `RunnerDeps.github`. Nothing calls it yet but the start check of `gh`'s login (below); the pull-request flow (DEV-12564) builds on it. |
 | **Hooks** | `src/hooks.ts`, `.board/worktree-setup` | A repo's own setup, run in a new worktree before the agent starts. |
 | **Review** | `src/review.ts` | The reviewer's brief, reading its verdict, the stages (agent, you), the `prs` setting (pull requests on or off: where approved work goes) and where a verdict sends the issue (pure). |
+| **Linear** | `src/linear.ts` | Linear's GraphQL API, read only, with `fetch` (DEV-13108): one issue by key, link or UUID with every comment and child, and the look (the issues asked for as one filtered list, each with its history since a time, and the comments since); every list paged to the end, a missing issue as missing; the key from the keychain; the back-off from a missing or refused key and a rate limit. Taken through `RunnerDeps.linear`, and only when the config has a `linear` entry ([What it needs from Linear](#what-it-needs-from-linear)). Nothing calls it yet: the import (DEV-13111) and the look (DEV-13125) build on it. |
 | **Landing** | `src/land.ts`, `src/notes.ts`, `src/approval.ts`, `src/leak.ts` | An approved branch: rebase, tests, fast-forward `main`, push. One at a time per repo. `notes.ts` is what the thread says about it; `approval.ts` is when Jacob's approval stands through a fix (pure). With pull requests on, `leak.ts` is the leak check before the work goes to its pull request: nothing that names the board (pure). |
 | **Turns, stuck, resurrect, leftover** | `src/turns.ts`, `src/stuck.ts`, `src/resurrect.ts`, `src/leftover.ts` | When a turn starts and ends; when an agent counts as stuck; how a stopped agent's conversation is resumed; when what a Done issue left behind may go (all pure). |
 | **Events** | `src/events.ts`, `src/thread.ts` | A thread's event lines (approval, verdict, landing, hand-off) for the screen, and the thread as Markdown for `issue thread` (pure). |
@@ -259,7 +260,7 @@ imports of the runner and of `issue` to keep it true. So:
 
 ## Tests
 
-`npm test` runs `bun test` (53 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
+`npm test` runs `bun test` (54 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
 process of its own because `src/ui/theme.ts` reads the variable once, on load. Both run with no
 network, no Rex and none of your folders: `test/preload.ts` (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex`, `hunk-open` and `gh` on the PATH that fail loudly. `src/guard.ts`
@@ -305,3 +306,35 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 
 `test/seed.ts` and `test/peek.ts` are scripts, not tests: they fill and read the `test/screen`
 channel of a real board, by hand.
+
+## What it needs from Linear
+
+Linear is read through its GraphQL API (`src/linear.ts`, [the proposal](proposals/linear.md)) with
+`fetch`, no new dependency, and only read: the key is a personal API key made with Read only
+([setup.md](setup.md#linear)), in the macOS keychain (service `board-screen-linear`), read once and
+kept in memory, never in the config. The config's `linear` entry turns it on; without it nothing calls
+Linear (`linearOn`, `src/runner/context.ts`).
+
+`issue(ref)` takes ENG-482, a Linear link or the UUID, and reads every page of its comments (oldest
+first) and children, the later pages by its UUID. `look(ids, since)` asks for the issues as one
+filtered list, `issues(filter: { id: { in } }, first: 50)`, never as aliased `issue(id:)` calls:
+`issue` is non-null in Linear's schema, so one issue that can't be read would null the whole answer.
+Each comes with its state, assignee and history, newest first by `updatedAt` (an entry grows),
+paged on while a whole page of 10 is newer than `since`; the comments since are their own list,
+filtered by issue and `createdAt`. Every list pages on `pageInfo.hasNextPage` to the end, and an
+answer is returned only once every page is read: a page that fails fails the call. An issue missing
+from a complete answer is in `missing`.
+
+A key that's missing or refused (401, `AUTHENTICATION_ERROR`) backs Linear off for 5 minutes,
+doubling to an hour, and a rate limit (429, `RATELIMITED`) until its `Retry-After` or the window's
+reset, else a minute, doubling: calls in the meantime throw at once without reaching Linear, the call
+that found it has `first` set so its caller says it once, and the heartbeat lists it (`linear`),
+which the screen's top line shows after gh's: a key's trouble until a call works again (the keychain is
+read again after the wait), a rate limit while it lasts. Never a loop of retries. A Linear that
+can't be reached (offline, a 5xx) isn't backed off from: the call throws and the next one asks again.
+
+Every query was checked against Linear's live API, which validates a query before it asks for a key;
+what the queries answer with a key (the comment filter on the issue above all) is untried. Under
+test, `test/preload.ts` points the key at `$BOARD_LINEAR_KEY` and the API at `$BOARD_LINEAR_API`, an
+address nothing listens on; tests pass a `Linear` over the fake in `test/fake-linear.ts`, which pages
+as Linear does.

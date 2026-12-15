@@ -57,6 +57,7 @@ export class Watcher {
   runnerSince: number | null = null // when the running runner started (Home's header)
   runnerMissing: string[] = [] // what the running runner calls in the dotfiles and they lacked at its start
   runnerGitHub: string[] = [] // what stops gh for the running runner's repos with pull requests on (DEV-12611)
+  runnerLinear: string[] = [] // what stops Linear for the running runner (a key missing or refused, a rate limit: DEV-13108)
   alerts: RunnerAlert[] = []
   /** main has moved past the code this screen runs, in what the screen loads: reopen to update. */
   newVersion = false
@@ -208,7 +209,7 @@ export class Watcher {
     } finally {
       this.checking = false
     }
-    const shown = () => JSON.stringify([this.runner, this.runnerFailing, this.runnerSince, this.runnerMissing, this.runnerGitHub, this.alerts, this.error])
+    const shown = () => JSON.stringify([this.runner, this.runnerFailing, this.runnerSince, this.runnerMissing, this.runnerGitHub, this.runnerLinear, this.alerts, this.error])
     const before = shown()
     this.keepRunnerWith(pid)
     if (shown() !== before) this.changed()
@@ -226,6 +227,7 @@ export class Watcher {
     this.runnerSince = pid !== null && s?.pid === pid ? (s.since ?? null) : null
     this.runnerMissing = pid !== null && s?.pid === pid ? (s.missing ?? []) : []
     this.runnerGitHub = pid !== null && s?.pid === pid ? (s.github ?? []) : []
+    this.runnerLinear = pid !== null && s?.pid === pid ? (s.linear ?? []) : []
     if (pid !== null) return void (this.runner = this.runnerFailing ? "failing" : "running")
     // It crashed too often and its supervisor gave up: not started again until gr.
     if (down) return void (this.runner = "failing")

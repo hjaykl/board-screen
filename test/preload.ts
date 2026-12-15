@@ -24,6 +24,8 @@ Object.assign(process.env, {
   BOARD_TOKEN: "test",
   VB_SETTINGS: join(root, "vb/settings"), // none: bin/issue and bin/board-screen find no board of Jacob's (DEV-334); bin/board-setup's and the local board's settings (src/server/settings.ts)
   BOARD_SERVER_DIR: join(root, "board"), // a local board's folder (src/setup.ts)
+  BOARD_LINEAR_KEY: "test", // the keychain's Linear key (src/linear.ts): never read under test
+  BOARD_LINEAR_API: "http://127.0.0.1:9/graphql", // nothing listens: a Linear a test didn't fake never reaches Linear
 })
 
 // Rex, Hunk and gh are faked by the tests that use them (gh: a GitHub over a fake GhRun, src/github.ts);

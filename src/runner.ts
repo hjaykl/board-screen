@@ -1,61 +1,29 @@
 // The runner: the always-on half of the screen (DEV-176), so agents' work reaches the board with the
-// screen closed. Once a second it lists the agent panes (Rex), and for each issue with an agent
-// (label rex.block) keeps its turn (label turn.at, src/turns.ts): when a turn ends, the agent's final
-// reply is posted to the issue's thread (labelled author=<profile>) and the issue is marked
-// waiting=you. It also does what the screen asks through the queue (src/requests.ts): start an agent,
-// send it a message or a command, clear up after it when the issue is done, and hand an issue to
-// review when its agent says it is finished (`issue ready`, src/issue-main.ts).
+// screen closed. Once a second it lists the agent panes (Rex) and looks over the board: it follows
+// each agent's turns and posts their replies, judges agents stuck, completes Done issues' tasks,
+// starts agents waiting to start, follows reviews, and works through the queue of what the screen
+// and the agents ask (src/requests.ts).
 //
-// Starting work (DEV-366, src/starting.ts): A only assigns (label agent). On every look the runner
-// starts the agent of each issue in Todo that is assigned, has no agent and nothing open it waits on,
-// a few per project at once (its root's label agents, default 3), oldest first, briefed with what its
-// finished blockers did.
+// This file is the core (DEV-10480): the look (tick: its steps, in order, each with its own catch),
+// the queue, and starting, pausing and stopping. What the steps and requests do is one module per
+// concern in src/runner/, each a set of functions of the context they share (src/runner/context.ts:
+// the store, config, Rex, the agents listed, the work in flight, the runner's error):
 //
-// Done completes an issue's task (DEV-106), so what needs it turns ready: the runner completes the
-// task of every issue in Done whose task isn't completed, whoever moved it there and whenever (which
-// also completed the ones in Done before this).
-//
-// Agent review (src/review.ts): a reviewer agent (the config's reviewer profile) reviews in the
-// issue's worktree with a fresh context, when its agent hands it off (`issue ready`) or Jacob asks
-// (R). Its turn is kept as a worker's (labels review.block, review.at); when it ends its verdict is
-// posted, its tab closes, and the findings go to the worker (back to In Progress; label review.fix,
-// so its next hand-off is the next round) or the issue comes to Jacob.
-//
-// Stages (DEV-180, src/review.ts): the project's root turns agent review, Jacob's review and the team
-// stage on or off (labels review.agent, review.you, review.team). A hand-off goes to the first stage
-// that's on, an approval to the next; past the last, with the team stage off, it lands.
-//
-// Jacob's approval (`a`, src/land.ts): where the project has no team stage (its root's label
-// review.team off or unset), approving is the merge. The issue's branch is rebased onto main (a
-// sub-issue's onto its parent's branch, the base its review diffed against) in its
-// worktree, the project's tests run, main is fast-forwarded (pushed first when the root says push=true),
-// and the issue goes to Done, which clears up as usual. A rebase or tests that fail land nothing: the
-// issue goes back to In Progress, to the same agent, with the error in the thread. Where the team
-// stage is on, approving hands it to the team (label review=team; the PR is DEV-188). One landing
-// at a time per repo, in the background, so turns are still watched while tests run (label merge).
-// His approval stands through such a fix (DEV-10841, src/approval.ts; labels approved, approved.at):
-// when the reviewer passes it, it lands without a second `a`.
+//   turns.ts           an agent's turns and their replies; its resume record (keepResume)
+//   stuck.ts           which agents are stuck
+//   done.ts            Done completes the issue's task
+//   starts.ts          starting agents (the start rule, the brief)
+//   reviews.ts         the reviewer agent and the stages a hand-off goes through
+//   landing.ts         Jacob's approval: landing on main, and what a failed landing does
+//   resurrect.ts       bringing back a stopped agent, and what Jacob wrote meanwhile (catchUp)
+//   agent-requests.ts  `issue ready|thread|new|follow-up`
+//   messages.ts        Jacob's messages and the runner's own to an agent, one at a time per pane
+//   worktree.ts        an issue's worktree, made and set up
+//   clear-up.ts        what a Done or canceled issue leaves behind: its tab and worktree
 //
 // It runs in a Rex tab, and stops (lock released) when that tab is gone (DEV-449): a runner whose
 // pane closed is no use to anyone looking for it, and runner-main starts its replacement in a new tab. Its rex calls
 // don't lean on its pane (src/agents.ts), so until it notices it still works.
-//
-// A stopped agent (its tab closed) can be resurrected (DEV-96, src/resurrect.ts): the runner keeps
-// each running agent's resume record on its issue (label resume), since Rex forgets it with the
-// pane, and opens it again on request, told what Jacob wrote meanwhile (after label sent.upto).
-// That includes a Done issue's agent, which Done's clear-up closed (DEV-828): it comes back told the
-// issue is Done, and work that needs another landing goes on a follow-up issue it moves onto.
-//
-// What a Done issue leaves behind goes too (DEV-10120, src/leftover.ts): a brought-back agent's tab
-// and worktree once Jacob has seen its answer and it's been quiet a while, and those a clear-up
-// couldn't remove, tried again until they go, with the reason on the issue (label leftover).
-// A canceled issue is cleared up as Done is, without completing anything, and at once: its agent's
-// and reviewer's tabs close mid-work, a clean worktree goes (DEV-10407).
-//
-// Stuck agents come to Jacob (DEV-624, src/stuck.ts): on every look it judges whether each issue's
-// agent has stopped making progress (working past the project's limit, waiting at a prompt in its
-// tab, a turn that ended with nothing for Jacob, its tab gone) and keeps the reason on the issue
-// (labels stuck, stuck.at, stuck.msg), which puts it in Needs you; it clears when the agent moves on.
 //
 // It moves itself to new code after a merge (DEV-1071, src/update.ts): at an idle moment (idle()) it
 // pauses (pause()) while the new version, started beside it, takes the lock over; it carries on
@@ -68,40 +36,25 @@
 // again: by the next look where the look would do it anyway (mark, notTaken), else a couple of times
 // on the spot (label, reply). One that never will is said once in the issue's thread and left.
 
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
-import { basename, join } from "node:path"
-import { afterFailure, APPROVED, approvedLabels, dropsOf, keepsApproval } from "./approval"
-import { answer, closeTab, focusBlock, foreground, listAgents, paneExists, resume, spawn, typeInto, type AgentRow } from "./agents"
-import { deliver, Undelivered } from "./deliver"
-import { cwdFor, repoProblem, type Config } from "./config"
-import { runHook } from "./hooks"
-import { land, LandError, tail, type Landed } from "./land"
-import { afterNotLanded, approvedBy, landedLabels, landedText, notLandedForWorker, setupFailedText, type Approver } from "./notes"
-import { AFTER_DONE, BACK, LEFTOVER, LEFTOVER_AT, leftoverText, mayClear, RETRY_EVERY, SEEN } from "./leftover"
-import { andList, branchOf, firstLine, isOn, needsCompleting, parentBranch, repoOf, sessionName, splitText, type Issue, type Status } from "./model"
-import { pinnedLink } from "./checkout"
-import { done, pending, stateDir, writeAnswer, writeStatus, type Request } from "./requests"
-import { threadMarkdown } from "./thread"
-import { landedCommits, maxAgents, repoRefusedText, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
-import { doneBrief, doneWhere, followUpText, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
-import { approvalNoteForWorker, cantReview, findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
+import { basename } from "node:path"
+import type { AgentRow } from "./agents"
+import type { Issue } from "./model"
+import { done, pending, writeStatus, type Request } from "./requests"
+import { parseResume, RESUME } from "./resurrect"
 import type { Store } from "./store"
-import { forGood, persist, WAITS, whyOf, WriteError } from "./writes"
-import { ASKED, asks, goneFrom, STUCK, STUCK_AT, STUCK_MSG, stuckLabels, stuckNow, workingLimit } from "./stuck"
-import { judge, openedAt, replyKey, TURN } from "./turns"
+import { forGood } from "./writes"
 import * as worktrees from "./worktrees"
-import { message, send, toAgent } from "./runner/messages"
-import { checkout } from "./runner/worktree"
-import { clearLeftover, clearUp } from "./runner/clear-up"
-import { complete, settle } from "./runner/done"
-import { stuck } from "./runner/stuck"
-import { askedReview, onward, review, reviews } from "./runner/reviews"
-import { approve, unstick } from "./runner/landing"
-import { keepResume, turns } from "./runner/turns"
-import { autostart, blockerWork, start, startFacts } from "./runner/starts"
-import { catchUp, resurrect } from "./runner/resurrect"
 import { agentRequest } from "./runner/agent-requests"
-import { ASKED_TO, Ctx, defaultDeps, ISSUE_CLI, onceStarted, refusal, TURN_NOTE, WAITING, waitsForYou, yourReview, type RunnerConfig, type RunnerDeps } from "./runner/context"
+import { clearLeftover, clearUp } from "./runner/clear-up"
+import { ASKED_TO, Ctx, defaultDeps, type RunnerConfig, type RunnerDeps } from "./runner/context"
+import { complete, settle } from "./runner/done"
+import { approve, unstick } from "./runner/landing"
+import { send } from "./runner/messages"
+import { catchUp, resurrect } from "./runner/resurrect"
+import { askedReview, reviews } from "./runner/reviews"
+import { autostart, blockerWork, start, startFacts } from "./runner/starts"
+import { stuck } from "./runner/stuck"
+import { keepResume, turns } from "./runner/turns"
 
 export type { RunnerDeps }
 
@@ -257,11 +210,11 @@ export class Runner {
     }
   }
 
-  // ---- Jacob's approval
-
   /** The landings in flight, for tests and for a clean stop. */
   landed = () => Promise.all(this.c.landings.values()).then(() => undefined)
 
+  /** Does one request, from the queue (or a test). An agent's is answered in answers/<id>.json; any
+   *  other throws why it couldn't be done. */
   async handle(req: Request) {
     if (req.kind === "ready" || req.kind === "thread" || req.kind === "file" || req.kind === "followUp") return agentRequest(this.c, req)
     const issue = this.c.store.find(req.issue)

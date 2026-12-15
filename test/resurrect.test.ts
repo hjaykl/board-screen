@@ -157,7 +157,7 @@ test("in the main checkout it's told not to commit there; unmerged work is said"
 
 test("with pull requests on, a resurrected agent that may commit is told the rule again (DEV-12676)", () => {
   const f = { key: "DEV-7", branch: "issue-7", where: "worktree" as const, dir: "/w", unmerged: 0, messages: [reply("9", "a")], cli: "issue" }
-  expect(doneBrief({ ...f, private: { keys: ["DEV"], linear: null } })).toEndWith("Every push is checked, and one that names the board is refused.")
+  expect(doneBrief({ ...f, private: { keys: ["DEV"], linear: null } })).toEndWith("Whatever goes to the team is checked first, and work that names the board is refused.")
   expect(doneBrief(f)).not.toContain("Never write the board")
 })
 

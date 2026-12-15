@@ -155,12 +155,12 @@ export type DoneFacts = {
   unmerged: number // the branch's commits not on main: 0 once it landed (or it's gone)
   messages: Reply[] // what Jacob wrote that it never got
   cli: string // the board's issue command
-  private?: Private | null // pull requests on: the board stays private (DEV-12676)
+  private?: Private | null // the repo is a team's: the board stays private (DEV-12676, DEV-12806)
 }
 
 /** A Done issue's resurrected agent's first message: the issue is Done (and merged), where it is
  *  now, what Jacob wrote, and how work that needs another landing goes (a follow-up issue). With
- *  pull requests on, the rule again, since it may commit (DEV-12676). */
+ *  the repo a team's, the rule again, since it may commit (DEV-12676, DEV-12806). */
 export function doneBrief(f: DoneFacts): string {
   const merged = f.unmerged ? `Done, but ${f.branch} has ${f.unmerged} commit${f.unmerged === 1 ? "" : "s"} that never reached main` : "Done and merged"
   const where =

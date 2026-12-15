@@ -1,10 +1,12 @@
 // The board stays private (DEV-12676, docs/proposals/pr-stage.md "The board stays private"). Jacob:
-// the board is internal only, his own organising tool. In a project with pull requests on (prs=on, no
-// setting of its own) its keys (DEV-31), its name and its address must never reach what the team
+// the board is internal only, his own organising tool. Where the repo is a team's (a project with pull
+// requests on, prs=on, or a repo whose config entry says `private: true`, DEV-12806: a work repo
+// before its PR stage) its keys (DEV-31), its name and its address must never reach what the team
 // sees: commit messages, code, comments, branch names, PR titles and bodies. Agents are told the rule
 // (privateRule, in the worker's and reviewer's briefs and the notes that ask for commits), and the
 // leak check reads what would be pushed before it is: a branch's commit messages and the lines its
-// diff adds, and a PR's text. Pure: src/land.ts reads git for it, src/runner/landing.ts acts on a hit.
+// diff adds, and a PR's text, before its pull request; every commit push=true's push of main would
+// send, before it. Pure: src/land.ts reads git for it, src/runner/landing.ts acts on a hit.
 
 /** What gives the board away: the config's team keys (DEV, OPS), its names, and its address. */
 export type LeakRules = { keys: string[]; names: string[]; addresses: string[] }
@@ -152,13 +154,13 @@ export function leakSummary(leaks: Leak[]): string {
 /** Each leak on a line: where, what, and the text it's in. */
 export const leakList = (leaks: Leak[]) => leaks.map((l) => `${l.where}: ${l.found} (${l.text})`).join("\n")
 
-/** In a project with pull requests on, the board stays private: the board's team keys and the
- *  issue's Linear key (label `linear`), if it has one, for what tells an agent the rule. */
+/** Where the repo is a team's, the board stays private: the board's team keys and the issue's
+ *  Linear key (label `linear`), if it has one, for what tells an agent the rule. */
 export type Private = { keys: string[]; linear: string | null }
 
-/** The rule as agents are told it, in a project with pull requests on. `keys`: the board's team keys;
+/** The rule as agents are told it, where the repo is a team's. `keys`: the board's team keys;
  *  `linear`: the issue's Linear key, the only one it may use. */
 export function privateRule(keys: string[], linear: string | null): string {
   const k = keys.length ? keys.map((x) => `${x}-…`).join(", ") : "DEV-…"
-  return `This project's pull requests are on: the repo is shared with a team, and the board is private. Never write the board, its keys (${k}), its name or its links in commits, code, comments, branch names or anything pushed. ${linear ? `Where a reference helps, use the Linear key, ${linear}, or nothing.` : "Where a reference would help, write nothing: this issue has no Linear key."} The \`issue\` command is fine to use: it talks to the board, not the repo. Every push is checked, and one that names the board is refused.`
+  return `This repo is shared with a team, and the board is private. Never write the board, its keys (${k}), its name or its links in commits, code, comments, branch names or anything pushed. ${linear ? `Where a reference helps, use the Linear key, ${linear}, or nothing.` : "Where a reference would help, write nothing: this issue has no Linear key."} The \`issue\` command is fine to use: it talks to the board, not the repo. Whatever goes to the team is checked first, and work that names the board is refused.`
 }

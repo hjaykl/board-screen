@@ -1,7 +1,8 @@
 // Landing an approved issue (DEV-10480, out of src/runner.ts). Where the project has pull requests
 // off (prs, DEV-12608), Jacob's approval (`a`) is the merge: the issue's branch is rebased onto main (a sub-issue's onto its
 // parent's branch, the base its review diffed against) in its worktree, the project's tests run, main
-// is fast-forwarded (pushed first when the root says push=true), and the issue goes to Done, which
+// is fast-forwarded (pushed first when the root says push=true; in a team's repo, only once the leak
+// check passes, DEV-12806), and the issue goes to Done, which
 // clears up as usual. A rebase or tests that fail land nothing: the issue goes back to In Progress,
 // to the same agent, with the error in the thread. One landing at a time per repo, in the background,
 // so turns are still watched while tests run (label merge). His approval stands through such a fix
@@ -142,7 +143,8 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
   try {
     c.log(`landing ${issue.key} (${branch})`)
     const parent = c.store.parentBranchOf(issue) // a sub-issue lands on its parent's branch
-    r = await land({ repo, branch, parent, push: isOn(c.store.projectLabel(project, PUSH)), test: c.store.projectLabel(project, TEST), slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() } })
+    // a team's repo (DEV-12806): what push=true would send is checked for the board first
+    r = await land({ repo, branch, parent, push: isOn(c.store.projectLabel(project, PUSH)), leaks: c.isPrivate(issue) ? c.leakRules() : null, test: c.store.projectLabel(project, TEST), slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() } })
   } catch (err) {
     const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
     return notLanded(c, issue, branch, e, by)
@@ -170,8 +172,8 @@ async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[]) {
   await clearUp(c, issue, repo)
 }
 
-/** It didn't land. A rebase that conflicts, tests that fail, uncommitted work, or (pull requests
- *  on) a leak are the worker's to fix: back to In Progress, the error to the same agent. Anything
+/** It didn't land. A rebase that conflicts, tests that fail, uncommitted work, or (a team's repo,
+ *  before its pull request or push=true's push) a leak are the worker's to fix: back to In Progress, the error to the same agent. Anything
  *  else (main moved, a push refused) is Jacob's: it stays in his review, with the error in the
  *  thread. His approval stands through the worker's fix (src/approval.ts), until landing has failed
  *  too often: then it's his. */
@@ -184,7 +186,8 @@ async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by:
   const then = afterFailure({ approved: !!c.standing(issue), agentReview: c.stagesFor(issue).agent, fails })
   const where = !workers ? "It stays in your review: approve again once that's sorted." : afterNotLanded(then, running ? (issue.agent ?? "its agent") : null)
   const leak = e.step === "leak" || e.step === "inherited"
-  const didnt = leak ? "but it can't go to a pull request" : "but it didn't merge"
+  const pr = c.stagesFor(issue).prs
+  const didnt = leak ? (pr ? "but it can't go to a pull request" : "but it can't be pushed to the team") : "but it didn't merge"
   await c.note(issue, `**${approvedBy(by)}, ${didnt}**: ${e.message}. ${leak ? "Nothing was pushed." : "Nothing landed."} ${where}${out}`, { [AUTHOR]: "runner", [KIND]: KINDS.mergeFailed, [WHY]: labelText(e.message, 200) })
   c.log(`${issue.key} didn't land: ${e.message}`)
   const now = new Date().toISOString()
@@ -196,7 +199,7 @@ async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by:
   if (!running) return c.label(issue.id, { ...set, ...waitsForYou(now) }, unset)
   await c.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING_LABELS])
   try {
-    await toAgent(c, worker!, notLandedForWorker(issue.key, branch, e.base ?? c.store.parentBranchOf(issue) ?? "main", e, ISSUE_CLI, stands, c.privateFor(issue)))
+    await toAgent(c, worker!, notLandedForWorker(issue.key, branch, e.base ?? c.store.parentBranchOf(issue) ?? "main", e, ISSUE_CLI, stands, c.privateFor(issue), pr))
     c.log(`sent ${issue.key}'s merge error to its agent`)
   } catch (err) {
     c.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)

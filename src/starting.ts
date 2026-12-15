@@ -242,7 +242,7 @@ export function issueCommand(cli: string, env: Record<string, string> = {}): str
 }
 
 /** An agent's brief: the issue, its thread so far, what its blockers did, where it works, and how
- *  it hands off. With pull requests on (`private`), it doesn't open with the board's key, which
+ *  it hands off. Where the repo is a team's (`private`: pull requests on, or `private: true`), it doesn't open with the board's key, which
  *  agents copied into commits and comments: it gives the title and the Linear key, and the rule. */
 export function workerBrief(p: { issue: Pick<Issue, "key" | "title" | "body">; replies: { who: string; text: string }[]; blockers: BlockerWork[]; worktree: { branch: string; base: string | null } | null; cli: string; private?: Private | null }): string {
   const wt = p.worktree

@@ -8,7 +8,7 @@ import { join } from "node:path"
 import { Runner } from "../src/runner"
 import { FakeStore, project, task } from "./fakes"
 
-const spawned: { cwd: string }[] = []
+const spawned: { cwd: string; brief?: string }[] = []
 const rex = {
   listAgents: async () => [],
   answer: async () => "",
@@ -37,8 +37,8 @@ function world(settings: Record<string, string>, labels: Record<string, string> 
   mkdirSync(state)
   spawned.length = 0
   const store = new FakeStore([project("50", "proj", settings), task("7", { project: "proj", repo: "proj", agent: "claude", ...labels }, { text: "Add a retry to the poll" })])
-  const runner = (branchPrefix?: string) =>
-    new Runner(store, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { proj: repo }, cwd: repo, ...(branchPrefix ? { branchPrefix } : {}) }, state, join(tmp, "worktrees"), rex)
+  const runner = (branchPrefix?: string, privateRepos?: string[]) =>
+    new Runner(store, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { proj: repo }, cwd: repo, ...(branchPrefix ? { branchPrefix } : {}), ...(privateRepos ? { privateRepos } : {}) }, state, join(tmp, "worktrees"), rex)
   return { tmp, repo, git, store, runner, root: join(tmp, "worktrees") }
 }
 
@@ -115,4 +115,23 @@ test("a name taken only on the remote is taken; with pull requests off the remot
   expect((await branches(w.repo, false))!.has("add-a-retry-to-the-poll")).toBe(false)
   await start(w.runner())
   expect(w.store.labels("7").branch).toBe("add-a-retry-to-the-poll-2")
+})
+
+// DEV-12806: a team's repo (private: true in the config) before its PR stage: the brief has the rule,
+// and the branch stays issue-<n>, which stays local.
+test("in a repo the config calls a team's, with pull requests off, the brief has the rule and not the board's key", async () => {
+  const w = world({})
+  await start(w.runner(undefined, ["proj"]))
+  expect(w.store.labels("7").branch).toBe("issue-7")
+  const brief = spawned[0]!.brief!
+  expect(brief).toStartWith("You're working on: Add a retry to the poll\n\n")
+  expect(brief).not.toContain("DEV-7")
+  expect(brief).toContain("This repo is shared with a team, and the board is private.")
+})
+
+test("in a repo the config doesn't call a team's, with pull requests off, the brief is as before", async () => {
+  const w = world({})
+  await start(w.runner(undefined, ["other"]))
+  expect(spawned[0]!.brief).toStartWith("You're working on DEV-7: Add a retry to the poll")
+  expect(spawned[0]!.brief).not.toContain("the board is private")
 })

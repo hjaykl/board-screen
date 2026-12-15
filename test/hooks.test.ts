@@ -67,12 +67,15 @@ test("a setup that runs too long is stopped and fails", async () => {
   expect(r!.output).toContain("stopped after")
 })
 
-test("a repo's config entry is its folder, or { path, worktreeSetup }", () => {
-  expect(readRepos({ a: "/x/a", b: { path: "/x/b", worktreeSetup: "uv sync" }, c: { path: "/x/c" } })).toEqual({
-    repos: { a: "/x/a", b: "/x/b", c: "/x/c" },
+test("a repo's config entry is its folder, or { path, worktreeSetup, private }", () => {
+  expect(readRepos({ a: "/x/a", b: { path: "/x/b", worktreeSetup: "uv sync" }, c: { path: "/x/c" }, w: { path: "/x/w", private: true }, o: { path: "/x/o", private: false } })).toEqual({
+    repos: { a: "/x/a", b: "/x/b", c: "/x/c", w: "/x/w", o: "/x/o" },
     hooks: { "/x/b": { worktreeSetup: "uv sync" } },
+    privateRepos: ["w"],
   })
   expect(() => readRepos({ d: {} as any })).toThrow("repos.d names no path")
+  // a typo mustn't leave a team's repo unchecked
+  expect(() => readRepos({ e: { path: "/x/e", private: "yes" } as any })).toThrow("repos.e.private is neither true nor false")
 })
 
 // ---- the runner: the setup runs before the agent starts, and a failing one stops it

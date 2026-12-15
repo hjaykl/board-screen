@@ -126,7 +126,7 @@ export function verdictText(v: Verdict, round: number, to: "worker" | "you", num
 }
 
 /** What the worker is sent: the findings, to fix or answer, then hand off again (`issue ready`),
- *  which is the next review. With pull requests on (`priv`), the rule again: it asks for commits
+ *  which is the next review. Where the repo is a team's (`priv`), the rule again: it asks for commits
  *  (DEV-12676). */
 export function findingsForWorker(reviewer: string, round: number, findings: string, cli: string, priv: Private | null = null): string {
   return [
@@ -158,8 +158,9 @@ export function approvalNoteForWorker(reviewer: string, round: number, note: str
 
 /** The reviewer's brief: the issue and what Jacob said about it (not the worker's replies: a fresh
  *  context), where the work is, and how to answer. On a later round, the last findings and the
- *  worker's answer, so it checks those rather than starting over. With pull requests on, it doesn't
- *  open with the board's key, and it tells the rule and makes a break of it a finding (DEV-12676). */
+ *  worker's answer, so it checks those rather than starting over. Where the repo is a team's (pull
+ *  requests on, or `private: true`: DEV-12806), it doesn't open with the board's key, and it tells
+ *  the rule and makes a break of it a finding (DEV-12676). */
 export function reviewBrief(o: {
   issue: Issue
   replies: Reply[]
@@ -168,7 +169,7 @@ export function reviewBrief(o: {
   round: number
   last?: { findings: string; answer: string } | null
   fixOf?: string | null // Jacob approved it, but it didn't merge, for this reason: this is the fix (src/approval.ts)
-  private?: Private | null // pull requests are on: the board stays private (DEV-12676)
+  private?: Private | null // the repo is a team's: the board stays private (DEV-12676, DEV-12806)
 }): string {
   const said = o.replies.filter((r) => !r.agent && r.kind !== KINDS.review && r.kind !== KINDS.approval)
   const priv = o.private

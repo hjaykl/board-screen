@@ -5,8 +5,9 @@
 //   reviewer        the profile that reviews (R): `reviewer` when there is one, else defaultProfile
 //   keeper          the profile that writes projects' updates (DEV-100, src/keeper.ts): `keeper` when
 //                   there is one, else the reviewer's
-//   repos           per repo name, its folder, or { path, worktreeSetup } (src/hooks.ts); an
-//                   issue's label repo=<name> picks where its agent works
+//   repos           per repo name, its folder, or { path, worktreeSetup?, private? } (src/hooks.ts);
+//                   an issue's label repo=<name> picks where its agent works. private: true says
+//                   the repo is a team's, where the board stays private (src/leak.ts, DEV-12806)
 //   cwd             where an agent works when its issue names no repo
 //   log             the daily log (src/log.ts): { channel, export }: the channel its days are threads
 //                   in (`log` unless it says), and the folder the runner exports them to as Markdown
@@ -30,8 +31,9 @@ import { andList, type Team } from "./model"
 import { defaultSlots } from "./slots"
 
 /** `repos`: each repo's folder, by name. `hooks`: the hooks a repo's config entry names, by its
- *  folder (the repo's own .board scripts come first: src/hooks.ts). */
-export type Config = { teams: Team[]; profiles: Record<string, Profile>; defaultProfile: string; reviewer: string; keeper: string; repos: Record<string, string>; hooks?: Record<string, RepoHooks>; cwd: string; log: LogConfig; testSlots: number; branchPrefix?: string; linear?: LinearConfig }
+ *  folder (the repo's own .board scripts come first: src/hooks.ts). `privateRepos`: the names of the
+ *  repos whose entry says `private: true`, a team's, where the board stays private (DEV-12806). */
+export type Config = { teams: Team[]; profiles: Record<string, Profile>; defaultProfile: string; reviewer: string; keeper: string; repos: Record<string, string>; hooks?: Record<string, RepoHooks>; privateRepos?: string[]; cwd: string; log: LogConfig; testSlots: number; branchPrefix?: string; linear?: LinearConfig }
 
 /** Where Linear's issues land: by Linear team key, the board team's key and the project (if any);
  *  by Linear project name, the board project, which wins over the team's. */
@@ -40,7 +42,7 @@ export type LinearConfig = { teams: Record<string, { team: string; project?: str
 /** The daily log's channel, and the folder its nightly export goes to (null: no export). */
 export type LogConfig = { channel: string; export: string | null }
 
-type RepoEntry = string | ({ path: string } & RepoHooks)
+type RepoEntry = string | ({ path: string; private?: boolean } & RepoHooks)
 
 const tilde = (p: string) => p.replace(/^~(?=\/|$)/, homedir())
 
@@ -62,14 +64,14 @@ export function loadConfig(): Config {
   const c = parse(path) as Partial<Omit<Config, "repos" | "log" | "linear">> & { repos?: Record<string, RepoEntry>; log?: Partial<LogConfig>; linear?: unknown }
   if (!c.teams?.length) throw new Error(`${path} names no teams`)
   const profiles = c.profiles ?? { claude: { agent: "claude" } }
-  const { repos, hooks } = readRepos(c.repos ?? {}, path)
+  const { repos, hooks, privateRepos } = readRepos(c.repos ?? {}, path)
   const defaultProfile = c.defaultProfile ?? Object.keys(profiles)[0]!
   const reviewer = c.reviewer ?? (profiles.reviewer ? "reviewer" : defaultProfile)
   if (!profiles[reviewer]) throw new Error(`${path}: reviewer names no profile (${reviewer})`)
   const keeper = c.keeper ?? (profiles.keeper ? "keeper" : reviewer)
   if (!profiles[keeper]) throw new Error(`${path}: keeper names no profile (${keeper})`)
   if (c.branchPrefix !== undefined && (typeof c.branchPrefix !== "string" || /\s/.test(c.branchPrefix))) throw new Error(`${path}: branchPrefix isn't the start of a branch name`)
-  return { teams: c.teams, profiles, defaultProfile, reviewer, keeper, repos, hooks, cwd: tilde(c.cwd ?? "~"), log: readLog(c.log ?? {}, c.teams, path), testSlots: readSlots(c.testSlots, path), ...(c.branchPrefix ? { branchPrefix: c.branchPrefix } : {}), ...(c.linear !== undefined ? { linear: readLinear(c.linear, c.teams, path) } : {}) }
+  return { teams: c.teams, profiles, defaultProfile, reviewer, keeper, repos, hooks, ...(privateRepos.length ? { privateRepos } : {}), cwd: tilde(c.cwd ?? "~"), log: readLog(c.log ?? {}, c.teams, path), testSlots: readSlots(c.testSlots, path), ...(c.branchPrefix ? { branchPrefix: c.branchPrefix } : {}), ...(c.linear !== undefined ? { linear: readLinear(c.linear, c.teams, path) } : {}) }
 }
 
 const isRecord = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x)
@@ -143,10 +145,12 @@ export function repoProblem(config: Pick<Config, "repos">, repo: string | null, 
 
 const untilde = (p: string) => (p === homedir() || p.startsWith(`${homedir()}/`) ? `~${p.slice(homedir().length)}` : p)
 
-/** The config's repos: a folder each, and the hooks an entry names (by folder). */
+/** The config's repos: a folder each, the hooks an entry names (by folder), and the names of those
+ *  whose entry says `private: true` (DEV-12806). */
 export function readRepos(entries: Record<string, RepoEntry>, path = "the config") {
   const repos: Record<string, string> = {}
   const hooks: Record<string, RepoHooks> = {}
+  const privateRepos: string[] = []
   const keys = Object.values(HOOKS).map((h) => h.key)
   for (const [name, e] of Object.entries(entries)) {
     if (typeof e === "string") {
@@ -157,6 +161,9 @@ export function readRepos(entries: Record<string, RepoEntry>, path = "the config
     repos[name] = tilde(e.path)
     const h = Object.fromEntries(keys.filter((k) => typeof e[k] === "string").map((k) => [k, e[k]]))
     if (Object.keys(h).length) hooks[repos[name]] = h
+    // a typo here would leave a team's repo unchecked, so anything but true or false is refused
+    if (e.private !== undefined && typeof e.private !== "boolean") throw new Error(`${path}: repos.${name}.private is neither true nor false`)
+    if (e.private) privateRepos.push(name)
   }
-  return { repos, hooks }
+  return { repos, hooks, privateRepos }
 }

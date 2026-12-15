@@ -180,9 +180,11 @@ commits).
 ## The board stays private
 
 Jacob: the board is internal only, his own organising tool (DEV-12676, from
-`docs/proposals/pr-stage.md`). In a project with pull requests on (`prs=on`; the rule has no
-setting of its own) its keys (`DEV-31`), its name and its address must never reach what the team
-sees: commit messages, code, comments, branch names, PR titles and bodies.
+`docs/proposals/pr-stage.md`). Where the repo is a team's, its keys (`DEV-31`), its name and its
+address must never reach what the team sees: commit messages, code, comments, branch names, PR
+titles and bodies. A repo is a team's in a project with pull requests on (`prs=on`), or when its
+entry in the config says `"private": true` ([config.md](config.md), DEV-12806): a work repo before
+its PR stage, whose agents commit all the same and where `push=true` pushes main to the team.
 
 - **The briefs.** The worker's opens `You're working on: <title> (Linear ENG-482)` rather than with
   the board's key, the Linear key from the issue's `linear` label when it has one, and says the rule:
@@ -211,9 +213,15 @@ sees: commit messages, code, comments, branch names, PR titles and bodies.
   review.
 - **When it runs**: before approved work goes to its pull request (`toPrChecked`,
   `src/runner/landing.ts`), from `a` or the reviewer's approval; the PR flow (DEV-12682) will run it
-  before every push. A hit pushes nothing: it is a failed landing that is the worker's to fix, back
+  before every push. With pull requests off, in a repo the config calls private, before `push=true`'s
+  push of main (`pushLeaks` in `src/land.ts`, DEV-12806): after the rebase and before the tests,
+  every commit the push would send that the remote's main hasn't, the rebased branch's the worker's,
+  the rest of local main's Jacob's (as below); a branch its agent already merged into main is all
+  local main's. Without `push=true` nothing is pushed, so nothing is checked: the briefs' rule is
+  what keeps a key out of local main. A hit pushes nothing: it is a failed landing that is the worker's to fix, back
   to In Progress (`**Approved, but it can't go to a pull request**: it names the board: DEV-31 in
-  src/a.ts:3 in commit 1a2b3c4, and 2 more. Nothing was pushed.`, `kind=merge-failed`), the note to the worker naming
+  src/a.ts:3 in commit 1a2b3c4, and 2 more. Nothing was pushed.`, or `but it can't be pushed to the
+  team` before a push of main, `kind=merge-failed`), the note to the worker naming
   each commit and line, and saying to fix each in the commit that brought it (a commit on top that
   removes it isn't enough). Jacob's approval stands through the fix, as for any failed landing
   ([above](#an-approval-stands-through-a-fix)); a fresh `a` starts its count again. A repo the

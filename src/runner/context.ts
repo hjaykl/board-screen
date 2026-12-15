@@ -64,7 +64,7 @@ export type RunnerDeps = {
 
 export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, waits: WAITS, dotfiles: () => missingFromDotfiles(dotfilesProbe()), github: deps.github ?? new GitHub(), linear: deps.linear ?? new Linear(), ...deps })
 
-export type RunnerConfig = Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks"> & Partial<Pick<Config, "log" | "testSlots" | "branchPrefix" | "keeper" | "linear">>
+export type RunnerConfig = Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks"> & Partial<Pick<Config, "log" | "testSlots" | "branchPrefix" | "keeper" | "linear" | "privateRepos">>
 
 /** Whether the config turns Linear on: without its `linear` entry nothing reads Linear. */
 export const linearOn = (config: RunnerConfig) => config.linear !== undefined
@@ -241,10 +241,13 @@ export class Ctx {
   /** The project's review stages (its root's labels; a sub-issue with no project, its parent's). */
   stagesFor = (issue: Issue): Stages => stagesOf((k) => this.store.projectLabel(this.projectOf(issue), k))
 
-  /** With the project's pull requests on, the board stays private (DEV-12676): the keys of the
-   *  board's teams and the issue's Linear key, for the briefs and notes that tell an agent the rule.
-   *  Null with them off. */
-  privateFor = (issue: Issue): Private | null => (this.stagesFor(issue).prs ? { keys: this.store.teams.map((t) => t.key), linear: this.store.labelOf(issue.id, LINEAR) } : null)
+  /** Whether the board stays private in the issue's work: its project has pull requests on
+   *  (DEV-12676), or its repo is a team's (`private: true` in the config, DEV-12806), where a work
+   *  repo's agents commit before there is a PR stage and push=true pushes main to the team. */
+  isPrivate = (issue: Issue): boolean => this.stagesFor(issue).prs || !!this.config.privateRepos?.includes(this.repoName(issue) ?? "")
+  /** Where the board stays private (isPrivate): the keys of the board's teams and the issue's Linear
+   *  key, for the briefs and notes that tell an agent the rule. Null elsewhere. */
+  privateFor = (issue: Issue): Private | null => (this.isPrivate(issue) ? { keys: this.store.teams.map((t) => t.key), linear: this.store.labelOf(issue.id, LINEAR) } : null)
   /** What the leak check looks for: the teams' keys and the board's address (the one this runner
    *  reaches it at). */
   leakRules = (): LeakRules => leakRules(this.store.teams.map((t) => t.key), process.env.BOARD_URL)

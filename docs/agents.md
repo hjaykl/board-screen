@@ -43,9 +43,10 @@ Backlog is for discussing and refining: nothing in it starts or moves by itself.
   each completed blocker's final summary (its hand-off, else its agent's last reply) and its
   commits (what its landing put on main, else what its branch has that main hasn't).
 
-- **With pull requests on** (`prs=on`), the brief doesn't name the board's key: it opens with the
-  title and the issue's Linear key (`linear=ENG-482`), if any, and tells the rule that the board
-  stays private ([review.md](review.md#the-board-stays-private), DEV-12676).
+- **Where the repo is a team's** (pull requests on, `prs=on`, or `"private": true` on its config
+  entry, DEV-12806), the brief doesn't name the board's key: it opens with the title and the
+  issue's Linear key (`linear=ENG-482`), if any, and tells the rule that the board stays private
+  ([review.md](review.md#the-board-stays-private), DEV-12676).
 
 The rule, the status line's words and the brief are `src/starting.ts` (`test/starting.test.ts`).
 

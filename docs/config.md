@@ -26,6 +26,13 @@
 A repo's entry is its folder, or `{ "path": "~/Dev/x", "worktreeSetup": "uv sync" }` for a repo
 that can't carry its own setup script (below).
 
+`"private": true` on a repo's entry says it is a team's (a work repo), where the board stays private
+even with the project's pull requests off (DEV-12806): agents' briefs say the rule and don't open
+with the board's key, the reviewer makes a break of it a finding, and `push=true` checks what it
+would push first ([review.md](review.md#the-board-stays-private)). Off unless it says (Jacob's own
+repos name their issues' keys, as board-screen's commits do); anything but `true` or `false` is
+refused. A project with pull requests on gets all that whatever its repo says.
+
 `reviewer` is the profile that reviews (`R`); left out, a profile named `reviewer`, else
 `defaultProfile`. Make it another model or harness than the workers', for a second opinion. `R`'s
 note names what it runs (`asked reviewer (claude · opus) to review DEV-445`) and says when that is

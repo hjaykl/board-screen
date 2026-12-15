@@ -501,6 +501,89 @@ test("a worker told its work names the board is told what to change, and the rul
   expect(notLandedForWorker("DEV-1", "issue-1", "main", new LandError("tests", "the tests failed"), "/x/bin/issue")).not.toContain("Linear")
 })
 
+// ---- DEV-12806: a team's repo before PRs: push=true's push is checked too
+
+/** A bare origin for `repo`, with main pushed and fetched. */
+const origin = () => {
+  const bare = join(tmp, `team-${n}.git`)
+  git(tmp, "init", "-q", "--bare", "-b", "main", bare)
+  git(repo, "remote", "add", "origin", bare)
+  git(repo, "push", "-q", "origin", "main")
+  git(repo, "fetch", "-q", "origin")
+  return bare
+}
+
+test("in a team's repo, push=true pushes nothing that names the board: the worker's commits are its to fix, local main's Jacob's", async () => {
+  const bare = origin()
+  const pushed = git(bare, "rev-parse", "main")
+  commit(wt, "c", "// DEV-31\n", "Retry the fetch")
+  const main = git(repo, "rev-parse", "main")
+  const e = await land({ root, repo, branch: "issue-1", push: true, leaks: RULES, test: "none" }).catch((e) => e)
+  expect(e).toBeInstanceOf(LandError)
+  expect(e.step).toBe("leak")
+  expect(e.message).toMatch(/^it names the board: DEV-31 in c:1 in commit /)
+  expect(e.base).toBe("main")
+  expect(git(bare, "rev-parse", "main")).toBe(pushed) // nothing pushed
+  expect(git(repo, "rev-parse", "main")).toBe(main) // nothing landed
+
+  // Fixed, it lands and is pushed; a commit on local main that the remote hasn't is Jacob's.
+  git(wt, "reset", "-q", "--hard", "HEAD~1")
+  commit(repo, "local", "x\n", "OPS-4: on local main, never pushed")
+  const e2 = await land({ root, repo, branch: "issue-1", push: true, leaks: RULES, test: "none" }).catch((e) => e)
+  expect(e2.step).toBe("inherited")
+  expect(e2.message).toMatch(/^main has commits that aren't on origin and would be pushed with it, and it names the board: OPS-4 in the message of commit/)
+  expect(git(bare, "rev-parse", "main")).toBe(pushed)
+
+  // Without the rules (not a team's repo) it is pushed as before.
+  const r = await land({ root, repo, branch: "issue-1", push: true, test: "none" })
+  expect(git(bare, "rev-parse", "main")).toBe(r.to)
+})
+
+test("in a team's repo, a branch already on main is checked before main is pushed", async () => {
+  const bare = origin()
+  const pushed = git(bare, "rev-parse", "main")
+  commit(wt, "c", "see https://board.example.dev/issues/31\n", "the work")
+  git(repo, "merge", "-q", "--ff-only", "issue-1") // its agent merged it, and didn't push
+  const e = await land({ root, repo, branch: "issue-1", push: true, leaks: RULES, test: "none" }).catch((e) => e)
+  expect(e.step).toBe("inherited")
+  expect(git(bare, "rev-parse", "main")).toBe(pushed)
+})
+
+test("in a team's repo, work that names the board isn't pushed by push=true: back to its worker, his approval standing", async () => {
+  origin()
+  commit(wt, "c", "// DEV-31\n", "Retry the fetch")
+  const main = git(repo, "rev-parse", "main")
+  const b = board({ repo: "work" }, { push: "true" })
+  const r = new Runner(b, { ...CONFIG(tmp), repos: { work: repo }, privateRepos: ["work"] })
+  await r.approve(b.issue("1"), repo)
+  await r.landed()
+  expect(b.labels("1")).toMatchObject({ status: "progress", approved: "jacob", "approved.fails": "1", waiting: "you" })
+  const note = b.posted.at(-1)!
+  expect(note.text).toStartWith("**Approved, but it can't be pushed to the team**: it names the board: DEV-31 in c:1 in commit ")
+  expect(note.text).toContain(". Nothing was pushed.")
+  expect(note.labels).toMatchObject({ kind: "merge-failed" })
+  expect(git(repo, "rev-parse", "main")).toBe(main)
+})
+
+test("a repo that isn't a team's lands with push=true as before, whatever its commits say", async () => {
+  const bare = origin()
+  commit(wt, "c", "// DEV-31\n", "DEV-31: retry the fetch")
+  const b = board({ repo: "mine" }, { push: "true" })
+  const r = new Runner(b, { ...CONFIG(tmp), repos: { mine: repo, work: tmp }, privateRepos: ["work"] })
+  await r.approve(b.issue("1"), repo)
+  await r.landed()
+  expect(b.labels("1").status).toBe("done")
+  expect(git(bare, "rev-parse", "main")).toBe(git(repo, "rev-parse", "issue-1"))
+})
+
+test("a worker whose push=true push named the board is told so, and that a passing fix merges", () => {
+  const e = new LandError("leak", "it names the board: DEV-31 in c:1", "c:1: DEV-31 (// DEV-31)", "main")
+  const text = notLandedForWorker("DEV-1", "issue-1", "main", e, "/x/bin/issue", true, { keys: ["DEV"], linear: null }, false)
+  expect(text).toStartWith("Jacob approved your work on DEV-1, but it can't be pushed to the team's main: it names the board: DEV-31 in c:1. Nothing was pushed.")
+  expect(text).toContain("This repo is shared with a team, and the board is private.")
+  expect(text).toContain("when it passes it merges (Jacob's approval stands)")
+})
+
 test("an issue labelled review=team (before DEV-12608) reads as review=pr", () => {
   const b = board({ status: "review", review: "team" })
   expect(b.issue("1").review).toBe("pr")

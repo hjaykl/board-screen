@@ -52,9 +52,10 @@ export function afterNotLanded(then: "stands" | "too-often" | "none", agent: str
 /** What the worker is told when Jacob's approval didn't land because of its branch. `onto`: the
  *  branch it was landing on (main, or a sub-issue's parent's); `stands`: whether his approval stands
  *  through the fix, so the reviewer's is all it needs. A leak (DEV-12676) stops it before its pull
- *  request: nothing was pushed, and the note names what to change. With pull requests on (`priv`),
- *  the rule again, since it asks for commits. */
-export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string, stands = false, priv: Private | null = null): string {
+ *  request (`pr`), or before push=true's push of main (DEV-12806): nothing was pushed, and the note
+ *  names what to change. Where the repo is a team's (`priv`), the rule again, since it asks for
+ *  commits. */
+export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string, stands = false, priv: Private | null = null, pr = true): string {
   const leak = e.step === "leak"
   const fix =
     e.step === "rebase"
@@ -65,11 +66,11 @@ export function notLandedForWorker(key: string, branch: string, onto: string, e:
           ? `Take the board out of each, in the commit that brought it: every commit on ${branch} is pushed, so a commit on top that removes it isn't enough. Fix each line or file name in the commit that added it (\`git commit --fixup <commit>\`, then \`GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash ${onto}\`), reword the messages, or squash the branch into commits with clean messages, until no commit's message, line or file name names the board, its keys, its name or its links.`
           : "Commit (or drop) your uncommitted changes."
   return [
-    leak ? `Jacob approved your work on ${key}, but it can't go to a pull request: ${e.message}. Nothing was pushed.` : `Jacob approved your work on ${key}, but it didn't merge: ${e.message}. Nothing landed on ${onto}.`,
+    leak ? `Jacob approved your work on ${key}, but it can't ${pr ? "go to a pull request" : `be pushed to the team's ${onto}`}: ${e.message}. Nothing was pushed.` : `Jacob approved your work on ${key}, but it didn't merge: ${e.message}. Nothing landed on ${onto}.`,
     e.output ? `${leak ? "What names it:" : "The output:"}\n\n${tail(e.output)}` : "",
     fix,
     priv ? privateRule(priv.keys, priv.linear) : "",
-    `Then commit and hand off again with \`${cli} ready "what you changed"\`: ${stands ? `the reviewer reads the fix, and when it passes it ${leak ? "goes on to its pull request" : "merges"} (Jacob's approval stands). Change only what the fix needs.` : "it goes through review again."}`,
+    `Then commit and hand off again with \`${cli} ready "what you changed"\`: ${stands ? `the reviewer reads the fix, and when it passes it ${leak && pr ? "goes on to its pull request" : "merges"} (Jacob's approval stands). Change only what the fix needs.` : "it goes through review again."}`,
   ]
     .filter(Boolean)
     .join("\n\n")

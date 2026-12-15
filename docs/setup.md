@@ -85,10 +85,12 @@ Rex's config runs the screen and the runner from `~/Dev/board-screen`, so clone 
    works there:
 
    ```json
-   "repos": { "app": { "path": "~/Dev/app", "worktreeSetup": "npm ci" } }
+   "repos": { "app": { "path": "~/Dev/app", "worktreeSetup": "npm ci", "private": true } }
    ```
 
-   Its entry is the folder alone (`"app": "~/Dev/app"`) when a new worktree needs nothing.
+   `"private": true` says it is a team's repo, where the board stays private (below). Jacob's own
+   repos leave it out, and their entry can be the folder alone (`"app": "~/Dev/app"`) when a new
+   worktree needs nothing.
 
 3. **Say how a new worktree is set up.** Each issue's agent works in a new worktree, which has no
    packages. In Jacob's own repos that's `.board/worktree-setup`, an executable script committed to
@@ -113,8 +115,9 @@ Rex's config runs the screen and the runner from `~/Dev/board-screen`, so clone 
    vb-as jacob label <id> agents=2            # how many agents at once
    ```
 
-   Leave `push` unset: with `push=true` a landing pushes main, with the agents' commits, to the
-   team's remote, and nothing yet checks those commits for the board's keys (below).
+   With `push=true` a landing pushes main, with the agents' commits, to the team's remote; in a
+   repo the config calls private, only once the leak check finds nothing that names the board
+   (below). Leave it unset to push by hand.
 
 ## Linear
 
@@ -160,15 +163,19 @@ What keeps to it today, without pull requests:
   pushes, and only `main`.
 - Agents have no board secret, and their worktree setup runs without the runner's `BOARD_*`.
 - Agents' tabs, worktrees, logs and the board itself are on this machine only.
+- In a repo whose config entry says `"private": true` (DEV-12806), or a project with PRs on
+  (`prs=on`, DEV-12676), the worker's and reviewer's briefs carry the rule and don't open with the
+  board's key, and the leak check runs before the work goes to its pull request or `push=true`
+  pushes main ([The board stays private](review.md#the-board-stays-private)); with PRs on, branches
+  are named by Linear key or title (DEV-12673).
 
 What doesn't, yet:
 
-- **Without PRs, the worker's brief opens `You're working on DEV-31: <title>`** (`src/starting.ts`)
-  and says nothing about commits, so an agent may copy the key into a commit message or a comment.
-  Read the diff (`gd`) for one before approving, and keep `push` off. With PRs on (`prs=on`) the
-  briefs carry the rule and the leak check runs before the work goes to its pull request
-  (DEV-12676, [The board stays private](review.md#the-board-stays-private)); branches there are already named
-  by Linear key or title (DEV-12673). For a work repo before PRs, DEV-12806.
+- **A work repo without `"private": true`** is treated as Jacob's own: the worker's brief opens
+  `You're working on DEV-31: <title>` and says nothing about commits, and `push=true` pushes
+  unchecked. Set it on every work repo.
+- **Without `push=true` nothing checks local main**: the rule in the briefs is what keeps a key out
+  of it. Read the diff (`gd`) before approving if in doubt, and before pushing by hand.
 - **Board-screen's own convention** (`DEV-n: …` commits, comments naming the issue) is this repo's,
   in its `CLAUDE.md` and skill: a work repo doesn't have them, so agents there don't learn it.
 - **A committed `.board/worktree-setup`** would name the tool: use `worktreeSetup` instead (above).

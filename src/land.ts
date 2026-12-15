@@ -1,7 +1,7 @@
 // Landing an approved issue (DEV-184): where a project has pull requests off, Jacob's approval is the
 // merge. The issue's branch is rebased onto the repo's main branch in its worktree, the project's
-// tests run there, and main is fast-forwarded to it (pushed first when the project says so). If any
-// step fails nothing lands: main and origin stay as they were, and the error says which step and why.
+// tests run there, and main is fast-forwarded to it (pushed first when the project says so; in a
+// team's repo, only once the leak check passes, DEV-12806). If any step fails nothing lands: main and origin stay as they were, and the error says which step and why.
 // Plain git, like src/worktrees.ts; nothing here knows about the board or Rex.
 
 import { execFile } from "node:child_process"
@@ -99,10 +99,12 @@ export function testCommand(dir: string): string | null {
  *  parent's branch stays local: it reaches main when the parent is approved). A branch with no
  *  commits that aren't on it already is landed as it is (`already`), skipping all that. The tests
  *  take one of the machine's test slots (`slots`: its folder and how many), ahead of anyone waiting
- *  (DEV-13285): whatever the repo, a landing counts against the machine. Throws a LandError
+ *  (DEV-13285): whatever the repo, a landing counts against the machine. With `leaks` (a team's
+ *  repo, DEV-12806), a push to main sends nothing that names the board: every commit it would send
+ *  is checked first (pushLeaks), after the rebase and before the tests. Throws a LandError
  *  when anything stops it, with nothing landed. A rebase that conflicts is undone; one that
  *  worked stays on the branch when the tests then fail (they failed on top of main). */
-export async function land(o: { repo: string; branch: string; push: boolean; test?: string | null; testTimeout?: number; slots?: { dir: string; n: number }; remote?: string; root?: string; parent?: string | null }): Promise<Landed> {
+export async function land(o: { repo: string; branch: string; push: boolean; leaks?: LeakRules | null; test?: string | null; testTimeout?: number; slots?: { dir: string; n: number }; remote?: string; root?: string; parent?: string | null }): Promise<Landed> {
   const { repo, branch } = o
   const remote = o.remote ?? "origin"
   if ((await git(repo, "rev-parse", "--show-toplevel")).code !== 0) throw new LandError("repo", `${repo} isn't a git repo`)
@@ -116,6 +118,7 @@ export async function land(o: { repo: string; branch: string; push: boolean; tes
   // Already landed locally (its agent merged it but may not have pushed): main still goes to the
   // remote when the project pushes, as a landing would leave it. Pushing what's there does nothing.
   const pushAlready = async (at: string) => {
+    if (push && o.leaks) await pushLeaks(repo, o.leaks, remote, base, at, null)
     if (push) await must("push", `couldn't push to ${remote}`, run("git", ["push", remote, `${at}:refs/heads/${base}`], repo, { timeout: 120000 }))
     return push
   }
@@ -145,6 +148,7 @@ export async function land(o: { repo: string; branch: string; push: boolean; tes
   const commits = Number(await must("repo", "couldn't count commits", git(repo, "rev-list", "--count", `${was}..${to}`)))
   // Its commits were on base under other hashes (cherry-picked, rebased there): the rebase dropped them.
   if (commits === 0) return { base, from, to, was, commits, test: null, pushed: await pushAlready(was), already: true }
+  if (push && o.leaks) await pushLeaks(repo, o.leaks, remote, base, was, to)
 
   // The tests, in the worktree, with the runner's own bun on the PATH (a fresh worktree has none),
   // and without the runner's board address and secret: a test never reaches the real board.
@@ -180,7 +184,7 @@ export async function land(o: { repo: string; branch: string; push: boolean; tes
 }
 
 /** The leak check (DEV-12676, src/leak.ts), before what would be pushed is pushed, in a project with
- *  pull requests on. Every commit a push of `branch` would send, each on its own (a key one commit
+ *  pull requests on, before its pull request (push=true's push has its own: pushLeaks). Every commit a push of `branch` would send, each on its own (a key one commit
  *  adds and a later one removes is still pushed): its message, the lines it adds and the names of
  *  the files it adds. The branch's own commits start at the remote's main (local main when the
  *  remote has none), and leave out what's on local main: a leak there is the worker's (step `leak`,
@@ -215,6 +219,24 @@ export async function leakCheck(o: { repo: string; branch: string; rules: LeakRu
   if (!from) return
   const inherited = await readLeaks(repo, o.rules, from, "--not", theirs)
   if (inherited.length) throw new LandError("inherited", `${main} has commits that aren't on ${remote} and would be pushed with it, and ${leakSummary(inherited)}`, leakList(inherited))
+}
+
+/** The leak check before push=true's push of main in a team's repo (DEV-12806): every commit the
+ *  push would send that the remote's main hasn't. The branch's own, rebased (`was..to`), are the
+ *  worker's to fix (step `leak`, `base` where they start); what local main had already (`was`) that
+ *  the remote hasn't would go too, but is Jacob's (step `inherited`). `to` null: the branch is on
+ *  main already, so only main is pushed, and all of it is inherited. A remote with no main yet is
+ *  checked against local main only, as leakCheck is. Step `repo` when git can't say. */
+async function pushLeaks(repo: string, rules: LeakRules, remote: string, base: string, was: string, to: string | null): Promise<void> {
+  const theirs = `refs/remotes/${remote}/${base}`
+  const onRemote = (await git(repo, "rev-parse", "--verify", "--quiet", theirs)).code === 0
+  if (to) {
+    const own = await readLeaks(repo, rules, to, "--not", was, ...(onRemote ? [theirs] : []))
+    if (own.length) throw new LandError("leak", leakSummary(own), leakList(own), base)
+  }
+  if (!onRemote) return
+  const inherited = await readLeaks(repo, rules, was, "--not", theirs)
+  if (inherited.length) throw new LandError("inherited", `${base} has commits that aren't on ${remote} and would be pushed with it, and ${leakSummary(inherited)}`, leakList(inherited))
 }
 
 /** The leaks in each commit of `range`, read one commit at a time: its message, then (after a NUL,

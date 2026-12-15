@@ -364,7 +364,7 @@ A key that's missing or refused (401, `AUTHENTICATION_ERROR`) backs Linear off f
 doubling to an hour, and a rate limit (429, `RATELIMITED`) until its `Retry-After` or the window's
 reset, else a minute, doubling: calls in the meantime throw at once without reaching Linear, the call
 that found it has `first` set so its caller says it once, and the heartbeat lists it (`linear`),
-which the screen's top line shows after gh's: a key's trouble until a call works again (the keychain is
+which the screen's top line shows after gh's (with why the runner's last look in Linear couldn't read it, never as its error: [linear.md](linear.md#the-look)): a key's trouble until a call works again (the keychain is
 read again after the wait), a rate limit while it lasts. Never a loop of retries. A Linear that
 can't be reached (offline, a 5xx) isn't backed off from: the call throws and the next one asks again.
 

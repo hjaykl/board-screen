@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Actions, type Eyes } from "../src/actions"
+import { readStatus } from "../src/requests"
 import { Runner } from "../src/runner"
 import { LINEAR_EVERY } from "../src/runner/linear"
 import { Watcher } from "../src/watch"
@@ -12,7 +13,8 @@ import { FakeStore, task, type Labels } from "./fakes"
 // The look in Linear (DEV-13125, src/runner/linear.ts) over the fake board and a fake Linear, driven by
 // runner.look(rows, now): a look in Linear starts when one is due, and runner.linearLooked() waits for it.
 
-const T = Date.parse("2026-12-14T10:00:00.000Z")
+// The clock when the file loads: only times from it matter, and tick() (the heartbeat) reads the clock.
+const T = Date.now()
 
 /** A board issue imported from Linear issue `n`, read up to `linearAt`. */
 const imported = (id: string, n: number, more: Labels = {}, o: Parameters<typeof task>[2] = {}) => task(id, { status: "backlog", linear: `ENG-${n}`, "linear.id": uuid(n), "linear.at": at(0), ...more }, o)
@@ -175,7 +177,10 @@ test("Linear unreachable is said once and moves nothing; no Linear in the config
   w.api.issues.push(fakeIssue(1, { assignee: JACOB }))
   w.api.fail = () => new Error("socket hang up")
   await w.look()
-  expect(w.r.lastError).toBe("Linear unreachable: socket hang up")
+  // In the heartbeat's linear, never the runner's error: a trial fails a new version on any error.
+  expect(w.r.lastError).toBeNull()
+  await w.r.tick()
+  expect(readStatus(process.env.BOARD_SCREEN_STATE)?.linear).toEqual(["Linear unreachable: socket hang up"])
   const calls = w.api.calls.length
   await w.r.look([], T + 1000) // no retry before the next look is due
   await w.r.linearLooked()
@@ -183,6 +188,8 @@ test("Linear unreachable is said once and moves nothing; no Linear in the config
   w.api.fail = () => undefined
   await w.look()
   expect(w.store.labels("31")["linear.at"]).toBe(at(0))
+  await w.r.tick()
+  expect(readStatus(process.env.BOARD_SCREEN_STATE)?.linear).toEqual([])
 
   const off = world([imported("31", 1)], { linearOn: false })
   await off.look()

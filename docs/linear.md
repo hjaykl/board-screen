@@ -153,18 +153,19 @@ first look and runs beside the others, so a slow Linear holds nothing up.
 | the assignee from Jacob to someone else | `◇ ENG-482 is now sam's in Linear (by sam): carry on?` | a question |
 | another state, or another assignee | `◇ ENG-482 moved to In Review in Linear`, `◇ ENG-482 is unassigned in Linear` | |
 | a new title | `◇ ENG-482 was renamed in Linear`, the new title folded | the title here stays as it is: he may have renamed it |
-| `updatedDescription` | `◇ ENG-482's description changed in Linear`, the description now folded | |
+| `updatedDescription` | `◇ ENG-482's description changed in Linear`, the description now folded | once a look, however many entries changed it |
 | a move to another team | `◇ WEB-77 moved to the team Web in Linear` | `linear=` takes the new key (`linear.id` doesn't change, and the look asks by it) |
 | the issue missing from a complete answer (deleted, archived, out of the key's teams) | `◇ ENG-482 can't be read in Linear any more` | `linear.gone=yes`: the look skips it until `issue edit --linear` takes the label off |
 
 **Each event is keyed** under the board issue (`linear:<board issue ID>:…`), by Linear's ID and what it
 says: `comment:<id>`, `history:<entry id>:<field>:<new value>`, the new value the `to` state's or
-assignee's ID, or a short hash of the new title, the new team, or the current description (an entry
-only flags that the description changed; it is keyed by its text and not by the entry's `updatedAt`,
-which a title change in the same entry moves). Linear groups nearby changes into one history entry
+assignee's ID, or a short hash of the new title or the new team. The description is `description:<a
+short hash of its text now>` (an entry only flags that it changed): keyed by the issue and its text,
+not by an entry, so a title change in the same entry, two edits read in one look, or an older entry
+that grows after a later edit never post the same text again. Linear groups nearby changes into one history entry
 that grows, so the look reads a grown entry again: a change new to it has a key of its own and posts;
-one already posted keeps its key and doesn't. `missing`, and `withdrawn:<kind>:<asked at>`, are
-the rest. A follow-up's keys name the follow-up, so they never meet its closed issue's.
+one already posted keeps its key and doesn't. `missing`, `withdrawn:<kind>:<asked at>` and
+`asked:<hash>` (a question asked after the one before it) are the rest. A follow-up's keys name the follow-up, so they never meet its closed issue's.
 
 **The questions** are labels: `linear.ask=canceled|done|reassigned` and `linear.ask.at`, the time of
 the change. Needs you shows a row for one in any open column, Backlog included (`◇ canceled in Linear
@@ -177,23 +178,34 @@ it copies the key and title):
   sub-issues can't be canceled), it stays.
 - **no** (any other key) clears it, and nothing else.
 
+**One at a time, the weightiest first**: canceled, then done, then reassigned (a yes to "carry on?"
+on an issue canceled in Linear would keep its agent at work on it). A question that loses, in the
+same entry or a later one, or an open one a weightier change pushes back, waits in
+`linear.ask.next` and its event says so (`Asked in Needs you once the question there now is
+answered`); once he answers the open one, the next look asks it (`◇ ENG-482 is someone else's in
+Linear now: carry on with DEV-31?`) if Linear still says it, and drops it unasked if not. Only the
+question asked now says `Answer from its row in Needs you`.
+
 A question is asked once. The key of each one asked is remembered, a short hash each, in
-`linear.asked` (the newest that fit 256 characters), written with `linear.ask`: an answered entry that
-grows (a title change in the same entry) is read again, and isn't asked about again. Nor is a change
-Linear no longer says by the time the look reads it (canceled, then reopened, in one look).
+`linear.asked` (the newest that fit 256 characters), written with `linear.ask` (and `linear.ask.key`,
+the open one's): an answered entry that grows (a title change in the same entry) is read again, and
+isn't asked about again. Nor is a change Linear no longer says by the time the look reads it
+(canceled, then reopened, in one look).
 
 **A question that's no longer true goes**: each look checks the open one against the issue's state
 and assignee now. No longer canceled, no longer completed, or assigned back to Jacob: the label goes,
 with an event (`◇ ENG-482 isn't canceled in Linear any more (In Progress): question withdrawn`, `◇
-ENG-482 is yours again in Linear: question withdrawn`). Canceled again after that is a new change, and
-asks anew. A board issue that is Done or canceled has none: a move to Done takes it off, and so does
+ENG-482 is yours again in Linear: question withdrawn`), and its key is forgotten (out of
+`linear.asked`): canceled again after that asks anew, even in the same grouped entry. A board issue that is Done or canceled has none: a move to Done takes it off, and so does
 clear-up.
 
 **Nothing moves by itself**, nothing reaches an agent (the events are Linear's words, `kind=linear`,
-never Jacob's), and nothing is written to Linear. A Linear that can't be reached is said once, as the
-runner's error (`Linear unreachable: …`), until a look works again; the next try is the next look, 5
-minutes on, never a loop. A key missing or refused, or the rate limit, is the heartbeat's `linear`
-line already ([architecture.md](architecture.md#what-it-needs-from-linear)), and not said again.
+never Jacob's), and nothing is written to Linear. A Linear that can't be read (not reached, or a query
+it refuses) is said once, in the runner's tab and the heartbeat's `linear` (`Linear unreachable: …`),
+which the screen's top line shows, until a look works again; the next try is the next look, 5 minutes
+on, never a loop. Never as the runner's error: a trial fails a new version on any error, and Linear
+offline isn't the new version's fault. A key missing or refused, or the rate limit, is in `linear`
+already ([architecture.md](architecture.md#what-it-needs-from-linear)).
 
 The look needs whose key it is (`viewer`, read once): Jacob's comments and his assignment are told
 apart by it.

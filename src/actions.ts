@@ -27,7 +27,7 @@ import type { Store } from "./store"
 import { todoDoneText, todoWaiters, type Todo } from "./todos"
 import * as worktrees from "./worktrees"
 import { usedKey, whyOf } from "./writes"
-import { AGENT, APPROVED_HEAD, APPROVED_LABELS, BRANCH, BY, FOLLOWED, FOLLOWS, LINEAR, LINEAR_AT, LINEAR_ASK_LABELS, LINEAR_BRANCH, LINEAR_GONE, LINEAR_ID, KEEPER_AT, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, MILESTONE, ORDER, PARENT, TARGET, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+import { AGENT, APPROVED_HEAD, APPROVED_LABELS, BRANCH, BY, FOLLOWED, FOLLOWS, LINEAR, LINEAR_AT, LINEAR_ASK_LABELS, LINEAR_QUESTION_LABELS, LINEAR_BRANCH, LINEAR_GONE, LINEAR_ID, KEEPER_AT, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, MILESTONE, ORDER, PARENT, TARGET, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
 
 /** What Actions asks of whoever watches the agents' panes, and where it says what went wrong: the
  *  screen's Watcher (src/watch.ts), or `issue`'s one look (src/issue-main.ts), which prints it. */
@@ -703,7 +703,7 @@ export class Actions {
     // turns would be taken as the reviewer's (no waiting=you), and back in review nothing would start.
     const waited = status !== "review" && this.store.labelOf(issue.id, REVIEW_DUE) !== null
     const due = waited ? [REVIEW_DUE, ...(this.store.labelOf(issue.id, REVIEW) === "agent" && this.store.labelOf(issue.id, REVIEW_BLOCK) === null ? [REVIEW, REVIEW_ASKED] : [])] : []
-    const unset = [...(status === "done" ? [...WAITING_LABELS, REVIEW, REVIEW_FIX, ...LINEAR_ASK_LABELS] : status === "todo" ? [START] : []), ...due]
+    const unset = [...(status === "done" ? [...WAITING_LABELS, REVIEW, REVIEW_FIX, ...LINEAR_QUESTION_LABELS] : status === "todo" ? [START] : []), ...due]
     try {
       await this.store.label(issue.id, { [STATUS]: status }, [...unset, ...(this.approvalKept(issue) ? APPROVED_LABELS : [])])
     } catch (err) {

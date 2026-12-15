@@ -7,23 +7,27 @@
 //   new. Each change is an event (a reply labelled kind=linear) keyed under the board issue by Linear's
 //   own ID and what it says: `linear:<issue>:comment:<id>`, `linear:<issue>:history:<entry
 //   id>:<field>:<new value>`, the new value the `to` state's or assignee's ID, or a short hash of the
-//   new title, the new team, or the current description (an entry only flags that the description
-//   changed). History groups nearby changes into one entry that grows: a second change in it has a
-//   key of its own and posts, one already posted keeps its key and doesn't. The description is keyed
-//   by its text rather than the entry's updatedAt, which a title change in the same entry moves
-//   (DEV-12679 review 4).
+//   new title or the new team. History groups nearby changes into one entry that grows: a second
+//   change in it has a key of its own and posts, one already posted keeps its key and doesn't. The
+//   description (an entry only flags that it changed) is one event a look, keyed `linear:<issue>:
+//   description:<a short hash of its text now>`: not by the entry's updatedAt, which a title change in
+//   the same entry moves (DEV-12679 review 4), nor by the entry, since two entries, or an older one
+//   that grows, would post the same text again (DEV-13125 review 1).
 // - Canceled (or a duplicate), done, and reassigned from Jacob to someone else are questions for him
-//   (`linear.ask`), asked once: the event key of each one asked is remembered (`linear.asked`, a short
-//   hash each), since an answered entry that grows is read again (DEV-12679 review 4), and one Linear
-//   no longer says (reopened, assigned back to him) isn't asked at all.
-// - An open question Linear no longer says is withdrawn, with an event saying why.
+//   (`linear.ask`), one at a time, in that order: the one that loses waits (`linear.ask.next`) and is
+//   asked once the open one is answered, if Linear still says it (DEV-13125 review 1). Each is asked
+//   once: the event key of each one asked is remembered (`linear.asked`, a short hash each), since an
+//   answered entry that grows is read again (DEV-12679 review 4), and one Linear no longer says
+//   (reopened, assigned back to him) isn't asked at all.
+// - An open question Linear no longer says is withdrawn, with an event saying why, and forgotten, so
+//   the same change made again asks anew.
 // - Jacob's own comments aren't brought: he wrote them.
 // - Nothing moves by itself: the board's title and column stay his. Only `linear=` follows a team move.
 
 import { createHash } from "node:crypto"
 import type { LinearComment, LinearHistory, LinearLooked, LinearState } from "./linear"
 import type { LinearAsk } from "./model"
-import { LINEAR, LINEAR_ASK, LINEAR_ASK_AT, LINEAR_ASKED, LINEAR_AT, LINEAR_GONE, labelFits, type Label } from "./labels"
+import { LINEAR, LINEAR_ASK, LINEAR_ASK_AT, LINEAR_ASK_KEY, LINEAR_ASK_LABELS, LINEAR_ASK_NEXT, LINEAR_ASKED, LINEAR_AT, LINEAR_GONE, labelFits, type Label } from "./labels"
 
 /** An open board issue the look follows, as its labels have it. */
 export type Watched = {
@@ -32,7 +36,10 @@ export type Watched = {
   /** Its `linear=` label (the identifier as last read), for the words when Linear's answer lacks it. */
   linear: string | null
   linearAt: string
-  ask: { kind: LinearAsk; at: string } | null
+  /** The open question, with its key's hash (null on one asked before the label held it). */
+  ask: { kind: LinearAsk; at: string; hash: string | null } | null
+  /** The questions waiting behind it (LINEAR_ASK_NEXT). */
+  next: Pending[]
   asked: string[]
 }
 
@@ -83,6 +90,13 @@ function event(head: string, body = ""): string {
 
 const by = (h: LinearHistory) => (h.actor ? ` (by ${h.actor.name})` : "")
 
+/** A question, by its kind, its event key's hash (what LINEAR_ASKED holds), and the change's time. */
+export type Pending = { kind: LinearAsk; hash: string; at: string }
+
+/** Which question goes first: a cancellation, then done, then reassigned (a yes to "carry on?" on a
+ *  canceled issue would keep its agent at work on it). */
+const RANK: Record<LinearAsk, number> = { canceled: 0, done: 1, reassigned: 2 }
+
 /** One issue's look: `looked` is the issue as Linear has it now with its history newer than the
  *  oldest `linear.at` asked for, `comments` the comments on it since then, `me` Jacob's Linear ID. */
 export function lookAt(w: Watched, looked: LinearLooked, comments: LinearComment[], me: string): Looked {
@@ -92,32 +106,38 @@ export function lookAt(w: Watched, looked: LinearLooked, comments: LinearComment
   const events: LinearEvent[] = []
   let newest = w.linearAt
   const seen = (t: string) => void (ms(t) > ms(newest) && (newest = t))
-  let question: { kind: LinearAsk; key: string; at: string } | null = null
-  // A change that asks Jacob something: the newest wins, unless asked once already or no longer so.
-  const asks = (kind: LinearAsk, key: string, at: string) => !w.asked.includes(shortHash(key)) && stillSo(kind, looked, me) && (question = { kind, key, at })
+  // The changes this look that would ask Jacob something, with the event that says each; its words
+  // wait until it is known which question is asked now.
+  const asking: { q: Pending; event: number; head: (asked: boolean) => string }[] = []
+  const change = (kind: LinearAsk | null, key: string, at: string, head: (asked: boolean) => string) => {
+    if (kind && stillSo(kind, looked, me) && !w.asked.includes(shortHash(key))) asking.push({ q: { kind, hash: shortHash(key), at }, event: events.length, head })
+    events.push({ key, text: head(false) })
+  }
+  let described: LinearHistory | null = null
 
   const history = looked.history.filter((h) => ms(h.updatedAt) > since).sort((a, b) => ms(a.updatedAt) - ms(b.updatedAt))
   for (const h of history) {
     seen(h.updatedAt)
     const key = (field: string, value: string) => `${base}:history:${h.id}:${field}:${value}`
     if (h.toState && h.toState.id !== h.fromState?.id) {
-      const kind: LinearAsk | null = canceled(h.toState) ? "canceled" : completed(h.toState) ? "done" : null
-      const id = key("state", h.toState.id)
-      const asked = kind ? asks(kind, id, h.updatedAt) : false
-      const head = asked && kind === "canceled" ? `${k} was canceled in Linear${by(h)}: cancel ${w.key}?` : asked && kind === "done" ? `${k} is done in Linear${by(h)}: Done here?` : `${k} moved to ${h.toState.name || h.toState.type} in Linear${by(h)}`
-      events.push({ key: id, text: event(head, asked ? "Answer from its row in Needs you: y does it, any other key leaves it." : "") })
+      const to = h.toState
+      const kind: LinearAsk | null = canceled(to) ? "canceled" : completed(to) ? "done" : null
+      change(kind, key("state", to.id), h.updatedAt, (asked) => (asked && kind === "canceled" ? `${k} was canceled in Linear${by(h)}: cancel ${w.key}?` : asked && kind === "done" ? `${k} is done in Linear${by(h)}: Done here?` : `${k} moved to ${to.name || to.type} in Linear${by(h)}`))
     }
     if ((h.fromAssignee || h.toAssignee) && h.fromAssignee?.id !== h.toAssignee?.id) {
       const to = h.toAssignee
-      const id = key("assignee", to?.id ?? "none")
-      const asked = h.fromAssignee?.id === me && !!to && to.id !== me && asks("reassigned", id, h.updatedAt)
-      const head = asked ? `${k} is now ${to!.name}'s in Linear${by(h)}: carry on?` : !to ? `${k} is unassigned in Linear${by(h)}` : to.id === me ? `${k} is yours in Linear${by(h)}` : `${k} is now ${to.name}'s in Linear${by(h)}`
-      events.push({ key: id, text: event(head, asked ? "Answer from its row in Needs you: y carries on, any other key leaves it to you." : "") })
+      const kind: LinearAsk | null = h.fromAssignee?.id === me && !!to && to.id !== me ? "reassigned" : null
+      change(kind, key("assignee", to?.id ?? "none"), h.updatedAt, (asked) => (asked ? `${k} is now ${to!.name}'s in Linear${by(h)}: carry on?` : !to ? `${k} is unassigned in Linear${by(h)}` : to.id === me ? `${k} is yours in Linear${by(h)}` : `${k} is now ${to.name}'s in Linear${by(h)}`))
     }
     if (h.toTitle !== null && h.toTitle !== h.fromTitle) events.push({ key: key("title", shortHash(h.toTitle)), text: event(`${k} was renamed in Linear${by(h)}`, `${h.toTitle}\n\nThe title here stays as it is.`) })
     if (h.toTeam && h.toTeam.id !== h.fromTeam?.id) events.push({ key: key("team", shortHash(h.toTeam.id)), text: event(`${k} moved to the team ${h.toTeam.name || h.toTeam.key} in Linear${by(h)}`, looked.identifier && looked.identifier !== w.linear ? `It is ${looked.identifier} now${w.linear ? `, not ${w.linear}` : ""}.` : "") })
-    if (h.updatedDescription) events.push({ key: key("description", shortHash(looked.description)), text: event(`${k}'s description changed in Linear${by(h)}`, looked.description || "(now empty)") })
+    if (h.updatedDescription) described = h
   }
+  // The description as it is now, once a look however many entries changed it, keyed by the issue and
+  // its text: two edits read in one look, or an older entry that grows after a later edit, would
+  // otherwise post the same text again.
+  const d = described as LinearHistory | null
+  if (d) events.push({ key: `${base}:description:${shortHash(looked.description)}`, text: event(`${k}'s description changed in Linear${by(d)}`, looked.description || "(now empty)") })
 
   for (const c of comments.filter((c) => c.issueId === looked.id && ms(c.createdAt) > since).sort((a, b) => ms(a.createdAt) - ms(b.createdAt))) {
     seen(c.createdAt)
@@ -127,21 +147,56 @@ export function lookAt(w: Watched, looked: LinearLooked, comments: LinearComment
 
   const set: Record<string, string> = {}
   const unset: Label[] = []
-  // The question open now, withdrawn when Linear no longer says it.
+  let asked = [...w.asked]
+  const forget = (hash: string | null) => void (asked = asked.filter((h) => h !== hash))
+  // The question open now: withdrawn when Linear no longer says it, and forgotten, so the same change
+  // made again (canceled, reopened, canceled in one grouped entry) asks anew.
   let open = w.ask
   if (open && !stillSo(open.kind, looked, me)) {
     const why = open.kind === "reassigned" ? `${k} is yours again in Linear` : `${k} isn't ${open.kind} in Linear any more (${looked.state.name || looked.state.type})`
     events.push({ key: `${base}:withdrawn:${open.kind}:${open.at}`, text: `${why}: question withdrawn` })
-    unset.push(LINEAR_ASK, LINEAR_ASK_AT)
+    forget(open.hash)
+    unset.push(...LINEAR_ASK_LABELS)
     open = null
   }
-  const q = question as { kind: LinearAsk; key: string; at: string } | null
-  if (q) {
-    // Asked: the label and its key's hash in one write, with `linear.at` (after its event is posted).
-    set[LINEAR_ASK] = q.kind
-    set[LINEAR_ASK_AT] = q.at
-    set[LINEAR_ASKED] = remember(w.asked, shortHash(q.key))
+  // Those waiting behind it that Linear no longer says go, unasked.
+  const next = w.next.filter((q) => stillSo(q.kind, looked, me) || (forget(q.hash), false))
+  // One question per kind: the open one, else the newest; then the highest kind is the one asked.
+  const byKind = new Map<LinearAsk, Pending & { from: "open" | "next" | number }>()
+  const offer = (q: Pending, from: "open" | "next" | number) => {
+    const had = byKind.get(q.kind)
+    if (had?.from === "open") return void (asked = remember(asked, q.hash)) // asked already, as the open one
+    if (!had || ms(q.at) >= ms(had.at)) byKind.set(q.kind, { ...q, from })
+  }
+  if (open) offer({ kind: open.kind, hash: open.hash ?? "", at: open.at }, "open")
+  for (const q of next) offer(q, "next")
+  asking.forEach((a, n) => offer(a.q, n))
+  const ranked = [...byKind.values()].sort((a, b) => RANK[a.kind] - RANK[b.kind])
+  const top = ranked[0]
+  const behind = ranked.slice(1)
+  const answer = (kind: LinearAsk) => (kind === "reassigned" ? "Answer from its row in Needs you: y carries on, any other key leaves it to you." : "Answer from its row in Needs you: y does it, any other key leaves it.")
+  for (const [n, a] of asking.entries()) {
+    const e = events[a.event]!
+    if (top?.from === n) e.text = event(a.head(true), answer(a.q.kind))
+    else if (behind.some((b) => b.from === n)) e.text = event(a.head(false), "Asked in Needs you once the question there now is answered.")
+  }
+  if (top && top.from !== "open") {
+    // Asked now: the label and its key's hash in one write, with `linear.at` (after its event is posted).
+    if (top.from === "next") events.push({ key: `${base}:asked:${top.hash}`, text: event(linearQuestion(top.kind, k, w.key), answer(top.kind)) })
+    set[LINEAR_ASK] = top.kind
+    set[LINEAR_ASK_AT] = top.at
+    set[LINEAR_ASK_KEY] = top.hash
+    asked = remember(asked, top.hash)
     unset.splice(0)
+  }
+  const waiting = behind.map((q) => `${q.kind}@${q.hash}@${q.at}`).join(" ")
+  if (waiting !== w.next.map((q) => `${q.kind}@${q.hash}@${q.at}`).join(" ")) {
+    if (waiting) set[LINEAR_ASK_NEXT] = waiting
+    else unset.push(LINEAR_ASK_NEXT)
+  }
+  if (asked.join(" ") !== w.asked.join(" ")) {
+    if (asked.length) set[LINEAR_ASKED] = asked.join(" ")
+    else unset.push(LINEAR_ASKED)
   }
   if (looked.identifier && looked.identifier !== w.linear && labelFits(looked.identifier)) set[LINEAR] = looked.identifier
   if (newest !== w.linearAt) set[LINEAR_AT] = newest
@@ -149,11 +204,19 @@ export function lookAt(w: Watched, looked: LinearLooked, comments: LinearComment
 }
 
 /** The remembered questions with `hash` added last, the oldest dropped to fit one label. */
-function remember(asked: string[], hash: string): string {
+function remember(asked: string[], hash: string): string[] {
   const all = [...asked.filter((h) => h !== hash), hash]
   while (all.join(" ").length > ASKED_MAX) all.shift()
-  return all.join(" ")
+  return all
 }
+
+/** `linear.ask.next` as a list. */
+export const nextList = (label: string | null): Pending[] =>
+  (label ?? "")
+    .split(/\s+/)
+    .map((x) => x.split("@"))
+    .filter((p): p is [LinearAsk, string, string] => p.length === 3 && p[0]! in RANK && !!p[1] && !!p[2])
+    .map(([kind, hash, at]) => ({ kind, hash, at }))
 
 /** `linear.asked` as a list. */
 export const askedList = (label: string | null) => (label ?? "").split(/\s+/).filter(Boolean)

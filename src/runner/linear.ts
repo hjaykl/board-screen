@@ -13,17 +13,17 @@
 //    between reads the same again and the keys stop a second post. An issue missing from the complete
 //    answer gets one event and `linear.gone`.
 // It runs beside the look (as the log's export does), so a slow Linear doesn't hold the runner up.
-// A Linear it can't reach is said once (the heartbeat's error) and tried again at the next look in 5
-// minutes, never in a loop; a key missing or refused, or the rate limit, the heartbeat's `linear`
-// already says (Linear.problems).
+// A Linear it can't read is said once, in its tab and the heartbeat's `linear` (never as the runner's
+// error, which would fail a new version's trial), and tried again at the next look in 5 minutes, never
+// in a loop; a key missing or refused, or the rate limit, `linear` already says (Linear.problems).
 
 import { LinearError } from "../linear"
 import { finishImport } from "../linear-finish"
-import { askedList, lookAt, missing, type Looked, type Watched } from "../linear-look"
+import { askedList, lookAt, missing, nextList, type Looked, type Watched } from "../linear-look"
 import type { Issue } from "../model"
 import { whyOf } from "../writes"
 import { linearOn, type Ctx } from "./context"
-import { KIND, KINDS, LINEAR, LINEAR_ASKED, LINEAR_AT, LINEAR_GONE, LINEAR_ID } from "../labels"
+import { KIND, KINDS, LINEAR, LINEAR_ASK_KEY, LINEAR_ASK_NEXT, LINEAR_ASKED, LINEAR_AT, LINEAR_GONE, LINEAR_ID } from "../labels"
 
 /** How often it looks (the proposal: about 12 requests an hour, well inside Linear's limits). */
 export const LINEAR_EVERY = 5 * 60_000
@@ -42,15 +42,22 @@ export function lookInLinear(c: Ctx, now = Date.now()) {
     .finally(() => (c.linearLook = null))
 }
 
-/** Says once why Linear couldn't be read: not a key or rate limit, which the heartbeat's `linear`
- *  says (Linear.problems), nor the same trouble again. */
+/** Says once why Linear couldn't be read, in its tab and in the heartbeat's `linear` (linearProblems),
+ *  never as the runner's error: a trial fails a new version on any error (src/update.ts), and Linear
+ *  offline, or a query it refuses, isn't the new version's fault (as GitHub's start check has it). A
+ *  key or a rate limit is already there (Linear.problems). */
 function unreachable(c: Ctx, err: unknown) {
   if (err instanceof LinearError && (err.trouble === "key" || err.trouble === "rate")) return
-  const why = `Linear unreachable: ${err instanceof Error ? err.message.replace(/^couldn't reach Linear: /, "") : String(err)}`
+  const said = err instanceof Error ? err.message : String(err)
+  const why = /^couldn't reach Linear: /.test(said) ? `Linear unreachable: ${said.replace(/^couldn't reach Linear: /, "")}` : /^Linear /.test(said) ? said : `Linear: ${said}`
   if (c.linearDown === why) return
   c.linearDown = why
-  c.fail(why)
+  c.warn(why)
 }
+
+/** What the heartbeat's `linear` says: what stops Linear's calls (a key, a rate limit), then why the
+ *  last look couldn't read it, until one can. */
+export const linearProblems = (c: Ctx): string[] => (linearOn(c.config) ? [...c.deps.linear.problems(), ...(c.linearDown ? [c.linearDown] : [])] : [])
 
 /** The open issues the look follows: imported (`linear.id`), not gone, not Done or canceled. */
 const followed = (c: Ctx): Issue[] => c.store.issues().filter((i) => i.status !== "done" && i.status !== "canceled" && c.store.labelOf(i.id, LINEAR_ID) && !c.store.labelOf(i.id, LINEAR_GONE))
@@ -90,7 +97,7 @@ async function look(c: Ctx) {
 /** An issue as the look's rule takes it, from its labels. */
 function watched(c: Ctx, issue: Issue): Watched {
   const l = (k: string) => c.store.labelOf(issue.id, k)
-  return { id: issue.id, key: issue.key, linear: l(LINEAR), linearAt: l(LINEAR_AT) ?? issue.createdAt, ask: issue.linearAsk, asked: askedList(l(LINEAR_ASKED)) }
+  return { id: issue.id, key: issue.key, linear: l(LINEAR), linearAt: l(LINEAR_AT) ?? issue.createdAt, ask: issue.linearAsk && { ...issue.linearAsk, hash: l(LINEAR_ASK_KEY) }, next: nextList(l(LINEAR_ASK_NEXT)), asked: askedList(l(LINEAR_ASKED)) }
 }
 
 /** Posts an issue's events, in order and keyed, then writes its labels: what moves `linear.at` comes

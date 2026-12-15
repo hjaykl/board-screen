@@ -53,6 +53,13 @@ export const LINEAR_GONE = "linear.gone" as const
  *  cleared by his answer, by the look once Linear no longer says it, or at clear-up. */
 export const LINEAR_ASK = "linear.ask" as const
 export const LINEAR_ASK_AT = "linear.ask.at" as const
+/** The open question's key, as LINEAR_ASKED holds it: what a withdrawal takes out of LINEAR_ASKED, so
+ *  the same change made again asks anew. */
+export const LINEAR_ASK_KEY = "linear.ask.key" as const
+/** Questions waiting behind the open one, `<kind>@<key's hash>@<time>` each, space-separated: a
+ *  cancellation outranks done, which outranks reassigned, and the one that loses is asked by the look
+ *  after the open one is answered, if Linear still says it (DEV-13125 review 1). */
+export const LINEAR_ASK_NEXT = "linear.ask.next" as const
 /** The questions the look has asked, a short hash of each one's event key, space-separated, newest
  *  last (DEV-13125 review 1 of DEV-12679): a history entry that grows after Jacob answered gets a newer
  *  updatedAt, so the look reads it again, and this stops it asking again. */
@@ -271,8 +278,10 @@ export const REBASE_LABELS = [APPROVED_HEAD, APPROVED_BASE] as const
 export const AFTER_DONE = [BACK, SEEN, LEFTOVER, LEFTOVER_AT] as const
 /** What ties an issue to a Linear issue, as an import or `issue edit --linear` writes it at once. */
 export const LINEAR_LABELS = [LINEAR, LINEAR_ID, LINEAR_BRANCH] as const
-/** A question about Linear waiting for Jacob: gone once answered, withdrawn or cleared up. */
-export const LINEAR_ASK_LABELS = [LINEAR_ASK, LINEAR_ASK_AT] as const
+/** The question about Linear open for Jacob: gone once answered or withdrawn. */
+export const LINEAR_ASK_LABELS = [LINEAR_ASK, LINEAR_ASK_AT, LINEAR_ASK_KEY] as const
+/** Every question about Linear, the open one and those behind it: gone at Done and at clear-up. */
+export const LINEAR_QUESTION_LABELS = [...LINEAR_ASK_LABELS, LINEAR_ASK_NEXT] as const
 
 /** A label's name, as the store's writes take it to unset. */
 export type Label = typeof import("./labels") extends infer M ? Extract<M[keyof M], string> : never

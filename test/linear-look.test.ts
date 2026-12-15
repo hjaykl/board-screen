@@ -15,7 +15,7 @@ const CANCELED: LinearState = { id: "st-canceled", name: "Canceled", type: "canc
 const DUPLICATE: LinearState = { id: "st-dup", name: "Duplicate", type: "duplicate" }
 const DONE: LinearState = { id: "st-done", name: "Done", type: "completed" }
 
-const w = (o: Partial<Watched> = {}): Watched => ({ id: "31", key: "DEV-31", linear: "ENG-1", linearAt: at(0), ask: null, asked: [], ...o })
+const w = (o: Partial<Watched> = {}): Watched => ({ id: "31", key: "DEV-31", linear: "ENG-1", linearAt: at(0), ask: null, next: [], asked: [], ...o })
 const h = (id: string, n: number, o: Partial<LinearHistory> = {}): LinearHistory => ({ id, createdAt: at(n), updatedAt: at(n), actor: SAM, fromState: null, toState: null, fromAssignee: null, toAssignee: null, fromTitle: null, toTitle: null, fromTeam: null, toTeam: null, updatedDescription: false, ...o })
 const looked = (o: Partial<LinearLooked> = {}): LinearLooked => ({ id: "uuid-1", identifier: "ENG-1", title: "Issue 1", description: "About 1", state: STARTED, assignee: JACOB, history: [], ...o })
 const c = (id: string, n: number, by = SAM): LinearComment => ({ id, issueId: "uuid-1", body: `comment ${id}`, createdAt: at(n), by })
@@ -25,7 +25,7 @@ test("a change to a canceled state is an event and a question, remembered so it'
   const r = lookAt(w(), looked({ state: CANCELED, history: [entry] }), [], ME)
   const key = "linear:31:history:e1:state:st-canceled"
   expect(r.events).toEqual([{ key, text: "ENG-1 was canceled in Linear (by sam): cancel DEV-31?\n\nAnswer from its row in Needs you: y does it, any other key leaves it." }])
-  expect(r.set).toEqual({ "linear.ask": "canceled", "linear.ask.at": at(5), "linear.asked": shortHash(key), "linear.at": at(5) })
+  expect(r.set).toEqual({ "linear.ask": "canceled", "linear.ask.at": at(5), "linear.ask.key": shortHash(key), "linear.asked": shortHash(key), "linear.at": at(5) })
 
   // He answered no (the label went); the entry grows with a title change, so it's read again: the
   // title posts, the state's key is the same (no second post), and nothing is asked again.
@@ -64,28 +64,30 @@ test("a question Linear no longer says isn't asked, and an open one is withdrawn
   expect(r.events.map((e) => e.text)).toEqual(["ENG-1 moved to Canceled in Linear (by sam)", "ENG-1 moved to In Progress in Linear (by sam)"])
   expect(r.set).toEqual({ "linear.at": at(2) })
 
-  const open = { kind: "canceled" as const, at: at(1) }
+  const open = { kind: "canceled" as const, at: at(1), hash: "h-open" }
   const back = lookAt(w({ linearAt: at(1), ask: open }), looked({ history: [h("e2", 2, { fromState: CANCELED, toState: STARTED })] }), [], ME)
   expect(back.events.at(-1)).toEqual({ key: `linear:31:withdrawn:canceled:${at(1)}`, text: "ENG-1 isn't canceled in Linear any more (In Progress): question withdrawn" })
-  expect(back.unset).toEqual(["linear.ask", "linear.ask.at"])
+  expect(back.unset).toEqual(["linear.ask", "linear.ask.at", "linear.ask.key"])
   // Still canceled: it stays.
   expect(lookAt(w({ ask: open }), looked({ state: CANCELED }), [], ME)).toEqual({ events: [], set: {}, unset: [] })
   // Reassigned, then back to him.
-  const yours = lookAt(w({ ask: { kind: "reassigned", at: at(1) } }), looked({ assignee: JACOB }), [], ME)
+  const yours = lookAt(w({ ask: { kind: "reassigned", at: at(1), hash: null } }), looked({ assignee: JACOB }), [], ME)
   expect(yours.events).toEqual([{ key: `linear:31:withdrawn:reassigned:${at(1)}`, text: "ENG-1 is yours again in Linear: question withdrawn" }])
   // Done, then reopened.
-  expect(lookAt(w({ ask: { kind: "done", at: at(1) } }), looked(), [], ME).unset).toEqual(["linear.ask", "linear.ask.at"])
+  expect(lookAt(w({ ask: { kind: "done", at: at(1), hash: null } }), looked(), [], ME).unset).toEqual(["linear.ask", "linear.ask.at", "linear.ask.key"])
 })
 
-test("the description is keyed by its text, so a title change in the same entry doesn't post it again", () => {
+test("the description is one event a look, keyed by the issue and its text: never the same text twice", () => {
   const entry = h("e1", 1, { updatedDescription: true })
   const first = lookAt(w(), looked({ description: "New words", history: [entry] }), [], ME)
-  expect(first.events).toEqual([{ key: `linear:31:history:e1:description:${shortHash("New words")}`, text: "ENG-1's description changed in Linear (by sam)\n\nNew words" }])
+  const key = `linear:31:description:${shortHash("New words")}`
+  expect(first.events).toEqual([{ key, text: "ENG-1's description changed in Linear (by sam)\n\nNew words" }])
+  // A title change in the same entry: the description's key is the same.
   const grown = lookAt(w({ linearAt: at(1) }), looked({ description: "New words", history: [{ ...entry, updatedAt: at(3), fromTitle: "Issue 1", toTitle: "Better" }] }), [], ME)
-  expect(grown.events.map((e) => e.key)).toEqual([`linear:31:history:e1:title:${shortHash("Better")}`, first.events[0]!.key])
-  // Changed again in the entry: a key of its own.
-  const changed = lookAt(w({ linearAt: at(3) }), looked({ description: "Newer", history: [{ ...entry, updatedAt: at(4) }] }), [], ME)
-  expect(changed.events[0]!.key).toBe(`linear:31:history:e1:description:${shortHash("Newer")}`)
+  expect(grown.events.map((e) => e.key)).toEqual([`linear:31:history:e1:title:${shortHash("Better")}`, key])
+  // Two entries that changed it, read in one look: one event, the text as it is now.
+  const two = lookAt(w(), looked({ description: "Newest", history: [h("e2", 2, { updatedDescription: true, actor: JACOB }), entry] }), [], ME)
+  expect(two.events).toEqual([{ key: `linear:31:description:${shortHash("Newest")}`, text: "ENG-1's description changed in Linear (by jacob)\n\nNewest" }])
 })
 
 test("a team move is an event and linear= follows; the title here isn't rewritten", () => {
@@ -134,4 +136,52 @@ test("a Linear question is a Needs-you row in any open column, Backlog included,
   expect(linearQuestion("canceled", "ENG-1", "DEV-31")).toBe("ENG-1 was canceled in Linear: cancel DEV-31?")
   expect(linearQuestion("done", "ENG-1", "DEV-31")).toBe("ENG-1 is done in Linear: Done here?")
   expect(linearQuestion("reassigned", "ENG-1", "DEV-31")).toBe("ENG-1 is someone else's in Linear now: carry on with DEV-31?")
+})
+
+test("a cancellation outranks reassigned in the same entry: the cancel is asked, reassigned waits behind it", () => {
+  const e = h("e1", 5, { fromState: STARTED, toState: CANCELED, fromAssignee: JACOB, toAssignee: SAM })
+  const r = lookAt(w(), looked({ state: CANCELED, assignee: SAM, history: [e] }), [], ME)
+  const cancel = "linear:31:history:e1:state:st-canceled"
+  const away = "linear:31:history:e1:assignee:u-sam"
+  expect(r.events.map((x) => x.text)).toEqual([
+    "ENG-1 was canceled in Linear (by sam): cancel DEV-31?\n\nAnswer from its row in Needs you: y does it, any other key leaves it.",
+    "ENG-1 is now sam's in Linear (by sam)\n\nAsked in Needs you once the question there now is answered.",
+  ])
+  expect(r.set).toMatchObject({ "linear.ask": "canceled", "linear.ask.key": shortHash(cancel), "linear.ask.next": `reassigned@${shortHash(away)}@${at(5)}`, "linear.asked": shortHash(cancel) })
+
+  // He answers no (the open labels go, the waiting one stays): the next look asks it, with an event.
+  const after = lookAt(w({ linearAt: at(5), asked: [shortHash(cancel)], next: [{ kind: "reassigned", hash: shortHash(away), at: at(5) }] }), looked({ state: CANCELED, assignee: SAM }), [], ME)
+  expect(after.events).toEqual([{ key: `linear:31:asked:${shortHash(away)}`, text: "ENG-1 is someone else's in Linear now: carry on with DEV-31?\n\nAnswer from its row in Needs you: y carries on, any other key leaves it to you." }])
+  expect(after.set).toEqual({ "linear.ask": "reassigned", "linear.ask.at": at(5), "linear.ask.key": shortHash(away), "linear.asked": `${shortHash(cancel)} ${shortHash(away)}` })
+  expect(after.unset).toEqual(["linear.ask.next"])
+})
+
+test("an open reassigned gives way to a later cancellation and waits behind it; an open cancel isn't replaced by reassigned", () => {
+  const open = { kind: "reassigned" as const, at: at(1), hash: "h-away" }
+  const r = lookAt(w({ linearAt: at(1), ask: open, asked: ["h-away"] }), looked({ state: CANCELED, assignee: SAM, history: [h("e2", 4, { toState: CANCELED })] }), [], ME)
+  expect(r.set).toMatchObject({ "linear.ask": "canceled", "linear.ask.at": at(4), "linear.ask.next": `reassigned@h-away@${at(1)}` })
+  expect(r.events[0]!.text.split("\n")[0]).toBe("ENG-1 was canceled in Linear (by sam): cancel DEV-31?")
+
+  const cancel = { kind: "canceled" as const, at: at(1), hash: "h-cancel" }
+  const later = lookAt(w({ linearAt: at(1), ask: cancel, asked: ["h-cancel"] }), looked({ state: CANCELED, assignee: SAM, history: [h("e2", 4, { fromAssignee: JACOB, toAssignee: SAM })] }), [], ME)
+  expect(later.set["linear.ask"]).toBeUndefined()
+  expect(later.set["linear.ask.next"]).toMatch(/^reassigned@/)
+  expect(later.events[0]!.text).toBe("ENG-1 is now sam's in Linear (by sam)\n\nAsked in Needs you once the question there now is answered.")
+  // Assigned back to him before it was asked: it goes, unasked.
+  const back = lookAt(w({ linearAt: at(4), ask: cancel, asked: ["h-cancel"], next: [{ kind: "reassigned", hash: "h-away", at: at(4) }] }), looked({ state: CANCELED, assignee: JACOB }), [], ME)
+  expect(back).toEqual({ events: [], set: {}, unset: ["linear.ask.next"] })
+})
+
+test("a withdrawn question is forgotten: the same entry canceled again asks anew", () => {
+  const e = h("e1", 1, { fromState: STARTED, toState: CANCELED })
+  const key = "linear:31:history:e1:state:st-canceled"
+  const first = lookAt(w(), looked({ state: CANCELED, history: [e] }), [], ME)
+  expect(first.set["linear.asked"]).toBe(shortHash(key))
+  // Reopened: withdrawn, and its hash goes.
+  const open = { kind: "canceled" as const, at: at(1), hash: shortHash(key) }
+  const reopened = lookAt(w({ linearAt: at(1), ask: open, asked: [shortHash(key)] }), looked({ history: [{ ...e, updatedAt: at(2), toState: STARTED }] }), [], ME)
+  expect(reopened.unset).toEqual(["linear.ask", "linear.ask.at", "linear.ask.key", "linear.asked"])
+  // Canceled again in the same grouped entry: asked again.
+  const again = lookAt(w({ linearAt: at(2) }), looked({ state: CANCELED, history: [{ ...e, updatedAt: at(3) }] }), [], ME)
+  expect(again.set).toMatchObject({ "linear.ask": "canceled", "linear.asked": shortHash(key) })
 })

@@ -1,19 +1,62 @@
 // Approving merges (DEV-184): landing a branch on main in throwaway repos, and the runner's side of
 // an approval with the board faked (no network, no panes).
-import { afterAll, beforeEach, expect, test } from "bun:test"
+import {
+  afterAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { land, LandError, leakCheck, tail, testCommand } from "../src/land"
+import {
+  land,
+  LandError,
+  leakCheck,
+  tail,
+  testCommand,
+} from "../src/land"
 import { leakRules } from "../src/leak"
-import { isOn, needsYou, reviewFacts } from "../src/model"
-import { enter, release, tryTake } from "../src/slots"
-import { landedText, notLandedForWorker } from "../src/notes"
+import {
+  isOn,
+  needsYou,
+  reviewFacts,
+} from "../src/model"
+import {
+  enter,
+  release,
+  tryTake,
+} from "../src/slots"
+import {
+  landedText,
+  notLandedForWorker,
+} from "../src/notes"
 import { Runner } from "../src/runner"
 import { notesWarning } from "../src/actions"
-import { diffStat, diffText, ensure, parseShortstat } from "../src/worktrees"
-import { FakeStore, issue, project, reply, task, type Labels } from "./fakes"
+import {
+  diffStat,
+  diffText,
+  ensure,
+  parseShortstat,
+} from "../src/worktrees"
+import {
+  FakeStore,
+  issue,
+  type Labels,
+  project,
+  reply,
+  task,
+} from "./fakes"
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" }
 process.env.GIT_CONFIG_GLOBAL = "/dev/null"

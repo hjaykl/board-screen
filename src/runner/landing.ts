@@ -10,20 +10,94 @@
 // (DEV-10841, src/approval.ts; labels approved, approved.at): when the reviewer passes it, it lands
 // without a second `a`. src/land.ts does the git; src/notes.ts has the words.
 
-import { afterFailure, approvedLabels, dropsOf, lighterAfter } from "../approval"
-import { land, LandError, tail, type Landed } from "../land"
-import { andList, isOn, type Issue } from "../model"
-import { afterNotLanded, approvedBy, landedLabels, landedText, notLandedForWorker, type Approver } from "../notes"
+import {
+  afterFailure,
+  approvedLabels,
+  dropsOf,
+  lighterAfter,
+} from "../approval"
+import {
+  land,
+  type Landed,
+  LandError,
+  tail,
+} from "../land"
+import {
+  andList,
+  isOn,
+  type Issue,
+} from "../model"
+import {
+  afterNotLanded,
+  approvedBy,
+  type Approver,
+  landedLabels,
+  landedText,
+  notLandedForWorker,
+} from "../notes"
 import { stateDir } from "../requests"
-import { defaultSlots, slotsDir } from "../slots"
+import {
+  defaultSlots,
+  slotsDir,
+} from "../slots"
 import { persist } from "../writes"
 import { git } from "../git"
-import { ISSUE_CLI, waitsForYou, yourReview, type Ctx } from "./context"
+import {
+  type Ctx,
+  ISSUE_CLI,
+  waitsForYou,
+  yourReview,
+} from "./context"
 import { clearUp } from "./clear-up"
-import { marked, watchLate } from "./late"
+import {
+  marked,
+  watchLate,
+} from "./late"
 import { toAgent } from "./messages"
-import { giveBack, toPr } from "./pr"
-import { APPROVED, APPROVED_BASE, APPROVED_DROP, APPROVED_FAILS, APPROVED_HEAD, APPROVED_LABELS, MERGE_AGAIN, MERGE_BY, MERGE_HEAD, MERGE_RETRY_LABELS, AUTHOR, REBASE_LABELS, REVIEW_REBASE, REVIEW_SKIP, SCOPE, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PR_OPENING, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, TURN_NOTE, UNDELIVERED_LABELS, WAITING_LABELS, WHY, labelText, type Label, MERGE_TURN } from "../labels"
+import {
+  giveBack,
+  toPr,
+} from "./pr"
+import {
+  APPROVED,
+  APPROVED_BASE,
+  APPROVED_DROP,
+  APPROVED_FAILS,
+  APPROVED_HEAD,
+  APPROVED_LABELS,
+  AUTHOR,
+  BRANCH,
+  KIND,
+  KINDS,
+  type Label,
+  labelText,
+  MERGE,
+  MERGE_AGAIN,
+  MERGE_AT,
+  MERGE_BY,
+  MERGE_HEAD,
+  MERGE_RETRY_LABELS,
+  MERGE_TURN,
+  PR_OPENING,
+  PUSH,
+  REBASE_LABELS,
+  REVIEW,
+  REVIEW_BY,
+  REVIEW_DUE,
+  REVIEW_FIX,
+  REVIEW_REBASE,
+  REVIEW_ROUND,
+  REVIEW_SKIP,
+  REVIEWER,
+  SCOPE,
+  STATUS,
+  TEST,
+  TURN,
+  TURN_NOTE,
+  UNDELIVERED_LABELS,
+  WAITING_LABELS,
+  WHY,
+} from "../labels"
 
 /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
  *  over, its reply posted or its tab gone; with pull requests on, its worker is then asked for its

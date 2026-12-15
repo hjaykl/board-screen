@@ -1,9 +1,29 @@
-import { afterAll, beforeAll, expect, test } from "bun:test"
+import {
+  afterAll,
+  beforeAll,
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ensure, list, remove, slug, unmerged, work } from "../src/worktrees"
+import {
+  ensure,
+  list,
+  remove,
+  slug,
+  unmerged,
+  work,
+} from "../src/worktrees"
 
 // A throwaway repo (named "proj") and worktree root, both in a temp folder.
 let tmp: string, repo: string, root: string

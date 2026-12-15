@@ -3,11 +3,40 @@
 // rule, DEV-10120). A canceled issue is cleared up as Done is, without completing anything, and at
 // once: its agent's and reviewer's tabs close mid-work, a clean worktree goes (DEV-10407).
 
-import { leftoverText, mayClear, RETRY_EVERY } from "../leftover"
-import { firstLine, type Issue } from "../model"
+import {
+  leftoverText,
+  mayClear,
+  RETRY_EVERY,
+} from "../leftover"
+import {
+  firstLine,
+  type Issue,
+} from "../model"
 import * as worktrees from "../worktrees"
 import { type Ctx } from "./context"
-import { AFTER_DONE, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, LINEAR_QUESTION_LABELS, REVIEW_BLOCK, REVIEW_LABELS, REX_BLOCK, SEEN, TURN, TURN_NOTE, WAITING, WAITING_LABELS, labelText, type Label, TURN_JACOB, TURN_LEAD } from "../labels"
+import {
+  AFTER_DONE,
+  AUTHOR,
+  BACK,
+  BRANCH,
+  KIND,
+  KINDS,
+  type Label,
+  labelText,
+  LEFTOVER,
+  LEFTOVER_AT,
+  LINEAR_QUESTION_LABELS,
+  REVIEW_BLOCK,
+  REVIEW_LABELS,
+  REX_BLOCK,
+  SEEN,
+  TURN,
+  TURN_JACOB,
+  TURN_LEAD,
+  TURN_NOTE,
+  WAITING,
+  WAITING_LABELS,
+} from "../labels"
 
 /** Clears up after a Done issue that still holds its agent's tab, or whose clear-up was refused,
  *  and after a canceled one that still holds an agent's or a reviewer's tab (DEV-10407)

@@ -4,24 +4,98 @@
 // `log` adds an entry to today's daily log (`issue log`, DEV-12640).
 // Each is answered in answers/<id>.json, which its `issue` prints.
 
-import { splitText, type Issue } from "../model"
-import { writeAnswer, type Request } from "../requests"
+import {
+  type Issue,
+  splitText,
+} from "../model"
+import {
+  type Request,
+  writeAnswer,
+} from "../requests"
 import { followUpText } from "../resurrect"
 import { lastVerdict } from "../review"
 import { threadMarkdown } from "../thread"
-import { persist, WriteError } from "../writes"
+import {
+  persist,
+  WriteError,
+} from "../writes"
 import * as worktrees from "../worktrees"
 import { type Ctx } from "./context"
-import { hasRoom, onward, review, reviewerDidntStart, waitForRoom } from "./reviews"
+import {
+  hasRoom,
+  onward,
+  review,
+  reviewerDidntStart,
+  waitForRoom,
+} from "./reviews"
 import { rebaseCheck } from "./rebase"
 import { checkText } from "../rebase"
-import { busyForWorker, conflictForWorker, conflictNote, rebasedForWorker, rebasedLabels } from "../handoff"
+import {
+  busyForWorker,
+  conflictForWorker,
+  conflictNote,
+  rebasedForWorker,
+  rebasedLabels,
+} from "../handoff"
 import { rebaseAtHandOff } from "./handoff"
-import { evidenceOf, testsLabels } from "./evidence"
-import { logEntryFor, logHandOff } from "./log-entries"
-import { AGENT_ENTRIES, AGENT_ENTRY_MAX, agentEntry } from "../log"
-import { branchFor, checkout } from "./worktree"
-import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SCOPE, SENT_UPTO, STATUS, TURN, WAITING_LABELS, WHY, REBASE_LABELS, PR_OPENING, PR_TEXT, REVIEW_BY, MERGE_RETRY_LABELS, labelText, MERGE_AGAIN } from "../labels"
+import {
+  evidenceOf,
+  testsLabels,
+} from "./evidence"
+import {
+  logEntryFor,
+  logHandOff,
+} from "./log-entries"
+import {
+  AGENT_ENTRIES,
+  AGENT_ENTRY_MAX,
+  agentEntry,
+} from "../log"
+import {
+  branchFor,
+  checkout,
+} from "./worktree"
+import {
+  AFTER_DONE,
+  AGENT,
+  APPROVED_LABELS,
+  AUTHOR,
+  BRANCH,
+  FILED,
+  FOLLOWED,
+  FOLLOWS,
+  FOLLOWS_REQ,
+  FROM,
+  KIND,
+  KINDS,
+  labelText,
+  MERGE_AGAIN,
+  MERGE_RETRY_LABELS,
+  PARENT,
+  PR_OPENING,
+  PR_TEXT,
+  PROJECT,
+  REBASE_LABELS,
+  REPLY_TURN,
+  REPO,
+  RESUME,
+  REVIEW,
+  REVIEW_ASKED,
+  REVIEW_BLOCK,
+  REVIEW_BY,
+  REVIEW_DUE,
+  REVIEW_FIX,
+  REVIEW_HEAD,
+  REVIEW_ROUND,
+  REVIEWER,
+  REX_BLOCK,
+  SCOPE,
+  SENT_UPTO,
+  STATUS,
+  TURN,
+  WAITING_LABELS,
+  WHY,
+} from "../labels"
 
 /** An agent's request, answered (answer). */
 export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" | "log" }>) {

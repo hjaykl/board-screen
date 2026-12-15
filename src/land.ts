@@ -5,13 +5,37 @@
 // Plain git, like src/worktrees.ts; nothing here knows about the board or Rex.
 
 import { execFile } from "node:child_process"
-import { existsSync, readFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
-import { fingerprint, forget, lookup, repoKey } from "./evidence"
+import {
+  existsSync,
+  readFileSync,
+} from "node:fs"
+import {
+  dirname,
+  join,
+  resolve,
+} from "node:path"
+import {
+  fingerprint,
+  forget,
+  lookup,
+  repoKey,
+} from "./evidence"
 import { withoutBoard } from "./hooks"
 import { take } from "./slots"
-import { leakList, leakSummary, shownLeaks, type Leak, type LeakRules } from "./leak"
-import { keptOutside, outsideConflicts, type Commit, type Pair, type RebaseFacts } from "./rebase"
+import {
+  type Leak,
+  leakList,
+  type LeakRules,
+  leakSummary,
+  shownLeaks,
+} from "./leak"
+import {
+  type Commit,
+  keptOutside,
+  outsideConflicts,
+  type Pair,
+  type RebaseFacts,
+} from "./rebase"
 import * as worktrees from "./worktrees"
 
 export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push" | "leak" | "inherited" | "github"

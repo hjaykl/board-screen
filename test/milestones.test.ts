@@ -1,8 +1,31 @@
 // Milestones (DEV-13974): goals inside a project, a reply in its thread each. What a milestone has
 // done, whether it's finished and which is current are counted from the issues (src/model.ts).
-import { expect, test } from "bun:test"
-import { currentMilestone, filterValues, inOrder, milestoneKey, milestoneRank, milestoneRows, milestoneSlug, milestoneText, NO_MILESTONE, passes, reorder, toMilestone, type Issue, type Milestone, type MilestoneTodo } from "../src/model"
-import { DEV, issue, message } from "./fakes"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  currentMilestone,
+  filterValues,
+  inOrder,
+  type Issue,
+  type Milestone,
+  milestoneKey,
+  milestoneRank,
+  milestoneRows,
+  milestoneSlug,
+  milestoneText,
+  type MilestoneTodo,
+  NO_MILESTONE,
+  passes,
+  reorder,
+  toMilestone,
+} from "../src/model"
+import {
+  DEV,
+  issue,
+  message,
+} from "./fakes"
 
 /** A milestone of project `board`, as its reply makes it. */
 const ms = (id: string, slug: string, order: number, o: Partial<Milestone> = {}): Milestone => ({ id, project: "board", slug, name: slug, doneWhen: "", order, target: null, createdAt: `2026-12-1${id}T10:00:00.000Z`, ...o })

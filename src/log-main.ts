@@ -13,12 +13,30 @@
 // file only gives it the real ones.
 
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { loadConfig, type LogConfig } from "./config"
+import {
+  loadConfig,
+  type LogConfig,
+} from "./config"
 import { tooLong } from "./field"
-import { dayOf, dayTitle, entryLabels, LOG_USAGE, logMarkdown, parseEntry, parseLogArgs, toEntry, type LogEntry } from "./log"
+import {
+  dayOf,
+  dayTitle,
+  entryLabels,
+  LOG_USAGE,
+  type LogEntry,
+  logMarkdown,
+  parseEntry,
+  parseLogArgs,
+  toEntry,
+} from "./log"
 import { exportDay } from "./log-export"
 import { Store } from "./store"
 import { whyOf } from "./writes"

@@ -1,14 +1,53 @@
 // The runner moves itself to new code after a merge (DEV-1071): only for a change to what it loads,
 // and only once the new version has taken the lock and run cleanly beside the old one, which stays
 // when it doesn't.
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, relative, resolve } from "node:path"
-import { checkoutAt, pin, pinned, prepareNext, slots } from "../src/checkout"
-import { lock, readStatus, readUpdate, runnerPid, unlock, writeUpdate } from "../src/requests"
-import { closeOldTab, ownCheckout, SCREEN_ONLY, SelfUpdate, touchesRunner, touchesScreen, tryHandover, type Updatable } from "../src/update"
+import {
+  dirname,
+  join,
+  relative,
+  resolve,
+} from "node:path"
+import {
+  checkoutAt,
+  pin,
+  pinned,
+  prepareNext,
+  slots,
+} from "../src/checkout"
+import {
+  lock,
+  readStatus,
+  readUpdate,
+  runnerPid,
+  unlock,
+  writeUpdate,
+} from "../src/requests"
+import {
+  closeOldTab,
+  ownCheckout,
+  SCREEN_ONLY,
+  SelfUpdate,
+  touchesRunner,
+  touchesScreen,
+  tryHandover,
+  type Updatable,
+} from "../src/update"
 import { runnerAlerts } from "../src/watch"
 
 const fresh = () => realpathSync(mkdtempSync(join(tmpdir(), "board-update-")))

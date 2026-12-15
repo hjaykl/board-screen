@@ -1,16 +1,36 @@
 // The project keeper (DEV-100): when it runs, what it's briefed with, and that the runner posts its
 // update in the project's thread, labelled and keyed, and writes nothing else.
 
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { keeperBrief, keeperDue, keeperFacts, KEEPER_EVERY, KEEPER_LIMIT, KEEPER_MAX_WAIT, KEEPER_QUIET } from "../src/keeper"
-import { milestoneRank, type Milestone } from "../src/model"
+import {
+  KEEPER_EVERY,
+  KEEPER_LIMIT,
+  KEEPER_MAX_WAIT,
+  KEEPER_QUIET,
+  keeperBrief,
+  keeperDue,
+  keeperFacts,
+} from "../src/keeper"
+import {
+  type Milestone,
+  milestoneRank,
+} from "../src/model"
 import { pending } from "../src/requests"
 import { startOrder } from "../src/starting"
 import { Runner } from "../src/runner"
-import { FakeStore, issue, message, project, task } from "./fakes"
+import {
+  FakeStore,
+  issue,
+  message,
+  project,
+  task,
+} from "./fakes"
 
 const T = Date.parse("2026-12-15T12:00:00.000Z")
 const iso = (ms: number) => new Date(ms).toISOString()

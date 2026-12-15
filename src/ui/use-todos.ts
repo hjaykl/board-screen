@@ -2,16 +2,33 @@
 // showing them all. Out of the App, which is too large to hold another piece of state.
 
 import type { TextareaRenderable } from "@opentui/core"
-import { useMemo, useRef, useState } from "react"
+import {
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import type { Actions } from "../actions"
 import type { Config } from "../config"
-import type { Issue, Team } from "../model"
+import type {
+  Issue,
+  Team,
+} from "../model"
 import type { Store } from "../store"
-import { parseTodo, sortTodos, todoWaiters, TODOS_SHOWN, waitsOnYou, type Todo } from "../todos"
+import {
+  parseTodo,
+  sortTodos,
+  type Todo,
+  TODOS_SHOWN,
+  todoWaiters,
+  waitsOnYou,
+} from "../todos"
 import { tooLong } from "../field"
 import { whyOf } from "../writes"
 import type { Note } from "./home"
-import type { Mode, View } from "./view"
+import type {
+  Mode,
+  View,
+} from "./view"
 
 /** The to-dos and their keys. `thread`: the issue whose thread has the keys, zoomed or the split's
  *  focused pane (a to-do made there came from it), else null; `boardProject` and `team`: the board view's project and the filter row's team. `busy` is the

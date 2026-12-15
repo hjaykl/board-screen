@@ -1,11 +1,25 @@
 // The runner's check of what it needs from the dotfiles (DEV-10490): what is missing, by name; the
 // runner's tab and heartbeat (not its error); and docs/architecture.md's table and rex/*.lua's calls
 // matching what is checked.
-import { expect, test } from "bun:test"
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { CLI_COMMANDS, LIB_FUNCTIONS, missingFromDotfiles, missingText, SPAWN_ACTION, type Probe } from "../src/dotfiles"
+import {
+  CLI_COMMANDS,
+  LIB_FUNCTIONS,
+  missingFromDotfiles,
+  missingText,
+  type Probe,
+  SPAWN_ACTION,
+} from "../src/dotfiles"
 import { readStatus } from "../src/requests"
 import { Runner } from "../src/runner"
 import { FakeStore } from "./fakes"

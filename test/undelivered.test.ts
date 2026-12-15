@@ -1,6 +1,18 @@
 // DEV-13936: a delivery called failed that arrived after all is taken back, while the failure stands.
-import { expect, test } from "bun:test"
-import { kept, LATE, markText, onStart, parseMark, takeBack, withBack, type Mark } from "../src/undelivered"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  kept,
+  LATE,
+  type Mark,
+  markText,
+  onStart,
+  parseMark,
+  takeBack,
+  withBack,
+} from "../src/undelivered"
 
 const at = "2026-12-15T16:27:30.000Z"
 const failed = "2026-12-15T16:28:00.000Z"

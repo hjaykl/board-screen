@@ -3,10 +3,17 @@
 // line; enter posts what's in it to today's thread in the log channel, as `log "…"` does from a shell.
 
 import type { TextareaRenderable } from "@opentui/core"
-import { useRef, useState } from "react"
+import {
+  useRef,
+  useState,
+} from "react"
 import type { LogConfig } from "../config"
 import { tooLong } from "../field"
-import { dayOf, entryLabels, parseEntry } from "../log"
+import {
+  dayOf,
+  entryLabels,
+  parseEntry,
+} from "../log"
 import type { Store } from "../store"
 import { whyOf } from "../writes"
 import type { Note } from "./home"

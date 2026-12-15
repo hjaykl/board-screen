@@ -3,7 +3,10 @@
 // behaving as `mode` says: clean, error (its looks fail), crash (it dies), never (never takes the lock),
 // lacking (the real Runner over a fake board, whose dotfiles check finds something missing, DEV-10490).
 import { join } from "node:path"
-import { runnerPid, writeStatus } from "../../src/requests"
+import {
+  runnerPid,
+  writeStatus,
+} from "../../src/requests"
 import { Runner } from "../../src/runner"
 import { holdLock } from "../../src/start"
 import { FakeStore } from "../fakes"

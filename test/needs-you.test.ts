@@ -2,16 +2,34 @@
 // that answers the lead, isn't his move; a turn opening takes his move away; and what the issue
 // waited on landing tells its agent. The rules with plain values, then the runner over FakeStore.
 
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AgentRow } from "../src/agents"
-import { Undelivered, prompts, turnPrompt } from "../src/deliver"
+import {
+  prompts,
+  turnPrompt,
+  Undelivered,
+} from "../src/deliver"
 import { needsYou } from "../src/model"
 import { Runner } from "../src/runner"
-import { forJacob, fromLead, openedBy, OPENING_WAIT, turnEnd, type Prompt } from "../src/turns"
-import { FakeStore, task, type Labels } from "./fakes"
+import {
+  forJacob,
+  fromLead,
+  openedBy,
+  OPENING_WAIT,
+  type Prompt,
+  turnEnd,
+} from "../src/turns"
+import {
+  FakeStore,
+  type Labels,
+  task,
+} from "./fakes"
 
 const CONFIG = { profiles: { claude: { agent: "claude" } }, reviewer: "reviewer", repos: {}, cwd: tmpdir() }
 const stateDir = () => mkdtempSync(join(tmpdir(), "needs-you-"))

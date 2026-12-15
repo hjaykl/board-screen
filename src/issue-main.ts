@@ -32,15 +32,45 @@
 // them as bin/board-screen does), and leave the runner what touches an agent, as the screen does.
 
 import { execFileSync } from "node:child_process"
-import { existsSync, rmSync } from "node:fs"
-import { Actions, type Eyes } from "./actions"
+import {
+  existsSync,
+  rmSync,
+} from "node:fs"
+import {
+  Actions,
+  type Eyes,
+} from "./actions"
 import { loadConfig } from "./config"
 import { Linear } from "./linear"
-import { parseLog, parseNew, parseThread } from "./issue-args"
-import { isJacobCommand, jacob, needsPanes, USAGE_JACOB, type JacobCommand } from "./issue-cmd"
-import { REVIEW_BLOCK, REX_BLOCK } from "./labels"
-import { enqueue, readDown, runnerPid, takeAnswer, type Request } from "./requests"
-import { ensureRunner, restartRunner, RUNNER_SESSION, waitForRex } from "./start"
+import {
+  parseLog,
+  parseNew,
+  parseThread,
+} from "./issue-args"
+import {
+  isJacobCommand,
+  jacob,
+  type JacobCommand,
+  needsPanes,
+  USAGE_JACOB,
+} from "./issue-cmd"
+import {
+  REVIEW_BLOCK,
+  REX_BLOCK,
+} from "./labels"
+import {
+  enqueue,
+  readDown,
+  type Request,
+  runnerPid,
+  takeAnswer,
+} from "./requests"
+import {
+  ensureRunner,
+  restartRunner,
+  RUNNER_SESSION,
+  waitForRex,
+} from "./start"
 import { Store } from "./store"
 import { Watcher } from "./watch"
 

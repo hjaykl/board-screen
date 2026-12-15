@@ -7,9 +7,22 @@
 // Pure: the model of a to-do, the order Home shows them in, and what `t` typed means.
 
 import type { MessageView } from "@vercel/board"
-import { splitText, teamOf, type Issue, type Team } from "./model"
+import {
+  type Issue,
+  splitText,
+  type Team,
+  teamOf,
+} from "./model"
 import type { Store } from "./store"
-import { ASSIGNEE, DUE, FROM, KIND, KINDS, MILESTONE, PROJECT } from "./labels"
+import {
+  ASSIGNEE,
+  DUE,
+  FROM,
+  KIND,
+  KINDS,
+  MILESTONE,
+  PROJECT,
+} from "./labels"
 
 /** Who a to-do is for: only Jacob has them. */
 export const JACOB = "jacob"

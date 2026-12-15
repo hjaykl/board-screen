@@ -2,14 +2,31 @@
 // (src/log-export.ts), with real git in a temporary folder. The day is fixed: nothing here depends on
 // the time of day.
 
-import { beforeAll, expect, test } from "bun:test"
+import {
+  beforeAll,
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { LogConfig } from "../src/config"
-import { exportDay, writeDay } from "../src/log-export"
-import { runLog, type LogWorld } from "../src/log-main"
+import {
+  exportDay,
+  writeDay,
+} from "../src/log-export"
+import {
+  type LogWorld,
+  runLog,
+} from "../src/log-main"
 import { FakeStore } from "./fakes"
 
 beforeAll(() => {

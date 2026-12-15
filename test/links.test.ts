@@ -1,5 +1,8 @@
 // gx's links (src/ui/app.tsx: linksIn, DEV-10160).
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { linksIn } from "../src/ui/app"
 
 test("a link's Markdown and punctuation aren't part of it; its own parentheses are", () => {

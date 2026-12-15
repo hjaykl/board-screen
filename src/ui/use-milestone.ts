@@ -3,7 +3,11 @@
 
 import { useState } from "react"
 import type { Actions } from "../actions"
-import { projectOf, type Issue, type MilestoneRow } from "../model"
+import {
+  type Issue,
+  type MilestoneRow,
+  projectOf,
+} from "../model"
 import type { Note } from "./home"
 import type { Mode } from "./view"
 

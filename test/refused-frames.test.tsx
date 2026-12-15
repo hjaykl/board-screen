@@ -1,9 +1,15 @@
 // What Jacob typed stays when the board refuses it (DEV-10164): the new-issue form keeps its title, the
 // message field its message, with why under it, and a /command with no agent to take it stays too.
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { testRender } from "@opentui/react/test-utils"
 import type { TextareaRenderable } from "@opentui/core"
-import { existsSync, mkdtempSync } from "node:fs"
+import {
+  existsSync,
+  mkdtempSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { act } from "react"
@@ -12,7 +18,11 @@ import { Actions } from "../src/actions"
 import { Watcher } from "../src/watch"
 import { History } from "../src/field"
 import type { Config } from "../src/config"
-import { FakeStore, task, type Labels } from "./fakes"
+import {
+  FakeStore,
+  type Labels,
+  task,
+} from "./fakes"
 
 const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", keeper: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null }, testSlots: 3 }
 

@@ -19,11 +19,31 @@
 
 import { LinearError } from "../linear"
 import { finishImport } from "../linear-finish"
-import { askedList, lookAt, missing, nextList, type Looked, type Watched } from "../linear-look"
+import {
+  askedList,
+  lookAt,
+  type Looked,
+  missing,
+  nextList,
+  type Watched,
+} from "../linear-look"
 import type { Issue } from "../model"
 import { whyOf } from "../writes"
-import { linearOn, type Ctx } from "./context"
-import { KIND, KINDS, LINEAR, LINEAR_ASK_KEY, LINEAR_ASK_NEXT, LINEAR_ASKED, LINEAR_AT, LINEAR_GONE, LINEAR_ID } from "../labels"
+import {
+  type Ctx,
+  linearOn,
+} from "./context"
+import {
+  KIND,
+  KINDS,
+  LINEAR,
+  LINEAR_ASK_KEY,
+  LINEAR_ASK_NEXT,
+  LINEAR_ASKED,
+  LINEAR_AT,
+  LINEAR_GONE,
+  LINEAR_ID,
+} from "../labels"
 
 /** How often it looks (the proposal: about 12 requests an hour, well inside Linear's limits). */
 export const LINEAR_EVERY = 5 * 60_000

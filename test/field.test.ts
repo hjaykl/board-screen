@@ -1,9 +1,25 @@
 // The message field's logic: history, what @ and / suggest, and what a sent /command means.
-import { expect, test } from "bun:test"
-import { mkdtempSync, readFileSync } from "node:fs"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  mkdtempSync,
+  readFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { History, accept, command, forAgent, lengthNote, suggest, tokenAt, tooLong, type FieldContext } from "../src/field"
+import {
+  accept,
+  command,
+  type FieldContext,
+  forAgent,
+  History,
+  lengthNote,
+  suggest,
+  tokenAt,
+  tooLong,
+} from "../src/field"
 import type { Issue } from "../src/model"
 import { issue as make } from "./fakes"
 

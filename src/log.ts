@@ -8,7 +8,15 @@
 // Store's (logDay, logEntry, logEntries).
 
 import type { MessageView } from "@vercel/board"
-import { AUTHOR, DAY, ENTRIES, ENTRY, KIND, KINDS, PROJECT } from "./labels"
+import {
+  AUTHOR,
+  DAY,
+  ENTRIES,
+  ENTRY,
+  KIND,
+  KINDS,
+  PROJECT,
+} from "./labels"
 
 /** The channel a config that names none keeps its log in. */
 export const LOG_CHANNEL = "log"

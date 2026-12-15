@@ -3,7 +3,10 @@
 // once however often the request is tried. The entries are found by their labels, not their day, so
 // nothing here depends on the time of day.
 
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -11,7 +14,10 @@ import { parseLog } from "../src/issue-args"
 import { agentEntry } from "../src/log"
 import { takeAnswer } from "../src/requests"
 import { Runner } from "../src/runner"
-import { FakeStore, task } from "./fakes"
+import {
+  FakeStore,
+  task,
+} from "./fakes"
 
 const LOG = { channel: "log", export: null }
 const config = (log: typeof LOG | null = LOG) => ({ profiles: {}, reviewer: "reviewer", repos: {}, cwd: tmpdir(), ...(log ? { log } : {}) })

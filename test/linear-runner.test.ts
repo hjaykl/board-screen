@@ -1,14 +1,35 @@
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Actions, type Eyes } from "../src/actions"
+import {
+  Actions,
+  type Eyes,
+} from "../src/actions"
 import { readStatus } from "../src/requests"
 import { Runner } from "../src/runner"
 import { LINEAR_EVERY } from "../src/runner/linear"
 import { Watcher } from "../src/watch"
-import { at, CANCELED, DONE, fakeIssue, FakeLinearApi, JACOB, SAM, STARTED, uuid, type FakeHistory } from "./fake-linear"
-import { FakeStore, task, type Labels } from "./fakes"
+import {
+  at,
+  CANCELED,
+  DONE,
+  type FakeHistory,
+  fakeIssue,
+  FakeLinearApi,
+  JACOB,
+  SAM,
+  STARTED,
+  uuid,
+} from "./fake-linear"
+import {
+  FakeStore,
+  type Labels,
+  task,
+} from "./fakes"
 
 // The look in Linear (DEV-13125, src/runner/linear.ts) over the fake board and a fake Linear, driven by
 // runner.look(rows, now): a look in Linear starts when one is due, and runner.linearLooked() waits for it.

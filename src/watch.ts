@@ -5,18 +5,55 @@
 // notices when main has moved past the screen's own code, and keeps each issue's diff size. Turns,
 // replies and waiting=you are the runner's (src/runner.ts).
 
-import { listAgents, steps, type AgentRow, type Step } from "./agents"
+import {
+  type AgentRow,
+  listAgents,
+  type Step,
+  steps,
+} from "./agents"
 import { git } from "./git"
-import { sessionName, type Issue } from "./model"
-import { maxAgents, reviewWaitText, startNote, taken } from "./starting"
-import { failing, readDown, readStatus, readUpdate, runnerPidAsync } from "./requests"
-import { ensureRunner, restartRunner } from "./start"
+import {
+  type Issue,
+  sessionName,
+} from "./model"
+import {
+  maxAgents,
+  reviewWaitText,
+  startNote,
+  taken,
+} from "./starting"
+import {
+  failing,
+  readDown,
+  readStatus,
+  readUpdate,
+  runnerPidAsync,
+} from "./requests"
+import {
+  ensureRunner,
+  restartRunner,
+} from "./start"
 import { touchesScreen } from "./update"
 import type { Store } from "./store"
 import { stagesOf } from "./review"
-import { choiceFor, doneHint, doneLine, parseResume, type Choice } from "./resurrect"
+import {
+  type Choice,
+  choiceFor,
+  doneHint,
+  doneLine,
+  parseResume,
+} from "./resurrect"
 import * as worktrees from "./worktrees"
-import { AGENTS, BRANCH, FOLLOWED, RESUME, REVIEW_AT, REVIEW_BLOCK, REX_BLOCK, TURN } from "./labels"
+import {
+  AGENTS,
+  BRANCH,
+  FOLLOWED,
+  RESUME,
+  REVIEW_AT,
+  REVIEW_BLOCK,
+  REX_BLOCK,
+  TURN,
+} from "./labels"
 
 // state: working, blocked (stopped at a question in its tab: msg says which), done, error, idle, gone
 export type Live = { row: AgentRow | null; state: string; msg: string | null; since: number; steps: Step[] }

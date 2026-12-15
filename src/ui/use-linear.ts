@@ -4,12 +4,19 @@
 
 import type { TextareaRenderable } from "@opentui/core"
 import { useRef } from "react"
-import type { Actions, Imported, LinearReader } from "../actions"
+import type {
+  Actions,
+  Imported,
+  LinearReader,
+} from "../actions"
 import type { Config } from "../config"
 import { linearNotSetUp } from "../linear-import"
 import type { Issue } from "../model"
 import type { Note } from "./home"
-import type { Mode, View } from "./view"
+import type {
+  Mode,
+  View,
+} from "./view"
 
 /** The I field and what its enter does. `linear` reads Linear (made on the first import: the key is
  *  read then); `open` shows an issue's thread; `ask` puts a yes/no question on the bottom line;

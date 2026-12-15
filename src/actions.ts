@@ -10,24 +10,113 @@
 import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { focus, mySession, hasTab, type AgentRow } from "./agents"
+import {
+  type AgentRow,
+  focus,
+  hasTab,
+  mySession,
+} from "./agents"
 import { verdictMark } from "./events"
 import { forAgent } from "./field"
 import type { LinearConfig } from "./config"
 import { answered } from "./leftover"
-import { LinearError, linearRef, type Linear, type LinearIssue, type LinearIssueRef, type LinearTrouble } from "./linear"
+import {
+  type Linear,
+  LinearError,
+  type LinearIssue,
+  type LinearIssueRef,
+  linearRef,
+  type LinearTrouble,
+} from "./linear"
 import { finishImport } from "./linear-finish"
-import { importPlace, importText, linearKeyOf, linearLabels, parentLine } from "./linear-import"
-import { andList, cantMove, hisReview, inLoop, inOrder, milestoneRows, milestoneSlug, parentCantMove, projectOf, reorder, repoOf, subIssues, type Issue, type Milestone, type MilestoneRow, type Status, type Team } from "./model"
+import {
+  importPlace,
+  importText,
+  linearKeyOf,
+  linearLabels,
+  parentLine,
+} from "./linear-import"
+import {
+  andList,
+  cantMove,
+  hisReview,
+  inLoop,
+  inOrder,
+  type Issue,
+  type Milestone,
+  type MilestoneRow,
+  milestoneRows,
+  milestoneSlug,
+  parentCantMove,
+  projectOf,
+  reorder,
+  repoOf,
+  type Status,
+  subIssues,
+  type Team,
+} from "./model"
 import { enqueue } from "./requests"
 import { keeperWrites } from "./keeper"
-import { onWrite, parseResume, type Choice } from "./resurrect"
-import { cantReview, DEFAULT_ROUNDS, stagesOf } from "./review"
+import {
+  type Choice,
+  onWrite,
+  parseResume,
+} from "./resurrect"
+import {
+  cantReview,
+  DEFAULT_ROUNDS,
+  stagesOf,
+} from "./review"
 import type { Store } from "./store"
-import { todoDoneText, todoWaiters, type Todo } from "./todos"
+import {
+  type Todo,
+  todoDoneText,
+  todoWaiters,
+} from "./todos"
 import * as worktrees from "./worktrees"
-import { usedKey, whyOf } from "./writes"
-import { AGENT, APPROVED_HEAD, APPROVED_LABELS, BRANCH, BY, FOLLOWED, FOLLOWS, LINEAR, LINEAR_AT, LINEAR_ASK_LABELS, LINEAR_QUESTION_LABELS, LINEAR_BRANCH, LINEAR_GONE, LINEAR_ID, KEEPER_AT, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, MILESTONE, ORDER, PARENT, TARGET, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+import {
+  usedKey,
+  whyOf,
+} from "./writes"
+import {
+  AGENT,
+  APPROVED_HEAD,
+  APPROVED_LABELS,
+  BRANCH,
+  BY,
+  FOLLOWED,
+  FOLLOWS,
+  KEEPER_AT,
+  KEEPER_BLOCK,
+  KIND,
+  KINDS,
+  type Label,
+  LINEAR,
+  LINEAR_ASK_LABELS,
+  LINEAR_AT,
+  LINEAR_BRANCH,
+  LINEAR_GONE,
+  LINEAR_ID,
+  LINEAR_QUESTION_LABELS,
+  MILESTONE,
+  ORDER,
+  PARENT,
+  PROJECT,
+  REPO,
+  RESUME,
+  REVIEW,
+  REVIEW_ASKED,
+  REVIEW_BLOCK,
+  REVIEW_DUE,
+  REVIEW_FIX,
+  REX_BLOCK,
+  SEEN,
+  START,
+  STATUS,
+  TARGET,
+  TODO_DONE,
+  WAITING_LABELS,
+} from "./labels"
 
 /** What Actions asks of whoever watches the agents' panes, and where it says what went wrong: the
  *  screen's Watcher (src/watch.ts), or `issue`'s one look (src/issue-main.ts), which prints it. */

@@ -5,12 +5,42 @@
 // supervisor (src/supervise.ts) from its own pinned checkout (src/checkout.ts), and it moves itself
 // to new code after a merge (src/update.ts). The lock and the other state files are src/requests.ts.
 
-import { execFile, spawn } from "node:child_process"
-import { mkdirSync, openSync } from "node:fs"
+import {
+  execFile,
+  spawn,
+} from "node:child_process"
+import {
+  mkdirSync,
+  openSync,
+} from "node:fs"
 import { join } from "node:path"
-import { closeTab, sessionLabelled } from "./agents"
+import {
+  closeTab,
+  sessionLabelled,
+} from "./agents"
 import { ensurePinned } from "./checkout"
-import { alive, claimStart, clearDown, clearStart, clearUpdate, dropSupervisor, holds, lock, markKilled, ownStateDir, readDown, readStatus, readSupervisor, readUpdate, runnerPid, stateDir, takeLock, unlock, writeDownSh, writeUpdate } from "./requests"
+import {
+  alive,
+  claimStart,
+  clearDown,
+  clearStart,
+  clearUpdate,
+  dropSupervisor,
+  holds,
+  lock,
+  markKilled,
+  ownStateDir,
+  readDown,
+  readStatus,
+  readSupervisor,
+  readUpdate,
+  runnerPid,
+  stateDir,
+  takeLock,
+  unlock,
+  writeDownSh,
+  writeUpdate,
+} from "./requests"
 
 /** The Rex session the runner's tab goes in, made when there is none ($BOARD_RUNNER_SESSION moves it). */
 export const RUNNER_SESSION = () => process.env.BOARD_RUNNER_SESSION || "board"

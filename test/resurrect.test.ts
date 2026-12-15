@@ -1,6 +1,25 @@
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import type { Reply } from "../src/model"
-import { catchUp, choiceFor, doneBrief, doneHint, doneLine, doneWhere, followUpText, onWrite, parseResume, resumeCommand, resumeLabel, resumeShell, stoppedLine, stoppedQuestion, unsent } from "../src/resurrect"
+import {
+  catchUp,
+  choiceFor,
+  doneBrief,
+  doneHint,
+  doneLine,
+  doneWhere,
+  followUpText,
+  onWrite,
+  parseResume,
+  resumeCommand,
+  resumeLabel,
+  resumeShell,
+  stoppedLine,
+  stoppedQuestion,
+  unsent,
+} from "../src/resurrect"
 import { reply } from "./fakes"
 
 test("a claude pane's resume record gives its command: the conversation, its model and effort", () => {

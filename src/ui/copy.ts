@@ -9,7 +9,10 @@
 // `title:<issue id>`, and selecting all of it copies the whole title (the top line's key and title,
 // `title:head:<issue id>`, both).
 
-import type { Renderable, Selection } from "@opentui/core"
+import type {
+  Renderable,
+  Selection,
+} from "@opentui/core"
 import { spawnSync } from "node:child_process"
 
 export const MSG = "msg:"

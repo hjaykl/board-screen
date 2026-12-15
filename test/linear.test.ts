@@ -1,6 +1,26 @@
-import { expect, test } from "bun:test"
-import { keychainKey, Linear, LinearError, linearRef, KEY_MISSING, KEY_REFUSED, LINEAR_BACK_OFF } from "../src/linear"
-import { at, CANCELED, fakeIssue, FakeLinearApi, SAM, STARTED, uuid, type FakeHistory } from "./fake-linear"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  KEY_MISSING,
+  KEY_REFUSED,
+  keychainKey,
+  Linear,
+  LINEAR_BACK_OFF,
+  LinearError,
+  linearRef,
+} from "../src/linear"
+import {
+  at,
+  CANCELED,
+  type FakeHistory,
+  fakeIssue,
+  FakeLinearApi,
+  SAM,
+  STARTED,
+  uuid,
+} from "./fake-linear"
 
 const trouble = (p: Promise<unknown>) => p.then(() => null, (e: LinearError) => ({ trouble: e.trouble, message: e.message, first: e.first }))
 

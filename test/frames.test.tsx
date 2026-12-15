@@ -1,5 +1,8 @@
 // The screen's frames at fixed sizes, with a board filled by hand (no network, no Rex).
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { testRender } from "@opentui/react/test-utils"
 import { act } from "react"
 import { App } from "../src/ui/app"
@@ -7,8 +10,20 @@ import { Actions } from "../src/actions"
 import { Watcher } from "../src/watch"
 import type { Config } from "../src/config"
 import type { TaskState } from "../src/model"
-import { FakeStore, message, project, task, type Labels } from "./fakes"
-import { at, FakeLinearApi, fakeIssue, SAM, uuid } from "./fake-linear"
+import {
+  FakeStore,
+  type Labels,
+  message,
+  project,
+  task,
+} from "./fakes"
+import {
+  at,
+  fakeIssue,
+  FakeLinearApi,
+  SAM,
+  uuid,
+} from "./fake-linear"
 import { t } from "../src/ui/theme"
 import { RGBA } from "@opentui/core"
 

@@ -50,30 +50,80 @@ import { basename } from "node:path"
 import type { AgentRow } from "./agents"
 import { missingText } from "./dotfiles"
 import type { Issue } from "./model"
-import { done, pending, writeStatus, type Request } from "./requests"
+import {
+  done,
+  pending,
+  type Request,
+  writeStatus,
+} from "./requests"
 import { parseResume } from "./resurrect"
 import type { Store } from "./store"
 import { forGood } from "./writes"
 import * as worktrees from "./worktrees"
 import { agentRequest } from "./runner/agent-requests"
-import { clearLeftover, clearUp } from "./runner/clear-up"
-import { ASKED_TO, Ctx, defaultDeps, type RunnerConfig, type RunnerDeps } from "./runner/context"
-import { complete, settle } from "./runner/done"
+import {
+  clearLeftover,
+  clearUp,
+} from "./runner/clear-up"
+import {
+  ASKED_TO,
+  Ctx,
+  defaultDeps,
+  type RunnerConfig,
+  type RunnerDeps,
+} from "./runner/context"
+import {
+  complete,
+  settle,
+} from "./runner/done"
 import { needsLanded } from "./runner/needs"
-import { approve, unstick } from "./runner/landing"
+import {
+  approve,
+  unstick,
+} from "./runner/landing"
 import { unasked } from "./runner/pr"
 import { send } from "./runner/messages"
-import { catchUp, resurrect } from "./runner/resurrect"
-import { askedReview, reviews, startWaiting } from "./runner/reviews"
-import { autostart, blockerWork, start, startFacts } from "./runner/starts"
+import {
+  catchUp,
+  resurrect,
+} from "./runner/resurrect"
+import {
+  askedReview,
+  reviews,
+  startWaiting,
+} from "./runner/reviews"
+import {
+  autostart,
+  blockerWork,
+  start,
+  startFacts,
+} from "./runner/starts"
 import { stuck } from "./runner/stuck"
-import { keepResume, turns } from "./runner/turns"
+import {
+  keepResume,
+  turns,
+} from "./runner/turns"
 import { exportLog } from "./runner/log-export"
-import { askedKeeper, keepers } from "./runner/keeper"
-import { checkGitHub, githubProblems } from "./runner/github"
+import {
+  askedKeeper,
+  keepers,
+} from "./runner/keeper"
+import {
+  checkGitHub,
+  githubProblems,
+} from "./runner/github"
 import { pollPrs } from "./runner/pr-poll"
-import { linearProblems, lookInLinear } from "./runner/linear"
-import { AUTHOR, FOLLOWED, KIND, KINDS, RESUME } from "./labels"
+import {
+  linearProblems,
+  lookInLinear,
+} from "./runner/linear"
+import {
+  AUTHOR,
+  FOLLOWED,
+  KIND,
+  KINDS,
+  RESUME,
+} from "./labels"
 
 export type { RunnerDeps }
 

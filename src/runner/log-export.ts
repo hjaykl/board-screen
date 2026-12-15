@@ -12,7 +12,10 @@
 // machine's (no git identity, a folder it can't write) isn't the new version's fault. It would fail
 // every trial, and the runner would never move onto new code.
 
-import { dayOf, daysBefore } from "../log"
+import {
+  dayOf,
+  daysBefore,
+} from "../log"
 import { exportDay } from "../log-export"
 import type { Ctx } from "./context"
 

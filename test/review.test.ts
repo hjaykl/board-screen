@@ -1,12 +1,43 @@
 // Agent review: the verdict, where it sends the issue, and the runner's rounds (Rex, git and the
 // board faked: no network, no panes).
-import { expect, spyOn, test } from "bun:test"
-import { mkdtempSync, realpathSync } from "node:fs"
+import {
+  expect,
+  spyOn,
+  test,
+} from "bun:test"
+import {
+  mkdtempSync,
+  realpathSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { needsYou, type Issue } from "../src/model"
-import { approvalNoteForWorker, askedNote, cantReview, DEFAULT_ROUNDS, findingsForWorker, next, parseVerdict, reviewBrief, roundsFor, roundsOf, stageAfter, stagesOf, verdictText } from "../src/review"
-import { FakeStore, issue as make, project, reply, task, type Labels } from "./fakes"
+import {
+  type Issue,
+  needsYou,
+} from "../src/model"
+import {
+  approvalNoteForWorker,
+  askedNote,
+  cantReview,
+  DEFAULT_ROUNDS,
+  findingsForWorker,
+  next,
+  parseVerdict,
+  reviewBrief,
+  roundsFor,
+  roundsOf,
+  stageAfter,
+  stagesOf,
+  verdictText,
+} from "../src/review"
+import {
+  FakeStore,
+  issue as make,
+  type Labels,
+  project,
+  reply,
+  task,
+} from "./fakes"
 
 test("a verdict is its VERDICT line; the rest are its findings", () => {
   expect(parseVerdict("VERDICT: approve\nTests pass.")).toEqual({ verdict: "approve", findings: "Tests pass." })

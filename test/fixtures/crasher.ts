@@ -1,6 +1,9 @@
 // A runner that crashes, for test/supervise.test.ts: counts its runs in <dir>/runs, and crashes on
 // each until the run named by `okOn` (0: never), which exits cleanly.
-import { appendFileSync, readFileSync } from "node:fs"
+import {
+  appendFileSync,
+  readFileSync,
+} from "node:fs"
 import { join } from "node:path"
 
 const [dir, okOn] = process.argv.slice(2) as [string, string]

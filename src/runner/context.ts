@@ -10,24 +10,91 @@
 import { realpathSync } from "node:fs"
 import { join } from "node:path"
 import { keepsApproval } from "../approval"
-import { answer, closeTab, focusBlock, foreground, listAgents, paneExists, resume, spawn, typeInto, type AgentRow } from "../agents"
+import {
+  type AgentRow,
+  answer,
+  closeTab,
+  focusBlock,
+  foreground,
+  listAgents,
+  paneExists,
+  resume,
+  spawn,
+  typeInto,
+} from "../agents"
 import { pinnedLink } from "../checkout"
-import { cwdFor, repoProblem, type Config } from "../config"
-import { deliver, readPrompts, type Prompt } from "../deliver"
-import { dotfilesProbe, missingFromDotfiles } from "../dotfiles"
-import { GitHub, type Pr, type Repo } from "../github"
-import { leakRules, type LeakRules, type Private } from "../leak"
+import {
+  type Config,
+  cwdFor,
+  repoProblem,
+} from "../config"
+import {
+  deliver,
+  type Prompt,
+  readPrompts,
+} from "../deliver"
+import {
+  dotfilesProbe,
+  missingFromDotfiles,
+} from "../dotfiles"
+import {
+  GitHub,
+  type Pr,
+  type Repo,
+} from "../github"
+import {
+  type LeakRules,
+  leakRules,
+  type Private,
+} from "../leak"
 import { Linear } from "../linear"
-import { repoOf, type Issue, type Status } from "../model"
-import { stateDir, type Request } from "../requests"
-import { roundsOf, stagesOf, type Stages } from "../review"
+import {
+  type Issue,
+  repoOf,
+  type Status,
+} from "../model"
+import {
+  type Request,
+  stateDir,
+} from "../requests"
+import {
+  roundsOf,
+  type Stages,
+  stagesOf,
+} from "../review"
 import type { Opened } from "./messages"
 import { passedEnv } from "../start"
-import { issueCommand, repoRefusedText, type RepoRefused } from "../starting"
+import {
+  issueCommand,
+  type RepoRefused,
+  repoRefusedText,
+} from "../starting"
 import type { Store } from "../store"
-import { forGood, persist, WAITS, whyOf } from "../writes"
+import {
+  forGood,
+  persist,
+  WAITS,
+  whyOf,
+} from "../writes"
 import * as worktrees from "../worktrees"
-import { APPROVAL, APPROVED, APPROVED_AT, AUTHOR, KIND, KINDS, LINEAR, REPO, REVIEW, REVIEW_ROUNDS, REX_BLOCK, STATUS, WAITING, WAITING_AT, WAITINGS, type Label } from "../labels"
+import {
+  APPROVAL,
+  APPROVED,
+  APPROVED_AT,
+  AUTHOR,
+  KIND,
+  KINDS,
+  type Label,
+  LINEAR,
+  REPO,
+  REVIEW,
+  REVIEW_ROUNDS,
+  REX_BLOCK,
+  STATUS,
+  WAITING,
+  WAITING_AT,
+  WAITINGS,
+} from "../labels"
 
 /** Everything the runner asks Rex, swappable in tests (which pass fakes here rather than mocking
  *  src/agents.ts for the whole test process). `pane`: its own pane ($REX_BLOCK), whose closing

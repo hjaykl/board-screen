@@ -3,21 +3,50 @@
 // with nothing moved, UNKNOWN is asked again sooner, every event once across a restart, and GitHub's
 // SSO 403 or rate limit said once. Real git with a real remote in a temporary folder (named as a
 // GitHub URL by insteadOf, so gh's repo is read from it); the board, Rex and gh faked.
-import { afterAll, beforeEach, expect, spyOn, test } from "bun:test"
+import {
+  afterAll,
+  beforeEach,
+  expect,
+  spyOn,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Actions } from "../src/actions"
 import { toItem } from "../src/events"
-import { GitHub, movesOf, prOf, type GhRun } from "../src/github"
+import {
+  type GhRun,
+  GitHub,
+  movesOf,
+  prOf,
+} from "../src/github"
 import { needsYou } from "../src/model"
-import { nextPoll, prChange, PR_POLL } from "../src/pr-state"
+import {
+  nextPoll,
+  PR_POLL,
+  prChange,
+} from "../src/pr-state"
 import { Runner } from "../src/runner"
 import { pollSoon } from "../src/runner/pr-poll"
 import { Watcher } from "../src/watch"
 import { ensure } from "../src/worktrees"
-import { FakeStore, GIT_TIMEOUT, project, reply, task, type Labels } from "./fakes"
+import {
+  FakeStore,
+  GIT_TIMEOUT,
+  type Labels,
+  project,
+  reply,
+  task,
+} from "./fakes"
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" }
 for (const k of ["GIT_CONFIG_GLOBAL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const) process.env[k] = env[k]

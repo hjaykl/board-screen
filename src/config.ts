@@ -20,14 +20,23 @@
 //                   key to the board team (and project) its issues land in, and a Linear project's
 //                   name to a board project. None: nothing reads Linear. The key isn't here: it is
 //                   in the keychain (docs/setup.md)
-import { existsSync, readFileSync } from "node:fs"
+import {
+  existsSync,
+  readFileSync,
+} from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Profile } from "./agents"
 import { notUnderTest } from "./guard"
-import { HOOKS, type RepoHooks } from "./hooks"
+import {
+  HOOKS,
+  type RepoHooks,
+} from "./hooks"
 import { LOG_CHANNEL } from "./log"
-import { andList, type Team } from "./model"
+import {
+  andList,
+  type Team,
+} from "./model"
 import { defaultSlots } from "./slots"
 
 /** `repos`: each repo's folder, by name. `hooks`: the hooks a repo's config entry names, by its

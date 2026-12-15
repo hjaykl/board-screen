@@ -1,9 +1,15 @@
 // What has the focus in a thread (DEV-10482: out of the App, which held it beside everything else).
 
 import type { ScrollBoxRenderable } from "@opentui/core"
-import { useRef, useState } from "react"
+import {
+  useRef,
+  useState,
+} from "react"
 import { threadItems } from "../events"
-import { inLoop, type Issue } from "../model"
+import {
+  inLoop,
+  type Issue,
+} from "../model"
 import type { Store } from "../store"
 import { MSG } from "./copy"
 import type { Note } from "./home"

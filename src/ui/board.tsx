@@ -1,12 +1,35 @@
 // A project's board: its head, the tabs, the kanban's columns and their cards, and a card's mark
 // (what its agent is doing, or who it waits for).
 
-import { COLUMNS, ago, blockedMark, firstLine, milestoneText, type Issue, type MilestoneRow, type Project, type Status } from "../model"
+import {
+  ago,
+  blockedMark,
+  COLUMNS,
+  firstLine,
+  type Issue,
+  type MilestoneRow,
+  milestoneText,
+  type Project,
+  type Status,
+} from "../model"
 import { stuckMark } from "../stuck"
-import type { Live, Watcher } from "../watch"
-import { BOLD, SPIN, fit, keyWidth, pad, t } from "./theme"
+import type {
+  Live,
+  Watcher,
+} from "../watch"
+import {
+  BOLD,
+  fit,
+  keyWidth,
+  pad,
+  SPIN,
+  t,
+} from "./theme"
 import { TITLE } from "./copy"
-import { TABS, type Tab } from "./view"
+import {
+  type Tab,
+  TABS,
+} from "./view"
 
 // ---- A project's head
 

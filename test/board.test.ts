@@ -1,6 +1,12 @@
 // A card's mark and a parent's, by what they mean, not their colour: these pass with NO_COLOR too.
-import { expect, test } from "bun:test"
-import { familyMark, mark } from "../src/ui/board"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  familyMark,
+  mark,
+} from "../src/ui/board"
 import type { Live } from "../src/watch"
 import { issue } from "./fakes"
 

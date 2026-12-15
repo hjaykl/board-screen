@@ -1,16 +1,35 @@
 // Jacob's to-dos (DEV-160): the model (src/todos.ts), the store's reads and writes, and finishing one
 // through Actions over the fake board.
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Actions } from "../src/actions"
 import { pending } from "../src/requests"
 import { toIssue } from "../src/model"
-import { dueText, parseTodo, sortTodos, todoDoneText, todoWaiters, toTodo, waitsOnYou, type Todo } from "../src/todos"
+import {
+  dueText,
+  parseTodo,
+  sortTodos,
+  type Todo,
+  todoDoneText,
+  todoWaiters,
+  toTodo,
+  waitsOnYou,
+} from "../src/todos"
 import { finishedText } from "../src/ui/use-todos"
 import { Watcher } from "../src/watch"
-import { AT, DEV, FakeStore, issue, task, type Labels } from "./fakes"
+import {
+  AT,
+  DEV,
+  FakeStore,
+  issue,
+  type Labels,
+  task,
+} from "./fakes"
 
 const TODO: Labels = { kind: "todo", assignee: "jacob" }
 const todo = (id: string, o: Partial<Todo> = {}): Todo => ({ ...toTodo(task(id, TODO), [DEV])!, ...o })

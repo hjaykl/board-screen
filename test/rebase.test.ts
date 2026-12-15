@@ -1,15 +1,42 @@
 // A lighter review after a rebase (DEV-14231): which review a hand-off after a failed rebase gets
 // (src/rebase.ts), git's facts for it in throwaway repos (src/land.ts rebaseFacts), and how the
 // thread shows it. The runner's paths are in test/approval.test.ts.
-import { afterAll, beforeEach, expect, test } from "bun:test"
+import {
+  afterAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { lighterAfter, RETRIES } from "../src/approval"
+import {
+  lighterAfter,
+  RETRIES,
+} from "../src/approval"
 import { toItem } from "../src/events"
 import { rebaseFacts } from "../src/land"
-import { checkText, classify, EDIT_FILES, EDIT_LINES, keptOutside, outsideConflicts, rebaseBriefPart, type Commit, type Edit, type Pair, type RebaseFacts } from "../src/rebase"
+import {
+  checkText,
+  classify,
+  type Commit,
+  type Edit,
+  EDIT_FILES,
+  EDIT_LINES,
+  keptOutside,
+  outsideConflicts,
+  type Pair,
+  rebaseBriefPart,
+  type RebaseFacts,
+} from "../src/rebase"
 import { verdictText } from "../src/review"
 import { ensure } from "../src/worktrees"
 import { reply } from "./fakes"

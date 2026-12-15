@@ -1,12 +1,24 @@
 // A new agent's branch, named by its project's rule and kept in its `branch` label (DEV-12673): the
 // label is the only source of the name afterwards, a sub-issue's parent branch included. Rex and the
 // board faked; git real, in a temporary repo whose origin is a bare repo beside it.
-import { expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Runner } from "../src/runner"
-import { FakeStore, project, task } from "./fakes"
+import {
+  FakeStore,
+  project,
+  task,
+} from "./fakes"
 
 const spawned: { cwd: string; brief?: string }[] = []
 const rex = {

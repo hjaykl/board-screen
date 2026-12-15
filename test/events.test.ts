@@ -1,9 +1,20 @@
 // A thread's events and the card's verdict mark (DEV-608).
-import { expect, test } from "bun:test"
-import { clock, isEvent, threadItems, verdictMark } from "../src/events"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  clock,
+  isEvent,
+  threadItems,
+  verdictMark,
+} from "../src/events"
 import type { Reply } from "../src/model"
 import { landedLabels } from "../src/notes"
-import { reply, type Labels } from "./fakes"
+import {
+  type Labels,
+  reply,
+} from "./fakes"
 
 let n = 0
 const r = (text: string, labels: Labels = {}): Reply => reply(String(++n), text, labels, { at: new Date().toISOString() })

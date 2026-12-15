@@ -9,8 +9,17 @@
 // keeps only while running: each agent's live steps, read from its session file.
 
 import { execFile } from "node:child_process"
-import { existsSync, readdirSync, readFileSync, writeFileSync, mkdtempSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
+import {
+  homedir,
+  tmpdir,
+} from "node:os"
 import { join } from "node:path"
 
 const HERE = new URL("..", import.meta.url).pathname

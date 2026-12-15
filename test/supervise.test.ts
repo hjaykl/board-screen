@@ -1,12 +1,30 @@
 // The runner's supervisor (DEV-1071): it starts the runner again after a crash, 2 s, then 10 s, then
 // 60 s, and gives up after three crashes within 5 minutes, saying why (runner.down.json).
-import { expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync } from "node:fs"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { readDown, readSupervisor, writeUpdate } from "../src/requests"
+import {
+  readDown,
+  readSupervisor,
+  writeUpdate,
+} from "../src/requests"
 import { ensureRunner } from "../src/start"
-import { afterCrash, BACKOFF, crashLine, onTrial, supervise, WINDOW } from "../src/supervise"
+import {
+  afterCrash,
+  BACKOFF,
+  crashLine,
+  onTrial,
+  supervise,
+  WINDOW,
+} from "../src/supervise"
 import { runnerAlerts } from "../src/watch"
 
 const fresh = () => mkdtempSync(join(tmpdir(), "board-supervise-"))

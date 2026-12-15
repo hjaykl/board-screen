@@ -4,17 +4,54 @@
 // it comes back told the issue is Done. What he writes while it comes back is sent once its pane is
 // listed (catchUp). src/resurrect.ts has the resume line and the words.
 
-import { mkdirSync, writeFileSync } from "node:fs"
+import {
+  mkdirSync,
+  writeFileSync,
+} from "node:fs"
 import { join } from "node:path"
-import { sessionName, type Issue } from "../model"
+import {
+  type Issue,
+  sessionName,
+} from "../model"
 import { stateDir } from "../requests"
-import { catchUp as catchUpText, doneBrief, doneWhere, inPane, isShell, parseResume, resumeShell, unsent } from "../resurrect"
+import {
+  catchUp as catchUpText,
+  doneBrief,
+  doneWhere,
+  inPane,
+  isShell,
+  parseResume,
+  resumeShell,
+  unsent,
+} from "../resurrect"
 import { forGood } from "../writes"
 import * as worktrees from "../worktrees"
-import { ISSUE_CLI, onceStarted, type Ctx } from "./context"
-import { message, onItsWay, opening, type Opened } from "./messages"
+import {
+  type Ctx,
+  ISSUE_CLI,
+  onceStarted,
+} from "./context"
+import {
+  message,
+  onItsWay,
+  type Opened,
+  opening,
+} from "./messages"
 import { checkout } from "./worktree"
-import { BACK, BRANCH, LEFTOVER, LEFTOVER_AT, RESUME, REX_BLOCK, SEEN, SENT_UPTO, STATUS, TURN, UNDELIVERED_LABELS, WAITING_LABELS } from "../labels"
+import {
+  BACK,
+  BRANCH,
+  LEFTOVER,
+  LEFTOVER_AT,
+  RESUME,
+  REX_BLOCK,
+  SEEN,
+  SENT_UPTO,
+  STATUS,
+  TURN,
+  UNDELIVERED_LABELS,
+  WAITING_LABELS,
+} from "../labels"
 
 const CATCH_UP_FOR = 120_000 // how long a resurrected agent's pane may take to be listed, for what Jacob wrote meanwhile
 

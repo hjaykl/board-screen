@@ -1,14 +1,28 @@
 // DEV-624: stuck agents come to Jacob. The rules (src/stuck.ts), the labels the runner keeps, and
 // the Needs-you row they make.
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AgentRow } from "../src/agents"
 import { needsYou } from "../src/model"
 import { Runner } from "../src/runner"
-import { asks, stuckLabels, stuckMark, stuckNow, stuckText, workingLimit, type StuckFacts } from "../src/stuck"
-import { FakeStore, task } from "./fakes"
+import {
+  asks,
+  type StuckFacts,
+  stuckLabels,
+  stuckMark,
+  stuckNow,
+  stuckText,
+  workingLimit,
+} from "../src/stuck"
+import {
+  FakeStore,
+  task,
+} from "./fakes"
 
 const at = "2026-12-14T10:00:00.000Z"
 const t = Date.parse(at)

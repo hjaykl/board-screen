@@ -11,7 +11,17 @@
 // with its slot never holds it for ever. bin/test-slot (src/test-slot-main.ts) is the command; the
 // runner's landing takes a slot in-process (src/land.ts).
 
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs"
 import { availableParallelism } from "node:os"
 import { join } from "node:path"
 

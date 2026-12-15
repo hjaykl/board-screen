@@ -26,10 +26,26 @@
 //
 // Starting, stopping and restarting the runner is src/start.ts.
 
-import { execFile, spawnSync } from "node:child_process"
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import {
+  execFile,
+  spawnSync,
+} from "node:child_process"
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { homedir } from "node:os"
-import { basename, join } from "node:path"
+import {
+  basename,
+  join,
+} from "node:path"
 import { notUnderTest } from "./guard"
 import type { AgentEntry } from "./log"
 

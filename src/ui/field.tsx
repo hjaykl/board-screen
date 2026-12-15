@@ -3,10 +3,29 @@
 // and bottom lines, and while a list of @ or / suggestions is open, up/down (ctrl+p/n) choose,
 // tab or enter take one (enter sends one already typed in full) and esc closes it.
 
-import type { KeyEvent, TextareaRenderable } from "@opentui/core"
-import { useMemo, useRef, useState } from "react"
-import { History, accept, suggest, tokenAt, type FieldContext, type Suggestion, type Token } from "../field"
-import { fit, pad, t } from "./theme"
+import type {
+  KeyEvent,
+  TextareaRenderable,
+} from "@opentui/core"
+import {
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+import {
+  accept,
+  type FieldContext,
+  History,
+  suggest,
+  type Suggestion,
+  type Token,
+  tokenAt,
+} from "../field"
+import {
+  fit,
+  pad,
+  t,
+} from "./theme"
 
 export type Popup = { items: Suggestion[]; at: number; kind: "@" | "/" }
 

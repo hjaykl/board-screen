@@ -1,6 +1,14 @@
 // DEV-10120: when what a Done issue left behind (its agent's tab, its worktree) may go.
-import { expect, test } from "bun:test"
-import { leftoverText, mayClear, QUIET, type LeftoverFacts } from "../src/leftover"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  type LeftoverFacts,
+  leftoverText,
+  mayClear,
+  QUIET,
+} from "../src/leftover"
 
 const now = Date.parse("2026-12-15T12:00:00Z")
 const ago = (ms: number) => new Date(now - ms).toISOString()

@@ -4,7 +4,10 @@
 // were three lists that had drifted apart; a key added here is in all of them.
 
 import { SCREEN_COMMANDS } from "../field"
-import type { Mode, View } from "./view"
+import type {
+  Mode,
+  View,
+} from "./view"
 
 /** A key as the terminal reports it. */
 export type KeyEvent = { name: string; ctrl?: boolean; shift?: boolean }

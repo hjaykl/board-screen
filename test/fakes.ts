@@ -14,9 +14,23 @@
 // and a change Store isn't answered with (a task made ready when the one it needed completes) arrives at
 // once, as put() brings it, where the live feed would bring it a moment later.
 
-import { BoardError, type Board, type ClaimedTask, type MessageView } from "@vercel/board"
-import { labelFits, type Label } from "../src/labels"
-import { toIssue, toReply, type Issue, type Reply, type Team } from "../src/model"
+import {
+  type Board,
+  BoardError,
+  type ClaimedTask,
+  type MessageView,
+} from "@vercel/board"
+import {
+  type Label,
+  labelFits,
+} from "../src/labels"
+import {
+  type Issue,
+  type Reply,
+  type Team,
+  toIssue,
+  toReply,
+} from "../src/model"
 import { Store } from "../src/store"
 
 export const DEV: Team = { channel: "dev", key: "DEV", name: "Dev" }

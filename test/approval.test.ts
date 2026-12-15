@@ -1,17 +1,40 @@
 // Jacob's approval stands through a fix (DEV-10841): the rules, then the runner from his `a` through
 // a failed landing, the worker's fix and the reviewer's verdict (real git in throwaway repos; Rex and
 // the board faked: no network, no panes).
-import { afterAll, beforeEach, expect, test } from "bun:test"
+import {
+  afterAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterFailure, approvedLabels, dropsOf, keepsApproval, RETRIES } from "../src/approval"
+import {
+  afterFailure,
+  approvedLabels,
+  dropsOf,
+  keepsApproval,
+  RETRIES,
+} from "../src/approval"
 import { Undelivered } from "../src/deliver"
 import { enqueue } from "../src/requests"
 import { Runner } from "../src/runner"
 import { ensure } from "../src/worktrees"
-import { FakeStore, GIT_TIMEOUT, project, task, type Labels } from "./fakes"
+import {
+  FakeStore,
+  GIT_TIMEOUT,
+  type Labels,
+  project,
+  task,
+} from "./fakes"
 import { APPROVED_LABELS } from "../src/labels"
 
 test("an approval stands through a failed landing while a reviewer checks the fix, until it fails too often", () => {

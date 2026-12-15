@@ -7,15 +7,33 @@
 // It makes a board only where the settings say this machine keeps one (`board_server`). Settings that
 // name another board (the lab's, on Jacob's own machine) are left alone, and so is that board.
 
-import { existsSync, mkdirSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  writeFileSync,
+} from "node:fs"
 import { homedir } from "node:os"
-import { dirname, join } from "node:path"
+import {
+  dirname,
+  join,
+} from "node:path"
 import { board } from "@vercel/board"
 import { notUnderTest } from "./guard"
-import { KIND, KINDS, PROJECT } from "./labels"
+import {
+  KIND,
+  KINDS,
+  PROJECT,
+} from "./labels"
 import type { Team } from "./model"
-import { readCallers, ensureCallers } from "./server/callers"
-import { localAddress, readSettings, type Settings } from "./server/settings"
+import {
+  ensureCallers,
+  readCallers,
+} from "./server/callers"
+import {
+  localAddress,
+  readSettings,
+  type Settings,
+} from "./server/settings"
 import { Store } from "./store"
 
 const HERE = new URL("..", import.meta.url).pathname

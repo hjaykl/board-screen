@@ -4,34 +4,138 @@
 // overlays.tsx. The board and the agents come from the Store and the Watcher, which tell it when
 // they change; what Jacob does goes through Actions (src/actions.ts).
 
-import type { ScrollBoxRenderable, Selection, TextareaRenderable } from "@opentui/core"
-import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
+import type {
+  ScrollBoxRenderable,
+  Selection,
+  TextareaRenderable,
+} from "@opentui/core"
+import {
+  useKeyboard,
+  useRenderer,
+  useTerminalDimensions,
+} from "@opentui/react"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { cwdFor as repoCwd, repoProblem, type Config } from "../config"
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
+import {
+  type Config,
+  cwdFor as repoCwd,
+  repoProblem,
+} from "../config"
 import type { History } from "../field"
-import { columnOf, family, firstLine, hisReview, NO_MILESTONE, milestoneOf, milestoneRows, milestoneText, projectOf, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
+import {
+  blockerChoices,
+  columnOf,
+  family,
+  firstLine,
+  hisReview,
+  type Issue,
+  matchesQuery,
+  milestoneOf,
+  milestoneRows,
+  milestoneText,
+  type NeedsYou,
+  needsYou,
+  nextStatus,
+  NO_MILESTONE,
+  type Project,
+  projectOf,
+  projectRows,
+  repoOf,
+  reviewFacts,
+  type Status,
+  subIssues,
+  type Team,
+} from "../model"
 import { stoppedQuestion } from "../resurrect"
 import type { Todo } from "../todos"
-import { askedNote, roundsFor } from "../review"
+import {
+  askedNote,
+  roundsFor,
+} from "../review"
 import { stuckText } from "../stuck"
 import { verdictMark } from "../events"
 import type { Store } from "../store"
-import { noSubIssue, type Actions, type LinearReader, type Outcome } from "../actions"
+import {
+  type Actions,
+  type LinearReader,
+  noSubIssue,
+  type Outcome,
+} from "../actions"
 import { linearQuestion } from "../linear-look"
 import type { Watcher } from "../watch"
-import { BOLD, fit, t, wrap } from "./theme"
-import { command, tooLong } from "../field"
+import {
+  BOLD,
+  fit,
+  t,
+  wrap,
+} from "./theme"
+import {
+  command,
+  tooLong,
+} from "../field"
 import { whyOf } from "../writes"
 import { useField } from "./field"
-import { HEAD, MSG, TITLE, copiedNote, copyText, selectionText } from "./copy"
-import { Board, ProjectHead, projectHeadLines, Tabs } from "./board"
-import { Home, noteLine, runnerMark, type Note, type ReviewRow } from "./home"
-import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, FinishTodo, Help, LinearImport, LOG_FIELD, LogField, MilestonePicker, NEW_ISSUE, NewIssue, NewTodo, Picker, SearchField } from "./overlays"
-import { hintLine, hints, lookup, press, type Action, type KeyEvent, type MapName, type ThreadAt } from "./keys"
+import {
+  copiedNote,
+  copyText,
+  HEAD,
+  MSG,
+  selectionText,
+  TITLE,
+} from "./copy"
+import {
+  Board,
+  ProjectHead,
+  projectHeadLines,
+  Tabs,
+} from "./board"
+import {
+  Home,
+  type Note,
+  noteLine,
+  type ReviewRow,
+  runnerMark,
+} from "./home"
+import {
+  BlockerPicker,
+  FILTER_ROWS,
+  FilterPicker,
+  FilterRow,
+  FinishTodo,
+  Help,
+  LinearImport,
+  LOG_FIELD,
+  LogField,
+  MilestonePicker,
+  NEW_ISSUE,
+  NewIssue,
+  NewTodo,
+  Picker,
+  SearchField,
+} from "./overlays"
+import {
+  type Action,
+  hintLine,
+  hints,
+  type KeyEvent,
+  lookup,
+  type MapName,
+  press,
+  type ThreadAt,
+} from "./keys"
 import { Thread } from "./thread"
 import { useBoard } from "./use-board"
 import { useFilter } from "./use-filter"
@@ -41,8 +145,20 @@ import { useLog } from "./use-log"
 import { useMilestonePick } from "./use-milestone"
 import { useThreadFocus } from "./use-thread"
 import { useTodos } from "./use-todos"
-import { TABS, type BoardView, type Mode, type Tab, type View } from "./view"
-import { LINEAR, MILESTONE, PROJECT, REPO, STATUS } from "../labels"
+import {
+  type BoardView,
+  type Mode,
+  type Tab,
+  TABS,
+  type View,
+} from "./view"
+import {
+  LINEAR,
+  MILESTONE,
+  PROJECT,
+  REPO,
+  STATUS,
+} from "../labels"
 
 /** The split's panes, in rows of the body (what the project's head, the filter row, search and the
  *  filter picker leave): the board's column heads and a card, and the thread's state line, a message

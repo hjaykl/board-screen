@@ -21,14 +21,33 @@
 // `first`, and the heartbeat's github line while it lasts), anything else in the runner's tab until a
 // read works again. Never a loop of retries: the next read is at the usual time.
 
-import { GhError, repoArg, type Pr, type Repo } from "../github"
+import {
+  GhError,
+  type Pr,
+  type Repo,
+  repoArg,
+} from "../github"
 import type { Issue } from "../model"
-import { prLabels, prMergedLabels, prMergedText, prMovedText } from "../notes"
-import { nextPoll, prChange, PR_POLL, type PrChange } from "../pr-state"
+import {
+  prLabels,
+  prMergedLabels,
+  prMergedText,
+  prMovedText,
+} from "../notes"
+import {
+  nextPoll,
+  PR_POLL,
+  type PrChange,
+  prChange,
+} from "../pr-state"
 import { catchUpMain } from "../worktrees"
 import type { Ctx } from "./context"
 import { toDone } from "./landing"
-import { PR, PR_AT, PR_STATE } from "../labels"
+import {
+  PR,
+  PR_AT,
+  PR_STATE,
+} from "../labels"
 
 /** The PR an issue holds: the first number of its pr label (pr=14, or later pr=14,17). */
 const prNumber = (c: Ctx, id: string): number | null => {

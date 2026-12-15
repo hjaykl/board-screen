@@ -3,12 +3,45 @@
 // `projects()` and `replies()`; `subscribe` tells them when something changed. A write the board
 // doesn't take throws its own WriteError (src/writes.ts), to whoever asked for it.
 
-import { board, type MessageView } from "@vercel/board"
-import { andList, branchOf, newest, parentBranch, toIssue, toMilestone, toProject, toReply, type Issue, type Milestone, type Project, type Reply, type TaskState, type Team } from "./model"
+import {
+  board,
+  type MessageView,
+} from "@vercel/board"
+import {
+  andList,
+  branchOf,
+  type Issue,
+  type Milestone,
+  newest,
+  parentBranch,
+  type Project,
+  type Reply,
+  type TaskState,
+  type Team,
+  toIssue,
+  toMilestone,
+  toProject,
+  toReply,
+} from "./model"
 import { WriteError } from "./writes"
 import { dayRoot } from "./log"
-import { JACOB, toTodo, type Todo } from "./todos"
-import { ASSIGNEE, BRANCH, DAY, DUE, FROM, KIND, KINDS, PROJECT, STATUS, type Label } from "./labels"
+import {
+  JACOB,
+  type Todo,
+  toTodo,
+} from "./todos"
+import {
+  ASSIGNEE,
+  BRANCH,
+  DAY,
+  DUE,
+  FROM,
+  KIND,
+  KINDS,
+  type Label,
+  PROJECT,
+  STATUS,
+} from "./labels"
 
 type Listener = () => void
 

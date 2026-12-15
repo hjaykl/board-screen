@@ -1,14 +1,41 @@
 // This machine's own board (DEV-12709): its callers file, its settings, the server's auth and grants,
 // that it listens on 127.0.0.1 only, and bin/board-server's start, stop and restart as processes.
 
-import { afterAll, afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { networkInterfaces, tmpdir } from "node:os"
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  test,
+} from "bun:test"
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
+import {
+  networkInterfaces,
+  tmpdir,
+} from "node:os"
 import { join } from "node:path"
 import { board } from "@vercel/board"
-import { boardServer, serveBoard } from "../src/server/board"
-import { ensureCallers, readCallers, secretsToNames } from "../src/server/callers"
-import { localAddress, parseSettings, readSettings } from "../src/server/settings"
+import {
+  boardServer,
+  serveBoard,
+} from "../src/server/board"
+import {
+  ensureCallers,
+  readCallers,
+  secretsToNames,
+} from "../src/server/callers"
+import {
+  localAddress,
+  parseSettings,
+  readSettings,
+} from "../src/server/settings"
 import { freePort } from "./ports"
 
 const dirs: string[] = []

@@ -1,20 +1,53 @@
 // An issue's thread: its header and relations, its messages and events, and its agent's live steps.
 
-import type { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
+import type {
+  ScrollBoxRenderable,
+  TextareaRenderable,
+} from "@opentui/core"
 import { lengthNote } from "../field"
-import { ago, andList, firstLine, type Issue, type Status } from "../model"
+import {
+  ago,
+  andList,
+  firstLine,
+  type Issue,
+  type Status,
+} from "../model"
 import { answered } from "../leftover"
-import { stoppedLine, type Choice } from "../resurrect"
-import { clock, threadItems, type ThreadItem, type Tone } from "../events"
+import {
+  type Choice,
+  stoppedLine,
+} from "../resurrect"
+import {
+  clock,
+  type ThreadItem,
+  threadItems,
+  type Tone,
+} from "../events"
 import type { Store } from "../store"
 import type { Live } from "../watch"
 import { statusName } from "./board"
-import { BOLD, SPIN, fit, keyWidth, pad, t } from "./theme"
-import { Suggestions, type Popup } from "./field"
+import {
+  BOLD,
+  fit,
+  keyWidth,
+  pad,
+  SPIN,
+  t,
+} from "./theme"
+import {
+  type Popup,
+  Suggestions,
+} from "./field"
 import { Markdown } from "./markdown"
 import { reviewNumber } from "../review"
-import { MSG, MSG_HEAD } from "./copy"
-import type { Mode, Relation } from "./view"
+import {
+  MSG,
+  MSG_HEAD,
+} from "./copy"
+import type {
+  Mode,
+  Relation,
+} from "./view"
 import { REVIEWER } from "../labels"
 
 /** An agent's steps in its current turn, live under the thread; never kept. */

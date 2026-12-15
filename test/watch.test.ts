@@ -1,14 +1,35 @@
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AgentRow } from "../src/agents"
 import { writeStatus } from "../src/requests"
 import { Runner } from "../src/runner"
-import { Actions, changesForWorker, questionForWorker } from "../src/actions"
+import {
+  Actions,
+  changesForWorker,
+  questionForWorker,
+} from "../src/actions"
 import { Watcher } from "../src/watch"
-import { FakeStore, GIT_TIMEOUT, message, project, task, type Labels } from "./fakes"
+import {
+  FakeStore,
+  GIT_TIMEOUT,
+  type Labels,
+  message,
+  project,
+  task,
+} from "./fakes"
 
 /** DEV-15, waiting on DEV-12, with a watcher; `did`: what the watcher wrote on the board, in order. */
 function world(labels: Labels) {

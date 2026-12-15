@@ -3,16 +3,40 @@
 // from an SSO 403 or a rate limit, and the runner's start check of gh's login. Every gh here is a fake
 // GhRun: test/preload.ts puts a gh on the PATH that fails.
 
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  mkdtempSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { BACK_OFF, checksSay, GhError, ghRunner, GitHub, latestChecks, latestReviews, parseRemote, repoArg, runGh, type GhRun, type Repo } from "../src/github"
+import {
+  BACK_OFF,
+  checksSay,
+  GhError,
+  type GhRun,
+  ghRunner,
+  GitHub,
+  latestChecks,
+  latestReviews,
+  parseRemote,
+  type Repo,
+  repoArg,
+  runGh,
+} from "../src/github"
 import { readStatus } from "../src/requests"
 import { Runner } from "../src/runner"
 import { GH_AGAIN } from "../src/runner/github"
-import { FakeStore, project, task } from "./fakes"
+import {
+  FakeStore,
+  project,
+  task,
+} from "./fakes"
 
 const REPO: Repo = { host: "github.com", owner: "hjaykl", name: "board-pr-sandbox" }
 

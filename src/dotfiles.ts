@@ -9,7 +9,10 @@
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { actionNames, rexDo } from "./agents"
+import {
+  actionNames,
+  rexDo,
+} from "./agents"
 import { notUnderTest } from "./guard"
 
 /** lib.lua's functions that rex/*.lua call (rex/resume.lua also calls spawn_command, to tell an old

@@ -1,7 +1,51 @@
-import { describe, expect, test } from "bun:test"
+import {
+  describe,
+  expect,
+  test,
+} from "bun:test"
 import type { MessageView } from "@vercel/board"
-import { ancestorIs, andList, blockedMark, columnOf, family, inLoop, parentCantMove, foldRows, parentBranch, parentId, repoOf, subIssues, blockerChoices, branchName, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, titleSlug, toProject, type Issue, type Status, type TaskState } from "../src/model"
-import { DEV as team, issue as make, message, project, task, type Labels } from "./fakes"
+import {
+  ancestorIs,
+  andList,
+  blockedMark,
+  blockerChoices,
+  branchName,
+  branchOf,
+  cantMove,
+  columnOf,
+  family,
+  filterValues,
+  foldRows,
+  inLoop,
+  type Issue,
+  matchesQuery,
+  needsCompleting,
+  needsYou,
+  newest,
+  nextStatus,
+  parentBranch,
+  parentCantMove,
+  parentId,
+  passes,
+  projectRows,
+  repoOf,
+  sessionName,
+  splitText,
+  type Status,
+  subIssues,
+  type TaskState,
+  titleSlug,
+  toIssue,
+  toProject,
+} from "../src/model"
+import {
+  DEV as team,
+  issue as make,
+  type Labels,
+  message,
+  project,
+  task,
+} from "./fakes"
 
 test("a task root in a team's channel is an issue; others are not", () => {
   expect(toIssue(task("1", { status: "progress", project: "screen" }, { text: "Title\nbody" }), [team])).toMatchObject({ key: "DEV-1", title: "Title", body: "body", status: "progress", project: "screen" })

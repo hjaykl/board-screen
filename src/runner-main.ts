@@ -10,11 +10,23 @@
 // BOARD_RUNNER_TAKEOVER=<pid>: it's a new version, started by the old runner <pid> to take over from
 // it, which waits to see it run cleanly (src/update.ts); it takes the lock over from that one.
 import { loadConfig } from "./config"
-import { dropSupervisor, runnerPid, stateDir, unlock } from "./requests"
-import { ensureRunner, holdLock } from "./start"
+import {
+  dropSupervisor,
+  runnerPid,
+  stateDir,
+  unlock,
+} from "./requests"
+import {
+  ensureRunner,
+  holdLock,
+} from "./start"
 import { Runner } from "./runner"
 import { Store } from "./store"
-import { closeOldTab, ownCheckout, SelfUpdate } from "./update"
+import {
+  closeOldTab,
+  ownCheckout,
+  SelfUpdate,
+} from "./update"
 
 const takeover = Number(process.env.BOARD_RUNNER_TAKEOVER) || 0
 const trial = process.env.BOARD_RUNNER_TRIAL || ""

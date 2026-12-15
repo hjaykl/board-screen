@@ -2,13 +2,25 @@
 // day writes the last week's days, once that day, but not in a runner's first minutes; a failure is
 // its error and is tried again an hour later. Over the fake board, with real git in a temporary folder; the days are fixed.
 
-import { beforeAll, expect, test } from "bun:test"
+import {
+  beforeAll,
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Runner } from "../src/runner"
-import { EXPORT_AFTER_START, EXPORT_AGAIN } from "../src/runner/log-export"
+import {
+  EXPORT_AFTER_START,
+  EXPORT_AGAIN,
+} from "../src/runner/log-export"
 import { FakeStore } from "./fakes"
 
 beforeAll(() => {

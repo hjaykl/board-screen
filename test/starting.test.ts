@@ -1,16 +1,47 @@
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, writeFileSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import {
+  mkdtempSync,
+  writeFileSync,
+} from "node:fs"
+import {
+  homedir,
+  tmpdir,
+} from "node:os"
 import { join } from "node:path"
 import { repoProblem } from "../src/config"
 import type { Issue } from "../src/model"
 import { Runner } from "../src/runner"
-import { blockersText, issueCommand, landedCommits, maxAgents, reviewRoom, reviewWaitNote, startNote, taken, toReview, toStart, wentFirst, workerBrief, type StartFacts } from "../src/starting"
-import { milestoneRank, type Milestone } from "../src/model"
+import {
+  blockersText,
+  issueCommand,
+  landedCommits,
+  maxAgents,
+  reviewRoom,
+  reviewWaitNote,
+  type StartFacts,
+  startNote,
+  taken,
+  toReview,
+  toStart,
+  wentFirst,
+  workerBrief,
+} from "../src/starting"
+import {
+  type Milestone,
+  milestoneRank,
+} from "../src/model"
 import { commits } from "../src/worktrees"
 import { landedText } from "../src/notes"
-import { FakeStore, issue as make, message, task } from "./fakes"
+import {
+  FakeStore,
+  issue as make,
+  message,
+  task,
+} from "./fakes"
 
 // Assigned, in Todo, each made a second after the one before.
 let n = 0

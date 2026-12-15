@@ -2,18 +2,44 @@
 // the runner from `issue ready` (the board and Rex faked: no network, no panes): a clean rebase the
 // reviewer then reads, a conflict that goes back to the worker with no review and no round, a
 // worktree with uncommitted work, and a project with pull requests on before and after its PR opens.
-import { afterAll, beforeEach, expect, test } from "bun:test"
+import {
+  afterAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { toItem } from "../src/events"
-import { conflictForWorker, conflictNote, noRebase, rebasedForWorker, rebasedLabels, type RebaseFacts } from "../src/handoff"
+import {
+  conflictForWorker,
+  conflictNote,
+  noRebase,
+  rebasedForWorker,
+  rebasedLabels,
+  type RebaseFacts,
+} from "../src/handoff"
 import { rebaseAtHandOff } from "../src/land"
 import { takeAnswer } from "../src/requests"
 import { Runner } from "../src/runner"
 import { ensure } from "../src/worktrees"
-import { FakeStore, GIT_TIMEOUT, project, reply, task, type Labels } from "./fakes"
+import {
+  FakeStore,
+  GIT_TIMEOUT,
+  type Labels,
+  project,
+  reply,
+  task,
+} from "./fakes"
 
 // ---- the rule and the words
 

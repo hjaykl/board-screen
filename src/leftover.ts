@@ -19,7 +19,10 @@
 //
 // Pure: test/leftover.test.ts.
 
-import type { Issue, Status } from "./model"
+import type {
+  Issue,
+  Status,
+} from "./model"
 
 /** How long after Jacob was last there a resurrected agent's tab and worktree stay: he may ask
  *  something more, or be looking at the tab (gt). */

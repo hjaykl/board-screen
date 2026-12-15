@@ -6,9 +6,29 @@ import { Undelivered } from "../deliver"
 import type { Issue } from "../model"
 import type { Request } from "../requests"
 import { whyOf } from "../writes"
-import { waitsForYou, type Ctx } from "./context"
-import { marked, watchLate } from "./late"
-import { AUTHOR, BACK, KIND, KINDS, LEFTOVER, LEFTOVER_AT, MERGE_RETRY_LABELS, REVIEW, SENT_UPTO, TURN, TURN_JACOB, UNDELIVERED_LABELS, WAITING_LABELS } from "../labels"
+import {
+  type Ctx,
+  waitsForYou,
+} from "./context"
+import {
+  marked,
+  watchLate,
+} from "./late"
+import {
+  AUTHOR,
+  BACK,
+  KIND,
+  KINDS,
+  LEFTOVER,
+  LEFTOVER_AT,
+  MERGE_RETRY_LABELS,
+  REVIEW,
+  SENT_UPTO,
+  TURN,
+  TURN_JACOB,
+  UNDELIVERED_LABELS,
+  WAITING_LABELS,
+} from "../labels"
 
 /** A `send` or `command` request to the issue's running agent, in `block`. A message opens a turn
  *  first, so the turn's end is after it. Delivering waits while someone types in the agent's prompt:

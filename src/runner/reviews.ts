@@ -13,25 +13,93 @@
 // look before any new agent (startWaiting). Findings going back to a worker that's running need no
 // room: its agent is running already.
 
-import { sessionName, type Issue } from "../model"
+import {
+  type Issue,
+  sessionName,
+} from "../model"
 import type { Approver } from "../notes"
-import { approvalNoteForWorker, cantReview, findingsForWorker, lastVerdict, next, parseVerdict, reviewBrief, reviewNumber, stageAfter, verdictText, type Stage, type Verdict } from "../review"
+import {
+  approvalNoteForWorker,
+  cantReview,
+  findingsForWorker,
+  lastVerdict,
+  next,
+  parseVerdict,
+  reviewBrief,
+  reviewNumber,
+  type Stage,
+  stageAfter,
+  type Verdict,
+  verdictText,
+} from "../review"
 import { kept } from "../undelivered"
-import { maxAgents, reviewRoom, reviewWaitNote, toReview } from "../starting"
+import {
+  maxAgents,
+  reviewRoom,
+  reviewWaitNote,
+  toReview,
+} from "../starting"
 import { judge } from "../turns"
-import { forGood, whyOf } from "../writes"
+import {
+  forGood,
+  whyOf,
+} from "../writes"
 import * as worktrees from "../worktrees"
-import { ISSUE_CLI, refusal, waitsForYou, yourReview, type Ctx } from "./context"
+import {
+  type Ctx,
+  ISSUE_CLI,
+  refusal,
+  waitsForYou,
+  yourReview,
+} from "./context"
 import { startLanding } from "./landing"
-import { marked, watchLate } from "./late"
+import {
+  marked,
+  watchLate,
+} from "./late"
 import { toPr } from "./pr"
 import { toAgent } from "./messages"
 import { startFacts } from "./starts"
 import { checkout } from "./worktree"
 import { rebaseCheck } from "./rebase"
 import { rebaseBriefPart } from "../rebase"
-import { evidenceAt, testsLabels } from "./evidence"
-import { AGENTS, APPROVED_LABELS, AUTHOR, BRANCH, FROM, KIND, KINDS, NUMBER, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_AT, REVIEW_BLOCK, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_REBASE, REVIEW_ROUND, REVIEW_SKIP, ROUND, SCOPE, STATUS, TO, TURN, TURN_NOTE, UNDELIVERED, UNDELIVERED_LABELS, VERDICT, WAITING_LABELS, WHY } from "../labels"
+import {
+  evidenceAt,
+  testsLabels,
+} from "./evidence"
+import {
+  AGENTS,
+  APPROVED_LABELS,
+  AUTHOR,
+  BRANCH,
+  FROM,
+  KIND,
+  KINDS,
+  NUMBER,
+  REVIEW,
+  REVIEW_ASKED,
+  REVIEW_AT,
+  REVIEW_BLOCK,
+  REVIEW_BY,
+  REVIEW_DUE,
+  REVIEW_FIX,
+  REVIEW_HEAD,
+  REVIEW_REBASE,
+  REVIEW_ROUND,
+  REVIEW_SKIP,
+  REVIEWER,
+  ROUND,
+  SCOPE,
+  STATUS,
+  TO,
+  TURN,
+  TURN_NOTE,
+  UNDELIVERED,
+  UNDELIVERED_LABELS,
+  VERDICT,
+  WAITING_LABELS,
+  WHY,
+} from "../labels"
 
 /** Watches each reviewer's turn as turns() does a worker's: when it ends, its verdict is acted on. */
 export function reviews(c: Ctx, now = Date.now()) {

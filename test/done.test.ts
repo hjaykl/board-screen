@@ -1,14 +1,35 @@
 // DEV-828: writing in a Done issue's thread brings its agent back (the runner's side), and work that
 // needs another landing goes on a follow-up issue. The pure parts are in test/resurrect.test.ts.
 
-import { afterAll, beforeAll, expect, test } from "bun:test"
+import {
+  afterAll,
+  beforeAll,
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { takeAnswer } from "../src/requests"
-import { Runner, type RunnerDeps } from "../src/runner"
-import { FakeStore, message, task, type Labels } from "./fakes"
+import {
+  Runner,
+  type RunnerDeps,
+} from "../src/runner"
+import {
+  FakeStore,
+  type Labels,
+  message,
+  task,
+} from "./fakes"
 
 // A throwaway repo ("proj") whose issue-620 branch landed on main (fast-forward, the branch kept).
 let tmp: string, repo: string, root: string

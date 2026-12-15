@@ -12,8 +12,20 @@
 // HOOKS, run the same way.
 
 import { spawn } from "node:child_process"
-import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs"
-import { dirname, join } from "node:path"
+import {
+  accessSync,
+  closeSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  writeSync,
+} from "node:fs"
+import {
+  dirname,
+  join,
+} from "node:path"
 
 export const HOOKS = {
   "worktree created": { file: "worktree-setup", key: "worktreeSetup" },

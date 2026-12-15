@@ -1,14 +1,33 @@
 // What a failed write means (src/writes.ts), and what the runner does when one of its own fails (DEV-10484).
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { BoardError } from "@vercel/board"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AgentRow } from "../src/agents"
-import { enqueue, readStatus } from "../src/requests"
-import { Runner, type RunnerDeps } from "../src/runner"
-import { forGood, persist, WriteError, whyOf } from "../src/writes"
-import { FakeStore, message, project, task } from "./fakes"
+import {
+  enqueue,
+  readStatus,
+} from "../src/requests"
+import {
+  Runner,
+  type RunnerDeps,
+} from "../src/runner"
+import {
+  forGood,
+  persist,
+  whyOf,
+  WriteError,
+} from "../src/writes"
+import {
+  FakeStore,
+  message,
+  project,
+  task,
+} from "./fakes"
 
 const CONFIG = { profiles: { claude: { agent: "claude" } }, reviewer: "reviewer", repos: {}, cwd: tmpdir() }
 const temp = () => mkdtempSync(join(tmpdir(), "writes-"))

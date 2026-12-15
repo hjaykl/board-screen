@@ -15,8 +15,14 @@
 // (lookFor), and a message called undelivered once pasted is still watched for a while (Undelivered's
 // `late`), so whoever sent it can take the failure back. It is never pasted twice.
 
-import { readFileSync, statSync } from "node:fs"
-import { homedir, loadavg } from "node:os"
+import {
+  readFileSync,
+  statSync,
+} from "node:fs"
+import {
+  homedir,
+  loadavg,
+} from "node:os"
 import { join } from "node:path"
 import * as agents from "./agents"
 import type { Prompt } from "./turns"

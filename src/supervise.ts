@@ -26,7 +26,20 @@
 // error goes to runner.trial-error.json for the old one to report.
 
 import { join } from "node:path"
-import { claimSupervisor, clearDown, dropSupervisor, holds, killedOnPurpose, readSupervisor, readUpdate, stateDir, writeDown, writeTrialError, type Down, type Supervisor } from "./requests"
+import {
+  claimSupervisor,
+  clearDown,
+  type Down,
+  dropSupervisor,
+  holds,
+  killedOnPurpose,
+  readSupervisor,
+  readUpdate,
+  stateDir,
+  type Supervisor,
+  writeDown,
+  writeTrialError,
+} from "./requests"
 
 /** How long to wait before each restart, by its place in the run of crashes (each within WINDOW of
  *  the one before): the first, the second, the third and after. */

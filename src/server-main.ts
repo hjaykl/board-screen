@@ -15,12 +15,29 @@
 // second server can't listen on it, so two starts at once make one server.
 
 import { spawn } from "node:child_process"
-import { cpSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { join } from "node:path"
 import { Database } from "bun:sqlite"
-import { HEALTHY, serveBoard } from "./server/board"
+import {
+  HEALTHY,
+  serveBoard,
+} from "./server/board"
 import { readCallers } from "./server/callers"
-import { localAddress, readSettings, settingsPath } from "./server/settings"
+import {
+  localAddress,
+  readSettings,
+  settingsPath,
+} from "./server/settings"
 
 /** Exit code of `run` when the port is taken: the supervisor then stops rather than trying again. */
 const PORT_TAKEN = 3

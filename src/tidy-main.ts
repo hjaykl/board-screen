@@ -4,9 +4,16 @@
 // Only for working on this repo: nothing the runner or `issue` loads may import it, or the parser it
 // uses (TypeScript, a dev dependency).
 
-import { readFileSync, writeFileSync } from "node:fs"
+import {
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { join } from "node:path"
-import { SOURCES, type Tidied, tidyImports } from "./tidy"
+import {
+  SOURCES,
+  type Tidied,
+  tidyImports,
+} from "./tidy"
 
 const root = join(import.meta.dir, "..")
 const read = (path: string) => readFileSync(join(root, path), "utf8")

@@ -1,6 +1,21 @@
-import { expect, test } from "bun:test"
-import type { LinearComment, LinearHistory, LinearLooked, LinearState } from "../src/linear"
-import { askedList, linearQuestion, lookAt, missing, shortHash, type Watched } from "../src/linear-look"
+import {
+  expect,
+  test,
+} from "bun:test"
+import type {
+  LinearComment,
+  LinearHistory,
+  LinearLooked,
+  LinearState,
+} from "../src/linear"
+import {
+  askedList,
+  linearQuestion,
+  lookAt,
+  missing,
+  shortHash,
+  type Watched,
+} from "../src/linear-look"
 import { needsYou } from "../src/model"
 import { issue } from "./fakes"
 

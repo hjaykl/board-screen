@@ -2,9 +2,21 @@
 // whether each issue's agent has stopped making progress (src/stuck.ts has the rule) and keeps the
 // reason on the issue (labels stuck, stuck.at, stuck.msg); it clears when the agent moves on.
 
-import { goneFrom, stuckLabels, stuckNow, workingLimit } from "../stuck"
+import {
+  goneFrom,
+  stuckLabels,
+  stuckNow,
+  workingLimit,
+} from "../stuck"
 import type { Ctx } from "./context"
-import { ASKED, STUCK, STUCK_AT, STUCK_MSG, TURN, WORKING_LIMIT } from "../labels"
+import {
+  ASKED,
+  STUCK,
+  STUCK_AT,
+  STUCK_MSG,
+  TURN,
+  WORKING_LIMIT,
+} from "../labels"
 
 /** Judges each issue's agent stuck or not (src/stuck.ts) and keeps the labels saying so: set when
  *  it gets stuck, the reason changed when it changes, gone once it moves on. */

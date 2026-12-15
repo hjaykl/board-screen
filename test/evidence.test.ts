@@ -1,20 +1,59 @@
 // Test results as evidence (DEV-14206): the code's fingerprint, the records and their expiry,
 // bin/test-slot --evidence, a landing that skips its tests on code that passed (and one that doesn't),
 // and the runner's side: the labels at hand-off and review start, the reviewer's brief, the merged event.
-import { afterAll, beforeEach, expect, test } from "bun:test"
+import {
+  afterAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { covers, evidenceIn, fingerprint, forget, lookup, MAX_AGE, record, repoKey, testsKey, type Evidence } from "../src/evidence"
-import { dated, toItem } from "../src/events"
+import {
+  covers,
+  type Evidence,
+  evidenceIn,
+  fingerprint,
+  forget,
+  lookup,
+  MAX_AGE,
+  record,
+  repoKey,
+  testsKey,
+} from "../src/evidence"
+import {
+  dated,
+  toItem,
+} from "../src/events"
 import { land } from "../src/land"
 import { landedText } from "../src/notes"
 import { enqueue } from "../src/requests"
-import { reviewBrief, testsPart } from "../src/review"
+import {
+  reviewBrief,
+  testsPart,
+} from "../src/review"
 import { Runner } from "../src/runner"
 import { ensure } from "../src/worktrees"
-import { FakeStore, GIT_TIMEOUT, issue, project, reply, task } from "./fakes"
+import {
+  FakeStore,
+  GIT_TIMEOUT,
+  issue,
+  project,
+  reply,
+  task,
+} from "./fakes"
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" }
 for (const k of ["GIT_CONFIG_GLOBAL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const) process.env[k] = env[k]

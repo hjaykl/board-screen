@@ -11,8 +11,50 @@
 import type { MessageView } from "@vercel/board"
 import type { Profile } from "./agents"
 import { answered } from "./leftover"
-import { asKind, type Stuck } from "./stuck"
-import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, DONE_AT, KIND, KINDS, LEFTOVER, LEFTOVER_AT, LINEAR_ASK, LINEAR_ASK_AT, LINEAR_ASKS, MERGE, MILESTONE, ORDER, PARENT, PR, PR_AT, PR_STATE, PROJECT, REPO, REVIEW, REVIEW_DUE, REVIEWS_OLD, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TARGET, TURN, VERDICT, WAITING, WAITING_AT, WAITINGS } from "./labels"
+import {
+  asKind,
+  type Stuck,
+} from "./stuck"
+import {
+  AGENT,
+  APPROVED,
+  APPROVED_AT,
+  AUTHOR,
+  BACK,
+  BRANCH,
+  DONE_AT,
+  KIND,
+  KINDS,
+  LEFTOVER,
+  LEFTOVER_AT,
+  LINEAR_ASK,
+  LINEAR_ASK_AT,
+  LINEAR_ASKS,
+  MERGE,
+  MILESTONE,
+  ORDER,
+  PARENT,
+  PR,
+  PR_AT,
+  PR_STATE,
+  PROJECT,
+  REPO,
+  REVIEW,
+  REVIEW_DUE,
+  REVIEWS_OLD,
+  ROUND,
+  STATUS,
+  STATUSES,
+  STUCK,
+  STUCK_AT,
+  STUCK_MSG,
+  TARGET,
+  TURN,
+  VERDICT,
+  WAITING,
+  WAITING_AT,
+  WAITINGS,
+} from "./labels"
 
 export type Status = (typeof STATUSES)[number]
 export type LinearAsk = (typeof LINEAR_ASKS)[number]

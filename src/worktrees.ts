@@ -3,9 +3,16 @@
 // $WT_ROOT to move it) so `wt open` still finds them by hand; nothing here calls wt, and nothing here
 // knows about Rex.
 
-import { existsSync, mkdirSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+} from "node:fs"
 import { homedir } from "node:os"
-import { basename, dirname, join } from "node:path"
+import {
+  basename,
+  dirname,
+  join,
+} from "node:path"
 import { git } from "./git"
 
 export const ROOT = process.env.WT_ROOT ?? join(homedir(), "Dev/.worktrees")

@@ -9,13 +9,22 @@
 // records passes as its agents work, since its `npm test` goes through bin/test-slot --evidence; in
 // any other repo its reviewers are briefed as before.
 
-import { evidenceIn, type Evidence } from "../evidence"
+import {
+  type Evidence,
+  evidenceIn,
+} from "../evidence"
 import { testCommand } from "../land"
 import type { Issue } from "../model"
 import { stateDir } from "../requests"
 import * as worktrees from "../worktrees"
 import type { Ctx } from "./context"
-import { BRANCH, TEST, TESTS_AT, TESTS_LABELS, TESTS_PASSED } from "../labels"
+import {
+  BRANCH,
+  TEST,
+  TESTS_AT,
+  TESTS_LABELS,
+  TESTS_PASSED,
+} from "../labels"
 
 /** The pass recorded for the issue's code in worktree `dir` as it is, of the tests its landing would
  *  run, or null: none, or the project has no tests. */

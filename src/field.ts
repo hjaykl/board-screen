@@ -10,10 +10,21 @@
 //              /word followed by words it doesn't take ("/review the README too") is a message; an
 //              unlisted one ("/review-pr 123", "/tmp is full") is asked about (DEV-10740)
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
+import {
+  dirname,
+  join,
+} from "node:path"
 import { stateDir } from "./requests"
-import type { Issue, Status } from "./model"
+import type {
+  Issue,
+  Status,
+} from "./model"
 
 // ---- history
 

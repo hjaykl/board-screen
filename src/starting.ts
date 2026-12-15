@@ -8,8 +8,14 @@
 // (label review.due), and goes first when an agent finishes, so finished work moves on.
 // Pure functions, so the rule, the screen's note and the brief are tested without a board.
 
-import { privateRule, type Private } from "./leak"
-import { andList, type Issue } from "./model"
+import {
+  type Private,
+  privateRule,
+} from "./leak"
+import {
+  andList,
+  type Issue,
+} from "./model"
 import { KINDS } from "./labels"
 
 export const MAX_AGENTS = 3

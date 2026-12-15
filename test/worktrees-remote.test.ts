@@ -3,12 +3,30 @@
 // issue's. Real git with a real remote, all in a temp folder: `origin` (bare), `proj` (the main
 // checkout, cloned from it) and `mate` (a teammate's clone, pushing to origin's main).
 
-import { afterAll, beforeAll, expect, test } from "bun:test"
+import {
+  afterAll,
+  beforeAll,
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { baseOf, commits, diffStat, ensure, fetchOrigin, unmerged, work } from "../src/worktrees"
+import {
+  baseOf,
+  commits,
+  diffStat,
+  ensure,
+  fetchOrigin,
+  unmerged,
+  work,
+} from "../src/worktrees"
 
 let tmp: string, origin: string, repo: string, mate: string, root: string
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } }).trim()

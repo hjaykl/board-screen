@@ -4,7 +4,10 @@
 // board server (src/server/) keeps the board. Without it the board is elsewhere (the lab's) and
 // nothing here starts a server.
 
-import { existsSync, readFileSync } from "node:fs"
+import {
+  existsSync,
+  readFileSync,
+} from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { notUnderTest } from "../guard"

@@ -1,12 +1,28 @@
 // bin/issue as an agent runs it: a process of its own, with only its pane ($REX_BLOCK) or its branch to
 // say which issue it's on, talking through the queue to a runner over the fake board here.
-import { afterEach, expect, test } from "bun:test"
-import { existsSync, mkdtempSync } from "node:fs"
+import {
+  afterEach,
+  expect,
+  test,
+} from "bun:test"
+import {
+  existsSync,
+  mkdtempSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { lock, pending, unlock } from "../src/requests"
+import {
+  lock,
+  pending,
+  unlock,
+} from "../src/requests"
 import { Runner } from "../src/runner"
-import { FakeStore, message, project, task } from "./fakes"
+import {
+  FakeStore,
+  message,
+  project,
+  task,
+} from "./fakes"
 
 const CLI = join(import.meta.dir, "../bin/issue")
 const temp = (name: string) => mkdtempSync(join(tmpdir(), `${name}-`))

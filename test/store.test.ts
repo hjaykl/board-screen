@@ -1,13 +1,35 @@
 // The store itself: what it reads out of the board's messages, its writes, and completing a task.
 // Every test runs twice: on the board's own code, kept in memory (@vercel/board/backend-local), and on
 // the fake the other tests use (test/fakes.ts), which is what keeps the fake true to the board.
-import { afterEach, describe, expect, test } from "bun:test"
-import { board, type Board } from "@vercel/board"
+import {
+  afterEach,
+  describe,
+  expect,
+  test,
+} from "bun:test"
+import {
+  type Board,
+  board,
+} from "@vercel/board"
 import { local } from "@vercel/board/backend-local"
-import { inOrder, type Team } from "../src/model"
+import {
+  inOrder,
+  type Team,
+} from "../src/model"
 import { Store } from "../src/store"
-import { forGood, usedKey } from "../src/writes"
-import { DEV, FakeBoard, FakeStore, message, project, task, type Labels } from "./fakes"
+import {
+  forGood,
+  usedKey,
+} from "../src/writes"
+import {
+  DEV,
+  FakeBoard,
+  FakeStore,
+  type Labels,
+  message,
+  project,
+  task,
+} from "./fakes"
 
 const HOME: Team = { channel: "home", key: "HOME", name: "Home" }
 

@@ -1,12 +1,19 @@
 // n: an entry in today's log from the screen (DEV-133), as text frames over the fake board.
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { testRender } from "@opentui/react/test-utils"
 import { act } from "react"
 import { Actions } from "../src/actions"
 import type { Config } from "../src/config"
 import { App } from "../src/ui/app"
 import { Watcher } from "../src/watch"
-import { FakeStore, project, task } from "./fakes"
+import {
+  FakeStore,
+  project,
+  task,
+} from "./fakes"
 
 const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", keeper: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null }, testSlots: 3 }
 

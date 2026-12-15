@@ -2,10 +2,27 @@
 // other to-dos, then his projects. And the two lines the screen keeps around every view: the
 // runner's state at the top, a note at the bottom.
 
-import { ago, firstLine, milestoneText, projectRows, type NeedsYou } from "../model"
-import { dueText, type Todo, type Waited } from "../todos"
+import {
+  ago,
+  firstLine,
+  milestoneText,
+  type NeedsYou,
+  projectRows,
+} from "../model"
+import {
+  dueText,
+  type Todo,
+  type Waited,
+} from "../todos"
 import type { RunnerAlert } from "../watch"
-import { BOLD, SPIN, fit, keyWidth, pad, t } from "./theme"
+import {
+  BOLD,
+  fit,
+  keyWidth,
+  pad,
+  SPIN,
+  t,
+} from "./theme"
 import { TITLE } from "./copy"
 
 /** The runner's state on the top line: on every view when it's down, starting or failing, or the

@@ -1,9 +1,19 @@
 // Thread messages as Markdown: OpenTUI's native engine (CommonMark + GFM) with the screen's palette.
 // Markers are concealed, tables are borderless columns, and fenced code sits on a tinted block.
 
-import { BoxRenderable, RGBA, SyntaxStyle, type MarkdownBlock, type RenderNodeContext } from "@opentui/core"
+import {
+  BoxRenderable,
+  type MarkdownBlock,
+  type RenderNodeContext,
+  RGBA,
+  SyntaxStyle,
+} from "@opentui/core"
 import { useRenderer } from "@opentui/react"
-import { useCallback, useEffect, useMemo } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+} from "react"
 import { t } from "./theme"
 
 type Style = { fg?: string; bold?: boolean; italic?: boolean; underline?: boolean; dim?: boolean }

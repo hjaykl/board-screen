@@ -1,11 +1,29 @@
 // The machine's test slots (src/slots.ts) and bin/test-slot (DEV-13285), with fake holders in a
 // temporary folder: never the state folder's.
-import { afterAll, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  afterAll,
+  expect,
+  test,
+} from "bun:test"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readSlots } from "../src/config"
-import { defaultSlots, enter, release, take, tryTake, waitingLine } from "../src/slots"
+import {
+  defaultSlots,
+  enter,
+  release,
+  take,
+  tryTake,
+  waitingLine,
+} from "../src/slots"
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "board-screen-slots-")))
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))

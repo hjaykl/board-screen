@@ -1,9 +1,20 @@
 // The one table of keys (src/ui/keys.ts, DEV-10482): what the handler dispatches, the hints and
 // the README's Keys table all come from it.
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { HELP, hintLine, hints, lookup, press, readmeKeys, type Line } from "../src/ui/keys"
+import {
+  HELP,
+  hintLine,
+  hints,
+  type Line,
+  lookup,
+  press,
+  readmeKeys,
+} from "../src/ui/keys"
 
 const key = (name: string, mods: { ctrl?: boolean; shift?: boolean } = {}) => ({ name, ...mods })
 

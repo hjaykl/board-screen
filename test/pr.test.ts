@@ -2,20 +2,50 @@
 // rebase onto origin/main, tests, the leak check, the push with its lease, and finding or creating the
 // PR. Real git with a real remote in a temporary folder (named as a GitHub URL by insteadOf, so gh's
 // repo can be read from it); the board, Rex and gh faked: no network, no panes.
-import { afterAll, beforeEach, expect, test } from "bun:test"
+import {
+  afterAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { GitHub, type GhRun } from "../src/github"
+import {
+  type GhRun,
+  GitHub,
+} from "../src/github"
 import { pushBranch } from "../src/land"
-import { prBody, prTextForWorker, prTitle } from "../src/notes"
-import { enqueue, takeAnswer } from "../src/requests"
+import {
+  prBody,
+  prTextForWorker,
+  prTitle,
+} from "../src/notes"
+import {
+  enqueue,
+  takeAnswer,
+} from "../src/requests"
 import { Runner } from "../src/runner"
 import { ensure } from "../src/worktrees"
 import { toItem } from "../src/events"
 import { needsYou } from "../src/model"
-import { FakeStore, message, GIT_TIMEOUT, project, reply, task, type Labels } from "./fakes"
+import {
+  FakeStore,
+  GIT_TIMEOUT,
+  type Labels,
+  message,
+  project,
+  reply,
+  task,
+} from "./fakes"
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" }
 for (const k of ["GIT_CONFIG_GLOBAL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const) process.env[k] = env[k]

@@ -1,16 +1,38 @@
 // An issue's worktree for whoever works in it (DEV-10480, out of src/runner.ts): an agent starting,
 // a reviewer, a resurrected agent, a follow-up. Made if need be, and set up by the repo's hook.
 
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
-import { basename, join } from "node:path"
+import {
+  existsSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import {
+  basename,
+  join,
+} from "node:path"
 import { runHook } from "../hooks"
-import { branchName, issueBranch, type Issue } from "../model"
+import {
+  branchName,
+  type Issue,
+  issueBranch,
+} from "../model"
 import { setupFailedText } from "../notes"
 import { stateDir } from "../requests"
 import { whyOf } from "../writes"
 import * as worktrees from "../worktrees"
-import { waitsForYou, type Ctx } from "./context"
-import { AUTHOR, BRANCH, KIND, KINDS, LINEAR, LINEAR_BRANCH } from "../labels"
+import {
+  type Ctx,
+  waitsForYou,
+} from "./context"
+import {
+  AUTHOR,
+  BRANCH,
+  KIND,
+  KINDS,
+  LINEAR,
+  LINEAR_BRANCH,
+} from "../labels"
 
 /** The issue's worktree (null when `repo` isn't a git checkout), made if need be. With pull requests
  *  on, a new one starts from the remote's main (origin/main), fetched first unless it starts from

@@ -3,7 +3,16 @@
 
 import { useState } from "react"
 import type { Config } from "../config"
-import { FILTER_FIELDS, filterValues, NO_MILESTONE, type Filter, type FilterField, type Issue, type Milestone, type Project } from "../model"
+import {
+  type Filter,
+  FILTER_FIELDS,
+  type FilterField,
+  filterValues,
+  type Issue,
+  type Milestone,
+  NO_MILESTONE,
+  type Project,
+} from "../model"
 import type { View } from "./view"
 
 /** The filter row: team, milestone and repo, and the / search. Kept across board views, and shown on

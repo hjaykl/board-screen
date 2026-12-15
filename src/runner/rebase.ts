@@ -4,10 +4,17 @@
 
 import { rebaseFacts } from "../land"
 import type { Issue } from "../model"
-import { classify, type Check } from "../rebase"
+import {
+  type Check,
+  classify,
+} from "../rebase"
 import * as worktrees from "../worktrees"
 import type { Ctx } from "./context"
-import { APPROVED_BASE, APPROVED_HEAD, BRANCH } from "../labels"
+import {
+  APPROVED_BASE,
+  APPROVED_HEAD,
+  BRANCH,
+} from "../labels"
 
 export type Rebased = Check & { approved: { head: string; base: string }; base: string; onto: string; range: string }
 

@@ -5,8 +5,15 @@
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { dotfilesProbe, missingFromDotfiles } from "./dotfiles"
-import { defaultOptions, nodeProblem, setup } from "./setup"
+import {
+  dotfilesProbe,
+  missingFromDotfiles,
+} from "./dotfiles"
+import {
+  defaultOptions,
+  nodeProblem,
+  setup,
+} from "./setup"
 
 const HERE = new URL("..", import.meta.url).pathname
 

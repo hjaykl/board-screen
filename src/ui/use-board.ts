@@ -2,7 +2,16 @@
 // everything else).
 
 import { useState } from "react"
-import { COLUMNS, ancestorIs, columnOf, foldRows, passes, type Filter, type Issue, type Status } from "../model"
+import {
+  ancestorIs,
+  columnOf,
+  COLUMNS,
+  type Filter,
+  foldRows,
+  type Issue,
+  passes,
+  type Status,
+} from "../model"
 import { BACKLOG } from "./board"
 import type { Note } from "./home"
 import type { Tab } from "./view"

@@ -4,11 +4,18 @@
 // comments (an issue with `linear.id` and no `linear.at`), so both finish one the same way.
 
 import type { LinearIssue } from "./linear"
-import { beforeText, linearAt } from "./linear-import"
+import {
+  beforeText,
+  linearAt,
+} from "./linear-import"
 import type { Issue } from "./model"
 import type { Store } from "./store"
 import { whyOf } from "./writes"
-import { KIND, KINDS, LINEAR_AT } from "./labels"
+import {
+  KIND,
+  KINDS,
+  LINEAR_AT,
+} from "./labels"
 
 /** Finishes an import: an issue with no `linear.at` gets the comments so far, as one event keyed
  *  `linear:<its ID>:<Linear's UUID>:before` (an issue tied to another Linear issue by hand gets that

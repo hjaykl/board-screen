@@ -30,17 +30,57 @@
 // Every one takes --json. This module never exits or prints: src/issue-main.ts does, so tests run
 // it over the fake board (test/issue-cmd.test.ts).
 
-import type { Actions, Eyes, LinearReader } from "./actions"
-import { cwdFor, repoProblem, type Config } from "./config"
+import type {
+  Actions,
+  Eyes,
+  LinearReader,
+} from "./actions"
+import {
+  type Config,
+  cwdFor,
+  repoProblem,
+} from "./config"
 import { tooLong } from "./field"
-import { asKey, asStatus, parseNeeds, parseOptions } from "./issue-args"
-import { andList, hisReview, inOrder, milestoneKey, milestoneRank, milestoneText, needsYou, NO_MILESTONE, passes, projectOf, repoOf, subIssues, type Issue, type Milestone, type MilestoneRow, type NeedsYou, type Status } from "./model"
+import {
+  asKey,
+  asStatus,
+  parseNeeds,
+  parseOptions,
+} from "./issue-args"
+import {
+  andList,
+  hisReview,
+  inOrder,
+  type Issue,
+  type Milestone,
+  milestoneKey,
+  milestoneRank,
+  type MilestoneRow,
+  milestoneText,
+  type NeedsYou,
+  needsYou,
+  NO_MILESTONE,
+  passes,
+  projectOf,
+  repoOf,
+  type Status,
+  subIssues,
+} from "./model"
 import type { Store } from "./store"
 import { threadMarkdown } from "./thread"
 import { linearNotSetUp } from "./linear-import"
-import { sortTodos, todoWaiters, waitsOnYou } from "./todos"
+import {
+  sortTodos,
+  todoWaiters,
+  waitsOnYou,
+} from "./todos"
 import { startOrder } from "./starting"
-import { MILESTONE, REPO, REX_BLOCK, STATUS } from "./labels"
+import {
+  MILESTONE,
+  REPO,
+  REX_BLOCK,
+  STATUS,
+} from "./labels"
 
 /** Jacob's commands, beside the agents' own (ready, thread, follow-up, runner) and `new`, which is the
  *  agent's when it's run in an agent's worktree or pane (src/issue-main.ts). */

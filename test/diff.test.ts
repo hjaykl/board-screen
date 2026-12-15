@@ -2,13 +2,29 @@
 // what hunk-open is given. Rex comes in as HunkDeps and hunk-open is a script of the test's own, so
 // nothing reaches Rex or the dotfiles' hunk-open.
 
-import { expect, test } from "bun:test"
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Actions, type HunkDeps } from "../src/actions"
+import {
+  Actions,
+  type HunkDeps,
+} from "../src/actions"
 import { Watcher } from "../src/watch"
-import { FakeStore, task, type Labels } from "./fakes"
+import {
+  FakeStore,
+  type Labels,
+  task,
+} from "./fakes"
 
 /** A repo on main with `issue-15` (one changed file) and `empty` (no changes) off it. */
 function repo(): string {

@@ -19,7 +19,17 @@
 // (when the last run whose update was posted started: a run that posted nothing covers nothing).
 // Pure: the rule, the facts and the brief; the runner acts on them.
 
-import { columnOf, milestoneRank, needsYou, projectOf, subIssues, type Issue, type Milestone, type Project, type Reply } from "./model"
+import {
+  columnOf,
+  type Issue,
+  type Milestone,
+  milestoneRank,
+  needsYou,
+  type Project,
+  projectOf,
+  type Reply,
+  subIssues,
+} from "./model"
 import { startOrder } from "./starting"
 import type { Todo } from "./todos"
 import { TURN_ENDS_AFTER_GONE } from "./turns"

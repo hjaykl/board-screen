@@ -12,9 +12,21 @@
 // - The comments so far are one event, oldest first, cut to fit with `…` and the link.
 
 import type { LinearConfig } from "./config"
-import type { LinearComment, LinearIssue, LinearIssueRef } from "./linear"
-import { isBranchName, type Team } from "./model"
-import { labelFits, LINEAR, LINEAR_BRANCH, LINEAR_ID } from "./labels"
+import type {
+  LinearComment,
+  LinearIssue,
+  LinearIssueRef,
+} from "./linear"
+import {
+  isBranchName,
+  type Team,
+} from "./model"
+import {
+  labelFits,
+  LINEAR,
+  LINEAR_BRANCH,
+  LINEAR_ID,
+} from "./labels"
 
 /** Why an import can't start: the config has no `linear` (`issue linear`, the screen's I, DEV-13114). */
 export function linearNotSetUp(config: { linear?: LinearConfig }): string | null {

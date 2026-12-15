@@ -3,11 +3,21 @@
 // also when it goes in the daily log as done (DEV-12637, src/runner/log-entries.ts), and when it is
 // labelled done.at, the time the project keeper's runs and Home's stale update count by (DEV-100).
 
-import { andList, needsCompleting, type Issue } from "../model"
-import { forGood, whyOf } from "../writes"
+import {
+  andList,
+  type Issue,
+  needsCompleting,
+} from "../model"
+import {
+  forGood,
+  whyOf,
+} from "../writes"
 import type { Ctx } from "./context"
 import { logDone } from "./log-entries"
-import { AUTHOR, DONE_AT } from "../labels"
+import {
+  AUTHOR,
+  DONE_AT,
+} from "../labels"
 
 /** Completes the tasks of issues in Done. One that fails is tried again a minute later. One whose
  *  task still waits for another is left open (only Jacob drops a need, when the screen asks him),

@@ -1,6 +1,19 @@
 // The board stays private with pull requests on (DEV-12676): the leak check's rules, plain values.
-import { expect, test } from "bun:test"
-import { commitLeaks, diffLeaks, leakList, leakRules, leaksIn, leakSummary, prLeaks, shownLeaks, privateRule } from "../src/leak"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  commitLeaks,
+  diffLeaks,
+  leakList,
+  leakRules,
+  leaksIn,
+  leakSummary,
+  privateRule,
+  prLeaks,
+  shownLeaks,
+} from "../src/leak"
 
 const rules = leakRules(["DEV", "OPS"], "https://board.example.dev:8443/api/board")
 

@@ -1,6 +1,9 @@
 // Home's selected row (DEV-10482: out of the App, which held it beside everything else).
 
-import { useEffect, useState } from "react"
+import {
+  useEffect,
+  useState,
+} from "react"
 
 /** The selected row of Home, `ids` its rows in order: its Needs-you rows, its to-dos, then its
  *  projects, each by a name of its own (a to-do's row and its waiting issue's are two). The selection

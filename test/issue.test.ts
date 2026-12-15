@@ -1,15 +1,34 @@
 // DEV-1280: an agent reads its issue's thread (`issue thread`) and files issues (`issue new`),
 // through the runner, with no board secret.
 
-import { expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readdirSync } from "node:fs"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { parseNew, parseThread } from "../src/issue-args"
-import { takeAnswer, writeAnswer } from "../src/requests"
+import {
+  parseNew,
+  parseThread,
+} from "../src/issue-args"
+import {
+  takeAnswer,
+  writeAnswer,
+} from "../src/requests"
 import { Runner } from "../src/runner"
 import { threadMarkdown } from "../src/thread"
-import { FakeStore, message, reply, task, type Labels } from "./fakes"
+import {
+  FakeStore,
+  type Labels,
+  message,
+  reply,
+  task,
+} from "./fakes"
 
 const CONFIG = { profiles: {}, reviewer: "reviewer", repos: {}, cwd: tmpdir() }
 

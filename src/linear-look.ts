@@ -25,9 +25,26 @@
 // - Nothing moves by itself: the board's title and column stay his. Only `linear=` follows a team move.
 
 import { createHash } from "node:crypto"
-import type { LinearComment, LinearHistory, LinearLooked, LinearState } from "./linear"
+import type {
+  LinearComment,
+  LinearHistory,
+  LinearLooked,
+  LinearState,
+} from "./linear"
 import type { LinearAsk } from "./model"
-import { LINEAR, LINEAR_ASK, LINEAR_ASK_AT, LINEAR_ASK_KEY, LINEAR_ASK_LABELS, LINEAR_ASK_NEXT, LINEAR_ASKED, LINEAR_AT, LINEAR_GONE, labelFits, type Label } from "./labels"
+import {
+  type Label,
+  labelFits,
+  LINEAR,
+  LINEAR_ASK,
+  LINEAR_ASK_AT,
+  LINEAR_ASK_KEY,
+  LINEAR_ASK_LABELS,
+  LINEAR_ASK_NEXT,
+  LINEAR_ASKED,
+  LINEAR_AT,
+  LINEAR_GONE,
+} from "./labels"
 
 /** An open board issue the look follows, as its labels have it. */
 export type Watched = {

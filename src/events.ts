@@ -24,9 +24,30 @@
 // Replies from before these labels: an unlabelled "Approved." stays a message; a landing without
 // `into` shows its first line; a failed one without `why` takes it from its text.
 
-import { firstLine, type Reply } from "./model"
+import {
+  firstLine,
+  type Reply,
+} from "./model"
 import { rebasedTail } from "./handoff"
-import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PR, PR_EVENT, PUSHED, REBASED, REBASED_ONTO, ROUND, SCOPE, STANDS, TESTS_AT, TO, WHY } from "./labels"
+import {
+  ALREADY,
+  BY,
+  COMMITS,
+  INTO,
+  KINDS,
+  NUMBER,
+  PR,
+  PR_EVENT,
+  PUSHED,
+  REBASED,
+  REBASED_ONTO,
+  ROUND,
+  SCOPE,
+  STANDS,
+  TESTS_AT,
+  TO,
+  WHY,
+} from "./labels"
 
 export type Tone = "good" | "bad" | "warn" | "handOff" | "info"
 

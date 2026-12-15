@@ -1,5 +1,8 @@
 // Copying by dragging over text, and y (DEV-337): what a selection gives as text.
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import type { Selection } from "@opentui/core"
 import { testRender } from "@opentui/react/test-utils"
 import { act } from "react"
@@ -7,8 +10,20 @@ import { App } from "../src/ui/app"
 import { Actions } from "../src/actions"
 import { Watcher } from "../src/watch"
 import type { Config } from "../src/config"
-import { copiedNote, MSG, MSG_HEAD, selectionText, tidy, TITLE } from "../src/ui/copy"
-import { FakeStore, message, project, task } from "./fakes"
+import {
+  copiedNote,
+  MSG,
+  MSG_HEAD,
+  selectionText,
+  tidy,
+  TITLE,
+} from "../src/ui/copy"
+import {
+  FakeStore,
+  message,
+  project,
+  task,
+} from "./fakes"
 
 const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", keeper: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null }, testSlots: 3 }
 

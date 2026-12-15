@@ -11,8 +11,21 @@
 // node_modules linked when the lockfile is the same, else `npm ci`), set up again when the package
 // files change.
 
-import { existsSync, lstatSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, mkdirSync } from "node:fs"
-import { basename, dirname, join } from "node:path"
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs"
+import {
+  basename,
+  dirname,
+  join,
+} from "node:path"
 import { git } from "./git"
 import { runHook } from "./hooks"
 import { mainCheckout } from "./worktrees"

@@ -6,19 +6,74 @@
 // waiting=you away, unless the lead started it: that turn changes nothing of Jacob's. It also keeps each
 // running agent's resume record on its issue (DEV-96), since Rex forgets it with the pane.
 
-import { hisReview, type Issue } from "../model"
-import { resumeCommand, resumeLabel } from "../resurrect"
+import {
+  hisReview,
+  type Issue,
+} from "../model"
+import {
+  resumeCommand,
+  resumeLabel,
+} from "../resurrect"
 import { asks } from "../stuck"
-import { forJacob, fromLead, judge, openedAt, openedBy, replyKey, turnEnd, type Need } from "../turns"
-import { onStart, parseMark, withBack } from "../undelivered"
-import { forGood, whyOf } from "../writes"
-import { refusal, waitsForYou, waitsOnNeeds, type Ctx } from "./context"
-import { landAgain, landWaiting } from "./landing"
+import {
+  forJacob,
+  fromLead,
+  judge,
+  type Need,
+  openedAt,
+  openedBy,
+  replyKey,
+  turnEnd,
+} from "../turns"
+import {
+  onStart,
+  parseMark,
+  withBack,
+} from "../undelivered"
+import {
+  forGood,
+  whyOf,
+} from "../writes"
+import {
+  type Ctx,
+  refusal,
+  waitsForYou,
+  waitsOnNeeds,
+} from "./context"
+import {
+  landAgain,
+  landWaiting,
+} from "./landing"
 import { mergeErrorStart } from "../notes"
 import { typed } from "../deliver"
 import { tookBack } from "./late"
-import { giveBack, opening } from "./pr"
-import { ASKED, AUTHOR, PR_OPENING, PR_TEXT, RESUME, REVIEW, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS, type Label, MERGE_RETRY_LABELS, MERGE_TURN, TURN_JACOB, WAITING, WAITINGS, TURN_LEAD } from "../labels"
+import {
+  giveBack,
+  opening,
+} from "./pr"
+import {
+  ASKED,
+  AUTHOR,
+  type Label,
+  MERGE_RETRY_LABELS,
+  MERGE_TURN,
+  PR_OPENING,
+  PR_TEXT,
+  RESUME,
+  REVIEW,
+  REVIEW_BY,
+  REVIEW_DUE,
+  REVIEW_FIX,
+  STATUS,
+  TURN,
+  TURN_JACOB,
+  TURN_LEAD,
+  TURN_NOTE,
+  UNDELIVERED,
+  WAITING,
+  WAITING_LABELS,
+  WAITINGS,
+} from "../labels"
 
 /** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
  *  once the pane closes, and that's when it's needed (DEV-96). */

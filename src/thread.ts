@@ -1,7 +1,10 @@
 // An issue's thread as an agent reads it (`issue thread`, DEV-1280): Markdown, each message under
 // who wrote it, when, and its ID (for `--since`).
 
-import type { Issue, Reply } from "./model"
+import type {
+  Issue,
+  Reply,
+} from "./model"
 import { KINDS } from "./labels"
 
 /** What a reply is, besides its text: the agent's hand-off, a reviewer's verdict, a merge. */

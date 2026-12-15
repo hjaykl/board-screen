@@ -16,14 +16,28 @@
 // A run inside one that holds a slot (TEST_SLOT_HELD, set for the command: the landing's `npm test`
 // in board-screen, a `check` from a test) runs at once, or it would wait for a second slot.
 
-import { spawn, spawnSync } from "node:child_process"
+import {
+  spawn,
+  spawnSync,
+} from "node:child_process"
 import { constants } from "node:os"
 import { readFileSync } from "node:fs"
 import { basename } from "node:path"
 import { testSlots } from "./config"
-import { fingerprint, forget, record, repoKey } from "./evidence"
+import {
+  fingerprint,
+  forget,
+  record,
+  repoKey,
+} from "./evidence"
 import { stateDir } from "./requests"
-import { enter, release as giveBack, slotsDir, tryTake, waitingLine } from "./slots"
+import {
+  enter,
+  release as giveBack,
+  slotsDir,
+  tryTake,
+  waitingLine,
+} from "./slots"
 
 const args = process.argv.slice(2)
 let label: string | null = null

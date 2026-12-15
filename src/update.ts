@@ -25,9 +25,35 @@
 
 import { realpathSync } from "node:fs"
 import { closeTab } from "./agents"
-import { changedFiles, headOf, isAncestor, keysBetween, mainSha, pin, pinnedLink, pinnedTo, prepareNext, slots } from "./checkout"
-import { alive, clearTrialError, clearUpdate, readStatus, holds, readTrialError, readUpdate, retakeLock, runnerPid, writeUpdate, type Update } from "./requests"
-import { openRunnerTab, stopProcess } from "./start"
+import {
+  changedFiles,
+  headOf,
+  isAncestor,
+  keysBetween,
+  mainSha,
+  pin,
+  pinnedLink,
+  pinnedTo,
+  prepareNext,
+  slots,
+} from "./checkout"
+import {
+  alive,
+  clearTrialError,
+  clearUpdate,
+  holds,
+  readStatus,
+  readTrialError,
+  readUpdate,
+  retakeLock,
+  runnerPid,
+  type Update,
+  writeUpdate,
+} from "./requests"
+import {
+  openRunnerTab,
+  stopProcess,
+} from "./start"
 
 /** What only the screen loads: a change to nothing else leaves the runner where it is. Not
  *  src/actions.ts or src/watch.ts, since DEV-334: `issue`, which agents run from the runner's own

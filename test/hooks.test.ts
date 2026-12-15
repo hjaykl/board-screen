@@ -1,13 +1,33 @@
 // A repo's hooks (src/hooks.ts): the "worktree created" setup found and run in the right folder with
 // the right variables, the config's command when the repo has no script, and a failing setup
 // stopping the agent's start (Rex and the board faked; git real).
-import { expect, test } from "bun:test"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readRepos } from "../src/config"
-import { findHook, runHook } from "../src/hooks"
-import { FakeStore, message, task } from "./fakes"
+import {
+  findHook,
+  runHook,
+} from "../src/hooks"
+import {
+  FakeStore,
+  message,
+  task,
+} from "./fakes"
 
 const temp = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `${name}-`)))
 

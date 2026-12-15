@@ -1,24 +1,58 @@
 // Importing one Linear issue (DEV-13111): the pure rules (src/linear-import.ts, branchName's
 // linear.branch), and `issue linear` / `issue edit --linear` over the fake board and a fake Linear
 // (test/fake-linear.ts), through the same Actions the screen's key calls.
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Actions, type Eyes } from "../src/actions"
+import {
+  Actions,
+  type Eyes,
+} from "../src/actions"
 import type { LinearConfig } from "../src/config"
 import { toItem } from "../src/events"
-import { jacob, type JacobCommand } from "../src/issue-cmd"
+import {
+  jacob,
+  type JacobCommand,
+} from "../src/issue-cmd"
 import type { LinearIssue } from "../src/linear"
-import { beforeText, importPlace, importText, linearAt, linearKeyOf, linearLabels } from "../src/linear-import"
-import { branchName, isBranchName, type Team } from "../src/model"
+import {
+  beforeText,
+  importPlace,
+  importText,
+  linearAt,
+  linearKeyOf,
+  linearLabels,
+} from "../src/linear-import"
+import {
+  branchName,
+  isBranchName,
+  type Team,
+} from "../src/model"
 import { unsent } from "../src/resurrect"
 import { threadMarkdown } from "../src/thread"
 import { reviewBrief } from "../src/review"
 import { workerBrief } from "../src/starting"
 import { Watcher } from "../src/watch"
-import { at, CANCELED, FakeLinearApi, fakeIssue, SAM, uuid } from "./fake-linear"
-import { DEV, FakeStore, issue as make, project, reply, task } from "./fakes"
+import {
+  at,
+  CANCELED,
+  fakeIssue,
+  FakeLinearApi,
+  SAM,
+  uuid,
+} from "./fake-linear"
+import {
+  DEV,
+  FakeStore,
+  issue as make,
+  project,
+  reply,
+  task,
+} from "./fakes"
 
 const WEB: Team = { channel: "web", key: "WEB", name: "Web" }
 

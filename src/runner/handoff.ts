@@ -4,14 +4,23 @@
 // conflict is simply a refused hand-off: the worker reads what to do in its own turn, the issue never
 // leaves In Progress, and there is nothing to deliver, remember or resume after a restart.
 
-import { rebaseAtHandOff as rebase, type HandOffRebase } from "../land"
+import {
+  type HandOffRebase,
+  rebaseAtHandOff as rebase,
+} from "../land"
 import { noRebase } from "../handoff"
 import type { Issue } from "../model"
 import * as worktrees from "../worktrees"
 import { whyOf } from "../writes"
 import type { Ctx } from "./context"
 import { fetched } from "./worktree"
-import { BRANCH, PR, PR_TEXT, REVIEW, REVIEW_BLOCK } from "../labels"
+import {
+  BRANCH,
+  PR,
+  PR_TEXT,
+  REVIEW,
+  REVIEW_BLOCK,
+} from "../labels"
 
 /** Rebases a handed-off issue's branch onto its base: main, or with pull requests on origin/main
  *  after a fetch (one that fails is said once, and origin/main as last fetched is used), or a

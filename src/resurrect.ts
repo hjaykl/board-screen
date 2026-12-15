@@ -8,9 +8,15 @@
 //
 // Pure: test/resurrect.test.ts.
 
-import { privateRule, type Private } from "./leak"
+import {
+  type Private,
+  privateRule,
+} from "./leak"
 import type { Reply } from "./model"
-import { KINDS, labelFits } from "./labels"
+import {
+  KINDS,
+  labelFits,
+} from "./labels"
 
 /** The flags that carry a conversation's ID, by agent. */
 const ID_FLAGS = ["--resume", "-r", "--session"]

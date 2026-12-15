@@ -5,11 +5,28 @@
 // issue) is his. Before DEV-14988 the runner did nothing when a need landed: DEV-14206 sat in Needs
 // you as "your turn" while it waited on DEV-14824.
 
-import { andList, type Issue } from "../model"
+import {
+  andList,
+  type Issue,
+} from "../model"
 import { whyOf } from "../writes"
-import { ISSUE_CLI, waitsForYou, type Ctx } from "./context"
+import {
+  type Ctx,
+  ISSUE_CLI,
+  waitsForYou,
+} from "./context"
 import { toAgent } from "./messages"
-import { AUTHOR, KIND, KINDS, STATUS, TURN, WAITING, WAITING_AT, WAITING_LABELS, WAITINGS } from "../labels"
+import {
+  AUTHOR,
+  KIND,
+  KINDS,
+  STATUS,
+  TURN,
+  WAITING,
+  WAITING_AT,
+  WAITING_LABELS,
+  WAITINGS,
+} from "../labels"
 
 /** The words the agent gets: what landed, and what to do now. */
 export function landedText(key: string, landed: string[], cli: string): string {

@@ -36,10 +36,26 @@
 
 import type { Profile } from "./agents"
 import { dated } from "./events"
-import { privateRule, type Private } from "./leak"
-import { isOn, profileText, type Issue, type Reply } from "./model"
+import {
+  type Private,
+  privateRule,
+} from "./leak"
+import {
+  isOn,
+  type Issue,
+  profileText,
+  type Reply,
+} from "./model"
 import type { Work } from "./worktrees"
-import { KINDS, PRS, PRS_OLD, REVIEW_AGENT, REVIEW_ROUNDS, REVIEW_YOU, STAGES } from "./labels"
+import {
+  KINDS,
+  PRS,
+  PRS_OLD,
+  REVIEW_AGENT,
+  REVIEW_ROUNDS,
+  REVIEW_YOU,
+  STAGES,
+} from "./labels"
 
 /** How many agent reviews run before changes requested go to Jacob, when the project doesn't say
  *  (DEV-15154: 2 before, and Jacob wanted more rounds before a review reaches him). */

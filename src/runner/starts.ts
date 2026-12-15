@@ -5,13 +5,50 @@
 // Reviewers count against the same limit, and a review waiting for room goes first (DEV-13287,
 // src/runner/reviews.ts). src/starting.ts has the rule and the brief.
 
-import { inOrder, milestoneOf, milestoneRank, projectOf, sessionName, type Issue } from "../model"
-import { landedCommits, maxAgents, toStart, wentFirst, workerBrief, type BlockerWork, type StartFacts } from "../starting"
+import {
+  inOrder,
+  type Issue,
+  milestoneOf,
+  milestoneRank,
+  projectOf,
+  sessionName,
+} from "../model"
+import {
+  type BlockerWork,
+  landedCommits,
+  maxAgents,
+  type StartFacts,
+  toStart,
+  wentFirst,
+  workerBrief,
+} from "../starting"
 import { whyOf } from "../writes"
 import * as worktrees from "../worktrees"
-import { ISSUE_CLI, onceStarted, waitsForYou, type Ctx } from "./context"
-import { branchFor, checkout } from "./worktree"
-import { AGENT, AGENTS, BRANCH, KINDS, RESUME, REVIEW_BLOCK, REX_BLOCK, SENT_UPTO, START, STATUS, TURN, UNDELIVERED_LABELS, WAITING_LABELS } from "../labels"
+import {
+  type Ctx,
+  ISSUE_CLI,
+  onceStarted,
+  waitsForYou,
+} from "./context"
+import {
+  branchFor,
+  checkout,
+} from "./worktree"
+import {
+  AGENT,
+  AGENTS,
+  BRANCH,
+  KINDS,
+  RESUME,
+  REVIEW_BLOCK,
+  REX_BLOCK,
+  SENT_UPTO,
+  START,
+  STATUS,
+  TURN,
+  UNDELIVERED_LABELS,
+  WAITING_LABELS,
+} from "../labels"
 
 /** What the start rule (src/starting.ts) reads of the board and Rex: with each issue's milestone's
  *  rank among its project's unfinished ones (DEV-13974), counted from the board on each look. */

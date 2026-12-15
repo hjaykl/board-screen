@@ -6,11 +6,35 @@
 import { RETRIES } from "./approval"
 import { dated } from "./events"
 import type { HookRun } from "./hooks"
-import { tail, type LandError, type Landed } from "./land"
-import { privateRule, type Private } from "./leak"
+import {
+  type Landed,
+  type LandError,
+  tail,
+} from "./land"
+import {
+  type Private,
+  privateRule,
+} from "./leak"
 import type { PrMove } from "./pr-state"
-import { EDIT_FILES, EDIT_LINES } from "./rebase"
-import { ALREADY, AUTHOR, BY, COMMITS, INTO, KIND, KINDS, PR, PR_EVENT, PR_URL, PUSHED, STANDS, TESTS_AT } from "./labels"
+import {
+  EDIT_FILES,
+  EDIT_LINES,
+} from "./rebase"
+import {
+  ALREADY,
+  AUTHOR,
+  BY,
+  COMMITS,
+  INTO,
+  KIND,
+  KINDS,
+  PR,
+  PR_EVENT,
+  PR_URL,
+  PUSHED,
+  STANDS,
+  TESTS_AT,
+} from "./labels"
 
 /** Who let it land: Jacob (`a`), the reviewer (his review off), or no one (every stage off). Jacob's
  *  approval from before a fix the reviewer passed (src/approval.ts) is the time he gave it. */

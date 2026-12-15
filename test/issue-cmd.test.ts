@@ -2,18 +2,39 @@
 // same Actions the screen's keys call, with the Watcher's view of the panes given by see(). What it
 // leaves the runner is read from the queue; the move to Done is followed through a runner's look, since
 // the point of the command is that a shell's Done is the screen's (its task completes).
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Actions, type Eyes } from "../src/actions"
+import {
+  Actions,
+  type Eyes,
+} from "../src/actions"
 import type { AgentRow } from "../src/agents"
-import { asStatus, parseNeeds, parseOptions } from "../src/issue-args"
-import { isJacobCommand, jacob, needsPanes, type JacobCommand } from "../src/issue-cmd"
+import {
+  asStatus,
+  parseNeeds,
+  parseOptions,
+} from "../src/issue-args"
+import {
+  isJacobCommand,
+  jacob,
+  type JacobCommand,
+  needsPanes,
+} from "../src/issue-cmd"
 import { pending } from "../src/requests"
 import { Runner } from "../src/runner"
 import { Watcher } from "../src/watch"
-import { DEV, FakeStore, message, project, task } from "./fakes"
+import {
+  DEV,
+  FakeStore,
+  message,
+  project,
+  task,
+} from "./fakes"
 
 const temp = (name: string) => mkdtempSync(join(tmpdir(), `${name}-`))
 const CONFIG = { teams: [DEV], profiles: { claude: { agent: "claude" as const }, opus: { agent: "claude" as const, model: "opus" } }, defaultProfile: "claude", repos: {}, cwd: "/nowhere" }

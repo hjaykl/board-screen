@@ -3,7 +3,11 @@
 // one folder), with a verifier that knows the callers file's secrets. Only what vb adds for Gitea is
 // left out. It listens on 127.0.0.1 only, so nothing off this machine reaches it.
 
-import { board, HttpError, type CallerRequest } from "@vercel/board"
+import {
+  board,
+  type CallerRequest,
+  HttpError,
+} from "@vercel/board"
 import { local } from "@vercel/board/backend-local"
 import { secretsToNames } from "./callers"
 

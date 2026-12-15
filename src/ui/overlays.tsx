@@ -2,14 +2,33 @@
 // picker, the blocker picker, the filter row and its picker, the search. And the help (?), which
 // takes the whole screen.
 
-import type { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
+import type {
+  ScrollBoxRenderable,
+  TextareaRenderable,
+} from "@opentui/core"
 import type { Config } from "../config"
-import { FILTER_FIELDS, milestoneText, profileText, type Filter, type FilterField, type Issue } from "../model"
+import {
+  type Filter,
+  FILTER_FIELDS,
+  type FilterField,
+  type Issue,
+  milestoneText,
+  profileText,
+} from "../model"
 import type { MilestoneChoice } from "./use-milestone"
 import type { Todo } from "../todos"
 import { statusName } from "./board"
-import { BOLD, fit, keyWidth, pad, t } from "./theme"
-import { HELP, hintLine } from "./keys"
+import {
+  BOLD,
+  fit,
+  keyWidth,
+  pad,
+  t,
+} from "./theme"
+import {
+  HELP,
+  hintLine,
+} from "./keys"
 import type { Tab } from "./view"
 
 export const NEW_ISSUE = 2 // its lines

@@ -1,14 +1,47 @@
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { BoardError } from "@vercel/board"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { pickSession, sessionOf, type AgentRow } from "../src/agents"
+import {
+  type AgentRow,
+  pickSession,
+  sessionOf,
+} from "../src/agents"
 import { Undelivered } from "../src/deliver"
-import { done, enqueue, failing, FAILING_AFTER, lock, pending, readStatus, runnerPid, takeAnswer, unlock } from "../src/requests"
+import {
+  done,
+  enqueue,
+  failing,
+  FAILING_AFTER,
+  lock,
+  pending,
+  readStatus,
+  runnerPid,
+  takeAnswer,
+  unlock,
+} from "../src/requests"
 import { Runner } from "../src/runner"
-import { ERROR_SETTLES, judge, openedAt, replyKey } from "../src/turns"
-import { FakeStore, message, project, task, type Labels } from "./fakes"
+import {
+  ERROR_SETTLES,
+  judge,
+  openedAt,
+  replyKey,
+} from "../src/turns"
+import {
+  FakeStore,
+  type Labels,
+  message,
+  project,
+  task,
+} from "./fakes"
 import { toStart } from "../src/starting"
 
 // No reviewer profile, so a hand-off's review can't start here (test/review.test.ts covers it).

@@ -1,8 +1,21 @@
 // The daily log's pure parts (DEV-133, src/log.ts): days, entries, a day's Markdown, `log`'s arguments.
 // Times are made from local dates, so nothing here depends on the time zone or the time of day.
 
-import { expect, test } from "bun:test"
-import { dayOf, dayRoot, daysBefore, isDay, logMarkdown, parseEntry, parseLogArgs, toEntry, type LogEntry } from "../src/log"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  dayOf,
+  dayRoot,
+  daysBefore,
+  isDay,
+  type LogEntry,
+  logMarkdown,
+  parseEntry,
+  parseLogArgs,
+  toEntry,
+} from "../src/log"
 import { message } from "./fakes"
 
 const at = (h: number, m: number, d = 15) => new Date(2026, 11, d, h, m).toISOString()

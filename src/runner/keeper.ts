@@ -6,13 +6,33 @@
 // last run that posted are labels on the project's root (keeper.block, keeper.at, keeper.posted), so a
 // restarted runner follows a keeper it started and the update's key keeps it from being posted twice.
 
-import { keeperBrief, keeperDue, keeperFacts, keeperSince, keeperWrites, KEEPER_LIMIT } from "../keeper"
+import {
+  KEEPER_LIMIT,
+  keeperBrief,
+  keeperDue,
+  keeperFacts,
+  keeperSince,
+  keeperWrites,
+} from "../keeper"
 import type { Project } from "../model"
 import { repoProblem } from "../config"
 import { judge } from "../turns"
-import { forGood, whyOf } from "../writes"
-import { ISSUE_CLI, type Ctx } from "./context"
-import { AUTHOR, KEEPER_AT, KEEPER_BLOCK, KEEPER_POSTED, KIND, KINDS } from "../labels"
+import {
+  forGood,
+  whyOf,
+} from "../writes"
+import {
+  type Ctx,
+  ISSUE_CLI,
+} from "./context"
+import {
+  AUTHOR,
+  KEEPER_AT,
+  KEEPER_BLOCK,
+  KEEPER_POSTED,
+  KIND,
+  KINDS,
+} from "../labels"
 
 /** The board takes a message of at most 10,000 characters: a longer update is cut, not refused. */
 const REPLY_MAX = 10_000

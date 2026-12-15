@@ -1,13 +1,55 @@
 // Starting the runner (DEV-620): every starter (Rex's config, the screen, a runner whose pane is gone)
 // goes through ensureRunner, and only one of them starts a tab at a time.
-import { afterEach, describe, expect, test } from "bun:test"
+import {
+  afterEach,
+  describe,
+  expect,
+  test,
+} from "bun:test"
 import { execFileSync } from "node:child_process"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pin } from "../src/checkout"
-import { alive, claimStart, claimSupervisor, lock, processInfo, processInfoAsync, readDown, readSupervisor, readUpdate, runnerPid, runnerPidAsync, START_GRACE, unlock, writeDown, writeStatus, writeUpdate } from "../src/requests"
-import { ensureRunner, handOver, openRunnerTab, passedEnv, restartRunner, runnerCommand, runnerSession, stopRunner, waitForRex } from "../src/start"
+import {
+  alive,
+  claimStart,
+  claimSupervisor,
+  lock,
+  processInfo,
+  processInfoAsync,
+  readDown,
+  readSupervisor,
+  readUpdate,
+  runnerPid,
+  runnerPidAsync,
+  START_GRACE,
+  unlock,
+  writeDown,
+  writeStatus,
+  writeUpdate,
+} from "../src/requests"
+import {
+  ensureRunner,
+  handOver,
+  openRunnerTab,
+  passedEnv,
+  restartRunner,
+  runnerCommand,
+  runnerSession,
+  stopRunner,
+  waitForRex,
+} from "../src/start"
 import { issueCommand } from "../src/starting"
 import { runnerMark } from "../src/ui/home"
 

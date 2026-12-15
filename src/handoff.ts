@@ -7,7 +7,12 @@
 // The rule and the words; src/runner/handoff.ts acts on them, src/land.ts does the git. Pure.
 
 import type { HandOffRebase } from "./land"
-import { REBASED, REBASED_ONTO, WHY, labelText } from "./labels"
+import {
+  labelText,
+  REBASED,
+  REBASED_ONTO,
+  WHY,
+} from "./labels"
 
 /** What decides whether a hand-off is rebased, as the runner reads it off the issue. */
 export type RebaseFacts = {

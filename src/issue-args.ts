@@ -1,7 +1,10 @@
 // What `issue thread`, `issue new` and `issue log` are given (src/issue-main.ts), read into a request's fields.
 // A string is the usage error to print.
 
-import { AGENT_ENTRIES, type AgentEntry } from "./log"
+import {
+  AGENT_ENTRIES,
+  type AgentEntry,
+} from "./log"
 
 export type NewArgs = { title: string; body?: string; status: "backlog" | "todo"; needs: string[] }
 

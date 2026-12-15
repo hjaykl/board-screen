@@ -1,5 +1,8 @@
 // The message field on screen: the @ and / suggestion lists, and up for an earlier message.
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { testRender } from "@opentui/react/test-utils"
 import { act } from "react"
 import { App } from "../src/ui/app"
@@ -7,7 +10,10 @@ import { Actions } from "../src/actions"
 import { Watcher } from "../src/watch"
 import { History } from "../src/field"
 import type { Config } from "../src/config"
-import { FakeStore, task } from "./fakes"
+import {
+  FakeStore,
+  task,
+} from "./fakes"
 
 const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" }, pi: { agent: "pi" } }, defaultProfile: "claude", reviewer: "claude", keeper: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null }, testSlots: 3 }
 

@@ -1,10 +1,21 @@
 // What the thread shows while an agent works (src/agents.ts): its session file, found from the resume
 // command Rex keeps, and the tool calls of its current turn, read from Claude Code's and pi's
 // transcripts. The transcripts are made here, in the shape each writes, under a home folder of their own.
-import { expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import {
+  dirname,
+  join,
+} from "node:path"
 import type { AgentRow } from "../src/agents"
 
 type Read = { file: string | null; steps: string[]; few: string[] }

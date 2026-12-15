@@ -2,16 +2,36 @@
 // a second run that changes nothing. The server is the real one, in this process, on a free port;
 // what's missing is faked.
 
-import { afterAll, describe, expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs"
+import {
+  afterAll,
+  describe,
+  expect,
+  test,
+} from "bun:test"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { board } from "@vercel/board"
-import { KIND, KINDS } from "../src/labels"
+import {
+  KIND,
+  KINDS,
+} from "../src/labels"
 import { serveBoard } from "../src/server/board"
 import { readCallers } from "../src/server/callers"
 import { readSettings } from "../src/server/settings"
-import { CONFIG_TEMPLATE, nodeProblem, setup, type SetupOptions } from "../src/setup"
+import {
+  CONFIG_TEMPLATE,
+  nodeProblem,
+  setup,
+  type SetupOptions,
+} from "../src/setup"
 import { freePort } from "./ports"
 
 const dirs: string[] = []

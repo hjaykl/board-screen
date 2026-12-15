@@ -1,9 +1,22 @@
 // The config file (src/config.ts).
-import { expect, test } from "bun:test"
-import { mkdtempSync, writeFileSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  mkdtempSync,
+  writeFileSync,
+} from "node:fs"
+import {
+  homedir,
+  tmpdir,
+} from "node:os"
 import { join } from "node:path"
-import { loadConfig, readLinear, readLog } from "../src/config"
+import {
+  loadConfig,
+  readLinear,
+  readLog,
+} from "../src/config"
 
 test("a config that isn't valid JSON says which file (DEV-10160)", () => {
   const path = join(mkdtempSync(join(tmpdir(), "board-config-")), "config.json")

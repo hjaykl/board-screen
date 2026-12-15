@@ -4,11 +4,21 @@
 // changed, so an edit to the file is overwritten. The runner exports the last week every night
 // (src/runner/log-export.ts); `log --export` does one day by hand.
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { join } from "node:path"
 import type { LogConfig } from "./config"
 import { git } from "./git"
-import { logMarkdown, toEntry, type LogEntry } from "./log"
+import {
+  type LogEntry,
+  logMarkdown,
+  toEntry,
+} from "./log"
 import type { Store } from "./store"
 
 /** What exporting a day did: wrote its file (and committed it), found it as it was, removed the file

@@ -4,7 +4,13 @@
 // and never printed: nothing here returns a secret to anyone but the server that checks them.
 
 import { randomBytes } from "node:crypto"
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { dirname } from "node:path"
 
 /** The callers in the file, by name, each with its secret; none when there's no file. */

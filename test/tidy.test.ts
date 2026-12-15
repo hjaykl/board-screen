@@ -1,8 +1,19 @@
 // `npm run tidy` (src/tidy.ts, bin/tidy, DEV-15391): the rule for imports, on plain strings, and the
 // command on a small repo of its own.
 
-import { expect, test } from "bun:test"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { tidyImports } from "../src/tidy"

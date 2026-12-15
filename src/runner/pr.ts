@@ -18,24 +18,94 @@
 // again (unstick); a push already made is seen on the remote and not made again, and the PR already
 // opened is found on GitHub (`gh pr list --head`), never opened twice.
 
-import { existsSync, readFileSync, rmSync } from "node:fs"
+import {
+  existsSync,
+  readFileSync,
+  rmSync,
+} from "node:fs"
 import { join } from "node:path"
-import { approvedLabels, RETRIES } from "../approval"
+import {
+  approvedLabels,
+  RETRIES,
+} from "../approval"
 import { git } from "../git"
-import { GhError, type Repo } from "../github"
-import { LandError, leakCheck, preparePr, pushBranch, remoteHead, type Prepared } from "../land"
-import { leakList, leakSummary, prLeaks } from "../leak"
+import {
+  GhError,
+  type Repo,
+} from "../github"
+import {
+  LandError,
+  leakCheck,
+  type Prepared,
+  preparePr,
+  pushBranch,
+  remoteHead,
+} from "../land"
+import {
+  leakList,
+  leakSummary,
+  prLeaks,
+} from "../leak"
 import type { Issue } from "../model"
-import { approvedBy, prBody, prLabels, prOpenedText, prTextForWorker, prTitle, type Approver } from "../notes"
+import {
+  approvedBy,
+  type Approver,
+  prBody,
+  prLabels,
+  prOpenedText,
+  prTextForWorker,
+  prTitle,
+} from "../notes"
 import { stateDir } from "../requests"
-import { defaultSlots, slotsDir } from "../slots"
+import {
+  defaultSlots,
+  slotsDir,
+} from "../slots"
 import * as worktrees from "../worktrees"
-import { yourReview, type Ctx } from "./context"
+import {
+  type Ctx,
+  yourReview,
+} from "./context"
 import { originRepo } from "./github"
 import { pollSoon } from "./pr-poll"
-import { notLanded, startLanding } from "./landing"
+import {
+  notLanded,
+  startLanding,
+} from "./landing"
 import { toAgent } from "./messages"
-import { APPROVED, APPROVED_LABELS, AUTHOR, BRANCH, LINEAR, MERGE, MERGE_AT, PR, PR_AT, PR_HEAD, PR_PUSH, PR_STATE, PR_TEXT, PR_TRIES, REVIEW, REVIEW_ASKED, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_REBASE, REVIEW_SKIP, STATUS, TEST, TURN, TURN_NOTE, UNDELIVERED_LABELS, WAITING_LABELS, KINDS, PR_OPENING, PR_SENT, type Label } from "../labels"
+import {
+  APPROVED,
+  APPROVED_LABELS,
+  AUTHOR,
+  BRANCH,
+  KINDS,
+  type Label,
+  LINEAR,
+  MERGE,
+  MERGE_AT,
+  PR,
+  PR_AT,
+  PR_HEAD,
+  PR_OPENING,
+  PR_PUSH,
+  PR_SENT,
+  PR_STATE,
+  PR_TEXT,
+  PR_TRIES,
+  REVIEW,
+  REVIEW_ASKED,
+  REVIEW_BY,
+  REVIEW_DUE,
+  REVIEW_FIX,
+  REVIEW_REBASE,
+  REVIEW_SKIP,
+  STATUS,
+  TEST,
+  TURN,
+  TURN_NOTE,
+  UNDELIVERED_LABELS,
+  WAITING_LABELS,
+} from "../labels"
 
 /** Where the worker writes the PR's description: in its worktree's git folder (a worktree's `.git` is
  *  a file), so nothing it writes there is committed. */

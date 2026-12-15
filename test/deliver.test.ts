@@ -1,11 +1,23 @@
 // DEV-832: Jacob's message is checked to have reached the agent. On DEV-620 (2026-12-14) the paste
 // landed in Claude Code's prompt but its Enter didn't, and nothing looked.
-import { expect, test } from "bun:test"
-import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs"
+import {
+  expect,
+  test,
+} from "bun:test"
+import {
+  appendFileSync,
+  mkdtempSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AgentRow } from "../src/agents"
-import { arrived, deliver, Undelivered, type Pane } from "../src/deliver"
+import {
+  arrived,
+  deliver,
+  type Pane,
+  Undelivered,
+} from "../src/deliver"
 
 const MSG = "what do you need from me? an approval?"
 const row: AgentRow = { block_id: "block:a", session_id: "s", state: "done", agent: "claude" }

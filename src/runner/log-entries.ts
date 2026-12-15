@@ -11,11 +11,27 @@
 // An agent's own entries (`issue log`, DEV-12640) are posted here too (logEntryFor), but asked for:
 // one the board doesn't take is the agent's answer as well.
 
-import { dayOf, doneEntry, entryLabels, handOffEntry, type EntryKind, type Landing } from "../log"
+import {
+  dayOf,
+  doneEntry,
+  type EntryKind,
+  entryLabels,
+  handOffEntry,
+  type Landing,
+} from "../log"
 import type { Issue } from "../model"
-import { persist, usedKey, whyOf } from "../writes"
+import {
+  persist,
+  usedKey,
+  whyOf,
+} from "../writes"
 import type { Ctx } from "./context"
-import { ALREADY, COMMITS, INTO, KINDS } from "../labels"
+import {
+  ALREADY,
+  COMMITS,
+  INTO,
+  KINDS,
+} from "../labels"
 
 /** Logs an issue done, as the runner completes its task (src/runner/done.ts): once an issue, whoever
  *  moved it to Done. When it landed, its entry says where, from its thread's last landing note. */

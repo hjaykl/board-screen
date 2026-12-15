@@ -1,5 +1,8 @@
 // Thread messages render as Markdown: markers concealed, column tables, code on a tinted block.
-import { expect, test } from "bun:test"
+import {
+  expect,
+  test,
+} from "bun:test"
 import { testRender } from "@opentui/react/test-utils"
 import { Markdown } from "../src/ui/markdown"
 import { t } from "../src/ui/theme"

@@ -1,4 +1,8 @@
-import { APPROVED, APPROVED_AT, APPROVED_DROP } from "./labels"
+import {
+  APPROVED,
+  APPROVED_AT,
+  APPROVED_DROP,
+} from "./labels"
 // Jacob's approval stands through a fix (DEV-10841). He approves once (`a`); when landing then fails
 // at a step that is the worker's to fix (the rebase conflicts, the tests fail, uncommitted work), the
 // approval stays on the issue while the worker fixes it and the reviewer reads the fix, and the

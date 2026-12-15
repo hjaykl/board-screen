@@ -10,7 +10,10 @@
 // What it finds is kept in memory only (Ctx.ghRepos, ghHosts): a restart looks again.
 
 import { git } from "../git"
-import { parseRemote, type Repo } from "../github"
+import {
+  parseRemote,
+  type Repo,
+} from "../github"
 import { repoProblem } from "../config"
 import type { Issue } from "../model"
 import type { Ctx } from "./context"

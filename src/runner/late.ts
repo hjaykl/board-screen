@@ -7,10 +7,21 @@
 
 import { Undelivered } from "../deliver"
 import type { Issue } from "../model"
-import { markText, parseMark, takeBack, undoes, type Mark, type What } from "../undelivered"
+import {
+  type Mark,
+  markText,
+  parseMark,
+  takeBack,
+  undoes,
+  type What,
+} from "../undelivered"
 import { whyOf } from "../writes"
 import type { Ctx } from "./context"
-import { AUTHOR, UNDELIVERED, labelText } from "../labels"
+import {
+  AUTHOR,
+  labelText,
+  UNDELIVERED,
+} from "../labels"
 
 const WORDS: Record<What, string> = { findings: "findings", note: "approval note", "merge-error": "merge error", message: "message from you", "message-started": "message from you" }
 

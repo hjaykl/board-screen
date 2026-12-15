@@ -14,7 +14,15 @@
 // Pure: test/stuck.test.ts.
 
 import type { Status } from "./model"
-import { labelText, STUCK, STUCK_AT, STUCK_KINDS, STUCK_LABELS, STUCK_MSG, type Label } from "./labels"
+import {
+  type Label,
+  labelText,
+  STUCK,
+  STUCK_AT,
+  STUCK_KINDS,
+  STUCK_LABELS,
+  STUCK_MSG,
+} from "./labels"
 
 export type StuckKind = (typeof STUCK_KINDS)[number]
 export type Stuck = { kind: StuckKind; at: string; msg: string | null }

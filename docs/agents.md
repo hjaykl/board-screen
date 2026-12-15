@@ -17,7 +17,10 @@ Backlog is for discussing and refining: nothing in it starts or moves by itself.
 - **A few at a time:** at most `agents` (a project setting, default 3) agents at work per project
   (In Progress with a live pane, or still starting: it stays in Todo until its worktree is set up
   and its tab open; a sub-issue counts with its parent's project, an issue with none
-  with its team). The rest wait in Todo, oldest first, and start as others hand off.
+  with its team). The rest wait in Todo, oldest first, and start as others hand off. An In Progress
+  issue whose pane Rex doesn't list counts too until it's judged gone (2 minutes): Rex lists a pane
+  only once it sees the agent running in it, and a runner that has just updated itself or restarted
+  has seen none of the last one's panes (DEV-10532).
 - **The status line says** what happens when an issue is moved or assigned: `→ Todo: claude starts
   now`, `→ Todo: ⊘ waits for DEV-106; then claude starts`, `claude starts when one of
   board-screen's 3 agents finishes`, or `claude is assigned; it starts once DEV-12 is in Todo`.

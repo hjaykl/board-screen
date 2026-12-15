@@ -333,7 +333,7 @@ export class Watcher {
     const group = (i: Issue) => sessionName(i, i.parent ? byId(i.parent) : null)
     const g = group(issue)
     const blockers = this.store.openNeeds(issue.id).map((n) => ({ key: this.store.keyOf(n), canceled: this.store.taskState(n) === "canceled" }))
-    const busy = working(issues, { hasAgent: this.hasAgent, group }).get(g) ?? 0
+    const busy = working(issues, { hasAgent: this.hasAgent, started: (i) => !!this.blockOf(i), group }).get(g) ?? 0
     return startNote(issue, { blockers, hasAgent: this.hasAgent(issue), busy, max: maxAgents(this.store.projectLabel(g, "agents")), group: g }, moved)
   }
 

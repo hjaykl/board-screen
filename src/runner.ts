@@ -920,6 +920,7 @@ export class Runner {
       const block = this.blockOf(i)
       return (!!block && this.rows.has(block)) || this.starts.has(i.id)
     },
+    started: (i) => !!this.blockOf(i),
     openNeeds: (i) => this.store.openNeeds(i.id),
     failed: (i) => this.store.labelOf(i.id, "start") === "failed",
     group: (i) => sessionName(i, this.parentOf(i)),

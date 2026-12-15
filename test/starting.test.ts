@@ -13,11 +13,13 @@ import { FakeStore, issue as make, message, task } from "./fakes"
 // Assigned, in Todo, each made a second after the one before.
 let n = 0
 const issue = (id: string, o: Partial<Issue> = {}): Issue => make(id, { project: "board", agent: "claude", createdAt: `2026-12-14T10:00:${String(n++ % 60).padStart(2, "0")}.000Z`, ...o })
+const at = "2026-12-15T10:00:00.000Z"
 
 // A world for the rule: which issues have an agent, what each waits on, which starts failed.
-function facts(o: { agents?: string[]; needs?: Record<string, string[]>; failed?: string[]; max?: number } = {}): StartFacts {
+function facts(o: { agents?: string[]; started?: string[]; needs?: Record<string, string[]>; failed?: string[]; max?: number } = {}): StartFacts {
   return {
     hasAgent: (i) => (o.agents ?? []).includes(i.id),
+    started: (i) => (o.started ?? o.agents ?? []).includes(i.id),
     openNeeds: (i) => o.needs?.[i.id] ?? [],
     failed: (i) => (o.failed ?? []).includes(i.id),
     group: (i) => i.project ?? i.team.key.toLowerCase(),
@@ -74,6 +76,26 @@ test("agents still starting count against the limit, look after look", () => {
   // one starts and hands off: the next waiting one starts
   issues[0]!.status = "review"
   expect(ids(toStart(issues, facts({ agents: starting })))).toEqual(["4"])
+})
+
+test("an agent whose pane Rex doesn't list yet still counts, until it's judged gone (DEV-10532)", () => {
+  // Six just started: In Progress with a pane on the board, which Rex lists only once it sees the
+  // agent in it (and a runner that has just taken over has seen none of them).
+  const opened = ["1", "2", "3", "4", "5", "6"].map((id) => issue(id, { status: "progress" }))
+  const waiting = ["7", "8", "9", "10"].map((id) => issue(id))
+  const f = facts({ agents: [], started: ids(opened), max: 6 })
+  expect(toStart([...opened, ...waiting], f)).toEqual([])
+  // one's pane went missing long enough to be gone: its place frees up
+  opened[0]!.stuck = { kind: "gone", at, msg: null }
+  expect(ids(toStart([...opened, ...waiting], f))).toEqual(["7"])
+  // stuck some other way (working long, at a question) it is still at work
+  opened[0]!.stuck = { kind: "blocked", at, msg: null }
+  expect(toStart([...opened, ...waiting], f)).toEqual([])
+})
+
+test("a Todo issue with an old pane on the board but none open is still ready", () => {
+  // moved back to Todo after its tab closed: the old rex.block doesn't hold its start
+  expect(ids(toStart([issue("1")], facts({ started: ["1"] })))).toEqual(["1"])
 })
 
 test("each project has its own limit", () => {

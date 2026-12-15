@@ -7,7 +7,8 @@ import { Undelivered } from "../src/deliver"
 import { done, enqueue, failing, FAILING_AFTER, lock, pending, readStatus, runnerPid, unlock } from "../src/requests"
 import { Runner } from "../src/runner"
 import { judge, replyKey } from "../src/turns"
-import { FakeStore, message, task, type Labels } from "./fakes"
+import { FakeStore, message, project, task, type Labels } from "./fakes"
+import { toStart } from "../src/starting"
 
 // No reviewer profile, so a hand-off's review can't start here (test/review.test.ts covers it).
 const CONFIG = { profiles: {}, reviewer: "reviewer", repos: {}, cwd: tmpdir() }
@@ -445,4 +446,17 @@ test("an agent brought back waits its turn with the ones starting", async () => 
   await r.started()
   expect(rex.seen.opened.toSorted()).toEqual(["DEV-1", "DEV-2", "DEV-3", "DEV-4"])
   expect(rex.seen.most).toBe(1)
+})
+
+test("a runner that has just taken over counts the agents the last one opened, listed or not (DEV-10532)", () => {
+  // six started by the old runner (In Progress, a pane each), four waiting in Todo; Rex lists none yet
+  const at = (id: string) => ({ createdAt: `2026-12-15T10:00:${id.padStart(2, "0")}.000Z` })
+  const store = new FakeStore([
+    project("90", "board-screen", { agents: "6" }),
+    ...["1", "2", "3", "4", "5", "6"].map((id) => task(id, { status: "progress", agent: "fable", project: "board-screen", "rex.block": `block:${id}` }, at(id))),
+    ...["7", "8", "9", "10"].map((id) => task(id, { status: "todo", agent: "fable", project: "board-screen" }, at(id))),
+  ])
+  const runner = new Runner(store, CONFIG)
+  expect(store.issues().filter((i) => i.status === "todo")).toHaveLength(4)
+  expect(toStart(store.issues(), runner.startFacts())).toEqual([])
 })

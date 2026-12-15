@@ -18,6 +18,8 @@ export function maxAgents(v: string | null): number {
 export type StartFacts = {
   /** It has an agent: one whose pane is open, or one being started now. */
   hasAgent: (i: Issue) => boolean
+  /** An agent was started on it: it has a pane on the board (label rex.block), listed or not. */
+  started: (i: Issue) => boolean
   /** What it waits on that hasn't completed (canceled ones included: they never will). */
   openNeeds: (i: Issue) => string[]
   /** Its last automatic start failed (label start=failed): not tried again until A or a move to Todo. */
@@ -31,11 +33,18 @@ export type StartFacts = {
 /** Whether an issue counts against its project's limit: an agent at work on it (In Progress), or
  *  one still starting (it stays in Todo until its worktree is set up and its tab open, which can take
  *  minutes, and the runner looks every second). One in review, waiting for the reviewer or Jacob,
- *  has finished its part. */
-export const atWork = (i: Issue, f: Pick<StartFacts, "hasAgent">) => (i.status === "progress" || i.status === "todo") && f.hasAgent(i)
+ *  has finished its part.
+ *
+ *  An In Progress issue whose pane Rex doesn't list counts too, until the runner judges it gone
+ *  (stuck=gone, a pane missing GONE_AFTER, src/stuck.ts): Rex lists a pane only once it sees the
+ *  agent's process in it, seconds after its tab opened, and a runner that has just taken over from
+ *  an older one (src/update.ts) or restarted has seen none of the panes the last one opened.
+ *  Counting only listed panes let nine agents start under agents=6 (DEV-10532). */
+export const atWork = (i: Issue, f: Pick<StartFacts, "hasAgent" | "started">) =>
+  (i.status === "progress" || i.status === "todo") && (f.hasAgent(i) || (i.status === "progress" && f.started(i) && i.stuck?.kind !== "gone"))
 
 /** How many agents are at work in each group. */
-export function working(issues: Issue[], f: Pick<StartFacts, "hasAgent" | "group">): Map<string, number> {
+export function working(issues: Issue[], f: Pick<StartFacts, "hasAgent" | "started" | "group">): Map<string, number> {
   const n = new Map<string, number>()
   for (const i of issues) if (atWork(i, f)) n.set(f.group(i), (n.get(f.group(i)) ?? 0) + 1)
   return n

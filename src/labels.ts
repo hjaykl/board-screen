@@ -14,40 +14,43 @@
 
 // ---- an issue's labels
 
-/** Its column (STATUSES). A canceled task is canceled, a completed one done, whatever this says. */
-export const STATUS = "status" as const
-/** Its project's slug; on a project's root, the project's own. */
-export const PROJECT = "project" as const
-/** Its parent issue: a sub-issue takes its parent's project, repo and Rex session. */
-export const PARENT = "parent" as const
-/** Where its agent works: a folder from the config's `repos`. */
-export const REPO = "repo" as const
 /** Its assignee, a profile. */
 export const AGENT = "agent" as const
-/** Its agent's Rex pane, once started. */
-export const REX_BLOCK = "rex.block" as const
-/** `failed` when its last start failed. */
-export const START = "start" as const
-/** The command that resumes its agent's conversation (src/resurrect.ts). */
-export const RESUME = "resume" as const
-/** The board ID of the last of Jacob's replies its agent was sent. */
-export const SENT_UPTO = "sent.upto" as const
+/** Jacob's approval while it stands through a fix (src/approval.ts): `jacob`, when (APPROVED_AT), the
+ *  needs he said to drop (APPROVED_DROP), how many landings failed since (APPROVED_FAILS). */
+export const APPROVED = "approved" as const
+export const APPROVED_AT = "approved.at" as const
+export const APPROVED_DROP = "approved.drop" as const
+export const APPROVED_FAILS = "approved.fails" as const
+/** What was approved, kept when its landing's rebase onto main conflicted (DEV-14231, src/rebase.ts):
+ *  the commit of main the branch was cut from (APPROVED_BASE), and the branch's commit then
+ *  (APPROVED_HEAD). The worker's next hand-off is compared with them, so a rebase alone gets a rebase
+ *  review, or none. Kept for Jacob's standing approval and for the reviewer's with his review off. */
+export const APPROVED_BASE = "approved.base" as const
+export const APPROVED_HEAD = "approved.head" as const
+/** Whether its agent's last turn ended asking Jacob something: yes or no, written when it ended. */
+export const ASKED = "asked" as const
+/** A Done issue's agent was resurrected (Jacob wrote to it); SEEN when he last saw its answer. */
+export const BACK = "back" as const
+export const SEEN = "seen.at" as const
 /** Its branch, checked out in its agent's worktree; on a project's root, the project's branch. */
 export const BRANCH = "branch" as const
+/** When the runner saw it Done and completed its task (DEV-100): what the keeper's runs and Home's
+ *  stale update count landings by. Issues done before it have none. */
+export const DONE_AT = "done.at" as const
+/** On a Done issue: its follow-up, which its agent moved onto. */
+export const FOLLOWED = "followed" as const
+/** A follow-up (`issue follow-up`): the Done issue it follows, and the request that made it. */
+export const FOLLOWS = "follows" as const
+export const FOLLOWS_REQ = "follows.req" as const
+/** Filed by an agent (`issue new`): the key of the issue it was filed from. */
+export const FROM = "from" as const
+/** A Done or canceled issue isn't cleared up, and why (src/leftover.ts). */
+export const LEFTOVER = "leftover" as const
+export const LEFTOVER_AT = "leftover.at" as const
 /** The Linear issue it comes from (`ENG-482`): a project with pull requests on names its branch by
  *  it, and it is the only key its agent may write in what it pushes (src/leak.ts, DEV-12676). */
 export const LINEAR = "linear" as const
-/** Linear's own ID (UUID) for it, which doesn't change when the issue moves team: what a second import
- *  and the look ask by, and what the import's idempotency keys name (DEV-13111). */
-export const LINEAR_ID = "linear.id" as const
-/** Linear's suggested branch name at import, which branch naming takes ahead of its own (DEV-13111). */
-export const LINEAR_BRANCH = "linear.branch" as const
-/** The newest time the board has read of it in Linear (the issue's updatedAt, a comment's createdAt):
- *  written last at import, so an issue with LINEAR_ID and none is an import to finish (DEV-13111). */
-export const LINEAR_AT = "linear.at" as const
-/** `yes`: Linear can't be read for it any more, so the look stops asking (DEV-12679); `issue edit
- *  --linear` takes it off. */
-export const LINEAR_GONE = "linear.gone" as const
 /** A question the look asks Jacob about a change in Linear (DEV-13125): `canceled`, `done` or
  *  `reassigned` (LINEAR_ASKS), and since when. A Needs-you row in any open column, Backlog included;
  *  cleared by his answer, by the look once Linear no longer says it, or at clear-up. */
@@ -64,16 +67,97 @@ export const LINEAR_ASK_NEXT = "linear.ask.next" as const
  *  last (DEV-13125 review 1 of DEV-12679): a history entry that grows after Jacob answered gets a newer
  *  updatedAt, so the look reads it again, and this stops it asking again. */
 export const LINEAR_ASKED = "linear.asked" as const
-/** WAITINGS: `you` while it waits for Jacob's move; `needs` while its agent's turn ended waiting on
- *  an unfinished issue it needs, told when that lands (DEV-14988). WAITING_AT since when. */
-export const WAITING = "waiting" as const
-export const WAITING_AT = "waiting.at" as const
-/** A Done issue's agent was resurrected (Jacob wrote to it); SEEN when he last saw its answer. */
-export const BACK = "back" as const
-export const SEEN = "seen.at" as const
-/** A Done or canceled issue isn't cleared up, and why (src/leftover.ts). */
-export const LEFTOVER = "leftover" as const
-export const LEFTOVER_AT = "leftover.at" as const
+/** The newest time the board has read of it in Linear (the issue's updatedAt, a comment's createdAt):
+ *  written last at import, so an issue with LINEAR_ID and none is an import to finish (DEV-13111). */
+export const LINEAR_AT = "linear.at" as const
+/** Linear's suggested branch name at import, which branch naming takes ahead of its own (DEV-13111). */
+export const LINEAR_BRANCH = "linear.branch" as const
+/** `yes`: Linear can't be read for it any more, so the look stops asking (DEV-12679); `issue edit
+ *  --linear` takes it off. */
+export const LINEAR_GONE = "linear.gone" as const
+/** Linear's own ID (UUID) for it, which doesn't change when the issue moves team: what a second import
+ *  and the look ask by, and what the import's idempotency keys name (DEV-13111). */
+export const LINEAR_ID = "linear.id" as const
+/** The runner is landing it, since when. */
+export const MERGE = "merge" as const
+export const MERGE_AT = "merge.at" as const
+/** A landing's tests failed and its worker has it (DEV-14988): MERGE_HEAD the branch's commit they
+ *  failed on, MERGE_BY who approved it (jacob, agent, none), MERGE_TURN the turn the merge error
+ *  opened. That turn ending with the branch still there lands it again; MERGE_AGAIN once it has, so
+ *  it's done once between hand-offs. */
+export const MERGE_AGAIN = "merge.again" as const
+export const MERGE_BY = "merge.by" as const
+export const MERGE_HEAD = "merge.head" as const
+export const MERGE_TURN = "merge.turn" as const
+/** The milestone it serves (DEV-13974): a slug its project's thread defines, on an issue or a to-do;
+ *  on a milestone's own reply (KINDS.milestone), that milestone's slug. */
+export const MILESTONE = "milestone" as const
+/** Its parent issue: a sub-issue takes its parent's project, repo and Rex session. */
+export const PARENT = "parent" as const
+/** Its pull request (DEV-12682), with pull requests on: its number, the commit the runner last pushed
+ *  to it (PR_HEAD: the lease for its next push), its state (PR_STATE: draft, ready, merged, closed). */
+export const PR = "pr" as const
+export const PR_HEAD = "pr.head" as const
+export const PR_STATE = "pr.state" as const
+/** When pr.state last changed (the PR opened, or the poll saw it move, DEV-12691): how long its
+ *  Needs-you row has waited. */
+export const PR_AT = "pr.at" as const
+/** The commit it is about to push, written just before the push and gone with pr.head's write after
+ *  it: a runner stopped between them knows that commit on origin as its own push. */
+export const PR_PUSH = "pr.push" as const
+/** The description's turn (its PR_TEXT) whose message has reached the worker: until then the
+ *  message is only in the runner's memory, so a restarted runner gives the issue back (unstick). */
+export const PR_SENT = "pr.sent" as const
+/** While the worker writes the PR's description, that turn's TURN (so its end opens the PR). */
+export const PR_TEXT = "pr.text" as const
+/** How many times the worker has been asked to write the PR's description again since the approval,
+ *  because the last one named the board. */
+export const PR_TRIES = "pr.tries" as const
+/** Its project's slug; on a project's root, the project's own. */
+export const PROJECT = "project" as const
+/** Where its agent works: a folder from the config's `repos`. */
+export const REPO = "repo" as const
+/** The command that resumes its agent's conversation (src/resurrect.ts). */
+export const RESUME = "resume" as const
+/** Its review (src/review.ts): who has it (REVIEWS), Jacob asking for it (REVIEW_ASKED, `R`), when the
+ *  reviewer started (REVIEW_AT) and its pane (REVIEW_BLOCK), who cleared it to land (REVIEW_BY:
+ *  REVIEW_BYS), the worker answering findings (REVIEW_FIX), the commit the reviewer read (REVIEW_HEAD),
+ *  which round (REVIEW_ROUND), the reviewer's profile (REVIEWER). */
+export const REVIEW = "review" as const
+export const REVIEW_ASKED = "review.asked" as const
+export const REVIEW_AT = "review.at" as const
+export const REVIEW_BLOCK = "review.block" as const
+export const REVIEW_BY = "review.by" as const
+export const REVIEW_FIX = "review.fix" as const
+export const REVIEW_HEAD = "review.head" as const
+export const REVIEW_ROUND = "review.round" as const
+export const REVIEWER = "reviewer" as const
+/** Its review is due but waits for one of its project's agents to finish (DEV-13287): since when.
+ *  Set with review=agent; the reviewer's start takes it off. */
+export const REVIEW_DUE = "review.due" as const
+/** The review under way is a rebase review: it reads what the rebase changed (DEV-14231). */
+export const REVIEW_REBASE = "review.rebase" as const
+/** Cleared to land without a review because the hand-off only rebased the approved commits, with
+ *  identical patches (DEV-14231): `identical`, until it lands or doesn't. */
+export const REVIEW_SKIP = "review.skip" as const
+/** Its agent's Rex pane, once started. */
+export const REX_BLOCK = "rex.block" as const
+/** The board ID of the last of Jacob's replies its agent was sent. */
+export const SENT_UPTO = "sent.upto" as const
+/** `failed` when its last start failed. */
+export const START = "start" as const
+/** Its column (STATUSES). A canceled task is canceled, a completed one done, whatever this says. */
+export const STATUS = "status" as const
+/** Its agent is stuck (STUCK_KINDS), since when, and the question waiting in its tab (src/stuck.ts). */
+export const STUCK = "stuck" as const
+export const STUCK_AT = "stuck.at" as const
+export const STUCK_MSG = "stuck.msg" as const
+/** The project's tests passed on the branch's code as it was at hand-off or review start, run by the
+ *  board (DEV-14206, src/evidence.ts): when (TESTS_AT) and the code's fingerprint, a tree
+ *  (TESTS_PASSED). Gone when there was no such pass. On a landing's reply, tests.at says its tests
+ *  weren't run again: that pass counted. */
+export const TESTS_AT = "tests.at" as const
+export const TESTS_PASSED = "tests.passed" as const
 /** When its agent's open turn started (src/turns.ts). */
 export const TURN = "turn.at" as const
 /** The turn Jacob's message from the board opened (its turn.at), while it's open: its answer is his
@@ -92,94 +176,10 @@ export const UNDELIVERED = "undelivered" as const
 /** What a failed delivery of findings took off the issue that success keeps (`review.asked`, Jacob's
  *  standing approval), as JSON, so a take-back puts it back (DEV-13936, review 5). */
 export const UNDELIVERED_KEPT = "undelivered.kept" as const
-/** Whether its agent's last turn ended asking Jacob something: yes or no, written when it ended. */
-export const ASKED = "asked" as const
-/** Its agent is stuck (STUCK_KINDS), since when, and the question waiting in its tab (src/stuck.ts). */
-export const STUCK = "stuck" as const
-export const STUCK_AT = "stuck.at" as const
-export const STUCK_MSG = "stuck.msg" as const
-/** Its review (src/review.ts): who has it (REVIEWS), Jacob asking for it (REVIEW_ASKED, `R`), when the
- *  reviewer started (REVIEW_AT) and its pane (REVIEW_BLOCK), who cleared it to land (REVIEW_BY:
- *  REVIEW_BYS), the worker answering findings (REVIEW_FIX), the commit the reviewer read (REVIEW_HEAD),
- *  which round (REVIEW_ROUND), the reviewer's profile (REVIEWER). */
-export const REVIEW = "review" as const
-export const REVIEW_BY = "review.by" as const
-export const REVIEWER = "reviewer" as const
-export const REVIEW_ROUND = "review.round" as const
-export const REVIEW_BLOCK = "review.block" as const
-export const REVIEW_AT = "review.at" as const
-export const REVIEW_HEAD = "review.head" as const
-export const REVIEW_FIX = "review.fix" as const
-export const REVIEW_ASKED = "review.asked" as const
-/** The project's tests passed on the branch's code as it was at hand-off or review start, run by the
- *  board (DEV-14206, src/evidence.ts): when (TESTS_AT) and the code's fingerprint, a tree
- *  (TESTS_PASSED). Gone when there was no such pass. On a landing's reply, tests.at says its tests
- *  weren't run again: that pass counted. */
-export const TESTS_PASSED = "tests.passed" as const
-export const TESTS_AT = "tests.at" as const
-/** Its review is due but waits for one of its project's agents to finish (DEV-13287): since when.
- *  Set with review=agent; the reviewer's start takes it off. */
-export const REVIEW_DUE = "review.due" as const
-/** The runner is landing it, since when. */
-export const MERGE = "merge" as const
-export const MERGE_AT = "merge.at" as const
-/** Its pull request (DEV-12682), with pull requests on: its number, the commit the runner last pushed
- *  to it (PR_HEAD: the lease for its next push), its state (PR_STATE: draft, ready, merged, closed). */
-export const PR = "pr" as const
-export const PR_STATE = "pr.state" as const
-export const PR_HEAD = "pr.head" as const
-/** When pr.state last changed (the PR opened, or the poll saw it move, DEV-12691): how long its
- *  Needs-you row has waited. */
-export const PR_AT = "pr.at" as const
-/** The commit it is about to push, written just before the push and gone with pr.head's write after
- *  it: a runner stopped between them knows that commit on origin as its own push. */
-export const PR_PUSH = "pr.push" as const
-/** While the worker writes the PR's description, that turn's TURN (so its end opens the PR). */
-export const PR_TEXT = "pr.text" as const
-/** How many times the worker has been asked to write the PR's description again since the approval,
- *  because the last one named the board. */
-export const PR_TRIES = "pr.tries" as const
-/** The description's turn (its PR_TEXT) whose message has reached the worker: until then the
- *  message is only in the runner's memory, so a restarted runner gives the issue back (unstick). */
-export const PR_SENT = "pr.sent" as const
-/** A landing's tests failed and its worker has it (DEV-14988): MERGE_HEAD the branch's commit they
- *  failed on, MERGE_BY who approved it (jacob, agent, none), MERGE_TURN the turn the merge error
- *  opened. That turn ending with the branch still there lands it again; MERGE_AGAIN once it has, so
- *  it's done once between hand-offs. */
-export const MERGE_HEAD = "merge.head" as const
-export const MERGE_BY = "merge.by" as const
-export const MERGE_TURN = "merge.turn" as const
-export const MERGE_AGAIN = "merge.again" as const
-/** Jacob's approval while it stands through a fix (src/approval.ts): `jacob`, when (APPROVED_AT), the
- *  needs he said to drop (APPROVED_DROP), how many landings failed since (APPROVED_FAILS). */
-export const APPROVED = "approved" as const
-export const APPROVED_AT = "approved.at" as const
-export const APPROVED_FAILS = "approved.fails" as const
-export const APPROVED_DROP = "approved.drop" as const
-/** What was approved, kept when its landing's rebase onto main conflicted (DEV-14231, src/rebase.ts):
- *  the commit of main the branch was cut from (APPROVED_BASE), and the branch's commit then
- *  (APPROVED_HEAD). The worker's next hand-off is compared with them, so a rebase alone gets a rebase
- *  review, or none. Kept for Jacob's standing approval and for the reviewer's with his review off. */
-export const APPROVED_HEAD = "approved.head" as const
-export const APPROVED_BASE = "approved.base" as const
-/** Cleared to land without a review because the hand-off only rebased the approved commits, with
- *  identical patches (DEV-14231): `identical`, until it lands or doesn't. */
-export const REVIEW_SKIP = "review.skip" as const
-/** The review under way is a rebase review: it reads what the rebase changed (DEV-14231). */
-export const REVIEW_REBASE = "review.rebase" as const
-/** Filed by an agent (`issue new`): the key of the issue it was filed from. */
-export const FROM = "from" as const
-/** A follow-up (`issue follow-up`): the Done issue it follows, and the request that made it. */
-export const FOLLOWS = "follows" as const
-export const FOLLOWS_REQ = "follows.req" as const
-/** On a Done issue: its follow-up, which its agent moved onto. */
-export const FOLLOWED = "followed" as const
-/** When the runner saw it Done and completed its task (DEV-100): what the keeper's runs and Home's
- *  stale update count landings by. Issues done before it have none. */
-export const DONE_AT = "done.at" as const
-/** The milestone it serves (DEV-13974): a slug its project's thread defines, on an issue or a to-do;
- *  on a milestone's own reply (KINDS.milestone), that milestone's slug. */
-export const MILESTONE = "milestone" as const
+/** WAITINGS: `you` while it waits for Jacob's move; `needs` while its agent's turn ended waiting on
+ *  an unfinished issue it needs, told when that lands (DEV-14988). WAITING_AT since when. */
+export const WAITING = "waiting" as const
+export const WAITING_AT = "waiting.at" as const
 
 // ---- a to-do's root (KINDS.todo, DEV-160); PROJECT and FROM too
 
@@ -190,81 +190,81 @@ export const DUE = "due" as const
 
 // ---- a project's root (Project settings in docs/board.md); PROJECT and BRANCH too
 
+/** How many of its agents may run at once, workers and reviewers together (src/starting.ts). */
+export const AGENTS = "agents" as const
+/** `each-time`: every landing needs Jacob's `a`, so his approval doesn't stand through a fix. */
+export const APPROVAL = "approval" as const
+/** The keeper writing the project's update (DEV-100, src/keeper.ts): when its last run started
+ *  (KEEPER_AT, written before its tab opens and kept after it, for the hour between runs); its pane
+ *  while it writes (KEEPER_BLOCK); and when the last run whose update was posted started
+ *  (KEEPER_POSTED, what the next one counts landings from). */
+export const KEEPER_AT = "keeper.at" as const
+export const KEEPER_BLOCK = "keeper.block" as const
+export const KEEPER_POSTED = "keeper.posted" as const
 /** `project` on a project's root (KINDS.project), `todo` on a to-do's; on a reply, what kind of event
  *  it is (KINDS). */
 export const KIND = "kind" as const
-/** Agent review, on or off (on when unset). */
-export const REVIEW_AGENT = "review.agent" as const
-/** Jacob's review, on or off (on when unset). */
-export const REVIEW_YOU = "review.you" as const
-/** How many agent reviews run before changes requested go to Jacob (DEV-15154, src/review.ts
- *  roundsOf): a whole number, at least 1; 4 when unset or not one. */
-export const REVIEW_ROUNDS = "review.rounds" as const
 /** Pull requests on or off (DEV-12608): where approved work goes, local main or a pull request. */
 export const PRS = "prs" as const
 /** `prs`'s name before DEV-12608 (the team stage), read as `prs` for one release so nothing in flight
  *  changes; goes once the PR flow lands. */
 export const PRS_OLD = "review.team" as const
-/** `each-time`: every landing needs Jacob's `a`, so his approval doesn't stand through a fix. */
-export const APPROVAL = "approval" as const
 /** `true`: a landing on main pushes it to origin. */
 export const PUSH = "push" as const
+/** Agent review, on or off (on when unset). */
+export const REVIEW_AGENT = "review.agent" as const
+/** How many agent reviews run before changes requested go to Jacob (DEV-15154, src/review.ts
+ *  roundsOf): a whole number, at least 1; 4 when unset or not one. */
+export const REVIEW_ROUNDS = "review.rounds" as const
+/** Jacob's review, on or off (on when unset). */
+export const REVIEW_YOU = "review.you" as const
 /** The command that tests a landing, or `none`. */
 export const TEST = "test" as const
-/** How many of its agents may run at once, workers and reviewers together (src/starting.ts). */
-export const AGENTS = "agents" as const
 /** How many minutes a turn may run before its agent counts as stuck (src/stuck.ts). */
 export const WORKING_LIMIT = "working.limit" as const
-/** The keeper writing the project's update (DEV-100, src/keeper.ts): when its last run started
- *  (KEEPER_AT, written before its tab opens and kept after it, for the hour between runs); its pane
- *  while it writes (KEEPER_BLOCK); and when the last run whose update was posted started
- *  (KEEPER_POSTED, what the next one counts landings from). */
-export const KEEPER_BLOCK = "keeper.block" as const
-export const KEEPER_AT = "keeper.at" as const
-export const KEEPER_POSTED = "keeper.posted" as const
 
 // ---- a reply's labels; KIND too
 
-/** Who wrote it: an agent's profile, a reviewer's, or `runner`. */
-export const AUTHOR = "author" as const
-/** A review's round, and its verdict (VERDICTS). */
-export const VERDICT = "verdict" as const
-export const ROUND = "round" as const
-/** Which review this is through the issue's life (ROUND starts again after Jacob's changes). */
-export const NUMBER = "number" as const
-/** Where a verdict sent the issue: worker or you. */
-export const TO = "to" as const
-/** Who approved: jacob, a reviewer's profile, or none. */
-export const BY = "by" as const
 /** A landing: already there (ALREADY), how many commits, the branch it went into (INTO), pushed, and
  *  when Jacob's standing approval was given (STANDS); a failed one, why. */
-export const INTO = "into" as const
-export const COMMITS = "commits" as const
 export const ALREADY = "already" as const
+export const COMMITS = "commits" as const
+export const INTO = "into" as const
 export const PUSHED = "pushed" as const
 export const STANDS = "stands" as const
 export const WHY = "why" as const
-/** On a verdict, `rebase` for a rebase review; on a landing, `identical` when it landed without one
- *  (DEV-14231). On a rebase check (KINDS.rebaseCheck), which review the hand-off got (CHECKS). */
-export const SCOPE = "scope" as const
-/** A pull request's event (KINDS.pr): what happened (opened), and its address; PR, COMMITS too. */
-export const PR_EVENT = "event" as const
-export const PR_URL = "url" as const
+/** Who wrote it: an agent's profile, a reviewer's, or `runner`. */
+export const AUTHOR = "author" as const
+/** Who approved: jacob, a reviewer's profile, or none. */
+export const BY = "by" as const
 /** The issue an agent filed (`issue new`). */
 export const FILED = "filed" as const
-/** On the reply telling an issue a to-do it waited on is done: the to-do's ID (DEV-160). */
-export const TODO_DONE = "todo" as const
+/** Which review this is through the issue's life (ROUND starts again after Jacob's changes). */
+export const NUMBER = "number" as const
 /** On a milestone's reply (KINDS.milestone, DEV-13974): its place among its project's milestones (ORDER),
  *  and the date it aims for (TARGET: YYYY-MM-DD, shown, nothing enforced). MILESTONE too. */
 export const ORDER = "order" as const
 export const TARGET = "target" as const
-/** On a hand-off, the turn it was posted in (its TURN), so the same one isn't posted twice in it. */
-export const REPLY_TURN = "turn" as const
+/** A pull request's event (KINDS.pr): what happened (opened), and its address; PR, COMMITS too. */
+export const PR_EVENT = "event" as const
+export const PR_URL = "url" as const
 /** On a hand-off, its rebase onto its base before review (DEV-15260, src/handoff.ts): the base's
  *  commit it was rebased onto, or `no` (WHY says why), and the base as named (main, origin/main, a
  *  parent's branch). None when there was nothing to rebase. */
 export const REBASED = "rebased" as const
 export const REBASED_ONTO = "rebased.onto" as const
+/** On a hand-off, the turn it was posted in (its TURN), so the same one isn't posted twice in it. */
+export const REPLY_TURN = "turn" as const
+/** A review's round, and its verdict (VERDICTS). */
+export const ROUND = "round" as const
+export const VERDICT = "verdict" as const
+/** On a verdict, `rebase` for a rebase review; on a landing, `identical` when it landed without one
+ *  (DEV-14231). On a rebase check (KINDS.rebaseCheck), which review the hand-off got (CHECKS). */
+export const SCOPE = "scope" as const
+/** Where a verdict sent the issue: worker or you. */
+export const TO = "to" as const
+/** On the reply telling an issue a to-do it waited on is done: the to-do's ID (DEV-160). */
+export const TODO_DONE = "todo" as const
 
 // ---- the daily log (DEV-133, src/log.ts): a thread a day in the log channel; PROJECT and AUTHOR too
 
@@ -275,15 +275,63 @@ export const ENTRY = "entry" as const
 
 // ---- values, where a label has few
 
-/** STATUS's values, in the order an issue goes through them; `canceled` is the task's state, never the
- *  label's. */
-export const STATUSES = [
-  "backlog",
-  "todo",
-  "progress",
-  "review",
+/** SCOPE's values on a rebase check (DEV-14231): a full review, none (`identical`: the same patches),
+ *  or a rebase review. */
+export const CHECKS = [
+  "full",
+  "identical",
+  "rebase",
+] as const
+/** ENTRY's values, in the order `log --kind`'s usage error names them (src/log.ts): Jacob's note, meeting
+ *  and decision; done, what got done; the day's summary. */
+export const ENTRIES = [
+  "note",
+  "meeting",
+  "decision",
   "done",
+  "summary",
+] as const
+
+/** KIND's values: a project's root, a day of the log, and the kinds of reply the screen and the runner tell apart. */
+export const KINDS = {
+  approval: "approval", // Jacob's `Approved.`
+  changes: "changes", // Jacob asked for changes
+  filed: "filed",
+  followUp: "follow-up",
+  handOff: "summary", // an agent's hand-off (`issue ready`)
+  landAgain: "land-again", // a branch unchanged since its landing's tests failed, landed again (DEV-14988)
+  leftover: "leftover",
+  linear: "linear", // what happened in Linear: the comments before import (DEV-13111), and the look's events
+  log: "log", // a day's root in the log channel (DEV-133)
+  merged: "merged",
+  mergedOld: "merge", // a landing, before it was called merged
+  mergeFailed: "merge-failed",
+  milestone: "milestone", // a goal inside a project: a reply in its thread (DEV-13974)
+  needLanded: "need-landed", // what an issue waited on landed, and its agent was told (DEV-14988)
+  pr: "pr", // something about its pull request: opened (DEV-12682)
+  project: "project",
+  rebaseCheck: "rebase-check", // which review a hand-off after a rebase gets (DEV-14231)
+  refused: "refused", // a write of the runner's that will never work
+  repoMissing: "repo-missing",
+  review: "review", // a reviewer's verdict
+  setupFailed: "setup-failed",
+  todo: "todo", // a to-do for Jacob (src/todos.ts)
+  undelivered: "undelivered",
+  update: "update", // a project's update, in its thread: the keeper's (author=keeper), or one written by hand
+  updateFailed: "update-failed",
+} as const
+/** LINEAR_ASK's values: what Linear says that may change the work (DEV-13125). */
+export const LINEAR_ASKS = [
   "canceled",
+  "done",
+  "reassigned",
+] as const
+/** REVIEW_BY's values: the reviewer approved with Jacob's review off, his approval from before a fix
+ *  stood, or no stage was on. */
+export const REVIEW_BYS = [
+  "agent",
+  "jacob",
+  "none",
 ] as const
 /** The review stages, in the order a hand-off goes through them (src/review.ts). Above REVIEWS, which
  *  is made of it. */
@@ -301,12 +349,22 @@ export const REVIEWS = [
 ] as const
 /** REVIEW's old values, read as the new for one release (DEV-12608: `team` is `pr`). */
 export const REVIEWS_OLD: Readonly<Record<string, (typeof REVIEWS)[number]>> = { team: "pr" }
-/** REVIEW_BY's values: the reviewer approved with Jacob's review off, his approval from before a fix
- *  stood, or no stage was on. */
-export const REVIEW_BYS = [
-  "agent",
-  "jacob",
-  "none",
+/** STATUS's values, in the order an issue goes through them; `canceled` is the task's state, never the
+ *  label's. */
+export const STATUSES = [
+  "backlog",
+  "todo",
+  "progress",
+  "review",
+  "done",
+  "canceled",
+] as const
+/** STUCK's values (src/stuck.ts). */
+export const STUCK_KINDS = [
+  "blocked",
+  "gone",
+  "stopped",
+  "working",
 ] as const
 /** UNDELIVERED's values: a reviewer's findings, a merge error, Jacob's message; `message-started`, his
  *  message whose agent started work since, not yet seen in its transcript; an approval's note. */
@@ -317,93 +375,69 @@ export const UNDELIVEREDS = [
   "message-started",
   "note",
 ] as const
-/** WAITING's values. */
-export const WAITINGS = {
-  needs: "needs",
-  you: "you",
-} as const
-/** STUCK's values (src/stuck.ts). */
-export const STUCK_KINDS = [
-  "blocked",
-  "gone",
-  "stopped",
-  "working",
-] as const
 /** VERDICT's values (src/review.ts). */
 export const VERDICTS = [
   "approve",
   "changes",
   "unclear",
 ] as const
-/** SCOPE's values on a rebase check (DEV-14231): a full review, none (`identical`: the same patches),
- *  or a rebase review. */
-export const CHECKS = [
-  "full",
-  "identical",
-  "rebase",
-] as const
-/** LINEAR_ASK's values: what Linear says that may change the work (DEV-13125). */
-export const LINEAR_ASKS = [
-  "canceled",
-  "done",
-  "reassigned",
-] as const
-/** ENTRY's values, in the order `log --kind`'s usage error names them (src/log.ts): Jacob's note, meeting
- *  and decision; done, what got done; the day's summary. */
-export const ENTRIES = [
-  "note",
-  "meeting",
-  "decision",
-  "done",
-  "summary",
-] as const
-
-/** KIND's values: a project's root, a day of the log, and the kinds of reply the screen and the runner tell apart. */
-export const KINDS = {
-  project: "project",
-  todo: "todo", // a to-do for Jacob (src/todos.ts)
-  approval: "approval", // Jacob's `Approved.`
-  changes: "changes", // Jacob asked for changes
-  handOff: "summary", // an agent's hand-off (`issue ready`)
-  review: "review", // a reviewer's verdict
-  merged: "merged",
-  mergedOld: "merge", // a landing, before it was called merged
-  mergeFailed: "merge-failed",
-  refused: "refused", // a write of the runner's that will never work
-  repoMissing: "repo-missing",
-  leftover: "leftover",
-  setupFailed: "setup-failed",
-  updateFailed: "update-failed",
-  undelivered: "undelivered",
-  filed: "filed",
-  followUp: "follow-up",
-  rebaseCheck: "rebase-check", // which review a hand-off after a rebase gets (DEV-14231)
-  update: "update", // a project's update, in its thread: the keeper's (author=keeper), or one written by hand
-  pr: "pr", // something about its pull request: opened (DEV-12682)
-  log: "log", // a day's root in the log channel (DEV-133)
-  milestone: "milestone", // a goal inside a project: a reply in its thread (DEV-13974)
-  needLanded: "need-landed", // what an issue waited on landed, and its agent was told (DEV-14988)
-  landAgain: "land-again", // a branch unchanged since its landing's tests failed, landed again (DEV-14988)
-  linear: "linear", // what happened in Linear: the comments before import (DEV-13111), and the look's events
+/** WAITING's values. */
+export const WAITINGS = {
+  needs: "needs",
+  you: "you",
 } as const
 
 // ---- groups that come and go together
 
-/** What says whose move it waits for, and since when. */
-export const WAITING_LABELS = [
-  WAITING,
-  WAITING_AT,
+/** A Done issue's afterlife, gone once it's cleared up (src/leftover.ts). */
+export const AFTER_DONE = [
+  BACK,
+  LEFTOVER,
+  LEFTOVER_AT,
+  SEEN,
 ] as const
-/** A delivery that failed: gone once it's known to have arrived, or is told afresh. */
-export const UNDELIVERED_LABELS = [
-  UNDELIVERED,
-  UNDELIVERED_KEPT,
+/** Jacob's standing approval, and what was approved: gone when it's taken back or used. */
+export const APPROVED_LABELS = [
+  APPROVED,
+  APPROVED_AT,
+  APPROVED_FAILS,
+  APPROVED_DROP,
+  APPROVED_HEAD,
+  APPROVED_BASE,
 ] as const
-/** What says its agent is stuck. */
-export const STUCK_LABELS = [
-  STUCK,
-  STUCK_AT,
-  STUCK_MSG,
+/** The question about Linear open for Jacob: gone once answered or withdrawn. */
+export const LINEAR_ASK_LABELS = [
+  LINEAR_ASK,
+  LINEAR_ASK_AT,
+  LINEAR_ASK_KEY,
+] as const
+/** What ties an issue to a Linear issue, as an import or `issue edit --linear` writes it at once. */
+export const LINEAR_LABELS = [
+  LINEAR,
+  LINEAR_BRANCH,
+  LINEAR_ID,
+] as const
+/** Every question about Linear, the open one and those behind it: gone at Done and at clear-up. */
+export const LINEAR_QUESTION_LABELS = [
+  ...LINEAR_ASK_LABELS,
+  LINEAR_ASK_NEXT,
+] as const
+/** A landing whose tests failed, while its worker has it. */
+export const MERGE_RETRY_LABELS = [
+  MERGE_BY,
+  MERGE_HEAD,
+  MERGE_TURN,
+] as const
+/** A pull request's opening while the worker writes its description (src/runner/pr.ts). */
+export const PR_OPENING = [
+  PR_SENT,
+  PR_TEXT,
+  PR_TRIES,
+] as const
+/** What a failed rebase keeps of the approval, for the hand-off after it (DEV-14231). */
+export const REBASE_LABELS = [
+  APPROVED_BASE,
+  APPROVED_HEAD,
 ] as const
 /** An agent review, under way or due: gone at clear-up. */
 export const REVIEW_LABELS = [
@@ -418,60 +452,26 @@ export const REVIEW_LABELS = [
   REVIEW_ROUND,
   REVIEWER,
 ] as const
-/** Jacob's standing approval, and what was approved: gone when it's taken back or used. */
-export const APPROVED_LABELS = [
-  APPROVED,
-  APPROVED_AT,
-  APPROVED_FAILS,
-  APPROVED_DROP,
-  APPROVED_HEAD,
-  APPROVED_BASE,
-] as const
-/** What a failed rebase keeps of the approval, for the hand-off after it (DEV-14231). */
-export const REBASE_LABELS = [
-  APPROVED_BASE,
-  APPROVED_HEAD,
-] as const
-/** A pull request's opening while the worker writes its description (src/runner/pr.ts). */
-export const PR_OPENING = [
-  PR_SENT,
-  PR_TEXT,
-  PR_TRIES,
+/** What says its agent is stuck. */
+export const STUCK_LABELS = [
+  STUCK,
+  STUCK_AT,
+  STUCK_MSG,
 ] as const
 /** The tests' pass on the branch's code (src/runner/evidence.ts). */
 export const TESTS_LABELS = [
   TESTS_AT,
   TESTS_PASSED,
 ] as const
-/** A landing whose tests failed, while its worker has it. */
-export const MERGE_RETRY_LABELS = [
-  MERGE_BY,
-  MERGE_HEAD,
-  MERGE_TURN,
+/** A delivery that failed: gone once it's known to have arrived, or is told afresh. */
+export const UNDELIVERED_LABELS = [
+  UNDELIVERED,
+  UNDELIVERED_KEPT,
 ] as const
-/** A Done issue's afterlife, gone once it's cleared up (src/leftover.ts). */
-export const AFTER_DONE = [
-  BACK,
-  LEFTOVER,
-  LEFTOVER_AT,
-  SEEN,
-] as const
-/** What ties an issue to a Linear issue, as an import or `issue edit --linear` writes it at once. */
-export const LINEAR_LABELS = [
-  LINEAR,
-  LINEAR_BRANCH,
-  LINEAR_ID,
-] as const
-/** The question about Linear open for Jacob: gone once answered or withdrawn. */
-export const LINEAR_ASK_LABELS = [
-  LINEAR_ASK,
-  LINEAR_ASK_AT,
-  LINEAR_ASK_KEY,
-] as const
-/** Every question about Linear, the open one and those behind it: gone at Done and at clear-up. */
-export const LINEAR_QUESTION_LABELS = [
-  ...LINEAR_ASK_LABELS,
-  LINEAR_ASK_NEXT,
+/** What says whose move it waits for, and since when. */
+export const WAITING_LABELS = [
+  WAITING,
+  WAITING_AT,
 ] as const
 
 /** A label's name, as the store's writes take it to unset. */

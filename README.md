@@ -55,7 +55,7 @@ What a project can set (its review stages, tests, push, how many agents): [docs/
 | Where | Keys |
 | --- | --- |
 | anywhere | `b` board · `gh` home · `/` search · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit |
-| home | `j/k` · `enter` open · `c` new issue · on a Needs-you row, the issue keys (`a`, `gd`, `gt`) |
+| home | `j/k` · `enter` open · `c` new issue · on a Needs-you row, every key of "an issue" below (`a`, `A`, `B`, `gd`, `gt`…) |
 | a project | its view: its description and branch, its latest update (the keeper's) and its age, then its board with the board's keys |
 | board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `/` search, `esc` drops it · `f` filter by team, project, repo · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) · `zo` `zc` `za` open, close or toggle a parent's sub-issues · `zR` all open · `zM` all closed |
 | an issue | `y` copy its key and title · `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer · `B` what it waits on · `C` a new sub-issue of it · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |

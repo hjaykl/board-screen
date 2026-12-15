@@ -2,6 +2,13 @@
 
 The keys are in the [README](../README.md#keys). This is what the views do beyond them.
 
+## Home
+
+Needs you, then the open projects. A Needs-you row takes every issue key (`a`, `A`, `B`, `<` `>`…),
+acting on that row's issue, so a review can be approved from its row; `a` on one that isn't in review
+says so. The selection stays on its issue or project when rows above it come or go; when its own row
+goes (an approved review), the next one takes its place.
+
 ## Sub-issues
 
 A sub-issue is an issue labelled `parent=<id>`. On the board its parent is one card, folded, whose

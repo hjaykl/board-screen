@@ -46,8 +46,8 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const [split, setSplit] = useState(false)
   const [focusThread, setFocusThread] = useState(false)
   const [sel, setSel] = useState<string | null>(null) // the selected issue on a board
-  const [homeRow, setHomeRow] = useState(0)
-  const [pick, setPick] = useState(0)
+  const [homeSel, setHomeSel] = useState<{ id: string | null; at: number }>({ id: null, at: 0 }) // Home's row: what it is, and where it was
+  const [pick, setPick] = useState<{ id: string; at: number } | null>(null) // the A picker: whose agent, the highlighted profile
   const [note, setNote] = useState<Note | null>(null)
   const [ask, setAsk] = useState<{ text: string; yes: () => void } | null>(null) // a yes/no question, in confirm mode
   const [revive, setRevive] = useState<{ id: string; text: string; resurrect: boolean } | null>(null) // resurrect or re-assign a stopped agent, in stopped mode
@@ -78,6 +78,25 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const blocked = watcher.blocked()
   const needs = needsYou(issues, blocked)
   const rows = projectRows(projects, issues, working, blocked)
+  // Home's selection stays on its issue or project when a row above it comes or goes, so `a` never
+  // approves a neighbour that slid under it (DEV-1249); when its own row goes, the next takes its place.
+  const homeIds = [...needs.map((n) => n.issue.id), ...rows.map((r) => r.project.id)]
+  const homeClamp = (at: number) => Math.max(0, Math.min(homeIds.length - 1, at))
+  const homeRowOf = (s: typeof homeSel) => {
+    const at = s.id === null ? -1 : homeIds.indexOf(s.id)
+    return at >= 0 ? at : homeClamp(s.at)
+  }
+  const homeRow = homeRowOf(homeSel)
+  const setHomeRow = (to: (row: number) => number) =>
+    setHomeSel((s) => {
+      const at = homeClamp(to(homeRowOf(s)))
+      return { id: homeIds[at] ?? null, at }
+    })
+  const homeId = homeIds[homeRow] ?? null
+  useEffect(() => {
+    // Until Jacob moves it, it's the top row, whatever that is.
+    if (homeSel.id !== null && homeId !== null) setHomeSel({ id: homeId, at: homeRow })
+  }, [homeId, homeRow])
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [store.version])
   const kids = useMemo(() => subIssues(issues), [store.version])
   const parentOf = (i: Issue) => (i.parent ? (byId.get(i.parent) ?? null) : null)
@@ -264,8 +283,10 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     setMode("stopped")
   }
   const profiles = Object.keys(config.profiles)
-  const startPick = () => {
-    setPick(Math.max(0, profiles.indexOf(config.defaultProfile)))
+  // A: the picker for an issue's agent. It keeps whose it is: on Home that's the row's, not the board's
+  // selection.
+  const startPick = (i: Issue) => {
+    setPick({ id: i.id, at: Math.max(0, profiles.indexOf(config.defaultProfile)) })
     setMode("pick")
   }
   // B: the picker for an issue's blockers. Each enter adds or removes one on the board at once.
@@ -316,7 +337,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     field.current?.blur()
     setMode("normal")
     if (cmd.profile) return void watcher.assign(threadIssue, cmd.profile, cwdFor(threadIssue)).then((text) => setNote({ text }))
-    startPick()
+    startPick(threadIssue)
   }
   // x, or /changes: Jacob's words go to the same agent, and an issue in his review goes back to In
   // Progress. Writing alone is a question and leaves it in his review (DEV-830).
@@ -537,17 +558,17 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       setRevive(null)
       if (!i) return
       if (k0(key) === "r" && revive!.resurrect) return resurrect(i)
-      if (k0(key) === "A") return startPick()
+      if (k0(key) === "A") return startPick(i)
       return setNote({ text: `your message is on the board; ${revive!.resurrect ? "r resurrects" : "A re-assigns"} ${i.key}'s agent` })
     }
     if (mode === "pick") {
       if (key.name === "escape") setMode("normal")
-      else if (key.name === "j" || key.name === "down") setPick((p) => Math.min(profiles.length - 1, p + 1))
-      else if (key.name === "k" || key.name === "up") setPick((p) => Math.max(0, p - 1))
+      else if (key.name === "j" || key.name === "down") setPick((p) => p && { ...p, at: Math.min(profiles.length - 1, p.at + 1) })
+      else if (key.name === "k" || key.name === "up") setPick((p) => p && { ...p, at: Math.max(0, p.at - 1) })
       else if (key.name === "return") {
         setMode("normal")
-        const i = threadIssue ?? selected
-        if (i) void watcher.assign(i, profiles[pick]!, cwdFor(i)).then((text) => setNote({ text }))
+        const i = pick && byId.get(pick.id)
+        if (i) void watcher.assign(i, profiles[pick.at]!, cwdFor(i)).then((text) => setNote({ text }))
       }
       return
     }
@@ -556,7 +577,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     const k = k0(key)
     const seq = pending.current + k
     pending.current = ""
-    const onThread = view.kind === "thread" || (split && focusThread)
+    const onThread = view.kind === "thread" || (view.kind === "board" && split && focusThread)
     const target = onThread ? threadIssue : view.kind === "board" ? selected : view.kind === "home" ? needs[homeRow]?.issue : null
 
     // keys anywhere
@@ -581,18 +602,17 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     if (k === "q") return stack.length > 1 ? back() : quit()
 
     if (view.kind === "home") {
-      const count = needs.length + rows.length
-      if (k === "j" || k === "down") setHomeRow((r) => Math.min(count - 1, r + 1))
-      else if (k === "k" || k === "up") setHomeRow((r) => Math.max(0, r - 1))
-      else if (seq === "gg") setHomeRow(0)
-      else if (k === "G") setHomeRow(count - 1)
-      else if (k === "return") {
+      if (k === "j" || k === "down") return setHomeRow((r) => r + 1)
+      if (k === "k" || k === "up") return setHomeRow((r) => r - 1)
+      if (seq === "gg") return setHomeRow(() => 0)
+      if (k === "G") return setHomeRow(() => homeIds.length - 1)
+      if (k === "return") {
         if (homeRow < needs.length) go({ kind: "thread", id: needs[homeRow]!.issue.id })
         else if (rows[homeRow - needs.length]) go({ kind: "board", project: rows[homeRow - needs.length]!.project.slug, tab: "board" })
-      } else if (k === "c") startNew()
-      else if (k === "y" && target) copy(issueText(target)) // a Needs-you row; a project row has no issue
-      else if (k === "C" && target) startNew(target) // a sub-issue of a Needs-you row's issue
-      return
+        return
+      }
+      if (k === "c") return startNew()
+      // The rest are the issue keys, below: a Needs-you row takes them all (a project row has no issue).
     }
 
     if (split && view.kind === "board" && k === "tab") return setFocusThread((f) => !f)
@@ -646,13 +666,13 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     }
     if (!target) return
     if (k === "y") return copy(issueText(target))
-    if (k === "A") return startPick()
+    if (k === "A") return startPick(target)
     if (k === "R") return review(target)
     if (k === "B") return startBlockers(target)
     if (k === "C") return startNew(target)
     if (k === ">" || (key.shift && k === ".")) return move(target, 1)
     if (k === "<" || (key.shift && k === ",")) return move(target, -1)
-    if (k === "a" && target.status === "review") return approve(target)
+    if (k === "a") return target.status === "review" ? approve(target) : setNote({ text: `${target.key} isn't in review: a approves one that is` })
   })
 
   useEffect(() => {
@@ -772,7 +792,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       {mode === "new" ? (
         <NewIssue field={newField} team={(selected?.team ?? config.teams[0]!).key} project={boardProject} parent={subOf ? (byId.get(subOf) ?? null) : null} onSubmit={() => void createIssue()} />
       ) : null}
-      {mode === "pick" ? <Picker profiles={profiles} config={config} at={pick} /> : null}
+      {mode === "pick" && pick ? <Picker profiles={profiles} config={config} at={pick.at} /> : null}
       {mode === "blockers" && blockFor ? (
         <BlockerPicker
           field={blockField}

@@ -126,7 +126,7 @@ export function SearchField(p: { field: React.RefObject<TextareaRenderable | nul
 export function Help() {
   const keys = [
     ["anywhere", "b board · gh home · / search · gr restart the runner · ? keys · esc back · q back/quit · ctrl+c quit · drag over text to copy it"],
-    ["home", "j/k move · enter open · c new issue · a, gd, gt on a needs-you row"],
+    ["home", "j/k move · enter open · c new issue · on a needs-you row, an issue's keys too (a, A, B, gd, gt…)"],
     ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · / search, esc drops it · f filter by team, project, repo · s split · tab switch pane · c new issue · zo/zc/za open, close, toggle a parent's sub-issues · zR all open · zM all closed"],
     ["an issue", "y copy its key and title · A assign an agent (it starts in Todo, once nothing blocks it) · R ask the reviewer · B what it waits on · C new sub-issue · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
     ["thread", "i write (in your review: a question, it stays there) · x request changes (back to In Progress) · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next · r walks Part of/Sub-issues/Blocked by/Blocks, enter opens one · { } focus a message, y copies it (else the newest)"],

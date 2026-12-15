@@ -677,3 +677,103 @@ test("C on a Home Needs-you row makes a sub-issue of its issue", async () => {
   await frame(120, 30, ["C", "N", "e", "w", "return"], made)
   expect(calls).toEqual([{ parent: "3" }])
 })
+
+// ---- the issue keys on a Home Needs-you row (DEV-1249). Home's rows: DEV-3, DEV-4 (in review), then
+// the project.
+
+/** The App over `made`, with what it would do recorded instead of done. */
+async function acting(made = filled(), width = 100, height = 24) {
+  const did: string[] = []
+  made.watcher.approve = async (i) => void did.push(`approve ${i.key}`)
+  made.watcher.assign = async (i, profile) => (did.push(`assign ${profile} ${i.key}`), `starting ${profile} on ${i.key}`)
+  made.watcher.review = (i) => (did.push(`review ${i.key}`), true)
+  made.watcher.openDiff = async (i) => void did.push(`diff ${i.key}`)
+  made.store.setNeeds = async (id, needs) => (did.push(`needs ${id}: ${needs}`), null)
+  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width, height })
+  const settle = async () => {
+    await act(async () => new Promise((r) => setTimeout(r, 10)))
+    await s.renderOnce()
+    return s.captureCharFrame()
+  }
+  const press = async (...keys: string[]) => {
+    for (const k of keys) {
+      await act(async () => (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
+      await s.renderOnce()
+    }
+    return settle()
+  }
+  /** Changes a message's labels as the live feed would. */
+  const relabel = async (id: string, labels: Record<string, string>) => {
+    const roots = (made.store as any).roots as Map<string, MessageView>
+    const m = roots.get(id)!
+    await act(async () => {
+      roots.set(id, { ...m, labels: { ...m.labels, ...labels }, version: m.version + 100 } as MessageView)
+      ;(made.store as any).changed()
+    })
+    return settle()
+  }
+  return { did, press, relabel, end: () => s.renderer.destroy() }
+}
+
+test("a on a Home review row approves it; on one not in review it says so", async () => {
+  const s = await acting()
+  expect(await s.press("a")).toContain("› DEV-3 isn't in review")
+  expect(s.did).toEqual([])
+  expect(await s.press("j", "a")).toContain("› approved DEV-4: merging")
+  expect(s.did).toEqual(["approve DEV-4"])
+  await s.press("j", "a") // the project's row has no issue
+  expect(s.did).toEqual(["approve DEV-4"])
+  s.end()
+})
+
+test("a on a Home review row that still waits on others asks first", async () => {
+  const made = filled()
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  const four = roots.get("4")!
+  roots.set("4", { ...four, task: { state: "waiting", needs: ["3"] } } as unknown as MessageView)
+  const s = await acting(made)
+  expect(await s.press("j", "a")).toContain("? DEV-4 still waits on DEV-3")
+  expect(s.did).toEqual([])
+  expect(await s.press("y")).toContain("› approved DEV-4: merging")
+  s.end()
+})
+
+test("A on a Home row picks an agent for that row's issue, not the board's selection", async () => {
+  const s = await acting(stuck({ stuck: "gone" }, null))
+  const picker = await s.press("j", "A") // under DEV-4, the older row; the board's selection is DEV-2
+  console.log(picker)
+  expect(picker).toContain("Start which agent?")
+  expect(await s.press("return")).toContain("› starting claude on DEV-3")
+  expect(s.did).toEqual(["assign claude DEV-3"])
+  s.end()
+})
+
+test("B and R on a Home row: its blockers, its review", async () => {
+  const s = await acting()
+  await s.press("j", "R")
+  expect(s.did).toEqual(["review DEV-4"])
+  const picker = await s.press("B")
+  console.log(picker)
+  expect(picker).toContain("What DEV-4 waits on")
+  await s.press("3", "return")
+  expect(s.did).toEqual(["review DEV-4", "needs 4: 3"])
+  s.end()
+})
+
+test("the Home keys work after gh from a split's thread pane", async () => {
+  const s = await acting()
+  const home = await s.press("b", "s", "tab", "g", "h", "j", "a")
+  expect(home).toContain("Needs you")
+  expect(s.did).toEqual(["approve DEV-4"])
+  s.end()
+})
+
+test("Home's selection stays on its issue when a row above it goes; an approved row's place goes to the next", async () => {
+  const s = await acting()
+  await s.press("j") // DEV-4
+  expect(await s.relabel("3", { waiting: "" })).toMatch(/▌● DEV-4/)
+  await s.press("a")
+  expect(s.did).toEqual(["approve DEV-4"])
+  expect(await s.relabel("4", { merge: "true" })).toMatch(/▌Board screen/)
+  s.end()
+})

@@ -3,7 +3,6 @@
 // new issue (`issue new`), `followUp` moves a Done issue's agent onto a follow-up issue (DEV-828).
 // Each is answered in answers/<id>.json, which its `issue` prints.
 
-import { APPROVED } from "../approval"
 import { AFTER_DONE } from "../leftover"
 import { branchOf, parentBranch, splitText, type Issue } from "../model"
 import { writeAnswer, type Request } from "../requests"
@@ -13,8 +12,8 @@ import { threadMarkdown } from "../thread"
 import { TURN } from "../turns"
 import { persist, WriteError } from "../writes"
 import * as worktrees from "../worktrees"
-import { WAITING, waitsForYou, type Ctx } from "./context"
-import { onward, review } from "./reviews"
+import { WAITING, type Ctx } from "./context"
+import { onward, review, reviewerDidntStart } from "./reviews"
 import { checkout } from "./worktree"
 
 /** An agent's request, answered (answer). */
@@ -123,8 +122,7 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
     const last = fixing ? { findings: lastVerdict(await c.store.thread(issue.id))?.text ?? "", answer: text } : null
     await review(c, issue, round, c.repoOf(issue), last, asked)
   } catch (err) {
-    c.fail(`${issue.key} is in review, but its reviewer didn't start, so it's yours: ${(err as Error).message}`)
-    await c.label(issue.id, waitsForYou(), ["review.fix", ...APPROVED])
+    await reviewerDidntStart(c, issue, err)
   }
   return handedOff
 }

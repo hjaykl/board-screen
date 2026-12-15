@@ -18,7 +18,7 @@ import { repoOf, type Issue, type Status } from "../model"
 import { stateDir, type Request } from "../requests"
 import { stagesOf, type Stages } from "../review"
 import { passedEnv } from "../start"
-import { issueCommand, repoRefusedText } from "../starting"
+import { issueCommand, repoRefusedText, type RepoRefused } from "../starting"
 import type { Store } from "../store"
 import { forGood, persist, WAITS, whyOf } from "../writes"
 import * as worktrees from "../worktrees"
@@ -185,12 +185,19 @@ export class Ctx {
   }
   /** The same, for a start or a landing, whose failure otherwise shows only in the runner's errors:
    *  its thread says why too, and it's Jacob's (`set`, and `unset` in the same write). */
-  async refuseNoRepo(issue: Issue, what: "start" | "merge", set: Record<string, string>, unset: string[] = []) {
-    const why = repoProblem(this.config, this.repoName(issue))
+  async refuseNoRepo(issue: Issue, what: RepoRefused, set: Record<string, string>, unset: string[] = []) {
+    const why = await this.noteNoRepo(issue, what)
     if (!why) return
-    await this.note(issue, repoRefusedText(what, why), { author: "runner", kind: "repo-missing" }, `repo-missing:${what}:${issue.id}:${issue.version}`)
     await this.label(issue.id, set, unset)
     throw new Error(why)
+  }
+  /** When the issue's repo isn't there, says so in its thread (`kind=repo-missing`, once a version)
+   *  and gives why; null when it is. For what has failed already and is handed to Jacob by its
+   *  caller, such as a reviewer that didn't start (DEV-11154). */
+  async noteNoRepo(issue: Issue, what: RepoRefused): Promise<string | null> {
+    const why = repoProblem(this.config, this.repoName(issue))
+    if (why) await this.note(issue, repoRefusedText(what, why), { author: "runner", kind: "repo-missing" }, `repo-missing:${what}:${issue.id}:${issue.version}`)
+    return why
   }
 
   /** The project's review stages (its root's labels; a sub-issue with no project, its parent's). */

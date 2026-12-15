@@ -15,7 +15,7 @@ import { approvalNoteForWorker, cantReview, findingsForWorker, next, parseVerdic
 import { judge, TURN } from "../turns"
 import { forGood } from "../writes"
 import * as worktrees from "../worktrees"
-import { ISSUE_CLI, refusal, TURN_NOTE, WAITING, yourReview, type Ctx } from "./context"
+import { ISSUE_CLI, refusal, TURN_NOTE, WAITING, waitsForYou, yourReview, type Ctx } from "./context"
 import { startLanding } from "./landing"
 import { toAgent } from "./messages"
 import { checkout } from "./worktree"
@@ -149,6 +149,15 @@ export async function review(c: Ctx, issue: Issue, round: number, repo: string, 
   c.log(`started ${name} reviewing ${issue.key} (review ${round})`)
 }
 
+/** A handed-off issue whose reviewer didn't start is Jacob's. When its repo is why (gone from the
+ *  config, or its folder gone while the agent worked), its thread says so too, where he looks, not
+ *  only the runner's errors (DEV-11154). */
+export async function reviewerDidntStart(c: Ctx, issue: Issue, err: unknown) {
+  c.fail(`${issue.key} is in review, but its reviewer didn't start, so it's yours: ${(err as Error).message}`)
+  await c.noteNoRepo(issue, "review")
+  await c.label(issue.id, waitsForYou(), ["review.fix", ...APPROVED])
+}
+
 /** Past stage `from` (null: just handed off), to the project's next stage that's on: the reviewer,
  *  Jacob, the team, or, when none is left, landing (then Done). The thread says what was skipped.
  *  Past the reviewer with Jacob's approval standing, his stage is passed too; with no reviewer
@@ -158,7 +167,7 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null) {
   const stands = from === "agent" ? c.standing(issue) : null
   if (stands && c.merging.has(issue.id)) return // he approved it again while the reviewer read it: it's landing
   const to = stageAfter(stands ? "you" : from, s)
-  if (to === "agent") return review(c, issue, 1, c.repoOf(issue))
+  if (to === "agent") return review(c, issue, 1, c.repoOf(issue)).catch((err) => reviewerDidntStart(c, issue, err))
   if (to === "you") return c.label(issue.id, yourReview(), ["review.fix", "review.asked", ...APPROVED])
   const why = stands ? "The reviewer passed the fix, and your approval stands" : from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
   if (to === "team") return toTeam(c, issue, why)

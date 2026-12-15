@@ -251,6 +251,39 @@ test("with agent review off, a hand-off is Jacob's review straight away", async 
   expect(store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you" })
 })
 
+test("a hand-off whose repo has gone since its agent started: no reviewer, it's Jacob's, and the thread says why (DEV-11154)", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, config } = setup()
+  const gone = join(mkdtempSync(join(tmpdir(), "review-gone-")), "ghost")
+  store.relabel("9", { repo: "ghost", "review.fix": "1", "review.round": "1" })
+  const runner = new Runner(store, { ...config, repos: { ghost: gone } }, dir, undefined, rex)
+  rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Fixed it.", id: "g1" }, dir)
+  await runner.tick()
+  expect(calls.spawn).toHaveLength(0)
+  expect(store.dev9).toMatchObject({ status: "review", waiting: "you" })
+  expect(store.dev9["review.fix"]).toBeUndefined()
+  const missing = store.posted.filter((p) => p.labels?.kind === "repo-missing")
+  expect(missing).toHaveLength(1)
+  expect(missing[0]!.labels).toMatchObject({ author: "runner" })
+  expect(missing[0]!.text).toContain("**The reviewer didn't start**, so it's yours")
+  expect(missing[0]!.text).toContain(`repo \`ghost\` is \`${gone}\` in the config, and that folder doesn't exist`)
+})
+
+test("a reviewer that doesn't start for another reason is Jacob's, with no repo-missing reply", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, config } = setup()
+  const runner = new Runner(store, { ...config, reviewer: "nobody" }, dir, undefined, rex)
+  rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "n1" }, dir)
+  await runner.tick()
+  expect(calls.spawn).toHaveLength(0)
+  expect(store.dev9).toMatchObject({ status: "review", waiting: "you" })
+  expect(store.posted.filter((p) => p.labels?.kind === "repo-missing")).toEqual([])
+})
+
 test("with your review off, the reviewer's approval goes on to the team stage", async () => {
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")

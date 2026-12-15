@@ -119,12 +119,16 @@ export function blockersText(work: BlockerWork[]): string {
   return [`This issue waited on ${andList(work.map((w) => w.key))}, now finished. The code changed after this issue was written, so here is what ${work.length === 1 ? "it" : "they"} did (\`git show <commit>\` for more):`, ...work.map(one)].join("\n\n")
 }
 
-/** The thread's note of a start, or a landing, refused because the issue names a repo it can't work
- *  in (DEV-9967): `why` from repoProblem. */
-export function repoRefusedText(what: "start" | "merge", why: string): string {
+/** The thread's note of a start, a review or a landing refused because the issue names a repo it
+ *  can't work in (DEV-9967, DEV-11154): `why` from repoProblem. */
+export function repoRefusedText(what: RepoRefused, why: string): string {
   const fix = "Fix the issue's `repo` label or the config's `repos`"
-  return what === "start" ? `**The agent didn't start**: ${why}. ${fix}, then assign it again (\`A\`) or move it to Todo.` : `**It didn't merge**: ${why}. ${fix}, then approve it again (\`a\`).`
+  if (what === "start") return `**The agent didn't start**: ${why}. ${fix}, then assign it again (\`A\`) or move it to Todo.`
+  if (what === "review") return `**The reviewer didn't start**, so it's yours: ${why}. ${fix}, then ask for a review (\`R\`) or approve it (\`a\`).`
+  return `**It didn't merge**: ${why}. ${fix}, then approve it again (\`a\`).`
 }
+/** What a missing repo stopped: an agent's start, a reviewer's (DEV-11154), or a landing. */
+export type RepoRefused = "start" | "review" | "merge"
 
 /** The command agents are told to run (`cli`), with the runner's overrides `env` (src/start.ts
  *  passedEnv) before it when it has a state folder of its own (DEV-1258): Rex gives an agent's pane

@@ -157,7 +157,7 @@ export function reviewBrief(o: {
   last?: { findings: string; answer: string } | null
   fixOf?: string | null // Jacob approved it, but it didn't merge, for this reason: this is the fix (src/approval.ts)
 }): string {
-  const said = o.replies.filter((r) => !r.agent && r.kind !== "review" && r.kind !== "approval")
+  const said = o.replies.filter((r) => !r.agent && r.kind !== KINDS.review && r.kind !== KINDS.approval)
   return [
     `You're reviewing ${o.issue.key}: ${o.issue.title}`,
     "Another agent did the work. You read it with a fresh context and give findings only: never edit, commit, stash, check out or otherwise change files or git state here; the worker owns this folder.",

@@ -217,7 +217,7 @@ const addWorktree = () => {
   return wt
 }
 
-test("a brought-back agent's tab and worktree stay until its answer was seen and it's been quiet, then go", async () => {
+test("a resurrected agent's tab and worktree stay until its answer was seen and it's been quiet, then go", async () => {
   const wt = addWorktree()
   const { store, r, closed, l } = clearing({ back: "yes", waiting: "you", "waiting.at": "2026-12-14T10:00:00Z" })
   await r.clearLeftover()
@@ -326,7 +326,7 @@ test("a canceled issue's dirty worktree stays, said once, but its agent is stopp
 })
 
 test("nothing is cleared up under a canceled issue the runner is starting an agent on", async () => {
-  // Bringing its agent back is a start in flight, held there: its pane never comes into view.
+  // Resurrecting its agent is a start in flight, held there: its pane never comes into view.
   const { store, r, closed } = clearing({}, { focusBlock: () => new Promise<boolean>(() => {}) })
   store.relabel("620", { status: "canceled" })
   await r.handle({ kind: "resurrect", issue: "620", repo: repo })

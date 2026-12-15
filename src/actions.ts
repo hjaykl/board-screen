@@ -272,7 +272,7 @@ export class Actions {
     if (answered(issue)) await this.store.label(issue.id, { [SEEN]: new Date().toISOString() }, WAITING_LABELS).catch((err) => this.watcher.say(`couldn't mark ${issue.key}'s answer read: ${whyOf(err)}`))
   }
 
-  /** Brings back the issue's agent in the same conversation (queued: the runner does it): one still
+  /** Resurrects the issue's agent in the same conversation (queued: the runner does it): one still
    *  running is only brought into view (focused). Null, with the screen saying why, when it can't. */
   resurrect(issue: Issue, repo: string): "queued" | "focused" | null {
     if (this.watcher.running(issue)) return void this.goTo(issue), "focused"

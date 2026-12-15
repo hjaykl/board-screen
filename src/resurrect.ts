@@ -1,4 +1,4 @@
-// Bringing back an issue's agent whose tab was closed (DEV-96): resurrect it (the same conversation,
+// An issue's agent whose tab was closed (DEV-96): resurrect it (the same conversation,
 // from its resume record) or re-assign it (a new one, briefed with the thread, as `A` does).
 //
 // Rex keeps a pane's resume record (OSC 7577: `claude --resume <id>`, `pi --session <id>`) only
@@ -9,6 +9,7 @@
 // Pure: test/resurrect.test.ts.
 
 import type { Reply } from "./model"
+import { KINDS } from "./labels"
 
 /** The flags that carry a conversation's ID, by agent. */
 const ID_FLAGS = ["--resume", "-r", "--session"]
@@ -71,7 +72,7 @@ export const inPane = (dir: string, line: string) => `\x15cd ${quote(dir)} && ${
 /** Jacob's replies the agent never got: after `upto` (the last it has), else, for an agent started
  *  before the board kept that, after its own last reply. His approval isn't a message to it. */
 export function unsent(replies: Reply[], upto: string | null): Reply[] {
-  const mine = (r: Reply) => !r.agent && r.kind !== "approval" && r.text.trim() !== "Approved."
+  const mine = (r: Reply) => !r.agent && r.kind !== KINDS.approval && r.text.trim() !== "Approved."
   if (upto !== null) return replies.filter((r) => mine(r) && Number(r.id) > Number(upto))
   const last = replies.findLastIndex((r) => r.agent)
   return replies.slice(last + 1).filter(mine)

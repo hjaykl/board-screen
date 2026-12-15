@@ -4,7 +4,7 @@
 //   resurrected   Jacob wrote to a Done issue, so its agent came back (label back, DEV-828). Its
 //                 answer is something to read, not a turn to take: once he has seen it (label
 //                 seen.at, written by the screen) it leaves Needs you, and after a quiet while its
-//                 tab and worktree go too, since writing again brings them back anyway.
+//                 tab and worktree go too, since writing again resurrects them anyway.
 //   refused       its worktree had uncommitted changes, or its tab didn't close. Why is kept on the
 //                 issue (labels leftover, leftover.at), which makes it a Needs-you row, and the
 //                 runner tries again until it goes.

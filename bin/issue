@@ -4,7 +4,7 @@
 #   issue thread [--since <id>]  print the issue's thread as Markdown
 #   issue new "title" [--body …] [--status backlog|todo] [--needs DEV-a]
 #                                file an issue in this one's team and project (Backlog by default)
-#   issue follow-up "what's left" a Done issue's agent, brought back, has work to land: a follow-up issue
+#   issue follow-up "what's left" a resurrected Done issue's agent has work to land: a follow-up issue
 #   issue runner restart         stop the board's runner and start a new one
 #   issue runner start [--wait]  start the runner if none runs (Rex's config, when its server starts)
 # It needs no board secret: the runner does the board's part.

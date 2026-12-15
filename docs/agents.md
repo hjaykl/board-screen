@@ -1,6 +1,6 @@
 # Agents
 
-When work starts, where an agent runs, what happens when it stops, is brought back or gets stuck,
+When work starts, where an agent runs, what happens when it stops, is resurrected or gets stuck,
 and the `issue` command it uses to reach the board.
 
 ## Starting work
@@ -118,7 +118,7 @@ With no conversation to resume (a pane that never reported one), only re-assign 
 ## Writing to a Done issue
 
 Done's clear-up closes the agent's tab and removes its worktree, but keeps its conversation
-(label `resume`). Writing in a Done issue's thread brings that agent back, with no question: its
+(label `resume`). Writing in a Done issue's thread resurrects that agent, with no question: its
 state line says so before Jacob writes (`✓ done · writing brings claude back (it stays Done)`), and
 so does the status line while he types. It comes back as a resurrect does, in a worktree on the
 issue's branch (made again; the branch stays after Done), or in the repo's main checkout when the
@@ -141,10 +141,10 @@ ready`, through review as usual. The Done issue's thread says `Follow-up: DEV-n`
 A Done issue has one follow-up: once it's labelled `followed`, `issue follow-up` from it is refused
 and names the follow-up, also when asked by branch from a pane the runner doesn't know (DEV-10407).
 
-The brought-back agent's tab (and a worktree made again for it) stays until Jacob has seen the answer
+The resurrected agent's tab (and a worktree made again for it) stays until Jacob has seen the answer
 and 10 minutes have gone by without him writing again (label `seen.at`), then the runner clears them
 up as Done does; a follow-up's Done clears up what moved onto it. Closing the tab by hand is fine:
-writing brings it back again, and so does writing after the clear-up.
+writing resurrects it again, and so does writing after the clear-up.
 
 ## A clear-up that's refused
 
@@ -202,7 +202,7 @@ issue stays In Progress. `issue` needs no board secret: it finds its issue from 
 through the queue, then waits a few seconds to say whether the runner did it (or that it is queued,
 when no runner runs).
 
-That command is an agent's only way to the board (DEV-1280), and the brief teaches two more (a Done issue's agent brought back also learns `issue follow-up`, above):
+That command is an agent's only way to the board (DEV-1280), and the brief teaches two more (a resurrected Done issue's agent also learns `issue follow-up`, above):
 
 - **`issue thread [--since <id>]`** prints the issue's thread as Markdown: the issue, then each
   message under who wrote it (with `hand-off` or `review: approve` where it is one), when, and its

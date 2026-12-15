@@ -56,7 +56,7 @@ test("needs you: turns that ended and reviews, oldest first, never done work", (
   expect(needsYou(issues).map((n) => [n.issue.id, n.kind])).toEqual([["2", "review"], ["1", "reply"]])
 })
 
-test("needs you: a Done issue's brought-back agent's answer (DEV-828), though it stays Done", () => {
+test("needs you: a Done issue's resurrected agent's answer (DEV-828), though it stays Done", () => {
   const issues = [
     toIssue(task("5", { status: "done", back: "yes", waiting: "you", "waiting.at": "2026-12-14T13:00:00Z" }), [team])!,
     toIssue(task("6", { status: "done", back: "yes" }), [team])!, // still working, or he answered

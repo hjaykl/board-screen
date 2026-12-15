@@ -95,7 +95,7 @@ The pieces and how a request moves through them: [docs/architecture.md](docs/arc
 | --- | --- |
 | [docs/architecture.md](docs/architecture.md) | the pieces, a request's path, the state folder, where the code lives |
 | [docs/board.md](docs/board.md) | every label and reply kind, the thread's event lines, project settings |
-| [docs/agents.md](docs/agents.md) | when work starts, worktrees, stopped, brought-back and stuck agents, the `issue` command |
+| [docs/agents.md](docs/agents.md) | when work starts, worktrees, stopped, resurrected and stuck agents, the `issue` command |
 | [docs/review.md](docs/review.md) | agent review, the stages, Jacob's review, landing |
 | [docs/runner.md](docs/runner.md) | how the runner starts, restarts after a crash, and moves itself to new code |
 | [docs/screen.md](docs/screen.md) | sub-issues, blockers, search and filter, the message field, copying |

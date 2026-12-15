@@ -1292,7 +1292,7 @@ test("Home's selection stays on a row when rows go away (DEV-2384)", async () =>
   s.renderer.destroy()
 })
 
-// DEV-10120: a Done issue's brought-back agent answered; DEV-8's clear-up was refused.
+// DEV-10120: a Done issue's resurrected agent answered; DEV-8's clear-up was refused.
 const ANSWERED = { waiting: "you", "waiting.at": "2026-12-14T10:00:00Z" }
 function answeredDone() {
   const made = filled()

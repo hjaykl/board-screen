@@ -7,7 +7,7 @@ import { leftoverText, mayClear, RETRY_EVERY } from "../leftover"
 import { firstLine, type Issue } from "../model"
 import * as worktrees from "../worktrees"
 import { type Ctx } from "./context"
-import { AFTER_DONE, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, REVIEW_BLOCK, REVIEW_LABELS, REX_BLOCK, SEEN, TURN, TURN_NOTE, WAITING_LABELS } from "../labels"
+import { AFTER_DONE, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, REVIEW_BLOCK, REVIEW_LABELS, REX_BLOCK, SEEN, TURN, TURN_NOTE, WAITING, WAITING_LABELS } from "../labels"
 
 /** Clears up after a Done issue that still holds its agent's tab, or whose clear-up was refused,
  *  and after a canceled one that still holds an agent's or a reviewer's tab (DEV-10407)
@@ -22,7 +22,7 @@ export async function clearLeftover(c: Ctx, now = Date.now()) {
     const reviewer = issue.status === "canceled" && l(issue.id, REVIEW_BLOCK) !== null
     // Most Done and canceled issues: cleared up already. Out before `shared`, which reads every issue.
     if (!block && !reviewer && l(issue.id, LEFTOVER) === null) continue
-    const branch = l(issue.id, "branch")
+    const branch = l(issue.id, BRANCH)
     const row = block ? c.rows.get(block) : undefined
     const may = mayClear({
       status: issue.status,
@@ -30,12 +30,12 @@ export async function clearLeftover(c: Ctx, now = Date.now()) {
       reviewer,
       leftover: l(issue.id, LEFTOVER) !== null,
       back: l(issue.id, BACK) !== null,
-      waitingYou: l(issue.id, "waiting") === "you",
+      waitingYou: l(issue.id, WAITING) === "you",
       seenAt: l(issue.id, SEEN),
       turnAt: l(issue.id, TURN),
       state: row ? (row.state ?? "idle") : null,
       busy: c.starts.has(issue.id) || c.catchUps.has(issue.id) || c.merging.has(issue.id) || (!!block && (c.posting.has(block) || c.sends.has(block))),
-      shared: issues.some((o) => o.id !== issue.id && o.status !== "done" && o.status !== "canceled" && ((!!block && c.blockOf(o) === block) || (!!branch && l(o.id, "branch") === branch))),
+      shared: issues.some((o) => o.id !== issue.id && o.status !== "done" && o.status !== "canceled" && ((!!block && c.blockOf(o) === block) || (!!branch && l(o.id, BRANCH) === branch))),
       now,
     })
     if (!may) continue

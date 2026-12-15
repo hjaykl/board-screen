@@ -89,7 +89,7 @@ step is a function of `src/runner/<module>`, named here):
 4. `settle` (`done.ts`): complete the task of every issue in Done.
 5. `autostart` (`starts.ts`): start the agents that may start.
 6. `reviews` (`reviews.ts`): read finished reviewers' verdicts and move their issues on.
-7. `catchUp` (`resurrect.ts`): send a brought-back agent what Jacob wrote while it came back.
+7. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
 8. the queue: each request in order (`Runner.handle`), deleted once handled.
 9. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
 

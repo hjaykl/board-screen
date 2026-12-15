@@ -69,7 +69,7 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
   const asked = c.store.labelOf(issue.id, REVIEW_ASKED) !== null
   // An approval's note goes to the worker as information (DEV-1280), so a non-blocking finding
   // isn't lost. It opens the worker's turn first: its answer isn't a request for changes, and a
-  // landing waits for that turn to end (onward: handoff), as for the turn it handed off in.
+  // landing waits for that turn to end (onward: review=handoff), as for the turn it handed off in.
   // Its turn is marked as the note's (turn.note), so its answer isn't a reply for Jacob (finished).
   if (v.verdict === "approve" && v.findings && worker && c.rows.has(worker)) {
     try {

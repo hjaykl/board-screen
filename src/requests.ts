@@ -43,7 +43,7 @@ export const ownStateDir = (dir: string) => dir === (process.env.BOARD_SCREEN_ST
 export type Request =
   | { kind: "assign"; issue: string; profile: string; repo: string }
   | { kind: "send"; issue: string; text: string; upto?: string } // a message (upto: its reply's board ID): opens a turn
-  // Bring back the issue's agent whose tab closed, in the same conversation (its `resume` label),
+  // Resurrect the issue's agent whose tab closed, in the same conversation (its `resume` label),
   // told what Jacob wrote meanwhile (DEV-96). A pane that's still open is only brought into view.
   | { kind: "resurrect"; issue: string; repo: string }
   | { kind: "command"; issue: string; text: string } // one of the agent's own commands: no turn

@@ -6,7 +6,7 @@
 import { board, type MessageView } from "@vercel/board"
 import { andList, newest, toIssue, toProject, toReply, type Issue, type Project, type Reply, type TaskState, type Team } from "./model"
 import { WriteError } from "./writes"
-import { KIND, KINDS, PROJECT } from "./labels"
+import { KIND, KINDS, PROJECT, STATUS } from "./labels"
 
 type Listener = () => void
 
@@ -51,7 +51,7 @@ export class Store {
         if (page.tasks.length < 200) break
         after = page.cursor
       }
-      const projects = await this.team.threads({ channel: t.channel, label: { kind: "project" }, limit: 500 })
+      const projects = await this.team.threads({ channel: t.channel, label: { [KIND]: KINDS.project }, limit: 500 })
       for (const p of projects.threads) {
         newest(this.roots, [p.message])
         if (p.last) this.lastReply.set(p.message.id, p.last)
@@ -238,7 +238,7 @@ export class Store {
   /** `o.needs`: the task IDs it waits for; `o.key`: an idempotency key, so a retry makes it once. */
   async createIssue(team: Team, title: string, labels: Record<string, string>, o: { needs?: string[]; key?: string } = {}): Promise<Issue> {
     const r = await this.write("couldn't create the issue", () =>
-      this.team.tasks.create(team.channel, { text: title, labels: { status: "todo", ...labels }, ...(o.needs?.length ? { needs: o.needs } : {}), ...(o.key ? { id: o.key } : {}) }),
+      this.team.tasks.create(team.channel, { text: title, labels: { [STATUS]: "todo", ...labels }, ...(o.needs?.length ? { needs: o.needs } : {}), ...(o.key ? { id: o.key } : {}) }),
     )
     this.take(r.task)
     return toIssue(r.task, this.teams)!

@@ -525,7 +525,7 @@ test("a tab that fails to open is that issue's failure only: the ones queued beh
   expect(r.lastError).toBe(`couldn't start claude on ${key}: rex: timeout`)
 })
 
-test("an agent brought back waits its turn with the ones starting", async () => {
+test("a resurrected agent waits its turn with the ones starting", async () => {
   const store = fourReady()
   store.relabel("4", { status: "progress", resume: JSON.stringify(["claude", "--resume", "conv-4"]) })
   const rex = slowRex()

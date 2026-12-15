@@ -14,7 +14,7 @@ test("a Done issue that still holds a tab, or says something is left over, may b
   for (const status of ["progress", "review"] as const) expect(mayClear(facts({ status, leftover: true }))).toBe(false)
 })
 
-test("a brought-back agent's goes only once its answer was seen and it's been quiet a while", () => {
+test("a resurrected agent's goes only once its answer was seen and it's been quiet a while", () => {
   expect(mayClear(facts({ back: true, waitingYou: true, seenAt: ago(QUIET * 9) }))).toBe(false) // not read yet, however long
   expect(mayClear(facts({ back: true, seenAt: ago(QUIET - 1000) }))).toBe(false)
   expect(mayClear(facts({ back: true, seenAt: ago(QUIET + 1000) }))).toBe(true)

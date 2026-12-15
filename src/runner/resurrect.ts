@@ -18,7 +18,7 @@ import { BACK, BRANCH, LEFTOVER, LEFTOVER_AT, RESUME, REX_BLOCK, SEEN, SENT_UPTO
 
 const CATCH_UP_FOR = 120_000 // how long a resurrected agent's pane may take to be listed, for what Jacob wrote meanwhile
 
-/** Brings back the issue's agent whose tab closed, in the same conversation: its resume command
+/** Resurrects the issue's agent whose tab closed, in the same conversation: its resume command
  *  (label resume) in a new tab named after the issue, in the project's session and the issue's
  *  worktree (made again, and set up, when it's gone), told what Jacob wrote while it was down.
  *  A pane that's still open is only brought into view. In the background, as a start is. */

@@ -50,8 +50,9 @@ export const LEFTOVER_AT = "leftover.at" as const
 export const TURN = "turn.at" as const
 /** The same time, when that turn is the worker's answer to a reviewer's approval note. */
 export const TURN_NOTE = "turn.note" as const
-/** What the runner last called undelivered to its agent once pasted (UNDELIVEREDS), while what
- *  that failure did stands: a late arrival or its agent starting work takes it back (DEV-13936). */
+/** A delivery to its agent the runner last called failed, while what that failure did stands:
+ *  `<what>@<turn>[@<reply>]` once pasted (UNDELIVEREDS; src/undelivered.ts, Mark), else `unpasted`.
+ *  A late arrival or its agent starting work takes it back (DEV-13936). */
 export const UNDELIVERED = "undelivered" as const
 /** Whether its agent's last turn ended asking Jacob something: yes or no, written when it ended. */
 export const ASKED = "asked" as const

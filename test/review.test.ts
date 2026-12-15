@@ -991,9 +991,10 @@ async function findingsLate() {
   answers["block:rev1"] = "VERDICT: changes\n- src/a.ts:1 wrong"
   await runner.tick()
   await until(() => store.dev9.review === "you")
-  expect(store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you", undelivered: "findings" })
+  expect(store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(store.dev9.undelivered).toStartWith("findings@")
   expect(store.dev9["turn.at"]).toBeUndefined()
-  return { store, runner, arrive, posts: store.posted.length }
+  return { store, runner, arrive, posts: store.posted.length, opened: store.dev9.undelivered!.split("@")[1]! }
 }
 
 test("findings called undelivered that show up later go back to the worker's round, and nothing more is posted", async () => {
@@ -1014,6 +1015,22 @@ test("the worker starting on findings called undelivered takes the failure back:
   await until(() => store.dev9["turn.at"] !== undefined)
   expect(store.dev9).toMatchObject({ status: "progress", "review.fix": "1" })
   for (const l of ["waiting", "waiting.at", "review", "undelivered"] as const) expect(store.dev9[l]).toBeUndefined()
+})
+
+test("findings seen late after the worker already finished on them: their turn is the delivery's, so it closes", async () => {
+  const { store, runner, arrive, opened } = await findingsLate()
+  // The worker took them and finished between the runner's looks, before the watch saw them.
+  rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
+  answers["block:w"] = "Fixed src/a.ts."
+  await Bun.sleep(5)
+  arrive(true)
+  await until(() => store.dev9.status === "progress")
+  expect(store.dev9["turn.at"]).toBe(opened) // when the findings' delivery opened it, not when they were seen
+  await runner.tick()
+  await until(() => store.posted.some((p) => p.text === "Fixed src/a.ts."))
+  await until(() => store.dev9["turn.at"] === undefined)
+  expect(store.dev9["turn.at"]).toBeUndefined()
+  expect(store.dev9.waiting).toBe("you")
 })
 
 test("findings that show up after Jacob moved the issue on change nothing but drop the mark", async () => {

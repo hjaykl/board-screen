@@ -68,10 +68,9 @@ export async function message(c: Ctx, issue: Issue, block: string, req: Extract<
     await toAgent(c, block, req.text)
   } catch (err) {
     await undelivered(c, issue, err instanceof Undelivered ? err.message : `the send failed (${(err as Error).message})`)
-    await giveBack(c, issue, turn)
-    const mark = marked(err, "message")
-    if (Object.keys(mark).length) await c.label(issue.id, mark)
-    return watchLate(c, issue, "message", err, `late:${issue.id}:${turn.opened}`)
+    const mark = marked(err, "message", turn.opened, req.upto)
+    if (await giveBack(c, issue, turn, mark)) watchLate(c, issue, err, mark)
+    return
   } finally {
     turn.done = true
     if (c.messageTurns.get(issue.id) === turn) c.messageTurns.delete(issue.id)
@@ -81,7 +80,8 @@ export async function message(c: Ctx, issue: Issue, block: string, req: Extract<
 }
 
 /** A message didn't arrive, so the turn it opened isn't the agent's: the issue goes back to how it
- *  was before the send (DEV-12333). A turn that was open then is open again: one that ended while the
+ *  was before the send (DEV-12333), marked as undelivered in the same write (`mark`, DEV-13936; true
+ *  when it was: only then can a late arrival take it back). A turn that was open then is open again: one that ended while the
  *  message was on its way closed nothing (DEV-11059: the message's turn was newer), so the next look
  *  closes it, waiting for Jacob or landing what was handed off (its reply key stops a second post).
  *  With none open, the agent was idle: the issue waits for Jacob again, as before he wrote (writing
@@ -91,13 +91,17 @@ export async function message(c: Ctx, issue: Issue, block: string, req: Extract<
  *  too, it goes back to the turn before both, not to this one's, which never reached the agent; if
  *  it arrives, its turn stays. Otherwise nothing changes when turn.at isn't the message's any more:
  *  a turn opened since is the agent's now. */
-function giveBack(c: Ctx, issue: Issue, { opened, before, next }: Opened) {
-  if (next && !next.done) return void (next.before = before)
-  if (c.store.labelOf(issue.id, TURN) !== opened) return
-  if (before === opened) return // caught up into a turn already open (resurrect's catchUp): it stays
-  if (before !== null) return c.label(issue.id, { [TURN]: before })
-  if (c.store.labelOf(issue.id, REVIEW) === "agent") return c.label(issue.id, {}, [TURN])
-  return c.label(issue.id, waitsForYou(), [TURN])
+async function giveBack(c: Ctx, issue: Issue, { opened, before, next }: Opened, mark: Record<string, string>): Promise<boolean> {
+  if (next && !next.done) {
+    next.before = before
+    return false
+  }
+  if (c.store.labelOf(issue.id, TURN) !== opened) return false
+  if (before === opened) return false // caught up into a turn already open (resurrect's catchUp): it stays
+  if (before !== null) await c.label(issue.id, { [TURN]: before, ...mark })
+  else if (c.store.labelOf(issue.id, REVIEW) === "agent") await c.label(issue.id, mark, [TURN])
+  else await c.label(issue.id, { ...waitsForYou(), ...mark }, [TURN])
+  return true
 }
 
 /** Jacob's message didn't reach the agent: the runner's error and the thread say why. */

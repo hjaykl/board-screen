@@ -204,7 +204,8 @@ async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by:
     c.log(`sent ${issue.key}'s merge error to its agent`)
   } catch (err) {
     c.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)
-    await c.label(issue.id, { ...waitsForYou(), ...marked(err, "merge-error") }, [TURN]) // pasted, it may still arrive (src/runner/late.ts)
-    watchLate(c, issue, "merge-error", err, `late:merge:${issue.id}:${now}`)
+    const mark = marked(err, "merge-error", now) // pasted, it may still arrive (src/runner/late.ts)
+    await c.label(issue.id, { ...waitsForYou(), ...mark }, [TURN])
+    watchLate(c, issue, err, mark)
   }
 }

@@ -86,9 +86,10 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
       c.log(`sent ${issue.key}'s approval note to its agent`)
     } catch (err) {
       // One that was pasted may still arrive: then its turn comes back (src/runner/late.ts).
-      await c.label(issue.id, marked(err, "note"), [TURN, TURN_NOTE])
+      const mark = marked(err, "note", now)
+      await c.label(issue.id, mark, [TURN, TURN_NOTE])
       c.fail(`couldn't send ${issue.key}'s approval note to its agent (it's in the thread): ${(err as Error).message}`)
-      watchLate(c, issue, "note", err, `late:${key}`)
+      watchLate(c, issue, err, mark)
     }
   }
   if (to === "you" && v.verdict === "approve" && !asked) {
@@ -109,8 +110,9 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
     // They're Jacob's, but findings that were pasted may still arrive (DEV-13936, on a loaded
     // machine): then the worker's round comes back (src/runner/late.ts).
     c.fail(`couldn't send ${issue.key}'s findings to its agent, so they're yours: ${(err as Error).message}`)
-    await c.label(issue.id, { ...yourReview(now), ...marked(err, "findings") }, [TURN, REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...APPROVED_LABELS])
-    watchLate(c, issue, "findings", err, `late:${key}`)
+    const mark = marked(err, "findings", now)
+    await c.label(issue.id, { ...yourReview(now), ...mark }, [TURN, REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...APPROVED_LABELS])
+    watchLate(c, issue, err, mark)
   }
 }
 

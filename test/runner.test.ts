@@ -459,23 +459,73 @@ test("a message called undelivered that shows up later gets its turn back, and t
   await r.handle({ kind: "send", issue: "7", text: "what do you need from me? an approval?", upto: "2" })
   await r.delivered()
   await Bun.sleep(0)
-  expect(store.labels("7")).toMatchObject({ waiting: "you", undelivered: "message" })
+  const sentAt = new Date().toISOString()
+  expect(store.labels("7").waiting).toBe("you")
+  expect(store.labels("7").undelivered).toMatch(/^message@.+@2$/)
+  await Bun.sleep(5)
   arrive(true)
   for (let i = 0; i < 100 && store.posted.length < 2; i++) await Bun.sleep(5)
-  expect(store.labels("7")["turn.at"]).toBeString()
+  // its turn is the one the send opened (so a done since then closes it), and sent.upto moves on
+  expect(store.labels("7")["turn.at"]! <= sentAt).toBe(true)
+  expect(store.labels("7")["sent.upto"]).toBe("2")
   expect(store.labels("7").waiting).toBeUndefined()
   expect(store.labels("7").undelivered).toBeUndefined()
   expect(store.posted.at(-1)).toMatchObject({ text: "Your message reached the agent after all, a little late: no need to send it again.", labels: { author: "runner" } })
 })
 
-test("a message never pasted isn't marked or watched", async () => {
+test("an undelivered message the agent starts on gets its turn and sent.upto back when the turn opens (DEV-13936)", async () => {
+  const { r, store } = await messaging(async () => {
+    throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true, new Promise(() => {}))
+  })
+  await r.handle({ kind: "send", issue: "7", text: "hello", upto: "2" })
+  await r.delivered()
+  await Bun.sleep(0)
+  await r.look([{ block_id: "block:a", session_id: "s", state: "working", since: new Date().toISOString(), agent: "claude" }])
+  for (let i = 0; i < 100 && store.labels("7")["turn.at"] === undefined; i++) await Bun.sleep(5)
+  expect(store.labels("7")["turn.at"]).toBeString()
+  expect(store.labels("7")["sent.upto"]).toBe("2")
+  expect(store.labels("7").waiting).toBeUndefined()
+})
+
+test("a message never pasted isn't watched, but a turn opening still takes Jacob's move away: never both (DEV-13936)", async () => {
   const { r, store } = await messaging(async () => {
     throw new Undelivered("something stayed typed in the agent's prompt for 10 minutes, so it was never pasted")
   })
-  await r.handle({ kind: "send", issue: "7", text: "hello" })
+  await r.handle({ kind: "send", issue: "7", text: "hello", upto: "2" })
   await r.delivered()
   await Bun.sleep(0)
+  expect(store.labels("7")).toMatchObject({ waiting: "you", undelivered: "unpasted" })
+  // he submits what he'd typed in its prompt, and the agent works on that
+  await r.look([{ block_id: "block:a", session_id: "s", state: "working", since: new Date().toISOString(), agent: "claude" }])
+  for (let i = 0; i < 100 && store.labels("7")["turn.at"] === undefined; i++) await Bun.sleep(5)
+  expect(store.labels("7")["turn.at"]).toBeString()
+  expect(store.labels("7").waiting).toBeUndefined()
   expect(store.labels("7").undelivered).toBeUndefined()
+  expect(store.labels("7")["sent.upto"]).toBe("1") // his message never got there
+})
+
+test("a resend of the same words isn't taken for the first, late: no false note (DEV-13936)", async () => {
+  const lates: ((ok: boolean) => void)[] = []
+  const { r, store } = await messaging(async () => {
+    throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true, new Promise<boolean>((res) => lates.push(res)))
+  })
+  await r.handle({ kind: "send", issue: "7", text: "hello", upto: "2" })
+  await r.delivered()
+  await Bun.sleep(5)
+  await r.handle({ kind: "send", issue: "7", text: "hello", upto: "3" }) // "Send it again."
+  await r.delivered()
+  await Bun.sleep(0)
+  const second = store.labels("7").undelivered
+  expect(second).toMatch(/@3$/)
+  lates[0]!(true) // the first one's watch sees the resend's words
+  await Bun.sleep(10)
+  expect(store.labels("7").undelivered).toBe(second)
+  expect(store.labels("7").waiting).toBe("you")
+  expect(store.posted.filter((p) => p.text.startsWith("Your message reached"))).toEqual([])
+  lates[1]!(true) // the resend's own: that one did arrive
+  for (let i = 0; i < 100 && !store.posted.some((p) => p.text.startsWith("Your message reached")); i++) await Bun.sleep(5)
+  expect(store.posted.filter((p) => p.text.startsWith("Your message reached"))).toHaveLength(1)
+  expect(store.labels("7")["sent.upto"]).toBe("3")
 })
 
 test("messages to one agent go one at a time, in order", async () => {

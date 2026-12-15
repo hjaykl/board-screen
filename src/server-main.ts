@@ -15,7 +15,7 @@
 // second server can't listen on it, so two starts at once make one server.
 
 import { spawn } from "node:child_process"
-import { cpSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import { HEALTHY, serveBoard } from "./server/board"
@@ -88,18 +88,33 @@ function listening(port: number): number[] {
   }
 }
 
+/** Whether `pid` has `dir`'s local.db open, by lsof: whether it is a server of this board, not of
+ *  another folder's that listens on the same port. False when there's no lsof. */
+function keeps(pid: number, dir: string): boolean {
+  if (!existsSync(dir)) return false
+  const db = join(realpathSync(dir), "local.db")
+  try {
+    const out = Bun.spawnSync(["lsof", "-a", "-p", String(pid), "-Fn"]).stdout.toString()
+    return out.split("\n").some((l) => l === `n${db}`)
+  } catch {
+    return false
+  }
+}
+
 /** This board's servers (`server-main.ts run`) still running: those in the process group of the
- *  supervisor the pid file names (`start` makes it its group's leader), and the one on the port. A
- *  supervisor killed with KILL, by hand or by `stop` after 5 s, leaves its server running, and the
- *  pid file names only the supervisor: this is how `stop` still reaches it (DEV-12867). */
-function serverPids(group: number | null, port: number): number[] {
+ *  supervisor the pid file names (`start` makes it its group's leader), and the one on the port when
+ *  it has this board's local.db open. A supervisor killed with KILL, by hand or by `stop` after 5 s,
+ *  leaves its server running, and the pid file names only the supervisor: this is how `stop` still
+ *  reaches it (DEV-12867). A server on the port that keeps another folder's board (a scratch board
+ *  started without `--port`) is not this board's, and is left alone. */
+function serverPids(group: number | null, port: number, dir: string): number[] {
   const on = new Set(listening(port))
   const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,pgid=,command="]).stdout.toString()
   return ps.split("\n").flatMap((line) => {
     const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)
     if (!m || !/server-main\.ts run$/.test(m[3]!.trim())) return []
     const [pid, pgid] = [Number(m[1]), Number(m[2])]
-    return pgid === group || on.has(pid) ? [pid] : []
+    return pgid === group || (on.has(pid) && keeps(pid, dir)) ? [pid] : []
   })
 }
 
@@ -219,9 +234,9 @@ async function stop(): Promise<boolean> {
       } catch {
         process.kill(pid, "SIGKILL") // one started by hand, in a shell's group
       }
-    for (let i = 0; i < 20 && serverPids(group, b.port).some(alive); i++) await Bun.sleep(50)
+    for (let i = 0; i < 20 && serverPids(group, b.port, b.server).some(alive); i++) await Bun.sleep(50)
   }
-  const left = serverPids(group, b.port)
+  const left = serverPids(group, b.port, b.server)
   await ending(left)
   if (supervisorPid(b.server) === null && recordedPid(b.server) === group) rmSync(pidFile(b.server), { force: true })
   if (pid === null && !left.length) {

@@ -223,6 +223,30 @@ describe("bin/board-server", () => {
     }
   }, 30000)
 
+  test("leaves alone another folder's board on its port: stop and restart refuse, naming its process (DEV-12867)", async () => {
+    const a = machine()
+    const b = machine()
+    // b's settings name a's port, as a scratch board started without --port would.
+    writeFileSync(join(b.dir, "settings"), `board_url=http://127.0.0.1:${a.port}/api/board\nme=jacob\ncallers_file=${b.dir}/callers.env\nboard_server=${b.dir}/board\n`)
+    const healthz = async () => (await fetch(`http://127.0.0.1:${a.port}/healthz`).then((r) => r.ok, () => false))
+    try {
+      expect((await a.run("start")).code).toBe(0)
+      const supA = Number(readFileSync(join(a.dir, "board/server.pid"), "utf8"))
+      for (const cmd of ["stop", "restart"]) {
+        const r = await b.run(cmd)
+        expect(r.code).toBe(1)
+        expect(r.out).toMatch(/but it isn't a server of .*: stop it by hand/)
+        expect(r.out).toMatch(/\(process \d+\)/)
+        expect(await healthz()).toBe(true)
+      }
+      expect(Bun.spawnSync(["ps", "-p", String(supA)]).exitCode).toBe(0) // a's supervisor runs on
+      expect(existsSync(join(b.dir, "board/local.db"))).toBe(false) // and b made no board
+    } finally {
+      await a.run("stop")
+      await b.run("stop")
+    }
+  }, 30000)
+
   test("says why when the settings keep no board here", async () => {
     const m = machine()
     writeFileSync(join(m.dir, "settings"), "board_url=https://vb-api.example.dev/api/board\nme=jacob\ncallers_file=/none\n")

@@ -131,8 +131,12 @@ issue in the same write (`undelivered=<what>@<turn>`: what, and the turn its del
 transcript is watched for 10 more minutes, and if the message shows up, or the agent starts working
 (a turn opens: the mark is what survives a restart), the failure is taken back as success would have
 written it: findings back to In Progress with `review.fix` and the turn, a merge error its turn,
-Jacob's message its turn and `sent.upto`, a note its turn as the note's; `waiting=you` goes, so the
-issue never waits for Jacob with a turn open. A late arrival's turn is the delivery's own, so one the
+Jacob's message its turn and `sent.upto` (never lowered), a note its turn as the note's; `waiting=you`
+goes (a note's answer keeps it, as in time), so the issue never waits for Jacob with a turn open. An
+agent working on Jacob's message or a reviewer's note in his review isn't him asking for changes: the
+issue stays his review, as when it arrived in time. A start more than 10 minutes after the delivery
+is taken to be on something else (his Hunk notes, say): the mark is stale, and the start only takes
+`waiting=you` away. A late arrival's turn is the delivery's own, so one the
 agent has already finished closes at the next look. Only while what the failure did stands: once
 Jacob has moved the issue on (written to it, approved), its agent is gone, or a later send took the
 mark (a resend of the same words included: its turn differs), only the mark goes or nothing changes.

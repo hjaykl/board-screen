@@ -504,6 +504,21 @@ test("a message never pasted isn't watched, but a turn opening still takes Jacob
   expect(store.labels("7")["sent.upto"]).toBe("1") // his message never got there
 })
 
+test("Jacob's late message the agent starts on in his review keeps it his review, as one that arrived in time (review 2)", async () => {
+  const { r, store } = await messaging(async () => {
+    throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true, new Promise(() => {}))
+  })
+  store.relabel("7", { status: "review", review: "you" })
+  await r.handle({ kind: "send", issue: "7", text: "why this name?", upto: "2" })
+  await r.delivered()
+  await Bun.sleep(0)
+  expect(store.labels("7").waiting).toBe("you")
+  await r.look([{ block_id: "block:a", session_id: "s", state: "working", since: new Date().toISOString(), agent: "claude" }])
+  for (let i = 0; i < 100 && store.labels("7")["turn.at"] === undefined; i++) await Bun.sleep(5)
+  expect(store.labels("7")).toMatchObject({ status: "review", review: "you", "sent.upto": "2" })
+  expect(store.labels("7").waiting).toBeUndefined()
+})
+
 test("a resend of the same words isn't taken for the first, late: no false note (DEV-13936)", async () => {
   const lates: ((ok: boolean) => void)[] = []
   const { r, store } = await messaging(async () => {

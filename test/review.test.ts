@@ -1041,3 +1041,62 @@ test("findings that show up after Jacob moved the issue on change nothing but dr
   expect(store.dev9).toMatchObject({ status: "review", review: "you" })
   expect(store.dev9["turn.at"]).toBeUndefined()
 })
+
+// ---- review 2: a late approval note leaves the issue in Jacob's review, by either path
+
+// The reviewer approves with a note, the note is called undelivered: the issue is Jacob's review.
+async function noteLate() {
+  const { Runner } = await import("../src/runner")
+  const { Undelivered } = await import("../src/deliver")
+  const { dir, store, config } = setup()
+  let arrive!: (ok: boolean) => void
+  const late = new Promise<boolean>((r) => (arrive = r))
+  const deliver = async () => {
+    throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true, late)
+  }
+  const runner = new Runner(store, config, dir, undefined, { ...rex, deliver })
+  store.relabel("9", { status: "review", review: "agent", reviewer: "reviewer", "review.round": "1", "review.block": "block:rev1", "review.at": new Date().toISOString() })
+  rows = [
+    { block_id: "block:w", session_id: "s", state: "idle", agent: "claude" },
+    { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" },
+  ]
+  answers["block:rev1"] = "VERDICT: approve\nTests pass.\n- src/a.ts:9 could be a follow-up."
+  await runner.tick()
+  await until(() => store.dev9.review === "you")
+  await until(() => store.dev9.undelivered !== undefined)
+  expect(store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(store.dev9.undelivered).toStartWith("note@")
+  expect(store.dev9["turn.at"]).toBeUndefined()
+  return { store, runner, arrive }
+}
+
+// Its answer ends: still Jacob's review, waiting for him, as when the note arrived in time.
+async function answered(store: Board, runner: { tick: () => Promise<void> }) {
+  rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
+  answers["block:w"] = "Noted; filed DEV-12 for it."
+  await Bun.sleep(5)
+  await runner.tick()
+  await until(() => !store.dev9["turn.at"])
+  expect(store.posted.at(-1)).toMatchObject({ text: "Noted; filed DEV-12 for it." })
+  expect(store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(store.dev9.undelivered).toBeUndefined()
+}
+
+test("a late note the watch sees gets its note's turn back, and the issue stays Jacob's review", async () => {
+  const { store, runner, arrive } = await noteLate()
+  arrive(true)
+  await until(() => store.dev9["turn.note"] !== undefined)
+  expect(store.dev9).toMatchObject({ status: "review", review: "you" })
+  await answered(store, runner)
+})
+
+test("a late note the worker starts on before the watch sees it is the note's turn, not a request for changes", async () => {
+  const { store, runner, arrive } = await noteLate()
+  arrive(false)
+  rows = [{ block_id: "block:w", session_id: "s", state: "working", since: later(), agent: "claude" }]
+  await runner.tick()
+  await until(() => store.dev9["turn.at"] !== undefined)
+  expect(store.dev9["turn.note"]).toBe(store.dev9["turn.at"])
+  expect(store.dev9).toMatchObject({ status: "review", review: "you" })
+  await answered(store, runner)
+})

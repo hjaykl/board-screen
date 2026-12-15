@@ -8,7 +8,7 @@ import { hisReview, type Issue } from "../model"
 import { resumeCommand, resumeLabel } from "../resurrect"
 import { asks } from "../stuck"
 import { judge, openedAt, replyKey } from "../turns"
-import { parseMark, takeBack, withBack } from "../undelivered"
+import { onStart, parseMark, withBack } from "../undelivered"
 import { forGood, whyOf } from "../writes"
 import { refusal, waitsForYou, type Ctx } from "./context"
 import { landWaiting } from "./landing"
@@ -64,9 +64,10 @@ export function turns(c: Ctx, now = Date.now()) {
     const opening = `mark that ${issue.key}'s agent is working`
     const key = replyKey(block, turnAt ?? "")
     // A delivery called failed, which it's now working on (it arrived late, DEV-13936): the failure is
-    // taken back, so the issue doesn't wait for Jacob with a turn open (src/undelivered.ts).
-    const back = what === "start" ? takeBack(parseMark(c.store.labelOf(issue.id, UNDELIVERED)), (k) => c.store.labelOf(issue.id, k), openedAt(row?.since, now)) : null
-    if (what === "start" && his) {
+    // taken back, so the issue doesn't wait for Jacob with a turn open (src/undelivered.ts). Working on
+    // his message or a reviewer's note in his review isn't him asking for changes: it stays his.
+    const { back, delivered } = what === "start" ? onStart(parseMark(c.store.labelOf(issue.id, UNDELIVERED)), (k) => c.store.labelOf(issue.id, k), openedAt(row?.since, now)) : { back: null, delivered: false }
+    if (what === "start" && his && !delivered) {
       const w = withBack({ [TURN]: openedAt(row?.since, now), [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, REVIEW_DUE, ...WAITING_LABELS], back)
       c.mark(issue, opens, opening, w.set, w.unset)
     } else if (what === "start") {

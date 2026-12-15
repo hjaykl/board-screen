@@ -1,6 +1,6 @@
 // DEV-13936: a delivery called failed that arrived after all is taken back, while the failure stands.
 import { expect, test } from "bun:test"
-import { markText, parseMark, takeBack, withBack, type Mark } from "../src/undelivered"
+import { LATE, markText, onStart, parseMark, takeBack, withBack, type Mark } from "../src/undelivered"
 
 const at = "2026-12-15T16:27:30.000Z"
 const of = (labels: Record<string, string>) => (k: string) => labels[k] ?? null
@@ -50,4 +50,23 @@ test("taken back over a turn's start: what it sets isn't unset", () => {
     unset: ["review", "waiting", "waiting.at", "undelivered"],
   })
   expect(withBack({ "turn.at": at }, [], null)).toEqual({ set: { "turn.at": at }, unset: [] })
+})
+
+test("sent.upto never goes back: a mark from before a resurrect told the agent more (review 2)", () => {
+  const msg: Mark = { what: "message", at, upto: "2" }
+  expect(takeBack(msg, of({ ...there, "sent.upto": "3" }), at)!.set).toEqual({ "turn.at": at })
+  expect(takeBack(msg, of({ ...there, "sent.upto": "1" }), at)!.set).toEqual({ "turn.at": at, "sent.upto": "2" })
+})
+
+test("an agent starting work takes a fresh mark back; a stale one only takes waiting away (review 2)", () => {
+  const note: Mark = { what: "note", at }
+  const review = { ...there, status: "review", review: "you", waiting: "you" }
+  const soon = new Date(Date.parse(at) + 60_000).toISOString()
+  expect(onStart(note, of(review), soon)).toEqual({ back: { set: { "turn.at": soon, "turn.note": soon }, unset: ["undelivered"] }, delivered: true })
+  // Jacob's Hunk notes an hour later aren't the note's answer
+  const hour = new Date(Date.parse(at) + LATE + 60_000).toISOString()
+  expect(onStart(note, of(review), hour)).toEqual({ back: { set: {}, unset: ["waiting", "waiting.at", "undelivered"] }, delivered: false })
+  // findings are a request for changes either way: not "delivered" in that sense
+  expect(onStart({ what: "findings", at }, of(review), soon).delivered).toBe(false)
+  expect(onStart(null, of(review), soon)).toEqual({ back: null, delivered: false })
 })

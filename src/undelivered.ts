@@ -34,6 +34,23 @@ export function parseMark(v: string | null): Mark | null {
 
 type Write = { set: Record<string, string>; unset: Label[] }
 
+/** How long after its delivery a pasted message may still arrive (ms): Undelivered's watch lasts
+ *  this long (src/deliver.ts), and an agent starting work later is taken to be on something else. */
+export const LATE = 10 * 60_000
+
+/** What an agent starting work (a turn opening at `at`) takes back of a failure marked `mark`. Within
+ *  LATE of its delivery it is taken to be working on it; later, the mark is stale and the start only
+ *  takes waiting=you away, as for one never pasted, so a stale note's mark never claims Jacob's Hunk
+ *  notes, say, as the note's answer. `delivered` when the start is the agent answering Jacob's message
+ *  or a reviewer's note: not a request for changes, so an issue in his review stays there, as when
+ *  the message arrived in time (review 2: the turn's start moved it to In Progress). */
+export function onStart(mark: Mark | null, l: (k: Label) => string | null, at: string): { back: Write | null; delivered: boolean } {
+  const fresh = mark && mark.what !== "unpasted" && Date.parse(at) - Date.parse(mark.at) <= LATE ? mark : null
+  const m: Mark | null = mark && !fresh ? { what: "unpasted" } : mark
+  const back = takeBack(m, l, at)
+  return { back, delivered: !!back && (m?.what === "note" || m?.what === "message") && TURN in back.set }
+}
+
 /** What taking back a failed delivery writes, given the issue's labels now (`l`) and the time its
  *  turn opens at (`at`: the delivery's own turn for a late arrival, so a turn the agent has since
  *  ended can close; when the runner saw it start, for a turn opening). Null with no mark. When the
@@ -68,9 +85,13 @@ export function takeBack(mark: Mark | null, l: (k: Label) => string | null, at: 
       return { set: { [TURN]: at, [TURN_NOTE]: at }, unset: [UNDELIVERED] }
     case "message":
       if (!there || l(STATUS) === "canceled" || (l(STATUS) === "done" && l(BACK) === null)) return drop
-      return { set: { ...(turn === null ? { [TURN]: at } : {}), ...(mark.upto ? { [SENT_UPTO]: mark.upto } : {}) }, unset: [...WAITING_LABELS, UNDELIVERED] }
+      return { set: { ...(turn === null ? { [TURN]: at } : {}), ...(later(mark.upto, l(SENT_UPTO)) ? { [SENT_UPTO]: mark.upto! } : {}) }, unset: [...WAITING_LABELS, UNDELIVERED] }
   }
 }
+
+/** Whether reply `upto` is past `sent` (board IDs grow): sent.upto never goes back, so a mark left
+ *  from before a resurrect told the agent more doesn't make it tell it again (review 2). */
+const later = (upto: string | undefined, sent: string | null) => !!upto && (sent === null || Number(upto) > Number(sent))
 
 /** `set` and `unset` with `back` written over them: what it sets isn't unset. */
 export function withBack(set: Record<string, string>, unset: readonly Label[], back: Write | null): Write {

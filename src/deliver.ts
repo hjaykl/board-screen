@@ -19,10 +19,10 @@ import { readFileSync, statSync } from "node:fs"
 import { homedir, loadavg } from "node:os"
 import { join } from "node:path"
 import * as agents from "./agents"
+import { LATE } from "./undelivered"
 
 const CLI = join(homedir(), ".config/rex/agents/cli.lua")
 const DRAFT_WAIT = 600 // seconds a send waits while someone is typing in the agent's prompt
-const LATE = 10 * 60_000 // how long a pasted message called undelivered is still watched for (ms)
 const LATE_STEP = 5000 // and how often
 
 /** How long to look for a pasted message before calling it undelivered (ms), given the machine's

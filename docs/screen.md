@@ -42,10 +42,12 @@ A thread's top line is its key and title, the title cut with `…` to the room t
 (what needs Jacob, the runner) leaves; it keeps at least 24 cells, and a failing runner's error is
 cut first (then `· gr restarts`). Under it, the state line is one line, cut to the pane: in his
 review it says `● your review`, and the keys are on the bottom line. A state with something to read
-(an agent's or the reviewer's question, why a Done issue isn't cleared up) may take two. That line offers the few keys
+(an agent's or the reviewer's question, why a Done issue isn't cleared up, Jacob's approval
+standing) may take two. When it doesn't fit, the diff's size goes first, then the project; the state
+and the approval are cut only after that. That line offers the few keys
 the issue's state calls for, then `? keys` for the rest (DEV-10160): in his review `a approve · x
 request changes · gd diff`, with an agent at work `gt agent's tab · gd diff · R review`, in Backlog or
-Todo with no agent `A assign · B blockers · C sub-issue · < > move`, Done `y copy`; while `r` has a
+Todo (assigned or not) `A assign · B blockers · C sub-issue · < > move`, Done `y copy`; while `r` has a
 relation line highlighted, `r next · enter opens it · esc lets go`. `gg` and `G` go to the thread's
 top and bottom; `gx` opens a link of the focused message (`{` `}`), else of the newest message with
 one, and again opens that message's next link.
@@ -93,7 +95,9 @@ field · In Progress` for each it still waits on, and `Blocks DEV-15 …` for ea
 waiting on it; `r` highlights them in turn and `enter` opens that issue's thread (`esc` back).
 
 `B` (on a card, a thread or a Needs-you row) opens the picker: its blockers first (`⊘`), then the
-issues that match what's typed (a number, `DEV-12`, or words of the title), newest first; never a
+issues that match what's typed (a number, `DEV-12`, or words of the title), newest first, except
+that typed digits put the issue with that number first, then numbers starting with them, then
+title matches (`12` selects DEV-12, not a newer "Fix the 12 hour clock"); never a
 canceled or done one. `enter` adds the highlighted issue or removes it, on the board at once;
 `esc` closes it. The board takes the change only while no one holds the issue's task and it isn't
 finished, so a done issue's can't change.

@@ -93,15 +93,21 @@ export function Thread(p: {
   // Jacob's approval, standing through a fix (src/approval.ts): a landing under way says enough.
   const approved = issue.approved && !issue.merging && (issue.status === "progress" || issue.status === "review") ? ` · ✓ your approval stands (${clock(issue.approved)})` : ""
   // One line, cut to the pane: in his review at 80 columns it wrapped onto a second (DEV-10160). A
-  // question or a reason (an agent waiting, not cleared up) may take two, since it is read here.
-  const lines = "long" in state && state.long ? 2 : 1
-  const where = `${statusName(issue.status)} · ${issue.project ?? (issue.parent ? p.byId.get(issue.parent)?.project : null) ?? "no project"} · ${p.diff ? `${p.diff} · ` : ""}`
+  // question or a reason (an agent waiting, not cleared up), or his approval standing, may take two,
+  // since they are read here. The diff's size goes first, then the project; the state and the
+  // approval are cut only when the status alone leaves them no room.
+  const lines = ("long" in state && state.long) || approved ? 2 : 1
+  const status = `${statusName(issue.status)} · `
+  const project = `${issue.project ?? (issue.parent ? p.byId.get(issue.parent)?.project : null) ?? "no project"} · `
   const room = p.width - 2
-  const cut = (x: string, w: number) => (Bun.stringWidth(x) <= w ? x : fit(x, w))
   // Two lines are cut short of two whole lines: words wrap, and leave a line's end empty.
-  const stateW = lines * room - Bun.stringWidth(where) - (lines - 1) * 12
-  const stateS = cut(state.s, stateW)
-  const approvedS = cut(approved, stateW - Bun.stringWidth(stateS))
+  const cap = lines * room - (lines - 1) * 12
+  const wheres = [status + project + (p.diff ? `${p.diff} · ` : ""), status + project, status]
+  const where = wheres.find((w) => Bun.stringWidth(w + state.s + approved) <= cap) ?? status
+  const cut = (x: string, w: number) => (Bun.stringWidth(x) <= w ? x : fit(x, w))
+  const left = cap - Bun.stringWidth(where)
+  const stateS = cut(state.s, left - Bun.stringWidth(approved) >= 12 ? left - Bun.stringWidth(approved) : left)
+  const approvedS = cut(approved, left - Bun.stringWidth(stateS))
   const typing = p.mode === "insert"
   const long = typing ? lengthNote(p.length) : null
   return (

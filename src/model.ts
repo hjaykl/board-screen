@@ -269,9 +269,11 @@ export function blockedMark(i: Issue, keyOf: (id: string) => string): string | n
 }
 
 /** The issues the B picker offers for `self`'s blockers, best first: its blockers (those it waits
- *  on now), then the others that match `query` (a number matches the key's digits from the start,
- *  words the title, case aside). Never itself or a canceled issue; a done one only while it's a
- *  blocker (waiting on done work waits on nothing). Sub-issues and backlog issues are offered too. */
+ *  on now), then the others that match `query` (matchesQuery). Of those, an issue whose number is the
+ *  typed digits comes first, then others whose number starts with them, then title matches, each
+ *  newest first: `12` must select DEV-12, not a newer "Fix the 12 hour clock" (DEV-10160). Never
+ *  itself or a canceled issue; a done one only while it's a blocker (waiting on done work waits on
+ *  nothing). Sub-issues and backlog issues are offered too. */
 export function blockerChoices(issues: Issue[], self: Issue, query: string, max = 8): Issue[] {
   const has = new Set(self.needs)
   const match = (i: Issue) => matchesQuery(i, query)
@@ -279,8 +281,16 @@ export function blockerChoices(issues: Issue[], self: Issue, query: string, max 
   const mine = issues.filter((i) => has.has(i.id) && match(i))
   const rest = issues
     .filter((i) => !has.has(i.id) && ok(i) && match(i))
-    .sort((a, b) => Number(b.id) - Number(a.id)) // newest first: what's being planned now
+    .sort((a, b) => keyRank(a, query) - keyRank(b, query) || Number(b.id) - Number(a.id)) // newest first: what's being planned now
   return [...mine, ...rest].slice(0, max)
+}
+
+/** How well an issue's number matches a search of digits: 0 it is them, 1 it starts with them, 2
+ *  neither (a title match, or a search of words). */
+function keyRank(i: Issue, query: string): number {
+  const q = query.trim().toLowerCase().replace(/^[a-z]+-(?=\d)/, "").replace(/^#/, "")
+  if (!/^\d+$/.test(q)) return 2
+  return i.id === q ? 0 : i.id.startsWith(q) ? 1 : 2
 }
 
 /** Whether an issue matches a search, as / and the B picker take one: a number marked as one (`#12`,

@@ -134,6 +134,15 @@ test("the B picker offers its blockers first, then matches by number or title; n
   expect(blockerChoices(issues, self, "message").map((x) => x.id)).toEqual(["12"])
 })
 
+test("in the B picker typed digits select that issue first, then numbers that start with them, then titles (DEV-10160)", () => {
+  const i = (id: string, text: string) => toIssue(task(id, {}, { text, task: { state: "ready", needs: [] } }), [team])!
+  const issues = [i("12", "Message field"), i("5", "Planning"), i("120", "Thread lines"), ...Array.from({ length: 10 }, (_, k) => i(String(200 + k), `Fix the 12 hour clock ${k}`))]
+  const self = issues[1]!
+  const got = blockerChoices(issues, self, "12").map((x) => x.id)
+  expect(got.slice(0, 3)).toEqual(["12", "120", "209"])
+  expect(got.length).toBe(8)
+})
+
 describe("the filter row", () => {
   const teams = [{ channel: "dev", key: "DEV", name: "Dev" }, { channel: "home", key: "HOME", name: "Home" }]
   const issue = (id: string, title: string, o: Partial<Issue> = {}) => make(id, { title, ...o })

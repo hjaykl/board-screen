@@ -740,10 +740,10 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
         ? "review"
         : threadIssue.status === "done" || threadIssue.status === "canceled"
           ? "done"
-          : threadIssue.agent
-            ? "working"
-            : threadIssue.status === "backlog" || threadIssue.status === "todo"
-              ? "planning"
+          : threadIssue.status === "backlog" || threadIssue.status === "todo"
+            ? "planning" // assigned or not: it has no tab or diff yet, and R is for work under way
+            : threadIssue.agent
+              ? "working"
               : "other"
   // A failure too long for the line takes a second one rather than being cut (DEV-10160).
   const noteText = status ? noteLine(status) : null
@@ -893,9 +893,19 @@ function rule(i: Issue, w: number, after = ""): string {
   return "─" + label + "─".repeat(Math.max(0, w - 1 - Bun.stringWidth(label)))
 }
 
-/** The links in a message, in order: bare URLs and Markdown links' targets alike. */
-function linksIn(text: string): string[] {
-  return [...new Set([...text.matchAll(/https?:\/\/[^\s<>()\[\]`"']+/g)].map((m) => m[0].replace(/[.,;:!?]+$/, "")))]
+/** The links in a message, in order: bare URLs and Markdown links' targets alike. What Markdown or a
+ *  sentence puts after one isn't part of it (`**url**`, `url.`, a table's `|`, the `)` closing a
+ *  link), but a URL's own balanced parentheses are (`…/Foo_(bar)`). */
+export function linksIn(text: string): string[] {
+  const trim = (url: string) => {
+    for (;;) {
+      const count = (c: string) => url.split(c).length - 1
+      const next = /[.,;:!?*_'"]$/.test(url) || (url.endsWith(")") && count(")") > count("(")) || (url.endsWith("]") && count("]") > count("[")) ? url.slice(0, -1) : url
+      if (next === url) return url
+      url = next
+    }
+  }
+  return [...new Set([...text.matchAll(/https?:\/\/[^\s<>`"'|]+/g)].map((m) => trim(m[0])))]
 }
 
 const openInBrowser = (url: string) => spawnSync(process.platform === "darwin" ? "open" : "xdg-open", [url], { stdio: "ignore" }).status === 0

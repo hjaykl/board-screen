@@ -1449,3 +1449,26 @@ test("an agent's question in the state line wraps to a second line rather than b
   console.log(f)
   expect(f).toMatch(/⚠ claude waits in its tab: May I run[\s\S]*--dry-run`\? · gt to answer/)
 })
+
+test("the state line drops the diff's size, then the project, before the state or a standing approval", async () => {
+  const made = filled()
+  made.store.relabel("4", { review: "agent", approved: "jacob", "approved.at": new Date().toISOString(), project: "board-screen" })
+  made.watcher.diffSize = () => "12 files +345 −167"
+  made.watcher.reviewing = (i) => (i.id === "4" ? { state: "working", since: Date.now() - 3 * 60e3, steps: [] } as never : null)
+  for (const width of [80, 60]) {
+    const f = await typed(width, 20, ["/", { type: "4" }, "return", "return"], made)
+    console.log(f)
+    expect(f).toMatch(/\w+ reviewing \(review\s+2\)\s+· 3m[\s\S]*✓ your approval stands \(\d\d:\d\d\)/)
+  }
+  const mine = filled()
+  mine.store.relabel("4", { project: "board-screen" })
+  mine.watcher.diffSize = () => "12 files +345 −167"
+  expect(await frame(40, 16, ["j", "return"], mine)).toContain("In Review · ● your review")
+})
+
+test("an assigned issue still in Todo offers its planning keys, not an agent's", async () => {
+  const made = filled()
+  made.store.relabel("2", { agent: "claude" })
+  const f = await frame(100, 16, ["b", "return"], made)
+  expect(f).toContain("A assign · i write · B blockers · C sub-issue · < > move · ? keys")
+})

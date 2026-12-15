@@ -1046,7 +1046,7 @@ test("Home longer than the screen scrolls with the selection and says how many r
       expect(r.lines[2]).toContain(r.shown[0]![0] === "P" ? "Projects" : "Needs you")
     }
   }
-})
+}, 30000) // 69 renders: past bun's 5 s default on a loaded machine (DEV-10671)
 
 test("a Home that fits has no more lines, down to the last line of the screen (DEV-2384)", async () => {
   // 2 reviews (4 lines), 3 turns, the Projects heading (2) and 2 projects (4) under 2 lines of heading.
@@ -1093,7 +1093,7 @@ test("Home scrolled to start on the Projects heading fills the lines it frees be
     }
   }
   expect(starts).toBeGreaterThan(0) // the case this is about came up
-})
+}, 30000) // 48 renders, as above
 
 test("Home's selection stays on a row when rows go away (DEV-2384)", async () => {
   const made = busy(0, 3, 1)

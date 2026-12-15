@@ -4,7 +4,7 @@
 
 import { beforeAll, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { LogConfig } from "../src/config"
@@ -134,4 +134,32 @@ test("a day whose entries were all deleted loses its file, and the removal is co
   expect(await exportDay(store, LOG, folder, "2026-12-15")).toBe("nothing") // once
   expect(await exportDay(store, LOG, join(repo, "never"), "2026-12-15")).toBe("nothing") // no folder: none made
   expect(existsSync(join(repo, "never"))).toBe(false)
+})
+
+test("a removal whose commit failed is committed by the next export; a file never committed is just removed (DEV-12668)", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "board-notes-"))
+  gitIn(repo, "init", "--quiet")
+  const folder = join(repo, "log")
+  const store = new FakeStore()
+  const gone = async (day: string) => {
+    const m = await store.logEntry("log", day, "soon gone", { entry: "note" })
+    return () => store.put({ ...m, deleted: true, version: m.version + 1000 })
+  }
+  const a = await gone("2026-12-14")
+  expect(await exportDay(store, LOG, folder, "2026-12-14")).toBe("wrote")
+  a()
+  const hook = join(repo, ".git", "hooks", "pre-commit")
+  writeFileSync(hook, "#!/bin/sh\nexit 1\n")
+  chmodSync(hook, 0o755)
+  await expect(exportDay(store, LOG, folder, "2026-12-14")).rejects.toThrow() // the removal is staged, not committed
+  // and a day whose file was staged but whose commit failed, then all deleted
+  const b = await gone("2026-12-13")
+  await expect(exportDay(store, LOG, folder, "2026-12-13")).rejects.toThrow()
+  b()
+  rmSync(hook)
+  expect(await exportDay(store, LOG, folder, "2026-12-14")).toBe("removed")
+  expect(await exportDay(store, LOG, folder, "2026-12-13")).toBe("removed")
+  expect(gitIn(repo, "log", "--format=%s")).toBe("log: 2026-12-14\nlog: 2026-12-14")
+  expect(gitIn(repo, "status", "--porcelain")).toBe("")
+  expect(await exportDay(store, LOG, folder, "2026-12-14")).toBe("nothing")
 })

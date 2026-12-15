@@ -50,8 +50,11 @@ async function removeDay(folder: string, day: string): Promise<boolean> {
   const had = existsSync(file)
   if (had) rmSync(file)
   if (!(await git(folder, ["rev-parse", "--show-toplevel"]).catch(() => null))) return had
+  // `rm --cached`, not `add`: after a commit that failed, the removal is already staged and the path
+  // is in neither the index nor the folder, where `add` fails; and a file added but never committed
+  // leaves nothing to commit once it is out of the index.
+  await git(folder, ["rm", "--cached", "--quiet", "--ignore-unmatch", "--", name])
   if (!(await git(folder, ["status", "--porcelain", "--", name]))) return had
-  await git(folder, ["add", "--", name])
   await git(folder, ["commit", "--quiet", "--message", `log: ${day}`, "--", name])
   return true
 }

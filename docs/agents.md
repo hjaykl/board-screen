@@ -23,6 +23,10 @@ Backlog is for discussing and refining: nothing in it starts or moves by itself.
   board-screen's 3 agents finishes`, or `claude is assigned; it starts once DEV-12 is in Todo`.
 - **A canceled blocker never completes**, so what waits on it never starts; the status line names
   it (`B` removes it).
+- **Tabs open one at a time,** however many agents start in one look; reviewers and resurrected
+  agents wait in the same line. Opening a tab first trusts its folder in `~/.claude.json` (the
+  dotfiles' `agent-trust`), which has no lock: opened together, all but one could lose that and sit
+  at Claude Code's "trust this folder". Worktrees are still made and set up side by side.
 - **A start that fails** (its worktree's setup, a missing profile) is marked `start=failed` and not
   tried again by itself: `A` or moving it to Todo again clears that.
 - **The brief carries what its blockers did**, since the code changed after the issue was written:

@@ -426,3 +426,83 @@ test("a /command waits behind a message to the same agent, and isn't checked", a
   await r.delivered()
   expect(log).toEqual(["start a check=true", "end a", "start /compact check=false", "end /compact"])
 })
+
+// ---- DEV-10385: agents' tabs open one at a time
+
+// A Rex whose tabs take a moment to open, and which can tell how many were opening at once.
+function slowRex(fails: string[] = []) {
+  const seen = { most: 0, opened: [] as string[] }
+  let opening = 0
+  const open = async (o: { label: string }) => {
+    seen.most = Math.max(seen.most, ++opening)
+    await Bun.sleep(5)
+    opening--
+    if (fails.includes(o.label)) throw new Error("rex: timeout")
+    seen.opened.push(o.label)
+    return { block_id: `block:${o.label}`, session_id: "s" }
+  }
+  return { seen, deps: { listAgents: async () => [], paneExists: async () => true, foreground: async () => null, spawn: open, resume: open } }
+}
+
+// Four assigned issues in Todo, each in a project of its own, so the start rule starts all at once.
+// A start reads its issue's thread just before it opens a tab: each read waits for all four, so the
+// four get there together however long each took (without the queue, four tabs open at once).
+function fourReady() {
+  const labels: Record<string, Labels> = { "1": {}, "2": {}, "3": {}, "4": {} }
+  const issue = (id: string) => ({ id, key: `DEV-${id}`, title: "Do it", body: "", status: labels[id]!.status ?? "todo", project: `p${id}`, agent: "claude", parent: null, needs: [], createdAt: at, version: 1, team: { key: "DEV" } })
+  const all = Promise.withResolvers<void>()
+  let reads = 0
+  const store = {
+    error: null as string | null,
+    issues: () => Object.keys(labels).map(issue),
+    labelOf: (id: string, k: string) => labels[id]![k] ?? null,
+    taskState: () => "ready",
+    openNeeds: () => [],
+    projectLabel: () => null,
+    async thread() {
+      if (++reads === 4) all.resolve()
+      await all.promise
+      return []
+    },
+    async label(id: string, set: Labels, unset: string[] = []) {
+      Object.assign(labels[id]!, set)
+      for (const k of unset) delete labels[id]![k]
+    },
+  }
+  return { labels, store: store as unknown as Store }
+}
+const WITH_CLAUDE = { ...CONFIG, profiles: { claude: { agent: "claude" } } }
+
+test("agents started in the same look open their tabs one at a time, so none loses its folder's trust", async () => {
+  const { labels, store } = fourReady()
+  const rex = slowRex()
+  const r = new Runner(store, WITH_CLAUDE, stateDir(), undefined, rex.deps)
+  await r.tick()
+  await r.started()
+  expect(rex.seen.opened.toSorted()).toEqual(["DEV-1", "DEV-2", "DEV-3", "DEV-4"])
+  expect(rex.seen.most).toBe(1)
+  for (const id of ["1", "2", "3", "4"]) expect(labels[id]).toMatchObject({ "rex.block": `block:DEV-${id}`, status: "progress" })
+})
+
+test("a tab that fails to open is that issue's failure only: the ones queued behind it still open", async () => {
+  const { labels, store } = fourReady()
+  const rex = slowRex(["DEV-1"])
+  const r = new Runner(store, WITH_CLAUDE, stateDir(), undefined, rex.deps)
+  await r.tick()
+  await r.started()
+  expect(rex.seen.opened.toSorted()).toEqual(["DEV-2", "DEV-3", "DEV-4"])
+  expect(labels["1"]).toEqual({ start: "failed" })
+  expect((r as unknown as { error: string | null }).error).toBe("couldn't start claude on DEV-1: rex: timeout")
+})
+
+test("an agent brought back waits its turn with the ones starting", async () => {
+  const { labels, store } = fourReady()
+  Object.assign(labels["4"]!, { status: "progress", resume: JSON.stringify(["claude", "--resume", "conv-4"]) })
+  const rex = slowRex()
+  const r = new Runner(store, WITH_CLAUDE, stateDir(), undefined, rex.deps)
+  await r.handle({ kind: "resurrect", issue: "4", cwd: tmpdir() })
+  await r.tick()
+  await r.started()
+  expect(rex.seen.opened.toSorted()).toEqual(["DEV-1", "DEV-2", "DEV-3", "DEV-4"])
+  expect(rex.seen.most).toBe(1)
+})

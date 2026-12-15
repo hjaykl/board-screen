@@ -130,6 +130,7 @@ export class Runner {
   private merging = new Set<string>() // issues being landed (approved), by ID
   private landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
   private starts = new Map<string, Promise<void>>() // agents being started (worktree, setup, tab), by issue ID
+  private lastTab: Promise<unknown> = Promise.resolve() // the last agent's tab queued to open: one at a time (openTab)
   private goneSince = new Map<string, number>() // issues whose agent's pane Rex no longer lists: since when (ms)
   // Issues whose agent was just brought back: what Jacob wrote after its first message (while it
   // came back) is sent once its pane is listed, or dropped after CATCH_UP_FOR. By issue ID: since when.
@@ -465,7 +466,7 @@ export class Runner {
     const base = await worktrees.baseOf(repo, parent)
     const brief = reviewBrief({ issue, replies: await this.store.thread(issue.id), branch: wt.branch, base, round, last })
     const at = new Date().toISOString()
-    const r = await this.deps.spawn({ profile, cwd: wt.path, label: `${issue.key} review`, brief, session: sessionName(issue, this.parentOf(issue)) })
+    const r = await this.openTab(() => this.deps.spawn({ profile, cwd: wt.path, label: `${issue.key} review`, brief, session: sessionName(issue, this.parentOf(issue)) }))
     await this.store.label(issue.id, { review: "agent", "review.block": r.block_id, "review.at": at, "review.round": String(round), reviewer: name, status: "review", branch: wt.branch, ...(asked ? { "review.asked": "1" } : {}) }, [...WAITING, "review.fix", ...(asked ? [] : ["review.asked"])])
     this.log(`started ${name} reviewing ${issue.key} (review ${round})`)
   }
@@ -902,6 +903,18 @@ export class Runner {
     this.starts.set(issue.id, job)
   }
 
+  /** Opens an agent's tab (a worker's, a reviewer's, a resurrected one's) once the one before has
+   *  opened or failed: never two at once (DEV-10385). Opening one trusts its folder first, by
+   *  rewriting ~/.claude.json with no lock, so of four opened together one kept its trust and three
+   *  sat at Claude Code's "trust this folder"; and two that each find their project's Rex session
+   *  missing would each make it. Only the opening waits (a fraction of a second each): worktrees
+   *  are still made and set up side by side. */
+  private openTab<T>(open: () => Promise<T>): Promise<T> {
+    const tab = this.lastTab.then(open)
+    this.lastTab = tab.catch(() => {}) // its own caller says it failed; the next one opens all the same
+    return tab
+  }
+
   /** The starts in flight, for tests and for a clean stop. */
   started = () => Promise.all(this.starts.values()).then(() => undefined)
 
@@ -914,7 +927,7 @@ export class Runner {
     const replies = await this.store.thread(issue.id)
     const brief = workerBrief({ issue, replies, blockers: await this.blockerWork(issue), worktree: wt, cli: ISSUE_CLI })
     const started = new Date().toISOString()
-    const r = await this.deps.spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: sessionName(issue, this.parentOf(issue)) })
+    const r = await this.openTab(() => this.deps.spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: sessionName(issue, this.parentOf(issue)) }))
     const status = onceStarted(issue.status)
     const upto = replies.at(-1)?.id
     await this.store.label(issue.id, { agent: profileName, "rex.block": r.block_id, [TURN]: started, ...(wt ? { branch: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), status }, [...WAITING, "start", RESUME, ...(upto ? [] : [SENT_UPTO])])
@@ -1016,7 +1029,7 @@ export class Runner {
     // other program, or not knowing gets a new tab, and the old pane is left as it is.
     const atShell = !!block && isShell(await this.deps.foreground(block).catch(() => null))
     const reused = atShell && (await this.deps.typeInto(block!, inPane(dir, line)))
-    const r = reused ? { block_id: block! } : await this.deps.resume({ agent: command[0]!, cwd: dir, label: issue.key, line, session: sessionName(issue, this.parentOf(issue)) })
+    const r = reused ? { block_id: block! } : await this.openTab(() => this.deps.resume({ agent: command[0]!, cwd: dir, label: issue.key, line, session: sessionName(issue, this.parentOf(issue)) }))
     // Its first message opens a turn, as a sent one does; without one it waits for Jacob.
     const upto = missed.at(-1)?.id
     const status = onceStarted(issue.status)

@@ -405,7 +405,7 @@ test("writing to a stopped agent asks r or A, even with its turn still open; r r
     await press("r")
     expect(s.captureCharFrame()).toContain("resurrecting DEV-3's claude")
     const q = readdirSync(join(dir, "queue"))
-    expect(q.map((f) => JSON.parse(readFileSync(join(dir, "queue", f), "utf8")))).toEqual([{ kind: "resurrect", issue: "3", repo: "/tmp", cwd: "/tmp" }])
+    expect(q.map((f) => JSON.parse(readFileSync(join(dir, "queue", f), "utf8")))).toEqual([{ kind: "resurrect", issue: "3", repo: "/tmp" }])
   } finally {
     s.renderer.destroy()
     if (had === undefined) delete process.env.BOARD_SCREEN_STATE

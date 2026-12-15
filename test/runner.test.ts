@@ -71,21 +71,6 @@ test("the queue keeps requests in order until done", () => {
   expect(pending(dir).map((x) => x.req.kind)).toEqual(["command"])
 })
 
-// The issue's repo was a request's `cwd` until DEV-10486: for one release a request carries both
-// names, so a runner or a screen one version behind still reads it (DEV-12243 drops `cwd`).
-test("a request names its repo both ways for an older runner, and one with only cwd is read as repo", () => {
-  const dir = mkdtempSync(join(tmpdir(), "runner-q-"))
-  const file = enqueue({ kind: "approve", issue: "1", repo: "/r" }, dir)
-  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ kind: "approve", issue: "1", repo: "/r", cwd: "/r" })
-  enqueue({ kind: "send", issue: "1", text: "a" }, dir)
-  writeFileSync(join(dir, "queue", "999999999999999-old.json"), JSON.stringify({ kind: "resurrect", issue: "2", cwd: "/old" }))
-  expect(pending(dir).map((q) => q.req)).toEqual([
-    { kind: "approve", issue: "1", repo: "/r" },
-    { kind: "send", issue: "1", text: "a" },
-    { kind: "resurrect", issue: "2", repo: "/old" },
-  ])
-})
-
 test("one runner at a time; a dead runner's lock is taken over", () => {
   const dir = mkdtempSync(join(tmpdir(), "runner-lock-"))
   expect(lock(dir)).toBe(true)

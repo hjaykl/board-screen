@@ -69,16 +69,6 @@ export type Request =
   | { kind: "approve"; issue: string; repo: string; drop?: string[] }
 export type Queued = { file: string; req: Request }
 
-// The issue's repo folder was a request's `cwd` until DEV-10486. A screen and a runner can be
-// different versions for a moment after a merge, so for one release a request is written with both
-// names and read by either; then `cwd` goes (DEV-12243).
-const withOldName = (req: Request) => ("repo" in req ? { ...req, cwd: req.repo } : req)
-function fromOldName(req: Record<string, unknown> | null): Request {
-  if (!req || typeof req !== "object") return req as unknown as Request
-  const { cwd, ...rest } = req
-  return (typeof cwd === "string" && rest.repo === undefined ? { ...rest, repo: cwd } : rest) as Request
-}
-
 export function writeAtomic(path: string, data: string) {
   const tmp = `${path}.${process.pid}.tmp`
   writeFileSync(tmp, data)
@@ -94,7 +84,7 @@ export function enqueue(req: Request, dir = stateDir()): string {
   // Time first and zero-padded, then this process's count, so a sorted listing is the order they
   // were asked in.
   const name = `${String(Date.now()).padStart(15, "0")}-${String(asked++).padStart(9, "0")}-${crypto.randomUUID().slice(0, 8)}.json`
-  writeAtomic(join(q, name), JSON.stringify(withOldName(req)))
+  writeAtomic(join(q, name), JSON.stringify(req))
   return join(q, name)
 }
 
@@ -106,7 +96,7 @@ export function pending(dir = stateDir()): Queued[] {
   for (const name of readdirSync(q).filter((n) => n.endsWith(".json")).sort()) {
     const file = join(q, name)
     try {
-      out.push({ file, req: fromOldName(JSON.parse(readFileSync(file, "utf8"))) })
+      out.push({ file, req: JSON.parse(readFileSync(file, "utf8")) })
     } catch {
       rmSync(file, { force: true })
     }

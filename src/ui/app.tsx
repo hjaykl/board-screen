@@ -51,6 +51,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const [pick, setPick] = useState<{ id: string; at: number } | null>(null) // the A picker: whose agent, the highlighted profile
   const [note, setNote] = useState<Note | null>(null)
   const [ask, setAsk] = useState<{ text: string; yes: () => void } | null>(null) // a yes/no question, in confirm mode
+  const [slash, setSlash] = useState<{ raw: string; text: string; name: string } | null>(null) // an unlisted /command with words: command or post? in slash mode
   const [revive, setRevive] = useState<{ id: string; text: string; resurrect: boolean } | null>(null) // resurrect or re-assign a stopped agent, in stopped mode
   const [frame, setFrame] = useState(0)
   const pending = useRef("") // the first key of gg, gt, gh, gb
@@ -284,6 +285,25 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     ta.setText(ta.plainText.slice(sent.length))
     ta.gotoBufferEnd()
   }
+  const taken = (raw: string) => {
+    msg.history.add(raw)
+    emptyField(field.current, raw)
+    setChanges(false)
+  }
+  // A command isn't a message, so once taken it leaves typing: the keys are the issue's again, as the
+  // header offers them (a approve), not letters in the field. (/edit is still writing one.)
+  const leaveField = () => {
+    field.current?.blur()
+    setMode((m) => (m === "insert" ? "normal" : m))
+  }
+  // One of the agent's own commands, typed into its pane; it leaves the field once the runner has it.
+  const toAgent = (i: Issue, raw: string, text: string) =>
+    void watcher.command(i, text).then((ok) => {
+      if (!ok) return // it has no running agent: the watcher's error says so
+      taken(raw)
+      leaveField()
+      setNote({ text: `sent ${text.split(" ")[0]} to ${i.agent}` })
+    })
   const sendField = () => {
     const raw = field.current?.plainText ?? ""
     const text = raw.trim()
@@ -293,28 +313,18 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     if (cmd?.kind === "bad") return setNote({ text: cmd.why, bad: true, typing: true })
     if (!cmd) return void post(threadIssue, raw, text, changes)
     if (cmd.kind === "screen" && cmd.name === "changes") return void post(threadIssue, raw, cmd.text, true)
-    const taken = () => {
-      msg.history.add(raw)
-      emptyField(field.current, raw)
-      setChanges(false)
-    }
-    // A command isn't a message, so once taken it leaves typing: the keys are the issue's again, as the
-    // header offers them (a approve), not letters in the field. (/edit is still writing one.)
-    const leave = () => {
+    if (cmd.kind === "agent") return toAgent(threadIssue, raw, cmd.text)
+    // "/review-pr 123" or "/tmp is full"? Only Jacob knows: asked while an agent runs to take it,
+    // else posted as before (DEV-10740).
+    if (cmd.kind === "unlisted") {
+      if (!watcher.hasAgent(threadIssue)) return void post(threadIssue, raw, text, changes)
       field.current?.blur()
-      setMode((m) => (m === "insert" ? "normal" : m))
+      setSlash({ raw, text: cmd.text, name: cmd.name })
+      return setMode("slash")
     }
-    if (cmd.kind === "agent") {
-      return void watcher.command(threadIssue, cmd.text).then((ok) => {
-        if (!ok) return // it has no running agent: the watcher's error says so
-        taken()
-        leave()
-        setNote({ text: `sent ${cmd.text.split(" ")[0]} to ${threadIssue.agent}` })
-      })
-    }
-    taken()
+    taken(raw)
     if (cmd.name === "edit") return void editField()
-    leave()
+    leaveField()
     if (cmd.name === "move") return void moveTo(threadIssue, cmd.status)
     if (cmd.name === "review") return void review(threadIssue)
     if (cmd.name === "agent" && cmd.profile) return assign(threadIssue, cmd.profile)
@@ -464,6 +474,12 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     setRevive(null)
     return revive ? (byId.get(revive.id) ?? null) : null
   }
+  // The slash question's answer: the field still holds the text, so any other key goes back to it.
+  const endSlash = (then: (s: NonNullable<typeof slash>, i: Issue) => void) => {
+    setSlash(null)
+    setMode("insert")
+    if (slash && threadIssue) then(slash, threadIssue)
+  }
   const leftStopped = (i: Issue) => setNote({ text: `your message is on the board; ${revive!.resurrect ? "r resurrects" : "A re-assigns"} ${i.key}'s agent` })
   const write = () => (setChanges(false), setMode("insert"))
   const act: Record<Action, (key: KeyEvent) => void> = {
@@ -591,6 +607,9 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     closeHelp: () => setMode("normal"),
     yes: () => (endConfirm(), ask?.yes()),
     no: endConfirm,
+    slashCommand: () => endSlash((s, i) => toAgent(i, s.raw, s.text)),
+    slashPost: () => endSlash((s, i) => void post(i, s.raw, s.text, changes)),
+    slashKeep: () => endSlash(() => {}),
     resurrect: () => {
       const i = endStopped()
       if (i) revive!.resurrect ? resurrect(i) : leftStopped(i)
@@ -663,6 +682,8 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     <box height={1} paddingLeft={1}>
       {mode === "confirm" && ask ? (
         <text fg={t.you} selectable={false}>{fit(`? ${ask.text}  ${hintLine("confirm")}`, width - 2)}</text>
+      ) : mode === "slash" && slash ? (
+        <text fg={t.you} selectable={false}>{fit(`? Send ${slash.name} … to ${threadIssue?.agent ?? "the agent"} as a command, or post it?  ${hintLine("slash")}`, width - 2)}</text>
       ) : mode === "stopped" && revive ? (
         <text fg={t.you} selectable={false}>{fit(`? ${revive.text}`, width - 2)}</text>
       ) : (

@@ -81,18 +81,23 @@ test("a sent /command: the screen's, the agent's, or a mistake", () => {
   expect(command("/changes", ctx)?.kind).toBe("bad")
 })
 
-test("a /word followed by words it doesn't take is a message, not a command (DEV-10164)", () => {
-  expect(command("/tmp is full, please clean it", ctx)).toBeNull()
-  expect(command("/etc/hosts looks wrong", ctx)).toBeNull()
+test("a known /word followed by words it doesn't take is a message, not a command (DEV-10164)", () => {
+  expect(command("/etc/hosts looks wrong", ctx)).toBeNull() // a path, not a /word
   expect(command("/review the README too, please", ctx)).toBeNull() // /review takes no words
   expect(command("/clear the build folder first", ctx)).toBeNull() // nor does claude's /clear
   expect(command("/compact keep the test output", ctx)).toEqual({ kind: "agent", text: "/compact keep the test output" })
   expect(command("/effort high", ctx)).toEqual({ kind: "agent", text: "/effort high" })
-  expect(command("/effort high", { ...ctx, harness: "pi" })).toBeNull() // not one of pi's
   // On its own, any /word is the agent's, as typed: a skill, a command not listed.
   expect(command("/Hunk-listen", ctx)).toEqual({ kind: "agent", text: "/Hunk-listen" })
   // With no agent, a known command is still one (the screen says nothing runs to take it).
   expect(command("/model opus", { ...ctx, harness: null })).toEqual({ kind: "agent", text: "/model opus" })
+})
+
+test("an unlisted /word followed by words may be a skill or a sentence: the screen asks (DEV-10740)", () => {
+  expect(command("/review-pr 123", ctx)).toEqual({ kind: "unlisted", name: "/review-pr", text: "/review-pr 123" })
+  expect(command("/tmp is full, please clean it", ctx)).toEqual({ kind: "unlisted", name: "/tmp", text: "/tmp is full, please clean it" })
+  expect(command("/effort high", { ...ctx, harness: "pi" })?.kind).toBe("unlisted") // not one of pi's
+  expect(command("  /Review-PR 123\nand the tests  ", ctx)).toEqual({ kind: "unlisted", name: "/Review-PR", text: "/Review-PR 123\nand the tests" }) // as typed
 })
 
 test("a command's case doesn't matter, and /move takes a status's first letter", () => {

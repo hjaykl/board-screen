@@ -391,6 +391,71 @@ test("writing to a stopped agent asks r or A, even with its turn still open; r r
   }
 })
 
+// DEV-10740: an unlisted /command with words after it ("/review-pr 123"), sent from DEV-3's thread.
+// `running`: its agent's pane is open. What the screen shows after `then`, what reached the board,
+// what was queued for the runner, and what the field still holds.
+async function slashed(then: string[], running = true) {
+  const { mkdtempSync, readdirSync, readFileSync, existsSync } = await import("node:fs")
+  const { tmpdir } = await import("node:os")
+  const { join } = await import("node:path")
+  const made = filled()
+  if (running) made.watcher["rows"] = new Map([["block:a", { block_id: "block:a", session_id: "s", agent: "claude", state: "idle" }]])
+  made.store.relabel("3", { "rex.block": "block:a", waiting: undefined })
+  const dir = mkdtempSync(join(tmpdir(), "frames-state-"))
+  const had = process.env.BOARD_SCREEN_STATE
+  process.env.BOARD_SCREEN_STATE = dir
+  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 140, height: 18 })
+  const press = async (k: string | { type: string }) => {
+    await act(async () => {
+      if (typeof k !== "string") await s.mockInput.typeText(k.type)
+      else if (k === "return") s.mockInput.pressEnter()
+      else s.mockInput.pressKey(k)
+      await new Promise((r) => setTimeout(r, 10))
+    })
+    await s.renderOnce()
+  }
+  try {
+    for (const k of ["b", "l", "return", "i", { type: "/review-pr 123" }, "return"]) await press(k)
+    const asked = s.captureCharFrame()
+    for (const k of then) await press(k)
+    const queue = join(dir, "queue")
+    const queued = existsSync(queue) ? readdirSync(queue).map((f) => JSON.parse(readFileSync(join(queue, f), "utf8"))) : []
+    return { asked, after: s.captureCharFrame(), posted: made.store.posted.map((p) => p.text), queued }
+  } finally {
+    s.renderer.destroy()
+    if (had === undefined) delete process.env.BOARD_SCREEN_STATE
+    else process.env.BOARD_SCREEN_STATE = had
+  }
+}
+
+test("an unlisted /command with words asks whether it goes to the running agent or the board (DEV-10740)", async () => {
+  const c = await slashed(["c"])
+  console.log(c.asked)
+  expect(c.asked).toMatch(/\? Send \/review-pr … to claude as a command, or post it\?\s+c command · p post · any other key keeps it/)
+  expect(c.posted).toEqual([])
+  expect(c.queued).toEqual([{ kind: "command", issue: "3", text: "/review-pr 123" }])
+  expect(c.after).toContain("sent /review-pr to claude")
+  expect(c.after).not.toContain("/review-pr 123")
+
+  const p = await slashed(["p"])
+  expect(p.posted).toEqual(["/review-pr 123"])
+  expect(p.queued.map((q) => [q.kind, q.text])).toEqual([["send", "Jacob writes:\n\n/review-pr 123"]])
+})
+
+test("any other key leaves the /command in the field, sent nowhere; with no running agent it is posted (DEV-10740)", async () => {
+  const kept = await slashed(["x"])
+  console.log(kept.after)
+  expect(kept.posted).toEqual([])
+  expect(kept.queued).toEqual([])
+  expect(kept.after).toContain("/review-pr 123")
+  expect(kept.after).not.toContain("? Send")
+  expect(kept.after).toContain("enter send") // back to writing
+
+  const none = await slashed([], false)
+  expect(none.asked).not.toContain("? Send")
+  expect(none.posted).toEqual(["/review-pr 123"])
+})
+
 // DEV-624: the runner judged DEV-3's agent stuck (labels stuck, stuck.at).
 function stuck(labels: Labels, state: string | null = "idle") {
   const made = filled()

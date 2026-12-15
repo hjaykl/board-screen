@@ -107,9 +107,12 @@ the board keeps the words as written, and the agent's copy gets a line saying wh
 `/agent [profile]`, `/move <status>`, `/edit`, `/review` and `/changes <what>` are the screen's
 (`/MOVE d` is `/move done`: case doesn't matter, and a status's first letter will do). The agent's own
 (`/model opus`, `/effort high`, `/compact`, and any other `/word` on its own) go to its pane and are
-not put on the board. A `/word` followed by words it doesn't take is a message: `/tmp is full, please
-clean it` is posted. So an unlisted command with words after it has to be typed in the agent's tab
-(`gt`), or added to `AGENT_COMMANDS` in `src/field.ts`.
+not put on the board. A `/word` the screen knows followed by words it doesn't take is a message:
+`/review the README too` is posted. An unlisted `/word` followed by words could be either, one of your
+skills with arguments (`/review-pr 123`) or a sentence (`/tmp is full, please clean it`), so while the
+issue's agent is running the bottom line asks: `? Send /review-pr … to claude as a command, or post
+it?`, `c` types it into the agent's pane, `p` posts it, and any other key leaves it in the field to
+edit (DEV-10740). With no running agent it is posted without asking.
 
 What is typed leaves the field only once it has arrived (DEV-10164). When the board doesn't take a
 message, the text stays, the bottom line says why (`✕ not sent to DEV-12: …`), and nothing else

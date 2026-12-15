@@ -140,7 +140,7 @@ export const KEYS = [
       { id: "editor", label: "ctrl+g", does: "write in $EDITOR", hint: "ctrl+g editor", keys: { "ctrl+g": "editor" } },
       { id: "history", label: "↑ ↓", does: "earlier, later messages", hint: "↑ earlier" },
       { id: "mention", label: "@", does: "mention an issue or agent", hint: "@ mention" },
-      { id: "command", label: "/", does: "a command: /agent /move /edit /review /changes; the agent's own (/model, /compact…) go to it; /tmp is full is a message", hint: "/ command" },
+      { id: "command", label: "/", does: "a command: /agent /move /edit /review /changes; the agent's own (/model, /compact…) go to it; with words after an unlisted one it asks", hint: "/ command" },
       { label: "tab", does: "take a suggestion (enter does too)" },
       { id: "stop", label: "esc", does: "close the suggestions, or stop typing", hint: ({ line }) => (line === "changes" ? "esc cancel" : "esc stop typing"), keys: { escape: "stopTyping" } },
     ],
@@ -204,6 +204,17 @@ export const KEYS = [
     rows: [
       { id: "confirm.yes", label: "y", does: "yes", hint: "y yes", keys: { y: "yes" } },
       { id: "confirm.no", label: "any other key", does: "no", hint: "any other key no", keys: { "*": "no" } },
+    ],
+  },
+  {
+    // An unlisted /command with words after it, while the issue's agent runs (DEV-10740).
+    map: "slash",
+    by: "name",
+    ctrlExact: true,
+    rows: [
+      { id: "slash.command", label: "c", does: "send it to the agent as a command", hint: "c command", keys: { c: "slashCommand" } },
+      { id: "slash.post", label: "p", does: "post it as a message", hint: "p post", keys: { p: "slashPost" } },
+      { id: "slash.keep", label: "any other key", does: "keep it in the field", hint: "any other key keeps it", keys: { "*": "slashKeep" } },
     ],
   },
   {
@@ -295,6 +306,7 @@ const LINES: Record<Line, readonly (string | { say: string })[]> = {
   filter: ["filter.choose", "filter.field", "filter.all", "filter.done"],
   help: ["help.scroll", "help.close"],
   confirm: ["confirm.yes", "confirm.no"],
+  slash: ["slash.command", "slash.post", "slash.keep"],
 }
 
 /** The maps whose keys a line may offer: the ones the handler dispatches from there. */

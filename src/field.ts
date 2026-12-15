@@ -6,8 +6,9 @@
 //              kept in the state folder's history.json (or $BOARD_SCREEN_HISTORY)
 //   @          an issue (by key or title) or an agent profile
 //   /          the screen's own commands (/agent, /move, /edit, /review, /changes), then the issue's agent's own
-//              (/model, /compact…), which go to the agent's pane and never onto the board. A /word
-//              followed by words it doesn't take ("/tmp is full") is a message
+//              (/model, /compact…), which go to the agent's pane and never onto the board. A known
+//              /word followed by words it doesn't take ("/review the README too") is a message; an
+//              unlisted one ("/review-pr 123", "/tmp is full") is asked about (DEV-10740)
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -130,7 +131,7 @@ export const SCREEN_COMMANDS: { name: string; args?: string; about: string }[] =
 ]
 
 // The agents' own commands worth offering, with `args` when they take words after them. Any other
-// /word on its own also goes to the agent as typed; with words after it, it's a message (command()).
+// /word on its own also goes to the agent as typed; with words after it, the screen asks (command()).
 export const AGENT_COMMANDS: Record<string, { name: string; args?: string; about: string }[]> = {
   claude: [
     { name: "model", args: "<model>", about: "change the agent's model" },
@@ -209,11 +210,15 @@ export type Command =
   | { kind: "screen"; name: "review" }
   | { kind: "screen"; name: "changes"; text: string }
   | { kind: "agent"; text: string }
+  | { kind: "unlisted"; name: string; text: string }
   | { kind: "bad"; why: string }
 
-/** A message that is a /command, or null for an ordinary message. With words after it, a /word is a
- *  command only when it's one that takes them: "/tmp is full, please clean it" is a message
- *  (DEV-10164). With no agent to ask, every agent's commands count, so "/model opus" isn't posted. */
+/** A message that is a /command, or null for an ordinary message. With words after it, a known /word
+ *  is a command only when it takes them: "/review the README too" is a message (DEV-10164). An
+ *  unlisted /word with words after it may be either, a skill with arguments ("/review-pr 123") or a
+ *  sentence ("/tmp is full, please clean it"), so it is `unlisted` and the screen asks, or posts it
+ *  when no agent runs to take it (DEV-10740). With no agent to ask, every agent's commands count, so
+ *  "/model opus" isn't posted. */
 export function command(text: string, ctx: Pick<FieldContext, "profiles" | "harness">): Command | null {
   const m = /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(text.trim())
   if (!m) return null
@@ -221,6 +226,7 @@ export function command(text: string, ctx: Pick<FieldContext, "profiles" | "harn
   const a = (m[2] ?? "").trim()
   const agents = AGENT_COMMANDS[ctx.harness ?? ""] ?? Object.values(AGENT_COMMANDS).flat()
   const known = [...SCREEN_COMMANDS, ...agents].find((c) => c.name === name)
+  if (a && !known) return { kind: "unlisted", name: `/${m[1]}`, text: text.trim() }
   if (a && !known?.args) return null
   if (name === "agent") {
     if (a && !ctx.profiles.includes(a)) return { kind: "bad", why: `no agent profile named ${a} (${ctx.profiles.join(", ")})` }

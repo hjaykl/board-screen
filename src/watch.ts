@@ -337,8 +337,9 @@ export class Watcher {
     return `starting ${profileName} on ${issue.key}`
   }
 
-  /** Whether the issue's agent's pane is open. */
-  private hasAgent = (i: Issue) => {
+  /** Whether the issue's agent's pane is open: the screen asks whether an unlisted /command with
+   *  words after it goes to it (DEV-10740). */
+  hasAgent = (i: Issue) => {
     const block = this.blockOf(i)
     return !!block && this.rows.has(block)
   }

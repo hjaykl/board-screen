@@ -178,7 +178,7 @@ runner's imports to keep it true. So:
 
 ## Tests
 
-`bun test` (29 files) runs with no network, no Rex and none of your folders: `test/preload.ts`
+`bun test` (30 files) runs with no network, no Rex and none of your folders: `test/preload.ts`
 (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex` and `hunk-open` on the PATH that fail loudly. `src/guard.ts`
 makes a default path throw under test, so a test that forgets to pass a folder fails rather than
@@ -196,6 +196,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `store.test.ts` | the store's reads and writes, completing a task, the live feed; and that the fake board keeps the board's rules |
 | `agents.test.ts` | an agent's session file and live steps, from transcripts as Claude Code and pi write them |
 | `issue-cli.test.ts` | `bin/issue` as a process, against a runner over the fake board |
+| `writes.test.ts` | a write the board doesn't take: which are for good, trying again, taking a label back, and what the runner does |
 | `runner.test.ts` | turns, the queue, the lock, picking a Rex session |
 | `review.test.ts`, `hooks.test.ts`, `done.test.ts`, `issue.test.ts` | the runner end to end over the fake board and fake Rex (`RunnerDeps`): reviews; worktree setup; Done and clear-up; `issue thread|new` |
 | `approval.test.ts` | an approval standing through a fix, the runner end to end with real git |

@@ -240,3 +240,19 @@ test("a /command its agent took leaves typing, so the next key is the issue's (D
     s.close()
   }
 })
+
+test("an approval the board refuses isn't shown as approved, nor landed (DEV-10484)", async () => {
+  const s = await screen({ running: true })
+  try {
+    await s.press(...THREAD4, "a")
+    await s.until("✕ DEV-4 isn't approved: no answer")
+    expect(s.frame()).not.toContain("approved DEV-4: merging")
+    expect(s.queued()).toBe(false)
+    s.takes()
+    await s.press("a")
+    await s.until("approved DEV-4: merging")
+    expect(s.queued()).toBe(true)
+  } finally {
+    s.close()
+  }
+})

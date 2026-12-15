@@ -1198,8 +1198,15 @@ export class Runner {
       }
       if (!this.rows.has(block)) continue
       // Forgotten only once the board has taken it: a look that can't read or label leaves it to the next.
-      const missed = unsent(await this.store.thread(id), this.store.labelOf(id, SENT_UPTO))
-      if (missed.length) await this.store.label(id, { [TURN]: this.store.labelOf(id, TURN) ?? new Date(now).toISOString() }, WAITING)
+      let missed: ReturnType<typeof unsent>
+      try {
+        missed = unsent(await this.store.thread(id), this.store.labelOf(id, SENT_UPTO))
+        if (missed.length) await this.store.label(id, { [TURN]: this.store.labelOf(id, TURN) ?? new Date(now).toISOString() }, WAITING)
+      } catch (err) {
+        if (forGood(err)) this.catchUps.delete(id)
+        await this.notTaken(issue, `catch-up:${id}:${since}`, `send ${issue.key}'s agent what you wrote while it came back`, err)
+        continue
+      }
       this.catchUps.delete(id)
       if (!missed.length) continue
       const text = missed.map((m) => m.text.trim()).join("\n\n")

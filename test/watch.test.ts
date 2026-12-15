@@ -232,3 +232,39 @@ test("a turn that ends leaves the issue not working", async () => {
   expect(watcher.live(store.issue("9"))?.state).toBe("done")
   expect(watcher.working().has("9")).toBe(false)
 })
+
+// DEV-10484: what the board refuses isn't shown as done, and the runner isn't asked to act on it.
+test("an approval, a move or an assignment the board refuses changes nothing, and the screen says why", async () => {
+  const review = doneWorld({ status: "review", review: "you" })
+  review.store.board.refuse("reply", "not now")
+  expect(await review.watcher.approve(review.issue, "/repo")).toBe(false)
+  expect(review.watcher.error).toBe("DEV-15 isn't approved: not now")
+  review.store.board.refuse("label", "not now")
+  expect(await review.watcher.move(review.issue, "done", "/repo")).toBe(false)
+  expect(review.watcher.error).toBe("DEV-15 stays where it is: not now")
+  expect(review.store.labels("15")).toMatchObject({ status: "review", review: "you" })
+  expect(review.queued()).toEqual([])
+
+  const todo = doneWorld({ status: "todo" })
+  todo.store.board.refuse("label", "not now")
+  expect(await todo.watcher.assign(todo.issue, "pi", "/repo")).toBeNull()
+  expect(todo.watcher.error).toBe("pi isn't assigned to DEV-15: not now")
+  expect(todo.store.labels("15").agent).toBe("claude")
+})
+
+test("R that can't take back a standing approval asks for no review", async () => {
+  const w = doneWorld({ status: "progress", approved: "jacob", "approved.at": "2026-12-15T10:00:00.000Z" })
+  w.store.board.refuse("label", "not now")
+  expect(await w.watcher.review(w.issue, "/repo")).toBe(false)
+  expect(w.watcher.error).toBe("couldn't take back your approval of DEV-15, so no review was asked for: not now")
+  expect(w.queued()).toEqual([])
+})
+
+test("a message whose labels are refused still reaches the agent, and the screen says what didn't change", async () => {
+  const { store, watcher, issue, sent } = talking(IN_REVIEW)
+  store.board.refuse("label", "not now")
+  expect(await watcher.requestChanges(issue, "keep the flag")).toBe("sent")
+  expect(sent()).toHaveLength(1)
+  expect(store.labels("15").status).toBe("review")
+  expect(watcher.error).toBe("your message is on the board, but DEV-15's labels didn't change: not now")
+})

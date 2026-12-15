@@ -77,7 +77,9 @@ test("a review on home shows the reviewer's verdict and the worker's summary", a
 test("an issue in Jacob's review says how to approve, request changes, diff or ask", async () => {
   const f = await frame(120, 16, ["j", "return"])
   console.log(f)
-  expect(f).toContain("your review · a approve · x request changes · gd diff · write to ask")
+  // The state line says whose it is; the keys are on the bottom line, the review's first (DEV-10160).
+  expect(f).toMatch(/In Review · screen · ● your review +\n/)
+  expect(f).toContain(" a approve · x request changes · gd diff · i write · j/k scroll · ? keys")
 })
 
 test("x in Jacob's review opens the field for what to change", async () => {
@@ -170,9 +172,14 @@ for (const [name, keys] of [["the board", ["b"]], ["a thread", ["b", "return"]],
     })
 
 test("a thread's bottom line fits 80 columns and ends in ? keys (DEV-10579)", async () => {
-  for (const keys of [["b", "return"], ["b", "l", "l", "return"]]) {
+  // Which keys depends on the issue's state (DEV-10160): Todo's planning, then his review.
+  const lines: [string[], RegExp][] = [
+    [["b", "return"], /A assign · i write · B blockers · C sub-issue · < > move · \? keys\s*$/],
+    [["b", "l", "l", "return"], /a approve · x request changes · gd diff · i write · j\/k scroll · \? keys\s*$/],
+  ]
+  for (const [keys, line] of lines) {
     const f = await frame(80, 24, keys)
-    expect(f).toMatch(/i write · a approve · x request changes · gd diff · esc back · \? keys\s*$/)
+    expect(f).toMatch(line)
     expect(f).not.toContain("…\n")
   }
 })
@@ -1261,4 +1268,129 @@ test("in the narrow list a long mark keeps to its share: the key and the title k
   const row = f.split("\n").find((l) => l.includes("Stuck at a prompt"))!
   expect(row).toMatch(/^\s+DEV-1103 Stuck at a prompt\s+⚠ prompt\s*$/)
   for (const l of f.split("\n")) expect(Bun.stringWidth(l.trimEnd())).toBeLessThanOrEqual(60)
+})
+
+// ---- DEV-10160: nits from driving the screen at 80×24 and at 40–120 columns
+
+/** `frame` with typed text ({ type }) among the keys, and the App's other props (openUrl). */
+async function typed(width: number, height: number, steps: (string | { type: string })[], made = filled(), props: { openUrl?: (url: string) => boolean } = {}) {
+  const { store, watcher, actions } = made
+  const s = await testRender(<App store={store} watcher={watcher} actions={actions} config={config} {...props} />, { width, height })
+  for (const k of steps) {
+    await act(async () => {
+      if (typeof k !== "string") await s.mockInput.typeText(k.type)
+      else if (k === "return") s.mockInput.pressEnter()
+      else if (k === "settle") await new Promise((r) => setTimeout(r, 30)) // the board answers in the background
+      else if (k === "escape") {
+        s.mockInput.pressEscape()
+        await new Promise((r) => setTimeout(r, 50))
+      } else s.mockInput.pressKey(k)
+    })
+    await s.renderOnce()
+  }
+  await s.renderOnce()
+  const out = s.captureCharFrame()
+  s.renderer.destroy()
+  return out
+}
+
+test("the split needs 16 rows: below, s says so and the board stays whole; the thread's rule names its issue", async () => {
+  const small = await frame(80, 12, ["b", "l", "s"])
+  console.log(small)
+  expect(small).toContain("✕ the split needs 16 rows; this terminal has 12")
+  expect(small).toContain("◐ In Progress")
+  expect(small).not.toContain("Message claude…")
+  const split = await frame(80, 16, ["b", "l", "s"])
+  console.log(split)
+  expect(split).toMatch(/─ DEV-3 {2}Message field keeps history ─+/)
+  expect(split).toContain("◐ In Progress")
+  expect(split).toMatch(/\n h\/j\/k\/l move · enter open/) // the hint line is its own
+})
+
+test("a thread's title is cut with an ellipsis to the room the top line's right side leaves", async () => {
+  const made = filled()
+  made.store.put(old("7", "Waits for you after the reviewer approves and the landing has to wait for a turn", { project: "screen", status: "todo" }))
+  const g = await typed(80, 16, ["/", { type: "7" }, "return", "return"], made)
+  console.log(g)
+  const top = g.split("\n")[0]!
+  expect(top).toMatch(/^ DEV-7 {2}Waits for you after the.*…  ● 2 need you/)
+  expect(Bun.stringWidth(top.trimEnd())).toBeLessThanOrEqual(79)
+})
+
+test("a folded preview is cut to the room left of the scrollbar, so it never wraps", async () => {
+  const made = filled()
+  const long = "Approved and merged: issue-1107 rebased onto main, the tests passed, and main moved forward to the new tip of the branch"
+  for (let k = 0; k < 8; k++) made.store.put(message(String(50 + k), "4", `${long} ${k}`, { author: "claude", kind: "summary" }, { createdAt: ago(HOUR) }))
+  const f = await frame(80, 20, ["j", "return"], made)
+  console.log(f)
+  const lines = f.split("\n")
+  for (const [k, l] of lines.entries()) if (l.includes("▸ summary")) expect(lines[k + 1]!.replace(/[█▄▀]/g, "").trim(), l).toBe("")
+})
+
+test("gg and G go to a long thread's top and bottom", async () => {
+  const made = filled()
+  for (let k = 0; k < 40; k++) made.store.put(message(String(100 + k), "3", `reply number ${k}`, { author: "claude" }, { createdAt: ago(HOUR) }))
+  const bottom = await frame(80, 20, ["return"], made)
+  expect(bottom).toContain("reply number 39")
+  expect(bottom).not.toContain("Message field keeps history\n")
+  const top = await frame(80, 20, ["return", "g", "g"], made)
+  console.log(top)
+  expect(top).toMatch(/jacob {2}1h[ █]*\n\s*Message field keeps history/)
+  expect(top).not.toContain("reply number 39")
+  expect(await frame(80, 20, ["return", "g", "g", "G"], made)).toContain("reply number 39")
+})
+
+test("gx opens the newest link, then the next of that message; with none it says so", async () => {
+  const made = filled()
+  made.store.put(message("60", "3", "See [the docs](https://example.com/docs/page) and https://example.com/two.", { author: "claude" }, { createdAt: ago(HOUR) }))
+  const opened: string[] = []
+  const openUrl = (u: string) => (opened.push(u), true)
+  const f = await typed(100, 20, ["return", "g", "x", "g", "x"], made, { openUrl })
+  console.log(f)
+  expect(opened).toEqual(["https://example.com/docs/page", "https://example.com/two"])
+  expect(f).toContain("› opened https://example.com/two (2 of 2: gx for the next)")
+  expect(await typed(100, 20, ["j", "return", "g", "x"], filled(), { openUrl })).toContain("› no message here has a link")
+})
+
+test("a Done card has no agent mark, and < > on it say why it doesn't move, on two lines when long", async () => {
+  const made = filled()
+  made.store.relabel("5", { agent: "haiku" })
+  const board = await frame(120, 16, ["b"], made)
+  expect(board).toMatch(/DEV-5 +\n/)
+  expect(board).not.toContain("◇ haiku")
+  const f = await frame(60, 20, ["b", "j", "j", "j", ">"], made)
+  console.log(f)
+  const end = f.trimEnd().split("\n").slice(-2)
+  expect(end[0]).toMatch(/^ ✕ DEV-5 is done and can't reopen: write in its thread, or/)
+  expect(end[1]).toMatch(/^ make a follow-up issue/)
+})
+
+test("Home at 40 columns keeps the titles and drops the state text", async () => {
+  const f = await frame(40, 16)
+  console.log(f)
+  expect(f).toMatch(/DEV-3 Message field/)
+  expect(f).toMatch(/DEV-4 Empty states/)
+  expect(f).not.toContain("your turn")
+})
+
+test("r's highlight shows its own keys on the bottom line", async () => {
+  const made = filled()
+  made.store.relabel("4", { parent: "2" })
+  const f = await frame(100, 20, ["j", "return", "r"], made)
+  expect(f).toContain("r next · enter opens it · esc lets go")
+})
+
+test("/move todo on a Done issue says why it stays; /changes outside his review isn't posted, and isn't offered", async () => {
+  const done = await typed(100, 20, ["b", "l", "l", "l", "return", "i", { type: "/move todo" }, "return", "settle"])
+  console.log(done)
+  expect(done).toContain("✕ DEV-5 is done, and a done issue can't reopen: make a follow-up issue")
+  expect(done).not.toContain("→ Todo")
+  const made = filled()
+  const changes = await typed(100, 20, ["return", "i", { type: "/changes do it again" }, "return", "settle"], made)
+  console.log(changes)
+  expect(changes).toContain("✕ /changes: DEV-3 isn't in your review, so there are no changes to ask for")
+  expect(made.store.posted).toEqual([])
+  const menu = await typed(100, 20, ["return", "i", { type: "/" }])
+  expect(menu).toContain("/move <status>")
+  expect(menu).not.toContain("/changes")
 })

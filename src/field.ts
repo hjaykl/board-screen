@@ -117,6 +117,7 @@ export type FieldContext = {
   profiles: string[]
   issue: Issue | null // the thread's issue
   harness: string | null // its agent's harness (claude, pi), when it has one
+  hide?: string[] // the screen's commands that don't apply to the issue, left out of the menu (DEV-10160)
 }
 
 const STATUS_WORDS: Status[] = ["backlog", "todo", "progress", "review", "done"]
@@ -152,7 +153,7 @@ const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
 export function suggest(tok: Token, ctx: FieldContext, max = 6): Suggestion[] {
   const q = tok.query.toLowerCase()
   if (tok.kind === "/") {
-    const own = SCREEN_COMMANDS.map((c) => ({ ...c, about: c.about }))
+    const own = SCREEN_COMMANDS.filter((c) => !ctx.hide?.includes(c.name))
     const agent = (ctx.harness && AGENT_COMMANDS[ctx.harness]) || []
     const all = [...own, ...agent.map((c) => ({ ...c, about: `${c.about} · to ${ctx.issue?.agent ?? "the agent"}` }))]
     return all

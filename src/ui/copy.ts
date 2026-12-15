@@ -6,7 +6,8 @@
 // drawn with selectable={false}, so it is never part of a selection. A thread message is a box
 // with the id `msg:<id>`; when the selection covers all of its body, its Markdown source is copied
 // in place of the rendered text. Likewise a text cut to fit (a card's title) has the id
-// `title:<issue id>`, and selecting all of it copies the whole title.
+// `title:<issue id>`, and selecting all of it copies the whole title (the top line's key and title,
+// `title:head:<issue id>`, both).
 
 import type { Renderable, Selection } from "@opentui/core"
 import { spawnSync } from "node:child_process"
@@ -14,6 +15,8 @@ import { spawnSync } from "node:child_process"
 export const MSG = "msg:"
 export const MSG_HEAD = "msghead:"
 export const TITLE = "title:"
+/** A thread's key and title on the top line, cut to fit: selecting all of it copies both whole. */
+export const HEAD = "title:head:"
 
 type Chunk = { text: string; top: number; bottom: number; left: number; prose: boolean; msg?: Renderable }
 

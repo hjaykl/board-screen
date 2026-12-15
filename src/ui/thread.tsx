@@ -12,6 +12,7 @@ import { statusName } from "./board"
 import { BOLD, SPIN, fit, keyWidth, pad, t } from "./theme"
 import { Suggestions, type Popup } from "./field"
 import { Markdown } from "./markdown"
+import { reviewNumber } from "../review"
 import { MSG, MSG_HEAD } from "./copy"
 import type { Mode, Relation } from "./view"
 
@@ -57,7 +58,7 @@ export function Thread(p: {
   const { issue, live, reviewing } = p
   const replies = p.store.replies(issue.id)
   const reviewer = p.store.labelOf(issue.id, "reviewer") ?? "reviewer"
-  const round = p.store.labelOf(issue.id, "review.round")
+  const number = reviewNumber(replies ?? []) // the review under way: one more than the verdicts so far (DEV-10160)
   const state = issue.merging
     ? { s: `${SPIN[p.frame % SPIN.length]} merging: rebase onto main, tests, fast-forward`, c: t.working }
     : live?.state === "blocked"
@@ -65,7 +66,7 @@ export function Thread(p: {
       : reviewing?.state === "blocked"
       ? { s: `⚠ ${reviewer} waits in its tab (${issue.key} review): ${reviewing.msg ?? "a question"}`, c: t.you }
       : reviewing
-      ? { s: `${SPIN[p.frame % SPIN.length]} ${reviewer} reviewing${round ? ` (review ${round})` : ""} · ${ago(new Date(reviewing.since).toISOString())}`, c: t.working }
+      ? { s: `${SPIN[p.frame % SPIN.length]} ${reviewer} reviewing (review ${number}) · ${ago(new Date(reviewing.since).toISOString())}`, c: t.working }
       : live?.state === "working"
       ? { s: `${SPIN[p.frame % SPIN.length]} ${issue.agent} working · ${ago(new Date(live.since).toISOString())}`, c: t.working }
       : issue.status === "review" && issue.review === "team"
@@ -83,7 +84,7 @@ export function Thread(p: {
       : issue.stuck?.kind === "stopped"
         ? { s: `● ${issue.agent ?? "its agent"} stopped without handing off · write to it`, c: t.you }
       : issue.waitingYou || (issue.status === "review" && issue.review !== "agent")
-        ? { s: issue.status === "review" ? "● your review · a approve · x request changes · gd diff · write to ask" : "● your turn", c: t.you }
+        ? { s: issue.status === "review" ? "● your review" : "● your turn", c: t.you } // the keys are on the bottom line (DEV-10160)
         : live && live.state !== "gone"
           ? { s: `◇ ${issue.agent} · ${live.state}`, c: t.dim }
           : issue.agent
@@ -91,14 +92,20 @@ export function Thread(p: {
             : { s: "no agent · A assigns one", c: t.dim }
   // Jacob's approval, standing through a fix (src/approval.ts): a landing under way says enough.
   const approved = issue.approved && !issue.merging && (issue.status === "progress" || issue.status === "review") ? ` · ✓ your approval stands (${clock(issue.approved)})` : ""
+  // One line, cut to the pane: at 80 columns it wrapped onto a second (DEV-10160).
+  const where = `${statusName(issue.status)} · ${issue.project ?? (issue.parent ? p.byId.get(issue.parent)?.project : null) ?? "no project"} · ${p.diff ? `${p.diff} · ` : ""}`
+  const room = p.width - 2
+  const cut = (x: string, w: number) => (Bun.stringWidth(x) <= w ? x : fit(x, w))
+  const stateS = cut(state.s, room - Bun.stringWidth(where))
+  const approvedS = cut(approved, room - Bun.stringWidth(where) - Bun.stringWidth(stateS))
   const typing = p.mode === "insert"
   const long = typing ? lengthNote(p.length) : null
   return (
     <box flexDirection="column" flexGrow={1}>
-      <text flexShrink={0} selectable={false}>
-        <span fg={t.dim}>{`${statusName(issue.status)} · ${issue.project ?? (issue.parent ? p.byId.get(issue.parent)?.project : null) ?? "no project"} · ${p.diff ? `${p.diff} · ` : ""}`}</span>
-        <span fg={state.c}>{state.s}</span>
-        {approved ? <span fg={t.dim}>{approved}</span> : null}
+      <text flexShrink={0} height={1} selectable={false}>
+        <span fg={t.dim}>{where}</span>
+        <span fg={state.c}>{stateS}</span>
+        {approvedS ? <span fg={t.dim}>{approvedS}</span> : null}
       </text>
       <Relations relations={p.relations} at={p.relAt} byId={p.byId} store={p.store} width={p.width} />
       <box height={1} flexShrink={0} />
@@ -213,7 +220,7 @@ export function Event({ item, open, on, width }: { item: Extract<ThreadItem, { t
           <text fg={t.faint} selectable={false}>{` · ${clock(r.at)}`}</text>
         </box>
         {fold && !open ? (
-          <text fg={t.dim} selectable={false} paddingLeft={2}>{fit(`▸ ${fold.label}${preview}`, width - (on ? 19 : 5)) + (on ? "  enter opens" : "")}</text>
+          <text fg={t.dim} selectable={false} paddingLeft={2}>{fit(`▸ ${fold.label}${preview}`, width - 6 - (on ? 13 : 0)) + (on ? "  enter opens" : "")}</text>
         ) : null}
         {fold && open ? (
           <box flexDirection="column" paddingLeft={2}>

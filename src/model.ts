@@ -283,13 +283,15 @@ export function blockerChoices(issues: Issue[], self: Issue, query: string, max 
   return [...mine, ...rest].slice(0, max)
 }
 
-/** Whether an issue matches a search, as / and the B picker take one: a number (`12`, `#12`,
- *  `DEV-12`) matches the key's digits from the start, words match the key and title, each
- *  somewhere, case aside. An empty search matches everything. */
+/** Whether an issue matches a search, as / and the B picker take one: a number marked as one (`#12`,
+ *  `DEV-12`) matches the key's digits from the start; bare digits (`404`) match those or the title
+ *  ("Fix 404 page", DEV-10160); words match the key and title, each somewhere, case aside. An empty
+ *  search matches everything. */
 export function matchesQuery(i: Issue, query: string): boolean {
-  const q = query.trim().toLowerCase().replace(/^[a-z]+-(?=\d)/, "")
+  const raw = query.trim().toLowerCase()
+  const q = raw.replace(/^[a-z]+-(?=\d)/, "")
   if (!q) return true
-  if (/^#?\d+$/.test(q)) return i.id.startsWith(q.replace("#", ""))
+  if (/^#?\d+$/.test(q)) return i.id.startsWith(q.replace("#", "")) || (q === raw && i.title.toLowerCase().includes(q))
   const t = `${i.key} ${i.title}`.toLowerCase()
   return q.split(/\s+/).every((w) => t.includes(w))
 }

@@ -1,7 +1,7 @@
 // The message field's keys and its suggestion list. The App's key handler runs before the text
 // area's, so it asks `onKey` first while Jacob types: up/down walk the history at the field's top
 // and bottom lines, and while a list of @ or / suggestions is open, up/down (ctrl+p/n) choose,
-// tab or enter take one and esc closes it.
+// tab or enter take one (enter sends one already typed in full) and esc closes it.
 
 import type { KeyEvent, TextareaRenderable } from "@opentui/core"
 import { useMemo, useRef, useState } from "react"
@@ -46,7 +46,11 @@ export function useField(ref: React.RefObject<TextareaRenderable | null>, ctx: F
     const down = name === "down" || (key.ctrl && name === "n")
     if (popup) {
       if (up || down) setAt((popup.at + (up ? -1 : 1) + popup.items.length) % popup.items.length)
-      else if (name === "tab" || (name === "return" && !key.shift && !key.meta)) {
+      else if (name === "return" && !key.shift && !key.meta && complete(ta.plainText, tok!, popup.items[popup.at]!)) {
+        // Already typed in full, with nothing to follow it: enter sends it, not a second time (DEV-10160).
+        setTok(null)
+        return false
+      } else if (name === "tab" || (name === "return" && !key.shift && !key.meta)) {
         const r = accept(ta.plainText, tok!, popup.items[popup.at]!)
         set(r.text, r.cursor)
         setTok(null)
@@ -71,6 +75,12 @@ export function useField(ref: React.RefObject<TextareaRenderable | null>, ctx: F
   }
 
   return { popup, length, sync, onKey, history: hist, close: () => setTok(null) }
+}
+
+/** Whether the token is the suggestion as it is, and the suggestion takes nothing after it (`/review`,
+ *  `@DEV-12`, but not `/move`, which wants a status): taking it would change nothing. */
+function complete(text: string, tok: Token, s: Suggestion): boolean {
+  return text.slice(tok.start, tok.end) === s.insert.trim() && s.label === s.insert.trim()
 }
 
 /** The text area counts one cell per newline and per column; this is the offset of a JS index in

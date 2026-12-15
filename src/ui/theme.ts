@@ -31,6 +31,25 @@ export function fit(s: string, w: number): string {
   return out + "…"
 }
 
+/** `s` on at most `lines` lines of `w` cells, broken at a space where it can be, the last line cut
+ *  with an ellipsis (fit). */
+export function wrap(s: string, w: number, lines: number): string {
+  const out: string[] = []
+  let rest = s.replace(/\s+/g, " ").trim()
+  while (out.length < lines - 1 && Bun.stringWidth(rest) > w) {
+    let cut = ""
+    for (const ch of rest) {
+      if (Bun.stringWidth(cut + ch) > w) break
+      cut += ch
+    }
+    const space = cut.lastIndexOf(" ")
+    const line = space > w / 2 ? cut.slice(0, space) : cut
+    out.push(line)
+    rest = rest.slice(line.length).trimStart()
+  }
+  return [...out, fit(rest, w)].join("\n")
+}
+
 export const pad = (s: string, w: number) => s + " ".repeat(Math.max(0, w - Bun.stringWidth(s)))
 
 /** How wide a column of issue keys is: the longest key in it and a space. A fixed width ran the key

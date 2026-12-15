@@ -21,6 +21,10 @@ and then:
 - **approved, changes at review 2, or no clear verdict:** it comes to Jacob (`● you`, In Review,
   `review=you`): his review, below.
 
+Those are rounds, which start again at 1 after Jacob's `x` or a landing that failed. The thread
+numbers reviews through the issue's life instead (`✓ claude approved (review 3)`, label `number`),
+so a third review doesn't read "review 1" again (DEV-10160).
+
 An approval with anything under its verdict line (what the reviewer checked, a non-blocking
 finding) also goes to the worker, as information: "approved, with a note", told no action is
 needed, not to commit, and not to file remarks marked not blocking; only a real problem the note

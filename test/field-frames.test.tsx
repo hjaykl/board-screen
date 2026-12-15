@@ -90,7 +90,7 @@ test("a /command leaves typing: /review that's refused says why, and the keys ar
   const f = await writing([{ type: "/review " }, "return", "refused"])
   expect(f).toContain("✕ DEV-3's folder isn't a git repo, so there's no diff to review")
   const after = await writing([{ type: "/review " }, "return", "refused", "j"])
-  expect(after).toContain("i write · a approve") // not "enter send": the keys are the thread's
+  expect(after).toContain("i write · gt agent's tab") // not "enter send": the keys are the thread's
 })
 
 test("a command that can't be read stays to be fixed, and the next key clears its note", async () => {
@@ -101,4 +101,12 @@ test("a command that can't be read stays to be fixed, and the next key clears it
   expect(fixing).not.toContain("move to what?")
   expect(fixing).toContain("/move nonsensex")
   expect(fixing).toContain("esc stop typing")
+})
+
+test("/review typed in full runs on the first enter; /move still takes its suggestion first (DEV-10160)", async () => {
+  const f = await writing([{ type: "/review" }, "return", "refused"])
+  expect(f).toContain("✕ DEV-3")
+  const move = await writing([{ type: "/move" }, "return"])
+  expect(move).toContain("/move ")
+  expect(move).not.toContain("✕ move to what?")
 })

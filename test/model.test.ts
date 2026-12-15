@@ -145,6 +145,13 @@ describe("the filter row", () => {
     for (const q of ["2", "93", "filter sort"]) expect(matchesQuery(i, q)).toBe(false)
   })
 
+  test("bare digits match the title too; a number marked as one (#, DEV-) only the key (DEV-10160)", () => {
+    const page = issue("7", "Fix 404 page")
+    expect(matchesQuery(page, "404")).toBe(true)
+    expect(matchesQuery(issue("404", "Something else"), "404")).toBe(true)
+    for (const q of ["#404", "DEV-404"]) expect(matchesQuery(page, q)).toBe(false)
+  })
+
   test("team, project and repo each narrow it; a sub-issue takes its parent's project and repo", () => {
     const parent = issue("1", "Parent", { project: "screen", repo: "board-screen" })
     const child = issue("2", "Child", { parent: "1" })

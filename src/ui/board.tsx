@@ -119,7 +119,8 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   // In review with nothing else to say: the reviewer's verdict is the mark. Beside another it was a
   // second mark, which the brief rules out (DEV-10158); Home and the thread still show it.
   if (i.status === "review" && verdict) return { s: verdict.s, c: verdict.verdict === "approve" ? t.working : t.you, live: true }
-  if (i.agent) return { s: `◇ ${i.agent}`, c: t.dim }
+  // A finished issue has nothing to say (the brief's mark table, DEV-10160).
+  if (i.agent && i.status !== "done" && i.status !== "canceled") return { s: `◇ ${i.agent}`, c: t.dim }
   return { s: "", c: t.dim }
 }
 

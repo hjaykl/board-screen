@@ -14,7 +14,7 @@ test("the README's Keys table is the table's", () => {
 })
 
 test("every line of hints offers only keys dispatched where it is shown", () => {
-  const lines: Line[] = ["home", "board", "backlog", "thread", "changes", "insert", "new", "pick", "blockers", "search", "filter", "help", "confirm"]
+  const lines: Line[] = ["home", "board", "backlog", "thread.review", "thread.working", "thread.planning", "thread.done", "thread.relation", "thread.other", "changes", "insert", "new", "pick", "blockers", "search", "filter", "help", "confirm"]
   for (const line of lines) for (const split of [false, true]) expect(hintLine(line, split)).not.toBe("")
 })
 
@@ -25,7 +25,7 @@ test("the hints say what they said before the table", () => {
   expect(hints(home, "normal", false, false)).toBe("j/k move · enter open · a approve · gd diff · b board · / search · c new issue · ? keys · q quit")
   expect(hints(board, "normal", false, false)).toBe("h/j/k/l move · enter open · za fold · / search · f filter · [ ] tabs · s split · c new · C sub-issue · A assign · < > move · ? keys")
   expect(hints(backlog, "normal", true, false)).toBe("j/k move · enter open · za fold · / search · f filter · [ ] tabs · tab thread · s zoom · c new · C sub-issue · A assign · > to todo · ? keys")
-  expect(hints(board, "normal", true, true)).toBe("i write · a approve · x request changes · gd diff · esc back · ? keys")
+  expect(hints(board, "normal", true, true)).toBe("i write · A assign · j/k scroll · r relations · ? keys")
   expect(hints(board, "insert", false, false, true)).toBe("write what to change · enter sends it (back to In Progress) · ctrl+g editor · esc cancel")
   expect(hints(board, "insert", false, false)).toBe("enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing")
   expect(hints(board, "filter", false, false)).toBe("j/k choose · h/l team, project, repo · x all · enter done")
@@ -86,4 +86,24 @@ test("g and z start a sequence; after g a key that makes none is itself, after z
   expect(press(thread, key("a"), "z")).toBeNull() // no folds in a thread
   expect(press(thread, key("d", { ctrl: true }), "z")).toBeNull()
   expect(press(thread, key("escape"), "z")).toEqual({ action: "escape" })
+})
+
+test("a thread's hints are the few its issue's state calls for, ? keys last, and fit 80 columns (DEV-10160)", () => {
+  const thread = { kind: "thread", id: "1" } as const
+  const at = (a: Parameters<typeof hints>[5]) => hints(thread, "normal", false, false, false, a)
+  expect(at("review")).toBe("a approve · x request changes · gd diff · i write · j/k scroll · ? keys")
+  expect(at("working")).toBe("i write · gt agent's tab · gd diff · R review · [ ] prev/next · ? keys")
+  expect(at("planning")).toBe("A assign · i write · B blockers · C sub-issue · < > move · ? keys")
+  expect(at("done")).toBe("i write · y copy · j/k scroll · [ ] prev/next · ? keys")
+  expect(at("relation")).toBe("r next · enter opens it · esc lets go")
+  for (const a of ["review", "working", "planning", "done", "relation", "other"] as const) expect(at(a).length).toBeLessThanOrEqual(78)
+  // The split's thread: [ ] are the board's tabs there.
+  expect(hints({ kind: "board", project: null, tab: "board" }, "normal", true, true, false, "done")).toBe("i write · y copy · j/k scroll · ? keys")
+})
+
+test("gg and G take a thread to its top and bottom; gx opens a link (DEV-10160)", () => {
+  const thread = ["anywhere", "thread", "issue"] as const
+  expect(press(thread, key("g"), "g")).toEqual({ action: "threadTop" })
+  expect(press(thread, key("g", { shift: true }), "")).toEqual({ action: "threadBottom" })
+  expect(press(thread, key("x"), "g")).toEqual({ action: "openLink" })
 })

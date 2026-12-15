@@ -15,8 +15,14 @@ export type KeyEvent = { name: string; ctrl?: boolean; shift?: boolean }
  *  `always` works in every mode. */
 export type MapName = "always" | "anywhere" | "home" | "boardview" | "board" | "thread" | "issue" | Exclude<Mode, "normal">
 
+/** A thread's line of hints, by what the issue is at (DEV-10160): every key of a thread was ~200
+ *  characters, cut at every width, and the keys a review needs fell off the end. `review`: in Jacob's
+ *  review; `working`: an agent has it; `planning`: Backlog or Todo with no agent; `done`; `relation`:
+ *  r has highlighted a relation line; `other`: anything else. */
+export type ThreadAt = "review" | "working" | "planning" | "done" | "relation" | "other"
+
 /** A bottom line of hints: one per view, and one per mode. */
-export type Line = "home" | "board" | "backlog" | "thread" | "changes" | Exclude<Mode, "normal" | "stopped">
+export type Line = "home" | "board" | "backlog" | `thread.${ThreadAt}` | "changes" | Exclude<Mode, "normal" | "stopped">
 
 type Row = {
   /** The key as Help and the README show it. */
@@ -56,7 +62,7 @@ export const KEYS = [
       { label: "gh", does: "Home", keys: { gh: "home" } },
       { id: "search", label: "/", does: "search issues (esc drops the search)", hint: "/ search", keys: { "/": "search" } },
       { id: "help", label: "?", does: "these keys", hint: "? keys", keys: { "?": "help" } },
-      { id: "back", label: "esc", does: "back", hint: "esc back", keys: { escape: "escape" } },
+      { id: "back", label: "esc", does: "back", hint: ({ line }) => (line === "thread.relation" ? "esc lets go" : "esc back"), keys: { escape: "escape" } },
       { id: "quit", label: "q", does: "back, or quit at Home", hint: "q quit", keys: { q: "q" } },
       { label: "ctrl+c", does: "quit", on: "always", keys: { "ctrl+c": "quit" } },
       { label: "gr", does: "restart the runner", keys: { gr: "restartRunner" } },
@@ -125,11 +131,14 @@ export const KEYS = [
       { id: "changes", label: "x", does: "request changes (back to In Progress)", hint: "x request changes", keys: { x: "requestChanges" } },
       { id: "scroll", label: "j k", does: "scroll", hint: "j/k scroll", keys: { j: "scrollDown", down: "scrollDown", k: "scrollUp", up: "scrollUp" } },
       { label: "ctrl+d/u", does: "scroll half a page down, up", keys: { "ctrl+d": "pageDown", "ctrl+u": "pageUp" } },
-      { id: "step", label: "[ ]", does: "previous, next issue", hint: "[ ] prev/next", keys: { "[": "prevIssue", "]": "nextIssue" } },
+      { label: "gg G", does: "the top, the bottom", keys: { gg: "threadTop", G: "threadBottom" } },
+      // [ ] are the board's tabs in the split, so the split's thread doesn't offer them.
+      { id: "step", label: "[ ]", does: "previous, next issue", hint: ({ split }) => (split ? null : "[ ] prev/next"), keys: { "[": "prevIssue", "]": "nextIssue" } },
       { id: "messages", label: "{ }", does: "focus the previous, next message", hint: "{ } messages", keys: { "{": "prevMessage", "shift+[": "prevMessage", "}": "nextMessage", "shift+]": "nextMessage" } },
       { id: "copy", label: "y", does: "copy the focused message (else the newest)", hint: "y copy", keys: { y: "copyMessage" } },
-      { id: "relations", label: "r", does: "walk its Part of, Sub-issues, Blocked by and Blocks lines", hint: "r sub-issues & blockers, enter opens", keys: { r: "relation" } },
-      { label: "enter", does: "open the highlighted line's issue, or unfold the focused event; else write", keys: { return: "threadEnter" } },
+      { id: "relations", label: "r", does: "walk its Part of, Sub-issues, Blocked by and Blocks lines", hint: ({ line }) => (line === "thread.relation" ? "r next" : "r relations"), keys: { r: "relation" } },
+      { id: "thread.enter", label: "enter", does: "open the highlighted line's issue, or unfold the focused event; else write", hint: ({ line }) => (line === "thread.relation" ? "enter opens it" : null), keys: { return: "threadEnter" } },
+      { label: "gx", does: "open the focused message's link (else the newest one's); again for its next", keys: { gx: "openLink" } },
     ],
   },
   {
@@ -299,7 +308,13 @@ export function press(maps: readonly MapName[], key: KeyEvent, pending: string):
 // ends in `? keys` where `?` works, since Help lists every key at any size (DEV-1255, DEV-10579).
 const LINES: Record<Line, readonly (string | { say: string })[]> = {
   home: ["home.move", "home.open", "approve", "diff", "board", "search", "home.new", "help", "quit"],
-  thread: ["write", "approve", "changes", "diff", "back", "help"],
+  // A thread's: the few keys its issue's state calls for, ? keys for the rest (DEV-10160).
+  "thread.review": ["approve", "changes", "diff", "write", "scroll", "help"],
+  "thread.working": ["write", "tab", "diff", "review", "step", "help"],
+  "thread.planning": ["assign", "write", "blockers", "sub", "move", "help"],
+  "thread.done": ["write", "copy", "scroll", "step", "help"],
+  "thread.relation": ["relations", "thread.enter", "back"],
+  "thread.other": ["write", "assign", "scroll", "relations", "step", "help"],
   board: ["board.move", "board.open", "fold", "search", "filter", "tabs", "panes", "split", "board.new", "sub", "assign", "move", "help"],
   backlog: ["board.move", "board.open", "fold", "search", "filter", "tabs", "panes", "split", "board.new", "sub", "assign", "move", "help"],
   insert: ["send", "history", "mention", "command", "editor", "stop"],
@@ -318,9 +333,9 @@ const LINES: Record<Line, readonly (string | { say: string })[]> = {
 function linesMaps(line: Line, split: boolean): MapName[] {
   if (line === "home") return ["anywhere", "home", "issue"]
   if (line === "board" || line === "backlog") return ["anywhere", "boardview", "board", "issue"]
-  if (line === "thread") return ["anywhere", ...(split ? (["boardview"] as const) : []), "thread", "issue"]
+  if (line.startsWith("thread.")) return ["anywhere", ...(split ? (["boardview"] as const) : []), "thread", "issue"]
   if (line === "changes") return ["insert"]
-  return [line]
+  return [line as Exclude<Line, `thread.${ThreadAt}` | "home" | "board" | "backlog" | "changes">]
 }
 
 const rowsById = new Map(sections.flatMap((s) => s.rows.filter((r) => r.id).map((r) => [r.id!, { row: r, map: r.on ?? s.map }] as const)))
@@ -340,12 +355,12 @@ export function hintLine(line: Line, split = false): string {
   return said.filter((s) => s !== null).join(" · ")
 }
 
-/** The line for where Jacob is and what he is doing. */
-export function hints(view: View, mode: Mode, split: boolean, focusThread: boolean, changes = false): string {
+/** The line for where Jacob is and what he is doing; `at`, what a thread's issue is at. */
+export function hints(view: View, mode: Mode, split: boolean, focusThread: boolean, changes = false, at: ThreadAt = "other"): string {
   if (mode === "insert") return hintLine(changes ? "changes" : "insert")
   if (mode === "new" || mode === "pick" || mode === "blockers" || mode === "search" || mode === "filter") return hintLine(mode)
   if (view.kind === "home") return hintLine("home")
-  if (view.kind === "thread" || (split && focusThread)) return hintLine("thread", split && view.kind === "board")
+  if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)
 }
 

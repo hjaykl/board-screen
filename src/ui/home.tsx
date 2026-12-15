@@ -15,6 +15,9 @@ export function runnerMark(w: { runner: string; runnerFailing: string | null; ru
   return { text: w.runnerSince ? `runner up ${ago(new Date(w.runnerSince).toISOString(), now)}` : "runner up" }
 }
 
+/** The fewest cells a Needs-you row's title keeps before its state text is cut, then dropped. */
+const MIN_TITLE = 16
+
 export type ReviewRow = { summary: string | null; verdict: string | null; reviewer: string | null; diff: string | null }
 
 /** The screen's bottom line when it has something to say: a failure (✕, red) or a progress note
@@ -54,9 +57,13 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, heig
   const rowFacts = needs.map(facts)
   // A review's "what" is longer (verdict, diff size): with one in the list, every row gives it room;
   // so is why a Done issue isn't cleared up.
-  const whatW = rowFacts.some(Boolean) || needs.some((n) => n.kind === "leftover") ? Math.min(46, Math.max(24, Math.floor(w / 2) - 10)) : 24
+  const wantW = rowFacts.some(Boolean) || needs.some((n) => n.kind === "leftover") ? Math.min(46, Math.max(24, Math.floor(w / 2) - 10)) : 24
   const keyW = keyWidth(needs.map((n) => n.issue.key))
-  const titleW = w - 12 - keyW - whatW
+  // Narrow, the state gives way before the title: at 40 columns the title went and the state stayed,
+  // so a row said what was wrong but not with what (DEV-10160).
+  const room = w - 12 - keyW
+  const whatW = room - wantW >= MIN_TITLE ? wantW : room - MIN_TITLE >= 8 ? room - MIN_TITLE : 0
+  const titleW = room - whatW
   const besideAge = keyW + titleW + whatW + 1 // a row between its mark and its age
   const items: Item[] = []
   if (needs.length + alerts.length === 0) items.push({ lines: 1, counts: false, draw: () => <text key="nothing" height={1} fg={t.dim}>  Nothing. Agents are working or idle.</text> })

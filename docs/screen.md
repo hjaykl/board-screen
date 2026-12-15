@@ -30,7 +30,29 @@ approval standing through a fix (DEV-10841): a dim `✓ you` after the mark, sin
 will merge without asking him again once the reviewer passes it. It shows only when it fits whole.
 
 In the grouped list (below 80 columns) the mark keeps to the cells after the title, so a long one
-never takes the key's or the title's room.
+never takes the key's or the title's room. A Done or canceled card has no mark from its agent
+(`◇ haiku`): a finished issue has nothing to say (DEV-10160).
+
+At 40 columns a Needs-you row keeps its title and gives up its state text (`your turn`, `review · ✓ pi
+approved`) first: the title says what the issue is.
+
+## The thread and the split
+
+A thread's top line is its key and title, the title cut with `…` to the room the right-hand side
+(what needs Jacob, the runner) leaves. Under it, the state line is one line, cut to the pane: in his
+review it says `● your review`, and the keys are on the bottom line. That line offers the few keys
+the issue's state calls for, then `? keys` for the rest (DEV-10160): in his review `a approve · x
+request changes · gd diff`, with an agent at work `gt agent's tab · gd diff · R review`, in Backlog or
+Todo with no agent `A assign · B blockers · C sub-issue · < > move`, Done `y copy`; while `r` has a
+relation line highlighted, `r next · enter opens it · esc lets go`. `gg` and `G` go to the thread's
+top and bottom; `gx` opens a link of the focused message (`{` `}`), else of the newest message with
+one, and again opens that message's next link.
+
+The split (`s`) needs 16 rows: below that, `s` says so and the view stays whole. Its rule names the
+lower pane's issue (`─ DEV-3  Its title ───`), so moving the selection says what the thread below is.
+
+A note on the bottom line (`› approved DEV-12: merging`) goes after 5 seconds, so it doesn't outlive
+what it said; a failure (`✕ …`) stays until the next key, and one too long for the line takes two.
 
 ## Sub-issues
 
@@ -77,7 +99,8 @@ project all · repo all`, and the search when there is one, with how many it fou
 other tab has: `2 found · 1 in the backlog`).
 
 - `/` searches, at the foot like vim's, filtering as it's typed: a number (`92`, `DEV-92`) matches
-  keys from the start, words match the title, each somewhere. `enter` keeps it, `esc` drops it, and
+  keys from the start, and bare digits the title too (`404` finds `Fix 404 page`, DEV-10160); words
+  match the title, each somewhere. `enter` keeps it, `esc` drops it, and
   `esc` on the board drops a kept one before it goes back. From Home it searches all issues; from a
   thread, the board it was opened from. `[` `]` in a thread walk only what's shown.
 - `f` changes the row: `h/l` picks team, project or repo, `j/k` walks its values (applied as it
@@ -105,7 +128,11 @@ before, `↓` at its bottom line the next, then what was being written. `@DEV-12
 the board keeps the words as written, and the agent's copy gets a line saying what the issue is.
 
 `/agent [profile]`, `/move <status>`, `/edit`, `/review` and `/changes <what>` are the screen's
-(`/MOVE d` is `/move done`: case doesn't matter, and a status's first letter will do). The agent's own
+(`/MOVE d` is `/move done`: case doesn't matter, and a status's first letter will do). The `/` menu
+offers `/review` only In Progress and In Review, and `/changes` only in Jacob's review; typed
+anyway, `/changes` elsewhere says there's nothing to change rather than posting the words as a
+message (DEV-10160). `enter` on a suggestion takes it, unless it is already typed in full and takes
+nothing after it (`/review`, `@DEV-12`): then it sends. The agent's own
 (`/model opus`, `/effort high`, `/compact`, and any other `/word` on its own) go to its pane and are
 not put on the board. A `/word` the screen knows followed by words it doesn't take is a message:
 `/review the README too` is posted. An unlisted `/word` followed by words could be either, one of your

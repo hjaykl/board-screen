@@ -21,15 +21,15 @@ import { verdictMark } from "../events"
 import type { Store } from "../store"
 import type { Actions } from "../actions"
 import type { Watcher } from "../watch"
-import { BOLD, fit, t } from "./theme"
+import { BOLD, fit, t, wrap } from "./theme"
 import { command, forAgent, tooLong } from "../field"
 import { whyOf } from "../writes"
 import { useField } from "./field"
-import { MSG, TITLE, copiedNote, copyText, selectionText } from "./copy"
+import { HEAD, MSG, TITLE, copiedNote, copyText, selectionText } from "./copy"
 import { Board, ProjectHead, PROJECT_HEAD, Tabs } from "./board"
 import { Home, noteLine, runnerMark, type Note, type ReviewRow } from "./home"
 import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, Help, NEW_ISSUE, NewIssue, Picker, SearchField } from "./overlays"
-import { hintLine, hints, lookup, press, type Action, type KeyEvent, type MapName } from "./keys"
+import { hintLine, hints, lookup, press, type Action, type KeyEvent, type MapName, type ThreadAt } from "./keys"
 import { Thread } from "./thread"
 import { useBoard } from "./use-board"
 import { useFilter } from "./use-filter"
@@ -37,8 +37,13 @@ import { useHomeSelection } from "./use-home"
 import { useThreadFocus } from "./use-thread"
 import { TABS, type BoardView, type Mode, type Tab, type View } from "./view"
 
-/** `clipboard` puts copied text on the clipboard (tests pass their own); true if it took it. */
-export function App({ store, watcher, actions, config, history, clipboard }: { store: Store; watcher: Watcher; actions: Actions; config: Config; history?: History; clipboard?: (text: string) => boolean }) {
+/** The split needs this many rows; below it, the board is drawn alone and `s` says why (DEV-10160):
+ *  at 12 its thread had no room for a message, and its panes drew over each other. */
+const SPLIT_ROWS = 16
+
+/** `clipboard` puts copied text on the clipboard, `openUrl` opens a link (tests pass their own); true
+ *  if it took it. */
+export function App({ store, watcher, actions, config, history, clipboard, openUrl }: { store: Store; watcher: Watcher; actions: Actions; config: Config; history?: History; clipboard?: (text: string) => boolean; openUrl?: (url: string) => boolean }) {
   useSyncExternalStore(store.subscribe, () => store.version)
   useSyncExternalStore(watcher.subscribe, () => watcher.version)
   const renderer = useRenderer()
@@ -47,7 +52,8 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
   const [stack, setStack] = useState<View[]>([{ kind: "home" }])
   const view = stack[stack.length - 1]!
   const [mode, setMode] = useState<Mode>("normal")
-  const [split, setSplit] = useState(false)
+  const [splitOn, setSplit] = useState(false)
+  const split = splitOn && height >= SPLIT_ROWS
   const [focusThread, setFocusThread] = useState(false)
   const [pick, setPick] = useState<{ id: string; at: number } | null>(null) // the A picker: whose agent, the highlighted profile
   const [note, setNote] = useState<Note | null>(null)
@@ -110,7 +116,7 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
   const reading = threadIssue && mode !== "help" && (view.kind === "thread" || focusThread) && (store.replies(threadIssue.id) ?? []).some((r) => r.agent) ? threadIssue.id : null
   const sawAnswer = () => void (reading && threadIssue && actions.seen(threadIssue))
   useEffect(sawAnswer, [reading])
-  const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness }, history)
+  const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness, hide: threadIssue ? notFor(threadIssue) : [] }, history)
 
   const go = (v: View) => setStack((s) => [...s, v])
   const back = () => {
@@ -140,6 +146,13 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
     if (noteTimer.current) clearTimeout(noteTimer.current)
     noteTimer.current = setTimeout(() => setNote((x) => (x === n ? null : x)), 2500)
   }
+  // A note says what just happened, so it goes after a while: `› approved QAA-1099: merging` was
+  // still there after the merge had failed (DEV-10160). A failure stays until the next key.
+  useEffect(() => {
+    if (!note || note.bad) return
+    const h = setTimeout(() => setNote((x) => (x === note ? null : x)), NOTE_MS)
+    return () => clearTimeout(h)
+  }, [note])
   const copy = (text: string) => {
     if (!text) return
     if ((clipboard ?? ((s) => copyText(s, (x) => renderer.copyToClipboardOSC52(x))))(text)) flash(copiedNote(text))
@@ -149,6 +162,7 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
   const sourceOf = useRef<(id: string) => string | null>(() => null)
   sourceOf.current = (id) => {
     if (id.startsWith(MSG)) return messages.find((m) => MSG + m.id === id)?.text ?? null
+    if (id.startsWith(HEAD)) return ((i) => (i ? `${i.key}  ${i.title}` : null))(byId.get(id.slice(HEAD.length)))
     if (id.startsWith(TITLE)) return byId.get(id.slice(TITLE.length))?.title ?? null
     return null
   }
@@ -169,7 +183,10 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
 
   const move = (i: Issue, dir: 1 | -1) => {
     const s = nextStatus(i.status, dir)
-    if (s !== i.status) void moveTo(i, s)
+    if (s !== i.status) return void moveTo(i, s)
+    // < > on a Done card did nothing and said nothing (DEV-10160).
+    if (i.status === "done") setNote({ text: `${i.key} is done and can't reopen: write in its thread, or make a follow-up issue`, bad: true })
+    else if (i.status === "canceled") setNote({ text: `${i.key} is canceled: it moves no further`, bad: true })
   }
   // Into Done asks first when the issue still waits on others, or its branch has work that isn't
   // on main. Only a yes moves it (and drops what it waits on).
@@ -313,6 +330,8 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
     const cmd = command(text, { profiles, harness })
     if (cmd?.kind === "bad") return setNote({ text: cmd.why, bad: true, typing: true })
     if (!cmd) return void post(threadIssue, raw, text, changes)
+    // /changes where there's no review of his to answer was posted as a plain message (DEV-10160).
+    if (cmd.kind === "screen" && cmd.name === "changes" && !hisReview(threadIssue)) return setNote({ text: `/changes: ${threadIssue.key} isn't in your review, so there are no changes to ask for · write to ${threadIssue.agent ?? "it"} instead`, bad: true, typing: true })
     if (cmd.kind === "screen" && cmd.name === "changes") return void post(threadIssue, raw, cmd.text, true)
     if (cmd.kind === "agent") return toAgent(threadIssue, raw, cmd.text)
     // "/review-pr 123" or "/tmp is full"? Only Jacob knows: asked while an agent runs to take it,
@@ -483,6 +502,18 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
   }
   const leftStopped = (i: Issue) => setNote({ text: `your message is on the board; ${revive!.resurrect ? "r resurrects" : "A re-assigns"} ${i.key}'s agent` })
   const write = () => (setChanges(false), setMode("insert"))
+  // gx: a link of the focused message, else of the newest message that has one; again, its next.
+  const linkAt = useRef<{ id: string; at: number } | null>(null)
+  const openLink = () => {
+    const m = msgFocus !== null ? messages[msgFocus] : messages.findLast((x) => linksIn(x.text).length)
+    const links = m ? linksIn(m.text) : []
+    if (!m || !links.length) return setNote({ text: msgFocus !== null ? "this message has no link · { } focuses another" : "no message here has a link" })
+    const at = linkAt.current?.id === m.id ? (linkAt.current.at + 1) % links.length : 0
+    linkAt.current = { id: m.id, at }
+    const url = links[at]!
+    const opened = (openUrl ?? openInBrowser)(url)
+    setNote(opened ? { text: `opened ${url}${links.length > 1 ? ` (${at + 1} of ${links.length}: gx for the next)` : ""}` } : { text: `couldn't open ${url}`, bad: true })
+  }
   const act: Record<Action, (key: KeyEvent) => void> = {
     quit,
     // anywhere
@@ -511,7 +542,11 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
     },
     newIssue: () => startNew(),
     // a board, either of the split's panes
-    split: () => (setSplit((s) => !s), setFocusThread(false)),
+    split: () => {
+      if (!split && height < SPLIT_ROWS) return setNote({ text: `the split needs ${SPLIT_ROWS} rows; this terminal has ${height}`, bad: true })
+      setSplit(!split)
+      setFocusThread(false)
+    },
     panes: () => void (split && setFocusThread((f) => !f)),
     // the board
     boardLeft: () => board.move(-1, 0),
@@ -541,6 +576,9 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
     scrollUp: () => scroll.current?.scrollBy(-1),
     pageDown: () => scroll.current?.scrollBy(0.5, "viewport"),
     pageUp: () => scroll.current?.scrollBy(-0.5, "viewport"),
+    threadTop: () => scroll.current?.scrollTo(0),
+    threadBottom: () => scroll.current?.scrollTo(scroll.current.scrollHeight),
+    openLink,
     prevIssue: () => step(-1),
     nextIssue: () => step(1),
     prevMessage: () => focus.stepMessage(-1),
@@ -659,28 +697,53 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
 
   // ---- drawing
 
+  // The top line's right-hand side: what needs Jacob, the feed, the runner, a new version.
+  const needCount = needs.length + watcher.alerts.length
+  const runnerM = runnerMark(watcher, view.kind === "home")
+  const right = [
+    { s: needCount ? `  ● ${needCount} need you` : "  nothing needs you", c: needCount ? t.you : t.dim },
+    ...(store.feed !== "live" ? [{ s: `  ◌ ${store.feed}`, c: t.bad }] : []),
+    ...(runnerM ? [{ s: `  ${runnerM.text}`, c: runnerM.bad ? t.bad : t.dim }] : []),
+    ...(watcher.newVersion ? [{ s: "  new version: reopen to update", c: t.you }] : []),
+  ]
+  const rightW = right.reduce((n, x) => n + Bun.stringWidth(x.s), 0)
   const header = (
     <box height={1} flexDirection="row" paddingLeft={1} paddingRight={1}>
-      <text fg={t.text} attributes={BOLD} flexShrink={view.kind === "board" ? 0 : 1}>
-        {crumbs(view, projects, byId, width)}
+      {/* A thread's title is cut to the room the right-hand side leaves, with an ellipsis (DEV-10160). */}
+      <text id={view.kind === "thread" ? HEAD + view.id : undefined} fg={t.text} attributes={BOLD} flexShrink={view.kind === "board" ? 0 : 1}>
+        {crumbs(view, projects, byId, width, width - 2 - rightW)}
       </text>
       {view.kind === "board" ? <Tabs at={view.tab} /> : null}
       <box flexGrow={1} />
       <text selectable={false}>
-        {"  "}
-        {needs.length + watcher.alerts.length ? <span fg={t.you}>● {needs.length + watcher.alerts.length} need you</span> : <span fg={t.dim}>nothing needs you</span>}
-        {store.feed !== "live" ? <span fg={t.bad}>{`  ◌ ${store.feed}`}</span> : ""}
-        {(() => {
-          const m = runnerMark(watcher, view.kind === "home")
-          return m ? <span fg={m.bad ? t.bad : t.dim}>{`  ${m.text}`}</span> : ""
-        })()}
-        {watcher.newVersion ? <span fg={t.you}>{"  new version: reopen to update"}</span> : ""}
+        {right.map((x) => (
+          <span key={x.s} fg={x.c}>
+            {x.s}
+          </span>
+        ))}
       </text>
     </box>
   )
 
+  // What a thread's issue is at, for its line of hints.
+  const threadAt: ThreadAt = !threadIssue
+    ? "other"
+    : relAt !== null
+      ? "relation"
+      : hisReview(threadIssue)
+        ? "review"
+        : threadIssue.status === "done" || threadIssue.status === "canceled"
+          ? "done"
+          : threadIssue.agent
+            ? "working"
+            : threadIssue.status === "backlog" || threadIssue.status === "todo"
+              ? "planning"
+              : "other"
+  // A failure too long for the line takes a second one rather than being cut (DEV-10160).
+  const noteText = status ? noteLine(status) : null
+  const footerH = status?.bad && noteText && Bun.stringWidth(noteText) > width - 2 ? 2 : 1
   const footer = (
-    <box height={1} paddingLeft={1}>
+    <box height={footerH} paddingLeft={1}>
       {mode === "confirm" && ask ? (
         <text fg={t.you} selectable={false}>{fit(`? ${ask.text}  ${hintLine("confirm")}`, width - 2)}</text>
       ) : mode === "slash" && slash ? (
@@ -688,7 +751,7 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
       ) : mode === "stopped" && revive ? (
         <text fg={t.you} selectable={false}>{fit(`? ${revive.text}`, width - 2)}</text>
       ) : (
-        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{fit(status ? noteLine(status) : (mode === "insert" && !changes && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(view, mode, split, focusThread, changes), width - 2)}</text>
+        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{noteText ? wrap(noteText, width - 2, footerH) : fit((mode === "insert" && !changes && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(view, mode, split, focusThread, changes, threadAt), width - 2)}</text>
       )}
     </box>
   )
@@ -704,7 +767,7 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
   const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, filt.values(filt.field).length) : 0
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
   const homeOverlayH = mode === "new" ? NEW_ISSUE : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : 0
-  const bodyH = height - 2 - (head ? PROJECT_HEAD : 0) - (row ? 1 : 0) - overlayH
+  const bodyH = height - 1 - footerH - (head ? PROJECT_HEAD : 0) - (row ? 1 : 0) - overlayH
   // The open issue's thread: the whole body when zoomed, the lower half of the split.
   const thread = (i: Issue) => (
     <Thread
@@ -749,8 +812,9 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
             <Board columns={columns} selected={selected} width={width} height={boardH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={board.open} />
           )}
         </box>
+        {/* The lower pane's issue, on its rule: the selection moves it (DEV-10160). */}
         <box height={1} flexShrink={0}>
-          <text fg={focusThread ? t.accent : t.faint} selectable={false}>{"─".repeat(width)}</text>
+          <text fg={focusThread ? t.accent : t.faint} selectable={false}>{rule(threadIssue, width - 2)}</text>
         </box>
         {thread(threadIssue)}
       </box>
@@ -794,8 +858,8 @@ export function App({ store, watcher, actions, config, history, clipboard }: { s
 }
 
 /** Where Jacob is, on the top line. Narrow, a project's view gives just its name, so the name isn't
- *  the part that's cut. */
-function crumbs(view: View, projects: Project[], byId: Map<string, Issue>, width = 120): string {
+ *  the part that's cut. A thread's title is cut to `room`, with an ellipsis. */
+function crumbs(view: View, projects: Project[], byId: Map<string, Issue>, width = 120, room = width): string {
   if (view.kind === "home") return "Home"
   if (view.kind === "board" && view.project) {
     const name = fit(projects.find((p) => p.slug === view.project)?.name ?? view.project, Math.max(12, width - 40))
@@ -803,6 +867,28 @@ function crumbs(view: View, projects: Project[], byId: Map<string, Issue>, width
   }
   if (view.kind === "board") return "All issues"
   const i = byId.get(view.id)
-  return i ? `${i.key}  ${i.title}` : `#${view.id}`
+  return i ? `${i.key}  ${fit(i.title, room - Bun.stringWidth(i.key) - 2)}` : `#${view.id}`
 }
 
+/** How long a note (not a failure) stays on the bottom line. */
+const NOTE_MS = 5000
+
+/** A pane's rule with the issue it shows: `─ DEV-3  Its title ─────…`, `w` cells. */
+function rule(i: Issue, w: number): string {
+  const label = ` ${i.key}  ${fit(i.title, w - 8 - Bun.stringWidth(i.key))} `
+  return "─" + label + "─".repeat(Math.max(0, w - 1 - Bun.stringWidth(label)))
+}
+
+/** The links in a message, in order: bare URLs and Markdown links' targets alike. */
+function linksIn(text: string): string[] {
+  return [...new Set([...text.matchAll(/https?:\/\/[^\s<>()\[\]`"']+/g)].map((m) => m[0].replace(/[.,;:!?]+$/, "")))]
+}
+
+const openInBrowser = (url: string) => spawnSync(process.platform === "darwin" ? "open" : "xdg-open", [url], { stdio: "ignore" }).status === 0
+
+/** The screen's own commands the / menu leaves out for an issue (DEV-10160): /review outside In
+ *  Progress and In Review (cantReview says why, if typed all the same), /changes outside Jacob's
+ *  review. */
+function notFor(i: Issue): string[] {
+  return [...(i.status === "progress" || i.status === "review" ? [] : ["review"]), ...(hisReview(i) ? [] : ["changes"])]
+}

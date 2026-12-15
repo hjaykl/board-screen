@@ -54,6 +54,9 @@ export const TURN_NOTE = "turn.note" as const
  *  `<what>@<turn>@<failed>[@<reply>]` once pasted (UNDELIVEREDS; src/undelivered.ts, Mark), else `unpasted`.
  *  A late arrival or its agent starting work takes it back (DEV-13936). */
 export const UNDELIVERED = "undelivered" as const
+/** What a failed delivery of findings took off the issue that success keeps (`review.asked`, Jacob's
+ *  standing approval), as JSON, so a take-back puts it back (DEV-13936, review 5). */
+export const UNDELIVERED_KEPT = "undelivered.kept" as const
 /** Whether its agent's last turn ended asking Jacob something: yes or no, written when it ended. */
 export const ASKED = "asked" as const
 /** Its agent is stuck (STUCK_KINDS), since when, and the question waiting in its tab (src/stuck.ts). */
@@ -182,8 +185,9 @@ export const REVIEWS_OLD: Readonly<Record<string, (typeof REVIEWS)[number]>> = {
 /** REVIEW_BY's values: the reviewer approved with Jacob's review off, no stage was on, or his
  *  approval from before a fix stood. */
 export const REVIEW_BYS = ["agent", "none", "jacob"] as const
-/** UNDELIVERED's values: a reviewer's findings, an approval's note, a merge error, Jacob's message. */
-export const UNDELIVEREDS = ["findings", "note", "merge-error", "message"] as const
+/** UNDELIVERED's values: a reviewer's findings, an approval's note, a merge error, Jacob's message;
+ *  `message-started`, his message whose agent started work since, not yet seen in its transcript. */
+export const UNDELIVEREDS = ["findings", "note", "merge-error", "message", "message-started"] as const
 export const STUCK_KINDS = ["working", "blocked", "stopped", "gone"] as const
 export const VERDICTS = ["approve", "changes", "unclear"] as const
 /** ENTRY's values: Jacob's note, meeting and decision; done, what got done; the day's summary. */
@@ -216,6 +220,7 @@ export const KINDS = {
 // ---- groups that come and go together
 
 export const WAITING_LABELS = [WAITING, WAITING_AT] as const
+export const UNDELIVERED_LABELS = [UNDELIVERED, UNDELIVERED_KEPT] as const
 export const STUCK_LABELS = [STUCK, STUCK_AT, STUCK_MSG] as const
 export const REVIEW_LABELS = [REVIEW, REVIEW_BLOCK, REVIEW_AT, REVIEW_ROUND, REVIEW_FIX, REVIEW_ASKED, REVIEW_BY, REVIEW_HEAD, REVIEWER, REVIEW_DUE] as const
 export const APPROVED_LABELS = [APPROVED, APPROVED_AT, APPROVED_FAILS, APPROVED_DROP] as const

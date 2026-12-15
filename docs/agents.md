@@ -131,7 +131,8 @@ issue in the same write (`undelivered=<what>@<turn>@<failed>`: what, the turn it
 when it was called failed), the transcript is watched for 10 more minutes, and if the message shows
 up, or the agent starts working (a turn opens; usually first, as the runner looks every second and
 the watch every 5 s; and the mark is what survives a restart), the failure is taken back as success
-would have written it: findings back to In Progress with `review.fix` and the turn, a merge error its
+would have written it: findings back to In Progress with `review.fix`, the turn and what success keeps
+(`review.asked` from `R`, his standing approval: kept meanwhile as `undelivered.kept`), a merge error its
 turn, Jacob's message its own turn (over one open before it, which the failure gave back) and
 `sent.upto` (never lowered), a note its turn as the note's; `waiting=you` goes (a note's answer keeps
 it, as in time), so the issue never waits for Jacob with a turn open. A late arrival's turn is the
@@ -144,8 +145,12 @@ failure did stands: once Jacob has moved the issue on (written to it, approved),
 or a later send took the mark (a resend of the same words included: its turn differs), only the mark
 goes or nothing changes. A message never pasted (a draft that stayed) is marked `undelivered=unpasted`
 and not watched: a turn opening then only takes `waiting=you` away. A take-back is logged, by either
-path; Jacob's message also gets "Your message reached the agent after all" in the thread, once, since
-it told him to send it again. Nothing is pasted twice (`src/undelivered.ts`, `src/runner/late.ts`).
+path. For Jacob's message the agent starting work isn't proof (it may be on his own typing, or a
+background task): its turn opens and `waiting=you` goes, but the mark stays as `message-started` until
+the transcript shows the message; only then does `sent.upto` move and the thread get "Your message
+reached the agent after all", once, since it told him to send it again. With no transcript (pi), or
+after a restart, it's never claimed. A message Jacob sends takes `waiting=you` off with the turn it
+opens, as an earlier one that failed meanwhile may have put it back. Nothing is pasted twice (`src/undelivered.ts`, `src/runner/late.ts`).
 While an agent works, its steps show under the thread (read from its session file, never stored);
 when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob.
 `gt` brings the agent's tab into view: its full TUI is always there.

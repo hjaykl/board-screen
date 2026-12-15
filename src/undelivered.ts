@@ -12,7 +12,7 @@
 //
 // Pure: labels in, labels out.
 
-import { BACK, REVIEW, REVIEW_FIX, REX_BLOCK, SENT_UPTO, STATUS, TURN, TURN_NOTE, UNDELIVERED, UNDELIVEREDS, WAITING, WAITING_LABELS, type Label } from "./labels"
+import { APPROVED, APPROVED_AT, APPROVED_DROP, APPROVED_FAILS, BACK, REVIEW, REVIEW_ASKED, REVIEW_FIX, REX_BLOCK, SENT_UPTO, STATUS, TURN, TURN_NOTE, UNDELIVERED, UNDELIVEREDS, UNDELIVERED_KEPT, UNDELIVERED_LABELS, WAITING, WAITING_LABELS, labelFits, type Label } from "./labels"
 
 export type What = (typeof UNDELIVEREDS)[number]
 
@@ -36,6 +36,33 @@ export function parseMark(v: string | null): Mark | null {
 
 type Write = { set: Record<string, string>; unset: Label[] }
 
+/** What findings' failure takes off that success keeps: R's review.asked (so round 2's approval is
+ *  still his) and his standing approval (src/approval.ts). */
+const KEPT = [REVIEW_ASKED, APPROVED, APPROVED_AT, APPROVED_FAILS, APPROVED_DROP] as const
+
+/** The label that keeps them through findings' failure (undelivered.kept), given the issue's labels:
+ *  none when there's nothing to keep. One that won't fit a label goes without approved.drop, the needs
+ *  he said to drop: without it, a landing drops none, which is the safe side. */
+export function kept(l: (k: Label) => string | null): Record<string, string> {
+  const pick = (ks: readonly Label[]) => Object.fromEntries(ks.flatMap((k) => (l(k) !== null ? [[k, l(k)!]] : [])))
+  for (const ks of [KEPT, KEPT.filter((k) => k !== APPROVED_DROP)]) {
+    const all = pick(ks)
+    if (!Object.keys(all).length) return {}
+    const v = JSON.stringify(all)
+    if (labelFits(v)) return { [UNDELIVERED_KEPT]: v }
+  }
+  return {}
+}
+
+const unkept = (v: string | null): Record<string, string> => {
+  try {
+    const o: unknown = v ? JSON.parse(v) : {}
+    return Object.fromEntries(Object.entries(o as object).filter(([k, x]) => (KEPT as readonly string[]).includes(k) && typeof x === "string"))
+  } catch {
+    return {}
+  }
+}
+
 /** How long after it was called undelivered a pasted message may still arrive (ms): Undelivered's
  *  watch lasts this long (src/deliver.ts), and an agent starting work later is taken to be on
  *  something else. */
@@ -51,52 +78,61 @@ export const LATE = 10 * 60_000
 export function onStart(mark: Mark | null, l: (k: Label) => string | null, at: string): { back: Write | null; delivered: boolean; taken: Mark | null } {
   const fresh = mark && mark.what !== "unpasted" && Date.parse(at) - Date.parse(mark.failed) <= LATE ? mark : null
   const m: Mark | null = mark && !fresh ? { what: "unpasted" } : mark
-  const back = takeBack(m, l, at)
+  const back = takeBack(m, l, at, false)
   const taken = fresh && back && undoes(back) ? fresh : null
   return { back, delivered: !!taken && (taken.what === "note" || taken.what === "message"), taken }
 }
 
 /** Whether a take-back undoes more than its mark. */
-export const undoes = (w: Write) => Object.keys(w.set).length > 0 || w.unset.length > 1
+export const undoes = (w: Write) => Object.keys(w.set).some((k) => k !== UNDELIVERED) || w.unset.some((k) => !(UNDELIVERED_LABELS as readonly string[]).includes(k))
 
 /** What taking back a failed delivery writes, given the issue's labels now (`l`) and the time its
  *  turn opens at (`at`: the delivery's own turn for a late arrival, so a turn the agent has since
- *  ended can close; when the runner saw it start, for a turn opening). Null with no mark. When the
- *  failure no longer stands, only the mark goes:
+ *  ended can close; when the runner saw it start, for a turn opening). `seen` when it showed up in
+ *  the agent's transcript, not only its agent starting work. Null with no mark. When the failure no
+ *  longer stands, only the mark goes:
  *  - findings: the issue came to Jacob's review (review=you, waiting=you). Back to the worker's
- *    round as the success path writes it: In Progress, review.fix, the turn, waiting off.
+ *    round as the success path writes it: In Progress, review.fix, the turn, waiting off, and what
+ *    success keeps (undelivered.kept: review.asked, his standing approval) back.
  *  - a merge error: the worker's fix was given back to Jacob (waiting=you, In Progress). The turn
  *    again, waiting off.
  *  - an approval's note: its turn was taken away. The turn again, marked as the note's (turn.note),
  *    while the issue is in review with its agent still there.
  *  - Jacob's message: its turn was given back (src/runner/messages.ts, giveBack). Its own turn (over
- *    one open before it, which the failure put back), sent.upto (never lowered), and waiting off; while its agent is there and the issue isn't Done
- *    (unless he wrote to it Done: back).
+ *    one open before it, which the failure put back), sent.upto (never lowered), and waiting off; while
+ *    its agent is there and the issue isn't Done (unless he wrote to it Done: back). Its agent
+ *    starting work isn't proof it got it (review 5: Jacob's own typing, a background task): then the
+ *    turn and waiting only, and the mark stays, as message-started, for the transcript to confirm.
+ *  - message-started: seen, sent.upto, and the mark goes; otherwise nothing (a later start).
  *  - unpasted: waiting off. */
-export function takeBack(mark: Mark | null, l: (k: Label) => string | null, at: string): Write | null {
+export function takeBack(mark: Mark | null, l: (k: Label) => string | null, at: string, seen = true): Write | null {
   if (mark === null) return null
-  const drop: Write = { set: {}, unset: [UNDELIVERED] }
+  const drop: Write = { set: {}, unset: [...UNDELIVERED_LABELS] }
+  const upto: Record<string, string> = mark.what !== "unpasted" && later(mark.upto, l(SENT_UPTO)) ? { [SENT_UPTO]: mark.upto! } : {}
   const turn = l(TURN)
   const waiting = l(WAITING) === "you"
   const there = l(REX_BLOCK) !== null
   switch (mark.what) {
     case "unpasted":
-      return { set: {}, unset: [...WAITING_LABELS, UNDELIVERED] }
+      return { set: {}, unset: [...WAITING_LABELS, ...UNDELIVERED_LABELS] }
     case "findings":
       if (l(REVIEW) !== "you" || l(STATUS) !== "review" || !waiting) return drop
-      return { set: { [STATUS]: "progress", [REVIEW_FIX]: "1", [TURN]: turn ?? at }, unset: [REVIEW, ...WAITING_LABELS, UNDELIVERED] }
+      return { set: { ...unkept(l(UNDELIVERED_KEPT)), [STATUS]: "progress", [REVIEW_FIX]: "1", [TURN]: turn ?? at }, unset: [REVIEW, ...WAITING_LABELS, ...UNDELIVERED_LABELS] }
     case "merge-error":
       if (l(STATUS) !== "progress" || !waiting) return drop
-      return { set: { [TURN]: turn ?? at }, unset: [...WAITING_LABELS, UNDELIVERED] }
+      return { set: { [TURN]: turn ?? at }, unset: [...WAITING_LABELS, ...UNDELIVERED_LABELS] }
     case "note":
       if (turn !== null || !there || l(STATUS) !== "review") return drop
-      return { set: { [TURN]: at, [TURN_NOTE]: at }, unset: [UNDELIVERED] }
+      return { set: { [TURN]: at, [TURN_NOTE]: at }, unset: [...UNDELIVERED_LABELS] }
+    case "message-started":
+      return seen ? { set: upto, unset: [...UNDELIVERED_LABELS] } : { set: {}, unset: [] }
     case "message":
       if (!there || l(STATUS) === "canceled" || (l(STATUS) === "done" && l(BACK) === null)) return drop
       // A turn open now is the one the failure gave back (giveBack: open before the send): the
       // message's own replaces it, as on success, or its answer would be keyed as that turn's reply
       // and, that one posted already, dropped (review 3).
-      return { set: { [TURN]: turn === null ? at : mark.at, ...(later(mark.upto, l(SENT_UPTO)) ? { [SENT_UPTO]: mark.upto! } : {}) }, unset: [...WAITING_LABELS, UNDELIVERED] }
+      if (!seen) return { set: { [TURN]: turn ?? at, [UNDELIVERED]: markText({ ...mark, what: "message-started" }) }, unset: [...WAITING_LABELS] }
+      return { set: { [TURN]: turn === null ? at : mark.at, ...upto }, unset: [...WAITING_LABELS, ...UNDELIVERED_LABELS] }
   }
 }
 

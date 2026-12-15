@@ -68,7 +68,7 @@ export function turns(c: Ctx, now = Date.now()) {
     // taken back, so the issue doesn't wait for Jacob with a turn open (src/undelivered.ts). Working on
     // his message or a reviewer's note in his review isn't him asking for changes: it stays his.
     const { back, delivered, taken } = what === "start" ? onStart(parseMark(c.store.labelOf(issue.id, UNDELIVERED)), (k) => c.store.labelOf(issue.id, k), openedAt(row?.since, now)) : { back: null, delivered: false, taken: null }
-    const told = taken && taken.what !== "unpasted" ? () => tookBack(c, issue, taken, "its agent started work on it") : undefined
+    const told = taken && taken.what !== "unpasted" ? () => tookBack(c, issue, taken, "its agent started work on it", false) : undefined
     if (what === "start" && his && !delivered) {
       const w = withBack({ [TURN]: openedAt(row?.since, now), [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, REVIEW_DUE, ...WAITING_LABELS], back)
       c.mark(issue, opens, opening, w.set, w.unset, told)

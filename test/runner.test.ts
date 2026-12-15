@@ -473,7 +473,7 @@ test("a message called undelivered that shows up later gets its turn back, and t
   expect(store.posted.at(-1)).toMatchObject({ text: "Your message reached the agent after all, a little late: no need to send it again.", labels: { author: "runner" } })
 })
 
-test("an undelivered message the agent starts on gets its turn and sent.upto back when the turn opens, and the thread says so once (DEV-13936)", async () => {
+test("an undelivered message the agent starts on gets its turn when it opens; the note and sent.upto wait for its transcript (DEV-13936)", async () => {
   let arrive!: (ok: boolean) => void
   const late = new Promise<boolean>((res) => (arrive = res))
   const { r, store } = await messaging(async () => {
@@ -484,14 +484,51 @@ test("an undelivered message the agent starts on gets its turn and sent.upto bac
   await Bun.sleep(0)
   await r.look([{ block_id: "block:a", session_id: "s", state: "working", since: new Date().toISOString(), agent: "claude" }])
   const notes = () => store.posted.filter((p) => p.text.startsWith("Your message reached the agent after all"))
-  for (let i = 0; i < 100 && !notes().length; i++) await Bun.sleep(5)
+  for (let i = 0; i < 100 && store.labels("7")["turn.at"] === undefined; i++) await Bun.sleep(5)
+  await Bun.sleep(10)
   expect(store.labels("7")["turn.at"]).toBeString()
-  expect(store.labels("7")["sent.upto"]).toBe("2")
   expect(store.labels("7").waiting).toBeUndefined()
-  expect(notes()).toHaveLength(1) // "Send it again" is answered, or he'd send it twice (review 3)
-  arrive(true) // the watch confirms it later: nothing more
-  await Bun.sleep(20)
+  // working may be on something else (review 5): not told it arrived, not counted as sent
+  expect(store.labels("7")["sent.upto"]).toBe("1")
+  expect(notes()).toHaveLength(0)
+  expect(store.labels("7").undelivered).toStartWith("message-started@")
+  arrive(true) // its transcript shows it: now it's delivered
+  for (let i = 0; i < 100 && !notes().length; i++) await Bun.sleep(5)
   expect(notes()).toHaveLength(1)
+  expect(store.labels("7")["sent.upto"]).toBe("2")
+  expect(store.labels("7").undelivered).toBeUndefined()
+})
+
+test("an undelivered message whose agent starts on something else is never said to have arrived (review 5)", async () => {
+  const { r, store } = await messaging(async () => {
+    throw new Undelivered("it was pasted, but the agent's prompt still holds text and the message never showed up in its conversation", true, Promise.resolve(false))
+  })
+  await r.handle({ kind: "send", issue: "7", text: "hello", upto: "2" })
+  await r.delivered()
+  await Bun.sleep(5) // the watch has said no
+  await r.look([{ block_id: "block:a", session_id: "s", state: "working", since: new Date().toISOString(), agent: "claude" }])
+  for (let i = 0; i < 100 && store.labels("7")["turn.at"] === undefined; i++) await Bun.sleep(5)
+  await Bun.sleep(10)
+  expect(store.labels("7").waiting).toBeUndefined() // never both
+  expect(store.labels("7")["sent.upto"]).toBe("1")
+  expect(store.posted.filter((p) => p.text.startsWith("Your message reached"))).toEqual([])
+})
+
+test("a message sent after one that failed takes the failure's waiting=you off: never both (review 5)", async () => {
+  let n = 0
+  const { r, store } = await messaging(async () => {
+    if (n++ === 0) throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true, new Promise(() => {}))
+  })
+  await r.handle({ kind: "send", issue: "7", text: "first", upto: "2" })
+  await r.delivered()
+  await Bun.sleep(0)
+  expect(store.labels("7").waiting).toBe("you") // the screen took it off when he wrote the second, before this
+  await r.handle({ kind: "send", issue: "7", text: "second", upto: "3" })
+  await r.delivered()
+  await Bun.sleep(0)
+  expect(store.labels("7")["turn.at"]).toBeString()
+  expect(store.labels("7").waiting).toBeUndefined()
+  expect(store.labels("7").undelivered).toBeUndefined()
 })
 
 test("a late message replaces the turn its failure put back with its own, so its answer isn't dropped (review 3)", async () => {
@@ -540,7 +577,7 @@ test("Jacob's late message the agent starts on in his review keeps it his review
   expect(store.labels("7").waiting).toBe("you")
   await r.look([{ block_id: "block:a", session_id: "s", state: "working", since: new Date().toISOString(), agent: "claude" }])
   for (let i = 0; i < 100 && store.labels("7")["turn.at"] === undefined; i++) await Bun.sleep(5)
-  expect(store.labels("7")).toMatchObject({ status: "review", review: "you", "sent.upto": "2" })
+  expect(store.labels("7")).toMatchObject({ status: "review", review: "you", "sent.upto": "1" }) // sent once its transcript shows it
   expect(store.labels("7").waiting).toBeUndefined()
 })
 

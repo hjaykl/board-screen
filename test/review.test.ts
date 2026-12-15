@@ -973,7 +973,7 @@ test("a waiting review whose reviewer doesn't start is wholly Jacob's review", a
 
 // The reviewer asks for changes; the findings are pasted but not seen in time, so they're Jacob's.
 // `arrive` settles whether they show up in the worker's transcript later.
-async function findingsLate() {
+async function findingsLate(extra: Labels = {}) {
   const { Runner } = await import("../src/runner")
   const { Undelivered } = await import("../src/deliver")
   const { dir, store, config } = setup()
@@ -983,7 +983,7 @@ async function findingsLate() {
     throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true, late)
   }
   const runner = new Runner(store, config, dir, undefined, { ...rex, deliver })
-  store.relabel("9", { status: "review", review: "agent", reviewer: "reviewer", "review.round": "1", "review.block": "block:rev1", "review.at": new Date().toISOString() })
+  store.relabel("9", { status: "review", review: "agent", reviewer: "reviewer", "review.round": "1", "review.block": "block:rev1", "review.at": new Date().toISOString(), ...extra })
   rows = [
     { block_id: "block:w", session_id: "s", state: "idle", agent: "claude" },
     { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" },
@@ -1045,6 +1045,24 @@ test("findings whose delivery waited behind a draft still count as theirs when t
   await until(() => store.dev9["turn.at"] !== undefined)
   expect(store.dev9).toMatchObject({ status: "progress", "review.fix": "1" })
   expect(store.dev9.undelivered).toBeUndefined()
+})
+
+test("findings taken back keep R's review.asked and Jacob's standing approval, as on time (review 5)", async () => {
+  const approval = { approved: "jacob", "approved.at": "2026-12-15T10:00:00.000Z", "approved.fails": "1" }
+  for (const path of ["watch", "start"] as const) {
+    const { store, runner, arrive } = await findingsLate({ "review.asked": "1", ...approval })
+    expect(store.dev9["review.asked"]).toBeUndefined() // his review meanwhile, as before
+    expect(store.dev9.approved).toBeUndefined()
+    if (path === "watch") arrive(true)
+    else {
+      arrive(false)
+      rows = [{ block_id: "block:w", session_id: "s", state: "working", since: later(), agent: "claude" }]
+      await runner.tick()
+    }
+    await until(() => store.dev9.status === "progress")
+    expect(store.dev9).toMatchObject({ status: "progress", "review.fix": "1", "review.asked": "1", ...approval })
+    expect(store.dev9["undelivered.kept"]).toBeUndefined()
+  }
 })
 
 test("findings that show up after Jacob moved the issue on change nothing but drop the mark", async () => {

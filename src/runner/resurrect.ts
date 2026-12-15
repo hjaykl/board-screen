@@ -14,7 +14,7 @@ import * as worktrees from "../worktrees"
 import { ISSUE_CLI, onceStarted, type Ctx } from "./context"
 import { message, onItsWay, opening, type Opened } from "./messages"
 import { checkout } from "./worktree"
-import { BACK, BRANCH, LEFTOVER, LEFTOVER_AT, RESUME, REX_BLOCK, SEEN, SENT_UPTO, STATUS, TURN, UNDELIVERED, WAITING_LABELS } from "../labels"
+import { BACK, BRANCH, LEFTOVER, LEFTOVER_AT, RESUME, REX_BLOCK, SEEN, SENT_UPTO, STATUS, TURN, UNDELIVERED_LABELS, WAITING_LABELS } from "../labels"
 
 const CATCH_UP_FOR = 120_000 // how long a resurrected agent's pane may take to be listed, for what Jacob wrote meanwhile
 
@@ -52,7 +52,7 @@ export async function catchUp(c: Ctx, now = Date.now()) {
     try {
       missed = unsent(await c.store.thread(id), c.store.labelOf(id, SENT_UPTO))
       turn = opening(c, id, new Date(now).toISOString(), true)
-      if (missed.length) await c.store.label(id, { [TURN]: turn.opened }, [...WAITING_LABELS, UNDELIVERED])
+      if (missed.length) await c.store.label(id, { [TURN]: turn.opened }, [...WAITING_LABELS, ...UNDELIVERED_LABELS])
     } catch (err) {
       if (forGood(err)) c.catchUps.delete(id)
       await c.notTaken(issue, `catch-up:${id}:${since}`, `send ${issue.key}'s agent what you wrote while it came back`, err)
@@ -108,7 +108,7 @@ async function resurrectAgent(c: Ctx, issue: Issue, repo: string) {
   // A Done issue's (DEV-828) is labelled back, so what it answers comes to Home though it stays Done,
   // and seen.at says Jacob was just there (he wrote), which is what its quiet while counts from.
   const set = { [REX_BLOCK]: r.block_id, [STATUS]: status, ...(text ? { [TURN]: new Date().toISOString() } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), ...(done ? { [BACK]: "yes", [SEEN]: new Date().toISOString() } : {}) }
-  const unset = [...(text ? WAITING_LABELS : [TURN]), UNDELIVERED, ...(done ? [LEFTOVER, LEFTOVER_AT] : [])] // a failed delivery is old news: the agent's told afresh
+  const unset = [...(text ? WAITING_LABELS : [TURN]), ...UNDELIVERED_LABELS, ...(done ? [LEFTOVER, LEFTOVER_AT] : [])] // a failed delivery is old news: the agent's told afresh
   // Its old pane isn't the runner's to close, whatever the board says.
   await (reused ? c.label(issue.id, set, unset) : c.attach(issue, r, set, unset))
   c.log(`resurrected ${issue.key}'s agent${reused ? " in its open pane" : ""}${missed.length ? `, with ${missed.length} message${missed.length === 1 ? "" : "s"} from while it was down` : ""}`)

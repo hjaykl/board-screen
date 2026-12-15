@@ -11,7 +11,7 @@ import { whyOf } from "../writes"
 import * as worktrees from "../worktrees"
 import { ISSUE_CLI, onceStarted, waitsForYou, type Ctx } from "./context"
 import { branchFor, checkout } from "./worktree"
-import { AGENT, AGENTS, BRANCH, KINDS, RESUME, REVIEW_BLOCK, REX_BLOCK, SENT_UPTO, START, STATUS, TURN, UNDELIVERED, WAITING_LABELS } from "../labels"
+import { AGENT, AGENTS, BRANCH, KINDS, RESUME, REVIEW_BLOCK, REX_BLOCK, SENT_UPTO, START, STATUS, TURN, UNDELIVERED_LABELS, WAITING_LABELS } from "../labels"
 
 /** What the start rule (src/starting.ts) reads of the board and Rex: with each issue's milestone's
  *  rank among its project's unfinished ones (DEV-13974), counted from the board on each look. */
@@ -100,7 +100,7 @@ async function assign(c: Ctx, issue: Issue, profileName: string, repo: string) {
   const r = await c.openTab(() => c.deps.spawn({ profile, cwd: wt?.path ?? repo, label: issue.key, brief, session: sessionName(issue, c.parentOf(issue)) }))
   const status = onceStarted(issue.status)
   const upto = replies.at(-1)?.id
-  await c.attach(issue, r, { [AGENT]: profileName, [REX_BLOCK]: r.block_id, [TURN]: started, ...(wt ? { [BRANCH]: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), [STATUS]: status }, [...WAITING_LABELS, START, RESUME, UNDELIVERED, ...(upto ? [] : [SENT_UPTO])])
+  await c.attach(issue, r, { [AGENT]: profileName, [REX_BLOCK]: r.block_id, [TURN]: started, ...(wt ? { [BRANCH]: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), [STATUS]: status }, [...WAITING_LABELS, START, RESUME, ...UNDELIVERED_LABELS, ...(upto ? [] : [SENT_UPTO])])
   c.log(`started ${profileName} on ${issue.key}`)
 }
 

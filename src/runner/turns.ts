@@ -1,0 +1,85 @@
+// The agents' turns (DEV-176; DEV-10480, out of src/runner.ts). For each issue with an agent (label
+// rex.block) the runner keeps its turn (label turn.at, src/turns.ts has the rule): when a turn ends,
+// the agent's final reply is posted to the issue's thread (labelled author=<profile>, keyed by the
+// turn, so a restarted runner posts it once) and the issue is marked waiting=you. It also keeps each
+// running agent's resume record on its issue (DEV-96), since Rex forgets it with the pane.
+
+import type { Issue } from "../model"
+import { RESUME, resumeCommand } from "../resurrect"
+import { ASKED, asks } from "../stuck"
+import { judge, openedAt, replyKey, TURN } from "../turns"
+import { forGood } from "../writes"
+import { refusal, TURN_NOTE, WAITING, waitsForYou, type Ctx } from "./context"
+import { landWaiting } from "./landing"
+
+/** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
+ *  once the pane closes, and that's when it's needed (DEV-96). */
+export function keepResume(c: Ctx) {
+  for (const issue of c.store.issues()) {
+    const block = c.blockOf(issue)
+    const row = block ? c.rows.get(block) : undefined
+    const command = row ? resumeCommand(row.resume) : null
+    if (!command) continue
+    const label = JSON.stringify(command)
+    if (c.store.labelOf(issue.id, RESUME) !== label) c.mark(issue, `resume:${issue.id}:${label}`, `keep how ${issue.key}'s agent is resumed`, { [RESUME]: label })
+  }
+}
+
+/** Starts and ends each worker's turn: one opens when Rex sees its agent working with none open, and
+ *  one that's over posts its reply (finished). */
+export function turns(c: Ctx, now = Date.now()) {
+  for (const issue of c.store.issues()) {
+    const block = c.blockOf(issue)
+    if (!block || c.posting.has(block)) continue
+    const row = c.rows.get(block)
+    const turnAt = c.store.labelOf(issue.id, TURN)
+    const what = judge({ turnAt, state: row ? (row.state ?? "idle") : "gone", since: row?.since, now })
+    // The worker started on its own while Jacob has its review: his notes from Hunk (gd), or words
+    // typed in its tab. That asks for changes, so the issue goes back to In Progress.
+    const hisReview = issue.status === "review" && (issue.review === null || issue.review === "you") && !issue.merging && !c.merging.has(issue.id)
+    const opens = `turn-start:${issue.id}:${block}`
+    const opening = `mark that ${issue.key}'s agent is working`
+    const key = replyKey(block, turnAt ?? "")
+    if (what === "start" && hisReview) c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now), status: "progress" }, ["review", "review.fix", ...WAITING])
+    else if (what === "start") c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now) })
+    else if (what === "end" && !c.refused.has(key)) {
+      c.posting.add(block)
+      void finished(c, issue, block, row?.state ?? "gone", turnAt!)
+        .catch((err) => c.notTaken(issue, key, `finish ${issue.key}'s turn`, err))
+        .finally(() => c.posting.delete(block))
+    }
+  }
+}
+
+/** A turn ended: its reply goes on the thread, then the turn closes. Throws when the board doesn't
+ *  take it: the turn stays open, so the next look does it again (its key posts it once). A reply the
+ *  board will never take (over its limit, DEV-1247) is said in the thread instead. */
+async function finished(c: Ctx, issue: Issue, block: string, state: string, turnAt: string) {
+  let text = await c.lastReply(issue, block, state, "reply")
+  if (state === "error" && !text) text = "(the agent stopped with an error; its tab has the details)"
+  if (state === "gone" && !text) {
+    if (c.store.labelOf(issue.id, "review") === "handoff") return landWaiting(c, issue) // its tab closed mid-turn: what was handed off still lands
+    return c.store.label(issue.id, {}, [TURN])
+  }
+  if (!text) c.fail(`couldn't read ${issue.key}'s reply from its transcript; gt shows its tab`)
+  if (text) {
+    const key = replyKey(block, turnAt)
+    try {
+      await c.store.reply(issue.id, text, { author: issue.agent ?? "agent" }, key)
+      c.log(`posted ${issue.key}'s reply`)
+    } catch (err) {
+      if (!forGood(err)) throw err
+      await c.tellRefused(issue, key, `${issue.agent ?? "The agent"} replied, but not here: ${refusal(err)} The reply is only in its tab (\`gt\`).`)
+    }
+  }
+  // Handed off during the turn, and a reviewer has it now: not Jacob's move yet.
+  const stage = c.store.labelOf(issue.id, "review")
+  if (stage === "agent") return c.store.label(issue.id, {}, [TURN])
+  if (stage === "handoff") return landWaiting(c, issue)
+  // The answer to a reviewer's approval note (DEV-10407): in the thread, but nothing new for
+  // Jacob. The issue waits for him as it did (his review), not as for a reply.
+  if (c.store.labelOf(issue.id, TURN_NOTE) === turnAt) return c.store.label(issue.id, {}, [TURN, TURN_NOTE])
+  // Whether it asked him anything: a turn that ended In Progress with neither that nor a hand-off
+  // is stuck after a while (src/stuck.ts).
+  await c.store.label(issue.id, { ...waitsForYou(), [ASKED]: text && asks(text) ? "yes" : "no" }, [TURN, ...(c.store.labelOf(issue.id, TURN_NOTE) !== null ? [TURN_NOTE] : [])])
+}

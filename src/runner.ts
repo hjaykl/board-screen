@@ -96,7 +96,8 @@ import { clearLeftover, clearUp } from "./runner/clear-up"
 import { complete, settle } from "./runner/done"
 import { stuck } from "./runner/stuck"
 import { askedReview, onward, review, reviews } from "./runner/reviews"
-import { approve, landWaiting, unstick } from "./runner/landing"
+import { approve, unstick } from "./runner/landing"
+import { keepResume, turns } from "./runner/turns"
 import { ASKED_TO, Ctx, defaultDeps, ISSUE_CLI, onceStarted, refusal, TURN_NOTE, WAITING, waitsForYou, yourReview, type RunnerConfig, type RunnerDeps } from "./runner/context"
 
 export type { RunnerDeps }
@@ -217,8 +218,8 @@ export class Runner {
 
   /** The steps of a look after listing the agents, in order. */
   private async steps(now?: number) {
-    await this.step("keep how agents are resumed", () => this.keepResume())
-    await this.step("follow the agents' turns", () => this.turns(now))
+    await this.step("keep how agents are resumed", () => keepResume(this.c))
+    await this.step("follow the agents' turns", () => turns(this.c, now))
     await this.step("tell which agents are stuck", () => stuck(this.c, now))
     await this.step("free merges that were cut off", () => unstick(this.c))
     await this.step("complete Done issues", () => settle(this.c, now))
@@ -253,76 +254,6 @@ export class Runner {
       })
       done(q)
     }
-  }
-
-  /** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
-   *  once the pane closes, and that's when it's needed (DEV-96). */
-  private keepResume() {
-    for (const issue of this.c.store.issues()) {
-      const block = this.c.blockOf(issue)
-      const row = block ? this.c.rows.get(block) : undefined
-      const c = row ? resumeCommand(row.resume) : null
-      if (!c) continue
-      const label = JSON.stringify(c)
-      if (this.c.store.labelOf(issue.id, RESUME) !== label) this.c.mark(issue, `resume:${issue.id}:${label}`, `keep how ${issue.key}'s agent is resumed`, { [RESUME]: label })
-    }
-  }
-
-  private turns(now = Date.now()) {
-    for (const issue of this.c.store.issues()) {
-      const block = this.c.blockOf(issue)
-      if (!block || this.c.posting.has(block)) continue
-      const row = this.c.rows.get(block)
-      const turnAt = this.c.store.labelOf(issue.id, TURN)
-      const what = judge({ turnAt, state: row ? (row.state ?? "idle") : "gone", since: row?.since, now })
-      // The worker started on its own while Jacob has its review: his notes from Hunk (gd), or words
-      // typed in its tab. That asks for changes, so the issue goes back to In Progress.
-      const hisReview = issue.status === "review" && (issue.review === null || issue.review === "you") && !issue.merging && !this.c.merging.has(issue.id)
-      const opens = `turn-start:${issue.id}:${block}`
-      const opening = `mark that ${issue.key}'s agent is working`
-      const key = replyKey(block, turnAt ?? "")
-      if (what === "start" && hisReview) this.c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now), status: "progress" }, ["review", "review.fix", ...WAITING])
-      else if (what === "start") this.c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now) })
-      else if (what === "end" && !this.c.refused.has(key)) {
-        this.c.posting.add(block)
-        void this.finished(issue, block, row?.state ?? "gone", turnAt!)
-          .catch((err) => this.c.notTaken(issue, key, `finish ${issue.key}'s turn`, err))
-          .finally(() => this.c.posting.delete(block))
-      }
-    }
-  }
-
-  /** A turn ended: its reply goes on the thread, then the turn closes. Throws when the board doesn't
-   *  take it: the turn stays open, so the next look does it again (its key posts it once). A reply the
-   *  board will never take (over its limit, DEV-1247) is said in the thread instead. */
-  private async finished(issue: Issue, block: string, state: string, turnAt: string) {
-    let text = await this.c.lastReply(issue, block, state, "reply")
-    if (state === "error" && !text) text = "(the agent stopped with an error; its tab has the details)"
-    if (state === "gone" && !text) {
-      if (this.c.store.labelOf(issue.id, "review") === "handoff") return landWaiting(this.c, issue) // its tab closed mid-turn: what was handed off still lands
-      return this.c.store.label(issue.id, {}, [TURN])
-    }
-    if (!text) this.c.fail(`couldn't read ${issue.key}'s reply from its transcript; gt shows its tab`)
-    if (text) {
-      const key = replyKey(block, turnAt)
-      try {
-        await this.c.store.reply(issue.id, text, { author: issue.agent ?? "agent" }, key)
-        this.c.log(`posted ${issue.key}'s reply`)
-      } catch (err) {
-        if (!forGood(err)) throw err
-        await this.c.tellRefused(issue, key, `${issue.agent ?? "The agent"} replied, but not here: ${refusal(err)} The reply is only in its tab (\`gt\`).`)
-      }
-    }
-    // Handed off during the turn, and a reviewer has it now: not Jacob's move yet.
-    const stage = this.c.store.labelOf(issue.id, "review")
-    if (stage === "agent") return this.c.store.label(issue.id, {}, [TURN])
-    if (stage === "handoff") return landWaiting(this.c, issue)
-    // The answer to a reviewer's approval note (DEV-10407): in the thread, but nothing new for
-    // Jacob. The issue waits for him as it did (his review), not as for a reply.
-    if (this.c.store.labelOf(issue.id, TURN_NOTE) === turnAt) return this.c.store.label(issue.id, {}, [TURN, TURN_NOTE])
-    // Whether it asked him anything: a turn that ended In Progress with neither that nor a hand-off
-    // is stuck after a while (src/stuck.ts).
-    await this.c.store.label(issue.id, { ...waitsForYou(), [ASKED]: text && asks(text) ? "yes" : "no" }, [TURN, ...(this.c.store.labelOf(issue.id, TURN_NOTE) !== null ? [TURN_NOTE] : [])])
   }
 
   // ---- Jacob's approval

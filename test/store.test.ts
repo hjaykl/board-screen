@@ -214,6 +214,34 @@ for (const [name, world] of Object.entries(boards))
       const r = await w.team.reply(a, "only a message")
       await expect(w.store.completeTask(w.fake ? "404" : r.id)).rejects.toThrow()
     })
+
+    test("the log: a day's first entry starts its thread, the rest go in it, and each day is its own (DEV-133)", async () => {
+      const w = world()
+      expect(await w.store.logDay("log", "2026-12-15")).toBeNull()
+      expect(await w.store.logEntries("log", "2026-12-15")).toBeNull()
+      await w.store.logEntry("log", "2026-12-15", "first", { entry: "note" })
+      await w.store.logEntry("log", "2026-12-15", "we drop X", { entry: "decision", project: "screen" }, "k1")
+      await w.store.logEntry("log", "2026-12-15", "we drop X", { entry: "decision", project: "screen" }, "k1") // a retry: once
+      await w.store.logEntry("log", "2026-12-16", "next day", { entry: "note" })
+      const day = (await w.store.logDay("log", "2026-12-15"))!
+      expect(day).toMatchObject({ channel: "log", re: null, labels: { kind: "log", day: "2026-12-15" }, text: "Log · Tuesday 15 December 2026" })
+      expect((await w.store.logEntries("log", "2026-12-15"))!.map((m) => [m.text, m.labels])).toEqual([
+        ["first", { entry: "note" }],
+        ["we drop X", { entry: "decision", project: "screen" }],
+      ])
+      expect((await w.store.logEntries("log", "2026-12-16"))!.map((m) => m.text)).toEqual(["next day"])
+      expect(await w.store.logDay("other", "2026-12-15")).toBeNull() // another channel's isn't it
+      expect(w.store.issues()).toEqual([]) // nor an issue
+    })
+
+    test("the log: a day's entries are read past one page", async () => {
+      const w = world()
+      for (let n = 0; n < 205; n++) await w.store.logEntry("log", "2026-12-15", `entry ${n}`, { entry: "note" })
+      const all = (await w.store.logEntries("log", "2026-12-15"))!
+      expect(all.length).toBe(205)
+      expect(all.at(0)!.text).toBe("entry 0")
+      expect(all.at(-1)!.text).toBe("entry 204")
+    })
   })
 
 // ---- what only one of them can show

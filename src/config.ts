@@ -6,17 +6,24 @@
 //   repos           per repo name, its folder, or { path, worktreeSetup } (src/hooks.ts); an
 //                   issue's label repo=<name> picks where its agent works
 //   cwd             where an agent works when its issue names no repo
+//   log             the daily log (src/log.ts): { channel, export }: the channel its days are threads
+//                   in (`log` unless it says), and the folder the runner exports them to as Markdown
+//                   each night (none unless it says; made, and made a git repo, when it isn't one)
 import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Profile } from "./agents"
 import { notUnderTest } from "./guard"
 import { HOOKS, type RepoHooks } from "./hooks"
+import { LOG_CHANNEL } from "./log"
 import { andList, type Team } from "./model"
 
 /** `repos`: each repo's folder, by name. `hooks`: the hooks a repo's config entry names, by its
  *  folder (the repo's own .board scripts come first: src/hooks.ts). */
-export type Config = { teams: Team[]; profiles: Record<string, Profile>; defaultProfile: string; reviewer: string; repos: Record<string, string>; hooks?: Record<string, RepoHooks>; cwd: string }
+export type Config = { teams: Team[]; profiles: Record<string, Profile>; defaultProfile: string; reviewer: string; repos: Record<string, string>; hooks?: Record<string, RepoHooks>; cwd: string; log: LogConfig }
+
+/** The daily log's channel, and the folder its nightly export goes to (null: no export). */
+export type LogConfig = { channel: string; export: string | null }
 
 type RepoEntry = string | ({ path: string } & RepoHooks)
 
@@ -35,14 +42,23 @@ function parse(path: string): unknown {
 export function loadConfig(): Config {
   const path = process.env.BOARD_SCREEN_CONFIG ?? notUnderTest(join(homedir(), ".config/board-screen/config.json"), "BOARD_SCREEN_CONFIG")
   if (!existsSync(path)) throw new Error(`no config at ${path} (README.md shows one)`)
-  const c = parse(path) as Partial<Omit<Config, "repos">> & { repos?: Record<string, RepoEntry> }
+  const c = parse(path) as Partial<Omit<Config, "repos" | "log">> & { repos?: Record<string, RepoEntry>; log?: Partial<LogConfig> }
   if (!c.teams?.length) throw new Error(`${path} names no teams`)
   const profiles = c.profiles ?? { claude: { agent: "claude" } }
   const { repos, hooks } = readRepos(c.repos ?? {}, path)
   const defaultProfile = c.defaultProfile ?? Object.keys(profiles)[0]!
   const reviewer = c.reviewer ?? (profiles.reviewer ? "reviewer" : defaultProfile)
   if (!profiles[reviewer]) throw new Error(`${path}: reviewer names no profile (${reviewer})`)
-  return { teams: c.teams, profiles, defaultProfile, reviewer, repos, hooks, cwd: tilde(c.cwd ?? "~") }
+  return { teams: c.teams, profiles, defaultProfile, reviewer, repos, hooks, cwd: tilde(c.cwd ?? "~"), log: readLog(c.log ?? {}, c.teams, path) }
+}
+
+/** The config's `log`. Its channel can't be a team's: the log's threads aren't issues. */
+export function readLog(log: Partial<LogConfig>, teams: Team[], path = "the config"): LogConfig {
+  const channel = log.channel ?? LOG_CHANNEL
+  if (typeof channel !== "string" || !channel) throw new Error(`${path}: log.channel isn't a channel's name`)
+  if (teams.some((t) => t.channel === channel)) throw new Error(`${path}: log.channel is ${channel}, a team's channel: the log needs one of its own`)
+  if (log.export !== undefined && log.export !== null && (typeof log.export !== "string" || !log.export)) throw new Error(`${path}: log.export isn't a folder`)
+  return { channel, export: log.export ? tilde(log.export) : null }
 }
 
 /** Where an issue's agent works: its repo=<name> label's folder, else the config's cwd. The cwd is

@@ -42,6 +42,8 @@ be re-assigned (DEV-11367).
 | its approval | Jacob's reply `Approved.` labelled `kind=approval`, `by=jacob`; while the runner lands it, labels `merge=running` and `merge.at`; then a reply labelled `author=runner`, `kind=merged`, `by=jacob\|<reviewer profile>\|none`, `into`, `commits`, `already=yes`, `pushed=yes` (or `kind=merge-failed`, `why=<the error>`); `stands=<when he approved>` on a landing his approval from before a fix let through |
 | his approval, while it stands | labels `approved=jacob` and `approved.at` from his `a` until it lands or stops standing ([Review](review.md#an-approval-stands-through-a-fix)); `approved.fails`, how many landings failed since; `approved.drop`, the needs he said to drop |
 | a project's settings | labels on its root: `review.agent`, `review.you`, `review.team`, `approval`, `branch`, `push`, `test`, `agents`, `working.limit` (Project settings, below) |
+| a day of the log | a thread in the log channel (the config's `log.channel`, `log` unless it says), labelled `kind=log` and `day=<YYYY-MM-DD>`, posted with the idempotency key `log-<day>` by whoever logs the day's first entry ([The daily log](log.md)) |
+| an entry in the log | a reply in its day's thread labelled `entry=note\|meeting\|decision\|done\|summary`, and `project=<slug>` when it belongs to one; `author=<profile>` when an agent wrote it, none when Jacob did |
 
 ## Events in the thread
 

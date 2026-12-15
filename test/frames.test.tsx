@@ -11,7 +11,7 @@ import { FakeStore, message, project, task, type Labels } from "./fakes"
 import { t } from "../src/ui/theme"
 import { RGBA } from "@opentui/core"
 
-const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", repos: {}, cwd: "/tmp" }
+const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null } }
 
 const HOUR = 3600e3
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()

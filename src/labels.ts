@@ -120,6 +120,13 @@ export const FILED = "filed" as const
 /** On a hand-off, the turn it was posted in (its TURN), so the same one isn't posted twice in it. */
 export const REPLY_TURN = "turn" as const
 
+// ---- the daily log (DEV-133, src/log.ts): a thread a day in the log channel; PROJECT and AUTHOR too
+
+/** On a day's root (KINDS.log): its day, YYYY-MM-DD. */
+export const DAY = "day" as const
+/** On an entry, a reply in a day's thread: what kind it is (ENTRIES). */
+export const ENTRY = "entry" as const
+
 // ---- values, where a label has few
 
 /** STATUS's values; `canceled` is the task's state, never the label's. */
@@ -133,8 +140,10 @@ export const REVIEWS = [...STAGES, "handoff"] as const
 export const REVIEW_BYS = ["agent", "none", "jacob"] as const
 export const STUCK_KINDS = ["working", "blocked", "stopped", "gone"] as const
 export const VERDICTS = ["approve", "changes", "unclear"] as const
+/** ENTRY's values: Jacob's note, meeting and decision; done, what got done; the day's summary. */
+export const ENTRIES = ["note", "meeting", "decision", "done", "summary"] as const
 
-/** KIND's values: a project's root, and the kinds of reply the screen and the runner tell apart. */
+/** KIND's values: a project's root, a day of the log, and the kinds of reply the screen and the runner tell apart. */
 export const KINDS = {
   project: "project",
   approval: "approval", // Jacob's `Approved.`
@@ -152,6 +161,7 @@ export const KINDS = {
   undelivered: "undelivered",
   filed: "filed",
   followUp: "follow-up",
+  log: "log", // a day's root in the log channel (DEV-133)
 } as const
 
 // ---- groups that come and go together

@@ -6,7 +6,8 @@
 import { board, type MessageView } from "@vercel/board"
 import { andList, newest, toIssue, toProject, toReply, type Issue, type Project, type Reply, type TaskState, type Team } from "./model"
 import { WriteError } from "./writes"
-import { KIND, KINDS, PROJECT, STATUS, type Label } from "./labels"
+import { dayRoot } from "./log"
+import { DAY, KIND, KINDS, PROJECT, STATUS, type Label } from "./labels"
 
 type Listener = () => void
 
@@ -328,7 +329,46 @@ export class Store {
     this.take(m)
     return m
   }
+
+  // ---- the daily log (DEV-133, src/log.ts). Its channel isn't a team's, so none of it is held here:
+  // each of these asks the board.
+
+  /** A day's thread in the log channel, its oldest if two were started; null when nothing was logged
+   *  that day. */
+  async logDay(channel: string, day: string): Promise<MessageView | null> {
+    const found = await this.team.threads({ channel, label: { [KIND]: KINDS.log, [DAY]: day }, limit: 20 })
+    const roots = found.threads.map((t) => t.message).filter((m) => m.re === null && !m.deleted && m.labels?.[DAY] === day)
+    return roots.sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0] ?? null
+  }
+
+  /** Posts an entry in a day's thread, starting the thread with the day's first. The thread is posted
+   *  with the day's key, so two writers starting it at once make one. `key` makes the entry's own post
+   *  idempotent. Throws a WriteError. */
+  async logEntry(channel: string, day: string, text: string, labels: Record<string, string>, key: string = crypto.randomUUID()): Promise<MessageView> {
+    return this.write("couldn't log it", async () => {
+      const r = dayRoot(day)
+      const root = (await this.logDay(channel, day)) ?? (await this.team.post(channel, { text: r.text, labels: r.labels, id: r.key }))
+      return this.team.reply(root.id, { text, labels, id: key })
+    })
+  }
+
+  /** Every reply of a day's thread, oldest first; null when nothing was logged that day. */
+  async logEntries(channel: string, day: string): Promise<MessageView[] | null> {
+    const root = await this.logDay(channel, day)
+    if (!root) return null
+    const out: MessageView[] = []
+    for (let after = root.id; ; ) {
+      const page = (await this.team.thread(root.id, { after, limit: LOG_PAGE })).replies
+      out.push(...page)
+      if (page.length < LOG_PAGE) break
+      after = page.at(-1)!.id
+    }
+    return out
+  }
 }
+
+/** How many of a day's entries one read of the board takes. */
+const LOG_PAGE = 200
 
 /** `labels` with each of `change` set, or taken off where it's undefined. */
 function withLabels(labels: MessageView["labels"], change: Record<string, string | undefined>): MessageView["labels"] {

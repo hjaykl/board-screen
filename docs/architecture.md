@@ -48,10 +48,11 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **Events** | `src/events.ts`, `src/thread.ts` | A thread's event lines (approval, verdict, landing, hand-off) for the screen, and the thread as Markdown for `issue thread` (pure). |
 | **Supervisor** | `src/supervise.ts`, `src/start.ts` | `start.ts` opens the runner's tab, stops and restarts it; the tab runs the runner under `supervise.ts`, which starts it again after a crash, with back-off, and gives up after three. |
 | **Self-update** | `src/update.ts`, `src/checkout.ts` | The runner runs from its own pinned checkout and moves itself to new code after a merge, on trial. |
+| **Log** | `src/log.ts`, `Store.log*` | The daily log ([log.md](log.md)): a thread a day in the log channel, its entries, a day as Markdown (pure). |
 | **`issue`** | `bin/issue`, `src/issue-main.ts`, `src/issue-args.ts` | The agents' only way to the board: `ready`, `thread`, `new`, `follow-up`; and `runner start|restart`. It holds no board secret: it queues a request and waits for the answer. |
 
 Pure modules decide and impure ones do: `model`, `starting`, `stuck`, `turns`, `review`, `events`,
-`resurrect`, `leftover`, `thread`, `notes`, `approval` and `issue-args` take facts and return answers or text, and carry
+`resurrect`, `leftover`, `thread`, `notes`, `approval`, `log` and `issue-args` take facts and return answers or text, and carry
 most of the tests. New rules belong there, with the runner only calling them.
 
 ## A request's path
@@ -210,7 +211,7 @@ runner's imports to keep it true. So:
 
 ## Tests
 
-`npm test` runs `bun test` (34 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
+`npm test` runs `bun test` (38 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
 process of its own because `src/ui/theme.ts` reads the variable once, on load. Both run with no
 network, no Rex and none of your folders: `test/preload.ts` (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex` and `hunk-open` on the PATH that fail loudly. `src/guard.ts`
@@ -226,9 +227,9 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 
 | Tests | Cover |
 | --- | --- |
-| `model`, `field`, `events`, `stuck`, `starting`, `resurrect`, `leftover`, `markdown` | the pure modules, directly |
+| `model`, `field`, `events`, `stuck`, `starting`, `resurrect`, `leftover`, `markdown`, `log` | the pure modules, directly |
 | `labels.test.ts` | that `docs/board.md` names every label and reply kind in `src/labels.ts` |
-| `store.test.ts` | the store's reads and writes, completing a task, the live feed; and that the fake board keeps the board's rules |
+| `store.test.ts` | the store's reads and writes, completing a task, the live feed, the log's days and entries; and that the fake board keeps the board's rules |
 | `agents.test.ts` | an agent's session file and live steps, from transcripts as Claude Code and pi write them |
 | `issue-cli.test.ts` | `bin/issue` as a process, against a runner over the fake board |
 | `writes.test.ts` | a write the board doesn't take: which are for good, trying again, taking a label back, and what the runner does |

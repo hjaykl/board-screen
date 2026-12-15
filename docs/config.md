@@ -9,7 +9,8 @@
   "defaultProfile": "claude",
   "reviewer": "pi",
   "repos": { "board-screen": "~/Dev/board-screen" },
-  "cwd": "~/Dev"
+  "cwd": "~/Dev",
+  "log": { "channel": "log", "export": "~/Notes/log" }
 }
 ```
 
@@ -24,8 +25,12 @@ When only one names a model, the other's is its harness's default, which the scr
 doesn't say: `claude` and `claude · opus` aren't flagged, though with Claude Code defaulting to Opus
 they're the same.
 
-Only the channels named as teams are read or written. Never name `work`: the dispatcher acts on
-its tasks.
+Only the channels named as teams are read or written, and the log's. Never name `work`: the
+dispatcher acts on its tasks.
+
+`log` is the daily log ([log.md](log.md)): `channel`, the channel its days are threads in (`log` unless
+it says; never a team's), and `export`, the folder each day is written to as Markdown (none unless it
+says).
 
 ## A new worktree's setup
 

@@ -93,6 +93,7 @@ function checkLabels(labels: Labels | undefined) {
 /** A write the board took, as it was asked. */
 export type Write =
   | { kind: "reply"; id: string; text: string; labels?: Labels; key?: string }
+  | { kind: "post"; id: string; channel: string; text: string; labels: Labels; key?: string }
   | { kind: "label"; id: string; set: Labels; unset: string[] }
   | { kind: "create"; id: string; text: string; labels: Labels; needs: string[]; key?: string }
   | { kind: "needs"; id: string; needs: string[] }
@@ -107,7 +108,7 @@ type Of<K extends Kind> = Omit<Extract<Write, { kind: K }>, "kind">
 // What Store calls of the client, by the client's own types, so one whose shape changes there doesn't
 // compile here (`create` and `claim` have several shapes: only the one Store uses is here).
 type Tasks = Pick<Board["tasks"], "list" | "needs" | "reopen" | "unblock" | "assign">
-type Client = Pick<Board, "thread" | "threads" | "label" | "reply" | "events">
+type Client = Pick<Board, "thread" | "threads" | "label" | "reply" | "post" | "events">
 
 export class FakeBoard implements Client {
   roots = new Map<string, MessageView>()
@@ -167,13 +168,20 @@ export class FakeBoard implements Client {
 
   // ---- what Store calls
 
-  async thread(id: string) {
+  /** `after`: only the replies after that one (the root: all), `limit` the first that many of them. */
+  async thread(id: string, range: { after?: string; limit?: unknown } = {}) {
     this.check("thread")
-    return { message: this.root(id), replies: [...(this.replies.get(id) ?? [])], cursor: "" }
+    const limit = Number(range.limit) || 0
+    let replies = [...(this.replies.get(id) ?? [])]
+    if (range.after && range.after !== id) replies = replies.slice(replies.findIndex((r) => r.id === range.after) + 1)
+    if (limit) replies = range.after ? replies.slice(0, limit) : replies.slice(-limit)
+    return { message: this.root(id), replies, cursor: "" }
   }
 
-  async threads() {
-    const roots = [...this.roots.values()].filter((m) => m.labels.kind === "project")
+  /** The threads in `channel` whose root has every label asked for: as Store asks, by a record. */
+  async threads(q: { channel?: string; label?: Record<string, string> | string[] } = {}) {
+    const want = Object.entries(Array.isArray(q.label) ? {} : (q.label ?? {}))
+    const roots = [...this.roots.values()].filter((m) => (!q.channel || m.channel === q.channel) && want.every(([k, v]) => m.labels[k] === v))
     const threads = roots.map((m) => {
       const replies = this.replies.get(m.id) ?? []
       return { message: m, replies: replies.length, last: replies.at(-1) ?? null }
@@ -202,6 +210,20 @@ export class FakeBoard implements Client {
     this.replies.set(id, [...(this.replies.get(id) ?? []), m])
     if (o.id) this.keys.set(`reply ${o.id}`, m)
     this.writes.push({ kind: "reply", id, text: o.text, ...(o.labels ? { labels: o.labels } : {}), ...(o.id ? { key: o.id } : {}) })
+    return m
+  }
+
+  /** Starts a thread: once per idempotency key, as the board does. */
+  async post(channel: string, input: string | { text: string; labels?: Labels; id?: string }) {
+    this.check("post")
+    const o = typeof input === "string" ? { text: input } : input
+    const had = o.id ? this.keys.get(`post ${o.id}`) : undefined
+    if (had) return had
+    const id = String(this.nextId++)
+    const m = view(id, { channel, text: o.text, labels: o.labels ?? {}, createdAt: new Date().toISOString() })
+    this.roots.set(id, m)
+    if (o.id) this.keys.set(`post ${o.id}`, m)
+    this.writes.push({ kind: "post", id, channel, text: o.text, labels: o.labels ?? {}, ...(o.id ? { key: o.id } : {}) })
     return m
   }
 

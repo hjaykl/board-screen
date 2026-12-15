@@ -99,5 +99,6 @@ The pieces and how a request moves through them: [docs/architecture.md](docs/arc
 | [docs/review.md](docs/review.md) | agent review, the stages, Jacob's review, landing |
 | [docs/runner.md](docs/runner.md) | how the runner starts, restarts after a crash, and moves itself to new code |
 | [docs/screen.md](docs/screen.md) | sub-issues, blockers, search and filter, the message field, copying |
+| [docs/log.md](docs/log.md) | the daily log: a thread a day in the log channel |
 | [docs/config.md](docs/config.md) | the config file, the reviewer, a new worktree's setup |
 | [docs/audit-2026-12.md](docs/audit-2026-12.md) | the December 2026 code audit: what was cleaned up, what is filed |

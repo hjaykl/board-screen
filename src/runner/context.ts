@@ -14,6 +14,7 @@ import { answer, closeTab, focusBlock, foreground, listAgents, paneExists, resum
 import { pinnedLink } from "../checkout"
 import { cwdFor, repoProblem, type Config } from "../config"
 import { deliver } from "../deliver"
+import { dotfilesProbe, missingFromDotfiles } from "../dotfiles"
 import { repoOf, type Issue, type Status } from "../model"
 import { stateDir, type Request } from "../requests"
 import { stagesOf, type Stages } from "../review"
@@ -47,9 +48,11 @@ export type RunnerDeps = {
   ownsLock?: () => boolean
   /** How long to wait before each further try of a write the board couldn't take just then. */
   waits: readonly number[]
+  /** What the runner calls in the dotfiles and they lack (src/dotfiles.ts); throws when Rex can't say. */
+  dotfiles: () => Promise<string[]>
 }
 
-export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, waits: WAITS, ...deps })
+export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, waits: WAITS, dotfiles: () => missingFromDotfiles(dotfilesProbe()), ...deps })
 
 export type RunnerConfig = Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks">
 
@@ -109,6 +112,7 @@ export class Ctx {
   // ---- what went wrong, for the heartbeat
   error: string | null = null
   errorAt: number | null = null
+  missing: string[] = [] // what it calls in the dotfiles and they lacked when it started (src/dotfiles.ts)
 
   constructor(
     readonly store: Store,

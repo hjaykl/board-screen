@@ -313,8 +313,9 @@ export function unlock(dir = stateDir(), pid = process.pid) {
 // ---- the runner's heartbeat
 
 // `since`: when it started; `okAt`: its last look that could list the agents (null: none yet);
-// `block`: its own pane, when it runs in one. A runner from before these were written has none.
-export type Status = { pid: number; beat: number; error: string | null; errorAt: number | null; since?: number; okAt?: number | null; block?: string | null }
+// `block`: its own pane, when it runs in one; `missing`: what it calls in the dotfiles and they lacked
+// when it started (src/dotfiles.ts). A runner from before these were written has none.
+export type Status = { pid: number; beat: number; error: string | null; errorAt: number | null; since?: number; okAt?: number | null; block?: string | null; missing?: string[] }
 
 export const writeStatus = (s: Status, dir = stateDir()) => writeAtomic(join(dir, "runner.json"), JSON.stringify(s))
 

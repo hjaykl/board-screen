@@ -72,6 +72,12 @@ test("the top line: down, starting and failing everywhere; up only on Home", () 
   expect(runnerMark({ runner: "down", runnerFailing: null, runnerSince: null }, false)).toEqual({ text: "◌ runner down", bad: true })
   expect(runnerMark({ runner: "starting", runnerFailing: null, runnerSince: null }, true)).toEqual({ text: "◌ runner starting", bad: true })
   expect(runnerMark({ runner: "failing", runnerFailing: "rex: timeout", runnerSince: now }, true)?.text).toBe("◌ runner failing: rex: timeout · gr restarts")
+
+  // The dotfiles lack what it calls (DEV-10490): said on every view while that runner runs.
+  const lacking = { ...up, runnerMissing: ["lib.spawn", "Rex's agent_spawn action"] }
+  for (const home of [true, false]) expect(runnerMark(lacking, home, now)).toEqual({ text: "◌ dotfiles lack lib.spawn, Rex's agent_spawn action · gr checks again", bad: true })
+  expect(runnerMark({ ...lacking, runner: "failing", runnerFailing: "rex: timeout" }, true)?.text).toBe("◌ runner failing: rex: timeout · gr restarts")
+  expect(runnerMark({ ...up, runnerMissing: [] }, false, now)).toBeNull()
 })
 
 // A closed tab sends the runner SIGHUP and Rex kills it within seconds, so it can't wait to notice

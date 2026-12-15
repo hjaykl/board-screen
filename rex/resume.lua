@@ -6,8 +6,11 @@ local lib = dofile(os.getenv("HOME") .. "/.config/rex/agents/lib.lua")
 local args = rex.args or {}
 local line = args.line ~= nil and tostring(args.line) or error("line= is required")
 local label = args.session or error("session= is required")
-lib.spawn_command = function() return line end
-local o = { agent = args.agent or "claude", label = args.label, cwd = args.cwd, focus = false }
+local o = { agent = args.agent or "claude", label = args.label, cwd = args.cwd, focus = false, command = line }
+-- lib.spawn runs o.command in place of a fresh agent (DEV-10490), as spawn_command's line. A lib.lua
+-- from before that ignores it, so this script's copy of spawn_command is replaced instead, as it was:
+-- the dotfiles and board-screen land separately. Drop it once the dotfiles have it.
+if lib.spawn_command(o.agent, { command = line }) ~= line then lib.spawn_command = function() return line end end
 local sid = lib.find_session(label)
 if not sid then o.new_session = label end
 return lib.spawn(sid or rex.session_id, o)

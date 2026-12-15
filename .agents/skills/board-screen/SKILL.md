@@ -87,7 +87,8 @@ dispatcher acts on its tasks. Only the channels the config names as teams are to
 **The dotfiles' side.** `rex/*.lua`, `src/deliver.ts` and `src/agents.ts` call into
 `~/.config/rex/agents/` by name (the table is in `docs/architecture.md`). That is Jacob's dotfiles
 repo, public, with its own rules (the `dotfiles` skill): don't edit it from here. If your change
-needs something there, say so in your hand-off.
+needs something there, say so in your hand-off. A new call into it goes in that table and in
+`src/dotfiles.ts`, which the runner checks at start (DEV-10490).
 
 ## Where things go
 

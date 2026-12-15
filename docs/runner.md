@@ -24,7 +24,9 @@ through `issue runner start` (`ensureRunner`), which does nothing when one alrea
   stop; `ctrl+c` in it (INT) and `issue runner restart` (TERM) stop it without one.
 - **The screen**, when it finds none, as before; the top line says `◌ runner starting` or `down`
   until one runs, and the runner's errors show in the screen too. Home's header says
-  `runner up 2h` while it runs.
+  `runner up 2h` while it runs. When the dotfiles lack something the runner calls, checked at its
+  start (DEV-10490, [architecture.md](architecture.md#what-it-needs-from-the-dotfiles)), the top line
+  says `◌ dotfiles lack …` on every view until a runner that finds it all starts (`gr`).
 
 **A second board.** `$BOARD_SCREEN_CONFIG`, `$BOARD_SCREEN_STATE`, `$BOARD_RUNNER_SESSION`, `$WT_ROOT`,
 `$VB_SETTINGS` (the settings file naming the board's address and callers file) and `$BOARD_CALLER`

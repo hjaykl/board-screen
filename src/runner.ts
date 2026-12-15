@@ -25,6 +25,9 @@
 // pane closed is no use to anyone looking for it, and runner-main starts its replacement in a new tab. Its rex calls
 // don't lean on its pane (src/agents.ts), so until it notices it still works.
 //
+// When it starts it checks that the dotfiles have what it calls (DEV-10490, src/dotfiles.ts), and says
+// what they lack in its tab, as its error, and in its heartbeat for the screen's top line.
+//
 // It moves itself to new code after a merge (DEV-1071, src/update.ts): at an idle moment (idle()) it
 // pauses (pause()) while the new version, started beside it, takes the lock over; it carries on
 // (resume()) if that fails, and says so in the merged issue's thread (updateFailed()).
@@ -38,6 +41,7 @@
 
 import { basename } from "node:path"
 import type { AgentRow } from "./agents"
+import { missingText } from "./dotfiles"
 import type { Issue } from "./model"
 import { done, pending, writeStatus, type Request } from "./requests"
 import { parseResume, RESUME } from "./resurrect"
@@ -58,6 +62,8 @@ import { keepResume, turns } from "./runner/turns"
 
 export type { RunnerDeps }
 
+const DOTFILES_AGAIN = 30000 // how soon it checks the dotfiles again when Rex couldn't answer
+
 export class Runner {
   private c: Ctx
   private running = false
@@ -77,6 +83,9 @@ export class Runner {
   /** Looks once a second until stopped. Never two looks at once: a slow start waits for the last. */
   async run() {
     this.running = true
+    void (async () => {
+      while (this.running && !(await this.checkDotfiles())) await Bun.sleep(DOTFILES_AGAIN)
+    })()
     while (this.running) {
       const t = Date.now()
       if (!this.paused) {
@@ -123,6 +132,20 @@ export class Runner {
     return (await this.c.note(issue, text, { author: "runner", kind: "update-failed" }, `update-failed:${to}`)) ? issue.key : null
   }
 
+  /** Looks whether the dotfiles have what it calls (DEV-10490): what they lack is said in its tab and
+   *  as its error, and kept in its heartbeat for the screen's top line until it restarts. False when
+   *  Rex couldn't answer, so nothing is known yet: run() asks again a little later. */
+  async checkDotfiles(): Promise<boolean> {
+    try {
+      this.c.missing = await this.c.deps.dotfiles()
+    } catch (err) {
+      this.c.log(`couldn't check the dotfiles yet: ${(err as Error).message}`)
+      return false
+    }
+    if (this.c.missing.length) this.c.fail(missingText(this.c.missing))
+    return true
+  }
+
   /** Its pane is gone, as far as Rex can say (a Rex that can't answer isn't proof). */
   private async paneGone(): Promise<boolean> {
     const pane = this.c.deps.pane
@@ -148,7 +171,7 @@ export class Runner {
       this.c.fail(this.c.store.readError)
       this.c.store.clearReadError()
     }
-    writeStatus({ pid: process.pid, beat: Date.now(), error: this.c.error, errorAt: this.c.errorAt, since: this.since, okAt: this.okAt, block: this.c.deps.pane }, this.c.stateDir)
+    writeStatus({ pid: process.pid, beat: Date.now(), error: this.c.error, errorAt: this.c.errorAt, since: this.since, okAt: this.okAt, block: this.c.deps.pane, missing: this.c.missing }, this.c.stateDir)
   }
 
   /** One look with `rows` as the agents Rex lists, at `now` (each step's own time when not given): what

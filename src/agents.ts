@@ -94,6 +94,10 @@ export async function rexDo<T>(args: string[], timeout?: number): Promise<T> {
 
 export const listAgents = () => rexDo<AgentRow[]>([join(HERE, "rex/agents.lua")])
 
+/** The names of the actions Rex offers (init.lua's rex.action, and the block types'): the runner's
+ *  check that agent_spawn is there (src/dotfiles.ts). */
+export const actionNames = async () => (await rexJSON<{ actions: { name: string }[] }>(["actions"])).actions.map((a) => a.name)
+
 /** Whether a pane is still open. Throws when Rex can't say (it's down, a timeout), so only a pane
  *  Rex says is gone counts as gone. */
 export async function paneExists(block: string): Promise<boolean> {

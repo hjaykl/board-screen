@@ -171,12 +171,24 @@ These are used by path or name, unversioned, so a rename there breaks the runner
 
 | What | Where | Used by |
 | --- | --- | --- |
-| `lib.agents`, `lib.session_of`, `lib.last_answer`, `lib.foreground`, `lib.spawn`, `lib.find_session`, `lib.spawn_command` | `~/.config/rex/agents/lib.lua` | `rex/*.lua` (`dofile`) |
+| `lib.agents`, `lib.session_of`, `lib.last_answer`, `lib.foreground`, `lib.spawn` (with `command`), `lib.find_session`, `lib.spawn_command` | `~/.config/rex/agents/lib.lua` | `rex/*.lua` (`dofile`) |
 | `cmd=send`, `cmd=draft` | `~/.config/rex/agents/cli.lua` | `src/deliver.ts` |
 | the `agent_spawn` action | `~/.config/rex/agents/init.lua` | `src/agents.ts` |
 | `hunk-open`, honouring `HUNK_AGENT` and `REX_SESSION` | `~/.bin/hunk-open` | `src/actions.ts` (`gd`) |
 | the popup (`cmd+j`) and `issue runner start --wait` at Rex's start | `~/.config/rex/init.lua` | starts the screen and the runner |
 | `vb-as`'s settings and callers file | `~/.config/vb/` | `bin/board-screen` (the screen and the runner; `bin/issue` needs neither) |
+
+**Checked when the runner starts** (DEV-10490, `src/dotfiles.ts`): the first four rows, by name (lib.lua
+loads and has those functions, through `rex/needs.lua`; cli.lua has those commands; Rex offers the
+action; a `hunk-open` on the PATH mentions `HUNK_AGENT`). Only that each is there, not that it works.
+What is missing is said in the runner's tab, as its error, and on the screen's top line (`◌ dotfiles
+lack lib.spawn · gr checks again`) while that runner runs; a check Rex can't answer is asked again
+30 s later. A new call into the dotfiles goes in this table and in `src/dotfiles.ts`;
+`test/dotfiles.test.ts` fails when this table, or `rex/*.lua`'s calls, name something it doesn't check.
+
+`rex/resume.lua` passes its resume line to `lib.spawn` as `command`. A `lib.lua` from before that option
+ignores it, so the script then replaces its own copy of `lib.spawn_command`, as it used to: the
+dotfiles and board-screen land separately. That fallback goes once the dotfiles have the option.
 
 ## What the runner loads, and why it matters
 
@@ -190,7 +202,7 @@ runner's imports to keep it true. So:
 
 ## Tests
 
-`npm test` runs `bun test` (31 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
+`npm test` runs `bun test` (34 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
 process of its own because `src/ui/theme.ts` reads the variable once, on load. Both run with no
 network, no Rex and none of your folders: `test/preload.ts` (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex` and `hunk-open` on the PATH that fail loudly. `src/guard.ts`
@@ -217,6 +229,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `land.test.ts`, `worktrees.test.ts` | landing and worktrees, with real git in temporary repos |
 | `start.test.ts`, `supervise.test.ts`, `update.test.ts` | starting, stopping and restarting the runner and its tab, the supervisor, self-update (real processes from `test/fixtures/`, a fake `rex` that keeps what it was asked) |
 | `frames.test.tsx`, `field-frames.test.tsx`, `refused-frames.test.tsx`, `copy.test.tsx` | what the screen draws, as text frames; what it keeps when the board refuses a write; copying |
+| `dotfiles.test.ts` | the runner's check of the dotfiles at start: what is missing, its error and heartbeat, and that this doc's table and `rex/*.lua`'s calls are all checked |
 | `deliver.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery, the Watcher and Jacob's actions (`Actions`), the isolation itself. The Watcher takes its listing of panes as `WatcherDeps`: its tests drive `look()` with a fake one, or take the panes with `see(rows)` (the look's second half) |
 
 `test/seed.ts` and `test/peek.ts` are scripts, not tests: they fill and read the `test/screen`

@@ -54,6 +54,7 @@ export class Watcher {
   runner: "running" | "starting" | "down" | "failing" = "starting"
   runnerFailing: string | null = null
   runnerSince: number | null = null // when the running runner started (Home's header)
+  runnerMissing: string[] = [] // what the running runner calls in the dotfiles and they lacked at its start
   alerts: RunnerAlert[] = []
   /** main has moved past the code this screen runs, in what the screen loads: reopen to update. */
   newVersion = false
@@ -221,6 +222,7 @@ export class Watcher {
     this.keepVersion()
     this.runnerFailing = down ? down.error : failing(s, pid)
     this.runnerSince = pid !== null && s?.pid === pid ? (s.since ?? null) : null
+    this.runnerMissing = pid !== null && s?.pid === pid ? (s.missing ?? []) : []
     if (pid !== null) return void (this.runner = this.runnerFailing ? "failing" : "running")
     // It crashed too often and its supervisor gave up: not started again until gr.
     if (down) return void (this.runner = "failing")

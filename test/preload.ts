@@ -19,6 +19,7 @@ Object.assign(process.env, {
   XDG_STATE_HOME: join(root, "xdg-state"),
   WT_ROOT: join(root, "worktrees"),
   BOARD_RUNNER_SESSION: "board-screen-tests", // no such Rex session
+  BOARD_REX_AGENTS: join(root, "rex-agents"), // none: the dotfiles' agents library (src/dotfiles.ts)
   BOARD_URL: "http://127.0.0.1:9/api/board", // nothing listens: a test's store never reaches the board
   BOARD_TOKEN: "test",
 })

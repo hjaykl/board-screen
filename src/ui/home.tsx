@@ -6,23 +6,29 @@ import type { RunnerAlert } from "../watch"
 import { BOLD, SPIN, fit, keyWidth, pad, t } from "./theme"
 import { TITLE } from "./copy"
 
-/** The runner's state on the top line: on every view when it's down, starting or failing; on Home
- *  also when it runs (`runner up 2h`, dim), so Home always says whether the board drives itself.
- *  `room`: the cells it may take; a failing runner's error is cut to it, or left out (DEV-10160). */
-export function runnerMark(w: { runner: string; runnerFailing: string | null; runnerSince: number | null }, home: boolean, now = Date.now(), room = Infinity): Note | null {
-  if (w.runner === "failing") {
-    const errW = Math.min(50, room - Bun.stringWidth("◌ runner failing:  · gr restarts"))
-    if (errW >= 8) return { text: `◌ runner failing: ${fit(w.runnerFailing ?? "", errW)} · gr restarts`, bad: true }
-    const short = ["◌ runner failing · gr restarts", "◌ runner failing"].find((x) => Bun.stringWidth(x) <= room)
-    return { text: short ?? "◌ runner", bad: true }
-  }
+/** The runner's state on the top line: on every view when it's down, starting or failing, or the
+ *  dotfiles lack what it calls (DEV-10490: it checks when it starts, so gr checks again); on Home also
+ *  when it runs (`runner up 2h`, dim), so Home always says whether the board drives itself.
+ *  `room`: the cells it may take; a failing runner's error, or what the dotfiles lack, is cut to it,
+ *  or left out (DEV-10160). */
+export function runnerMark(w: { runner: string; runnerFailing: string | null; runnerSince: number | null; runnerMissing?: string[] }, home: boolean, now = Date.now(), room = Infinity): Note | null {
+  if (w.runner === "failing") return fitMark("◌ runner failing: ", w.runnerFailing ?? "", " · gr restarts", ["◌ runner failing · gr restarts", "◌ runner failing", "◌ runner"], room)
   if (w.runner !== "running") return { text: `◌ runner ${w.runner}`, bad: true }
+  if (w.runnerMissing?.length) return fitMark("◌ dotfiles lack ", w.runnerMissing.join(", "), " · gr checks again", ["◌ dotfiles lack something · gr checks again", "◌ dotfiles lack something", "◌ dotfiles"], room)
   if (!home) return null
   return { text: w.runnerSince ? `runner up ${ago(new Date(w.runnerSince).toISOString(), now)}` : "runner up" }
 }
 
 /** The fewest cells a Needs-you row's title keeps before its state text is cut, then dropped. */
 const MIN_TITLE = 16
+
+/** A bad mark of `head`, `what` cut to fit, then `tail`, in `room` cells: `what` gets at most 50 and at
+ *  least 8, else the first of `shorts` that fits (the last when none does). */
+function fitMark(head: string, what: string, tail: string, shorts: string[], room: number): Note {
+  const w = Math.min(50, room - Bun.stringWidth(head + tail))
+  if (w >= 8) return { text: `${head}${fit(what, w)}${tail}`, bad: true }
+  return { text: shorts.find((x) => Bun.stringWidth(x) <= room) ?? shorts[shorts.length - 1]!, bad: true }
+}
 
 export type ReviewRow = { summary: string | null; verdict: string | null; reviewer: string | null; diff: string | null }
 

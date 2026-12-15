@@ -13,8 +13,9 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, repoProblem, type Config } from "../config"
 import type { History } from "../field"
-import { columnOf, family, hisReview, projectOf, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
+import { columnOf, family, firstLine, hisReview, projectOf, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
 import { stoppedQuestion } from "../resurrect"
+import type { Todo } from "../todos"
 import { askedNote } from "../review"
 import { stuckText } from "../stuck"
 import { verdictMark } from "../events"
@@ -28,7 +29,7 @@ import { useField } from "./field"
 import { HEAD, MSG, TITLE, copiedNote, copyText, selectionText } from "./copy"
 import { Board, ProjectHead, PROJECT_HEAD, Tabs } from "./board"
 import { Home, noteLine, runnerMark, type Note, type ReviewRow } from "./home"
-import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, Help, LOG_FIELD, LogField, NEW_ISSUE, NewIssue, Picker, SearchField } from "./overlays"
+import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, FinishTodo, Help, LOG_FIELD, LogField, NEW_ISSUE, NewIssue, NewTodo, Picker, SearchField } from "./overlays"
 import { hintLine, hints, lookup, press, type Action, type KeyEvent, type MapName, type ThreadAt } from "./keys"
 import { Thread } from "./thread"
 import { useBoard } from "./use-board"
@@ -36,6 +37,7 @@ import { useFilter } from "./use-filter"
 import { useHomeSelection } from "./use-home"
 import { useLog } from "./use-log"
 import { useThreadFocus } from "./use-thread"
+import { useTodos } from "./use-todos"
 import { TABS, type BoardView, type Mode, type Tab, type View } from "./view"
 import { PROJECT, REPO, STATUS } from "../labels"
 
@@ -75,6 +77,10 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const helpScroll = useRef<ScrollBoxRenderable>(null)
   const searchField = useRef<TextareaRenderable>(null)
   const [subOf, setSubOf] = useState<string | null>(null) // C: the parent of the sub-issue being made
+  // What Jacob typed leaves a field only once it has arrived: a message the board has, a command that
+  // was taken, an issue or to-do that was made (DEV-10164). Refused, it stays, to be fixed or sent again.
+  // `busy` while the board hasn't answered, so a second enter doesn't send it twice.
+  const busy = useRef(false)
 
   const issues = store.issues()
   const projects = store.projects()
@@ -82,7 +88,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const blocked = watcher.blocked()
   const needs = needsYou(issues, blocked)
   const rows = projectRows(projects, issues, working, blocked)
-  const home = useHomeSelection(needs, rows)
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [store.version])
   const kids = useMemo(() => subIssues(issues), [store.version])
   const youIds = new Set(needs.map((n) => n.issue.id))
@@ -107,6 +112,12 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const board = useBoard({ issues, byId, kids, filter, tab, oneList, setNote })
   const { columns, flat, selected } = board
   const threadIssue = view.kind === "thread" ? (byId.get(view.id) ?? null) : split && view.kind === "board" ? selected : null
+  // Jacob's to-dos (DEV-160): those an open issue waits on are in Needs you, the rest under it.
+  const todos = useTodos({ store, actions, config, view, thread: threadIssue, byId, boardProject, team: filter.team, busy, setNote, setMode, clearErr: () => clearErr() })
+  const { waited, shown: shownTodos } = todos
+  const home = useHomeSelection([...needs.map((n) => n.issue.id), ...waited.map((x) => `todo:${x.todo.id}`), ...shownTodos.map((x) => `todo:${x.id}`), ...rows.map((r) => r.project.id)])
+  // The to-do on Home's selected row, if it is one's.
+  const homeTodo: Todo | null = view.kind === "home" ? (waited[home.row - needs.length]?.todo ?? shownTodos[home.row - needs.length - waited.length] ?? null) : null
   const failure = store.readError ?? watcher.error
   const status: Note | null = note ?? (failure ? { text: failure, bad: true } : null)
   const harness = threadIssue?.agent ? (config.profiles[threadIssue.agent]?.agent ?? threadIssue.agent) : null
@@ -305,10 +316,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     blockField.current?.setText("")
     setBlocking((x) => x && { ...x, query: "", at: 0 })
   }
-  // What Jacob typed leaves a field only once it has arrived: a message the board has, a command that
-  // was taken, an issue that was made (DEV-10164). Refused, it stays, to be fixed or sent again. `busy`
-  // while the board hasn't answered, so a second enter doesn't send it twice.
-  const busy = useRef(false)
   // Takes `sent` out of a field, leaving what he typed after it meanwhile; a field that holds something
   // else by now (another thread's) is left alone.
   const emptyField = (ta: TextareaRenderable | null, sent: string) => {
@@ -559,10 +566,20 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     homeFirst: () => home.moveTo(() => 0),
     homeLast: () => home.moveTo(() => home.rows - 1),
     homeOpen: () => {
+      const firstProject = needs.length + waited.length + shownTodos.length
       if (home.row < needs.length) go({ kind: "thread", id: needs[home.row]!.issue.id })
-      else if (rows[home.row - needs.length]) go({ kind: "board", project: rows[home.row - needs.length]!.project.slug, tab: "board" })
+      else if (home.row < needs.length + waited.length) go({ kind: "thread", id: waited[home.row - needs.length]!.issues[0]!.id })
+      else if (homeTodo) {
+        // A to-do has no thread of its own here: enter opens the issue it came from, else says what it is.
+        const from = homeTodo.from ? store.find(homeTodo.from) : null
+        if (from) go({ kind: "thread", id: from.id })
+        else setNote({ text: homeTodo.why ? firstLine(homeTodo.why) : `${homeTodo.title}: x when it's done` })
+      } else if (rows[home.row - firstProject]) go({ kind: "board", project: rows[home.row - firstProject]!.project.slug, tab: "board" })
     },
     newIssue: () => startNew(),
+    newTodo: () => (field.current?.blur(), todos.start()),
+    finishTodo: () => todos.startFinish(homeTodo),
+    allTodos: todos.toggleAll,
     // a board, either of the split's panes
     split: () => {
       if (!split && bodyH < SPLIT_ROWS) return setNote({ text: `the split needs ${SPLIT_ROWS} rows for the board and the thread; this view has ${Math.max(0, bodyH)}`, bad: true })
@@ -615,7 +632,8 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
       if (relAt !== null) {
         const r = relations[relAt]!
         focus.dropRelation()
-        return byId.has(r.id) ? go({ kind: "thread", id: r.id }) : setNote({ text: `${store.keyOf(r.id)} isn't on this board`, bad: true })
+        if (byId.has(r.id)) return go({ kind: "thread", id: r.id })
+        return setNote(store.todo(r.id) ? { text: `${store.keyOf(r.id)} is a to-do of yours: x on its Home row finishes it` } : { text: `${store.keyOf(r.id)} isn't on this board`, bad: true })
       }
       if (msgFocus !== null && messages[msgFocus]?.fold) {
         const id = messages[msgFocus]!.id
@@ -645,6 +663,8 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     closeNew: () => setMode("normal"),
     logEditor: () => void editField(logField),
     closeLog: () => setMode("normal"),
+    closeTodo: () => setMode("normal"),
+    closeFinish: todos.cancelFinish,
     pickDown: () => setPick((p) => p && { ...p, at: Math.min(profiles.length - 1, p.at + 1) }),
     pickUp: () => setPick((p) => p && { ...p, at: Math.max(0, p.at - 1) }),
     pickAssign: () => {
@@ -712,6 +732,8 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     if (mode === "insert") (field.current?.focus(), msg.sync())
     if (mode === "new") newField.current?.focus()
     if (mode === "log") logField.current?.focus()
+    if (mode === "todo") todos.newField.current?.focus()
+    if (mode === "finish") todos.finishField.current?.focus()
     if (mode === "blockers") blockField.current?.focus()
     if (mode === "search") {
       searchField.current?.setText(filter.query)
@@ -723,7 +745,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // ---- drawing
 
   // The top line's right-hand side: what needs Jacob, the feed, the runner, a new version.
-  const needCount = needs.length + watcher.alerts.length
+  const needCount = needs.length + watcher.alerts.length + waited.length
   const others = [
     { s: needCount ? `  ● ${needCount} need you` : "  nothing needs you", c: needCount ? t.you : t.dim },
     ...(store.feed !== "live" ? [{ s: `  ◌ ${store.feed}`, c: t.bad }] : []),
@@ -780,7 +802,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
       ) : mode === "stopped" && stoppedAsk ? (
         <text fg={t.you} selectable={false}>{fit(`? ${stoppedAsk.text}`, width - 2)}</text>
       ) : (
-        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{noteText ? wrap(noteText, width - 2, footerH) : fit((mode === "insert" && !changes && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(view, mode, split, focusThread, changes, threadAt), width - 2)}</text>
+        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{noteText ? wrap(noteText, width - 2, footerH) : fit((mode === "insert" && !changes && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(view, mode, split, focusThread, changes, threadAt, !!homeTodo), width - 2)}</text>
       )}
     </box>
   )
@@ -795,7 +817,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // stays whole while they change it.
   const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, filt.values(filt.field).length) : 0
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
-  const homeOverlayH = mode === "new" ? NEW_ISSUE : mode === "log" ? LOG_FIELD : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : 0
+  const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" ? NEW_ISSUE : mode === "log" ? LOG_FIELD : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : 0
   const bodyH = height - 1 - footerH - (head ? PROJECT_HEAD : 0) - (row ? 1 : 0) - overlayH
   // The open issue's thread: the whole body when zoomed, the lower half of the split.
   const thread = (i: Issue) => (
@@ -827,7 +849,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   )
   let body: React.ReactNode
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
-  else if (view.kind === "home") body = <Home needs={needs} alerts={watcher.alerts} facts={facts} reason={reason} rows={rows} row={home.row} width={width} height={Math.max(0, bodyH - homeOverlayH)} frame={frame} />
+  else if (view.kind === "home") body = <Home needs={needs} alerts={watcher.alerts} waited={waited} todos={shownTodos} todoCount={todos.yours.length} facts={facts} reason={reason} rows={rows} row={home.row} width={width} height={Math.max(0, bodyH - homeOverlayH)} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
     body = thread(threadIssue)
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
@@ -872,6 +894,12 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
           <NewIssue field={newField} team={(selected?.team ?? config.teams[0]!).key} project={boardProject} parent={subOf ? (byId.get(subOf) ?? null) : null} onSubmit={() => void createIssue()} />
         ) : null}
         {mode === "log" ? <LogField field={logField} project={logger.project} onSubmit={() => void logger.submit()} /> : null}
+        {mode === "todo" ? (
+          <NewTodo field={todos.newField} team={todos.place().team.key} project={todos.place().project} from={todos.place().from?.key ?? null} onSubmit={() => void todos.create()} />
+        ) : null}
+        {mode === "finish" && todos.finishing ? (
+          <FinishTodo field={todos.finishField} todo={todos.finishing} waiting={todos.waitingKeys(todos.finishing.id)} width={width} onSubmit={() => void todos.finish()} />
+        ) : null}
         {mode === "pick" && pick ? <Picker profiles={profiles} config={config} at={pick.at} /> : null}
         {mode === "blockers" && blockFor ? (
           <BlockerPicker

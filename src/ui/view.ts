@@ -11,7 +11,7 @@ export const TABS: { tab: Tab; name: string }[] = [
 export type BoardView = { kind: "board"; project: string | null; tab: Tab }
 export type View = { kind: "home" } | BoardView | { kind: "thread"; id: string }
 /** What the keys mean right now: moving (normal), typing a message (insert), or one of the overlays. */
-export type Mode = "normal" | "insert" | "new" | "log" | "pick" | "blockers" | "help" | "confirm" | "slash" | "stopped" | "search" | "filter"
+export type Mode = "normal" | "insert" | "new" | "log" | "pick" | "blockers" | "help" | "confirm" | "slash" | "stopped" | "search" | "filter" | "todo" | "finish"
 
 // A line under a thread's header: the issue it is a sub-issue of (parent), one of its own sub-issues
 // (sub), an issue it waits on (blocked by), or one that waits on it (blocks).

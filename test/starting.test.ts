@@ -180,7 +180,7 @@ test("a blocker's commits: what its landing put on main, else what its branch ha
   expect(await commits(join(dir, "not-a-repo"), { branch: "issue-12" })).toEqual([])
 })
 
-test("the runner reads a finished blocker's summary and commits for the brief; an open one isn't in it", async () => {
+test("the runner reads a finished blocker's summary and commits for the brief; an open one isn't in it, nor a finished to-do", async () => {
   const dir = repo()
   const tip = execFileSync("git", ["rev-parse", "issue-12"], { cwd: dir }).toString().trim()
   const landed = landedText("issue-12", { base: "main", to: tip, commits: 2, already: false, pushed: false, test: null } as never)
@@ -193,7 +193,9 @@ test("the runner reads a finished blocker's summary and commits for the brief; a
     task("13", { status: "done", branch: "issue-13" }, { text: "Other", task: done }),
     message("23", "13", "Last words, no hand-off.", { author: "pi" }),
     task("14", { status: "progress" }),
-    task("15", {}, { task: { needs: ["12", "13", "14"] } }),
+    // A to-do of Jacob's (DEV-160): no summary or commits; his note is in DEV-15's own thread.
+    task("16", { kind: "todo", assignee: "jacob" }, { text: "Ask Sam for the key", task: done }),
+    task("15", {}, { task: { needs: ["12", "13", "14", "16"] } }),
   ])
   const work = await new Runner(store, { profiles: {}, reviewer: "r", repos: {}, cwd: dir }).blockerWork(store.issue("15"))
   expect(work).toEqual([

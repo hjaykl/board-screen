@@ -5,6 +5,7 @@
 import type { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
 import type { Config } from "../config"
 import { FILTER_FIELDS, profileText, type Filter, type FilterField, type Issue } from "../model"
+import type { Todo } from "../todos"
 import { statusName } from "./board"
 import { BOLD, fit, keyWidth, pad, t } from "./theme"
 import { HELP, hintLine } from "./keys"
@@ -40,6 +41,28 @@ export function LogField({ field, project, onSubmit }: { field: React.RefObject<
         ]}
         onSubmit={onSubmit}
       />
+    </box>
+  )
+}
+
+/** t: a to-do's title, in `team` (and `project`); `from`, the issue it says it came from. */
+export function NewTodo({ field, team, project, from, onSubmit }: { field: React.RefObject<TextareaRenderable | null>; team: string; project: string | null; from: string | null; onSubmit: () => void }) {
+  const where = [team, project, from ? `from ${from}` : null].filter(Boolean).join(" · ")
+  return (
+    <box flexDirection="column" height={NEW_ISSUE} paddingLeft={1} backgroundColor={t.field} flexShrink={0}>
+      <text fg={t.dim}>{`New to-do for you in ${where}: what to do`}</text>
+      <textarea ref={field} height={1} textColor={t.text} focusedBackgroundColor={t.field} keyBindings={[{ name: "return", action: "submit" }]} onSubmit={onSubmit} />
+    </box>
+  )
+}
+
+/** x: finishing a to-do, with an optional note; `waiting`, the keys of the issues told. */
+export function FinishTodo({ field, todo, waiting, width, onSubmit }: { field: React.RefObject<TextareaRenderable | null>; todo: Todo; waiting: string[]; width: number; onSubmit: () => void }) {
+  const to = waiting.length ? `, for ${waiting.join(", ")} and its agent` : ""
+  return (
+    <box flexDirection="column" height={NEW_ISSUE} paddingLeft={1} backgroundColor={t.field} flexShrink={0}>
+      <text fg={t.dim}>{fit(`Finish ${todo.title}: a note${to} (or just enter)`, width - 2)}</text>
+      <textarea ref={field} height={1} textColor={t.text} focusedBackgroundColor={t.field} keyBindings={[{ name: "return", action: "submit" }]} onSubmit={onSubmit} />
     </box>
   )
 }

@@ -5,6 +5,7 @@
 //   a team         a channel named in the config
 //   an issue       a task in a team's channel; labels: status, project, agent, parent, waiting
 //   a project      a thread labelled kind=project (and project=<slug>); first line its name
+//   a to-do        a task labelled kind=todo, assignee=jacob: Jacob's, not an issue (src/todos.ts)
 //   agent replies  replies labelled author=<profile>, posted by the runner (src/runner.ts)
 
 import type { MessageView } from "@vercel/board"
@@ -75,8 +76,10 @@ export function splitText(text: string): { title: string; body: string } {
   return { title: (first ?? "").trim(), body: rest.join("\n").trim() }
 }
 
+/** The issue a task's root is, or null. A to-do (kind=todo, src/todos.ts) is a task too, but work for
+ *  Jacob rather than an agent: never an issue (DEV-160). */
 export function toIssue(m: MessageView, teams: Team[]): Issue | null {
-  if (m.re !== null || !m.task || m.deleted) return null
+  if (m.re !== null || !m.task || m.deleted || m.labels?.[KIND] === KINDS.todo) return null
   const team = teamOf(m.channel, teams)
   if (!team) return null
   const l = m.labels ?? {}

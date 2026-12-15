@@ -5,7 +5,7 @@ A terminal screen over Jacob's Vercel Board, and the runner behind it. He plans 
 issue moved to Todo with an agent assigned is started in its own git worktree, reviewed by another
 agent, shown to him, and landed on `main` when he approves.
 
-- **The screen** is a view: Home (what needs him, then his projects), a board, an issue's thread.
+- **The screen** is a view: Home (what needs him, his to-dos, then his projects), a board, an issue's thread.
 - **The runner** does everything that must happen with the screen closed: it starts agents, posts
   their replies, runs reviews, lands approved branches and clears up.
 - **The board is the state.** Both read and write it; neither keeps a copy of the truth elsewhere.
@@ -61,8 +61,8 @@ What a project can set (its review stages, tests, push, how many agents): [docs/
 
 | Where | Keys |
 | --- | --- |
-| Anywhere | `b` the board: all issues · `gh` Home · `/` search issues (esc drops the search) · `?` these keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit · `gr` restart the runner · `n` write in today's log: a note, a meeting, a decision (the project on screen goes with it) · `drag` copy the text you drag over |
-| Home | `j k` move · `gg G` first, last row · `enter` open the issue or project · `c` new issue · `a A B gd …` on a Needs-you row: every key of an issue, below |
+| Anywhere | `b` the board: all issues · `gh` Home · `/` search issues (esc drops the search) · `?` these keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit · `gr` restart the runner · `n` write in today's log: a note, a meeting, a decision (the project on screen goes with it) · `t` a to-do for you (in a thread, it says it came from that issue) · `drag` copy the text you drag over |
+| Home | `j k` move · `gg G` first, last row · `enter` open the issue or project (on a to-do, the issue it waits for or came from) · `c` new issue · `x` on a to-do: finish it, with a note if you like (an issue waiting on it is told) · `T` all your to-dos, or only the first 5 · `a A B gd …` on a Needs-you row: every key of an issue, below |
 | Board | `h j k l` move · `gg G` first, last card of the column · `enter` open the thread · `[ ]` switch tabs: Board, Backlog · `f` filter by team, project, repo · `s` the stacked split: board above, thread below · `tab` switch between the split's panes · `c` new issue (in the Backlog tab, a backlog issue) · `zo zc za` open, close, toggle a parent's sub-issues · `zR zM` open all, close all |
 | An issue | `y` copy its key and title (in a thread: a message) · `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer (In Progress or In Review, with commits) · `B` what it waits on · `C` new sub-issue · `< >` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` its agent's tab |
 | Thread | `i` write (in your review: a question, it stays there) · `x` request changes (back to In Progress) · `j k` scroll · `ctrl+d/u` scroll half a page down, up · `gg G` the top, the bottom · `[ ]` previous, next issue · `{ }` focus the previous, next message · `y` copy the focused message (else the newest) · `r` walk its Part of, Sub-issues, Blocked by and Blocks lines · `enter` open the highlighted line's issue, or unfold the focused event; else write · `gx` open the focused message's link (else the newest one's); again for its next |

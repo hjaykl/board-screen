@@ -19,6 +19,7 @@ import { enqueue } from "./requests"
 import { onWrite, parseResume, type Choice } from "./resurrect"
 import { cantReview, stagesOf } from "./review"
 import type { Store } from "./store"
+import { todoDoneText, type Todo } from "./todos"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
 import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KIND, KINDS, PARENT, PROJECT, REPO, RESUME, REVIEW, REVIEW_BLOCK, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
@@ -399,6 +400,34 @@ export class Actions {
    *  it leaves Needs you, and the runner clears up after a quiet while (src/leftover.ts). */
   async seen(issue: Issue) {
     if (answered(issue)) await this.store.label(issue.id, { [SEEN]: new Date().toISOString() }, WAITING_LABELS).catch((err) => this.watcher.say(`couldn't mark ${issue.key}'s answer read: ${whyOf(err)}`))
+  }
+
+  /** Jacob finished a to-do (x, DEV-160), with an optional note. The note goes on the to-do's thread,
+   *  then each open issue that waits on it is told in its own thread, which reaches its agent as any
+   *  message of his does (or its brief, when it starts later), and last the to-do's task completes, so
+   *  those issues turn ready: told before, an agent that starts on the completion has it already.
+   *  False, with the screen saying why, when the task doesn't complete; the issues told stay told,
+   *  since what he wrote is true either way. */
+  async finishTodo(todo: Todo, note: string): Promise<boolean> {
+    const no = (why: string) => (this.watcher.say(why), false)
+    if (note.trim()) {
+      try {
+        await this.store.reply(todo.id, note.trim(), undefined, `todo-note:${todo.id}`)
+      } catch (err) {
+        return no(`${todo.key} isn't finished: your note didn't go on the board: ${whyOf(err)}`)
+      }
+    }
+    const waiting = this.store.dependents(todo.id).map((id) => this.store.find(id)).filter((i): i is Issue => i !== null)
+    for (const i of waiting) {
+      const r = await this.message(i, todoDoneText(todo, note))
+      if (r !== null && typeof r === "object") this.watcher.say(`${i.key} wasn't told ${todo.key} is done: ${r.refused}`)
+    }
+    try {
+      await this.store.completeTask(todo.id, "done")
+    } catch (err) {
+      return no(`${todo.key} isn't finished: ${(err as Error).message}`)
+    }
+    return true
   }
 
   /** Resurrects the issue's agent in the same conversation (queued: the runner does it): one still

@@ -35,7 +35,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | Piece | Code | What it does |
 | --- | --- | --- |
 | **Screen** | `src/main.tsx`, `src/ui/`, `src/watch.ts`, `src/actions.ts` | The App holds where Jacob is and what each key does; which key does what, where, is the table in `keys.ts`, which Help, the hints and the README's Keys table come from; `home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` draw the views. The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version. `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests. |
-| **Store** | `src/store.ts`, `src/model.ts` | The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `setNeeds`, `completeTask`). `model.ts` turns messages into issues, projects and Needs-you rows (pure). |
+| **Store** | `src/store.ts`, `src/model.ts` | The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `createTodo`, `setNeeds`, `completeTask`). `model.ts` turns messages into issues, projects and Needs-you rows, `todos.ts` into Jacob's to-dos and the order Home shows them in (pure). |
 | **Queue** | `src/requests.ts` | Files in the state folder: `queue/` (what the screen and agents ask), `answers/` (what the runner tells an agent's `issue`), the lock, the heartbeat. |
 | **Runner** | `src/runner.ts`, `src/runner/`, `src/runner-main.ts` | Looks once a second: lists the panes, ends turns and posts replies, judges agents stuck, completes Done issues, starts waiting agents, moves reviews on, then works through the queue. `runner.ts` is the core (the look, the queue); each concern is a module of `src/runner/` (`turns`, `stuck`, `done`, `starts`, `reviews`, `landing`, `resurrect`, `agent-requests`, `messages`, `worktree`, `clear-up`, `log-export`), functions of the context they share (`context.ts`: the store, Rex, the agents listed, the work in flight). |
 | **Starting** | `src/starting.ts` | When an issue's agent may start (Todo, assigned, unblocked, under the project's limit), what the status line says, and the brief (pure). |
@@ -53,7 +53,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **Log** | `src/log.ts`, `Store.log*`, `src/log-export.ts`, `src/runner/log-export.ts`, `bin/log`, `src/log-main.ts`, `src/ui/use-log.ts` | The daily log ([log.md](log.md)): a thread a day in the log channel, its entries, a day as Markdown (pure); the export of a day to a git repo, nightly by the runner; `log`, Jacob's command for it, which posts to the board as him; `n` in the screen. |
 | **`issue`** | `bin/issue`, `src/issue-main.ts`, `src/issue-args.ts`, `src/issue-cmd.ts` | The board from a shell. An agent's own commands about its issue (`ready`, `thread`, `new`, `follow-up`; `runner start\|restart`) hold no board secret: they queue a request and wait for the answer. Jacob's (`list`, `show`, `next`, `new`, `edit`, `move`, `needs`, `cancel`, `reply`, `send`, `assign`, `resurrect`, `src/issue-cmd.ts`, DEV-334) read and write the board with the screen's credentials, through the screen's `Actions`, so each is the same change as its key ([agents.md](agents.md#jacobs-commands-on-any-issue)). |
 
-Pure modules decide and impure ones do: `model`, `starting`, `stuck`, `turns`, `review`, `events`,
+Pure modules decide and impure ones do: `model`, `todos`, `starting`, `stuck`, `turns`, `review`, `events`,
 `resurrect`, `leftover`, `thread`, `notes`, `approval`, `log` and `issue-args` take facts and return answers or text, and carry
 most of the tests. New rules belong there, with the runner only calling them.
 
@@ -231,7 +231,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 
 | Tests | Cover |
 | --- | --- |
-| `model`, `field`, `events`, `stuck`, `starting`, `resurrect`, `leftover`, `markdown`, `log` | the pure modules, directly |
+| `model`, `todos`, `field`, `events`, `stuck`, `starting`, `resurrect`, `leftover`, `markdown`, `log` | the pure modules, directly (`todos.test.ts` also finishes a to-do through `Actions` over the fake board) |
 | `labels.test.ts` | that `docs/board.md` names every label and reply kind in `src/labels.ts` |
 | `store.test.ts` | the store's reads and writes, completing a task, the live feed, the log's days and entries; and that the fake board keeps the board's rules |
 | `agents.test.ts` | an agent's session file and live steps, from transcripts as Claude Code and pi write them |

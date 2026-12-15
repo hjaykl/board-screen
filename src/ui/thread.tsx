@@ -177,7 +177,8 @@ function Relations(p: { relations: Relation[]; at: number | null; byId: Map<stri
         const first = k === 0 || p.relations[k - 1]!.kind !== r.kind
         const label = first ? RELATION[r.kind] : ""
         const i = p.byId.get(r.id)
-        const what = i ? `${i.title} · ${statusName(p.column(i))}` : "not on this board"
+        const todo = i ? null : p.store.todo(r.id) // a to-do of Jacob's it waits on (DEV-160)
+        const what = i ? `${i.title} · ${statusName(p.column(i))}` : todo ? `${todo.title} · ${todo.done ? "done" : "your to-do"}` : "not on this board"
         return (
           <box key={`${r.kind}-${r.id}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
             <text selectable={false}>

@@ -1,7 +1,9 @@
-// Home: what needs Jacob (failures of the runner first), then his projects. And the two lines the
-// screen keeps around every view: the runner's state at the top, a note at the bottom.
+// Home: what needs Jacob (failures of the runner first, and to-dos an issue waits on last), then his
+// other to-dos, then his projects. And the two lines the screen keeps around every view: the
+// runner's state at the top, a note at the bottom.
 
 import { ago, projectRows, type NeedsYou } from "../model"
+import { dueText, type Todo, type Waited } from "../todos"
 import type { RunnerAlert } from "../watch"
 import { BOLD, SPIN, fit, keyWidth, pad, t } from "./theme"
 import { TITLE } from "./copy"
@@ -48,18 +50,20 @@ export function reviewWhat(f: ReviewRow): string {
   return ["review", v, f.diff].filter(Boolean).join(" · ")
 }
 
-/** One thing in Home's list: its lines, whether it counts as a row out of sight (a note doesn't), and
- *  its place in j/k's order when it can be selected. */
-type Item = { lines: number; counts: boolean; at?: number; draw: () => React.ReactNode }
+/** One thing in Home's list: its lines, whether it counts as a row out of sight (a note doesn't), its
+ *  place in j/k's order when it can be selected, the section it is in, and whether it is that
+ *  section's heading. */
+type Item = { lines: number; counts: boolean; at?: number; section: Section; heading?: true; draw: () => React.ReactNode }
+type Section = "Needs you" | "Your to-dos" | "Projects"
 
 /** The items that fit in `room` lines, as [from, to): the first ones, or as far down as it takes to
  *  show item `at` whole. A last item that would fit on the "↓ more" line is shown instead of it.
- *  A window that would start on item `skip` (a heading the top line says already) starts after it,
- *  and the lines that frees go to the items under it (DEV-10630). */
-function windowOf(items: Item[], at: number, room: number, skip: number): [number, number] {
+ *  A window that would start on a heading (which the top line says already) starts after it, and
+ *  the lines that frees go to the items under it (DEV-10630). */
+function windowOf(items: Item[], at: number, room: number): [number, number] {
   let from = at
   for (let used = items[at]?.lines ?? 0; from > 0 && used + items[from - 1]!.lines <= room; from--) used += items[from - 1]!.lines
-  if (from === skip && skip < at) from++
+  if (items[from]?.heading && from < at) from++
   let to = from
   for (let used = 0; to < items.length && used + items[to]!.lines <= room; to++) used += items[to]!.lines
   const rest = items.slice(from).reduce((n, x) => n + x.lines, 0)
@@ -69,13 +73,13 @@ function windowOf(items: Item[], at: number, room: number, skip: number): [numbe
 /** Home is one list, Needs you then Projects, in `height` lines: when they don't all fit it scrolls
  *  with the selected row, and says how many rows are out of sight each way (DEV-2384). The top line
  *  is always the heading of the first row shown, so a scrolled list still says what it lists. */
-export function Home({ needs, alerts = [], facts, reason, rows, row, width, height, frame }: { needs: NeedsYou[]; alerts?: RunnerAlert[]; facts: (n: NeedsYou) => ReviewRow | null; reason: (n: NeedsYou) => string; rows: ReturnType<typeof projectRows>; row: number; width: number; height: number; frame: number }) {
+export function Home({ needs, alerts = [], waited = [], todos = [], todoCount = todos.length, facts, reason, rows, row, width, height, frame, now = new Date() }: { needs: NeedsYou[]; alerts?: RunnerAlert[]; waited?: Waited[]; todos?: Todo[]; todoCount?: number; facts: (n: NeedsYou) => ReviewRow | null; reason: (n: NeedsYou) => string; rows: ReturnType<typeof projectRows>; row: number; width: number; height: number; frame: number; now?: Date }) {
   const w = width - 4
   const rowFacts = needs.map(facts)
   // A review's "what" is longer (verdict, diff size): with one in the list, every row gives it room;
   // so is why a Done issue isn't cleared up.
   const wantW = rowFacts.some(Boolean) || needs.some((n) => n.kind === "leftover") ? Math.min(46, Math.max(24, Math.floor(w / 2) - 10)) : 24
-  const keyW = keyWidth(needs.map((n) => n.issue.key))
+  const keyW = keyWidth([...needs.map((n) => n.issue.key), ...waited.map((x) => x.issues[0]!.key)])
   // Narrow, the state gives way before the title: at 40 columns the title went and the state stayed,
   // so a row said what was wrong but not with what (DEV-10160).
   const room = w - 12 - keyW
@@ -83,12 +87,13 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, heig
   const titleW = room - whatW
   const besideAge = keyW + titleW + whatW + 1 // a row between its mark and its age
   const items: Item[] = []
-  if (needs.length + alerts.length === 0) items.push({ lines: 1, counts: false, draw: () => <text key="nothing" height={1} fg={t.dim}>  Nothing. Agents are working or idle.</text> })
+  if (needs.length + alerts.length + waited.length === 0) items.push({ lines: 1, counts: false, section: "Needs you", draw: () => <text key="nothing" height={1} fg={t.dim}>  Nothing. Agents are working or idle.</text> })
   // The runner's own trouble (DEV-1071): first, and not a row to open (it has no issue).
   for (const a of alerts) {
     items.push({
       lines: 1,
       counts: true,
+      section: "Needs you",
       draw: () => (
         <box key={a.text} flexDirection="row" height={1}>
           <text fg={t.bad} selectable={false}>{" ✕ "}</text>
@@ -104,6 +109,7 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, heig
       lines: f ? 2 : 1,
       counts: true,
       at: k,
+      section: "Needs you",
       draw: () => {
         const on = row === k
         const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : n.kind === "stuck" ? reason(n) : n.kind === "answer" ? "answered" : n.kind === "leftover" ? (n.issue.leftover?.why ?? "").replace(/^its /, "") : f ? reviewWhat(f) : "your turn"
@@ -126,10 +132,82 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, heig
       },
     })
   })
-  const heading = items.length // where the Projects heading is, the gap over it included
+  // A to-do an issue waits on (DEV-160): the issue's key, the to-do's title, and x to finish it.
+  waited.forEach((x, k) => {
+    const at = needs.length + k
+    const more = x.issues.length > 1 ? ` +${x.issues.length - 1}` : ""
+    items.push({
+      lines: 1,
+      counts: true,
+      at,
+      section: "Needs you",
+      draw: () => {
+        const on = row === at
+        return (
+          <box key={`todo-${x.todo.id}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
+            <text selectable={false}>
+              <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+              <span fg={t.you}>● </span>
+            </text>
+            <text fg={t.dim}>{pad(x.issues[0]!.key, keyW)}</text>
+            <text fg={t.text}>{pad(fit(x.todo.title, titleW - 2), titleW)}</text>
+            <text fg={t.you}>{pad(fit(`waits on you${more} · x done`, whatW), whatW + 1)}</text>
+            <text fg={t.dim} selectable={false}>{ago(x.todo.createdAt)}</text>
+          </box>
+        )
+      },
+    })
+  })
+  // Your other to-dos: a heading saying how many there are when not all show, then a row each, its
+  // title and its date (in Jacob's colour when it is today or past), else nothing, and its age.
+  if (todos.length) {
+    const base = needs.length + waited.length
+    items.push({
+      lines: 2,
+      counts: false,
+      section: "Your to-dos",
+      heading: true,
+      draw: () => (
+        <text key="todos" height={2} selectable={false}>
+          <span fg={t.text} attributes={BOLD}>{"\nYour to-dos"}</span>
+          <span fg={t.faint}>{todoCount > todos.length ? `  ${todos.length} of ${todoCount} · T all` : ""}</span>
+        </text>
+      ),
+    })
+    // In Needs you's columns: the title where a row's key and title are, the date where its state is,
+    // so the ages line up, and narrow, the date gives way before the title as the state does.
+    const todoTitleW = keyW + titleW
+    todos.forEach((x, k) => {
+      const at = base + k
+      const due = x.due ? dueText(x.due, now) : null
+      items.push({
+        lines: 1,
+        counts: true,
+        at,
+        section: "Your to-dos",
+        draw: () => {
+          const on = row === at
+          return (
+            <box key={`todo-${x.id}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
+              <text selectable={false}>
+                <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+                <span fg={t.dim}>○ </span>
+              </text>
+              <text fg={t.text}>{pad(fit(x.title, todoTitleW - 2), todoTitleW)}</text>
+              <text fg={due?.late ? t.you : t.dim}>{pad(fit(due?.text ?? "", whatW), whatW + 1)}</text>
+              <text fg={t.dim} selectable={false}>{ago(x.createdAt, now.getTime())}</text>
+            </box>
+          )
+        },
+      })
+    })
+  }
+  const first = needs.length + waited.length + todos.length // the first project's place in j/k's order
   items.push({
     lines: 2,
     counts: false,
+    section: "Projects",
+    heading: true,
     draw: () => (
       <text key="projects" height={2} fg={t.text} attributes={BOLD}>
         {"\nProjects"}
@@ -139,14 +217,15 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, heig
   if (rows.length === 0) {
     const none = "  No open projects. A project is a thread labelled kind=project."
     const lines = none.length > width - 2 ? 2 : 1 // it wraps on a narrow screen
-    items.push({ lines, counts: false, draw: () => <text key="none" height={lines} fg={t.dim}>{none}</text> })
+    items.push({ lines, counts: false, section: "Projects", draw: () => <text key="none" height={lines} fg={t.dim}>{none}</text> })
   }
   rows.forEach((r, k) => {
-    const at = needs.length + k
+    const at = first + k
     items.push({
       lines: 2,
       counts: true,
       at,
+      section: "Projects",
       draw: () => {
         const on = row === at
         const mark = r.youCount ? { s: `● ${r.youCount} you`, c: t.you } : r.working ? { s: `${SPIN[frame % SPIN.length]} ${r.working}`, c: t.working } : { s: "", c: t.dim }
@@ -170,8 +249,9 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, heig
   })
 
   // A gap and the heading above the list, and the "↓ more" line under it.
-  // The top line says Projects already, so a window starting on the heading starts after it.
-  const [from, to] = windowOf(items, Math.max(0, items.findIndex((x) => x.at === row)), Math.max(2, height - 3), heading)
+  // The top line says the heading already, so a window starting on one starts after it.
+  const [from, to] = windowOf(items, Math.max(0, items.findIndex((x) => x.at === row)), Math.max(2, height - 3))
+  const top = items[from]?.section ?? "Needs you"
   const hidden = (xs: Item[]) => xs.filter((x) => x.counts).length
   const above = hidden(items.slice(0, from))
   const below = hidden(items.slice(to))
@@ -179,7 +259,7 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, heig
     <box flexDirection="column" height={height} overflow="hidden">
       <box height={1} />
       <box flexDirection="row" height={1}>
-        <text fg={from > heading ? t.text : t.you} attributes={BOLD}>{from > heading ? "Projects" : "Needs you"}</text>
+        <text fg={top === "Needs you" ? t.you : t.text} attributes={BOLD}>{top}</text>
         {above ? <text fg={t.faint} selectable={false}>{`  ↑ ${above} more`}</text> : null}
       </box>
       {items.slice(from, to).map((x) => x.draw())}

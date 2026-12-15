@@ -7,7 +7,8 @@ import { board, type MessageView } from "@vercel/board"
 import { andList, newest, toIssue, toProject, toReply, type Issue, type Project, type Reply, type TaskState, type Team } from "./model"
 import { WriteError } from "./writes"
 import { dayRoot } from "./log"
-import { DAY, KIND, KINDS, PROJECT, STATUS, type Label } from "./labels"
+import { JACOB, toTodo, type Todo } from "./todos"
+import { ASSIGNEE, DAY, DUE, FROM, KIND, KINDS, PROJECT, STATUS, type Label } from "./labels"
 
 type Listener = () => void
 
@@ -144,10 +145,26 @@ export class Store {
     return this.projectRoots.roots.get(slug)?.labels?.[key] ?? null
   }
 
-  /** An issue's key (DEV-12) when it's one held here, else its ID (#12). */
+  /** An issue's key (DEV-12) when it's one held here, a to-do's likewise, else its ID (#12). */
   keyOf(id: string): string {
     const m = this.roots.get(id)
-    return (m && toIssue(m, this.teams)?.key) || `#${id}`
+    return (m && (toIssue(m, this.teams) ?? toTodo(m, this.teams))?.key) || `#${id}`
+  }
+
+  /** Jacob's to-dos, open and done, oldest first (DEV-160). */
+  todos(): Todo[] {
+    const out: Todo[] = []
+    for (const m of this.roots.values()) {
+      const t = toTodo(m, this.teams)
+      if (t) out.push(t)
+    }
+    return out.sort((a, b) => Number(a.id) - Number(b.id))
+  }
+
+  /** The to-do with this ID, as it is now; null when it isn't one held here. */
+  todo(id: string): Todo | null {
+    const m = this.roots.get(id)
+    return m ? toTodo(m, this.teams) : null
   }
 
   /** What the task rooted at `id` waits for and hasn't completed, by ID: none unless the board says
@@ -250,6 +267,15 @@ export class Store {
     return toIssue(r.task, this.teams)!
   }
 
+  /** A to-do for Jacob (DEV-160): a task labelled kind=todo and assignee=jacob, with no status (it has
+   *  no column). `o.project`, `o.due`, `o.from`: its project, date and the issue it came from. */
+  async createTodo(team: Team, text: string, o: { project?: string | null; due?: string | null; from?: string | null } = {}): Promise<Todo> {
+    const labels: Record<string, string> = { [KIND]: KINDS.todo, [ASSIGNEE]: JACOB, ...(o.project ? { [PROJECT]: o.project } : {}), ...(o.due ? { [DUE]: o.due } : {}), ...(o.from ? { [FROM]: o.from } : {}) }
+    const r = await this.write("couldn't make the to-do", () => this.team.tasks.create(team.channel, { text, labels }))
+    this.take(r.task)
+    return toTodo(r.task, this.teams)!
+  }
+
   /** Labels a root. `label` answers no message, so the change shows at once here, and the feed's
    *  newer view of the message (a higher version) replaces it. One the board refuses is taken back
    *  here too (DEV-10152), and throws. */
@@ -308,12 +334,13 @@ export class Store {
     return this.replies(id) ?? []
   }
 
-  /** Completes the task rooted at `id`, as Jacob, for an issue moved to Done. The board can't
+  /** Completes the task rooted at `id`, as Jacob, for an issue moved to Done (or a to-do finished,
+   *  `result` saying so). The board can't
    *  complete a task no one holds, so it claims it first, after taking down what stops a claim: a
    *  failed task is reopened, a held one unblocked, and one kept for a profile returned to the
    *  pool. Throws when it can't: canceled, still waiting for a task it needs (only Jacob drops a
    *  need, when he answers the screen's question), or held by an agent's live claim. */
-  async completeTask(id: string): Promise<void> {
+  async completeTask(id: string, result = "moved to Done"): Promise<void> {
     const tasks = this.team.tasks
     let task = (await this.team.thread(id, { limit: 1 })).message.task
     if (!task) throw new Error("it isn't a task")
@@ -325,7 +352,7 @@ export class Store {
     if (task?.state === "waiting") throw new Error(`it still waits on ${andList(task.needs.map((n) => this.keyOf(n)))}`)
     if (task?.for) step(await tasks.assign(id, null))
     const claim = await tasks.claim(id, { lease: 60 })
-    this.take(await claim.complete("moved to Done"))
+    this.take(await claim.complete(result))
   }
 
   /** Cancels the task rooted at `id` (`issue cancel`): it never completes, and what waits on it keeps

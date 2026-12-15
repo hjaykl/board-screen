@@ -82,9 +82,17 @@ export const FOLLOWS_REQ = "follows.req" as const
 /** On a Done issue: its follow-up, which its agent moved onto. */
 export const FOLLOWED = "followed" as const
 
+// ---- a to-do's root (KINDS.todo, DEV-160); PROJECT and FROM too
+
+/** Who it is for: `jacob` (src/todos.ts). */
+export const ASSIGNEE = "assignee" as const
+/** When it is due, a date (2026-12-20). */
+export const DUE = "due" as const
+
 // ---- a project's root (Project settings in docs/board.md); PROJECT and BRANCH too
 
-/** `project` on a project's root (KINDS.project); on a reply, what kind of event it is (KINDS). */
+/** `project` on a project's root (KINDS.project), `todo` on a to-do's; on a reply, what kind of event
+ *  it is (KINDS). */
 export const KIND = "kind" as const
 export const REVIEW_AGENT = "review.agent" as const
 export const REVIEW_YOU = "review.you" as const
@@ -154,6 +162,7 @@ export const ENTRIES = ["note", "meeting", "decision", "done", "summary"] as con
 /** KIND's values: a project's root, a day of the log, and the kinds of reply the screen and the runner tell apart. */
 export const KINDS = {
   project: "project",
+  todo: "todo", // a to-do for Jacob (src/todos.ts)
   approval: "approval", // Jacob's `Approved.`
   changes: "changes", // Jacob asked for changes
   handOff: "summary", // an agent's hand-off (`issue ready`)

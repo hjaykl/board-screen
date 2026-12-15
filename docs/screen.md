@@ -4,10 +4,11 @@ The keys are in the [README](../README.md#keys). This is what the views do beyon
 
 ## Home
 
-Home is one list: Needs you (the runner's own trouble first), then the projects under it. When it is
+Home is one list: Needs you (the runner's own trouble first), your other to-dos, then the projects
+under it. When it is
 taller than the screen it scrolls with the selected row, and nothing goes missing quietly: `↑ 5 more`
 beside the heading and `↓ 14 more` under the list count the rows out of sight. The heading is always
-that of the first row shown (`Projects ↑ 24 more` once every Needs-you row is above). A review's two
+that of the first row shown (`Projects ↑ 24 more` once every Needs-you row and to-do is above). A review's two
 lines, and a project's, show together or not at all.
 
 A project's row counts its top-level issues for its progress (`1/4`, a parent by the column its
@@ -20,6 +21,34 @@ review can be approved from its row; `a` on one that isn't in review says so. Th
 for what a key opens (a picker, a new issue's title), so the row it acts on stays in sight. The
 selection stays on its issue or project when rows above it come or go; when its own row goes (an
 approved review), the next one takes its place.
+
+## To-dos
+
+A to-do is something only Jacob can do ("ask Sam for the API key"), a task labelled `kind=todo`
+([On the board](board.md)). Home shows the open ones in two places (DEV-160):
+
+- **In Needs you**, one row per to-do an open issue waits on (its task needs the to-do): the waiting
+  issue's key, the to-do's title, `waits on you · x done` (`+1` when two issues wait), and how old the
+  to-do is. The count at the top counts these rows too. The issue's card says `⊘ DEV-160`, as for any
+  blocker, and its thread's `Blocked by` line names the to-do (`DEV-160 Ask Sam… · your to-do`);
+  `enter` on the row opens that thread.
+- **Your to-dos**, under Needs you: the rest, those with a date first (soonest first), then the
+  oldest. At most 5, the heading saying `5 of 8 · T all`; `T` shows them all, and again the first 5.
+  A row is its title and its date (`due 20 Dec`, `due tomorrow`; `due today` and `overdue 2d` in
+  Jacob's colour), and its age. There's no heading at all when there are none. `enter` opens the
+  issue it came from, if any; else the bottom line gives its first line of why.
+
+`t` makes one from anywhere: its title, ending in `due 2026-12-20` (or `due today`, `due tomorrow`)
+for a date. In an issue's thread it is in that issue's team and project and says it came from it
+(`from=`); on a project's board, the project's; else the first team's. Making one doesn't make an
+issue wait on it.
+
+`x` on a to-do's row finishes it, with a note if he types one (enter alone finishes it without).
+The note goes on the to-do's thread, and each issue waiting on it is told in its own thread
+(`Done: <title>`, then the note), which reaches its agent as any message of his does; then the
+to-do's task completes, so those issues turn ready, and one assigned in Todo starts with the note
+in its brief. A to-do's row takes no issue keys: on it the bottom line offers `x done`, `t to-do`
+and `T all to-dos`.
 
 ## Cards
 

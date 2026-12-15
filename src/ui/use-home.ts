@@ -1,14 +1,13 @@
 // Home's selected row (DEV-10482: out of the App, which held it beside everything else).
 
 import { useEffect, useState } from "react"
-import type { NeedsYou, ProjectRow } from "../model"
 
-/** The selected row of Home: its Needs-you rows, then its projects. The selection stays on its issue
- *  or project when a row above it comes or goes, so `a` never approves a neighbour that slid under
- *  it (DEV-1249); when its own row goes, the next takes its place. */
-export function useHomeSelection(needs: NeedsYou[], rows: ProjectRow[]) {
+/** The selected row of Home, `ids` its rows in order: its Needs-you rows, its to-dos, then its
+ *  projects, each by a name of its own (a to-do's row and its waiting issue's are two). The selection
+ *  stays on its issue, to-do or project when a row above it comes or goes, so `a` never approves a
+ *  neighbour that slid under it (DEV-1249); when its own row goes, the next takes its place. */
+export function useHomeSelection(ids: string[]) {
   const [sel, setSel] = useState<{ id: string | null; at: number }>({ id: null, at: 0 }) // what it is, and where it was
-  const ids = [...needs.map((n) => n.issue.id), ...rows.map((r) => r.project.id)]
   const clamp = (at: number) => Math.max(0, Math.min(ids.length - 1, at))
   const rowOf = (s: typeof sel) => {
     const at = s.id === null ? -1 : ids.indexOf(s.id)

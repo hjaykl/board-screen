@@ -88,11 +88,13 @@ async function assign(c: Ctx, issue: Issue, profileName: string, repo: string) {
 
 /** What the issue's finished blockers did, for its brief: each one's final summary (its hand-off,
  *  else its agent's last reply) and its commits (what its landing put on main, else what its
- *  branch has that main hasn't). One that can't be read is left out rather than stop the start. */
+ *  branch has that main hasn't). One that can't be read is left out rather than stop the start, and
+ *  so is a to-do of Jacob's (DEV-160): it has no summary or commits, and what he noted when he
+ *  finished it is in the issue's thread, which the brief carries. */
 export async function blockerWork(c: Ctx, issue: Issue): Promise<BlockerWork[]> {
   const out: BlockerWork[] = []
   for (const id of issue.needs) {
-    if (c.store.taskState(id) !== "completed") continue
+    if (c.store.taskState(id) !== "completed" || c.store.todo(id)) continue
     const b = c.store.find(id)
     try {
       const replies = await c.store.thread(id)

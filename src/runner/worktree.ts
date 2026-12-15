@@ -10,6 +10,7 @@ import { stateDir } from "../requests"
 import { whyOf } from "../writes"
 import * as worktrees from "../worktrees"
 import { waitsForYou, type Ctx } from "./context"
+import { AUTHOR, KIND, KINDS } from "../labels"
 
 /** The issue's worktree (null when `repo` isn't a git checkout), made if need be. A new one is set
  *  up first by the repo's "worktree created" hook (src/hooks.ts), so what works in it finds its
@@ -28,7 +29,7 @@ export async function checkout(c: Ctx, issue: Issue, repo: string, branch: strin
   const configured = c.config.hooks?.[repo] ?? c.config.hooks?.[main]
   const r = await runHook("worktree created", { cwd: wt.path, repo: main, env: { BOARD_BRANCH: branch }, configured, log })
   if (r && r.code !== 0) {
-    await c.note(issue, setupFailedText(who, r), { author: "runner", kind: "setup-failed" })
+    await c.note(issue, setupFailedText(who, r), { [AUTHOR]: "runner", [KIND]: KINDS.setupFailed })
     await c.label(issue.id, waitsForYou()).catch((err) => c.fail(`couldn't mark ${issue.key} as waiting for you: ${whyOf(err)}`))
     throw new Error(`its worktree's setup (${r.source}) failed with exit ${r.code}; see ${log}`)
   }

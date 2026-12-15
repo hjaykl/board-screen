@@ -3,13 +3,11 @@
 // Each goes through toAgent, one at a time per pane, and is checked to have arrived (src/deliver.ts).
 
 import { Undelivered } from "../deliver"
-import { BACK, LEFTOVER, LEFTOVER_AT } from "../leftover"
 import type { Issue } from "../model"
 import type { Request } from "../requests"
-import { SENT_UPTO } from "../resurrect"
-import { TURN } from "../turns"
 import { whyOf } from "../writes"
 import type { Ctx } from "./context"
+import { AUTHOR, BACK, KIND, KINDS, LEFTOVER, LEFTOVER_AT, SENT_UPTO, TURN } from "../labels"
 
 /** A `send` or `command` request to the issue's running agent, in `block`. A message opens a turn
  *  first, so the turn's end is after it. Delivering waits while someone types in the agent's prompt:
@@ -54,5 +52,5 @@ export async function message(c: Ctx, issue: Issue, block: string, req: Extract<
 /** Jacob's message didn't reach the agent: the runner's error and the thread say why. */
 async function undelivered(c: Ctx, issue: Issue, why: string) {
   c.fail(`couldn't deliver ${issue.key} a message: ${why}`)
-  await c.note(issue, `Couldn't deliver your message: ${why}. Send it again.`, { author: "runner", kind: "undelivered" })
+  await c.note(issue, `Couldn't deliver your message: ${why}. Send it again.`, { [AUTHOR]: "runner", [KIND]: KINDS.undelivered })
 }

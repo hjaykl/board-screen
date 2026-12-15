@@ -13,9 +13,9 @@ import { failing, readDown, readStatus, readUpdate, runnerPidAsync } from "./req
 import { ensureRunner, restartRunner } from "./start"
 import { touchesScreen } from "./update"
 import type { Store } from "./store"
-import { choiceFor, doneHint, doneLine, parseResume, RESUME, type Choice } from "./resurrect"
-import { TURN } from "./turns"
+import { choiceFor, doneHint, doneLine, parseResume, type Choice } from "./resurrect"
 import * as worktrees from "./worktrees"
+import { AGENTS, BRANCH, FOLLOWED, RESUME, REVIEW_AT, REVIEW_BLOCK, REX_BLOCK, TURN } from "./labels"
 
 // state: working, blocked (stopped at a question in its tab: msg says which), done, error, idle, gone
 export type Live = { row: AgentRow | null; state: string; msg: string | null; since: number; steps: Step[] }
@@ -104,7 +104,7 @@ export class Watcher {
     if (this.timer) clearInterval(this.timer)
   }
 
-  private blockOf = (issue: Issue) => this.store.labelOf(issue.id, "rex.block")
+  private blockOf = (issue: Issue) => this.store.labelOf(issue.id, REX_BLOCK)
 
   /** Whether Rex listed a pane `block` on the last look. */
   listed = (block: string) => this.rows.has(block)
@@ -123,10 +123,10 @@ export class Watcher {
   /** Its reviewer, while one reviews it: working (or blocked at a question in its tab) since its
    *  review started. */
   reviewing(issue: Issue): Live | null {
-    const block = this.store.labelOf(issue.id, "review.block")
+    const block = this.store.labelOf(issue.id, REVIEW_BLOCK)
     if (!block) return null
     const row = this.rows.get(block) ?? null
-    const since = Date.parse(this.store.labelOf(issue.id, "review.at") ?? "")
+    const since = Date.parse(this.store.labelOf(issue.id, REVIEW_AT) ?? "")
     const state = row?.state === "blocked" ? "blocked" : "working"
     return { row, state, msg: row?.msg ?? null, since: Number.isNaN(since) ? Date.now() : since, steps: this.stepsOf.get(block) ?? [] }
   }
@@ -186,7 +186,7 @@ export class Watcher {
       const block = this.blockOf(issue)
       const row = block ? this.rows.get(block) : undefined
       if (row && (row.state === "working" || this.store.labelOf(issue.id, TURN))) this.stepsOf.set(block!, steps(row))
-      const reviewer = this.store.labelOf(issue.id, "review.block")
+      const reviewer = this.store.labelOf(issue.id, REVIEW_BLOCK)
       const rrow = reviewer ? this.rows.get(reviewer) : undefined
       if (rrow) this.stepsOf.set(reviewer!, steps(rrow))
     }
@@ -273,7 +273,7 @@ export class Watcher {
     const had = this.diffs.get(issue.id)
     if (had && Date.now() - had.at < 30000) return had.text
     this.diffs.set(issue.id, { text: had?.text ?? null, at: Date.now() })
-    const branch = this.store.labelOf(issue.id, "branch")
+    const branch = this.store.labelOf(issue.id, BRANCH)
     if (branch) {
       void (async () => {
         const base = await worktrees.baseOf(cwd, parentBranch(issue)).catch(() => null)
@@ -294,7 +294,7 @@ export class Watcher {
     const g = group(issue)
     const blockers = this.store.openNeeds(issue.id).map((n) => ({ key: this.store.keyOf(n), canceled: this.store.taskState(n) === "canceled" }))
     const busy = working(issues, { hasAgent: this.running, started: (i) => !!this.blockOf(i), group }).get(g) ?? 0
-    return startNote(issue, { blockers, hasAgent: this.running(issue), busy, max: maxAgents(this.store.projectLabel(g, "agents")), group: g }, moved)
+    return startNote(issue, { blockers, hasAgent: this.running(issue), busy, max: maxAgents(this.store.projectLabel(g, AGENTS)), group: g }, moved)
   }
 
   /** What a Done issue whose agent isn't running says of writing to it (DEV-828): the thread's state
@@ -304,7 +304,7 @@ export class Watcher {
     const block = this.blockOf(issue)
     if (block && this.rows.has(block)) return null
     const resume = this.choice(issue).resurrect
-    const f = this.store.labelOf(issue.id, "followed")
+    const f = this.store.labelOf(issue.id, FOLLOWED)
     const followed = f ? this.store.keyOf(f) : null
     return { line: doneLine(issue.agent, resume, followed), hint: doneHint(issue.agent, resume, followed) }
   }

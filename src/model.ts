@@ -9,10 +9,10 @@
 
 import type { MessageView } from "@vercel/board"
 import type { Profile } from "./agents"
-import { answered, LEFTOVER, LEFTOVER_AT } from "./leftover"
+import { answered } from "./leftover"
 import { asKind, type Stuck } from "./stuck"
+import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, MERGE, PARENT, PROJECT, REPO, REVIEW, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TURN, VERDICT, WAITING, WAITING_AT } from "./labels"
 
-export const STATUSES = ["backlog", "todo", "progress", "review", "done", "canceled"] as const
 export type Status = (typeof STATUSES)[number]
 // The board columns, in order. Backlog and canceled are out of sight on the board.
 export const COLUMNS: { status: Status; name: string; icon: string }[] = [
@@ -81,26 +81,26 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
   if (!team) return null
   const l = m.labels ?? {}
   // A canceled task is canceled, and a completed one done, whatever its status label says.
-  const status = m.task.state === "canceled" ? "canceled" : m.task.state === "completed" ? "done" : asStatus(l.status)
+  const status = m.task.state === "canceled" ? "canceled" : m.task.state === "completed" ? "done" : asStatus(l[STATUS])
   return {
     id: m.id,
     key: `${team.key}-${m.id}`,
     team,
     ...splitText(m.text),
     status,
-    project: l.project ?? null,
-    repo: l.repo ?? null,
-    agent: l.agent ?? null,
-    parent: parentId(l.parent),
-    waitingYou: l.waiting === "you",
-    waitingSince: l["waiting.at"] ?? null,
-    back: !!l.back,
+    project: l[PROJECT] ?? null,
+    repo: l[REPO] ?? null,
+    agent: l[AGENT] ?? null,
+    parent: parentId(l[PARENT]),
+    waitingYou: l[WAITING] === "you",
+    waitingSince: l[WAITING_AT] ?? null,
+    back: !!l[BACK],
     leftover: l[LEFTOVER] ? { why: l[LEFTOVER], at: l[LEFTOVER_AT] ?? m.createdAt } : null,
-    review: l.review ?? null,
-    merging: !!l.merge,
-    approved: l.approved ? (l["approved.at"] ?? m.createdAt) : null,
-    stuck: asKind(l.stuck ?? null) ? { kind: asKind(l.stuck!)!, at: l["stuck.at"] ?? m.createdAt, msg: l["stuck.msg"] ?? null } : null,
-    turnAt: l["turn.at"] ?? null,
+    review: l[REVIEW] ?? null,
+    merging: !!l[MERGE],
+    approved: l[APPROVED] ? (l[APPROVED_AT] ?? m.createdAt) : null,
+    stuck: asKind(l[STUCK] ?? null) ? { kind: asKind(l[STUCK]!)!, at: l[STUCK_AT] ?? m.createdAt, msg: l[STUCK_MSG] ?? null } : null,
+    turnAt: l[TURN] ?? null,
     needs: m.task.needs ?? [],
     blockedBy: m.task.state === "waiting" ? (m.task.needs ?? []) : [],
     createdAt: m.createdAt,
@@ -114,16 +114,18 @@ export const parentId = (label: string | undefined | null): string | null => (la
 
 export function toProject(root: MessageView, last: MessageView | null): Project | null {
   const l = root.labels ?? {}
-  if (root.re !== null || l.kind !== "project" || !l.project || root.deleted) return null
+  if (root.re !== null || l[KIND] !== KINDS.project || !l[PROJECT] || root.deleted) return null
   const { title, body } = splitText(root.text)
   const update = last && !last.deleted ? last : null
-  return { slug: l.project, id: root.id, name: title || l.project, about: body, branch: l.branch ?? null, update: update?.text ?? null, updateAt: update?.createdAt ?? null }
+  return { slug: l[PROJECT], id: root.id, name: title || l[PROJECT], about: body, branch: l[BRANCH] ?? null, update: update?.text ?? null, updateAt: update?.createdAt ?? null }
 }
 
 export function toReply(m: MessageView): Reply | null {
   if (m.deleted) return null
-  const agent = m.labels?.author ?? null
-  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, kind: m.labels?.kind ?? null, text: m.text, at: m.createdAt, version: m.version, ...(m.labels?.kind === "summary" ? { summary: true } : {}), ...(m.labels?.kind === "review" && m.labels.verdict ? { verdict: m.labels.verdict } : {}), ...(m.labels?.kind === "review" && Number(m.labels.round) ? { round: Number(m.labels.round) } : {}), labels: m.labels ?? {} }
+  const l = m.labels ?? {}
+  const agent = l[AUTHOR] ?? null
+  const kind = l[KIND] ?? null
+  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, kind, text: m.text, at: m.createdAt, version: m.version, ...(kind === KINDS.handOff ? { summary: true } : {}), ...(kind === KINDS.review && l[VERDICT] ? { verdict: l[VERDICT] } : {}), ...(kind === KINDS.review && Number(l[ROUND]) ? { round: Number(l[ROUND]) } : {}), labels: m.labels ?? {} }
 }
 
 /** Keep the newer of each message, by `version` (the board's guide: views arrive in any order). */
@@ -268,7 +270,7 @@ export const isOn = (v: string | null) => v !== null && !/^(off|false|no|0)$/i.t
  *  reviewer's latest verdict. From the issue's thread, oldest first. */
 export function reviewFacts(replies: Reply[]): { summary: string | null; verdict: string | null; reviewer: string | null } {
   const summary = replies.findLast((r) => r.summary)
-  const verdict = replies.findLast((r) => r.kind === "review")
+  const verdict = replies.findLast((r) => r.kind === KINDS.review)
   const first = summary ? firstLine(summary.text) : null
   return { summary: first, verdict: verdict ? (verdict.verdict ?? "unclear") : null, reviewer: verdict?.who ?? null }
 }

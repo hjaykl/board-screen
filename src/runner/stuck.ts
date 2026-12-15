@@ -2,9 +2,9 @@
 // whether each issue's agent has stopped making progress (src/stuck.ts has the rule) and keeps the
 // reason on the issue (labels stuck, stuck.at, stuck.msg); it clears when the agent moves on.
 
-import { ASKED, goneFrom, STUCK, STUCK_AT, STUCK_MSG, stuckLabels, stuckNow, workingLimit } from "../stuck"
-import { TURN } from "../turns"
+import { goneFrom, stuckLabels, stuckNow, workingLimit } from "../stuck"
 import type { Ctx } from "./context"
+import { ASKED, STUCK, STUCK_AT, STUCK_MSG, TURN, WORKING_LIMIT } from "../labels"
 
 /** Judges each issue's agent stuck or not (src/stuck.ts) and keeps the labels saying so: set when
  *  it gets stuck, the reason changed when it changes, gone once it moves on. */
@@ -32,7 +32,7 @@ export function stuck(c: Ctx, now = Date.now()) {
       waitingYou: issue.waitingYou,
       waitingAt: issue.waitingSince,
       asked: c.store.labelOf(issue.id, ASKED),
-      limit: workingLimit(c.store.projectLabel(c.projectOf(issue), "working.limit")),
+      limit: workingLimit(c.store.projectLabel(c.projectOf(issue), WORKING_LIMIT)),
       now,
     })
     const change = stuckLabels({ kind: had, msg: c.store.labelOf(issue.id, STUCK_MSG) }, verdict, at)

@@ -36,6 +36,7 @@ import { useFilter } from "./use-filter"
 import { useHomeSelection } from "./use-home"
 import { useThreadFocus } from "./use-thread"
 import { TABS, type BoardView, type Mode, type Tab, type View } from "./view"
+import { PARENT, PROJECT, REPO, STATUS } from "../labels"
 
 /** The split's panes, in rows of the body (what the project's head, the filter row, search and the
  *  filter picker leave): the board's column heads and a card, and the thread's state line, a message
@@ -209,7 +210,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     setAsk({ text: q.question, yes: () => void actions.move(i, s, cwdFor(i), q.drop) })
     setMode("confirm")
   }
-  const repoName = (i: Issue) => store.labelOf(i.id, "repo") ?? repoOf(i, byId) // a sub-issue's, its parent's
+  const repoName = (i: Issue) => store.labelOf(i.id, REPO) ?? repoOf(i, byId) // a sub-issue's, its parent's
   const cwdFor = (i: Issue) => repoCwd(config, repoName(i))
   // Assigning (A, /agent): an issue naming a repo that isn't there is assigned all the same, but
   // the runner won't start it (DEV-9967), so the status line says why now rather than later.
@@ -383,7 +384,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     }
     if (r === "stopped") return askStopped(i)
     if (r === "revived") return revived(i)
-    if (asked && was && store.labelOf(i.id, "status") === "progress") setNote({ text: `asked for changes on ${i.key}: back to In Progress${r === "sent" ? `, with ${i.agent ?? "its agent"}` : ""}` })
+    if (asked && was && store.labelOf(i.id, STATUS) === "progress") setNote({ text: `asked for changes on ${i.key}: back to In Progress${r === "sent" ? `, with ${i.agent ?? "its agent"}` : ""}` })
   }
   const editField = async () => {
     const dir = mkdtempSync(join(tmpdir(), "board-screen-"))
@@ -434,7 +435,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
       // the backlog with a backlog parent.
       if (!parent) return setNote({ text: "its parent is gone from the board", bad: true })
       const repo = repoOf(parent, byId)
-      const made = await make(parent.team, { parent: parent.id, ...(repo ? { repo } : {}), ...(parent.status === "backlog" ? { status: "backlog" } : {}) })
+      const made = await make(parent.team, { [PARENT]: parent.id, ...(repo ? { [REPO]: repo } : {}), ...(parent.status === "backlog" ? { [STATUS]: "backlog" } : {}) })
       if (!made) return
       board.unfold(parent.id)
       board.select(made.id)
@@ -444,9 +445,9 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     // and a hidden repo label would start the agent in the wrong folder.
     const onBoard = view.kind === "board"
     const team = (onBoard && config.teams.find((x) => x.key === filter.team)) || (selected && selected.team) || config.teams[0]!
-    const labels: Record<string, string> = boardProject ? { project: boardProject } : {}
-    if (onBoard && filter.repo) labels.repo = filter.repo
-    if (tab === "backlog") labels.status = "backlog"
+    const labels: Record<string, string> = boardProject ? { [PROJECT]: boardProject } : {}
+    if (onBoard && filter.repo) labels[REPO] = filter.repo
+    if (tab === "backlog") labels[STATUS] = "backlog"
     const made = await make(team, labels)
     if (!made) return
     // A kept search that the new title doesn't match would hide it at once: drop the search instead.

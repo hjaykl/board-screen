@@ -7,6 +7,7 @@ import { RETRIES } from "./approval"
 import { dated } from "./events"
 import type { HookRun } from "./hooks"
 import { tail, type LandError, type Landed } from "./land"
+import { ALREADY, AUTHOR, BY, COMMITS, INTO, KIND, KINDS, PUSHED, STANDS } from "./labels"
 
 /** Who let it land: Jacob (`a`), the reviewer (his review off), or no one (every stage off). Jacob's
  *  approval from before a fix the reviewer passed (src/approval.ts) is the time he gave it. */
@@ -18,7 +19,7 @@ const andMerged = (by: Approver) => `${approvedBy(by)}${typeof by === "object" ?
 /** A landing's labels: the facts its event line shows (src/events.ts). `by`: jacob, the reviewer's
  *  profile, or none; `stands`: when he approved, if that was before a fix. */
 export function landedLabels(r: Landed, by: string, stands: string | null = null): Record<string, string> {
-  return { author: "runner", kind: "merged", by, ...(stands ? { stands } : {}), into: r.base, commits: String(r.commits), ...(r.already ? { already: "yes" } : {}), ...(r.pushed ? { pushed: "yes" } : {}) }
+  return { [AUTHOR]: "runner", [KIND]: KINDS.merged, [BY]: by, ...(stands ? { [STANDS]: stands } : {}), [INTO]: r.base, [COMMITS]: String(r.commits), ...(r.already ? { [ALREADY]: "yes" } : {}), ...(r.pushed ? { [PUSHED]: "yes" } : {}) }
 }
 
 /** The thread's note of a landing. */

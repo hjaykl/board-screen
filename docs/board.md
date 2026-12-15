@@ -28,6 +28,10 @@ label on an issue's task or a reply in its thread. This is the whole vocabulary.
 | its review | labels `review=agent\|you\|team` (who has it, the card's mark; `handoff` while it waits to land, `review.by=agent\|none\|jacob` saying who cleared it), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.head`, the branch's commit it read (`+dirty` with uncommitted changes), so a second hand-off of the same work stays in Jacob's review; `review.fix` while the worker answers findings; `review.asked` when Jacob asked for it (`R`) |
 | a review's verdict | a reply labelled `author=<reviewer profile>`, `kind=review`, `verdict=approve\|changes\|unclear`, `round` (its place in the run of fix rounds), `number` (its place among the issue's reviews, which the thread shows: rounds start again after `x` or a failed landing), `to=worker\|you` (where it sent the issue) |
 | what the board refused | a reply labelled `author=runner`, `kind=refused`: a write of the runner's for this issue that will never work, and why; said once |
+| the runner's other notes | replies labelled `author=runner` and `kind=setup-failed` (the repo's worktree setup hook failed), `kind=update-failed` (the runner didn't move onto what this issue's merge brought), `kind=undelivered` (Jacob's message didn't reach its agent) |
+| Jacob asked for changes | his reply labelled `kind=changes` (`c`, in his review) |
+| filed by an agent | label `from=<key>`, the issue it was filed from (`issue new`); that issue's thread notes it in a reply labelled `author=<profile>`, `kind=filed`, `filed=<id>` |
+| a follow-up | label `follows=<id>`, the Done issue it follows, and `follows.req`, the request that made it (`issue follow-up`); on the Done issue, `followed=<id>` and a reply labelled `author=runner`, `kind=follow-up` |
 | its approval | Jacob's reply `Approved.` labelled `kind=approval`, `by=jacob`; while the runner lands it, labels `merge=running` and `merge.at`; then a reply labelled `author=runner`, `kind=merged`, `by=jacob\|<reviewer profile>\|none`, `into`, `commits`, `already=yes`, `pushed=yes` (or `kind=merge-failed`, `why=<the error>`); `stands=<when he approved>` on a landing his approval from before a fix let through |
 | his approval, while it stands | labels `approved=jacob` and `approved.at` from his `a` until it lands or stops standing ([Review](review.md#an-approval-stands-through-a-fix)); `approved.fails`, how many landings failed since; `approved.drop`, the needs he said to drop |
 | a project's settings | labels on its root: `review.agent`, `review.you`, `review.team`, `approval`, `branch`, `push`, `test`, `agents`, `working.limit` (Project settings, below) |
@@ -50,8 +54,9 @@ long findings read from the start (DEV-10407).
 | `◑ claude: ready for review`, the summary folded | `summary` | accent |
 | `✕ didn't merge: <why>`, the details folded | `merge-failed` | error |
 
-Replies from before the labels: an unlabelled `Approved.` stays a message; a landing without `into`
-shows its first line; a failed one without `why` takes it from its text.
+Replies from before the labels: an unlabelled `Approved.` stays a message; `kind=merge` is a landing
+(its name before `merged`); a landing without `into` shows its first line; a failed one without `why`
+takes it from its text.
 
 A card in In Review shows the reviewer's latest verdict beside its mark: `● you ✓ claude`, or on a
 later round `● you ✕ claude 2/2`. Not once the worker has handed off again (a new review is due), and

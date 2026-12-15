@@ -8,17 +8,17 @@ import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { focus, mySession, hasTab } from "./agents"
-import { APPROVED } from "./approval"
 import { verdictMark } from "./events"
-import { answered, SEEN } from "./leftover"
+import { answered } from "./leftover"
 import { andList, branchOf, cantMove, hisReview, parentBranch, type Issue, type Status } from "./model"
 import { enqueue } from "./requests"
-import { onWrite, parseResume, RESUME } from "./resurrect"
+import { onWrite, parseResume } from "./resurrect"
 import { cantReview, stageAfter, stagesOf } from "./review"
 import type { Store } from "./store"
 import type { Watcher } from "./watch"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
+import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KIND, KINDS, RESUME, REVIEW, REVIEW_BLOCK, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS } from "./labels"
 
 export class Actions {
   constructor(
@@ -27,7 +27,7 @@ export class Actions {
     private rex: HunkDeps = { mySession, hasTab, hunkOpen: "hunk-open" },
   ) {}
 
-  private blockOf = (issue: Issue) => this.store.labelOf(issue.id, "rex.block")
+  private blockOf = (issue: Issue) => this.store.labelOf(issue.id, REX_BLOCK)
 
   /** Opens the issue's diff in Hunk (hunk-open: the "hunk" tab of this Rex session). Jacob's notes
    *  go to the issue's agent (HUNK_AGENT, read by the dotfiles' agent-send), which starts a turn,
@@ -40,7 +40,7 @@ export class Actions {
    *  empty diff, taking the tab with it, so that is checked first and said as it is (DEV-11046). */
   async openDiff(issue: Issue, cwd: string): Promise<void> {
     const say = (e: string) => void this.watcher.say(e)
-    const branch = this.store.labelOf(issue.id, "branch")
+    const branch = this.store.labelOf(issue.id, BRANCH)
     if (!branch) return say(`${issue.key} has no branch to diff`)
     let base: string, dir: string
     try {
@@ -80,7 +80,7 @@ export class Actions {
     // version, so two screens approving the same review at once post it once (DEV-10160); after a
     // landing that failed the issue has moved on, and approving again is a new one.
     try {
-      await this.store.reply(issue.id, "Approved.", { kind: "approval", by: "jacob" }, `approval:${issue.id}:${issue.version}`)
+      await this.store.reply(issue.id, "Approved.", { [KIND]: KINDS.approval, [BY]: "jacob" }, `approval:${issue.id}:${issue.version}`)
     } catch (err) {
       return no(`${issue.key} isn't approved: ${whyOf(err)}`)
     }
@@ -107,7 +107,7 @@ export class Actions {
   private async nothingToLand(issue: Issue, cwd: string): Promise<string | null> {
     const project = issue.project ?? this.store.issues().find((i) => i.id === issue.parent)?.project ?? null
     if (stageAfter("you", stagesOf((k) => this.store.projectLabel(project, k))) === "team") return null
-    const branch = this.store.labelOf(issue.id, "branch")
+    const branch = this.store.labelOf(issue.id, BRANCH)
     if (branch) {
       // A branch that can't be compared doesn't land either: the landing says why.
       const u = await worktrees.unmerged(cwd, branch, parentBranch(issue)).catch(() => null)
@@ -128,7 +128,7 @@ export class Actions {
     if (issue.status === "done" || issue.status === "canceled") return `${issue.key} is ${issue.status}: nothing to start`
     if (issue.status === "backlog" || issue.status === "todo") {
       try {
-        await this.store.label(issue.id, { agent: profileName }, ["start"])
+        await this.store.label(issue.id, { [AGENT]: profileName }, [START])
       } catch (err) {
         return this.watcher.say(`${profileName} isn't assigned to ${issue.key}: ${whyOf(err)}`), null
       }
@@ -145,10 +145,10 @@ export class Actions {
    *  nothing to review (cantReview). `cwd` is the issue's repo. */
   async review(issue: Issue, cwd: string): Promise<boolean> {
     const no = (why: string) => (this.watcher.say(why), false)
-    const block = this.store.labelOf(issue.id, "review.block")
+    const block = this.store.labelOf(issue.id, REVIEW_BLOCK)
     if (issue.approved) {
       try {
-        await this.store.label(issue.id, {}, APPROVED)
+        await this.store.label(issue.id, {}, APPROVED_LABELS)
       } catch (err) {
         return no(`couldn't take back your approval of ${issue.key}, so no review was asked for: ${whyOf(err)}`)
       }
@@ -156,7 +156,7 @@ export class Actions {
     if (block && this.watcher.listed(block)) return no(`${issue.key} is already being reviewed${issue.approved ? ": your approval no longer stands, so it comes to you after" : ""}`)
     const back = issue.approved ? "; your approval no longer stands" : ""
     try {
-      const why = cantReview(issue, await worktrees.work(cwd, this.store.labelOf(issue.id, "branch") ?? branchOf(issue.id), parentBranch(issue)))
+      const why = cantReview(issue, await worktrees.work(cwd, this.store.labelOf(issue.id, BRANCH) ?? branchOf(issue.id), parentBranch(issue)))
       if (why) return no(why + back)
     } catch (err) {
       return no(`couldn't tell whether ${issue.key} has work to review: ${(err as Error).message}${back}`)
@@ -174,7 +174,7 @@ export class Actions {
     const why: string[] = []
     const drop = this.store.openNeeds(issue.id)
     if (drop.length) why.push(`${issue.key} still waits on ${andList(drop.map((n) => this.store.keyOf(n)))}`)
-    const branch = this.store.labelOf(issue.id, "branch")
+    const branch = this.store.labelOf(issue.id, BRANCH)
     if (branch && noRepo) why.push(`couldn't tell whether ${branch} is on main (${noRepo})`)
     else if (branch) {
       try {
@@ -207,13 +207,13 @@ export class Actions {
       await this.store.reply(issue.id, `Moved to Done while it still waited on ${them}: ${drop.length === 1 ? "that need was" : "those needs were"} dropped, so its task completes.`).catch((err) => this.watcher.say(`couldn't note in ${issue.key}'s thread what was dropped: ${whyOf(err)}`))
     }
     // Into Todo it may start (the runner's start rule): a start that failed before is tried again.
-    const unset = status === "done" ? ["waiting", "waiting.at", "review", "review.fix"] : status === "todo" ? ["start"] : []
+    const unset = status === "done" ? [...WAITING_LABELS, REVIEW, REVIEW_FIX] : status === "todo" ? [START] : []
     try {
-      await this.store.label(issue.id, { status }, [...unset, ...(issue.approved ? APPROVED : [])])
+      await this.store.label(issue.id, { [STATUS]: status }, [...unset, ...(issue.approved ? APPROVED_LABELS : [])])
     } catch (err) {
       return no(`${issue.key} stays where it is: ${whyOf(err)}`)
     }
-    const leftover = this.blockOf(issue) || this.store.labelOf(issue.id, "branch") || this.store.labelOf(issue.id, "review.block")
+    const leftover = this.blockOf(issue) || this.store.labelOf(issue.id, BRANCH) || this.store.labelOf(issue.id, REVIEW_BLOCK)
     if (status === "done" && leftover) enqueue({ kind: "clearUp", issue: issue.id, cwd })
     return true
   }
@@ -239,21 +239,21 @@ export class Actions {
   private async write(issue: Issue, text: string, agentText: string, changes: boolean, cwd?: string): Promise<Written> {
     let m: { id: string }
     try {
-      m = await this.store.reply(issue.id, text, changes ? { kind: "changes" } : undefined)
+      m = await this.store.reply(issue.id, text, changes ? { [KIND]: KINDS.changes } : undefined)
     } catch (err) {
       // Not on the board, so not said (DEV-10164): the thread holds what Jacob wrote, and an agent told
       // something that isn't there would answer nobody.
       return { refused: whyOf(err) }
     }
     const block = this.blockOf(issue)
-    const back = issue.approved ? APPROVED : []
+    const back = issue.approved ? APPROVED_LABELS : []
     // His words are on the board, so the agent gets them whether or not the labels follow.
     const label = (set: Record<string, string>, unset: string[]) => this.store.label(issue.id, set, unset).catch((err) => this.watcher.say(`your message is on the board, but ${issue.key}'s labels didn't change: ${whyOf(err)}`))
-    if (changes) await label({ status: "progress" }, ["review", "review.fix", "waiting", "waiting.at", ...back])
+    if (changes) await label({ [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, ...WAITING_LABELS, ...back])
     // Writing to a Done issue's agent is being there too: its tab doesn't go for being quiet now.
-    else if (issue.status === "done" && block) await label({ [SEEN]: new Date().toISOString() }, ["waiting", "waiting.at", ...back])
-    else if (issue.waitingYou || issue.approved) await label({}, [...(issue.waitingYou ? ["waiting", "waiting.at"] : []), ...back])
-    const resume = this.watcher.choice(issue).resurrect && !(issue.status === "done" && this.store.labelOf(issue.id, "followed"))
+    else if (issue.status === "done" && block) await label({ [SEEN]: new Date().toISOString() }, [...WAITING_LABELS, ...back])
+    else if (issue.waitingYou || issue.approved) await label({}, [...(issue.waitingYou ? WAITING_LABELS : []), ...back])
+    const resume = this.watcher.choice(issue).resurrect && !(issue.status === "done" && this.store.labelOf(issue.id, FOLLOWED))
     const what = onWrite({ status: issue.status, block, running: !!block && this.watcher.listed(block), resume })
     if (what === "send") {
       enqueue({ kind: "send", issue: issue.id, text: agentText, upto: m.id })
@@ -269,7 +269,7 @@ export class Actions {
   /** Jacob has a Done issue's answer on his screen (DEV-10120): reading it was all there was to do, so
    *  it leaves Needs you, and the runner clears up after a quiet while (src/leftover.ts). */
   async seen(issue: Issue) {
-    if (answered(issue)) await this.store.label(issue.id, { [SEEN]: new Date().toISOString() }, ["waiting", "waiting.at"]).catch((err) => this.watcher.say(`couldn't mark ${issue.key}'s answer read: ${whyOf(err)}`))
+    if (answered(issue)) await this.store.label(issue.id, { [SEEN]: new Date().toISOString() }, WAITING_LABELS).catch((err) => this.watcher.say(`couldn't mark ${issue.key}'s answer read: ${whyOf(err)}`))
   }
 
   /** Brings back the issue's agent in the same conversation (queued: the runner does it): one still

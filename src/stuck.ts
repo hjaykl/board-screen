@@ -14,16 +14,9 @@
 // Pure: test/stuck.test.ts.
 
 import type { Status } from "./model"
+import { STUCK, STUCK_AT, STUCK_KINDS, STUCK_LABELS, STUCK_MSG } from "./labels"
 
-export const STUCK = "stuck"
-export const STUCK_AT = "stuck.at"
-export const STUCK_MSG = "stuck.msg"
-export const STUCK_LABELS = [STUCK, STUCK_AT, STUCK_MSG]
-/** Whether the agent's last turn ended asking Jacob something: yes or no, written when it ended. */
-export const ASKED = "asked"
-
-export const KINDS = ["working", "blocked", "stopped", "gone"] as const
-export type StuckKind = (typeof KINDS)[number]
+export type StuckKind = (typeof STUCK_KINDS)[number]
 export type Stuck = { kind: StuckKind; at: string; msg: string | null }
 
 const MIN = 60_000
@@ -47,7 +40,7 @@ export function goneFrom(stuckAt: string | null, now: number): number {
   return (Number.isNaN(t) ? now : Math.min(t, now)) - GONE_AFTER - 1
 }
 
-export const asKind = (v: string | null): StuckKind | null => ((KINDS as readonly string[]).includes(v ?? "") ? (v as StuckKind) : null)
+export const asKind = (v: string | null): StuckKind | null => ((STUCK_KINDS as readonly string[]).includes(v ?? "") ? (v as StuckKind) : null)
 
 export type StuckFacts = {
   status: Status

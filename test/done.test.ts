@@ -229,7 +229,7 @@ test("a brought-back agent's tab and worktree stay until its answer was seen and
   expect(closed).toEqual(["block:a"])
   expect(existsSync(wt)).toBe(false)
   expect(git(repo, "branch", "--list", "issue-620")).toContain("issue-620") // the branch stays
-  for (const k of ["rex.block", "back", "seen.at", "waiting", "leftover"]) expect(l()[k]).toBeUndefined()
+  for (const k of ["rex.block", "back", "seen.at", "waiting", "leftover"] as const) expect(l()[k]).toBeUndefined()
   expect(l().resume).toBeString() // so writing brings it back again
   await r.clearLeftover(Date.now() + 30 * MIN)
   expect(closed.length).toBe(1)
@@ -259,7 +259,7 @@ test("a refused clear-up says why on the issue and once in its thread, and is tr
   await r.clearLeftover(Date.now() + 4 * MIN)
   expect(closed).toEqual(["block:a"])
   expect(existsSync(wt)).toBe(false)
-  for (const k of ["rex.block", "leftover", "leftover.at"]) expect(l()[k]).toBeUndefined()
+  for (const k of ["rex.block", "leftover", "leftover.at"] as const) expect(l()[k]).toBeUndefined()
 })
 
 test("a tab that wouldn't close keeps its labels, so a later look (or another runner) finishes it", async () => {
@@ -302,7 +302,7 @@ test("a canceled issue's agent is stopped mid-work: its tab and its reviewer's c
   expect(closed).toEqual(["block:a", "block:rev"])
   expect(existsSync(wt)).toBe(false)
   expect(git(repo, "branch", "--list", "issue-620")).toContain("issue-620") // the branch stays
-  for (const k of ["rex.block", "turn.at", "waiting", "waiting.at", "review.block", "review"]) expect(l()[k]).toBeUndefined()
+  for (const k of ["rex.block", "turn.at", "waiting", "waiting.at", "review.block", "review"] as const) expect(l()[k]).toBeUndefined()
   expect(store.issue("620").status).toBe("canceled")
   expect(l().resume).toBeString()
   await r.clearLeftover()

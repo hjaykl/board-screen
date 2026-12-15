@@ -98,7 +98,7 @@ needs something there, say so in your hand-off. A new call into it goes in that 
 | words the runner posts or tells an agent | `notes.ts`, `review.ts`, `starting.ts`, `resurrect.ts`, `stuck.ts` (pure) | the same |
 | how the runner acts on a rule | the concern's module in `src/runner/` (`turns`, `reviews`, `landing`, `starts`, …), calling the pure module; `src/runner.ts` only for the look and the queue | a runner test over `FakeStore` (`test/fakes.ts`) and `RunnerDeps`, driven by `runner.look(rows)` |
 | a new request from the screen or `issue` | `Request` in `src/requests.ts`, `Runner.handle` (an agent's: `src/runner/agent-requests.ts`), then `src/actions.ts` or `src/issue-main.ts` | `test/runner.test.ts`, `test/issue.test.ts` |
-| a new label or reply kind | where it is written, and the table in `docs/board.md` | |
+| a new label or reply kind | a constant in `src/labels.ts` (never the name typed out), and the table in `docs/board.md` | `test/labels.test.ts` (that the table names it) |
 | a state file | `src/requests.ts` (a reader and a writer), and the list in `docs/architecture.md` | `test/start.test.ts` |
 | git | `src/git.ts` (`git()`), `src/worktrees.ts`, `src/land.ts` | real git in a temporary repo |
 | what a view draws | `src/ui/home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` | `test/frames.test.tsx` (text frames) |

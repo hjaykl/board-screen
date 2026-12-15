@@ -6,6 +6,7 @@
 import { board, type MessageView } from "@vercel/board"
 import { andList, newest, toIssue, toProject, toReply, type Issue, type Project, type Reply, type TaskState, type Team } from "./model"
 import { WriteError } from "./writes"
+import { KIND, KINDS, PROJECT } from "./labels"
 
 type Listener = () => void
 
@@ -69,7 +70,7 @@ export class Store {
         if (m.re === null) newest(this.roots, [m])
         else {
           const root = this.roots.get(m.re)
-          if (root?.labels?.kind === "project") {
+          if (root?.labels?.[KIND] === KINDS.project) {
             const had = this.lastReply.get(m.re)
             if (!had || had.createdAt <= m.createdAt) this.lastReply.set(m.re, m)
           }
@@ -131,7 +132,7 @@ export class Store {
     if (!slug) return null
     if (this.projectRoots?.version !== this.version) {
       const roots = new Map<string, MessageView>()
-      for (const m of this.roots.values()) if (m.re === null && m.labels?.kind === "project" && m.labels.project && !m.deleted && !roots.has(m.labels.project)) roots.set(m.labels.project, m)
+      for (const m of this.roots.values()) if (m.re === null && m.labels?.[KIND] === KINDS.project && m.labels[PROJECT] && !m.deleted && !roots.has(m.labels[PROJECT])) roots.set(m.labels[PROJECT], m)
       this.projectRoots = { version: this.version, roots }
     }
     return this.projectRoots.roots.get(slug)?.labels?.[key] ?? null

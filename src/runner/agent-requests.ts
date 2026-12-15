@@ -3,18 +3,17 @@
 // new issue (`issue new`), `followUp` moves a Done issue's agent onto a follow-up issue (DEV-828).
 // Each is answered in answers/<id>.json, which its `issue` prints.
 
-import { AFTER_DONE } from "../leftover"
 import { branchOf, parentBranch, splitText, type Issue } from "../model"
 import { writeAnswer, type Request } from "../requests"
-import { followUpText, RESUME, SENT_UPTO } from "../resurrect"
+import { followUpText } from "../resurrect"
 import { lastVerdict } from "../review"
 import { threadMarkdown } from "../thread"
-import { TURN } from "../turns"
 import { persist, WriteError } from "../writes"
 import * as worktrees from "../worktrees"
-import { WAITING, type Ctx } from "./context"
+import { type Ctx } from "./context"
 import { onward, review, reviewerDidntStart } from "./reviews"
 import { checkout } from "./worktree"
+import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SENT_UPTO, STATUS, TURN, WAITING_LABELS } from "../labels"
 
 /** An agent's request, answered (answer). */
 export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" }>) {
@@ -27,7 +26,7 @@ export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "th
 /** The issue an agent's request is about: the one whose agent runs in its pane (with `reviewer`,
  *  or whose reviewer does), else its branch's (`req.issue`). */
 function agentIssue(c: Ctx, req: { issue: string; block?: string }, reviewer = false): Issue {
-  const mine = (i: Issue) => c.blockOf(i) === req.block || (reviewer && c.store.labelOf(i.id, "review.block") === req.block)
+  const mine = (i: Issue) => c.blockOf(i) === req.block || (reviewer && c.store.labelOf(i.id, REVIEW_BLOCK) === req.block)
   const issue = (req.block ? c.store.issues().find(mine) : undefined) ?? c.store.find(req.issue)
   if (!issue) throw new Error(req.block ? `no issue has the agent in ${req.block}` : "no such issue on the board")
   return issue
@@ -36,7 +35,7 @@ function agentIssue(c: Ctx, req: { issue: string; block?: string }, reviewer = f
 /** Who in the issue's thread an agent's request is from: its reviewer when it runs in the
  *  reviewer's pane, else its agent. */
 function authorOf(c: Ctx, issue: Issue, block?: string): string {
-  if (block && c.store.labelOf(issue.id, "review.block") === block) return c.store.labelOf(issue.id, "reviewer") ?? c.config.reviewer
+  if (block && c.store.labelOf(issue.id, REVIEW_BLOCK) === block) return c.store.labelOf(issue.id, REVIEWER) ?? c.config.reviewer
   return issue.agent ?? "agent"
 }
 
@@ -76,12 +75,12 @@ async function file(c: Ctx, req: Extract<Request, { kind: "file" }>): Promise<st
     return n.id
   })
   const project = c.projectOf(from)
-  const repo = c.store.labelOf(from.id, "repo")
-  const labels = { status: req.status, from: from.key, ...(project ? { project } : {}), ...(repo ? { repo } : {}) }
+  const repo = c.store.labelOf(from.id, REPO)
+  const labels = { [STATUS]: req.status, [FROM]: from.key, ...(project ? { [PROJECT]: project } : {}), ...(repo ? { [REPO]: repo } : {}) }
   const body = req.body?.trim()
   const made = await persist(() => c.store.createIssue(from.team, body ? `${title}\n\n${body}` : title, labels, { needs, key: `file:${req.id}` }), c.deps.waits)
   c.log(`${from.key}'s agent filed ${made.key}`)
-  const noted = await c.note(from, `filed ${made.key}: ${title}`, { author: authorOf(c, from, req.block), kind: "filed", filed: made.id }, `filed:${req.id}`)
+  const noted = await c.note(from, `filed ${made.key}: ${title}`, { [AUTHOR]: authorOf(c, from, req.block), [KIND]: KINDS.filed, [FILED]: made.id }, `filed:${req.id}`)
   const where = req.status === "backlog" ? "Backlog" : "Todo"
   return `filed ${made.key}: ${title} (${where}${project ? `, project ${project}` : ""})${noted ? "" : `; couldn't note it in ${from.key}'s thread`}`
 }
@@ -95,18 +94,18 @@ async function file(c: Ctx, req: Extract<Request, { kind: "file" }>): Promise<st
  *  would hand off again. */
 async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<string> {
   const issue = agentIssue(c, req)
-  const his = issue.status === "review" && c.store.labelOf(issue.id, "review") === "you" && c.store.labelOf(issue.id, "review.fix") === null
+  const his = issue.status === "review" && c.store.labelOf(issue.id, REVIEW) === "you" && c.store.labelOf(issue.id, REVIEW_FIX) === null
   if (issue.status === "done") throw new Error(`${issue.key} is already done: work that needs another landing goes on a follow-up issue (\`issue follow-up "what's left"\`), handed off from there`)
   if (issue.status === "canceled") throw new Error(`${issue.key} is already canceled`)
   const text = req.text.trim()
   if (!text) throw new Error("ready needs a summary of what changed")
   const turn = c.store.labelOf(issue.id, TURN)
-  if (!(await summaryPosted(c, issue, turn, text))) await c.reply(issue.id, text, { author: issue.agent ?? "agent", kind: "summary", ...(turn ? { turn } : {}) }, `ready:${req.id}`)
+  if (!(await summaryPosted(c, issue, turn, text))) await c.reply(issue.id, text, { [AUTHOR]: issue.agent ?? "agent", [KIND]: KINDS.handOff, ...(turn ? { [REPLY_TURN]: turn } : {}) }, `ready:${req.id}`)
   if (his && (await reviewedAlready(c, issue))) {
     c.log(`${issue.key} was handed off again with nothing new since its review: it stays in your review`)
     return "nothing changed since its review, so it stays in Jacob's review, with your summary on its thread"
   }
-  await c.label(issue.id, { status: "review" })
+  await c.label(issue.id, { [STATUS]: "review" })
   const handedOff = "handed off; it is In Review with your summary on its thread"
   c.log(`${issue.key} is ready for review`)
   try {
@@ -125,7 +124,7 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
  *  turn open, a retry can't be told from a later hand-off in the same words, so only the key counts. */
 async function summaryPosted(c: Ctx, issue: Issue, turn: string | null, text: string): Promise<boolean> {
   if (turn === null) return false
-  return (await c.store.thread(issue.id)).some((r) => r.summary && r.labels?.turn === turn && r.text.trim() === text)
+  return (await c.store.thread(issue.id)).some((r) => r.summary && r.labels?.[REPLY_TURN] === turn && r.text.trim() === text)
 }
 
 /** Where a handed-off issue goes from In Review. A hand-off that answers a review's findings is its
@@ -133,12 +132,12 @@ async function summaryPosted(c: Ctx, issue: Issue, turn: string | null, text: st
  *  off (the review was Jacob's R), and still his when he asked for it. Otherwise, with agent review
  *  off, it goes on to the next stage. */
 async function toItsReview(c: Ctx, issue: Issue, text: string) {
-  const reviewer = c.store.labelOf(issue.id, "review.block")
+  const reviewer = c.store.labelOf(issue.id, REVIEW_BLOCK)
   if (reviewer && c.rows.has(reviewer)) return
-  const fixing = c.store.labelOf(issue.id, "review.fix") !== null
+  const fixing = c.store.labelOf(issue.id, REVIEW_FIX) !== null
   if (!fixing && !c.stagesFor(issue).agent) return onward(c, issue, null)
-  const round = fixing ? (Number(c.store.labelOf(issue.id, "review.round")) || 1) + 1 : 1
-  const asked = fixing && c.store.labelOf(issue.id, "review.asked") !== null
+  const round = fixing ? (Number(c.store.labelOf(issue.id, REVIEW_ROUND)) || 1) + 1 : 1
+  const asked = fixing && c.store.labelOf(issue.id, REVIEW_ASKED) !== null
   try {
     const last = fixing ? { findings: lastVerdict(await c.store.thread(issue.id))?.text ?? "", answer: text } : null
     await review(c, issue, round, c.repoOf(issue), last, asked)
@@ -150,8 +149,8 @@ async function toItsReview(c: Ctx, issue: Issue, text: string) {
 /** Whether the issue's branch is as its last reviewer read it (label review.head): the same
  *  commit, and nothing uncommitted then or now. Not when it can't be told. */
 async function reviewedAlready(c: Ctx, issue: Issue): Promise<boolean> {
-  const read = c.store.labelOf(issue.id, "review.head")
-  const branch = c.store.labelOf(issue.id, "branch")
+  const read = c.store.labelOf(issue.id, REVIEW_HEAD)
+  const branch = c.store.labelOf(issue.id, BRANCH)
   if (!read || read.endsWith("+dirty") || !branch) return false
   return (await worktrees.tip(c.repoOf(issue), branch).catch(() => null)) === read
 }
@@ -165,16 +164,16 @@ async function followUp(c: Ctx, req: Extract<Request, { kind: "followUp" }>): Pr
   const issue = agentIssue(c, req)
   const { title, body } = splitText(req.text)
   if (!title) throw new Error("follow-up needs a title: what's left")
-  const made = c.store.issues().find((i) => c.store.labelOf(i.id, "follows.req") === req.id)
+  const made = c.store.issues().find((i) => c.store.labelOf(i.id, FOLLOWS_REQ) === req.id)
   if (!made && issue.status !== "done") throw new Error(`${issue.key} isn't Done: hand off with \`issue ready\`, no follow-up needed`)
-  const done = made ? (c.store.find(c.store.labelOf(made.id, "follows") ?? "") ?? issue) : issue
+  const done = made ? (c.store.find(c.store.labelOf(made.id, FOLLOWS) ?? "") ?? issue) : issue
   // One follow-up per Done issue (DEV-10407): asked by branch, with no pane the runner knows (by
   // hand, or a lost pane label), each new request used to open another, with nobody on it.
-  const followed = made ? null : c.store.labelOf(done.id, "followed")
+  const followed = made ? null : c.store.labelOf(done.id, FOLLOWED)
   if (followed) throw new Error(`${done.key} already has a follow-up, ${c.store.keyOf(followed)}: carry on there, and hand off with \`issue ready\` from it`)
   const repo = c.repoOf(done)
   const project = c.projectOf(done)
-  const old = c.store.labelOf(done.id, "branch")
+  const old = c.store.labelOf(done.id, BRANCH)
   const keep = !!old && (await worktrees.hasBranch(repo, old))
   const l = (k: string) => c.store.labelOf(done.id, k)
   const follow =
@@ -185,11 +184,11 @@ async function followUp(c: Ctx, req: Extract<Request, { kind: "followUp" }>): Pr
           done.team,
           followUpText(title, body, done.key),
           {
-            status: "progress",
-            follows: done.id,
-            "follows.req": req.id,
-            ...(project ? { project } : {}),
-            ...Object.fromEntries((["repo", "agent", "parent", RESUME, SENT_UPTO] as const).flatMap((k) => (l(k) ? [[k, l(k)!]] : []))),
+            [STATUS]: "progress",
+            [FOLLOWS]: done.id,
+            [FOLLOWS_REQ]: req.id,
+            ...(project ? { [PROJECT]: project } : {}),
+            ...Object.fromEntries(([REPO, AGENT, PARENT, RESUME, SENT_UPTO] as const).flatMap((k) => (l(k) ? [[k, l(k)!]] : []))),
           },
           { key: `follow-up:${req.id}` },
         ),
@@ -197,13 +196,13 @@ async function followUp(c: Ctx, req: Extract<Request, { kind: "followUp" }>): Pr
     ))
   const branch = keep ? old! : branchOf(follow.id)
   const wt = await checkout(c, follow, repo, branch, parentBranch(done), "the follow-up")
-  const block = l("rex.block")
+  const block = l(REX_BLOCK)
   // The agent and its open turn move over: its turn's reply goes on the follow-up's thread.
-  await c.label(follow.id, { branch, ...(block ? { "rex.block": block, [TURN]: l(TURN) ?? new Date().toISOString() } : {}) })
+  await c.label(follow.id, { [BRANCH]: branch, ...(block ? { [REX_BLOCK]: block, [TURN]: l(TURN) ?? new Date().toISOString() } : {}) })
   // The conversation is the follow-up's now: writing to the Done issue no longer brings it back.
   // Its pane and branch are the follow-up's too, so nothing of the Done one is left to clear up.
-  await c.label(done.id, { followed: follow.id }, [...(block ? ["rex.block", TURN] : []), ...AFTER_DONE, ...WAITING])
-  await c.note(done, `Follow-up: ${follow.key}, ${title.replace(/\.+$/, "")}. ${done.agent ?? "Its agent"} carries on there.`, { author: "runner", kind: "follow-up" }, `follow-up-note:${req.id}`)
+  await c.label(done.id, { [FOLLOWED]: follow.id }, [...(block ? [REX_BLOCK, TURN] : []), ...AFTER_DONE, ...WAITING_LABELS])
+  await c.note(done, `Follow-up: ${follow.key}, ${title.replace(/\.+$/, "")}. ${done.agent ?? "Its agent"} carries on there.`, { [AUTHOR]: "runner", [KIND]: KINDS.followUp }, `follow-up-note:${req.id}`)
   c.log(`opened ${follow.key}, a follow-up to ${done.key}`)
   return `opened ${follow.key}, a follow-up linked to ${done.key}, and moved you onto it. Work on branch ${branch}${wt ? ` in ${wt.path}` : ""}, commit there, and hand off with \`issue ready "what changed"\`: it goes through review.`
 }

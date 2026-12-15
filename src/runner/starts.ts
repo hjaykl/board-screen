@@ -4,13 +4,12 @@
 // briefed with what its finished blockers did. src/starting.ts has the rule and the brief.
 
 import { branchOf, parentBranch, sessionName, type Issue } from "../model"
-import { RESUME, SENT_UPTO } from "../resurrect"
 import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type StartFacts } from "../starting"
-import { TURN } from "../turns"
 import { whyOf } from "../writes"
 import * as worktrees from "../worktrees"
-import { ISSUE_CLI, onceStarted, WAITING, waitsForYou, type Ctx } from "./context"
+import { ISSUE_CLI, onceStarted, waitsForYou, type Ctx } from "./context"
 import { checkout } from "./worktree"
+import { AGENT, AGENTS, BRANCH, KINDS, RESUME, REX_BLOCK, SENT_UPTO, START, STATUS, TURN, WAITING_LABELS } from "../labels"
 
 /** What the start rule (src/starting.ts) reads of the board and Rex. */
 export const startFacts = (c: Ctx): StartFacts => ({
@@ -20,9 +19,9 @@ export const startFacts = (c: Ctx): StartFacts => ({
   },
   started: (i) => !!c.blockOf(i),
   openNeeds: (i) => c.store.openNeeds(i.id),
-  failed: (i) => c.store.labelOf(i.id, "start") === "failed" || c.unmarked.get(i.id) === i.version,
+  failed: (i) => c.store.labelOf(i.id, START) === "failed" || c.unmarked.get(i.id) === i.version,
   group: (i) => sessionName(i, c.parentOf(i)),
-  max: (g) => maxAgents(c.store.projectLabel(g, "agents")),
+  max: (g) => maxAgents(c.store.projectLabel(g, AGENTS)),
 })
 
 /** Starts the agents of assigned issues in Todo that nothing blocks, as many as their projects
@@ -63,7 +62,7 @@ export function start(c: Ctx, issue: Issue, profileName: string, cwd: string) {
 async function startFailed(c: Ctx, issue: Issue) {
   c.unmarked.set(issue.id, c.store.find(issue.id)?.version ?? issue.version)
   try {
-    await c.label(issue.id, { start: "failed" })
+    await c.label(issue.id, { [START]: "failed" })
     c.unmarked.delete(issue.id)
   } catch (err) {
     c.fail(`couldn't mark that ${issue.key}'s agent didn't start: ${whyOf(err)}`)
@@ -83,7 +82,7 @@ async function assign(c: Ctx, issue: Issue, profileName: string, cwd: string) {
   const r = await c.openTab(() => c.deps.spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: sessionName(issue, c.parentOf(issue)) }))
   const status = onceStarted(issue.status)
   const upto = replies.at(-1)?.id
-  await c.attach(issue, r, { agent: profileName, "rex.block": r.block_id, [TURN]: started, ...(wt ? { branch: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), status }, [...WAITING, "start", RESUME, ...(upto ? [] : [SENT_UPTO])])
+  await c.attach(issue, r, { [AGENT]: profileName, [REX_BLOCK]: r.block_id, [TURN]: started, ...(wt ? { [BRANCH]: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), [STATUS]: status }, [...WAITING_LABELS, START, RESUME, ...(upto ? [] : [SENT_UPTO])])
   c.log(`started ${profileName} on ${issue.key}`)
 }
 
@@ -98,9 +97,9 @@ export async function blockerWork(c: Ctx, issue: Issue): Promise<BlockerWork[]> 
     try {
       const replies = await c.store.thread(id)
       const summary = replies.findLast((r) => r.summary) ?? replies.findLast((r) => r.agent && r.kind === null && r.who !== "runner")
-      const landed = replies.findLast((r) => r.kind === "merged")
+      const landed = replies.findLast((r) => r.kind === KINDS.merged)
       const at = landed ? landedCommits(landed.text) : null
-      const branch = c.store.labelOf(id, "branch")
+      const branch = c.store.labelOf(id, BRANCH)
       const repo = b ? c.repoOf(b) : c.config.cwd
       const commits = at ? await worktrees.commits(repo, { to: at.to, n: at.commits }) : branch ? await worktrees.commits(repo, { branch }) : []
       out.push({ key: b?.key ?? c.store.keyOf(id), title: b?.title ?? "", summary: summary?.text ?? null, commits })

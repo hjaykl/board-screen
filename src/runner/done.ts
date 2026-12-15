@@ -4,6 +4,7 @@
 import { andList, needsCompleting, type Issue } from "../model"
 import { forGood, whyOf } from "../writes"
 import type { Ctx } from "./context"
+import { AUTHOR } from "../labels"
 
 /** Completes the tasks of issues in Done. One that fails is tried again a minute later. One whose
  *  task still waits for another is left open (only Jacob drops a need, when the screen asks him),
@@ -31,7 +32,7 @@ function tellWaiting(c: Ctx, issue: Issue) {
   c.told.add(key)
   const them = andList(needs.map((n) => c.store.keyOf(n)))
   const text = `${issue.key} is in Done but still waits on ${them}, so its task isn't completed and what needs ${issue.key} keeps waiting. It completes once ${them} ${needs.length === 1 ? "does" : "do"}.`
-  void c.store.reply(issue.id, text, { author: "runner" }, `waits-${key}`).then(
+  void c.store.reply(issue.id, text, { [AUTHOR]: "runner" }, `waits-${key}`).then(
     () => c.log(`told ${issue.key}'s thread it still waits on ${them}`),
     (err) => {
       if (!forGood(err)) c.told.delete(key) // the next look tells it

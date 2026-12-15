@@ -23,6 +23,7 @@ import { issueCommand, repoRefusedText, type RepoRefused } from "../starting"
 import type { Store } from "../store"
 import { forGood, persist, WAITS, whyOf } from "../writes"
 import * as worktrees from "../worktrees"
+import { APPROVAL, APPROVED, APPROVED_AT, AUTHOR, KIND, KINDS, REPO, REVIEW, REX_BLOCK, STATUS, WAITING, WAITING_AT } from "../labels"
 
 /** Everything the runner asks Rex, swappable in tests (which pass fakes here rather than mocking
  *  src/agents.ts for the whole test process). `pane`: its own pane ($REX_BLOCK), whose closing
@@ -72,17 +73,14 @@ export const ISSUE_CLI = (() => {
   return issueCommand(cli, passedEnv())
 })()
 
-/** The labels that say an issue waits for Jacob, since `at`; WAITING names them, to unset. */
-export const waitsForYou = (at = new Date().toISOString()) => ({ waiting: "you", "waiting.at": at })
-export const WAITING = ["waiting", "waiting.at"]
+/** The labels that say an issue waits for Jacob, since `at`; WAITING_LABELS names them, to unset. */
+export const waitsForYou = (at = new Date().toISOString()) => ({ [WAITING]: "you", [WAITING_AT]: at })
 /** The labels of an issue in Jacob's review, waiting for him. */
-export const yourReview = (at?: string) => ({ review: "you", status: "review", ...waitsForYou(at) })
+export const yourReview = (at?: string) => ({ [REVIEW]: "you", [STATUS]: "review", ...waitsForYou(at) })
 /** What a thread says of a write the board will never take, as a sentence of its own. */
 export const refusal = (err: unknown) => `the board refused it (${whyOf(err).replace(/\.$/, "")}).`
 /** What Jacob asked for, for a thread that says it couldn't be done. */
 export const ASKED_TO: Partial<Record<Request["kind"], string>> = { assign: "start an agent on", send: "send your message on", resurrect: "bring back the agent of", command: "send the command on", clearUp: "clear up after", review: "start a review of", approve: "approve" }
-/** The turn an approval note opened (its turn.at), so its answer isn't counted as a reply for Jacob. */
-export const TURN_NOTE = "turn.note"
 /** An issue's status once its agent runs: In Progress, unless it was further on. */
 export const onceStarted = (s: Status): Status => (s === "todo" || s === "backlog" ? "progress" : s)
 
@@ -173,21 +171,21 @@ export class Ctx {
    *  can't take this now either but may later. */
   async tellRefused(issue: Issue, key: string, text: string) {
     this.fail(`${issue.key}: ${text}`)
-    await this.reply(issue.id, text, { author: "runner", kind: "refused" }, `refused:${key}`.slice(0, 200)).catch((err) => {
+    await this.reply(issue.id, text, { [AUTHOR]: "runner", [KIND]: KINDS.refused }, `refused:${key}`.slice(0, 200)).catch((err) => {
       if (!forGood(err)) throw err // refused there too: the runner's error is all there is
     })
   }
 
   // ---- lookups
 
-  blockOf = (issue: Issue) => this.store.labelOf(issue.id, "rex.block")
+  blockOf = (issue: Issue) => this.store.labelOf(issue.id, REX_BLOCK)
   parentOf = (issue: Issue): Issue | null => (issue.parent ? this.store.find(issue.parent) : null)
   projectOf = (issue: Issue) => issue.project ?? this.parentOf(issue)?.project ?? null
 
   // Its own repo label, else its parent's: a sub-issue works where its parent does.
   repoOf = (issue: Issue) => cwdFor(this.config, this.repoName(issue))
   /** The repo the issue names: its own label, else its parent's (and so on up). */
-  repoName = (issue: Issue) => this.store.labelOf(issue.id, "repo") ?? repoOf(issue, { get: (id) => this.store.find(id) ?? undefined })
+  repoName = (issue: Issue) => this.store.labelOf(issue.id, REPO) ?? repoOf(issue, { get: (id) => this.store.find(id) ?? undefined })
   /** Throws when the issue names a repo the config hasn't, or whose folder is gone (DEV-9967): what
    *  starts in it or works on its branch doesn't, rather than run in the config's cwd or the home folder. */
   mustHaveRepo(issue: Issue) {
@@ -207,7 +205,7 @@ export class Ctx {
    *  caller, such as a reviewer that didn't start (DEV-11154). */
   async noteNoRepo(issue: Issue, what: RepoRefused): Promise<string | null> {
     const why = repoProblem(this.config, this.repoName(issue))
-    if (why) await this.note(issue, repoRefusedText(what, why), { author: "runner", kind: "repo-missing" }, `repo-missing:${what}:${issue.id}:${issue.version}`)
+    if (why) await this.note(issue, repoRefusedText(what, why), { [AUTHOR]: "runner", [KIND]: KINDS.repoMissing }, `repo-missing:${what}:${issue.id}:${issue.version}`)
     return why
   }
 
@@ -216,8 +214,8 @@ export class Ctx {
 
   /** When Jacob approved it, if that approval stands (src/approval.ts): not taken back, and the
    *  project keeps approvals. Null otherwise. */
-  standing = (issue: Issue): string | null => (this.store.labelOf(issue.id, "approved") === "jacob" && this.keeps(issue) ? this.store.labelOf(issue.id, "approved.at") : null)
-  keeps = (issue: Issue) => keepsApproval(this.store.projectLabel(this.projectOf(issue), "approval"))
+  standing = (issue: Issue): string | null => (this.store.labelOf(issue.id, APPROVED) === "jacob" && this.keeps(issue) ? this.store.labelOf(issue.id, APPROVED_AT) : null)
+  keeps = (issue: Issue) => keepsApproval(this.store.projectLabel(this.projectOf(issue), APPROVAL))
 
   // ---- agents' tabs
 

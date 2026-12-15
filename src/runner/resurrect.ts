@@ -6,16 +6,15 @@
 
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { BACK, LEFTOVER, LEFTOVER_AT, SEEN } from "../leftover"
 import { parentBranch, sessionName, type Issue } from "../model"
 import { stateDir } from "../requests"
-import { catchUp as catchUpText, doneBrief, doneWhere, inPane, isShell, parseResume, RESUME, resumeShell, SENT_UPTO, unsent } from "../resurrect"
-import { TURN } from "../turns"
+import { catchUp as catchUpText, doneBrief, doneWhere, inPane, isShell, parseResume, resumeShell, unsent } from "../resurrect"
 import { forGood } from "../writes"
 import * as worktrees from "../worktrees"
-import { ISSUE_CLI, onceStarted, WAITING, type Ctx } from "./context"
+import { ISSUE_CLI, onceStarted, type Ctx } from "./context"
 import { message } from "./messages"
 import { checkout } from "./worktree"
+import { BACK, BRANCH, LEFTOVER, LEFTOVER_AT, RESUME, REX_BLOCK, SEEN, SENT_UPTO, STATUS, TURN, WAITING_LABELS } from "../labels"
 
 const CATCH_UP_FOR = 120_000 // how long a brought-back agent's pane may take to be listed, for what Jacob wrote meanwhile
 
@@ -51,7 +50,7 @@ export async function catchUp(c: Ctx, now = Date.now()) {
     let missed: ReturnType<typeof unsent>
     try {
       missed = unsent(await c.store.thread(id), c.store.labelOf(id, SENT_UPTO))
-      if (missed.length) await c.store.label(id, { [TURN]: c.store.labelOf(id, TURN) ?? new Date(now).toISOString() }, WAITING)
+      if (missed.length) await c.store.label(id, { [TURN]: c.store.labelOf(id, TURN) ?? new Date(now).toISOString() }, WAITING_LABELS)
     } catch (err) {
       if (forGood(err)) c.catchUps.delete(id)
       await c.notTaken(issue, `catch-up:${id}:${since}`, `send ${issue.key}'s agent what you wrote while it came back`, err)
@@ -76,7 +75,7 @@ async function bringBack(c: Ctx, issue: Issue, cwd: string) {
   const command = parseResume(c.store.labelOf(issue.id, RESUME))
   if (!command) throw new Error("it has no conversation to resume (A re-assigns it)")
   c.mustHaveRepo(issue)
-  const branch = c.store.labelOf(issue.id, "branch")
+  const branch = c.store.labelOf(issue.id, BRANCH)
   // A Done issue's (DEV-828) comes back on its branch while that's there, else in the main checkout.
   const done = issue.status === "done"
   const where = done ? doneWhere(!!branch && (await worktrees.hasBranch(cwd, branch))) : branch ? "worktree" : null
@@ -105,8 +104,8 @@ async function bringBack(c: Ctx, issue: Issue, cwd: string) {
   const status = onceStarted(issue.status)
   // A Done issue's (DEV-828) is labelled back, so what it answers comes to Home though it stays Done,
   // and seen.at says Jacob was just there (he wrote), which is what its quiet while counts from.
-  const set = { "rex.block": r.block_id, status, ...(text ? { [TURN]: new Date().toISOString() } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), ...(done ? { [BACK]: "yes", [SEEN]: new Date().toISOString() } : {}) }
-  const unset = [...(text ? WAITING : [TURN]), ...(done ? [LEFTOVER, LEFTOVER_AT] : [])]
+  const set = { [REX_BLOCK]: r.block_id, [STATUS]: status, ...(text ? { [TURN]: new Date().toISOString() } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), ...(done ? { [BACK]: "yes", [SEEN]: new Date().toISOString() } : {}) }
+  const unset = [...(text ? WAITING_LABELS : [TURN]), ...(done ? [LEFTOVER, LEFTOVER_AT] : [])]
   // Its old pane isn't the runner's to close, whatever the board says.
   await (reused ? c.label(issue.id, set, unset) : c.attach(issue, r, set, unset))
   c.log(`resurrected ${issue.key}'s agent${reused ? " in its open pane" : ""}${missed.length ? `, with ${missed.length} message${missed.length === 1 ? "" : "s"} from while it was down` : ""}`)

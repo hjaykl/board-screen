@@ -10,9 +10,6 @@
 
 import type { Reply } from "./model"
 
-export const RESUME = "resume"
-export const SENT_UPTO = "sent.upto"
-
 /** The flags that carry a conversation's ID, by agent. */
 const ID_FLAGS = ["--resume", "-r", "--session"]
 /** The flags kept from a resume record besides the ID: the ones the board itself starts agents with

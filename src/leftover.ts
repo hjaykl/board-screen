@@ -21,13 +21,6 @@
 
 import type { Issue, Status } from "./model"
 
-export const BACK = "back"
-export const SEEN = "seen.at"
-export const LEFTOVER = "leftover"
-export const LEFTOVER_AT = "leftover.at"
-/** The labels of a Done issue's afterlife, gone once it's cleared up. */
-export const AFTER_DONE = [BACK, SEEN, LEFTOVER, LEFTOVER_AT]
-
 /** How long after Jacob was last there a brought-back agent's tab and worktree stay: he may ask
  *  something more, or be looking at the tab (gt). */
 export const QUIET = 10 * 60_000

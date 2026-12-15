@@ -44,7 +44,7 @@ import type { AgentRow } from "./agents"
 import { missingText } from "./dotfiles"
 import type { Issue } from "./model"
 import { done, pending, writeStatus, type Request } from "./requests"
-import { parseResume, RESUME } from "./resurrect"
+import { parseResume } from "./resurrect"
 import type { Store } from "./store"
 import { forGood } from "./writes"
 import * as worktrees from "./worktrees"
@@ -59,6 +59,7 @@ import { askedReview, reviews } from "./runner/reviews"
 import { autostart, blockerWork, start, startFacts } from "./runner/starts"
 import { stuck } from "./runner/stuck"
 import { keepResume, turns } from "./runner/turns"
+import { AUTHOR, FOLLOWED, KIND, KINDS, RESUME } from "./labels"
 
 export type { RunnerDeps }
 
@@ -129,7 +130,7 @@ export class Runner {
     this.c.fail(`the runner didn't move to ${to.slice(0, 7)}: ${why}`)
     if (!issue) return null
     const text = `**The runner didn't move to ${to.slice(0, 7)}**, which this merge brought: ${why}. The old version is still running, so nothing stopped; it tries again when main next changes the runner, or on \`issue runner restart\`.`
-    return (await this.c.note(issue, text, { author: "runner", kind: "update-failed" }, `update-failed:${to}`)) ? issue.key : null
+    return (await this.c.note(issue, text, { [AUTHOR]: "runner", [KIND]: KINDS.updateFailed }, `update-failed:${to}`)) ? issue.key : null
   }
 
   /** Looks whether the dotfiles have what it calls (DEV-10490): what they lack is said in its tab and
@@ -252,7 +253,7 @@ export class Runner {
     if (!block || !this.c.rows.has(block)) {
       // A Done issue's, cleared up between his writing and now: it comes back with what he wrote,
       // which is in the thread, as if its tab had been gone already.
-      const back = req.kind === "send" && issue.status === "done" && !this.c.store.labelOf(issue.id, "followed") && parseResume(this.c.store.labelOf(issue.id, RESUME))
+      const back = req.kind === "send" && issue.status === "done" && !this.c.store.labelOf(issue.id, FOLLOWED) && parseResume(this.c.store.labelOf(issue.id, RESUME))
       if (back) return resurrect(this.c, issue, this.c.repoOf(issue))
       throw new Error(`${issue.key}'s agent isn't running`)
     }

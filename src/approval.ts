@@ -1,3 +1,4 @@
+import { APPROVED, APPROVED_AT, APPROVED_DROP } from "./labels"
 // Jacob's approval stands through a fix (DEV-10841). He approves once (`a`); when landing then fails
 // at a step that is the worker's to fix (the rebase conflicts, the tests fail, uncommitted work), the
 // approval stays on the issue while the worker fixes it and the reviewer reads the fix, and the
@@ -12,10 +13,8 @@
 // It stops standing, and the issue is his again, when the reviewer doesn't approve the fix, when
 // nobody would check it (the project's agent review is off), when landing keeps failing (RETRIES), and
 // when a landing fails for a reason that isn't the worker's. Whatever Jacob does meanwhile (a
-// message, a move, R) takes it back too: src/actions.ts unsets APPROVED. A project's label
+// message, a move, R) takes it back too: src/actions.ts unsets APPROVED_LABELS. A project's label
 // approval=each-time turns it all off: every landing needs his `a`.
-
-export const APPROVED = ["approved", "approved.at", "approved.fails", "approved.drop"]
 
 /** How many times a landing may fail again, after the first failure, before it's Jacob's. */
 export const RETRIES = 2
@@ -26,7 +25,7 @@ export const keepsApproval = (setting: string | null) => setting?.trim().toLower
 
 /** The labels of Jacob's approval, given at `at`. `drop`: the needs he said to drop. */
 export function approvedLabels(at: string, drop: string[]): Record<string, string> {
-  return { approved: "jacob", "approved.at": at, ...(drop.length ? { "approved.drop": JSON.stringify(drop) } : {}) }
+  return { [APPROVED]: "jacob", [APPROVED_AT]: at, ...(drop.length ? { [APPROVED_DROP]: JSON.stringify(drop) } : {}) }
 }
 
 /** The needs to drop as a standing approval lands: the ones he said yes to that are still open.

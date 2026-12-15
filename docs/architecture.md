@@ -73,7 +73,9 @@ An issue from Todo to Done, and which piece moves it:
 | 11 | runner (`land.ts`) | Rebases, runs the tests, fast-forwards `main`, pushes if asked. | `merge=running`, then a reply `kind=merged` |
 | 12 | runner (`settle`, `clearUp`) | Completes the task, closes the agent's tab, removes the worktree. The branch stays. What can't go is tried again (`clearLeftover`). | `status=done`, the task completed; `leftover` while something stays |
 
-Every label and reply kind is in [board.md](board.md). The branches off this path (a stopped
+Every label and reply kind is in [board.md](board.md), and named once for the code in `src/labels.ts`
+(`test/labels.test.ts` checks the two agree; the tests' label objects are typed against it, so a
+misspelt one doesn't compile). The branches off this path (a stopped
 agent, a failed landing, a stage turned off) are in [agents.md](agents.md) and [review.md](review.md).
 
 ### The runner's look
@@ -223,6 +225,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | Tests | Cover |
 | --- | --- |
 | `model`, `field`, `events`, `stuck`, `starting`, `resurrect`, `leftover`, `markdown` | the pure modules, directly |
+| `labels.test.ts` | that `docs/board.md` names every label and reply kind in `src/labels.ts` |
 | `store.test.ts` | the store's reads and writes, completing a task, the live feed; and that the fake board keeps the board's rules |
 | `agents.test.ts` | an agent's session file and live steps, from transcripts as Claude Code and pi write them |
 | `issue-cli.test.ts` | `bin/issue` as a process, against a runner over the fake board |

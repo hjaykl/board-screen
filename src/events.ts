@@ -16,6 +16,7 @@
 
 import { firstLine, type Reply } from "./model"
 import { ROUNDS } from "./review"
+import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PUSHED, ROUND, STANDS, TO, WHY } from "./labels"
 
 export type Tone = "good" | "bad" | "warn" | "handoff"
 
@@ -23,7 +24,7 @@ export type ThreadItem =
   | { type: "message"; reply: Reply }
   | { type: "event"; reply: Reply; icon: string; line: string; tone: Tone; fold: { label: string; text: string } | null }
 
-const EVENTS = new Set(["approval", "review", "summary", "merged", "merge", "merge-failed"])
+const EVENTS = new Set<string>([KINDS.approval, KINDS.review, KINDS.handOff, KINDS.merged, KINDS.mergedOld, KINDS.mergeFailed])
 
 /** Whether a reply shows as an event line. An approval needs its label: old "Approved." messages
  *  have none and stay messages. */
@@ -43,33 +44,33 @@ export function toItem(r: Reply): ThreadItem {
   const l = r.labels ?? {}
   const ev = (icon: string, line: string, tone: Tone, fold: { label: string; text: string } | null = null): ThreadItem => ({ type: "event", reply: r, icon, line, tone, fold: fold?.text ? fold : null })
   switch (isEvent(r) ? r.kind : null) {
-    case "approval":
-      return ev("✓", `${approver(l.by)} approved`, "good")
-    case "review": {
-      const n = r.round ?? (Number(l.round) || null)
-      const number = Number(l.number) || n // through the issue's life (DEV-10160); older verdicts have only round
+    case KINDS.approval:
+      return ev("✓", `${approver(l[BY])} approved`, "good")
+    case KINDS.review: {
+      const n = r.round ?? (Number(l[ROUND]) || null)
+      const number = Number(l[NUMBER]) || n // through the issue's life (DEV-10160); older verdicts have only round
       const round = number ? ` (review ${number})` : ""
       const findings = rest(r.text)
       if (r.verdict === "approve") return ev("✓", `${r.who} approved${round}`, "good", { label: "findings", text: findings })
       if (r.verdict === "changes") {
-        const to = l.to ?? (/sent to the worker/.test(firstLine(r.text)) ? "worker" : "you")
+        const to = l[TO] ?? (/sent to the worker/.test(firstLine(r.text)) ? "worker" : "you")
         const where = to === "worker" ? " · sent to the worker" : n !== null && n >= ROUNDS ? ` · no agreement after ${ROUNDS} reviews: yours` : " · yours"
         return ev("✕", `${r.who} asked for changes${round}${where}`, "warn", { label: "findings", text: findings })
       }
       return ev("?", `${r.who} gave no clear verdict${round}`, "warn", { label: "its reply", text: findings })
     }
-    case "summary":
+    case KINDS.handOff:
       return ev("◑", `${r.who}: ready for review`, "handoff", { label: "summary", text: r.text.trim() })
-    case "merged":
-    case "merge": {
-      if (!l.into) return ev("✓", firstLine(r.text), "good", { label: "details", text: rest(r.text) })
-      const who = l.stands ? `your approval (${clock(l.stands)}) stands` : l.by === "none" ? "not reviewed" : `${approver(l.by)} approved`
-      const n = Number(l.commits) || 0
-      const what = l.already === "yes" ? `already on ${l.into}` : `merged into ${l.into} (${n} commit${n === 1 ? "" : "s"})`
-      return ev("✓", `${who} · ${what}${l.pushed === "yes" ? " · pushed" : ""}`, "good", { label: "details", text: r.text.trim() })
+    case KINDS.merged:
+    case KINDS.mergedOld: {
+      if (!l[INTO]) return ev("✓", firstLine(r.text), "good", { label: "details", text: rest(r.text) })
+      const who = l[STANDS] ? `your approval (${clock(l[STANDS])}) stands` : l[BY] === "none" ? "not reviewed" : `${approver(l[BY])} approved`
+      const n = Number(l[COMMITS]) || 0
+      const what = l[ALREADY] === "yes" ? `already on ${l[INTO]}` : `merged into ${l[INTO]} (${n} commit${n === 1 ? "" : "s"})`
+      return ev("✓", `${who} · ${what}${l[PUSHED] === "yes" ? " · pushed" : ""}`, "good", { label: "details", text: r.text.trim() })
     }
-    case "merge-failed": {
-      const why = l.why ?? r.text.match(/didn't merge\**:\s*(.*?)\. Nothing landed/s)?.[1] ?? firstLine(r.text)
+    case KINDS.mergeFailed: {
+      const why = l[WHY] ?? r.text.match(/didn't merge\**:\s*(.*?)\. Nothing landed/s)?.[1] ?? firstLine(r.text)
       return ev("✕", `didn't merge: ${why}`, "bad", { label: "details", text: r.text.trim() })
     }
     default:
@@ -85,8 +86,8 @@ export function threadItems(replies: Reply[]): ThreadItem[] {
   for (const r of replies) {
     const item = toItem(r)
     const prev = out.at(-1)
-    const landing = (r.kind === "merged" || r.kind === "merge") && r.labels?.into
-    if (landing && !r.labels?.stands && prev?.type === "event" && prev.reply.kind === "approval" && approver(prev.reply.labels?.by) === approver(r.labels?.by)) out.pop()
+    const landing = (r.kind === KINDS.merged || r.kind === KINDS.mergedOld) && r.labels?.[INTO]
+    if (landing && !r.labels?.[STANDS] && prev?.type === "event" && prev.reply.kind === KINDS.approval && approver(prev.reply.labels?.[BY]) === approver(r.labels?.[BY])) out.pop()
     out.push(item)
   }
   return out
@@ -96,12 +97,12 @@ export function threadItems(replies: Reply[]): ThreadItem[] {
  *  `✕ claude`, on a later round `✕ claude 2/2`. None when there is no verdict, or the worker handed
  *  off again since (a new review is due, so the old verdict says nothing). */
 export function verdictMark(replies: Reply[]): { s: string; verdict: string } | null {
-  const at = replies.findLastIndex((r) => r.kind === "review")
-  if (at < 0 || replies.slice(at + 1).some((r) => r.kind === "summary")) return null
+  const at = replies.findLastIndex((r) => r.kind === KINDS.review)
+  if (at < 0 || replies.slice(at + 1).some((r) => r.kind === KINDS.handOff)) return null
   const v = replies[at]!
   const verdict = v.verdict ?? "unclear"
   const icon = verdict === "approve" ? "✓" : verdict === "changes" ? "✕" : "?"
-  const n = v.round ?? (Number(v.labels?.round) || 1)
+  const n = v.round ?? (Number(v.labels?.[ROUND]) || 1)
   return { s: `${icon} ${v.who}${n > 1 ? ` ${n}/${ROUNDS}` : ""}`, verdict }
 }
 

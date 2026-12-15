@@ -2,7 +2,6 @@
 // issue is when the current turn started (Jacob's message or a start, or, for an agent working on its
 // own, when Rex saw it start). It goes when the turn's reply is posted. Pure, so it can be tested.
 
-export const TURN = "turn.at"
 /** A turn whose agent's pane has been gone this long has ended. (Not src/stuck.ts's GONE_AFTER:
  *  how long a missing pane takes to count as stuck.) */
 export const TURN_ENDS_AFTER_GONE = 15000

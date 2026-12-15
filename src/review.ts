@@ -30,19 +30,20 @@
 import type { Profile } from "./agents"
 import { isOn, profileText, type Issue, type Reply } from "./model"
 import type { Work } from "./worktrees"
+import { KINDS, REVIEW_AGENT, REVIEW_TEAM, REVIEW_YOU, STAGES } from "./labels"
 
 export const ROUNDS = 2
-export const REVIEW_LABELS = ["review", "review.block", "review.at", "review.round", "review.fix", "review.asked", "review.by", "review.head", "reviewer"]
 
-export const STAGES = ["agent", "you", "team"] as const
 export type Stage = (typeof STAGES)[number]
 export type Stages = Record<Stage, boolean>
 const ON_BY_DEFAULT: Stages = { agent: true, you: true, team: false }
+/** The label on a project's root that turns each stage on or off. */
+const SETTING: Record<Stage, string> = { agent: REVIEW_AGENT, you: REVIEW_YOU, team: REVIEW_TEAM }
 
-/** A project's stages, from its root's labels (`get("review.agent")` and so on). */
+/** A project's stages, from its root's labels (`get(REVIEW_AGENT)` and so on). */
 export function stagesOf(get: (key: string) => string | null): Stages {
   const on = (s: Stage) => {
-    const v = get(`review.${s}`)
+    const v = get(SETTING[s])
     return v === null || v.trim() === "" ? ON_BY_DEFAULT[s] : isOn(v)
   }
   return { agent: on("agent"), you: on("you"), team: on("team") }
@@ -102,7 +103,7 @@ export function next(v: Verdict, round: number, workerRunning: boolean): "worker
  *  it. `review.round` starts again at 1 after Jacob's x or a merge that failed, so a thread read
  *  "Approved (review 1)" three times (DEV-10160); this number doesn't. `at` null: one under way. */
 export function reviewNumber(replies: Reply[], at: string | null = null): number {
-  return replies.filter((r) => r.kind === "review" && (at === null || r.at < at)).length + 1
+  return replies.filter((r) => r.kind === KINDS.review && (at === null || r.at < at)).length + 1
 }
 
 /** The verdict as the thread shows it. `round` is its place in the run of fix rounds (it decides
@@ -178,5 +179,5 @@ export function reviewBrief(o: {
 
 /** The latest review verdict in a thread, with the reviewer's findings. */
 export function lastVerdict(replies: Reply[]): Reply | null {
-  return [...replies].reverse().find((r) => r.kind === "review") ?? null
+  return [...replies].reverse().find((r) => r.kind === KINDS.review) ?? null
 }

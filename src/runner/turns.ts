@@ -5,12 +5,13 @@
 // running agent's resume record on its issue (DEV-96), since Rex forgets it with the pane.
 
 import { hisReview, type Issue } from "../model"
-import { RESUME, resumeCommand } from "../resurrect"
-import { ASKED, asks } from "../stuck"
-import { judge, openedAt, replyKey, TURN } from "../turns"
+import { resumeCommand } from "../resurrect"
+import { asks } from "../stuck"
+import { judge, openedAt, replyKey } from "../turns"
 import { forGood } from "../writes"
-import { refusal, TURN_NOTE, WAITING, waitsForYou, type Ctx } from "./context"
+import { refusal, waitsForYou, type Ctx } from "./context"
 import { landWaiting } from "./landing"
+import { ASKED, AUTHOR, RESUME, REVIEW, REVIEW_FIX, STATUS, TURN, TURN_NOTE, WAITING_LABELS } from "../labels"
 
 /** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
  *  once the pane closes, and that's when it's needed (DEV-96). */
@@ -47,7 +48,7 @@ export function turns(c: Ctx, now = Date.now()) {
     const opens = `turn-start:${seen}:${c.turnSeen.get(seen) ?? ""}`
     const opening = `mark that ${issue.key}'s agent is working`
     const key = replyKey(block, turnAt ?? "")
-    if (what === "start" && his) c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now), status: "progress" }, ["review", "review.fix", ...WAITING])
+    if (what === "start" && his) c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now), [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, ...WAITING_LABELS])
     else if (what === "start") c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now) })
     else if (what === "end" && !c.refused.has(key)) {
       c.posting.add(block)
@@ -71,14 +72,14 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   if (state === "error" && !text) text = "(the agent stopped with an error; its tab has the details)"
   if (state === "gone" && !text) {
     if (moved()) return
-    if (c.store.labelOf(issue.id, "review") === "handoff") return landWaiting(c, issue) // its tab closed mid-turn: what was handed off still lands
+    if (c.store.labelOf(issue.id, REVIEW) === "handoff") return landWaiting(c, issue) // its tab closed mid-turn: what was handed off still lands
     return c.store.label(issue.id, {}, [TURN])
   }
   if (!text) c.fail(`couldn't read ${issue.key}'s reply from its transcript; gt shows its tab`)
   if (text) {
     const key = replyKey(block, turnAt)
     try {
-      await c.store.reply(issue.id, text, { author: issue.agent ?? "agent" }, key)
+      await c.store.reply(issue.id, text, { [AUTHOR]: issue.agent ?? "agent" }, key)
       c.log(`posted ${issue.key}'s reply`)
     } catch (err) {
       if (!forGood(err)) throw err
@@ -87,7 +88,7 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   }
   if (moved()) return
   // Handed off during the turn, and a reviewer has it now: not Jacob's move yet.
-  const stage = c.store.labelOf(issue.id, "review")
+  const stage = c.store.labelOf(issue.id, REVIEW)
   if (stage === "agent") return c.store.label(issue.id, {}, [TURN])
   if (stage === "handoff") return landWaiting(c, issue)
   // The answer to a reviewer's approval note (DEV-10407): in the thread, but nothing new for

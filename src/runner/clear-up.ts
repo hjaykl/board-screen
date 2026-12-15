@@ -3,12 +3,11 @@
 // rule, DEV-10120). A canceled issue is cleared up as Done is, without completing anything, and at
 // once: its agent's and reviewer's tabs close mid-work, a clean worktree goes (DEV-10407).
 
-import { AFTER_DONE, BACK, LEFTOVER, LEFTOVER_AT, leftoverText, mayClear, RETRY_EVERY, SEEN } from "../leftover"
+import { leftoverText, mayClear, RETRY_EVERY } from "../leftover"
 import { firstLine, type Issue } from "../model"
-import { REVIEW_LABELS } from "../review"
-import { TURN } from "../turns"
 import * as worktrees from "../worktrees"
-import { TURN_NOTE, WAITING, type Ctx } from "./context"
+import { type Ctx } from "./context"
+import { AFTER_DONE, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, REVIEW_BLOCK, REVIEW_LABELS, REX_BLOCK, SEEN, TURN, TURN_NOTE, WAITING_LABELS } from "../labels"
 
 /** Clears up after a Done issue that still holds its agent's tab, or whose clear-up was refused,
  *  and after a canceled one that still holds an agent's or a reviewer's tab (DEV-10407)
@@ -20,7 +19,7 @@ export async function clearLeftover(c: Ctx, now = Date.now()) {
   for (const issue of issues) {
     if ((issue.status !== "done" && issue.status !== "canceled") || (c.clearAt.get(issue.id) ?? 0) > now) continue
     const block = c.blockOf(issue)
-    const reviewer = issue.status === "canceled" && l(issue.id, "review.block") !== null
+    const reviewer = issue.status === "canceled" && l(issue.id, REVIEW_BLOCK) !== null
     // Most Done and canceled issues: cleared up already. Out before `shared`, which reads every issue.
     if (!block && !reviewer && l(issue.id, LEFTOVER) === null) continue
     const branch = l(issue.id, "branch")
@@ -55,7 +54,7 @@ export async function clearLeftover(c: Ctx, now = Date.now()) {
  *  worktree with uncommitted changes stays. */
 export async function clearUp(c: Ctx, issue: Issue, cwd: string) {
   const block = c.blockOf(issue)
-  const branch = c.store.labelOf(issue.id, "branch")
+  const branch = c.store.labelOf(issue.id, BRANCH)
   if (branch && issue.status !== "canceled") {
     // Before the tab closes, so a worktree that can't go keeps its agent too.
     try {
@@ -71,7 +70,7 @@ export async function clearUp(c: Ctx, issue: Issue, cwd: string) {
       return staysBehind(c, issue, "its tab didn't close", err as Error)
     }
   }
-  const reviewer = c.store.labelOf(issue.id, "review.block")
+  const reviewer = c.store.labelOf(issue.id, REVIEW_BLOCK)
   if (reviewer) await c.deps.closeTab(reviewer, c.rows.get(reviewer)?.session_id).catch((err) => c.fail(`${issue.key} is done, but its reviewer's tab didn't close: ${(err as Error).message}`))
   const drop = (keys: string[]) => {
     const had = keys.filter((k) => c.store.labelOf(issue.id, k) !== null)
@@ -81,11 +80,11 @@ export async function clearUp(c: Ctx, issue: Issue, cwd: string) {
     try {
       await worktrees.remove(cwd, branch)
     } catch (err) {
-      await drop(["rex.block", TURN, ...REVIEW_LABELS]) // its tab is gone already
+      await drop([REX_BLOCK, TURN, ...REVIEW_LABELS]) // its tab is gone already
       return staysBehind(c, issue, "its worktree couldn't be removed", err as Error)
     }
   }
-  await drop(["rex.block", TURN, TURN_NOTE, ...WAITING, ...REVIEW_LABELS, ...AFTER_DONE])
+  await drop([REX_BLOCK, TURN, TURN_NOTE, ...WAITING_LABELS, ...REVIEW_LABELS, ...AFTER_DONE])
   c.clearAt.delete(issue.id)
   c.log(`cleared up after ${issue.key}${issue.status === "canceled" ? ", canceled" : ""}`)
 }
@@ -101,6 +100,6 @@ async function staysBehind(c: Ctx, issue: Issue, what: string, err: Error) {
   const status = issue.status === "canceled" ? "canceled" : "done"
   c.fail(`${issue.key} is ${status}, but ${why}, so it isn't cleared up`)
   const key = `leftover:${issue.id}:${c.blockOf(issue) ?? ""}:${why}`.slice(0, 200)
-  await c.note(issue, leftoverText(issue.key, issue.agent, no ? err.message : `${what} (${firstLine(err.message)})`, !!no?.dirty, status), { author: "runner", kind: "leftover" }, key)
+  await c.note(issue, leftoverText(issue.key, issue.agent, no ? err.message : `${what} (${firstLine(err.message)})`, !!no?.dirty, status), { [AUTHOR]: "runner", [KIND]: KINDS.leftover }, key)
   await c.label(issue.id, { [LEFTOVER]: why, ...(had ? {} : { [LEFTOVER_AT]: new Date().toISOString() }) })
 }

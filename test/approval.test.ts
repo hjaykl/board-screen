@@ -6,11 +6,12 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterFailure, APPROVED, approvedLabels, dropsOf, keepsApproval, RETRIES } from "../src/approval"
+import { afterFailure, approvedLabels, dropsOf, keepsApproval, RETRIES } from "../src/approval"
 import { enqueue } from "../src/requests"
 import { Runner } from "../src/runner"
 import { ensure } from "../src/worktrees"
 import { FakeStore, project, task, type Labels } from "./fakes"
+import { APPROVED_LABELS } from "../src/labels"
 
 test("an approval stands through a failed landing while a reviewer checks the fix, until it fails too often", () => {
   const at = (fails: number, o = {}) => afterFailure({ approved: true, agentReview: true, fails, ...o })
@@ -82,7 +83,7 @@ function board(settings: Labels = {}, extra: Labels = {}) {
   ])
   const sent: string[] = []
   const briefs: string[] = []
-  let answers: Labels = {}
+  let answers: Record<string, string> = {}
   let rows: any[] = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   const runner = new Runner(store, { profiles: { claude: { agent: "claude" }, reviewer: { agent: "pi" } }, reviewer: "reviewer", repos: {}, cwd: repo }, state, root, {
     listAgents: async () => rows,
@@ -111,7 +112,7 @@ function board(settings: Labels = {}, extra: Labels = {}) {
     set: (change: Labels) => store.relabel("1", change),
     /** It waits on these tasks (none of them held here, so open). */
     need: (ids: string[]) => store.retask("9", { needs: ids, state: "waiting" }),
-    approvals: () => APPROVED.filter((k) => k in store.labels("9")),
+    approvals: () => APPROVED_LABELS.filter((k) => k in store.labels("9")),
     /** From now on, whether any label the runner writes makes it wait for Jacob. */
     watch: () => void (mark = store.labelled.length),
     waited: () => store.labelled.slice(mark).some((w) => w.id === "9" && "waiting" in w.set),
@@ -195,7 +196,7 @@ test("the landing waits for the worker's answer to the reviewer's note", async (
 
 test("an approval Jacob takes back while the landing waits lands nothing: it's in his review", async () => {
   const b = await passedWithNote()
-  b.store.relabel("9", Object.fromEntries(APPROVED.map((k) => [k, undefined]))) // what the screen does on his message (src/watch.ts)
+  b.store.relabel("9", Object.fromEntries(APPROVED_LABELS.map((k) => [k, undefined]))) // what the screen does on his message (src/watch.ts)
   await answered(b)
   expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
   expect(b.labels["review.by"]).toBeUndefined()
@@ -360,7 +361,7 @@ test("with the team stage turned on meanwhile, the passed fix goes to the team, 
 function working() {
   const b = board()
   b.labels.status = "progress"
-  for (const k of ["review", "waiting"]) delete b.labels[k]
+  for (const k of ["review", "waiting"] as const) delete b.labels[k]
   return b
 }
 

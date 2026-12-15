@@ -15,6 +15,7 @@ import { Markdown } from "./markdown"
 import { reviewNumber } from "../review"
 import { MSG, MSG_HEAD } from "./copy"
 import type { Mode, Relation } from "./view"
+import { REVIEWER } from "../labels"
 
 /** An agent's steps in its current turn, live under the thread; never kept. */
 function Steps(p: { live: Live; frame: number; width: number; what: string }) {
@@ -58,7 +59,7 @@ export function Thread(p: {
 }) {
   const { issue, live, reviewing } = p
   const replies = p.store.replies(issue.id)
-  const reviewer = p.store.labelOf(issue.id, "reviewer") ?? "reviewer"
+  const reviewer = p.store.labelOf(issue.id, REVIEWER) ?? "reviewer"
   const number = reviewNumber(replies ?? []) // the review under way: one more than the verdicts so far (DEV-10160)
   const state = issue.merging
     ? { s: `${SPIN[p.frame % SPIN.length]} merging: rebase onto main, tests, fast-forward`, c: t.working }

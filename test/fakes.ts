@@ -15,11 +15,15 @@
 // once, as put() brings it, where the live feed would bring it a moment later.
 
 import { BoardError, type Board, type ClaimedTask, type MessageView } from "@vercel/board"
+import * as L from "../src/labels"
 import { toIssue, toReply, type Issue, type Reply, type Team } from "../src/model"
 import { Store } from "../src/store"
 
 export const DEV: Team = { channel: "dev", key: "DEV", name: "Dev" }
-export type Labels = Record<string, string>
+/** A label name the board knows (src/labels.ts), so a test's typo is tsc's error rather than a test
+ *  that passes for nothing; the tests spell them out, which pins what the board holds. */
+export type Label = Extract<(typeof L)[keyof typeof L], string>
+export type Labels = Partial<Record<Label, string>>
 type Task = NonNullable<MessageView["task"]>
 
 /** When what a test makes was written, unless it says: a fixed time, before anything posted in the test. */
@@ -172,7 +176,7 @@ export class FakeBoard implements Client {
     return { threads, cursor: "", older: null }
   }
 
-  async label(id: string, { set = {}, unset = [] }: { set?: Labels; unset?: string[] }) {
+  async label(id: string, { set = {}, unset = [] }: { set?: Record<string, string>; unset?: string[] }) {
     this.check("label")
     const labels = { ...this.root(id).labels, ...set }
     for (const k of unset) delete labels[k]

@@ -790,6 +790,14 @@ test("A on a Home row picks an agent for that row's issue, not the board's selec
   s.end()
 })
 
+test("A on an issue naming a repo the config hasn't says it won't start, and why (DEV-9967)", async () => {
+  const s = await acting(stuck({ stuck: "gone", repo: "nope" }, null), 120)
+  await s.press("j", "A")
+  expect(await s.press("return")).toContain("✕ DEV-3 won't start: the config has no repo `nope`: it names none")
+  expect(s.did).toEqual(["assign claude DEV-3"])
+  s.end()
+})
+
 test("B and R on a Home row: its blockers, its review", async () => {
   const s = await acting()
   await s.press("j", "R")

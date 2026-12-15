@@ -67,7 +67,7 @@ import { basename, join } from "node:path"
 import { afterFailure, APPROVED, approvedLabels, dropsOf, keepsApproval } from "./approval"
 import { answer, closeTab, focusBlock, foreground, listAgents, paneExists, resume, spawn, typeInto, type AgentRow } from "./agents"
 import { deliver, Undelivered } from "./deliver"
-import { cwdFor, type Config } from "./config"
+import { cwdFor, repoProblem, type Config } from "./config"
 import { runHook } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
 import { afterNotLanded, approvedBy, landedLabels, landedText, notLandedForWorker, setupFailedText, type Approver } from "./notes"
@@ -76,7 +76,7 @@ import { andList, branchOf, firstLine, isOn, needsCompleting, parentBranch, repo
 import { pinnedLink } from "./checkout"
 import { done, pending, stateDir, writeAnswer, writeStatus, type Request } from "./requests"
 import { threadMarkdown } from "./thread"
-import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
+import { landedCommits, maxAgents, repoRefusedText, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
 import { catchUp, doneBrief, doneWhere, followUpText, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
 import { approvalNoteForWorker, cantReview, findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
@@ -398,7 +398,15 @@ export class Runner {
   }
 
   // Its own repo label, else its parent's: a sub-issue works where its parent does.
-  private repoOf = (issue: Issue) => cwdFor(this.config, this.store.labelOf(issue.id, "repo") ?? repoOf(issue, new Map(this.store.issues().map((i) => [i.id, i]))))
+  private repoOf = (issue: Issue) => cwdFor(this.config, this.repoName(issue))
+  /** The repo the issue names: its own label, else its parent's (and so on up). */
+  private repoName = (issue: Issue) => this.store.labelOf(issue.id, "repo") ?? repoOf(issue, new Map(this.store.issues().map((i) => [i.id, i])))
+  /** Throws when the issue names a repo the config hasn't, or whose folder is gone (DEV-9967): what
+   *  starts in it or works on its branch doesn't, rather than run in the config's cwd or the home folder. */
+  private mustHaveRepo(issue: Issue) {
+    const why = repoProblem(this.config, this.repoName(issue))
+    if (why) throw new Error(why)
+  }
 
   /** Watches each reviewer's turn as turns() does a worker's: when it ends, its verdict is acted on. */
   private reviews() {
@@ -469,6 +477,7 @@ export class Runner {
    *  worktree is made or a label written. The screen checks too, to say so at once; this is for what
    *  changed since it asked. */
   private async askedReview(issue: Issue, repo: string) {
+    this.mustHaveRepo(issue)
     const why = cantReview(issue, await worktrees.work(repo, this.store.labelOf(issue.id, "branch") ?? branchOf(issue.id), parentBranch(issue)))
     if (why) throw new Error(why)
     return this.review(issue, 1, repo, null, true)
@@ -482,6 +491,7 @@ export class Runner {
     const name = this.config.reviewer
     const profile = this.config.profiles[name]
     if (!profile) throw new Error(`no agent profile named ${name} to review`)
+    this.mustHaveRepo(issue)
     const parent = parentBranch(issue)
     const branch = this.store.labelOf(issue.id, "branch") ?? branchOf(issue.id)
     const wt = await this.checkout(issue, repo, branch, parent, "the reviewer")
@@ -612,6 +622,7 @@ export class Runner {
    *  the reviewer, or nobody when no stage is on), which the thread says. Jacob's `a` is kept on the
    *  issue from here, so it can stand if this landing fails (src/approval.ts). */
   private async startLanding(issue: Issue, cwd: string, by: Approver, drop: string[] = []) {
+    this.mustHaveRepo(issue)
     this.merging.add(issue.id)
     const now = new Date().toISOString()
     const set: Record<string, string> = { merge: "running", "merge.at": now, ...(by === "you" && this.keeps(issue) ? approvedLabels(now, drop) : {}) }
@@ -978,6 +989,14 @@ export class Runner {
   private async assign(issue: Issue, profileName: string, cwd: string) {
     const profile = this.config.profiles[profileName]
     if (!profile) throw new Error(`no agent profile named ${profileName}`)
+    // A repo it names that isn't there: refused, in its thread too, since a start's failure otherwise
+    // shows only in the runner's errors, and it's Jacob's (DEV-9967).
+    const why = repoProblem(this.config, this.repoName(issue))
+    if (why) {
+      await this.store.reply(issue.id, repoRefusedText(why), { author: "runner", kind: "repo-missing" })
+      await this.store.label(issue.id, waitsForYou())
+      throw new Error(why)
+    }
     // Its own worktree on its own branch (a sub-issue's starts from its parent's), set up.
     const wt = await this.checkout(issue, cwd, branchOf(issue.id), parentBranch(issue), "the agent")
     const replies = await this.store.thread(issue.id)
@@ -1062,6 +1081,7 @@ export class Runner {
     }
     const command = parseResume(this.store.labelOf(issue.id, RESUME))
     if (!command) throw new Error("it has no conversation to resume (A re-assigns it)")
+    this.mustHaveRepo(issue)
     const branch = this.store.labelOf(issue.id, "branch")
     // A Done issue's (DEV-828) comes back on its branch while that's there, else in the main checkout.
     const done = issue.status === "done"

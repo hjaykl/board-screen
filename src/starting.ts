@@ -119,6 +119,11 @@ export function blockersText(work: BlockerWork[]): string {
   return [`This issue waited on ${andList(work.map((w) => w.key))}, now finished. The code changed after this issue was written, so here is what ${work.length === 1 ? "it" : "they"} did (\`git show <commit>\` for more):`, ...work.map(one)].join("\n\n")
 }
 
+/** The thread's note of a start refused because the issue names a repo it can't work in (DEV-9967):
+ *  `why` from repoProblem. */
+export const repoRefusedText = (why: string) =>
+  `**The agent didn't start**: ${why}. Fix the issue's \`repo\` label or the config's \`repos\`, then assign it again (\`A\`) or move it to Todo.`
+
 /** An agent's brief: the issue, its thread so far, what its blockers did, where it works, and how
  *  it hands off. */
 export function workerBrief(p: { issue: Pick<Issue, "key" | "title" | "body">; replies: { who: string; text: string }[]; blockers: BlockerWork[]; worktree: { branch: string; base: string | null } | null; cli: string }): string {

@@ -35,8 +35,10 @@ export type Worktree = { path: string; branch: string; base: string | null; crea
 /** The checkout of `branch` in the repo at `repo`, made if need be. An existing checkout of the
  *  branch is reused; else it goes in <root>/<repo>/<branch>. A new branch starts from `base` when
  *  that branch exists (a sub-issue from its parent's), else from origin/<branch> when only the remote
- *  has it, else from the repo checkout's HEAD. Null when `repo` isn't a git checkout. */
+ *  has it, else from the repo checkout's HEAD. Null when `repo` isn't a git checkout; throws when there's no
+ *  folder `repo` at all, which git's failing in it made look like "not a git checkout" (DEV-9967). */
 export async function ensure(repo: string, branch: string, base?: string | null, root = ROOT): Promise<Worktree | null> {
+  if (!existsSync(repo)) throw new Error(`${repo} doesn't exist`)
   if (!(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
   await git(repo, ["check-ref-format", "--branch", branch])
   let all = await list(repo)

@@ -154,3 +154,8 @@ test("a worktree whose folder was deleted by hand is made again, on its branch (
   expect(again).toEqual({ path: w!.path, branch: "issue-96", base: null, created: true })
   expect(git(again!.path, "rev-parse", "HEAD")).toBe(head)
 })
+
+test("a folder that isn't there at all is an error, not \"not a git checkout\" (DEV-9967)", async () => {
+  const gone = join(tmp, "moved")
+  expect(ensure(gone, "issue-1", null, root)).rejects.toThrow(`${gone} doesn't exist`)
+})

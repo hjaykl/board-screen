@@ -12,7 +12,7 @@ import { join } from "node:path"
 import type { Profile } from "./agents"
 import { notUnderTest } from "./guard"
 import { HOOKS, type RepoHooks } from "./hooks"
-import type { Team } from "./model"
+import { andList, type Team } from "./model"
 
 /** `repos`: each repo's folder, by name. `hooks`: the hooks a repo's config entry names, by its
  *  folder (the repo's own .board scripts come first: src/hooks.ts). */
@@ -35,8 +35,25 @@ export function loadConfig(): Config {
   return { teams: c.teams, profiles, defaultProfile, reviewer, repos, hooks, cwd: tilde(c.cwd ?? "~") }
 }
 
-/** Where an issue's agent works: its repo=<name> label's folder, else the config's cwd. */
+/** Where an issue's agent works: its repo=<name> label's folder, else the config's cwd. The cwd is
+ *  for an issue that names no repo: one naming a repo the config hasn't, or whose folder is gone, is
+ *  refused a start (repoProblem), not sent to the cwd. */
 export const cwdFor = (config: Pick<Config, "repos" | "cwd">, repo: string | null) => (repo && config.repos[repo]) || config.cwd
+
+/** Why an issue whose label names `repo` can't work there, for its thread; null when it can, or
+ *  names none. Without this a typo in the label started its agent in the config's cwd (~/Dev, the
+ *  parent of every repo), and a repo whose folder had moved started it in the home folder, at
+ *  Claude Code's "trust this folder" (DEV-9967). */
+export function repoProblem(config: Pick<Config, "repos">, repo: string | null, exists: (path: string) => boolean = existsSync): string | null {
+  if (!repo) return null
+  const path = config.repos[repo]
+  const names = Object.keys(config.repos).sort()
+  if (!path) return `the config has no repo \`${repo}\`: ${names.length ? `it has ${andList(names)}` : "it names none"}`
+  if (!exists(path)) return `repo \`${repo}\` is \`${untilde(path)}\` in the config, and that folder doesn't exist`
+  return null
+}
+
+const untilde = (p: string) => (p === homedir() || p.startsWith(`${homedir()}/`) ? `~${p.slice(homedir().length)}` : p)
 
 /** The config's repos: a folder each, and the hooks an entry names (by folder). */
 export function readRepos(entries: Record<string, RepoEntry>, path = "the config") {

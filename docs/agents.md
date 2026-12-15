@@ -52,6 +52,15 @@ still opens one by hand; the screen never calls `wt`. A sub-issue's branch start
 when that exists, any other from the repo checkout's HEAD; starting again reuses the worktree, and
 so does a branch already checked out elsewhere.
 
+An issue that names a repo works there or nowhere: `cwd` is only for an issue with no `repo` label
+(nor a parent's). When the config has no repo of that name, or its folder is gone (moved, renamed,
+a config from another machine), the agent doesn't start: the issue is marked `start=failed`, its
+thread says why (`the config has no repo nope: it has alpha and beta`, `repo ghost is
+~/Dev/x/ghost in the config, and that folder doesn't exist`), and it's Jacob's. Before, a typo
+started the agent in `~/Dev` and a missing folder started it in the home folder, at Claude Code's
+"trust this folder" (DEV-9967). `A` says so on the status line at once; `R`, `a` and a resurrect
+are refused with the same reason.
+
 Moving an issue to done clears up after its agent: that one tab closes (never the session) and the
 worktree is removed; the branch stays. A worktree with uncommitted changes stays, with its tab, and
 the screen says so. The screen asks first when the issue still waits on others (`DEV-15 still

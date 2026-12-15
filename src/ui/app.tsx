@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { cwdFor as repoCwd, type Config } from "../config"
+import { cwdFor as repoCwd, repoProblem, type Config } from "../config"
 import type { History } from "../field"
 import { COLUMNS, FILTER_FIELDS, ancestorIs, family, foldRows, repoOf, subIssues, blockerChoices, filterValues, matchesQuery, needsYou, nextStatus, passes, projectRows, reviewFacts, type Filter, type FilterField, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
 import { stoppedQuestion } from "../resurrect"
@@ -245,7 +245,14 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     setAsk({ text: q.question, yes: () => void watcher.move(i, s, cwdFor(i), q.drop) })
     setMode("confirm")
   }
-  const cwdFor = (i: Issue) => repoCwd(config, store.labelOf(i.id, "repo") ?? repoOf(i, byId)) // a sub-issue's, its parent's
+  const repoName = (i: Issue) => store.labelOf(i.id, "repo") ?? repoOf(i, byId) // a sub-issue's, its parent's
+  const cwdFor = (i: Issue) => repoCwd(config, repoName(i))
+  // Assigning (A, /agent): an issue naming a repo that isn't there is assigned all the same, but
+  // the runner won't start it (DEV-9967), so the status line says why now rather than later.
+  const assign = (i: Issue, profile: string) => {
+    const why = repoProblem(config, repoName(i))
+    void watcher.assign(i, profile, cwdFor(i)).then((text) => setNote({ text: why && i.status !== "done" && i.status !== "canceled" ? `✕ ${i.key} won't start: ${why}` : text }))
+  }
   // Approving merges (the runner lands it); it asks first when the issue still waits on others, or
   // has nothing to land and the reviewer asked for changes.
   const approve = async (i: Issue) => {
@@ -366,7 +373,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     leave()
     if (cmd.name === "move") return void moveTo(threadIssue, cmd.status)
     if (cmd.name === "review") return void review(threadIssue)
-    if (cmd.name === "agent" && cmd.profile) return void watcher.assign(threadIssue, cmd.profile, cwdFor(threadIssue)).then((text) => setNote({ text }))
+    if (cmd.name === "agent" && cmd.profile) return assign(threadIssue, cmd.profile)
     startPick(threadIssue)
   }
   // Jacob's words, onto the board and to the issue's agent; `raw` is what the field holds. `asked` (x,
@@ -637,7 +644,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       else if (key.name === "return") {
         setMode("normal")
         const i = pick && byId.get(pick.id)
-        if (i) void watcher.assign(i, profiles[pick.at]!, cwdFor(i)).then((text) => setNote({ text }))
+        if (i) assign(i, profiles[pick.at]!)
       }
       return
     }

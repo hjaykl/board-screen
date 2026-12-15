@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
+import { repoProblem } from "../src/config"
 import type { Issue } from "../src/model"
 import { Runner } from "../src/runner"
 import { blockersText, landedCommits, maxAgents, startNote, toStart, workerBrief, type StartFacts } from "../src/starting"
@@ -215,4 +216,63 @@ test("the brief teaches issue thread and issue new next to issue ready (DEV-1280
   expect(brief).toContain('`/x/bin/issue new "title" --body "what and why"`')
   expect(brief).toContain("Backlog")
   expect(brief.indexOf("ready")).toBeLessThan(brief.indexOf("issue thread"))
+})
+
+// ---- a repo it names that isn't there (DEV-9967)
+
+test("repoProblem: none named is fine; a name the config hasn't, or a folder that's gone, says why", () => {
+  const config = { repos: { beta: "/x/beta", alpha: "/x/alpha" } }
+  const there = (p: string) => p === "/x/alpha"
+  expect(repoProblem(config, null, there)).toBeNull()
+  expect(repoProblem(config, "alpha", there)).toBeNull()
+  expect(repoProblem(config, "nope", there)).toBe("the config has no repo `nope`: it has alpha and beta")
+  expect(repoProblem({ repos: {} }, "nope", there)).toBe("the config has no repo `nope`: it names none")
+  expect(repoProblem(config, "beta", there)).toBe("repo `beta` is `/x/beta` in the config, and that folder doesn't exist")
+  expect(repoProblem({ repos: { home: join(homedir(), "Dev/gone") } }, "home", () => false)).toContain("`~/Dev/gone`")
+})
+
+// A runner over one Todo issue labelled repo=<repo>, assigned to claude: the store (what it posted
+// and labelled) and what it spawned.
+async function startWith(repo: string, repos: Record<string, string>, cwd = tmpdir()) {
+  const store = new FakeStore([task("40", { status: "todo", agent: "claude", project: "board", repo })])
+  const spawned: { cwd: string }[] = []
+  const rex = { listAgents: async () => [], spawn: async (o: { cwd: string }) => (spawned.push(o), { block_id: "block:1", session_id: "s" }) }
+  const r = new Runner(store, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos, cwd }, mkdtempSync(join(tmpdir(), "starting-state-")), mkdtempSync(join(tmpdir(), "starting-wt-")), rex as any)
+  await r.tick()
+  await r.started()
+  return { labels: store.labels("40"), posted: store.posted, spawned }
+}
+
+test("an issue naming a repo the config hasn't doesn't start in the config's cwd: it's refused, and the thread says why", async () => {
+  const w = await startWith("nope", { alpha: "/x/alpha", beta: "/x/beta" })
+  expect(w.spawned).toEqual([])
+  expect(w.labels).toMatchObject({ start: "failed", waiting: "you" })
+  expect(w.posted).toHaveLength(1)
+  expect(w.posted[0]!.labels).toMatchObject({ author: "runner", kind: "repo-missing" })
+  expect(w.posted[0]!.text).toContain("The agent didn't start")
+  expect(w.posted[0]!.text).toContain("the config has no repo `nope`: it has alpha and beta")
+})
+
+test("an issue whose repo's folder is gone doesn't start (Rex would open it in the home folder): refused, and the thread says why", async () => {
+  const gone = join(mkdtempSync(join(tmpdir(), "starting-gone-")), "ghost")
+  const w = await startWith("ghost", { ghost: gone })
+  expect(w.spawned).toEqual([])
+  expect(w.labels).toMatchObject({ start: "failed", waiting: "you" })
+  expect(w.posted[0]!.text).toContain(`repo \`ghost\` is \`${gone}\` in the config, and that folder doesn't exist`)
+})
+
+test("an issue whose repo is there still starts in it", async () => {
+  const there = mkdtempSync(join(tmpdir(), "starting-there-")) // not a git checkout: no worktree, the folder itself
+  const w = await startWith("there", { there })
+  expect(w.posted).toEqual([])
+  expect(w.spawned).toMatchObject([{ cwd: there }])
+  expect(w.labels.start).toBeUndefined()
+})
+
+test("R and a on an issue naming a repo that isn't there are refused with the reason, not run elsewhere", async () => {
+  const store = new FakeStore([task("41", { status: "review", repo: "nope", resume: JSON.stringify(["claude", "--resume", "x"]) })])
+  const r = new Runner(store, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { alpha: "/x/alpha" }, cwd: tmpdir() }, mkdtempSync(join(tmpdir(), "starting-state-")), mkdtempSync(join(tmpdir(), "starting-wt-")), { listAgents: async () => [] } as any)
+  const why = "the config has no repo `nope`: it has alpha"
+  await expect(r.handle({ kind: "review", issue: "41", cwd: tmpdir() })).rejects.toThrow(why)
+  await expect(r.handle({ kind: "approve", issue: "41", cwd: tmpdir() })).rejects.toThrow(why)
 })

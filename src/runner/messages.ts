@@ -8,7 +8,7 @@ import type { Request } from "../requests"
 import { whyOf } from "../writes"
 import { waitsForYou, type Ctx } from "./context"
 import { marked, watchLate } from "./late"
-import { AUTHOR, BACK, KIND, KINDS, LEFTOVER, LEFTOVER_AT, REVIEW, SENT_UPTO, TURN, UNDELIVERED_LABELS, WAITING_LABELS } from "../labels"
+import { AUTHOR, BACK, KIND, KINDS, LEFTOVER, LEFTOVER_AT, MERGE_RETRY_LABELS, REVIEW, SENT_UPTO, TURN, UNDELIVERED_LABELS, WAITING_LABELS } from "../labels"
 
 /** A `send` or `command` request to the issue's running agent, in `block`. A message opens a turn
  *  first, so the turn's end is after it. Delivering waits while someone types in the agent's prompt:
@@ -22,7 +22,8 @@ export async function send(c: Ctx, issue: Issue, block: string, req: Extract<Req
   try {
     // Never Jacob's move with a turn open: the screen took waiting=you off when he wrote, but an earlier
     // message that failed meanwhile may have put it back (DEV-13936, review 5).
-    await c.label(issue.id, { [TURN]: turn.opened, ...(after ? { [BACK]: "yes" } : {}) }, [...(after ? [LEFTOVER, LEFTOVER_AT] : []), ...WAITING_LABELS, ...UNDELIVERED_LABELS])
+    // His message is his say after a landing whose tests failed, too: its answer isn't landed again by itself (landAgain).
+    await c.label(issue.id, { [TURN]: turn.opened, ...(after ? { [BACK]: "yes" } : {}) }, [...(after ? [LEFTOVER, LEFTOVER_AT] : []), ...WAITING_LABELS, ...UNDELIVERED_LABELS, ...MERGE_RETRY_LABELS])
   } catch (err) {
     return undelivered(c, issue, `the board couldn't be told its turn started (${whyOf(err)})`) // nobody would wait for the answer
   }
@@ -92,13 +93,23 @@ export async function message(c: Ctx, issue: Issue, block: string, req: Extract<
  *  left in the prompt, usually blocks the next), takes over what this one gives back: if it fails
  *  too, it goes back to the turn before both, not to this one's, which never reached the agent; if
  *  it arrives, its turn stays. Otherwise nothing changes when turn.at isn't the message's any more:
- *  a turn opened since is the agent's now. */
+ *  a turn opened since is the agent's now; with none open (the turn before ended into the message's),
+ *  only the mark is written. */
 async function giveBack(c: Ctx, issue: Issue, { opened, before, next }: Opened, mark: Record<string, string>): Promise<boolean> {
   if (next && !next.done) {
     next.before = before
     return false
   }
-  if (c.store.labelOf(issue.id, TURN) !== opened) return false
+  const now = c.store.labelOf(issue.id, TURN)
+  // The turn before it ended meanwhile, closing the message's turn as its own (judge saw a done set
+  // after the message opened it) and writing waiting=you: nothing to give back, but the failure is
+  // marked all the same, so a late arrival or its agent starting on it is seen (sent.upto moved, the
+  // thread told) rather than a turn opening beside that waiting=you (DEV-14988, was DEV-14285).
+  if (now === null) {
+    await c.label(issue.id, mark)
+    return true
+  }
+  if (now !== opened) return false
   if (before === opened) return false // caught up into a turn already open (resurrect's catchUp): it stays
   if (before !== null) await c.label(issue.id, { [TURN]: before, ...mark })
   else if (c.store.labelOf(issue.id, REVIEW) === "agent") await c.label(issue.id, mark, [TURN])

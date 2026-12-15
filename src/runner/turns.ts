@@ -1,17 +1,19 @@
 // The agents' turns (DEV-176; DEV-10480, out of src/runner.ts). For each issue with an agent (label
 // rex.block) the runner keeps its turn (label turn.at, src/turns.ts has the rule): when a turn ends,
 // the agent's final reply is posted to the issue's thread (labelled author=<profile>, keyed by the
-// turn, so a restarted runner posts it once) and the issue is marked waiting=you. It also keeps each
+// turn, so a restarted runner posts it once) and the issue is marked waiting=you, unless the turn was
+// the lead's or ended waiting on another issue (DEV-14988, src/turns.ts turnEnd). A turn opening takes
+// waiting=you away. It also keeps each
 // running agent's resume record on its issue (DEV-96), since Rex forgets it with the pane.
 
 import { hisReview, type Issue } from "../model"
 import { resumeCommand, resumeLabel } from "../resurrect"
 import { asks } from "../stuck"
-import { judge, openedAt, replyKey } from "../turns"
+import { forJacob, fromLead, judge, openedAt, replyKey, turnEnd, type NeedKind } from "../turns"
 import { onStart, parseMark, withBack } from "../undelivered"
 import { forGood, whyOf } from "../writes"
-import { refusal, waitsForYou, type Ctx } from "./context"
-import { landWaiting } from "./landing"
+import { refusal, waitsForYou, waitsOnNeeds, type Ctx } from "./context"
+import { landAgain, landWaiting } from "./landing"
 import { tookBack } from "./late"
 import { giveBack, opening } from "./pr"
 import { ASKED, AUTHOR, PR_OPENING, PR_TEXT, RESUME, REVIEW, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS, type Label } from "../labels"
@@ -74,7 +76,11 @@ export function turns(c: Ctx, now = Date.now()) {
       const w = withBack({ [TURN]: openedAt(row?.since, now), [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, REVIEW_DUE, ...WAITING_LABELS], back)
       c.mark(issue, opens, opening, w.set, w.unset, told)
     } else if (what === "start") {
-      const w = withBack({ [TURN]: openedAt(row?.since, now) }, [], back)
+      // A turn opening is never Jacob's move (DEV-14988): his typing in its tab answered him, the lead
+      // asked it something, or a message called undelivered arrived after the turn before it had
+      // ended. The turn's end says whose move it is next. In his review (answering his message or a
+      // reviewer's note there) the review is still his, so its waiting=you stays.
+      const w = withBack({ [TURN]: openedAt(row?.since, now) }, his ? [] : [...WAITING_LABELS], back)
       c.mark(issue, opens, opening, w.set, w.unset, told)
     }
     else if (what === "end" && !c.refused.has(key)) {
@@ -132,9 +138,27 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   // The answer to a reviewer's approval note (DEV-10407): in the thread, but nothing new for
   // Jacob. The issue waits for him as it did (his review), not as for a reply.
   if (c.store.labelOf(issue.id, TURN_NOTE) === turnAt) return c.store.label(issue.id, {}, [TURN, TURN_NOTE])
+  const off = [TURN, ...(c.store.labelOf(issue.id, TURN_NOTE) !== null ? [TURN_NOTE] : [])]
+  const row = c.rows.get(block)
+  const lead = fromLead(row ? c.deps.prompt(row) : null)
+  const end = turnEnd({ text: text ?? "", lead, needs: c.store.labelOf(issue.id, STATUS) === "progress" ? c.store.openNeeds(issue.id).map((n) => needKind(c, n)) : [] })
+  // A landing whose tests failed, its branch left as it was and nothing asked of Jacob: landed again.
+  const asked = forJacob(text ?? "") || (!lead && asks(text ?? ""))
+  if (!asked && (await landAgain(c, issue, off))) return
+  // An answer to the lead: the lead reads it in the tab. Waiting on another issue: told when it lands.
+  if (end === "lead") return c.store.label(issue.id, {}, [...off, ...WAITING_LABELS])
+  if (end === "needs") return c.store.label(issue.id, { ...waitsOnNeeds(), [ASKED]: "no" }, off)
   // Whether it asked him anything: a turn that ended In Progress with neither that nor a hand-off
   // is stuck after a while (src/stuck.ts).
-  await c.store.label(issue.id, { ...waitsForYou(), [ASKED]: text && asks(text) ? "yes" : "no" }, [TURN, ...(c.store.labelOf(issue.id, TURN_NOTE) !== null ? [TURN_NOTE] : [])])
+  await c.store.label(issue.id, { ...waitsForYou(), [ASKED]: text && asks(text) ? "yes" : "no" }, off)
+}
+
+/** What one of an issue's open needs is (src/turns.ts, NeedKind): an unfinished issue the board here
+ *  holds, or something else (Jacob's to-do, a canceled issue, a task not held here). */
+function needKind(c: Ctx, id: string): NeedKind {
+  if (c.store.todo(id)) return "other"
+  const state = c.store.taskState(id)
+  return state === null || state === "canceled" || !c.store.find(id) ? "other" : "issue"
 }
 
 /** A pull request's opening that won't happen (DEV-12682): a turn of another kind came between the

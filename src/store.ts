@@ -246,6 +246,11 @@ export class Store {
     return task.needs.filter((n) => this.taskState(n) !== "completed")
   }
 
+  /** Everything the task rooted at `id` needs, completed or not, by ID. */
+  needsOf(id: string): string[] {
+    return this.roots.get(id)?.task?.needs ?? []
+  }
+
   /** The tasks that wait on the task rooted at `id` (it blocks them), by ID, oldest first: those
    *  held here, unfinished, while `id` hasn't completed. */
   dependents(id: string): string[] {

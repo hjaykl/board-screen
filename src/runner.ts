@@ -59,6 +59,7 @@ import { agentRequest } from "./runner/agent-requests"
 import { clearLeftover, clearUp } from "./runner/clear-up"
 import { ASKED_TO, Ctx, defaultDeps, type RunnerConfig, type RunnerDeps } from "./runner/context"
 import { complete, settle } from "./runner/done"
+import { needsLanded } from "./runner/needs"
 import { approve, unstick } from "./runner/landing"
 import { unasked } from "./runner/pr"
 import { send } from "./runner/messages"
@@ -217,6 +218,7 @@ export class Runner {
     await this.step("free merges that were cut off", () => unstick(this.c))
     await this.step("give back descriptions never asked for", () => unasked(this.c))
     await this.step("complete Done issues", () => settle(this.c, now))
+    await this.step("tell agents what they waited on landed", () => needsLanded(this.c))
     await this.step("start waiting reviews", () => startWaiting(this.c))
     await this.step("start waiting agents", () => autostart(this.c))
     await this.step("follow the reviews", () => reviews(this.c, now))

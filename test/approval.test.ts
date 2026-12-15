@@ -573,3 +573,58 @@ test("a review asked for after a skip clears it: the landing says it was reviewe
   expect(merged.labels!.scope).toBeUndefined()
   expect(merged.text).not.toContain("no review")
 }, GIT_TIMEOUT)
+
+// ---- DEV-14988: a landing whose tests failed for a reason outside the code
+
+test("tests that failed outside the code land again by themselves when the worker's turn ends with the branch unchanged", async () => {
+  const flag = join(tmp, `ok-${n}`)
+  const b = board({ test: `[ -e '${flag}' ] || { echo 'fork: Resource temporarily unavailable'; exit 1; }` })
+  resolve()
+  await b.approve()
+  const head = git(repo, "rev-parse", "issue-9")
+  expect(b.labels).toMatchObject({ status: "progress", "merge.head": head, "merge.by": "jacob" })
+  expect(b.sent.at(-1)).toContain("the runner lands it again by itself")
+  // The worker reruns them, they pass, and it changes nothing: its turn ends without a hand-off.
+  writeFileSync(flag, "")
+  b.worker("done", "Reran the tests: all pass. The failure was the machine's process limit; nothing to change.")
+  await b.runner.tick()
+  await until(() => b.labels.status === "done")
+  const again = b.posted.find((p) => p.labels?.kind === "land-again")!
+  expect(again.text).toContain("landing it again")
+  expect(b.posted.at(-1)!.labels).toMatchObject({ kind: "merged" })
+  expect(git(repo, "rev-parse", "main")).toBe(head)
+  expect(b.labels["merge.head"]).toBeUndefined()
+}, GIT_TIMEOUT)
+
+test("a landing again that fails on the same commit isn't tried a third time: the worker's next turn waits for Jacob", async () => {
+  const b = board({ test: "echo 'fork: Resource temporarily unavailable'; exit 1" })
+  resolve()
+  await b.approve()
+  const head = b.labels["merge.head"]!
+  b.worker("done", "Nothing to change.")
+  await b.runner.tick()
+  await until(() => b.posted.filter((p) => p.labels?.kind === "merge-failed").length === 2)
+  await b.runner.landed()
+  expect(b.labels).toMatchObject({ status: "progress", "merge.again": head })
+  expect(b.labels["merge.head"]).toBeUndefined() // once per commit
+  expect(b.sent.at(-1)).not.toContain("lands it again by itself")
+  b.worker("done", "Still nothing to change.")
+  await b.runner.tick()
+  await until(() => !b.labels["turn.at"])
+  expect(b.labels.waiting).toBe("you")
+  expect(b.posted.filter((p) => p.labels?.kind === "land-again")).toHaveLength(1)
+}, GIT_TIMEOUT)
+
+test("a branch changed after its landing's tests failed isn't landed again: it's handed off as usual", async () => {
+  const b = board({ test: "exit 1" })
+  resolve()
+  await b.approve()
+  expect(b.labels["merge.head"]).toBeString()
+  commit(wt, "b", "a fix\n")
+  b.worker("done", "Fixed the test, but I haven't handed off yet.")
+  await b.runner.tick()
+  await until(() => !b.labels["turn.at"])
+  expect(b.labels).toMatchObject({ status: "progress", waiting: "you" })
+  expect(b.labels.merge).toBeUndefined()
+  expect(b.posted.some((p) => p.labels?.kind === "land-again")).toBe(false)
+}, GIT_TIMEOUT)

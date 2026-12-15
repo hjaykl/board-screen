@@ -226,6 +226,21 @@ runner can't tell that from the agent carrying on by itself.
 
 `approval=each-time` on the project's root turns this off: every landing needs his `a`.
 
+### A landing that failed outside the code
+
+Tests can fail for a reason that isn't the code's: on DEV-14137 the machine hit its process limit
+(EAGAIN) during the landing's test run. The worker reran them, they passed, and with nothing to
+change it ended its turn without handing off, so the issue sat In Progress, where `a` can't act
+(DEV-14988). Now, when a landing's tests fail and its running worker gets the error, the runner keeps
+the branch's commit they failed on and who approved it (`merge.head`, `merge.by`), and the worker's
+note says what to do: if the tests pass with nothing changed, leave the branch and end the turn.
+When a turn of that worker ends asking Jacob nothing, and its branch is still on that commit, the
+runner lands it again (its tests run again in the landing), as the same approver: the reviewer, or
+Jacob while his approval stands; when it no longer stands it goes to his review to approve again.
+The thread says which (`kind=land-again`). Once per commit (`merge.again`): a second failure on the
+same commit is the worker's to fix and hand off. A hand-off, or a message from Jacob, ends it: the
+hand-off is reviewed as any other, and his message is his say.
+
 ### After a rebase
 
 Most failed landings are a rebase onto main that conflicts, and most of those conflicts are

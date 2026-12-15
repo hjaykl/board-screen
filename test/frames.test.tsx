@@ -2361,3 +2361,17 @@ test("a question about Linear is a Needs-you row from Backlog, and enter on it i
   expect(answered).toEqual(["DEV-9 false", "DEV-9 true"])
   s.end()
 })
+
+test("an issue whose agent waits on another issue is out of Needs you, its card and thread saying what it waits on (DEV-14988)", async () => {
+  const made = filled()
+  made.store.relabel("3", { waiting: "needs" })
+  made.store.retask("3", { needs: ["2"], state: "waiting" })
+  const home = await frame(120, 20, [], made)
+  expect(home).not.toMatch(/DEV-3 Message field.*your turn/)
+  expect(await frame(120, 16, ["b"], made)).toMatch(/DEV-3\s+⊘ DEV-2/)
+  for (const width of [80, 120]) {
+    const thread = await frame(width, 30, ["b", "l", "return"], made)
+    console.log(thread)
+    expect(thread).toContain("⊘ waits on DEV-2 · claude is told when it lands")
+  }
+})

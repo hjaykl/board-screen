@@ -2,6 +2,8 @@
 // issue is when the current turn started (Jacob's message or a start, or, for an agent working on its
 // own, when Rex saw it start). It goes when the turn's reply is posted. Pure, so it can be tested.
 
+import { asks } from "./stuck"
+
 /** A turn whose agent's pane has been gone this long has ended. (Not src/stuck.ts's GONE_AFTER:
  *  how long a missing pane takes to count as stuck.) */
 export const TURN_ENDS_AFTER_GONE = 15000
@@ -43,3 +45,38 @@ export function openedAt(since: string | undefined, now: number): string {
 
 /** The idempotency key of a turn's reply: the same turn never posts twice, even across restarts. */
 export const replyKey = (block: string, turnAt: string) => `turn:${block}:${turnAt}`.slice(0, 200)
+
+/** Whether a turn's prompt (the person's message that started it) came from the lead, the Claude
+ *  Code session in Jacob's tab that types into workers' tabs (`rex send`): it starts its messages
+ *  `[lead]`, or ends them naming itself as the lead (the dotfiles' lead and teammate skills). */
+export function fromLead(prompt: string | null): boolean {
+  if (!prompt) return false
+  return /^\s*\[lead\]/i.test(prompt) || /\(from [^()]*,? the lead\b/i.test(prompt)
+}
+
+/** Whether a reply says it's for Jacob: its last paragraph starts with his name ("Jacob: …", "For
+ *  Jacob: …", in bold or not). How a worker answering the lead, or waiting on another issue, still
+ *  asks him something only he can answer (DEV-14988). */
+export function forJacob(text: string): boolean {
+  const last = text.trim().split(/\n\s*\n/).at(-1) ?? ""
+  return /^[\s*_>#-]*(for\s+|@)?jacob\b/i.test(last)
+}
+
+/** What one of an issue's open needs is: an unfinished issue on the board (its landing will tell the
+ *  agent), or anything else (Jacob's to-do, a canceled issue, a task the board here doesn't hold),
+ *  which is his to sort out. */
+export type NeedKind = "issue" | "other"
+
+/** Whose move it is when a worker's turn ends (DEV-14988), given its reply, whether the lead started
+ *  the turn (fromLead) and the issue's open needs:
+ *   you    Jacob's: waiting=you, Needs you. A reply that says it's for him (forJacob) always is.
+ *   needs  it waits on an unfinished issue, and doesn't ask him anything (a question in its last
+ *          paragraph): the card says what it waits on, and its agent is told when that lands. An
+ *          answer to the lead that says it waits is this too, so the landing still tells it.
+ *   lead   an answer to the lead: the lead reads it in the tab, so it isn't Jacob's move.
+ *  Waiting only on Jacob's to-dos or a canceled issue is his. */
+export function turnEnd(o: { text: string; lead: boolean; needs: NeedKind[] }): "you" | "needs" | "lead" {
+  if (forJacob(o.text)) return "you"
+  if (o.needs.includes("issue") && (o.lead || !asks(o.text))) return "needs"
+  return o.lead ? "lead" : "you"
+}

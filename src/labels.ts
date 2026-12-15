@@ -64,7 +64,8 @@ export const LINEAR_ASK_NEXT = "linear.ask.next" as const
  *  last (DEV-13125 review 1 of DEV-12679): a history entry that grows after Jacob answered gets a newer
  *  updatedAt, so the look reads it again, and this stops it asking again. */
 export const LINEAR_ASKED = "linear.asked" as const
-/** `you` while it waits for Jacob's move; WAITING_AT since when. */
+/** WAITINGS: `you` while it waits for Jacob's move; `needs` while its agent's turn ended waiting on
+ *  an unfinished issue it needs, told when that lands (DEV-14988). WAITING_AT since when. */
 export const WAITING = "waiting" as const
 export const WAITING_AT = "waiting.at" as const
 /** A Done issue's agent was resurrected (Jacob wrote to it); SEEN when he last saw its answer. */
@@ -132,6 +133,12 @@ export const PR_TRIES = "pr.tries" as const
 /** The description's turn (its PR_TEXT) whose message has reached the worker: until then the
  *  message is only in the runner's memory, so a restarted runner gives the issue back (unstick). */
 export const PR_SENT = "pr.sent" as const
+/** A landing's tests failed and its worker has it (DEV-14988): MERGE_HEAD the branch's commit they
+ *  failed on, MERGE_BY who approved it (jacob, agent, none). A turn that ends with the branch still
+ *  there lands it again (MERGE_AGAIN, that commit: once per commit). */
+export const MERGE_HEAD = "merge.head" as const
+export const MERGE_BY = "merge.by" as const
+export const MERGE_AGAIN = "merge.again" as const
 /** Jacob's approval while it stands through a fix (src/approval.ts): `jacob`, when, how many
  *  landings failed since, the needs he said to drop. */
 export const APPROVED = "approved" as const
@@ -259,6 +266,8 @@ export const REVIEW_BYS = ["agent", "none", "jacob"] as const
 /** UNDELIVERED's values: a reviewer's findings, an approval's note, a merge error, Jacob's message;
  *  `message-started`, his message whose agent started work since, not yet seen in its transcript. */
 export const UNDELIVEREDS = ["findings", "note", "merge-error", "message", "message-started"] as const
+/** WAITING's values. */
+export const WAITINGS = { you: "you", needs: "needs" } as const
 export const STUCK_KINDS = ["working", "blocked", "stopped", "gone"] as const
 export const VERDICTS = ["approve", "changes", "unclear"] as const
 /** SCOPE's values on a rebase check (DEV-14231): no review (the same patches), a rebase review, or a
@@ -293,6 +302,8 @@ export const KINDS = {
   pr: "pr", // something about its pull request: opened (DEV-12682)
   log: "log", // a day's root in the log channel (DEV-133)
   milestone: "milestone", // a goal inside a project: a reply in its thread (DEV-13974)
+  needLanded: "need-landed", // what an issue waited on landed, and its agent was told (DEV-14988)
+  landAgain: "land-again", // a branch unchanged since its landing's tests failed, landed again (DEV-14988)
   linear: "linear", // what happened in Linear: the comments before import (DEV-13111), and the look's events
 } as const
 
@@ -308,6 +319,7 @@ export const REBASE_LABELS = [APPROVED_HEAD, APPROVED_BASE] as const
 /** A pull request's opening while the worker writes its description (src/runner/pr.ts). */
 export const PR_OPENING = [PR_TEXT, PR_SENT, PR_TRIES] as const
 export const TESTS_LABELS = [TESTS_PASSED, TESTS_AT] as const
+export const MERGE_RETRY_LABELS = [MERGE_HEAD, MERGE_BY] as const
 /** A Done issue's afterlife, gone once it's cleared up (src/leftover.ts). */
 export const AFTER_DONE = [BACK, SEEN, LEFTOVER, LEFTOVER_AT] as const
 /** What ties an issue to a Linear issue, as an import or `issue edit --linear` writes it at once. */

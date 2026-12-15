@@ -12,7 +12,7 @@ import type { MessageView } from "@vercel/board"
 import type { Profile } from "./agents"
 import { answered } from "./leftover"
 import { asKind, type Stuck } from "./stuck"
-import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, DONE_AT, KIND, KINDS, LEFTOVER, LEFTOVER_AT, LINEAR_ASK, LINEAR_ASK_AT, LINEAR_ASKS, MERGE, MILESTONE, ORDER, PARENT, PR, PR_AT, PR_STATE, PROJECT, REPO, REVIEW, REVIEW_DUE, REVIEWS_OLD, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TARGET, TURN, VERDICT, WAITING, WAITING_AT } from "./labels"
+import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, DONE_AT, KIND, KINDS, LEFTOVER, LEFTOVER_AT, LINEAR_ASK, LINEAR_ASK_AT, LINEAR_ASKS, MERGE, MILESTONE, ORDER, PARENT, PR, PR_AT, PR_STATE, PROJECT, REPO, REVIEW, REVIEW_DUE, REVIEWS_OLD, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TARGET, TURN, VERDICT, WAITING, WAITING_AT, WAITINGS } from "./labels"
 
 export type Status = (typeof STATUSES)[number]
 export type LinearAsk = (typeof LINEAR_ASKS)[number]
@@ -39,6 +39,7 @@ export type Issue = {
   parent: string | null
   milestone: string | null // the slug of the milestone it serves, in its project (label milestone, DEV-13974)
   waitingYou: boolean // the agent's turn ended: Jacob's move
+  waitingNeeds: boolean // the agent's turn ended waiting on an issue it needs: told when that lands, not Jacob's move (DEV-14988)
   waitingSince: string | null
   back: boolean // Done, and its agent was resurrected by Jacob writing to it (label back, DEV-828): its answers are his to read
   leftover: { why: string; at: string } | null // Done, but its clear-up was refused, and why (labels leftover, leftover.at; src/leftover.ts)
@@ -102,7 +103,8 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     agent: l[AGENT] ?? null,
     parent: parentId(l[PARENT]),
     milestone: l[MILESTONE]?.trim() || null,
-    waitingYou: l[WAITING] === "you",
+    waitingYou: l[WAITING] === WAITINGS.you,
+    waitingNeeds: l[WAITING] === WAITINGS.needs,
     waitingSince: l[WAITING_AT] ?? null,
     back: !!l[BACK],
     leftover: l[LEFTOVER] ? { why: l[LEFTOVER], at: l[LEFTOVER_AT] ?? m.createdAt } : null,

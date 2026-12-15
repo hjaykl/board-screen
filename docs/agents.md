@@ -152,7 +152,12 @@ reached the agent after all", once, since it told him to send it again. With no 
 after a restart, it's never claimed. A message Jacob sends takes `waiting=you` off with the turn it
 opens, as an earlier one that failed meanwhile may have put it back. Nothing is pasted twice (`src/undelivered.ts`, `src/runner/late.ts`).
 While an agent works, its steps show under the thread (read from its session file, never stored);
-when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob.
+when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob,
+unless the turn answered the lead or ends waiting on an issue it needs ([What is in Needs
+you](screen.md#what-is-in-needs-you), DEV-14988). Any turn opening takes `waiting=you` away. A message of
+Jacob's called undelivered after the turn before it had already ended (closing the message's turn as its
+own) has nothing to give back, but is still marked, so arriving late moves `sent.upto` and tells him
+(DEV-14988, was DEV-14285).
 `gt` brings the agent's tab into view: its full TUI is always there.
 
 pi was checked end to end against a real pi (DEV-98): its steps, its last reply, and a message's

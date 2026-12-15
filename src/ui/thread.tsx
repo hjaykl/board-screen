@@ -2,7 +2,7 @@
 
 import type { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
 import { lengthNote } from "../field"
-import { ago, firstLine, type Issue, type Status } from "../model"
+import { ago, andList, firstLine, type Issue, type Status } from "../model"
 import { answered } from "../leftover"
 import { stoppedLine, type Choice } from "../resurrect"
 import { clock, threadItems, type ThreadItem, type Tone } from "../events"
@@ -90,6 +90,8 @@ export function Thread(p: {
         ? { s: stoppedLine(issue.agent ?? "agent", p.stopped), c: t.bad }
       : issue.stuck?.kind === "stopped"
         ? { s: `● ${issue.agent ?? "its agent"} stopped without handing off · write to it`, c: t.you }
+      : issue.waitingNeeds && issue.blockedBy.length && issue.status === "progress"
+        ? { s: `⊘ waits on ${andList(issue.blockedBy.map((b) => p.store.keyOf(b)))} · ${issue.agent ?? "its agent"} is told when ${issue.blockedBy.length === 1 ? "it lands" : "they land"}`, c: t.dim, long: true } // not Jacob's move (DEV-14988)
       : issue.waitingYou || (issue.status === "review" && issue.review !== "agent")
         ? { s: issue.status === "review" ? "● your review" : "● your turn", c: t.you } // the keys are on the bottom line (DEV-10160)
         : live && live.state !== "gone"

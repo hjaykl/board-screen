@@ -13,7 +13,7 @@ import { keepsApproval } from "../approval"
 import { answer, closeTab, focusBlock, foreground, listAgents, paneExists, resume, spawn, typeInto, type AgentRow } from "../agents"
 import { pinnedLink } from "../checkout"
 import { cwdFor, repoProblem, type Config } from "../config"
-import { deliver } from "../deliver"
+import { deliver, lastPrompt } from "../deliver"
 import { dotfilesProbe, missingFromDotfiles } from "../dotfiles"
 import { GitHub, type Pr, type Repo } from "../github"
 import { leakRules, type LeakRules, type Private } from "../leak"
@@ -27,7 +27,7 @@ import { issueCommand, repoRefusedText, type RepoRefused } from "../starting"
 import type { Store } from "../store"
 import { forGood, persist, WAITS, whyOf } from "../writes"
 import * as worktrees from "../worktrees"
-import { APPROVAL, APPROVED, APPROVED_AT, AUTHOR, KIND, KINDS, LINEAR, REPO, REVIEW, REVIEW_ROUNDS, REX_BLOCK, STATUS, WAITING, WAITING_AT, type Label } from "../labels"
+import { APPROVAL, APPROVED, APPROVED_AT, AUTHOR, KIND, KINDS, LINEAR, REPO, REVIEW, REVIEW_ROUNDS, REX_BLOCK, STATUS, WAITING, WAITING_AT, WAITINGS, type Label } from "../labels"
 
 /** Everything the runner asks Rex, swappable in tests (which pass fakes here rather than mocking
  *  src/agents.ts for the whole test process). `pane`: its own pane ($REX_BLOCK), whose closing
@@ -48,6 +48,9 @@ export type RunnerDeps = {
   focusBlock: (block: string) => Promise<boolean>
   // Jacob's message, sent to the agent and checked to have arrived (throws Undelivered when not).
   deliver: (row: AgentRow, text: string, o?: { check?: boolean }) => Promise<void>
+  /** The message that started the agent's latest turn, from its transcript (null when it can't be
+   *  read): whether the lead asked it (DEV-14988). */
+  prompt: (row: AgentRow) => string | null
   /** Whether it still holds the lock: one that lost it (a new version took over and then lost its
    *  trial) stops. None in tests. */
   ownsLock?: () => boolean
@@ -62,7 +65,7 @@ export type RunnerDeps = {
   linear: Linear
 }
 
-export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, waits: WAITS, dotfiles: () => missingFromDotfiles(dotfilesProbe()), github: deps.github ?? new GitHub(), linear: deps.linear ?? new Linear(), ...deps })
+export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, prompt: lastPrompt, waits: WAITS, dotfiles: () => missingFromDotfiles(dotfilesProbe()), github: deps.github ?? new GitHub(), linear: deps.linear ?? new Linear(), ...deps })
 
 export type RunnerConfig = Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks"> & Partial<Pick<Config, "log" | "testSlots" | "branchPrefix" | "keeper" | "linear" | "privateRepos">>
 
@@ -86,7 +89,10 @@ export const ISSUE_CLI = (() => {
 })()
 
 /** The labels that say an issue waits for Jacob, since `at`; WAITING_LABELS names them, to unset. */
-export const waitsForYou = (at = new Date().toISOString()) => ({ [WAITING]: "you", [WAITING_AT]: at })
+export const waitsForYou = (at = new Date().toISOString()) => ({ [WAITING]: WAITINGS.you, [WAITING_AT]: at })
+/** The labels that say an issue's agent ended its turn waiting on an unfinished issue it needs, since
+ *  `at`: not Jacob's move; the agent is told when that lands (src/runner/needs.ts, DEV-14988). */
+export const waitsOnNeeds = (at = new Date().toISOString()) => ({ [WAITING]: WAITINGS.needs, [WAITING_AT]: at })
 /** The labels of an issue in Jacob's review, waiting for him. */
 export const yourReview = (at?: string) => ({ [REVIEW]: "you", [STATUS]: "review", ...waitsForYou(at) })
 /** What a thread says of a write the board will never take, as a sentence of its own. */
@@ -123,6 +129,7 @@ export class Ctx {
   // came back) is sent once its pane is listed, or dropped after CATCH_UP_FOR. By issue ID: since when.
   catchUps = new Map<string, number>()
   sends = new Map<string, Promise<void>>() // the last message queued per agent pane: one at a time there
+  nudging = new Set<string>() // issues whose agent is being told that what it waited on landed (src/runner/needs.ts)
   messageTurns = new Map<string, Opened>() // the turn of the last message on its way, per issue: a failed one before it hands on what it gives back (DEV-12333)
   keeperStarts = new Map<string, Promise<void>>() // project keepers being started, by the project's slug (src/runner/keeper.ts)
   keeperRetryAt = new Map<string, number>() // projects whose keeper failed to start unasked: no new try before then (ms)

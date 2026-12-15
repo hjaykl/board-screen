@@ -24,6 +24,35 @@ age (`2h`). Once that update is over a day old and an issue of the project has l
 landed since isn't stale: there was nothing new to say. `u` on the row asks the keeper for an update
 now, as `u` does in the project's view (DEV-100).
 
+### What is in Needs you
+
+Only what needs Jacob (`needsYou` in `src/model.ts`, DEV-14988):
+
+- an agent stopped at a question in its tab, or stuck ([Stuck agents](agents.md#stuck-agents));
+- an agent's turn that ended with his move (`waiting=you`): a reply to him, a question, a failed
+  delivery, a landing that can't go on without him;
+- a review that is his (In Review, with no reviewer agent, pull request or landing on it);
+- a Done issue's resurrected agent's answer until he has seen it, and a clear-up that was refused;
+- a to-do of his that an open issue waits on.
+
+And not:
+
+- **an issue waiting on another issue.** A worker whose turn ends waiting on an unfinished issue it
+  needs, asking him nothing, is labelled `waiting=needs`: its card shows `⊘ DEV-14824` and its
+  thread `⊘ waits on DEV-14824 · claude is told when it lands`. When its needs have all landed the
+  runner tells the agent so (a message that opens its turn) and notes it in the thread. Waiting only
+  on his to-do, or on a canceled issue or one this board doesn't hold, it's his.
+- **an answer to the lead.** A turn whose prompt came from the lead (it starts `[lead]`, read from
+  the agent's transcript when the turn ends) is the lead's to read: the reply is posted to the
+  thread, and the issue doesn't wait for Jacob.
+- **an agent at work.** A turn opening always takes `waiting=you` away; its end says whose move it is.
+- **a landing whose tests failed, with nothing changed.** When the worker's turn ends without a
+  hand-off and its branch is still the commit the tests failed on, the runner lands it again (once
+  per commit; [Landing](review.md#a-landing-that-failed-outside-the-code)).
+
+Either way, a reply that starts its last paragraph with "Jacob:" ("For Jacob:" works too) is his.
+The worker's brief says so.
+
 A Needs-you row takes every issue key (`a`, `A`, `B`, `<` `>`…), acting on that row's issue, so a
 review can be approved from its row; `a` on one that isn't in review says so. The list makes room
 for what a key opens (a picker, a new issue's title), so the row it acts on stays in sight. The

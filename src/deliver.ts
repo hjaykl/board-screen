@@ -52,6 +52,34 @@ export function personText(line: string): string | null {
   return parts.length ? parts.join("\n") : null
 }
 
+/** The message that started the agent's latest turn, from its transcript lines: the last person's
+ *  message (personText) that a person typed, not one Claude Code wrote itself: a skill's text or a
+ *  hook's (isMeta), or a notice of its own in angle brackets (a background task done, a command's
+ *  output). Null when there is none. The runner reads it at a turn's end to tell an answer to the
+ *  lead from one to Jacob (DEV-14988). */
+export function turnPrompt(lines: string[]): string | null {
+  for (let k = lines.length - 1; k >= 0; k--) {
+    const t = personText(lines[k]!)
+    if (t === null || t.trimStart().startsWith("<")) continue
+    try {
+      if (JSON.parse(lines[k]!)?.isMeta === true) continue
+    } catch {}
+    return t
+  }
+  return null
+}
+
+/** turnPrompt of the agent in `row`, from the end of its transcript; null when it can't be read. */
+export function lastPrompt(row: agents.AgentRow): string | null {
+  const f = agents.sessionFile(row)
+  if (!f) return null
+  try {
+    return turnPrompt(readFileSync(f, "utf8").trimEnd().split("\n").slice(-400))
+  } catch {
+    return null
+  }
+}
+
 /** Whether `text` arrived as a person's message in these transcript lines (the ones written since
  *  it was sent). Its first 80 characters are enough, whitespace aside. */
 export function arrived(lines: string[], text: string): boolean {

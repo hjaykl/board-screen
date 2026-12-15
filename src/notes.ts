@@ -74,8 +74,9 @@ export function afterNotLanded(then: "stands" | "too-often" | "none", agent: str
  *  (DEV-12682), so nothing was pushed, a leak (DEV-12676) or anything else; a leak otherwise stops
  *  push=true's push of main (DEV-12806). The note names what to change. Where the repo is a team's
  *  (`priv`), the rule again, since it asks for commits, a sub-issue's landing on its parent's branch
- *  included. */
-export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string, stands = false, priv: Private | null = null, pr = true, light = false): string {
+ *  included. `retry`: tests that failed on a commit the runner lands again if the worker's turn
+ *  ends with the branch unchanged (DEV-14988). */
+export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string, stands = false, priv: Private | null = null, pr = true, light = false, retry = false): string {
   const leak = e.step === "leak"
   const fix =
     e.step === "rebase"
@@ -97,7 +98,11 @@ export function notLandedForWorker(key: string, branch: string, onto: string, e:
     light
       ? `Hand off only the rebase, with no new work: keep the approved commits (no commit added, dropped, moved or squashed), resolve the conflicts, and change beyond them only what ${onto}'s changes make necessary (a name, a call, a test expectation), in the commit it belongs to, saying each in your hand-off. Then the reviewer reads only what differs from the approved commits, and when the patches come out the same as approved it lands with no review at all; more than a rebase needs (over ${EDIT_LINES} lines or ${EDIT_FILES} files beyond the conflicts) gets a full review again.`
       : "",
-    `Then commit and hand off again with \`${cli} ready "what you changed"\`: ${light ? `the reviewer reads what the rebase changed, and when it passes it merges${stands ? " (Jacob's approval stands)" : ""}.` : stands ? `the reviewer reads the fix, and when it passes it ${pr ? "goes on to its pull request" : "merges"} (Jacob's approval stands). Change only what the fix needs.` : "it goes through review again."}`,
+    // DEV-14988: a failure from outside the code (the machine, a flaky test) has nothing to fix.
+    retry
+      ? `If the failure came from outside the code (the machine running out of processes, say, or a flaky test) and the tests pass now with nothing changed, leave ${branch} as it is (no commit, no rebase, nothing uncommitted) and end your turn saying so, without \`${cli} ready\`: the runner lands it again by itself. That's once: if the tests fail again on the same commit, fix it and hand off.`
+      : "",
+    `${retry ? "Otherwise, commit" : "Then commit"} and hand off again with \`${cli} ready "what you changed"\`: ${light ? `the reviewer reads what the rebase changed, and when it passes it merges${stands ? " (Jacob's approval stands)" : ""}.` : stands ? `the reviewer reads the fix, and when it passes it ${pr ? "goes on to its pull request" : "merges"} (Jacob's approval stands). Change only what the fix needs.` : "it goes through review again."}`,
   ]
     .filter(Boolean)
     .join("\n\n")

@@ -158,6 +158,38 @@ test("A in a thread shows every profile and the highlighted one, as on the board
   }
 })
 
+// ? on a view: the top of the help, then its end once scrolled, in as many j as it takes.
+for (const [name, keys] of [["the board", ["b"]], ["a thread", ["b", "return"]], ["home", []]] as const)
+  for (const [w, h] of [[40, 12], [60, 20], [80, 24], [120, 30]] as const)
+    test(`? on ${name} at ${w}×${h} shows every key, from the first to the last (DEV-1255)`, async () => {
+      const top = await frame(w, h, [...keys, "?"])
+      if (name === "a thread") console.log(top)
+      expect(top).toMatch(/^ Keys/)
+      expect(top).toMatch(/b\s+the board: all issues/)
+      expect(top).toContain("j/k scroll · any other key closes")
+      expect(top).not.toContain("need you") // nothing of the view shares the screen
+      const end = await frame(w, h, [...keys, "?", ...Array(100).fill("j")])
+      if (name === "a thread") console.log(end)
+      expect(end).toMatch(/esc\s+close the suggestions/)
+      expect(end).toContain("j/k scroll · any other key closes")
+    })
+
+test("closing ? gives the view back as it was: the thread's scroll and the board (DEV-1255)", async () => {
+  const long = () => {
+    const made = filled()
+    const threads = (made.store as any).threads as Map<string, Map<string, MessageView>>
+    threads.set("3", new Map(Array.from({ length: 30 }, (_, n) => [`3${n}`, { id: `3${n}`, channel: "dev", text: `message ${n}`, re: "3", labels: { author: "claude" }, deleted: false, createdAt: new Date(Date.now() - 3600e3).toISOString(), version: 100 + n } as unknown as MessageView])))
+    return made
+  }
+  const up = ["return", "i", ..."draft", "escape", ...Array(20).fill("k")]
+  const before = await frame(80, 24, up, long())
+  expect(before).toMatch(/message \d+/)
+  expect(before).not.toContain("message 29") // scrolled off the end
+  expect(before).toContain("draft") // typed, not sent
+  expect(await frame(80, 24, [...up, "?", "j", "j", "escape"], long())).toBe(before)
+  expect(await frame(80, 24, ["b", "?", "x"])).toBe(await frame(80, 24, ["b"]))
+})
+
 test("[ and ] switch the board's tabs: the backlog is a plain list of backlog issues", async () => {
   const board = await frame(120, 16, ["b"])
   expect(board).not.toContain("Backlog view")

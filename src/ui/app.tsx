@@ -62,6 +62,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const [msgAt, setMsgAt] = useState<{ id: string; at: number } | null>(null) // the focused message in a thread ({ }), what y copies
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set()) // event lines opened (enter): reply IDs
   const scroll = useRef<ScrollBoxRenderable>(null)
+  const helpScroll = useRef<ScrollBoxRenderable>(null)
   // The filter row: team and repo (the project is the board view's own) and the / search. Kept
   // across board views, and shown on each, so what's hidden is never a surprise.
   const [filt, setFilt] = useState<Omit<Filter, "project">>({ team: null, repo: null, query: "" })
@@ -588,7 +589,14 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       if (key.name === "up" || (key.ctrl && key.name === "p")) setBlocking((x) => x && { ...x, at: Math.max(0, x.at - 1) })
       return
     }
-    if (mode === "help") return setMode("normal")
+    if (mode === "help") {
+      const h = helpScroll.current
+      if (key.name === "j" || key.name === "down") return h?.scrollBy(1)
+      if (key.name === "k" || key.name === "up") return h?.scrollBy(-1)
+      if (key.ctrl && key.name === "d") return h?.scrollBy(0.5, "viewport")
+      if (key.ctrl && key.name === "u") return h?.scrollBy(-0.5, "viewport")
+      return setMode("normal")
+    }
     if (mode === "confirm") {
       setMode("normal")
       setAsk(null)
@@ -829,36 +837,39 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
 
   return (
     <box flexDirection="column" width={width} height={height}>
-      {header}
-      {/* Clipped: what doesn't fit above a picker must not run on under it, where NO_COLOR's picker,
-          having no background, lets the message field's ▌ through as a second highlight (DEV-1251). */}
-      <box flexGrow={1} flexDirection="column" paddingLeft={1} paddingRight={1} overflow="hidden">
-        {head}
-        {row}
-        {body}
+      {/* Help hides the view rather than replacing it: the thread keeps its scroll and what's typed. */}
+      <box flexDirection="column" width={width} height={height} visible={mode !== "help"}>
+        {header}
+        {/* Clipped: what doesn't fit above a picker must not run on under it, where NO_COLOR's picker,
+            having no background, lets the message field's ▌ through as a second highlight (DEV-1251). */}
+        <box flexGrow={1} flexDirection="column" paddingLeft={1} paddingRight={1} overflow="hidden">
+          {head}
+          {row}
+          {body}
+        </box>
+        {mode === "new" ? (
+          <NewIssue field={newField} team={(selected?.team ?? config.teams[0]!).key} project={boardProject} parent={subOf ? (byId.get(subOf) ?? null) : null} onSubmit={() => void createIssue()} />
+        ) : null}
+        {mode === "pick" && pick ? <Picker profiles={profiles} config={config} at={pick.at} /> : null}
+        {mode === "blockers" && blockFor ? (
+          <BlockerPicker
+            field={blockField}
+            issue={blockFor}
+            choices={choices}
+            at={blocking!.at}
+            width={width}
+            onQuery={() => setBlocking((x) => x && { ...x, query: blockField.current?.plainText ?? "", at: 0 })}
+            onSubmit={() => void toggleBlocker()}
+          />
+        ) : null}
+        {mode === "filter" ? (() => {
+          const f = FILTER_FIELDS[filtering.field]!
+          return <FilterPicker field={f} values={fieldValues(f)} at={filtering.at} width={width} />
+        })() : null}
+        {mode === "search" ? <SearchField field={searchField} width={width} onQuery={() => setQuery(searchField.current?.plainText ?? "")} onSubmit={() => setMode("normal")} /> : null}
+        {footer}
       </box>
-      {mode === "new" ? (
-        <NewIssue field={newField} team={(selected?.team ?? config.teams[0]!).key} project={boardProject} parent={subOf ? (byId.get(subOf) ?? null) : null} onSubmit={() => void createIssue()} />
-      ) : null}
-      {mode === "pick" && pick ? <Picker profiles={profiles} config={config} at={pick.at} /> : null}
-      {mode === "blockers" && blockFor ? (
-        <BlockerPicker
-          field={blockField}
-          issue={blockFor}
-          choices={choices}
-          at={blocking!.at}
-          width={width}
-          onQuery={() => setBlocking((x) => x && { ...x, query: blockField.current?.plainText ?? "", at: 0 })}
-          onSubmit={() => void toggleBlocker()}
-        />
-      ) : null}
-      {mode === "filter" ? (() => {
-        const f = FILTER_FIELDS[filtering.field]!
-        return <FilterPicker field={f} values={fieldValues(f)} at={filtering.at} width={width} />
-      })() : null}
-      {mode === "search" ? <SearchField field={searchField} width={width} onQuery={() => setQuery(searchField.current?.plainText ?? "")} onSubmit={() => setMode("normal")} /> : null}
-      {mode === "help" ? <Help /> : null}
-      {footer}
+      {mode === "help" ? <Help scroll={helpScroll} /> : null}
     </box>
   )
 }

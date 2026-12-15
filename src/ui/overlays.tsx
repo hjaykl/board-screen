@@ -1,7 +1,8 @@
 // What is drawn above the footer while Jacob picks or types something: a new issue, the agent
-// picker, the blocker picker, the filter row and its picker, the search, and the help.
+// picker, the blocker picker, the filter row and its picker, the search. And the help (?), which
+// takes the whole screen.
 
-import type { TextareaRenderable } from "@opentui/core"
+import type { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
 import type { Config } from "../config"
 import { FILTER_FIELDS, profileText, type Filter, type FilterField, type Issue } from "../model"
 import { statusName } from "./board"
@@ -126,24 +127,110 @@ export function SearchField(p: { field: React.RefObject<TextareaRenderable | nul
   )
 }
 
-export function Help() {
-  const keys = [
-    ["anywhere", "b board · gh home · / search · gr restart the runner · ? keys · esc back · q back/quit · ctrl+c quit · drag over text to copy it"],
-    ["home", "j/k move · enter open · c new issue · on a needs-you row, an issue's keys too (a, A, B, gd, gt…)"],
-    ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · / search, esc drops it · f filter by team, project, repo · s split · tab switch pane · c new issue · zo/zc/za open, close, toggle a parent's sub-issues · zR all open · zM all closed"],
-    ["an issue", "y copy its key and title · A assign an agent (it starts in Todo, once nothing blocks it) · R ask the reviewer · B what it waits on · C new sub-issue · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
-    ["thread", "i write (in your review: a question, it stays there) · x request changes (back to In Progress) · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next · r walks Part of/Sub-issues/Blocked by/Blocks, enter opens one · { } focus a message, y copies it (else the newest)"],
-    ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit /review /changes, the agent's own (/model, /compact…) go to it · /tmp is full is a message · tab takes a suggestion"],
-  ]
+// Every key, where it applies, one per line.
+const KEYS: { where: string; keys: [key: string, does: string][] }[] = [
+  {
+    where: "Anywhere",
+    keys: [
+      ["b", "the board: all issues"],
+      ["gh", "Home"],
+      ["/", "search issues (esc drops the search)"],
+      ["?", "these keys"],
+      ["esc", "back"],
+      ["q", "back, or quit at Home"],
+      ["ctrl+c", "quit"],
+      ["gr", "restart the runner"],
+      ["drag", "copy the text you drag over"],
+    ],
+  },
+  {
+    where: "Home",
+    keys: [
+      ["j k", "move"],
+      ["gg G", "first, last row"],
+      ["enter", "open the issue or project"],
+      ["c", "new issue"],
+      ["a A B gd …", "on a Needs-you row: every key of an issue, below"],
+    ],
+  },
+  {
+    where: "Board",
+    keys: [
+      ["h j k l", "move"],
+      ["gg G", "first, last card of the column"],
+      ["enter", "open the thread"],
+      ["[ ]", "switch tabs: Board, Backlog"],
+      ["f", "filter by team, project, repo"],
+      ["s", "the stacked split: board above, thread below"],
+      ["tab", "switch between the split's panes"],
+      ["c", "new issue"],
+      ["zo zc za", "open, close, toggle a parent's sub-issues"],
+      ["zR zM", "open all, close all"],
+    ],
+  },
+  {
+    where: "An issue",
+    keys: [
+      ["y", "copy its key and title (in a thread: a message)"],
+      ["A", "assign an agent (it starts in Todo, once nothing blocks it)"],
+      ["R", "ask the reviewer"],
+      ["B", "what it waits on"],
+      ["C", "new sub-issue"],
+      ["< >", "move a column (never out of Done)"],
+      ["a", "approve a review (merges)"],
+      ["gd", "its diff in Hunk"],
+      ["gt", "its agent's tab"],
+    ],
+  },
+  {
+    where: "Thread",
+    keys: [
+      ["i", "write (in your review: a question, it stays there)"],
+      ["x", "request changes (back to In Progress)"],
+      ["j k", "scroll"],
+      ["ctrl+d/u", "scroll half a page down, up"],
+      ["[ ]", "previous, next issue"],
+      ["{ }", "focus the previous, next message"],
+      ["y", "copy the focused message (else the newest)"],
+      ["r", "walk its Part of, Sub-issues, Blocked by and Blocks lines"],
+      ["enter", "open the highlighted line's issue, or unfold the focused event; else write"],
+    ],
+  },
+  {
+    where: "Writing",
+    keys: [
+      ["enter", "send"],
+      ["shift+enter", "new line (also alt+enter, ctrl+j)"],
+      ["ctrl+g", "write in $EDITOR"],
+      ["↑ ↓", "earlier, later messages"],
+      ["@", "mention an issue or agent"],
+      ["/", "a command: /agent /move /edit /review /changes; the agent's own (/model, /compact…) go to it; /tmp is full is a message"],
+      ["tab", "take a suggestion (enter does too)"],
+      ["esc", "close the suggestions, or stop typing"],
+    ],
+  },
+]
+
+/** ?: every key, on a screen of its own. It used to share the view's height, which cut rows out of
+ *  it without a word (DEV-1255); now it scrolls when it is taller than the terminal. */
+export function Help({ scroll }: { scroll: React.RefObject<ScrollBoxRenderable | null> }) {
   return (
-    <box flexDirection="column" paddingLeft={1} backgroundColor={t.field}>
-      {keys.map(([a, b]) => (
-        <text key={a}>
-          <span fg={t.accent}>{pad(a!, 10)}</span>
-          <span fg={t.text}>{b}</span>
-        </text>
-      ))}
-      <text fg={t.dim}>any key closes this</text>
+    <box flexDirection="column" flexGrow={1} paddingLeft={1}>
+      <text fg={t.text} attributes={BOLD} height={1} flexShrink={0} selectable={false}>Keys</text>
+      <scrollbox ref={scroll} flexGrow={1}>
+        {KEYS.map(({ where, keys }) => (
+          <box key={where} flexDirection="column" flexShrink={0} paddingTop={1}>
+            <text fg={t.dim}>{where}</text>
+            {keys.map(([key, does]) => (
+              <box key={key} flexDirection="row" flexShrink={0}>
+                <text fg={t.accent} width={13} flexShrink={0}>{key}</text>
+                <text fg={t.text} flexGrow={1} flexShrink={1} wrapMode="word">{does}</text>
+              </box>
+            ))}
+          </box>
+        ))}
+      </scrollbox>
+      <text fg={t.dim} height={1} flexShrink={0} selectable={false}>j/k scroll · any other key closes</text>
     </box>
   )
 }

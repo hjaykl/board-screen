@@ -1,0 +1,7 @@
+#!/bin/sh
+# This machine's own board, for one that can't reach the lab's (src/server-main.ts):
+#   board-server start | stop | restart | status | backup <folder> | run
+# Where it listens and keeps the board: board_url and board_server in ~/.config/vb/settings
+# ($VB_SETTINGS). bin/board-screen starts it when the settings name one. Nothing here prints a secret.
+here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
+exec "$here/node_modules/.bin/bun" "$here/src/server-main.ts" "$@"

@@ -48,6 +48,8 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **Events** | `src/events.ts`, `src/thread.ts` | A thread's event lines (approval, verdict, landing, hand-off) for the screen, and the thread as Markdown for `issue thread` (pure). |
 | **Supervisor** | `src/supervise.ts`, `src/start.ts` | `start.ts` opens the runner's tab, stops and restarts it; the tab runs the runner under `supervise.ts`, which starts it again after a crash, with back-off, and gives up after three. |
 | **Self-update** | `src/update.ts`, `src/checkout.ts` | The runner runs from its own pinned checkout and moves itself to new code after a merge, on trial. |
+| **Local board** | `src/server/`, `src/server-main.ts`, `bin/board-server` | A machine that can't reach the lab's board keeps its own: @vercel/board over SQLite, on 127.0.0.1, its callers' secrets from the callers file. `bin/board-screen` starts it ([setup.md](setup.md)). |
+| **Setup** | `src/setup.ts`, `src/setup-main.ts`, `bin/board-setup` | A new machine's config, settings, secrets, board and first project; again, harmlessly, whenever. |
 | **Log** | `src/log.ts`, `Store.log*`, `src/log-export.ts`, `src/runner/log-export.ts`, `bin/log`, `src/log-main.ts`, `src/ui/use-log.ts` | The daily log ([log.md](log.md)): a thread a day in the log channel, its entries, a day as Markdown (pure); the export of a day to a git repo, nightly by the runner; `log`, Jacob's command for it, which posts to the board as him; `n` in the screen. |
 | **`issue`** | `bin/issue`, `src/issue-main.ts`, `src/issue-args.ts`, `src/issue-cmd.ts` | The board from a shell. An agent's own commands about its issue (`ready`, `thread`, `new`, `follow-up`; `runner start\|restart`) hold no board secret: they queue a request and wait for the answer. Jacob's (`list`, `show`, `next`, `new`, `edit`, `move`, `needs`, `cancel`, `reply`, `send`, `assign`, `resurrect`, `src/issue-cmd.ts`, DEV-334) read and write the board with the screen's credentials, through the screen's `Actions`, so each is the same change as its key ([agents.md](agents.md#jacobs-commands-on-any-issue)). |
 
@@ -182,7 +184,7 @@ These are used by path or name, unversioned, so a rename there breaks the runner
 | the `agent_spawn` action | `~/.config/rex/agents/init.lua` | `src/agents.ts` |
 | `hunk-open`, honouring `HUNK_AGENT` and `REX_SESSION` | `~/.bin/hunk-open` | `src/actions.ts` (`gd`) |
 | the popup (`cmd+j`) and `issue runner start --wait` at Rex's start | `~/.config/rex/init.lua` | starts the screen and the runner |
-| `vb-as`'s settings and callers file | `~/.config/vb/` | `bin/board-env`, for `bin/board-screen` (the screen and the runner) and `bin/issue`'s commands for Jacob (an agent's own need neither) |
+| `vb-as`'s settings and callers file | `~/.config/vb/` | `bin/board-env`, for `bin/board-screen` (the screen and the runner) and `bin/issue`'s commands for Jacob (an agent's own need neither); `bin/board-server` and `bin/board-setup` on a machine with its own board ([setup.md](setup.md)), which also write them |
 
 **Checked when the runner starts** (DEV-10490, `src/dotfiles.ts`): the first four rows, by name (lib.lua
 loads and has those functions, through `rex/needs.lua`; cli.lua has those commands; Rex offers the
@@ -213,7 +215,7 @@ imports of the runner and of `issue` to keep it true. So:
 
 ## Tests
 
-`npm test` runs `bun test` (42 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
+`npm test` runs `bun test` (44 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
 process of its own because `src/ui/theme.ts` reads the variable once, on load. Both run with no
 network, no Rex and none of your folders: `test/preload.ts` (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex` and `hunk-open` on the PATH that fail loudly. `src/guard.ts`
@@ -243,6 +245,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `land.test.ts`, `worktrees.test.ts` | landing and worktrees, with real git in temporary repos |
 | `start.test.ts`, `supervise.test.ts`, `update.test.ts` | starting, stopping and restarting the runner and its tab, the supervisor, self-update (real processes from `test/fixtures/`, a fake `rex` that keeps what it was asked) |
 | `frames.test.tsx`, `field-frames.test.tsx`, `refused-frames.test.tsx`, `log-frames.test.tsx`, `copy.test.tsx` | what the screen draws, as text frames; what it keeps when the board refuses a write; `n`, today's log; copying |
+| `server.test.ts`, `setup.test.ts` | the local board: its callers file and settings, the server's auth and grants, that it listens on 127.0.0.1 only, `bin/board-server` start and stop as processes; setup on a new machine, run twice (the real server in the test's process, on a free port) |
 | `dotfiles.test.ts` | the runner's check of the dotfiles at start: what is missing, its tab and heartbeat (not its error), and that this doc's table and `rex/*.lua`'s calls match what is checked |
 | `deliver.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery, the Watcher and Jacob's actions (`Actions`), the isolation itself. The Watcher takes its listing of panes as `WatcherDeps`: its tests drive `look()` with a fake one, or take the panes with `see(rows)` (the look's second half) |
 

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Sets up board-screen on a new machine, with a board of its own (src/setup.ts, docs/setup.md). Run it
+# again whenever: it keeps what's there and says what's still missing.
+#   board-setup [--port <n>] [--me <name>]
+here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
+if [ ! -x "$here/node_modules/.bin/bun" ]; then
+  command -v npm >/dev/null || { echo "board-setup: needs Node and npm first (nvm, or brew install node), to install the repo's packages" >&2; exit 1; }
+  echo "board-setup: installing the repo's packages (npm ci), its own Bun among them" >&2
+  (cd "$here" && npm ci) || exit 1
+fi
+exec "$here/node_modules/.bin/bun" "$here/src/setup-main.ts" "$@"

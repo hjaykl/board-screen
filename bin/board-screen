@@ -9,6 +9,12 @@ set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 . "$here/bin/board-env"
 board_env board-screen || exit 2
+# A machine that keeps its own board (board_server=<folder> in the settings: the work laptop,
+# DEV-12709) starts it first, unless it answers already. The runner's tab comes through here too, so
+# the board is up whenever Rex's config starts the runner.
+if [ -n "$(sed -n 's/^board_server=//p' "${VB_SETTINGS:-$HOME/.config/vb/settings}" 2>/dev/null | tail -1)" ]; then
+  "$here/bin/board-server" start --quiet || { echo "board-screen: this machine's board server didn't start (bin/board-server status)" >&2; exit 3; }
+fi
 # The screen runs for hours: a Rex app client named in REX_CLIENT (a popup sets it) may be gone
 # by then, and every rex call would fail with "client target not found". Its rex calls name
 # their session or block instead.

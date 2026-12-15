@@ -94,10 +94,11 @@ export async function waitForRex(ms: number): Promise<boolean> {
 export const runnerSession = (sessions: { session_id: string; label?: string }[], label = RUNNER_SESSION()): string | null => sessionLabelled(sessions, label)
 
 // What a runner's tab runs around its command (DEV-11354). A command that fails before its supervisor
-// says why itself (bin/board-screen finds no board or no caller and exits 2, src/supervise.ts doesn't
-// load in a broken checkout, the supervisor throws) would otherwise close its tab, or leave the screen
-// opening a new one every 20 s: so the tab stays open to show the error, and runner.down.json says it
-// on the screen until gr. A clean exit, and one stopped by a signal (HUP, INT, KILL, TERM: its tab
+// says why itself (bin/board-screen finds no board or no caller and exits 2, or this machine's own
+// board server doesn't start and it exits 3, DEV-12709; src/supervise.ts doesn't load in a broken
+// checkout, the supervisor throws) would otherwise close its tab, or leave the screen opening a new
+// one every 20 s: so the tab stays open to show the error, and runner.down.json says it on the screen
+// until gr. A clean exit, and one stopped by a signal (HUP, INT, KILL, TERM: its tab
 // closed, ctrl+c, `issue runner restart`), end it as before. A runner on trial writes nothing: the old
 // runner is still there, and reports and closes it (src/update.ts). `$1` is the state folder.
 const KEEP_OPEN = [
@@ -105,7 +106,7 @@ const KEEP_OPEN = [
   `"$@" && exit 0`,
   `c=$?`,
   `case $c in 129|130|137|143) exit $c ;; esac`,
-  `if [ -z "$BOARD_RUNNER_TRIAL" ]; then case $c in 2) why="bin/board-screen found no board_url or no caller secret (exit 2)" ;; *) why="the runner's tab exited with $c before its supervisor could say why: its tab shows the error" ;; esac; ${writeDownSh}; fi`,
+  `if [ -z "$BOARD_RUNNER_TRIAL" ]; then case $c in 2) why="bin/board-screen found no board_url or no caller secret (exit 2)" ;; 3) why="this machine's board server didn't start: bin/board-server status (exit 3)" ;; *) why="the runner's tab exited with $c before its supervisor could say why: its tab shows the error" ;; esac; ${writeDownSh}; fi`,
   `echo >&2`,
   `echo "board-screen: the runner's tab exited with $c, so it stays open to show why; gr closes it" >&2`,
   `exec sleep 2147483647`,

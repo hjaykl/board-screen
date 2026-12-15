@@ -130,6 +130,13 @@ describe("a runner's tab whose command fails (DEV-11354)", () => {
     expect(await ensureRunner(dir, async () => {})).toBe("down") // no new tab every 20 s
   })
 
+  test("a local board server that doesn't start says so (DEV-12709)", async () => {
+    const { dir, p } = tab(`echo "board-screen: this machine's board server didn't start" >&2; exit 3`)
+    await said(p)
+    expect(p.exitCode).toBeNull()
+    expect(readDown(dir)?.error).toBe("this machine's board server didn't start: bin/board-server status (exit 3)")
+  })
+
   test("any other failure too, and a supervisor that gave up keeps its own reason", async () => {
     const other = tab(`echo "SyntaxError: Unexpected token" >&2; exit 1`)
     await said(other.p)

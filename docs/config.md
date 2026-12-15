@@ -14,6 +14,8 @@
 }
 ```
 
+`bin/board-setup` writes it from a template on a new machine, with no repos yet ([setup.md](setup.md)).
+
 A repo's entry is its folder, or `{ "path": "~/Dev/x", "worktreeSetup": "uv sync" }` for a repo
 that can't carry its own setup script (below).
 

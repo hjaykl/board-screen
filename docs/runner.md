@@ -16,7 +16,8 @@ through `issue runner start` (`ensureRunner`), which does nothing when one alrea
 - **Rex.** The dotfiles' Rex config (`~/.config/rex/init.lua`) runs `issue runner start --wait`,
   detached, each time the server loads it: when Rex starts, and on `rex config reload`. It waits up
   to a minute for the server to answer, then starts one unless one runs. What it says goes to
-  `<state>/start.log`.
+  `<state>/start.log`. On a machine that keeps its own board (the work laptop: [setup.md](setup.md)),
+  the runner's tab starts the board server first, through `bin/board-screen`, so the board is up too.
 - **A runner whose tab is closed** gets SIGHUP, and Rex kills it within seconds, so it releases the
   lock and leaves a detached `issue runner start --wait` behind, which starts its replacement in a
   new tab of `board` (the session too, if that was closed). A runner that outlives its pane notices
@@ -61,7 +62,8 @@ while it waits to restart a crashed runner doesn't start a second supervisor, an
 are its own. A supervisor started beside a live one stops at once; `gr` stops a waiting one and
 closes its tab.
 
-**A tab that fails before that** (DEV-11354): `bin/board-screen` finds no board or caller, the
+**A tab that fails before that** (DEV-11354): `bin/board-screen` finds no board or caller, or on a
+machine that keeps its own board, its server doesn't start (exit 3: [setup.md](setup.md#the-board-server)), the
 supervisor doesn't load in a broken checkout, or the supervisor itself throws. The tab's command is
 wrapped (`runnerCommand` in `src/start.ts`) so any other non-zero exit keeps the tab open with the
 error on it, and writes `runner.down.json` (unless the supervisor already did), so Needs you says

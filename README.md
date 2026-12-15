@@ -20,12 +20,15 @@ bin/board-screen          # the screen, as the settings' `me` (jacob)
 bin/issue runner start    # the runner, in a background Rex tab (Rex's config and the screen start it too)
 bin/log "what happened"   # an entry in today's daily log, from any shell (docs/log.md)
 bin/issue list --waiting  # the board from a shell: list, show, next, new, move, needs, reply… (bin/issue help)
+bin/board-setup           # a new machine with a board of its own (the work laptop): docs/setup.md
+bin/board-server status   # that machine's board server: start, stop, restart, status, backup
 npm test                  # every test, then the frames again with NO_COLOR=1; no network
 npm run check             # types
 ```
 
 `bin/board-screen` finds the board as `vb-as` does: the address in `~/.config/vb/settings`, the
-caller's secret in `~/.config/vb/callers.env` (`BOARD_CALLER=<name>` picks another caller). It runs
+caller's secret in `~/.config/vb/callers.env` (`BOARD_CALLER=<name>` picks another caller). On a
+machine that keeps its own board (`board_server` in the settings) it starts that board's server first. It runs
 the project's own Bun (`node_modules/.bin/bun`), so nothing is installed globally. It needs Rex
 (agents are Rex tabs) and the dotfiles' agent tooling ([what exactly](docs/architecture.md#what-it-needs-from-the-dotfiles)).
 `bin/issue`'s commands for Jacob find the board the same way; each is the same change as the
@@ -105,4 +108,5 @@ The pieces and how a request moves through them: [docs/architecture.md](docs/arc
 | [docs/screen.md](docs/screen.md) | sub-issues, blockers, search and filter, the message field, copying |
 | [docs/log.md](docs/log.md) | the daily log: a thread a day in the log channel |
 | [docs/config.md](docs/config.md) | the config file, the reviewer, a new worktree's setup |
+| [docs/setup.md](docs/setup.md) | a new machine with a board of its own (the work laptop): setup, the board server, adding a work repo, the internal-only rule |
 | [docs/audit-2026-12.md](docs/audit-2026-12.md) | the December 2026 code audit: what was cleaned up, what is filed |

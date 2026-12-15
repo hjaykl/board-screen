@@ -52,7 +52,7 @@ Rex's config runs the screen and the runner from `~/Dev/board-screen`, so clone 
    - reads the board the way the screen does, and says what it found.
 
    ```text
-   ✓ Rex, the dotfiles' agent library, gh and claude are all here
+   ✓ Node, Rex, the dotfiles' agent library, gh and claude are all here
    ✓ config written: ~/.config/board-screen/config.json (add your repos to `repos`)
    ✓ settings written: ~/.config/vb/settings
    ✓ secrets made for jacob, agent in ~/.config/vb/callers.env (not shown)
@@ -149,8 +149,10 @@ that knows the callers file's secrets. It leaves out what the lab's adds for Git
 - **Callers.** A request sends a caller's secret as its bearer token; none, or one the board doesn't
   know, is refused (401). Each caller is the principal `callers:user:<name>`. The settings' `me`
   (`jacob`: the screen and the runner, which posts agents' replies as him) may do everything; any
-  other caller (`agent`, vb-as's worker) may only read. The board's wide-open starting grants go.
-  A grant changed with `vb-as jacob grants …` outlives a restart. Agents need no secret: they go
+  other caller (`agent`, vb-as's worker) may only read. The board's wide-open starting grants
+  (every person, project or app) go on its first start. A grant added or changed with
+  `vb-as jacob grants …` outlives a restart, a wide-open one too: only the board's own, untouched,
+  are revoked. Agents need no secret: they go
   through `issue`.
 - **Started** by `bin/board-screen` when the settings have a `board_server` line, before the screen
   or the runner: so when Rex loads (its config starts the runner, whose tab goes through
@@ -165,7 +167,7 @@ that knows the callers file's secrets. It leaves out what the lab's adds for Git
 | Command | Does |
 | --- | --- |
 | `bin/board-server start` | starts it unless it answers; waits until it does |
-| `bin/board-server stop` | stops it and its supervisor |
+| `bin/board-server stop` | stops it and its supervisor, or a server whose supervisor was killed (found by its process group or its port) |
 | `bin/board-server restart` | both, onto the code checked out |
 | `bin/board-server status` | whether it answers, where it keeps the board |
 | `bin/board-server backup <folder>` | a consistent copy, while it runs |

@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { networkInterfaces, tmpdir } from "node:os"
 import { join } from "node:path"
 import { board } from "@vercel/board"
-import { serveBoard } from "../src/server/board"
+import { boardServer, serveBoard } from "../src/server/board"
 import { ensureCallers, readCallers, secretsToNames } from "../src/server/callers"
 import { localAddress, parseSettings, readSettings } from "../src/server/settings"
 import { freePort } from "./ports"
@@ -136,6 +136,26 @@ describe("the server", () => {
       await again.stop()
     }
   })
+
+  test("a wide-open grant added on purpose outlives a restart; a start stopped before the defaults went finishes them (DEV-12867)", async () => {
+    const dir = fresh()
+    const port = freePort()
+    // A first start stopped after the callers' grants, before the defaults went.
+    const half = boardServer({ dir, url: `http://127.0.0.1:${port}/api/board`, callers, owner: "jacob" })
+    for (const name of ["jacob", "agent"]) await half.team.createGrant({ principals: [{ kind: "user", userId: name }], can: name === "jacob" ? { "*": "all" } : { "*": ["read"] } })
+    expect((await half.team.grants()).length).toBe(5)
+    await half.close()
+    const s = await serve(dir, port)
+    expect((await s.team.grants()).map((g) => g.principals[0]!.kind)).toEqual(["user", "user"])
+    const mine = (await s.team.createGrant({ principals: [{ kind: "all-users" }], can: { "*": ["read"] } })).grant
+    await s.stop()
+    const again = await serve(dir, port)
+    try {
+      expect((await again.team.grants()).map((g) => g.id)).toContain(mine.id)
+    } finally {
+      await again.stop()
+    }
+  })
 })
 
 describe("bin/board-server", () => {
@@ -169,6 +189,34 @@ describe("bin/board-server", () => {
       expect(stop.out).toContain(`stopped (process ${pid})`)
       expect((await m.run("status")).code).toBe(1)
       expect(existsSync(join(m.dir, "board/server.pid"))).toBe(false)
+      expect((await m.run("stop")).out).toContain("not running")
+    } finally {
+      await m.run("stop")
+    }
+  }, 30000)
+
+  test("stops and restarts a server whose supervisor was killed with KILL, by its group or by its port (DEV-12867)", async () => {
+    const m = machine()
+    const healthz = async () => (await fetch(`http://127.0.0.1:${m.port}/healthz`).then((r) => r.ok, () => false))
+    const killSupervisor = async () => {
+      const sup = Number(readFileSync(join(m.dir, "board/server.pid"), "utf8"))
+      process.kill(sup, "SIGKILL")
+      while (Bun.spawnSync(["ps", "-p", String(sup)]).exitCode === 0) await Bun.sleep(50)
+      expect(await healthz()).toBe(true) // its server runs on, orphaned
+    }
+    try {
+      expect((await m.run("start")).code).toBe(0)
+      await killSupervisor()
+      const r = await m.run("restart")
+      expect(r.code).toBe(0)
+      expect(r.out).toContain("stopped (the server its supervisor left, process ")
+      expect(r.out).toContain("started at")
+      // Without the pid file it is found by what listens on the port.
+      await killSupervisor()
+      rmSync(join(m.dir, "board/server.pid"))
+      const s = await m.run("stop")
+      expect(s.out).toContain("stopped (the server its supervisor left, process ")
+      expect(await healthz()).toBe(false)
       expect((await m.run("stop")).out).toContain("not running")
     } finally {
       await m.run("stop")

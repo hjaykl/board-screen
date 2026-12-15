@@ -1,8 +1,8 @@
 // bin/board-setup (DEV-12709): a new machine to a working board, once, and harmless to run again. It
-// names what's missing that it can't install (Rex, the dotfiles' agent library, gh, claude), writes the
-// config and the vb settings when there are none, makes the callers' secrets, starts this machine's
-// board server, puts a first project in each team's channel, and reads the board the way the screen
-// does. Anything already there is kept: a config, settings, a secret, a project.
+// names what's missing that it can't install (Node, Rex, the dotfiles' agent library, gh, claude),
+// writes the config and the vb settings when there are none, makes the callers' secrets, starts this
+// machine's board server, puts a first project in each team's channel, and reads the board the way
+// the screen does. Anything already there is kept: a config, settings, a secret, a project.
 //
 // It makes a board only where the settings say this machine keeps one (`board_server`). Settings that
 // name another board (the lab's, on Jacob's own machine) are left alone, and so is that board.
@@ -29,6 +29,22 @@ export const CONFIG_TEMPLATE = {
   reviewer: "reviewer",
   repos: {},
   cwd: "~/Dev",
+}
+
+/** The oldest Node `vb` runs on (@vercel/board's `engines`): the dotfiles' vb-as runs it. */
+const NODE_MIN = [22, 18] as const
+
+/** What's wrong with this machine's Node, given what `node --version` printed (null: no node on the
+ *  PATH), or null when it will do. Without this an old or missing Node shows up only when vb-as
+ *  fails (DEV-12867). */
+export function nodeProblem(version: string | null): string | null {
+  const want = `Node ${NODE_MIN.join(".")} or later (nvm, or brew install node): vb, which vb-as runs, needs it`
+  if (version === null) return want
+  const m = /^v?(\d+)\.(\d+)/.exec(version.trim())
+  if (!m) return `${want}; \`node --version\` said ${JSON.stringify(version.trim())}`
+  const [major, minor] = [Number(m[1]), Number(m[2])]
+  const ok = major > NODE_MIN[0] || (major === NODE_MIN[0] && minor >= NODE_MIN[1])
+  return ok ? null : `${want}; this is ${version.trim()}`
 }
 
 /** The first project each team's channel gets, when it has none. */
@@ -95,7 +111,7 @@ export async function setup(o: SetupOptions, deps: SetupDeps): Promise<SetupResu
 
   res.missing = await deps.missing()
   for (const m of res.missing) log(`✕ missing: ${m}`)
-  if (!res.missing.length) log("✓ Rex, the dotfiles' agent library, gh and claude are all here")
+  if (!res.missing.length) log("✓ Node, Rex, the dotfiles' agent library, gh and claude are all here")
 
   if (existsSync(o.config)) log(`✓ config kept: ${o.config}`)
   else {

@@ -6,7 +6,7 @@ import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { dotfilesProbe, missingFromDotfiles } from "./dotfiles"
-import { defaultOptions, setup } from "./setup"
+import { defaultOptions, nodeProblem, setup } from "./setup"
 
 const HERE = new URL("..", import.meta.url).pathname
 
@@ -14,6 +14,9 @@ const HERE = new URL("..", import.meta.url).pathname
 async function missing(): Promise<string[]> {
   const out: string[] = []
   const on = (cmd: string) => Bun.which(cmd) !== null
+  const node = on("node") ? Bun.spawnSync(["node", "--version"]) : null
+  const problem = nodeProblem(node?.exitCode === 0 ? node.stdout.toString() : null)
+  if (problem) out.push(problem)
   if (!on("git")) out.push("git")
   if (!on("rex")) out.push("Rex (its `rex` CLI on the PATH): agents run in its tabs")
   const agents = process.env.BOARD_REX_AGENTS || join(homedir(), ".config/rex/agents")

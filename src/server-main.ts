@@ -3,7 +3,7 @@
 // `board_server=<folder>`, the folder that keeps it (src/server/settings.ts).
 //
 //   board-server start        start it in the background unless it answers already; waits until it does
-//   board-server stop         stop it
+//   board-server stop         stop it, and a server whose supervisor died without it
 //   board-server restart      stop it and start it again (onto new code)
 //   board-server status       whether it answers, and where it keeps the board
 //   board-server backup <dir> a consistent copy of the board, while it runs, into <dir>
@@ -55,18 +55,64 @@ export async function healthy(url: string, ms = 1000): Promise<boolean> {
 const pidFile = (dir: string) => join(dir, "server.pid")
 const logFile = (dir: string) => join(dir, "server.log")
 
-/** The supervisor's pid from its file, when that process still runs and is one: a pid is reused. */
-function supervisorPid(dir: string): number | null {
+/** The pid the file names, whether or not that process still runs. */
+function recordedPid(dir: string): number | null {
   if (!existsSync(pidFile(dir))) return null
-  const pid = Number(readFileSync(pidFile(dir), "utf8").trim())
-  if (!pid) return null
+  return Number(readFileSync(pidFile(dir), "utf8").trim()) || null
+}
+
+const alive = (pid: number) => {
   try {
     process.kill(pid, 0)
+    return true
   } catch {
-    return null
+    return false
   }
+}
+
+/** The supervisor's pid from its file, when that process still runs and is one: a pid is reused. */
+function supervisorPid(dir: string): number | null {
+  const pid = recordedPid(dir)
+  if (!pid || !alive(pid)) return null
   const cmd = Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)]).stdout.toString()
   return cmd.includes("server-main") && cmd.includes("supervise") ? pid : null
+}
+
+/** What listens on `port` on this machine, by lsof; none when there's no lsof. */
+function listening(port: number): number[] {
+  try {
+    const out = Bun.spawnSync(["lsof", "-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"]).stdout.toString()
+    return out.split("\n").map(Number).filter(Boolean)
+  } catch {
+    return []
+  }
+}
+
+/** This board's servers (`server-main.ts run`) still running: those in the process group of the
+ *  supervisor the pid file names (`start` makes it its group's leader), and the one on the port. A
+ *  supervisor killed with KILL, by hand or by `stop` after 5 s, leaves its server running, and the
+ *  pid file names only the supervisor: this is how `stop` still reaches it (DEV-12867). */
+function serverPids(group: number | null, port: number): number[] {
+  const on = new Set(listening(port))
+  const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,pgid=,command="]).stdout.toString()
+  return ps.split("\n").flatMap((line) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)
+    if (!m || !/server-main\.ts run$/.test(m[3]!.trim())) return []
+    const [pid, pgid] = [Number(m[1]), Number(m[2])]
+    return pgid === group || on.has(pid) ? [pid] : []
+  })
+}
+
+/** Stops `pids`: TERM, then KILL after 5 s for any still running. */
+async function ending(pids: number[]): Promise<void> {
+  const send = (pid: number, sig: NodeJS.Signals) => {
+    try {
+      process.kill(pid, sig)
+    } catch {}
+  }
+  for (const pid of pids) send(pid, "SIGTERM")
+  for (let i = 0; i < 50 && pids.some(alive); i++) await Bun.sleep(100)
+  for (const pid of pids.filter(alive)) send(pid, "SIGKILL")
 }
 
 /** Writes this supervisor's pid, made atomically so that of two started at once one wins; false when
@@ -157,20 +203,38 @@ async function start(quiet: boolean, ms = 15000): Promise<void> {
   die(`the board didn't answer at ${b.url} within ${ms / 1000} s${tail ? `; ${logFile(b.server)} ends:\n${tail}` : ""}`)
 }
 
-/** TERM to the supervisor (which stops the server), then KILL after 5 s. */
+/** TERM to the supervisor (which stops the server), then KILL to its whole process group after 5 s;
+ *  then whatever server of this board still runs, as when a supervisor was killed with KILL and
+ *  left its server behind (DEV-12867). */
 async function stop(): Promise<boolean> {
   const b = localBoard()
+  const group = recordedPid(b.server)
   const pid = supervisorPid(b.server)
-  if (pid === null) {
-    if (await healthy(b.url)) die(`a board answers at ${b.url} but no supervisor of ${b.server} runs it: stop it by hand`)
+  if (pid !== null) {
+    process.kill(pid, "SIGTERM")
+    for (let i = 0; i < 50 && supervisorPid(b.server) !== null; i++) await Bun.sleep(100)
+    if (supervisorPid(b.server) !== null)
+      try {
+        process.kill(-pid, "SIGKILL") // the supervisor and its server: `start` makes it its group's leader
+      } catch {
+        process.kill(pid, "SIGKILL") // one started by hand, in a shell's group
+      }
+    for (let i = 0; i < 20 && serverPids(group, b.port).some(alive); i++) await Bun.sleep(50)
+  }
+  const left = serverPids(group, b.port)
+  await ending(left)
+  if (supervisorPid(b.server) === null && recordedPid(b.server) === group) rmSync(pidFile(b.server), { force: true })
+  if (pid === null && !left.length) {
+    if (await healthy(b.url)) {
+      const on = listening(b.port)
+      die(`a board answers at ${b.url}${on.length ? ` (process ${on.join(", ")})` : ""}, but it isn't a server of ${b.server}: stop it by hand`)
+    }
     console.log("board-server: not running")
     return false
   }
-  process.kill(pid, "SIGTERM")
-  for (let i = 0; i < 50 && supervisorPid(b.server) !== null; i++) await Bun.sleep(100)
-  if (supervisorPid(b.server) !== null) process.kill(pid, "SIGKILL")
   for (let i = 0; i < 50 && (await healthy(b.url, 200)); i++) await Bun.sleep(100)
-  console.log(`board-server: stopped (process ${pid})`)
+  const what = [pid !== null ? `process ${pid}` : null, left.length ? `the server ${pid !== null ? "it" : "its supervisor"} left, process ${left.join(", ")}` : null]
+  console.log(`board-server: stopped (${what.filter(Boolean).join("; ")})`)
   return true
 }
 

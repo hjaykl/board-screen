@@ -12,7 +12,8 @@ import { secretsToNames } from "./callers"
 export const principalOf = (name: string) => `callers:user:${name}`
 
 /** The grants a new board starts with that let in whole groups (every person, every project, every
- *  app): the owner's own grant replaces them, so a caller is only what its grant says. */
+ *  app): the owner's own grant replaces them, so a caller is only what its grant says. Only the
+ *  board's own, never written (`at` null), go: one Jacob adds or changes later stays (DEV-12867). */
 const WIDE_OPEN = new Set(["all-users", "all-projects", "all-apps"])
 
 export type BoardServerOptions = {
@@ -46,8 +47,11 @@ export function boardServer(o: BoardServerOptions) {
   const team = board({ backend, url: o.url, basePath: path, authenticate })
 
   /** Each caller without a grant gets one (the owner everything, the rest read), then the wide-open
-   *  defaults go. A grant already there is left alone, so a change made with `vb grants` outlives a
-   *  restart. The owner's comes first, so the board is never left with nobody to manage it. */
+   *  grants the board started with go, untouched ones only. A grant already there is left alone, so
+   *  one made or changed with `vb grants` outlives a restart, a wide-open one too (DEV-12867). The
+   *  owner's comes first, so the board is never left with nobody to manage it. A start stopped
+   *  between the two finishes on the next, since a starting grant is known by itself, not by whether
+   *  the callers have theirs yet. */
   async function start() {
     const before = await team.grants()
     const named = new Set(before.flatMap((g) => g.principals.flatMap((p) => ("userId" in p && p.userId ? [p.userId] : []))))
@@ -56,7 +60,7 @@ export function boardServer(o: BoardServerOptions) {
       if (named.has(name)) continue
       await team.createGrant({ principals: [{ kind: "user", userId: name }], can: name === o.owner ? { "*": "all" } : { "*": ["read"] } })
     }
-    for (const g of before) if (g.principals.some((p) => WIDE_OPEN.has(p.kind))) await team.revokeGrant(g.id, { lockMeOut: true })
+    for (const g of before) if (g.at === null && g.principals.some((p) => WIDE_OPEN.has(p.kind))) await team.revokeGrant(g.id, { lockMeOut: true })
   }
 
   /** The board, and `/healthz` before it: what `board-server start` waits for. */

@@ -11,7 +11,7 @@ import { KIND, KINDS } from "../src/labels"
 import { serveBoard } from "../src/server/board"
 import { readCallers } from "../src/server/callers"
 import { readSettings } from "../src/server/settings"
-import { CONFIG_TEMPLATE, setup, type SetupOptions } from "../src/setup"
+import { CONFIG_TEMPLATE, nodeProblem, setup, type SetupOptions } from "../src/setup"
 import { freePort } from "./ports"
 
 const dirs: string[] = []
@@ -99,6 +99,16 @@ describe("bin/board-setup", () => {
     expect(r.ok).toBe(false)
     expect(r.projects).toEqual(["dev/setup"])
     expect(a.lines[0]).toBe("✕ missing: gh, GitHub's CLI")
+  })
+
+  test("names a Node too old or missing for vb, and takes 22.18 or later (DEV-12867)", () => {
+    expect(nodeProblem("v22.18.0\n")).toBeNull()
+    expect(nodeProblem("v24.1.0")).toBeNull()
+    expect(nodeProblem("v23.0.0")).toBeNull()
+    expect(nodeProblem("v22.17.1")).toContain("this is v22.17.1")
+    expect(nodeProblem("v20.11.0")).toContain("Node 22.18 or later")
+    expect(nodeProblem(null)).toContain("Node 22.18 or later")
+    expect(nodeProblem("nonsense")).toContain('said "nonsense"')
   })
 
   test("leaves settings that name another board alone, and makes no board", async () => {

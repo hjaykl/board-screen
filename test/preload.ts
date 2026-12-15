@@ -26,10 +26,11 @@ Object.assign(process.env, {
   BOARD_SERVER_DIR: join(root, "board"), // a local board's folder (src/setup.ts)
 })
 
-// Rex and Hunk are faked by the tests that use them; a call that slips through fails, loudly.
+// Rex, Hunk and gh are faked by the tests that use them (gh: a GitHub over a fake GhRun, src/github.ts);
+// a call that slips through fails, loudly.
 const bin = join(root, "bin")
 mkdirSync(bin)
-for (const cmd of ["rex", "hunk-open"]) {
+for (const cmd of ["rex", "hunk-open", "gh"]) {
   writeFileSync(join(bin, cmd), `#!/bin/sh\necho "${cmd} isn't reachable from tests (test/preload.ts)" >&2\nexit 1\n`)
   chmodSync(join(bin, cmd), 0o755)
 }

@@ -86,6 +86,15 @@ test("the top line: down, starting and failing everywhere; up only on Home", () 
   expect(runnerMark(lacking, false, now, 30)).toEqual({ text: "◌ dotfiles lack something", bad: true })
   expect(runnerMark(lacking, false, now, 12)).toEqual({ text: "◌ dotfiles", bad: true })
   expect(runnerMark({ ...lacking, runner: "failing", runnerFailing: "x" }, false, now, 20)).toEqual({ text: "◌ runner failing", bad: true })
+
+  // What stops gh for the repos with pull requests on (DEV-12611): on every view, each with its fix,
+  // after what the dotfiles lack and a failing runner's error.
+  const gh = { ...up, runnerGitHub: ["gh isn't logged in to github.com · gh auth login"] }
+  for (const home of [true, false]) expect(runnerMark(gh, home, now)).toEqual({ text: "◌ gh isn't logged in to github.com · gh auth login", bad: true })
+  expect(runnerMark({ ...gh, runnerMissing: ["lib.spawn"] }, false, now)?.text).toBe("◌ dotfiles lack lib.spawn · gr checks again")
+  expect(runnerMark({ ...gh, runner: "failing", runnerFailing: "x" }, false, now)?.text).toBe("◌ runner failing: x · gr restarts")
+  expect(runnerMark({ ...gh, runnerGitHub: [] }, false, now)).toBeNull()
+  expect(runnerMark(gh, false, now, 9)).toEqual({ text: "◌ gh", bad: true })
 })
 
 // A closed tab sends the runner SIGHUP and Rex kills it within seconds, so it can't wait to notice

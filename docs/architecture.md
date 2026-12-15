@@ -41,6 +41,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **Starting** | `src/starting.ts` | When an issue's agent may start (Todo, assigned, unblocked, under the project's limit), what the status line says, and the brief (pure). |
 | **Agents** | `src/agents.ts`, `src/deliver.ts`, `rex/*.lua` | Rex: list panes, open a tab, close it, focus it, read a pane's last reply and live steps. `deliver.ts` sends one message at a time per pane and checks it arrived. |
 | **Worktrees** | `src/worktrees.ts`, `src/git.ts` | An issue's git worktree on `issue-<n>`: made, reused, removed; its diff's size. |
+| **GitHub** | `src/github.ts`, `src/runner/github.ts` | Pull requests through the `gh` CLI (DEV-12611): list by branch, open a draft, ready and back, view, the poll (one GraphQL query a repo), re-run failed checks, a run's failed log; the required checks, read once a repo; the back-off from an SSO 403 or a rate limit. Taken through `RunnerDeps.github`. Nothing calls it yet but the start check of `gh`'s login (below); the pull-request flow (DEV-12564) builds on it. |
 | **Hooks** | `src/hooks.ts`, `.board/worktree-setup` | A repo's own setup, run in a new worktree before the agent starts. |
 | **Review** | `src/review.ts` | The reviewer's brief, reading its verdict, the stages (agent, you), the `prs` setting (pull requests on or off: where approved work goes) and where a verdict sends the issue (pure). |
 | **Landing** | `src/land.ts`, `src/notes.ts`, `src/approval.ts` | An approved branch: rebase, tests, fast-forward `main`, push. One at a time per repo. `notes.ts` is what the thread says about it; `approval.ts` is when Jacob's approval stands through a fix (pure). |
@@ -96,6 +97,7 @@ step is a function of `src/runner/<module>`, named here):
 8. the queue: each request in order (`Runner.handle`), deleted once handled.
 9. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
 10. `exportLog` (`log-export.ts`): on the first look of a day, export the last week of the daily log to Markdown, in the background ([log.md](log.md#the-export)).
+11. `checkGitHub` (`github.ts`): look, in the background, at `gh`'s login for each repo with pull requests on not looked at yet ([What it needs from GitHub](#what-it-needs-from-github)).
 
 Then it writes its heartbeat (`runner.json`) with its latest error, which the screen shows. Slow
 work (a start, a landing, a delivery) runs in the background and is tracked in the runner's maps,
@@ -202,6 +204,30 @@ functions, `cmd=` commands and action differ from what the check looks for, or w
 ignores it, so the script then replaces its own copy of `lib.spawn_command`, as it used to: the
 dotfiles and board-screen land separately. That fallback goes once the dotfiles have the option.
 
+## What it needs from GitHub
+
+Pull requests go through the `gh` CLI (`src/github.ts`), logged in as Jacob: no token in our config,
+no new dependency. For each repo that an open issue of a project with pull requests on names (today
+`review.team`; `prs=on` after DEV-12608), the runner reads the repo's `origin` once and asks
+`gh auth status --hostname <its host>` once, in the background (`src/runner/github.ts`). What's
+missing (a login, the token's `repo` scope, a GitHub origin) is said once in its tab and kept in its
+heartbeat (`github`), each with its fix, which the screen's top line shows after what the dotfiles
+lack and a failing runner's error (`◌ gh isn't logged in to github.com · gh auth login`). It isn't
+the runner's error. `gr` restarts the runner, which looks again.
+
+An SSO 403 (the org wants the token authorised again) or a rate limit backs `gh` off for that host:
+calls in the meantime throw at once without running it, the first call that meets it has `first`
+set so its caller says it once, and the heartbeat lists it while it lasts (`gh can't reach acme: SSO
+needs you · gh auth refresh`). A rate limit waits for its reset (asked of `rate_limit`, which costs
+nothing); an SSO block 5 min, doubling to an hour. Never a loop of retries.
+
+What is read is stdout only (`gh` prints hints on stderr); checks per name, the latest run only
+(one commit holds a run per event: opened, ready, labeled); reviews per reviewer from
+`latestReviews` (`reviewDecision` is null without required reviews); `mergeable` UNKNOWN as "ask
+again". The required checks are read once per repo and branch from its rules and protection, and
+kept in memory; a repo with none counts every check. Under test, `test/preload.ts` puts a `gh` that
+fails on the PATH; tests pass a `GitHub` over a fake `GhRun`.
+
 ## What the runner loads, and why it matters
 
 The runner restarts itself onto new code only when a merge changes something it loads:
@@ -215,10 +241,10 @@ imports of the runner and of `issue` to keep it true. So:
 
 ## Tests
 
-`npm test` runs `bun test` (44 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
+`npm test` runs `bun test` (45 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
 process of its own because `src/ui/theme.ts` reads the variable once, on load. Both run with no
 network, no Rex and none of your folders: `test/preload.ts` (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
-temporary folder and puts fake `rex` and `hunk-open` on the PATH that fail loudly. `src/guard.ts`
+temporary folder and puts fake `rex`, `hunk-open` and `gh` on the PATH that fail loudly. `src/guard.ts`
 makes a default path throw under test, so a test that forgets to pass a folder fails rather than
 writing to the live queue.
 
@@ -247,6 +273,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `frames.test.tsx`, `field-frames.test.tsx`, `refused-frames.test.tsx`, `log-frames.test.tsx`, `copy.test.tsx` | what the screen draws, as text frames; what it keeps when the board refuses a write; `n`, today's log; copying |
 | `server.test.ts`, `setup.test.ts` | the local board: its callers file and settings, the server's auth and grants, that it listens on 127.0.0.1 only, `bin/board-server` start and stop as processes; setup on a new machine, run twice (the real server in the test's process, on a free port) |
 | `dotfiles.test.ts` | the runner's check of the dotfiles at start: what is missing, its tab and heartbeat (not its error), and that this doc's table and `rex/*.lua`'s calls match what is checked |
+| `github.test.ts` | what is read from `gh` (checks, reviews, mergeable, the poll), the required checks, the back-off, and the runner's start check of `gh`'s login, over a fake `gh` |
 | `deliver.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery, the Watcher and Jacob's actions (`Actions`), the isolation itself. The Watcher takes its listing of panes as `WatcherDeps`: its tests drive `look()` with a fake one, or take the panes with `see(rows)` (the look's second half) |
 
 `test/seed.ts` and `test/peek.ts` are scripts, not tests: they fill and read the `test/screen`

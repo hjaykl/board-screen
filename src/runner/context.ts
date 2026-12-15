@@ -15,6 +15,7 @@ import { pinnedLink } from "../checkout"
 import { cwdFor, repoProblem, type Config } from "../config"
 import { deliver } from "../deliver"
 import { dotfilesProbe, missingFromDotfiles } from "../dotfiles"
+import { GitHub, type Repo } from "../github"
 import { repoOf, type Issue, type Status } from "../model"
 import { stateDir, type Request } from "../requests"
 import { stagesOf, type Stages } from "../review"
@@ -51,9 +52,11 @@ export type RunnerDeps = {
   waits: readonly number[]
   /** What the runner calls in the dotfiles and they lack (src/dotfiles.ts); throws when Rex can't say. */
   dotfiles: () => Promise<string[]>
+  /** GitHub, through gh (src/github.ts, DEV-12611): tests pass one over a fake gh. */
+  github: GitHub
 }
 
-export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, waits: WAITS, dotfiles: () => missingFromDotfiles(dotfilesProbe()), ...deps })
+export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, waits: WAITS, dotfiles: () => missingFromDotfiles(dotfilesProbe()), github: deps.github ?? new GitHub(), ...deps })
 
 export type RunnerConfig = Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks"> & Partial<Pick<Config, "log">>
 
@@ -114,6 +117,11 @@ export class Ctx {
   error: string | null = null
   errorAt: number | null = null
   missing: string[] = [] // what it calls in the dotfiles and they lacked when it started (src/dotfiles.ts)
+  // GitHub's start check (src/runner/github.ts): each repo with pull requests on, by folder (its
+  // GitHub repo, or why it has none), and each host's `gh auth status` (what's missing, or null).
+  ghRepos = new Map<string, Repo | string>()
+  ghHosts = new Map<string, string | null>()
+  ghChecking = new Set<string>() // folders and hosts being looked at now
 
   constructor(
     readonly store: Store,

@@ -368,7 +368,7 @@ test("a heartbeat whose missing dotfiles change is drawn when it's read", async 
     process.env.BOARD_SCREEN_STATE = state
     writeFileSync(join(state, "runner.lock"), String(runner.pid))
     const since = Date.now() // the same in every beat: only `missing` changes
-    const beat = (missing: string[]) => writeStatus({ pid: runner.pid, beat: Date.now(), error: null, errorAt: null, since, okAt: Date.now(), block: null, missing }, state)
+    const beat = (missing: string[], github: string[] = []) => writeStatus({ pid: runner.pid, beat: Date.now(), error: null, errorAt: null, since, okAt: Date.now(), block: null, missing, github }, state)
     const watcher = new Watcher(new FakeStore([]), { listAgents: async () => [] })
     const keep = () => watcher["keepRunner"]()
     let drawn = 0
@@ -381,6 +381,12 @@ test("a heartbeat whose missing dotfiles change is drawn when it's read", async 
     await keep()
     expect(watcher.runnerMissing).toEqual(["lib.spawn"])
     expect(drawn).toBeGreaterThan(before)
+    // What stops gh (DEV-12611), the same way.
+    const then = drawn
+    beat(["lib.spawn"], ["gh isn't logged in to github.com · gh auth login"])
+    await keep()
+    expect(watcher.runnerGitHub).toEqual(["gh isn't logged in to github.com · gh auth login"])
+    expect(drawn).toBeGreaterThan(then)
   } finally {
     process.env.BOARD_SCREEN_STATE = saved
     runner.kill("SIGKILL")

@@ -27,7 +27,8 @@
 // don't lean on its pane (src/agents.ts), so until it notices it still works.
 //
 // When it starts it checks that the dotfiles have what it calls (DEV-10490, src/dotfiles.ts), and says
-// what they lack in its tab and in its heartbeat for the screen's top line (not as its error).
+// what they lack in its tab and in its heartbeat for the screen's top line (not as its error). It
+// checks gh's login the same way for each repo with pull requests on (DEV-12611, src/runner/github.ts).
 //
 // It moves itself to new code after a merge (DEV-1071, src/update.ts): at an idle moment (idle()) it
 // pauses (pause()) while the new version, started beside it, takes the lock over; it carries on
@@ -61,6 +62,7 @@ import { autostart, blockerWork, start, startFacts } from "./runner/starts"
 import { stuck } from "./runner/stuck"
 import { keepResume, turns } from "./runner/turns"
 import { exportLog } from "./runner/log-export"
+import { checkGitHub, githubProblems } from "./runner/github"
 import { AUTHOR, FOLLOWED, KIND, KINDS, RESUME } from "./labels"
 
 export type { RunnerDeps }
@@ -175,7 +177,7 @@ export class Runner {
       this.c.fail(this.c.store.readError)
       this.c.store.clearReadError()
     }
-    writeStatus({ pid: process.pid, beat: Date.now(), error: this.c.error, errorAt: this.c.errorAt, since: this.since, okAt: this.okAt, block: this.c.deps.pane, missing: this.c.missing }, this.c.stateDir)
+    writeStatus({ pid: process.pid, beat: Date.now(), error: this.c.error, errorAt: this.c.errorAt, since: this.since, okAt: this.okAt, block: this.c.deps.pane, missing: this.c.missing, github: githubProblems(this.c) }, this.c.stateDir)
   }
 
   /** One look with `rows` as the agents Rex lists, at `now` (each step's own time when not given): what
@@ -210,6 +212,7 @@ export class Runner {
     await this.step("work through the queue", () => this.queue())
     await this.step("clear up after Done issues", () => clearLeftover(this.c, now))
     await this.step("export the log", () => exportLog(this.c, now))
+    await this.step("check gh for pull requests", () => checkGitHub(this.c))
   }
 
   /** One step of a look. What it throws is its own failure, by its name, and the steps after it still

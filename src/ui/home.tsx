@@ -12,15 +12,18 @@ import { TITLE } from "./copy"
  *  dotfiles lack what it calls (DEV-10490: it checks when it starts, so gr checks again); on Home also
  *  when it runs (`runner up 2h`, dim), so Home always says whether the board drives itself. What the
  *  dotfiles lack wins over failing: a lib.lua without `agents` fails every look, and its name is
- *  what Jacob needs (review 1). `room`: the cells it may take; a failing runner's error, or what the
- *  dotfiles lack, is cut to it, or left out (DEV-10160). */
-export function runnerMark(w: { runner: string; runnerFailing: string | null; runnerSince: number | null; runnerMissing?: string[] }, home: boolean, now = Date.now(), room = Infinity): Note | null {
+ *  what Jacob needs (review 1). Then what stops gh for the repos with pull requests on (DEV-12611: a
+ *  login, an SSO 403, a rate limit), each with its fix, which isn't a failure of the runner's. `room`:
+ *  the cells it may take; a failing runner's error, what the dotfiles lack, or what stops gh, is cut
+ *  to it, or left out (DEV-10160). */
+export function runnerMark(w: { runner: string; runnerFailing: string | null; runnerSince: number | null; runnerMissing?: string[]; runnerGitHub?: string[] }, home: boolean, now = Date.now(), room = Infinity): Note | null {
   const lacking = (w.runner === "running" || w.runner === "failing") && w.runnerMissing?.length
   if (lacking) {
     const head = w.runner === "failing" ? "◌ runner failing: dotfiles lack " : "◌ dotfiles lack "
     return fitMark(head, w.runnerMissing!.join(", "), " · gr checks again", [`${head}something · gr checks again`, `${head}something`, w.runner === "failing" ? "◌ runner failing" : "◌ dotfiles", "◌ runner"], room)
   }
   if (w.runner === "failing") return fitMark("◌ runner failing: ", w.runnerFailing ?? "", " · gr restarts", ["◌ runner failing · gr restarts", "◌ runner failing", "◌ runner"], room)
+  if (w.runner === "running" && w.runnerGitHub?.length) return fitMark("◌ ", w.runnerGitHub.join("; "), "", ["◌ gh needs you", "◌ gh"], room)
   if (w.runner !== "running") return { text: `◌ runner ${w.runner}`, bad: true }
   if (!home) return null
   return { text: w.runnerSince ? `runner up ${ago(new Date(w.runnerSince).toISOString(), now)}` : "runner up" }

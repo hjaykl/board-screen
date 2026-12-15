@@ -1807,3 +1807,35 @@ test("t in the split's focused thread says the to-do came from its issue (DEV-16
   console.log(f)
   expect(f).toContain("New to-do for you in DEV · screen · from DEV-3: what to do")
 })
+
+test("a slow answer to t leaves a second t's form open with what it holds (DEV-160 review 2)", async () => {
+  const made = withTodos()
+  let answer = () => {}
+  const real = made.store.createTodo.bind(made.store)
+  made.store.createTodo = (...a) => new Promise((r) => (answer = () => r(real(...a))))
+  const s = await acting(made)
+  await s.press("t", ...letters("Slow"), "return", "escape", "t", ...letters("Second"))
+  await act(async () => answer())
+  // A key that would act if the form had closed (not q: quitting would end the test run).
+  const f = await s.press("x")
+  console.log(f)
+  expect(f).toContain("New to-do for you in DEV")
+  expect(f).toMatch(/\n Secondx +\n/)
+  s.end()
+})
+
+test("a slow answer to x leaves a second x's form open with its note (DEV-160 review 2)", async () => {
+  const made = withTodos()
+  let answer = () => {}
+  const real = made.actions.finishTodo.bind(made.actions)
+  made.actions.finishTodo = (...a) => new Promise((r) => (answer = () => r(real(...a))))
+  const s = await acting(made)
+  // The to-do DEV-2 waits on, then Renew the domain.
+  await s.press("j", "j", "x", "return", "escape", "j", "x", ...letters("paid"))
+  await act(async () => answer())
+  const f = await s.press("a")
+  console.log(f)
+  expect(f).toContain("Finish Renew the domain")
+  expect(f).toMatch(/\n paida +\n/)
+  s.end()
+})

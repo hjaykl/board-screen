@@ -43,6 +43,9 @@ export function useTodos(p: {
   /** Leaves `mode` once the board has answered, if Jacob is still in it: after esc and another key
    *  (c, a new issue's title) the answer must not close what he opened since. */
   const leave = (mode: Mode) => setMode((m) => (m === mode ? "normal" : m))
+  // Each x form opened or cancelled counts one, so an answer knows whether its form is still the one
+  // open: after esc and x on another to-do, the first one's answer leaves the second alone.
+  const opened = useRef(0)
 
   /** Where `t` makes one: in a thread, its issue's team and project (a sub-issue's parent's), saying
    *  it came from it; on a board, the filter's team and the board's project; else the first team. */
@@ -74,12 +77,15 @@ export function useTodos(p: {
     } finally {
       p.busy.current = false
     }
-    // He typed on meanwhile: that is the next one's, so the field stays open with it.
+    // As createIssue does: the form closes only while its field holds just what was sent. He typed on
+    // meanwhile: that is the next one's, so the field stays open with it. Anything else is another
+    // form (esc, then t again) or another field, left alone.
     const ta = newField.current
-    if (ta && ta.plainText !== raw && ta.plainText.startsWith(raw)) {
+    if (ta?.plainText === raw) leave("todo")
+    else if (ta?.plainText.startsWith(raw)) {
       ta.setText(ta.plainText.slice(raw.length))
       ta.gotoBufferEnd()
-    } else leave("todo")
+    }
     setNote({ text: `a to-do for you: ${made.title}${p.view.kind === "home" ? "" : " · gh shows it on Home"}` })
   }
 
@@ -88,14 +94,17 @@ export function useTodos(p: {
     const todo = finishing ? store.todo(finishing) : null
     if (p.busy.current) return
     if (!todo) return setMode("normal")
+    const mine = opened.current
     p.clearErr()
     p.busy.current = true
     setNote({ text: `finishing ${todo.title}` })
     const r = await p.actions.finishTodo(todo, finishField.current?.plainText ?? "").finally(() => (p.busy.current = false))
     // Not done: the watcher's error says why (the note would hide it), and the field keeps the note.
     if (!r.done) return setNote(null)
-    leave("finish")
-    setFinishing(null)
+    if (opened.current === mine) {
+      leave("finish")
+      setFinishing(null)
+    }
     setNote({ text: `done: ${todo.title}${finishedText(r.told)}` })
   }
 
@@ -116,10 +125,11 @@ export function useTodos(p: {
     /** x on `todo`'s row (null: the row isn't a to-do's). */
     startFinish: (todo: Todo | null) => {
       if (!todo) return setNote({ text: "x finishes a to-do: this row isn't one" })
+      opened.current++
       setFinishing(todo.id)
       setMode("finish")
     },
-    cancelFinish: () => (setMode("normal"), setFinishing(null)),
+    cancelFinish: () => (opened.current++, setMode("normal"), setFinishing(null)),
     /** T: all of Your to-dos, or the first few again. */
     toggleAll: () => {
       if (yours.length <= TODOS_SHOWN) return setNote({ text: yours.length ? "all your to-dos show already" : "no to-dos: t makes one" })

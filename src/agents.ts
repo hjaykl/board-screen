@@ -25,7 +25,7 @@ export type AgentRow = {
   agent: string
   cwd?: string
   tab?: string
-  since?: string // when Rex last saw its state change
+  since?: string // when Rex last heard from it (its status's updated_at): moves while it works, not only when its state changes
   resume?: { command?: string[]; trusted?: boolean }
 }
 export type Step = { done: boolean; text: string }

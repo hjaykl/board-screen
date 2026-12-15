@@ -33,12 +33,18 @@ export function turns(c: Ctx, now = Date.now()) {
     if (!block || c.posting.has(block)) continue
     const row = c.rows.get(block)
     const turnAt = c.store.labelOf(issue.id, TURN)
-    const what = judge({ turnAt, state: row ? (row.state ?? "idle") : "gone", since: row?.since, now })
+    const state = row ? (row.state ?? "idle") : "gone"
+    const what = judge({ turnAt, state, since: row?.since, now })
     // The worker started on its own while Jacob has its review: his notes from Hunk (gd), or words
     // typed in its tab. That asks for changes, so the issue goes back to In Progress.
     const his = hisReview(issue) && !c.merging.has(issue.id)
-    // Keyed by when Rex saw the turn start, so a refusal holds for that turn only (DEV-11393).
-    const opens = `turn-start:${issue.id}:${block}:${row?.since ?? ""}`
+    // A refused start holds for that turn only (DEV-11393), so it's keyed by the turn: Rex's since when
+    // this runner first saw it. Not the since now, which moves while the agent works (it's when Rex last
+    // heard from it); a turn goes on while blocked, and is over at done, error or a pane gone.
+    const seen = `${issue.id}:${block}`
+    if (state !== "working" && state !== "blocked") c.turnSeen.delete(seen)
+    else if (what === "start" && !c.turnSeen.has(seen)) c.turnSeen.set(seen, row?.since ?? "")
+    const opens = `turn-start:${seen}:${c.turnSeen.get(seen) ?? ""}`
     const opening = `mark that ${issue.key}'s agent is working`
     const key = replyKey(block, turnAt ?? "")
     if (what === "start" && his) c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now), status: "progress" }, ["review", "review.fix", ...WAITING])

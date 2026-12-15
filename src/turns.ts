@@ -8,7 +8,7 @@ export const TURN = "turn.at"
 export const TURN_ENDS_AFTER_GONE = 15000
 
 /** What to do about one agent at a look. `state` is its Rex state (or "gone": no pane), `since`
- *  when Rex last saw that state change.
+ *  when Rex last heard from it (set when its state changes, and moved again while it works).
  *   start  it works and no turn is open: open one now
  *   end    the open turn is over: post its reply, then close it
  *   null   nothing */
@@ -23,8 +23,8 @@ export function judge(o: { turnAt: string | null; state: string; since?: string;
   return over && o.since !== undefined && Date.parse(o.since) > at ? "end" : null
 }
 
-/** When a turn the runner opens on seeing the agent work (judge's "start") began: when Rex saw it
- *  start working (`since`), not when the runner looked. A turn ends at a done set after it began, and
+/** When a turn the runner opens on seeing the agent work (judge's "start") began: Rex's `since`
+ *  for it working (when Rex last heard from it, at or after its start), not when the runner looked. A turn ends at a done set after it began, and
  *  listing the agents takes a while, so an agent that finished during the look that saw it working
  *  used to get a turn dated after that done, one that never ended: no reply, the issue working until
  *  the agent next changed state. Now, when Rex gives no time (or one ahead of this clock). */

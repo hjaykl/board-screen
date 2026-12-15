@@ -94,6 +94,7 @@ export class Ctx {
   clearAt = new Map<string, number>() // Done issues whose clear-up was refused: when to try again
   told = new Set<string>() // done issues still waiting, told in their thread: <id>:<needs>
   refused = new Set<string>() // what the board will never take, said in the issue's thread: not tried again while this runs
+  turnSeen = new Map<string, string>() // <issue>:<block> → Rex's since when this runner first saw the turn it hasn't opened (DEV-11393)
   unmarked = new Map<string, number>() // failed starts the board couldn't be told of (start=failed): the issue's version then
   merging = new Set<string>() // issues being landed (approved), by ID
   landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there

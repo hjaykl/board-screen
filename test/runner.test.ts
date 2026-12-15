@@ -657,21 +657,31 @@ test("a turn that ends with nothing else opened still closes and waits for Jacob
   expect(store.labels("7").waiting).toBe("you")
 })
 
-test("a turn start the board refuses is said once and not tried again, but the agent's next turn opens (DEV-11393)", async () => {
+test("a turn start the board refuses is said once and not tried again that turn, though Rex's since moves; a later turn is its own (DEV-11393)", async () => {
   const store = new FakeStore([task("1", { status: "progress", agent: "claude", "rex.block": "block:a" })])
+  const label = store.board.label.bind(store.board)
+  let tries = 0
+  store.board.label = async (...a) => (tries++, label(...a))
   const r = new Runner(store, CONFIG, stateDir())
-  const working = (since: string): AgentRow[] => [{ block_id: "block:a", session_id: "s", state: "working", since, agent: "claude" }]
+  const row = (state: string, ms: number): AgentRow[] => [{ block_id: "block:a", session_id: "s", state, since: after(ms), agent: "claude" }]
+  const look = async (rows: AgentRow[], ms: number) => (await r.look(rows, t + ms), await Bun.sleep(5))
+  const notes = () => store.posted.filter((p) => p.labels?.kind === "refused").length
   store.board.refuse("label", "no such label")
-  await r.look(working(after(0)), t + 1000)
-  await Bun.sleep(5)
-  expect(store.posted.map((p) => p.labels?.kind)).toEqual(["refused"])
+  // One turn: Rex's since moves while it works (its updated_at), and a blocked spell is the same turn.
+  await look(row("working", 0), 1000)
+  await look(row("working", 1500), 2000)
+  await look(row("blocked", 2500), 3000)
+  await look(row("working", 3500), 4000)
+  expect([tries, notes()]).toEqual([1, 1])
+  // It ends; the next turn the agent starts by itself is tried, and said, on its own.
+  await look(row("done", 4500), 5000)
+  await look(row("working", 5500), 6000)
+  await look(row("working", 6500), 7000)
+  expect([tries, notes()]).toEqual([2, 2])
+  // And once the board takes it, a later turn opens.
   store.board.refuse("label", null)
-  await r.look(working(after(0)), t + 2000) // the same turn: not tried again
-  await Bun.sleep(5)
-  expect(store.labels("1")["turn.at"]).toBeUndefined()
-  await r.look([{ block_id: "block:a", session_id: "s", state: "done", since: after(3000), agent: "claude" }], t + 4000)
-  await r.look(working(after(5000)), t + 6000) // a turn it started by itself later
-  await Bun.sleep(5)
-  expect(store.labels("1")["turn.at"]).toBe(after(5000))
-  expect(store.posted).toHaveLength(1)
+  await look(row("done", 7500), 8000)
+  await look(row("working", 8500), 9000)
+  expect(store.labels("1")["turn.at"]).toBe(after(8500))
+  expect([tries, notes()]).toEqual([3, 2])
 })

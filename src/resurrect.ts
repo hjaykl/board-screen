@@ -9,7 +9,7 @@
 // Pure: test/resurrect.test.ts.
 
 import type { Reply } from "./model"
-import { KINDS } from "./labels"
+import { KINDS, labelFits } from "./labels"
 
 /** The flags that carry a conversation's ID, by agent. */
 const ID_FLAGS = ["--resume", "-r", "--session"]
@@ -30,6 +30,17 @@ export function resumeCommand(record: { command?: string[] } | null | undefined)
   const out = [program, c[i]!, id]
   for (let k = 1; k < c.length - 1; k++) if (KEEP_FLAGS.includes(c[k]!)) out.push(c[k]!, c[k + 1]!)
   return out
+}
+
+/** The `resume` label for a command, as JSON, or null when even its shortest form won't fit a label
+ *  (DEV-11367). Cutting it would break it, so a command too long for one keeps only the program and
+ *  its conversation (it resumes without the model and effort flags it ran with). */
+export function resumeLabel(command: string[]): string | null {
+  for (const c of [command, command.slice(0, 3)]) {
+    const label = JSON.stringify(c)
+    if (labelFits(label)) return label
+  }
+  return null
 }
 
 /** The `resume` label's command, or null when it has none or it doesn't parse. */

@@ -15,7 +15,7 @@
 // once, as put() brings it, where the live feed would bring it a moment later.
 
 import { BoardError, type Board, type ClaimedTask, type MessageView } from "@vercel/board"
-import type { Label } from "../src/labels"
+import { labelFits, type Label } from "../src/labels"
 import { toIssue, toReply, type Issue, type Reply, type Team } from "../src/model"
 import { Store } from "../src/store"
 
@@ -83,6 +83,12 @@ export const reply = (id: string, text: string, labels: Labels = {}, o: Partial<
 
 /** An error of the board's own, as its client throws it. */
 const refusal = (code: string, why: string, status: number) => new BoardError(code, why, status, { origin: "board" })
+
+/** Refuses, as the board does, a label value over 256 characters or with a control character
+ *  (DEV-11367): a runner write that would be refused for real is refused here too. */
+function checkLabels(labels: Labels | undefined) {
+  for (const [k, v] of Object.entries(labels ?? {})) if (!labelFits(v)) throw refusal("invalid_request", `label ${k}: a label value is at most 256 characters, with no control character`, 400)
+}
 
 /** A write the board took, as it was asked. */
 export type Write =
@@ -177,6 +183,7 @@ export class FakeBoard implements Client {
 
   async label(id: string, { set = {}, unset = [] }: { set?: Record<string, string>; unset?: string[] }) {
     this.check("label")
+    checkLabels(set)
     const labels = { ...this.root(id).labels, ...set }
     for (const k of unset) delete labels[k]
     this.set(id, { labels })
@@ -187,6 +194,7 @@ export class FakeBoard implements Client {
   async reply(id: string, input: string | { text: string; labels?: Labels; id?: string }) {
     this.check("reply")
     const o = typeof input === "string" ? { text: input } : input
+    checkLabels(o.labels)
     const had = o.id ? this.keys.get(`reply ${o.id}`) : undefined
     if (had) return had
     this.root(id)
@@ -205,6 +213,7 @@ export class FakeBoard implements Client {
 
     create: async (channel: string, o: { text: string; labels?: Labels; needs?: string[]; id?: string }) => {
       this.check("create")
+      checkLabels(o.labels)
       const had = o.id ? this.keys.get(`create ${o.id}`) : undefined
       if (had) return { task: this.root(had.id) }
       const id = String(this.nextId++)

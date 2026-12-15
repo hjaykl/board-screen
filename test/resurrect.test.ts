@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { Reply } from "../src/model"
-import { catchUp, choiceFor, doneBrief, doneHint, doneLine, doneWhere, followUpText, onWrite, parseResume, resumeCommand, resumeShell, stoppedLine, stoppedQuestion, unsent } from "../src/resurrect"
+import { catchUp, choiceFor, doneBrief, doneHint, doneLine, doneWhere, followUpText, onWrite, parseResume, resumeCommand, resumeLabel, resumeShell, stoppedLine, stoppedQuestion, unsent } from "../src/resurrect"
 import { reply } from "./fakes"
 
 test("a claude pane's resume record gives its command: the conversation, its model and effort", () => {
@@ -24,6 +24,17 @@ test("no resume record, or one without a conversation ID, gives nothing to resum
   expect(resumeCommand({ command: ["claude", "--resume"] })).toBeNull()
   expect(resumeCommand({ command: ["claude", "--resume", "--model", "opus"] })).toBeNull()
   expect(resumeCommand({ command: ["pi", "--model", "x"] })).toBeNull()
+})
+
+test("a resume command too long for a label keeps only its conversation, and one too long even so is none (DEV-11367)", () => {
+  const c = ["claude", "--resume", "id1", "--model", "m".repeat(300)]
+  expect(resumeLabel(c.slice(0, 3))).toBe(JSON.stringify(["claude", "--resume", "id1"]))
+  expect(resumeLabel(["claude", "--resume", "id1", "--model", "opus"])).toBe(JSON.stringify(["claude", "--resume", "id1", "--model", "opus"]))
+  expect(resumeLabel(c)).toBe(JSON.stringify(["claude", "--resume", "id1"]))
+  expect(resumeLabel(["claude", "--resume", "i".repeat(300)])).toBeNull()
+  // JSON escapes a line break, but not every control character
+  expect(resumeLabel(["claude", "--resume", "a\nb"])).toBe(JSON.stringify(["claude", "--resume", "a\nb"]))
+  expect(resumeLabel(["claude", "--resume", "a\x85b"])).toBeNull()
 })
 
 test("the resume label round-trips, and a bad one is nothing", () => {

@@ -7,7 +7,7 @@ import { leftoverText, mayClear, RETRY_EVERY } from "../leftover"
 import { firstLine, type Issue } from "../model"
 import * as worktrees from "../worktrees"
 import { type Ctx } from "./context"
-import { AFTER_DONE, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, REVIEW_BLOCK, REVIEW_LABELS, REX_BLOCK, SEEN, TURN, TURN_NOTE, WAITING, WAITING_LABELS, type Label } from "../labels"
+import { AFTER_DONE, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, REVIEW_BLOCK, REVIEW_LABELS, REX_BLOCK, SEEN, TURN, TURN_NOTE, WAITING, WAITING_LABELS, labelText, type Label } from "../labels"
 
 /** Clears up after a Done issue that still holds its agent's tab, or whose clear-up was refused,
  *  and after a canceled one that still holds an agent's or a reviewer's tab (DEV-10407)
@@ -94,7 +94,7 @@ export async function clearUp(c: Ctx, issue: Issue, repo: string) {
 async function staysBehind(c: Ctx, issue: Issue, what: string, err: Error) {
   c.clearAt.set(issue.id, Date.now() + RETRY_EVERY)
   const no = err instanceof worktrees.NotRemovable ? err : null
-  const why = (no?.why ?? `${what}: ${firstLine(err.message)}`).slice(0, 200)
+  const why = labelText(no?.why ?? `${what}: ${firstLine(err.message)}`, 200)
   const had = c.store.labelOf(issue.id, LEFTOVER)
   if (had === why) return
   const status = issue.status === "canceled" ? "canceled" : "done"

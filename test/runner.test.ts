@@ -214,6 +214,26 @@ test("the runner copies a running agent's resume record onto its issue, once", a
   expect(store.labelled).toHaveLength(1)
 })
 
+test("a resume command too long for a label is said once in the thread, and an older one dropped (DEV-11367)", async () => {
+  const store = new FakeStore([task("7", { status: "progress", agent: "claude", "rex.block": "block:a", resume: JSON.stringify(["claude", "--resume", "old-conv"]) })])
+  const r = new Runner(store, CONFIG, stateDir())
+  const rows = [{ block_id: "block:a", session_id: "s", state: "idle", agent: "claude", resume: { command: ["claude", "--resume", "c".repeat(300)] } }]
+  await r.look(rows)
+  await r.look(rows)
+  await Bun.sleep(0)
+  expect(store.labels("7").resume).toBeUndefined()
+  expect(store.posted.map((p) => [p.text, p.labels?.kind])).toEqual([["Couldn't keep how DEV-7's agent is resumed: its command is longer than a label holds. If its tab closes it can't be resurrected, only re-assigned.", "refused"]])
+})
+
+test("a long model name is dropped from the resume label rather than the label refused (DEV-11367)", async () => {
+  const store = new FakeStore([task("7", { status: "progress", agent: "claude", "rex.block": "block:a" })])
+  const r = new Runner(store, CONFIG, stateDir())
+  await r.look([{ block_id: "block:a", session_id: "s", state: "idle", agent: "claude", resume: { command: ["claude", "--resume", "conv-a", "--model", "m".repeat(300)] } }])
+  await Bun.sleep(0)
+  expect(store.labels("7").resume).toBe(JSON.stringify(["claude", "--resume", "conv-a"]))
+  expect(store.posted).toEqual([])
+})
+
 test("resurrecting an agent with no conversation to resume fails, saying re-assign", async () => {
   const store = new FakeStore([task("7", { status: "progress", agent: "pi", "rex.block": "block:gone" })])
   const r = new Runner(store, CONFIG, stateDir(), undefined, { paneExists: async () => false })
@@ -604,6 +624,20 @@ test("a pi turn ends at pi's done, though Rex shows no state while it works", as
   await r.tick()
   expect(store.posted.map((p) => [p.text, p.labels?.author])).toEqual([["DONE 2", "pi"]])
   expect(store.labels("8")["turn.at"]).toBeUndefined()
+})
+
+test("an agent waiting at a long question in its tab is marked stuck, the question on one line that fits (DEV-11367)", async () => {
+  const store = new FakeStore([task("8", { status: "progress", agent: "claude", "rex.block": "block:q", "turn.at": at })])
+  const question = "Do you want to run this command?\n\n  " + "npm test ".repeat(60) + "\n\n❯ 1. Yes\n  2. No"
+  const row: AgentRow = { block_id: "block:q", session_id: "s", agent: "claude", state: "blocked", since: new Date(Date.now() - 10 * 60_000).toISOString(), msg: question }
+  const r = new Runner(store, CONFIG, stateDir(), undefined, { listAgents: async () => [row], waits: [] })
+  await r.tick()
+  await Bun.sleep(0)
+  const msg = store.labels("8")["stuck.msg"]!
+  expect(store.labels("8").stuck).toBe("blocked")
+  expect(msg.startsWith("Do you want to run this command? npm test npm test")).toBe(true)
+  expect(msg.length).toBeLessThanOrEqual(256)
+  expect(store.posted).toEqual([])
 })
 
 test("a step of the look that fails is named, and the steps after it still run", async () => {

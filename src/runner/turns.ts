@@ -5,10 +5,10 @@
 // running agent's resume record on its issue (DEV-96), since Rex forgets it with the pane.
 
 import { hisReview, type Issue } from "../model"
-import { resumeCommand } from "../resurrect"
+import { resumeCommand, resumeLabel } from "../resurrect"
 import { asks } from "../stuck"
 import { judge, openedAt, replyKey } from "../turns"
-import { forGood } from "../writes"
+import { forGood, whyOf } from "../writes"
 import { refusal, waitsForYou, type Ctx } from "./context"
 import { landWaiting } from "./landing"
 import { ASKED, AUTHOR, RESUME, REVIEW, REVIEW_FIX, STATUS, TURN, TURN_NOTE, WAITING_LABELS } from "../labels"
@@ -21,9 +21,23 @@ export function keepResume(c: Ctx) {
     const row = block ? c.rows.get(block) : undefined
     const command = row ? resumeCommand(row.resume) : null
     if (!command) continue
-    const label = JSON.stringify(command)
-    if (c.store.labelOf(issue.id, RESUME) !== label) c.mark(issue, `resume:${issue.id}:${label}`, `keep how ${issue.key}'s agent is resumed`, { [RESUME]: label })
+    const label = resumeLabel(command)
+    const had = c.store.labelOf(issue.id, RESUME)
+    if (label === null) tooLong(c, issue, had)
+    else if (had !== label) c.mark(issue, `resume:${issue.id}:${label}`, `keep how ${issue.key}'s agent is resumed`, { [RESUME]: label })
   }
+}
+
+/** Its agent's resume command won't fit a label even without its flags (DEV-11367): said once in
+ *  its thread, and a resume label left from an earlier conversation goes, since resurrecting would
+ *  bring back that one. Re-assigning still works. */
+function tooLong(c: Ctx, issue: Issue, had: string | null) {
+  const key = `resume:${issue.id}:too-long`
+  if (had !== null) c.mark(issue, `${key}:unset`, `drop ${issue.key}'s old resume command`, {}, [RESUME])
+  if (c.refused.has(key)) return
+  c.refused.add(key)
+  const text = `Couldn't keep how ${issue.key}'s agent is resumed: its command is longer than a label holds. If its tab closes it can't be resurrected, only re-assigned.`
+  void c.tellRefused(issue, key, text).catch((e) => c.fail(`couldn't note in ${issue.key}'s thread that its resume command is too long: ${whyOf(e)}`))
 }
 
 /** Starts and ends each worker's turn: one opens when Rex sees its agent working with none open, and

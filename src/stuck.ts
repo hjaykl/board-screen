@@ -14,7 +14,7 @@
 // Pure: test/stuck.test.ts.
 
 import type { Status } from "./model"
-import { STUCK, STUCK_AT, STUCK_KINDS, STUCK_LABELS, STUCK_MSG, type Label } from "./labels"
+import { labelText, STUCK, STUCK_AT, STUCK_KINDS, STUCK_LABELS, STUCK_MSG, type Label } from "./labels"
 
 export type StuckKind = (typeof STUCK_KINDS)[number]
 export type Stuck = { kind: StuckKind; at: string; msg: string | null }
@@ -81,10 +81,12 @@ export function stuckNow(f: StuckFacts): { kind: StuckKind; msg?: string } | nul
 }
 
 /** The labels to write so the issue says what `now` says, or null when it already does. stuck.at
- *  stays while the kind does (a question's words may change under it). */
+ *  stays while the kind does (a question's words may change under it). The question is as Rex gives
+ *  it, any length and lines, so it's made to fit a label (DEV-11367), before comparing with the one
+ *  written. */
 export function stuckLabels(had: { kind: string | null; msg: string | null }, now: { kind: StuckKind; msg?: string } | null, at: string): { set: Record<string, string>; unset: readonly Label[] } | null {
   if (!now) return had.kind !== null ? { set: {}, unset: STUCK_LABELS } : null
-  const msg = now.msg ?? null
+  const msg = labelText(now.msg ?? "") || null
   if (had.kind === now.kind && had.msg === msg) return null
   const set: Record<string, string> = { [STUCK]: now.kind, ...(msg ? { [STUCK_MSG]: msg } : {}) }
   if (had.kind !== now.kind) set[STUCK_AT] = at

@@ -18,7 +18,7 @@ import { ISSUE_CLI, waitsForYou, yourReview, type Ctx } from "./context"
 import { clearUp } from "./clear-up"
 import { toAgent } from "./messages"
 import { toTeam } from "./reviews"
-import { APPROVED_DROP, APPROVED_FAILS, APPROVED_LABELS, AUTHOR, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, WAITING_LABELS, WHY, type Label } from "../labels"
+import { APPROVED_DROP, APPROVED_FAILS, APPROVED_LABELS, AUTHOR, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
 
 /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
  *  over, its reply posted or its tab gone. One cleared by Jacob's standing approval is his again
@@ -140,7 +140,7 @@ async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by:
   const fails = (Number(c.store.labelOf(issue.id, APPROVED_FAILS)) || 0) + 1
   const then = afterFailure({ approved: !!c.standing(issue), agentReview: c.stagesFor(issue).agent, fails })
   const where = !workers ? "It stays in your review: approve again once that's sorted." : afterNotLanded(then, running ? (issue.agent ?? "its agent") : null)
-  await c.note(issue, `**${approvedBy(by)}, but it didn't merge**: ${e.message}. Nothing landed. ${where}${out}`, { [AUTHOR]: "runner", [KIND]: KINDS.mergeFailed, [WHY]: e.message.slice(0, 200) })
+  await c.note(issue, `**${approvedBy(by)}, but it didn't merge**: ${e.message}. Nothing landed. ${where}${out}`, { [AUTHOR]: "runner", [KIND]: KINDS.mergeFailed, [WHY]: labelText(e.message, 200) })
   c.log(`${issue.key} didn't land: ${e.message}`)
   const now = new Date().toISOString()
   // His to sort out even where his review is off: there's no one else.

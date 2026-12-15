@@ -3,6 +3,13 @@
 The board is the state: everything the screen shows and the runner needs after a restart is a
 label on an issue's task or a reply in its thread. This is the whole vocabulary.
 
+A label's value is at most 256 characters on one line: the board refuses a longer one, or one with a
+line break or other control character. Text the runner takes from elsewhere is made to fit
+(`labelText` in `src/labels.ts`): `stuck.msg`, `why` on a failed landing and `leftover` are one line,
+cut with `…` (the last two at 200). `resume` can't be cut, so a command too long for it loses its
+model and effort flags, and one too long even then isn't kept: the issue's thread says it can only
+be re-assigned (DEV-11367).
+
 | Thing | Is |
 | --- | --- |
 | a team | a channel in the config |
@@ -15,7 +22,7 @@ label on an issue's task or a reply in its thread. This is the whole vocabulary.
 | a sub-issue | label `parent=<id>` (`DEV-90` works too); it takes its parent's project, repo (where its agent works, lands and is diffed) and Rex session when it has none of its own |
 | where its agent works | label `repo=<name>`, a folder from `repos`; else `cwd`. A name the config hasn't, or whose folder is gone, isn't sent to `cwd`: its start is refused (`start=failed`), and a landing or a hand-off's reviewer comes to Jacob, each with a reply labelled `author=runner`, `kind=repo-missing` saying why ([Where an agent runs](agents.md#where-an-agent-runs)) |
 | its assignee | label `agent=<profile>` (`A`); its agent once started, `rex.block=<pane>`; `start=failed` when its last start failed |
-| its agent's conversation | label `resume`: the command that resumes it (`["claude","--resume","<id>"]`, plus the model and effort it ran with), copied from Rex's resume record while its pane is open; `sent.upto`: the board ID of the last of Jacob's replies it was sent |
+| its agent's conversation | label `resume`: the command that resumes it (`["claude","--resume","<id>"]`, plus the model and effort it ran with, when they fit), copied from Rex's resume record while its pane is open; `sent.upto`: the board ID of the last of Jacob's replies it was sent |
 | its branch | label `branch=issue-<n>`, checked out in the agent's worktree |
 | Jacob's move | labels `waiting=you` and `waiting.at` (set when an agent's turn ends; cleared when he writes, moves it to done, or, on a Done issue, opens its thread) |
 | a Done issue's agent was resurrected | label `back=yes` (Jacob wrote to it), so its answers come to Needs you; `seen.at`: when he last saw one or wrote. All gone once it's cleared up ([Writing to a Done issue](agents.md#writing-to-a-done-issue)) |

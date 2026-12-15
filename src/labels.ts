@@ -7,6 +7,9 @@
 // only Labels to unset, so a group spelt as one label (`...APPROVED` for `...APPROVED_LABELS`, which
 // unsets labels `a`, `p`, …) doesn't compile.
 //
+// What a value may hold is here too (labelText, labelFits): the board refuses one over 256 characters
+// or with a line break, so text from elsewhere is made to fit where it becomes a label (DEV-11367).
+//
 // Pure, and imported by the runner and the screen alike, so it imports nothing.
 
 // ---- an issue's labels
@@ -162,3 +165,23 @@ export const AFTER_DONE = [BACK, SEEN, LEFTOVER, LEFTOVER_AT] as const
 
 /** A label's name, as the store's writes take it to unset. */
 export type Label = typeof import("./labels") extends infer M ? Extract<M[keyof M], string> : never
+
+// ---- a label's value
+
+/** The most characters a label's value holds: the board refuses a longer one (DEV-11367). */
+export const LABEL_MAX = 256
+
+/** Whether the board takes `value` as a label's value: at most LABEL_MAX characters, and no control
+ *  character (a line break among them) or lone surrogate. */
+export const labelFits = (value: string) => value.length <= LABEL_MAX && !/[\p{Cc}\p{Cs}]/u.test(value)
+
+/** Text from elsewhere (a question Rex saw in a tab, an error) as a label's value the board takes
+ *  (DEV-11367): one line, each run of spaces, line breaks and other control characters one space, cut
+ *  to `max` characters with "…" (never through a character's surrogate pair). Empty when nothing is
+ *  left. For text that would break if cut (a command), check labelFits instead. */
+export function labelText(text: string, max = LABEL_MAX): string {
+  const line = text.replace(/[\p{Cc}\s]+/gu, " ").replace(/\p{Cs}/gu, "").trim()
+  if (line.length <= max) return line
+  const cut = line.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")
+  return `${cut.trimEnd()}…`
+}

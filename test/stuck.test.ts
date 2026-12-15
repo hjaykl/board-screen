@@ -117,6 +117,18 @@ test("the labels: set with stuck.at when it gets stuck, kept while it stays, gon
   expect(stuckLabels({ kind: "blocked", msg: "trust this folder" }, { kind: "blocked", msg: "allow Bash?" }, at)).toEqual({ set: { stuck: "blocked", "stuck.msg": "allow Bash?" }, unset: [] })
 })
 
+test("a question too long for a label, or on several lines, is written as one that fits, and not again (DEV-11367)", () => {
+  const question = "Do you want to make this edit to src/runner.ts?\n❯ 1. Yes\n  2. No\n" + "x".repeat(400)
+  const change = stuckLabels({ kind: null, msg: null }, { kind: "blocked", msg: question }, at)!
+  const msg = change.set["stuck.msg"]!
+  expect(msg.startsWith("Do you want to make this edit to src/runner.ts? ❯ 1. Yes 2. No x")).toBe(true)
+  expect(msg.length).toBeLessThanOrEqual(256)
+  expect(msg).not.toContain("\n")
+  expect(stuckLabels({ kind: "blocked", msg }, { kind: "blocked", msg: question }, at)).toBeNull()
+  // a question that's only spaces is none
+  expect(stuckLabels({ kind: null, msg: null }, { kind: "blocked", msg: " \n " }, at)).toEqual({ set: { stuck: "blocked", "stuck.at": at }, unset: ["stuck.msg"] })
+})
+
 test("what the row and the card say", () => {
   const now = t
   expect(stuckText({ kind: "working", msg: null }, { turnAt: ago(75 * MIN), now })).toBe("working 75 min")

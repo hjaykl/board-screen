@@ -1,12 +1,22 @@
 // A stand-in for a new version's runner, for test/update.test.ts: takes the lock over from the old
 // runner (BOARD_RUNNER_TAKEOVER) as runner-main does, then writes a heartbeat as the runner does,
-// behaving as `mode` says: clean, error (its looks fail), crash (it dies), never (never takes the lock).
+// behaving as `mode` says: clean, error (its looks fail), crash (it dies), never (never takes the lock),
+// lacking (the real Runner over a fake board, whose dotfiles check finds something missing, DEV-10490).
+import { join } from "node:path"
 import { runnerPid, writeStatus } from "../../src/requests"
+import { Runner } from "../../src/runner"
 import { holdLock } from "../../src/start"
+import { FakeStore } from "../fakes"
 
 const [dir, mode] = process.argv.slice(2) as [string, string]
 if (mode === "never") setInterval(() => {}, 1000)
-else {
+else if (mode === "lacking") {
+  if (!holdLock(dir, undefined, Number(process.env.BOARD_RUNNER_TAKEOVER) || undefined)) process.exit(1)
+  const dotfiles = () => Bun.sleep(300).then(() => ["hunk-open on the PATH"]) // once the old one has seen the lock move
+  const runner = new Runner(new FakeStore([]), { profiles: {}, reviewer: "reviewer", repos: {}, cwd: dir }, dir, join(dir, "wt"), { listAgents: async () => [], waits: [], dotfiles, ownsLock: () => runnerPid(dir) === process.pid })
+  await runner.run()
+  process.exit(0)
+} else {
   const from = Number(process.env.BOARD_RUNNER_TAKEOVER) || undefined
   if (!holdLock(dir, undefined, from)) process.exit(1)
   const since = Date.now()

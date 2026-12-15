@@ -1,7 +1,8 @@
 // The runner's check of what it needs from the dotfiles (DEV-10490): what is missing, by name; the
-// runner's error, heartbeat and tab; and the table in docs/architecture.md naming each thing checked.
+// runner's tab and heartbeat (not its error); and docs/architecture.md's table and rex/*.lua's calls
+// matching what is checked.
 import { expect, test } from "bun:test"
-import { mkdtempSync, readFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { CLI_COMMANDS, LIB_FUNCTIONS, missingFromDotfiles, missingText, SPAWN_ACTION, type Probe } from "../src/dotfiles"
@@ -36,9 +37,12 @@ test("lib.lua is asked for every function rex/*.lua calls", async () => {
   let asked: readonly string[] = []
   await missingFromDotfiles(all({ libLacks: async (names) => ((asked = names), []) }))
   const called = new Set<string>()
-  for (const f of ["agents", "answer", "foreground", "resume"]) {
-    for (const m of readFileSync(join(import.meta.dir, `../rex/${f}.lua`), "utf8").matchAll(/\blib\.(\w+)\s*\(/g)) called.add(m[1]!)
+  const scripts = readdirSync(join(import.meta.dir, "../rex")).filter((f) => f.endsWith(".lua"))
+  expect(scripts).toContain("resume.lua")
+  for (const f of scripts) {
+    for (const m of readFileSync(join(import.meta.dir, "../rex", f), "utf8").matchAll(/\blib\.(\w+)\s*\(/g)) called.add(m[1]!)
   }
+  expect(called.size).toBeGreaterThan(4)
   expect([...called].filter((n) => !asked.includes(n))).toEqual([])
 })
 
@@ -46,12 +50,14 @@ test("when Rex can't answer, nothing is known: it throws rather than call things
   await expect(missingFromDotfiles(all({ actions: async () => Promise.reject(new Error("rex: timeout")) }))).rejects.toThrow("rex: timeout")
 })
 
-test("docs/architecture.md's table names everything the check looks for", () => {
+test("docs/architecture.md's table and the check name the same things", () => {
   const doc = readFileSync(join(import.meta.dir, "../docs/architecture.md"), "utf8")
-  const table = doc.slice(doc.indexOf("## What it needs from the dotfiles"), doc.indexOf("## What the runner loads"))
-  for (const n of LIB_FUNCTIONS) expect(table).toContain(`lib.${n}`)
-  for (const c of CLI_COMMANDS) expect(table).toContain(`cmd=${c}`)
-  expect(table).toContain(SPAWN_ACTION)
+  const section = doc.slice(doc.indexOf("## What it needs from the dotfiles"), doc.indexOf("## What the runner loads"))
+  const table = section.split("\n").filter((l) => l.startsWith("|")).join("\n")
+  const names = (re: RegExp) => [...new Set([...table.matchAll(re)].map((m) => m[1]!))].sort()
+  expect(names(/`lib\.(\w+)/g)).toEqual([...LIB_FUNCTIONS].sort())
+  expect(names(/`cmd=(\w+)`/g)).toEqual([...CLI_COMMANDS].sort())
+  expect(names(/the `(\w+)` action/g)).toEqual([SPAWN_ACTION])
   expect(table).toContain("HUNK_AGENT")
 })
 
@@ -61,13 +67,21 @@ const runner = (dotfiles: () => Promise<string[]>) => {
   return { r, dir }
 }
 
-test("the runner says what the dotfiles lack, as its error and in its heartbeat for the screen", async () => {
+test("the runner says what the dotfiles lack in its tab and its heartbeat, not as its error", async () => {
   const { r, dir } = runner(async () => ["lib.spawn", "hunk-open on the PATH"])
-  expect(await r.checkDotfiles()).toBe(true)
-  expect(r.lastError).toBe(missingText(["lib.spawn", "hunk-open on the PATH"]))
-  expect(r.lastError).toContain("lib.spawn, hunk-open on the PATH")
+  const said: string[] = []
+  const err = console.error
+  console.error = (line: string) => void said.push(line)
+  try {
+    expect(await r.checkDotfiles()).toBe(true)
+  } finally {
+    console.error = err
+  }
+  expect(said.join("\n")).toContain(missingText(["lib.spawn", "hunk-open on the PATH"]))
+  // A trial fails a new version on any error (src/update.ts): this fault isn't the new version's (review 1).
+  expect(r.lastError).toBeNull()
   await r.tick()
-  expect(readStatus(dir)?.missing).toEqual(["lib.spawn", "hunk-open on the PATH"])
+  expect(readStatus(dir)).toMatchObject({ error: null, missing: ["lib.spawn", "hunk-open on the PATH"] })
 })
 
 test("with nothing missing it says nothing, and the heartbeat says none", async () => {
@@ -86,5 +100,6 @@ test("a check Rex couldn't answer isn't an error and calls nothing missing: it's
   await r.tick()
   expect(readStatus(dir)?.missing).toEqual([])
   expect(await r.checkDotfiles()).toBe(true)
-  expect(r.lastError).toContain("lib.spawn")
+  await r.tick()
+  expect(readStatus(dir)?.missing).toEqual(["lib.spawn"])
 })

@@ -76,8 +76,16 @@ test("the top line: down, starting and failing everywhere; up only on Home", () 
   // The dotfiles lack what it calls (DEV-10490): said on every view while that runner runs.
   const lacking = { ...up, runnerMissing: ["lib.spawn", "Rex's agent_spawn action"] }
   for (const home of [true, false]) expect(runnerMark(lacking, home, now)).toEqual({ text: "◌ dotfiles lack lib.spawn, Rex's agent_spawn action · gr checks again", bad: true })
-  expect(runnerMark({ ...lacking, runner: "failing", runnerFailing: "rex: timeout" }, true)?.text).toBe("◌ runner failing: rex: timeout · gr restarts")
+  // Failing because of it (a lib.lua without `agents` fails every look): the name stays (review 1).
+  expect(runnerMark({ ...lacking, runner: "failing", runnerFailing: "couldn't list agents: …" }, false)?.text).toBe("◌ runner failing: dotfiles lack lib.spawn, Rex's agent_spawn action · gr checks again")
   expect(runnerMark({ ...up, runnerMissing: [] }, false, now)).toBeNull()
+  // Cut to the room the line leaves it, as a failing runner's error is (DEV-10160).
+  expect(runnerMark(lacking, false, now, 40)).toEqual({ text: "◌ dotfiles lack something", bad: true })
+  expect(runnerMark(lacking, false, now, 50)?.text).toMatch(/^◌ dotfiles lack lib\.spawn, .*… · gr checks again$/)
+  expect(Bun.stringWidth(runnerMark(lacking, false, now, 50)!.text)).toBeLessThanOrEqual(50)
+  expect(runnerMark(lacking, false, now, 30)).toEqual({ text: "◌ dotfiles lack something", bad: true })
+  expect(runnerMark(lacking, false, now, 12)).toEqual({ text: "◌ dotfiles", bad: true })
+  expect(runnerMark({ ...lacking, runner: "failing", runnerFailing: "x" }, false, now, 20)).toEqual({ text: "◌ runner failing", bad: true })
 })
 
 // A closed tab sends the runner SIGHUP and Rex kills it within seconds, so it can't wait to notice

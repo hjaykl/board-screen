@@ -181,10 +181,14 @@ These are used by path or name, unversioned, so a rename there breaks the runner
 **Checked when the runner starts** (DEV-10490, `src/dotfiles.ts`): the first four rows, by name (lib.lua
 loads and has those functions, through `rex/needs.lua`; cli.lua has those commands; Rex offers the
 action; a `hunk-open` on the PATH mentions `HUNK_AGENT`). Only that each is there, not that it works.
-What is missing is said in the runner's tab, as its error, and on the screen's top line (`◌ dotfiles
-lack lib.spawn · gr checks again`) while that runner runs; a check Rex can't answer is asked again
-30 s later. A new call into the dotfiles goes in this table and in `src/dotfiles.ts`;
-`test/dotfiles.test.ts` fails when this table, or `rex/*.lua`'s calls, name something it doesn't check.
+What is missing is said in the runner's tab and kept in its heartbeat (`missing`), which the screen's
+top line shows (`◌ dotfiles lack lib.spawn · gr checks again`) while that runner runs, failing or
+not: a lib.lua without `agents` fails every look, and the name is still what the line says. It is
+not the runner's error, since a trial fails a new version on any error and this fault isn't the new
+version's. A check Rex can't answer is asked again 30 s later. A new call into the dotfiles goes in
+this table and in `src/dotfiles.ts`: `test/dotfiles.test.ts` fails when this table's `lib.*`
+functions, `cmd=` commands and action differ from what the check looks for, or when a script in
+`rex/` calls a `lib.*` function it doesn't check.
 
 `rex/resume.lua` passes its resume line to `lib.spawn` as `command`. A `lib.lua` from before that option
 ignores it, so the script then replaces its own copy of `lib.spawn_command`, as it used to: the
@@ -229,7 +233,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `land.test.ts`, `worktrees.test.ts` | landing and worktrees, with real git in temporary repos |
 | `start.test.ts`, `supervise.test.ts`, `update.test.ts` | starting, stopping and restarting the runner and its tab, the supervisor, self-update (real processes from `test/fixtures/`, a fake `rex` that keeps what it was asked) |
 | `frames.test.tsx`, `field-frames.test.tsx`, `refused-frames.test.tsx`, `copy.test.tsx` | what the screen draws, as text frames; what it keeps when the board refuses a write; copying |
-| `dotfiles.test.ts` | the runner's check of the dotfiles at start: what is missing, its error and heartbeat, and that this doc's table and `rex/*.lua`'s calls are all checked |
+| `dotfiles.test.ts` | the runner's check of the dotfiles at start: what is missing, its tab and heartbeat (not its error), and that this doc's table and `rex/*.lua`'s calls match what is checked |
 | `deliver.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery, the Watcher and Jacob's actions (`Actions`), the isolation itself. The Watcher takes its listing of panes as `WatcherDeps`: its tests drive `look()` with a fake one, or take the panes with `see(rows)` (the look's second half) |
 
 `test/seed.ts` and `test/peek.ts` are scripts, not tests: they fill and read the `test/screen`

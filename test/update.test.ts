@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
 import { checkoutAt, pin, pinned, prepareNext, slots } from "../src/checkout"
-import { lock, readUpdate, runnerPid, unlock, writeUpdate } from "../src/requests"
+import { lock, readStatus, readUpdate, runnerPid, unlock, writeUpdate } from "../src/requests"
 import { closeOldTab, ownCheckout, SCREEN_ONLY, SelfUpdate, touchesRunner, touchesScreen, tryHandover, type Updatable } from "../src/update"
 import { runnerAlerts } from "../src/watch"
 
@@ -114,6 +114,17 @@ for (const [mode, why] of [
     unlock(dir)
   })
 }
+
+test("a new version whose dotfiles check finds something missing still passes its trial: that fault isn't its own", async () => {
+  const dir = fresh()
+  expect(lock(dir)).toBe(true)
+  const procs: { pid: number }[] = []
+  const r = await tryHandover({ dir, to: "new2", from: "old2", start: starter(dir, "lacking", "new2", procs), ...fast })
+  expect(r.ok).toBe(true)
+  expect(readStatus(dir)).toMatchObject({ error: null, missing: ["hunk-open on the PATH"] })
+  process.kill(runnerPid(dir)!, "SIGTERM")
+  for (const p of procs) await (p as unknown as { exited: Promise<number> }).exited
+})
 
 test("a tab that won't open: it fails at once, and the lock never left", async () => {
   const dir = fresh()

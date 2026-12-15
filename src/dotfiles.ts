@@ -49,7 +49,8 @@ export async function missingFromDotfiles(p: Probe): Promise<string[]> {
   return out
 }
 
-/** The runner's error when something is missing: what, and that the runner carries on without it. */
+/** What the runner's tab says when something is missing: what, and that it carries on without it. Not
+ *  its error (src/runner.ts checkDotfiles): the heartbeat's `missing` is what the screen shows. */
 export const missingText = (missing: string[]) => `the dotfiles lack what the runner calls: ${missing.join(", ")} (docs/architecture.md); what uses them will fail until they're back`
 
 const HERE = new URL("..", import.meta.url).pathname

@@ -127,6 +127,12 @@ export class Ctx {
     this.errorAt = Date.now()
     console.error(`${new Date().toISOString()} ${why}`)
   }
+  /** Said in its tab only, not as its error: something it keeps in a heartbeat field of its own, which
+   *  a trial of a new version doesn't judge (src/update.ts fails one on any error), such as what the
+   *  dotfiles lack (DEV-10490 review 1: a fault that isn't the new version's own failed its trial). */
+  warn(why: string) {
+    console.error(`${new Date().toISOString()} ${why}`)
+  }
   log(what: string) {
     console.log(`${new Date().toISOString()} ${what}`)
   }

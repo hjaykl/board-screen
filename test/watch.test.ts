@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AgentRow } from "../src/agents"
+import { writeStatus } from "../src/requests"
 import { Runner } from "../src/runner"
 import { Actions, changesForWorker, questionForWorker } from "../src/actions"
 import { Watcher } from "../src/watch"
@@ -353,6 +354,35 @@ test("a look's rows don't wait on a slow check of the runner's lock, and one che
     writeFileSync(join(bin, "go"), "") // a ps still waiting ends
     process.env.PATH = saved.path
     process.env.BOARD_SCREEN_STATE = saved.state
+    runner.kill("SIGKILL")
+  }
+})
+
+// DEV-10490 (DEV-12516): what the dotfiles lack is on the top line, so a heartbeat whose `missing`
+// changes redraws the screen when it's read, not at the next look that changes something else.
+test("a heartbeat whose missing dotfiles change is drawn when it's read", async () => {
+  const state = mkdtempSync(join(tmpdir(), "board-screen-test-"))
+  const runner = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)"])
+  const saved = process.env.BOARD_SCREEN_STATE
+  try {
+    process.env.BOARD_SCREEN_STATE = state
+    writeFileSync(join(state, "runner.lock"), String(runner.pid))
+    const since = Date.now() // the same in every beat: only `missing` changes
+    const beat = (missing: string[]) => writeStatus({ pid: runner.pid, beat: Date.now(), error: null, errorAt: null, since, okAt: Date.now(), block: null, missing }, state)
+    const watcher = new Watcher(new FakeStore([]), { listAgents: async () => [] })
+    const keep = () => watcher["keepRunner"]()
+    let drawn = 0
+    watcher.subscribe(() => drawn++)
+    beat([])
+    await keep()
+    expect(watcher.runner).toBe("running")
+    const before = drawn
+    beat(["lib.spawn"])
+    await keep()
+    expect(watcher.runnerMissing).toEqual(["lib.spawn"])
+    expect(drawn).toBeGreaterThan(before)
+  } finally {
+    process.env.BOARD_SCREEN_STATE = saved
     runner.kill("SIGKILL")
   }
 })

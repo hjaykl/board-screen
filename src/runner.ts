@@ -26,7 +26,7 @@
 // don't lean on its pane (src/agents.ts), so until it notices it still works.
 //
 // When it starts it checks that the dotfiles have what it calls (DEV-10490, src/dotfiles.ts), and says
-// what they lack in its tab, as its error, and in its heartbeat for the screen's top line.
+// what they lack in its tab and in its heartbeat for the screen's top line (not as its error).
 //
 // It moves itself to new code after a merge (DEV-1071, src/update.ts): at an idle moment (idle()) it
 // pauses (pause()) while the new version, started beside it, takes the lock over; it carries on
@@ -133,8 +133,9 @@ export class Runner {
   }
 
   /** Looks whether the dotfiles have what it calls (DEV-10490): what they lack is said in its tab and
-   *  as its error, and kept in its heartbeat for the screen's top line until it restarts. False when
-   *  Rex couldn't answer, so nothing is known yet: run() asks again a little later. */
+   *  kept in its heartbeat (`missing`) for the screen's top line until it restarts. Not as its error:
+   *  a trial fails a new version on any, and this fault isn't the new version's. False when Rex
+   *  couldn't answer, so nothing is known yet: run() asks again a little later. */
   async checkDotfiles(): Promise<boolean> {
     try {
       this.c.missing = await this.c.deps.dotfiles()
@@ -142,7 +143,7 @@ export class Runner {
       this.c.log(`couldn't check the dotfiles yet: ${(err as Error).message}`)
       return false
     }
-    if (this.c.missing.length) this.c.fail(missingText(this.c.missing))
+    if (this.c.missing.length) this.c.warn(missingText(this.c.missing))
     return true
   }
 

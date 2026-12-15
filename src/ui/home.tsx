@@ -8,13 +8,18 @@ import { TITLE } from "./copy"
 
 /** The runner's state on the top line: on every view when it's down, starting or failing, or the
  *  dotfiles lack what it calls (DEV-10490: it checks when it starts, so gr checks again); on Home also
- *  when it runs (`runner up 2h`, dim), so Home always says whether the board drives itself.
- *  `room`: the cells it may take; a failing runner's error, or what the dotfiles lack, is cut to it,
- *  or left out (DEV-10160). */
+ *  when it runs (`runner up 2h`, dim), so Home always says whether the board drives itself. What the
+ *  dotfiles lack wins over failing: a lib.lua without `agents` fails every look, and its name is
+ *  what Jacob needs (review 1). `room`: the cells it may take; a failing runner's error, or what the
+ *  dotfiles lack, is cut to it, or left out (DEV-10160). */
 export function runnerMark(w: { runner: string; runnerFailing: string | null; runnerSince: number | null; runnerMissing?: string[] }, home: boolean, now = Date.now(), room = Infinity): Note | null {
+  const lacking = (w.runner === "running" || w.runner === "failing") && w.runnerMissing?.length
+  if (lacking) {
+    const head = w.runner === "failing" ? "◌ runner failing: dotfiles lack " : "◌ dotfiles lack "
+    return fitMark(head, w.runnerMissing!.join(", "), " · gr checks again", [`${head}something · gr checks again`, `${head}something`, w.runner === "failing" ? "◌ runner failing" : "◌ dotfiles", "◌ runner"], room)
+  }
   if (w.runner === "failing") return fitMark("◌ runner failing: ", w.runnerFailing ?? "", " · gr restarts", ["◌ runner failing · gr restarts", "◌ runner failing", "◌ runner"], room)
   if (w.runner !== "running") return { text: `◌ runner ${w.runner}`, bad: true }
-  if (w.runnerMissing?.length) return fitMark("◌ dotfiles lack ", w.runnerMissing.join(", "), " · gr checks again", ["◌ dotfiles lack something · gr checks again", "◌ dotfiles lack something", "◌ dotfiles"], room)
   if (!home) return null
   return { text: w.runnerSince ? `runner up ${ago(new Date(w.runnerSince).toISOString(), now)}` : "runner up" }
 }

@@ -209,7 +209,8 @@ dotfiles and board-screen land separately. That fallback goes once the dotfiles 
 Pull requests go through the `gh` CLI (`src/github.ts`), logged in as Jacob: no token in our config,
 no new dependency. For each repo that an open issue of a project with pull requests on names (`prs=on`),
 the runner reads the repo's `origin` once and asks
-`gh auth status --hostname <its host>`, in the background (`src/runner/github.ts`). What's missing
+`gh auth status --active --hostname <its host>` (the active account only: gh fails a host if any
+account on it has a problem), in the background (`src/runner/github.ts`). What's missing
 (a login, the token's `repo` scope, a GitHub origin) is said in its tab and kept in its heartbeat
 (`github`), each with its fix, which the screen's top line shows after what the dotfiles lack and a
 failing runner's error (`◌ gh isn't logged in to github.com · gh auth login`), for as long as an
@@ -224,7 +225,8 @@ An SSO 403 (the org wants the token authorised again) backs `gh` off for that or
 a rate limit for the whole host: calls in the meantime throw at once without running it, the one call
 that set the block has `first` set so its caller says it once, and the heartbeat lists it (`gh can't
 reach acme: SSO needs you · gh auth refresh`): an SSO block until a call to that org works again, a
-rate limit while it lasts. A rate limit waits for its reset (asked of `rate_limit`, which costs
+rate limit while it lasts, and either only while a repo the start check covers is in that org or on
+that host (nothing else would call it again to clear it). A rate limit waits for its reset (asked of `rate_limit`, which costs
 nothing); an SSO block 5 min, doubling to an hour while it's met again. Never a loop of retries.
 
 The PRs the runner tracks are read by number (`track`: aliases, `p14: pullRequest(number: 14)`, in

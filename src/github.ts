@@ -192,7 +192,8 @@ const TRACKED_GRAPHQL = `${PR_GRAPHQL}
     comments(last: 1) { nodes { databaseId } }
     reviews(last: 20) { nodes { databaseId state comments(last: 1) { nodes { databaseId } } } }`
 
-/** The PRs `numbers` name, one alias each (`p14: pullRequest(number: 14)`): one point for up to 100. */
+/** The PRs `numbers` name, one alias each (`p14: pullRequest(number: 14)`), in one query. Not one point:
+ *  the nested reviews and their comments cost more (GitHub charged 25 for 100 numbers, 1 for four). */
 const trackQuery = (numbers: readonly number[]) => `query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
 ${numbers.map((n) => `    p${n}: pullRequest(number: ${n}) { ${TRACKED_GRAPHQL} }`).join("\n")}
@@ -216,7 +217,7 @@ const MERGED_QUERY = `query($owner: String!, $name: String!, $after: String) {
     }
   }
 }`
-/** How many PRs one tracked read names at most: GitHub's limit for one point. */
+/** How many PRs one tracked read names at most, as GitHub's connections take at most 100. */
 const TRACK_MOST = 100
 
 const PR_FIELDS = "number,url,title,body,state,isDraft,headRefName,headRefOid,baseRefName,mergeable,updatedAt,author,mergedBy,latestReviews,statusCheckRollup"
@@ -250,7 +251,8 @@ export function ghRunner(timeout = GH_TIMEOUT, bin = "gh"): GhRun {
     }
     const said = Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()])
     const code = await p.exited
-    if (p.signalCode || p.killed) {
+    // Only signalCode: Bun sets `killed` after any exit, a plain `exit 0` too.
+    if (p.signalCode) {
       // A child it left may hold its output open: what it said by now, or nothing.
       const [stdout, stderr] = await Promise.race([said, Bun.sleep(500).then(() => ["", ""])])
       return { code, stdout, stderr: `gh timed out after ${timeout / 1000}s\n${stderr}` }
@@ -327,19 +329,24 @@ export class GitHub {
   ) {}
 
   /** What stops gh now, one line each, as the top line says it: an org whose SSO refused it, until a
-   *  call there works again (the wait ending doesn't fix it); a host's rate limit while it lasts. */
-  problems(): string[] {
-    return [...this.blocks.values()].filter((b) => b.trouble === "sso" || b.until > this.now()).map((b) => b.text)
+   *  call there works again (the wait ending doesn't fix it); a host's rate limit while it lasts.
+   *  `within`: only those of these repos' orgs and hosts (what the runner still asks about). */
+  problems(within?: readonly Repo[]): string[] {
+    const keys = within && new Set(within.flatMap((r) => [ssoKey(r), r.host]))
+    return [...this.blocks]
+      .filter(([key, b]) => (!keys || keys.has(key)) && (b.trouble === "sso" || b.until > this.now()))
+      .map(([, b]) => b.text)
   }
 
   /** What `gh auth status` says is missing for `host`, with what fixes it; null when it's fine. The
    *  runner's start check (DEV-12611). The token must carry `repo` (gh lists the scopes of an OAuth
-   *  token; a fine-grained one has none to list, and is taken as it is). Throws a GhError
+   *  token; a fine-grained one has none to list, and is taken as it is). Only the active account is
+   *  asked about (`--active`): gh fails the host if any account on it has a problem. Throws a GhError
    *  (`unreachable`) when GitHub couldn't be reached, since then nothing is known: offline, gh says
    *  the token is invalid, and only a later line says why. */
   async authStatus(host: string): Promise<string | null> {
     const h = host === "github.com" ? "" : ` -h ${host}`
-    const r = await this.run(["auth", "status", "--hostname", host])
+    const r = await this.run(["auth", "status", "--active", "--hostname", host])
     if (r.code === 127) return "gh isn't on the PATH"
     if (r.code !== 0 && (UNREACHABLE.test(`${r.stdout}\n${r.stderr}`) || killed(r.code, r.stdout + r.stderr))) throw new GhError("unreachable", `couldn't reach ${host}: ${r.stderr.trim() || r.stdout.trim() ? firstLine(r.stderr || r.stdout) : `gh ended with ${r.code}`}`)
     if (r.code !== 0) return `gh isn't logged in to ${host} · gh auth login${h}`
@@ -456,7 +463,7 @@ export class GitHub {
   }
 
   /** The PRs the runner tracks, by number, whatever their age or state: the runner's poll (DEV-12564),
-   *  one query (one point) for up to 100, with the newest feedback of each kind. A number with no PR
+   *  one query for up to 100 (about 25 points for 100, 1 for a few), with the newest feedback of each kind. A number with no PR
    *  is left out. By number. */
   async track(repo: Repo, numbers: readonly number[]): Promise<Map<number, Pr>> {
     const out = new Map<number, Pr>()

@@ -262,6 +262,9 @@ test("SSO is an org's: a block on one org leaves the others alone, and their suc
   now += BACK_OFF.sso.first
   await g.prView(ACME, 1).catch(() => {})
   expect(calls.filter((c) => c.args.includes("acme/api"))).toHaveLength(2)
+  // Within given repos: only their orgs' blocks.
+  expect(g.problems([REPO])).toEqual([])
+  expect(g.problems([REPO, ACME])).toEqual(["gh can't reach acme: SSO needs you · gh auth refresh"])
 })
 
 test("two calls refused together: one says it", async () => {
@@ -360,6 +363,18 @@ test("a gh killed by its timeout is unreachable, not logged out", async () => {
   await expect(new GitHub(run).authStatus("github.com")).rejects.toMatchObject({ trouble: "unreachable" })
   await expect(new GitHub(run).prView(REPO, 1)).rejects.toMatchObject({ trouble: "unreachable" })
   // A fake's bare 143, with nothing said, reads the same.
+  // A gh that exits by itself, failing or not, is read as it is: not as timed out.
+  const say = (code: number, stderr: string) => {
+    const bin = join(dir, `gh-${code}-${stderr.length}`)
+    writeFileSync(bin, `#!/bin/sh\necho '${stderr}' >&2\nexit ${code}\n`)
+    chmodSync(bin, 0o755)
+    return ghRunner(1000, bin)
+  }
+  expect(await say(1, "HTTP 404: Not Found")(["pr", "view"])).toEqual({ code: 1, stdout: "", stderr: "HTTP 404: Not Found\n" })
+  await expect(new GitHub(say(1, "HTTP 404: Not Found")).prView(REPO, 999)).rejects.toMatchObject({ trouble: "notFound" })
+  await expect(new GitHub(say(1, "HTTP 403: Upgrade to GitHub Pro")).prView(REPO, 1)).rejects.toMatchObject({ trouble: "forbidden" })
+  expect(await new GitHub(say(1, "You are not logged into any GitHub hosts. To log in, run: gh auth login")).authStatus("github.com")).toBe("gh isn't logged in to github.com · gh auth login")
+  expect((await say(0, "")(["auth", "status"])).stderr).toBe("\n")
   const killed: GhRun = async () => ({ code: 143, stdout: "", stderr: "" })
   await expect(new GitHub(killed).authStatus("github.com")).rejects.toMatchObject({ trouble: "unreachable" })
   await expect(new GitHub(killed).prView(REPO, 1)).rejects.toMatchObject({ trouble: "unreachable" })
@@ -383,13 +398,18 @@ const looks = async (r: Runner, ok: () => boolean) => {
   }
 }
 
-function prRunner(repos: Record<string, string>, auth: (host: string) => { code: number; stdout?: string }, settings: Record<string, string> = { prs: "on" }) {
+function prRunner(
+  repos: Record<string, string>,
+  auth: (host: string) => { code: number; stdout?: string },
+  settings: Record<string, string> = { prs: "on" },
+  other: (args: string[]) => { code: number; stdout?: string; stderr?: string } = () => ({ code: 1 }),
+) {
   const state = mkdtempSync(join(tmpdir(), "board-gh-state-"))
   const store = new FakeStore([project("p1", "sandbox", settings), task("10", { project: "sandbox", repo: "app" }), task("11", { project: "sandbox", repo: "lib", status: "done" })])
   const asked: string[] = []
   const github = new GitHub(async (args) => {
     asked.push(args.join(" "))
-    return { stdout: "", stderr: "", ...auth(args[3]!) }
+    return { stdout: "", stderr: "", ...(args[0] === "auth" ? auth(args.at(-1)!) : other(args)) }
   })
   const r = new Runner(store, { profiles: {}, reviewer: "reviewer", repos, cwd: state }, state, join(state, "wt"), { listAgents: async () => [], waits: [], dotfiles: async () => [], github })
   return { r, state, asked, store }
@@ -409,7 +429,7 @@ test("the runner checks gh's login once for each host of an open issue's repo in
     console.error = err
   }
   // The done issue's repo (lib, on another host) isn't asked about.
-  expect(asked).toEqual(["auth status --hostname github.com"])
+  expect(asked).toEqual(["auth status --active --hostname github.com"])
   expect(readStatus(state)).toMatchObject({ error: null, github: ["gh isn't logged in to github.com · gh auth login"] })
   expect(said.filter((l) => l.includes("GitHub: gh isn't logged in to github.com"))).toHaveLength(1)
   expect(r.lastError).toBeNull() // not its error: a trial fails a new version on any
@@ -440,7 +460,7 @@ test("logged in, the heartbeat says nothing of GitHub", async () => {
   await looks(r, () => asked.length > 0)
   await Bun.sleep(20)
   await r.tick()
-  expect(asked).toEqual(["auth status --hostname github.com"])
+  expect(asked).toEqual(["auth status --active --hostname github.com"])
   expect(readStatus(state)?.github).toEqual([])
 })
 
@@ -516,6 +536,18 @@ test("a repo with no GitHub origin drops out of the heartbeat with its project's
     console.error = err
   }
   store.put(project("p1", "sandbox", {}))
+  await r.tick()
+  expect(readStatus(state)?.github).toEqual([])
+})
+
+test("an SSO block leaves the top line once no open issue with pull requests on names a repo of that org", async () => {
+  const sso = { code: 1, stderr: "Resource protected by organization SAML enforcement. (HTTP 403)" }
+  const { r, state, store } = prRunner({ app: gitRepo("git@github.com:acme/app.git") }, () => ({ code: 0 }), { prs: "on" }, () => sso)
+  await looks(r, () => r["c"].ghHosts.has("github.com"))
+  await r["c"].deps.github.prView({ host: "github.com", owner: "acme", name: "app" }, 1).catch(() => {})
+  await r.tick()
+  expect(readStatus(state)?.github).toEqual(["gh can't reach acme: SSO needs you · gh auth refresh"])
+  store.relabel("10", { status: "done" })
   await r.tick()
   expect(readStatus(state)?.github).toEqual([])
 })

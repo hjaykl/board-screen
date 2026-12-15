@@ -10,7 +10,7 @@
 // What it finds is kept in memory only (Ctx.ghRepos, ghHosts): a restart looks again.
 
 import { git } from "../git"
-import { parseRemote } from "../github"
+import { parseRemote, type Repo } from "../github"
 import { repoProblem } from "../config"
 import type { Issue } from "../model"
 import type { Ctx } from "./context"
@@ -87,13 +87,14 @@ function hostsOf(c: Ctx, repos: Map<string, string>): Set<string> {
   return out
 }
 
-/** What the heartbeat's `github` says: what the start check found missing, for the repos and hosts
- *  that still matter (an open issue of a project with pull requests on names them; one done, or a
- *  project turned off, drops out at once), then the orgs and hosts gh is backed off from (an SSO 403,
- *  a rate limit). */
+/** What the heartbeat's `github` says, for the repos and hosts that still matter (an open issue of a
+ *  project with pull requests on names them; one done, or a project turned off, drops out at once):
+ *  what the start check found missing, then the orgs and hosts gh is backed off from (an SSO 403, a
+ *  rate limit), which nothing would call again to clear once their repo stops mattering. */
 export function githubProblems(c: Ctx): string[] {
-  const repos = prRepos(c)
-  const missing = [...repos.keys()].map((folder) => c.ghRepos.get(folder)?.found).filter((r): r is string => typeof r === "string")
-  const hosts = [...hostsOf(c, repos)].map((host) => c.ghHosts.get(host)?.found).filter((m): m is string => !!m)
-  return [...new Set([...missing, ...hosts, ...c.deps.github.problems()])]
+  const found = [...prRepos(c).keys()].map((folder) => c.ghRepos.get(folder)?.found).filter((f) => f !== undefined)
+  const missing = found.filter((f): f is string => typeof f === "string")
+  const repos = found.filter((f): f is Repo => typeof f !== "string")
+  const hosts = [...new Set(repos.map((r) => r.host))].map((host) => c.ghHosts.get(host)?.found).filter((m): m is string => !!m)
+  return [...new Set([...missing, ...hosts, ...c.deps.github.problems(repos)])]
 }

@@ -32,8 +32,8 @@ along a run of crashes each within 5 minutes of the last, so one that crashes ev
 60 s from its third; 5 quiet minutes start it at 2 s again). Three crashes within 5 minutes and it
 stops trying: the tab says why, Needs you says `runner failing: <error> · gr
 restarts`, and nothing starts it again by itself (not the screen, not Rex's config) until `gr` or
-`issue runner restart`, so a crash loop can't spam the board; that tab stays open to show why, and `gr`
-closes it. A clean exit (stopped by hand, a restart, its tab closed, another runner holding the lock)
+`issue runner restart`, so a crash loop can't spam the board. The supervisor exits with 1 and its tab's
+command keeps the tab open to show why (below); `gr` closes it. A clean exit (stopped by hand, a restart, its tab closed, another runner holding the lock)
 ends the supervisor with it, and its tab closes.
 
 There is one supervisor per state folder: it names itself in `runner.supervisor` while it lives,

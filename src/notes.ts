@@ -62,7 +62,7 @@ export function notLandedForWorker(key: string, branch: string, onto: string, e:
       : e.step === "tests"
         ? `Your branch is now rebased onto ${onto} (the rebase worked), and the tests fail there. Fix them on ${branch}.`
         : leak
-          ? `Take the board out of each of them: edit those lines, and rewrite those commits' messages (reword them in a rebase onto ${onto}, or squash the branch into commits with clean messages), so that no commit on ${branch} and no line it adds names the board, its keys, its name or its links.`
+          ? `Take the board out of each, in the commit that brought it: every commit on ${branch} is pushed, so a commit on top that removes it isn't enough. Fix each line or file name in the commit that added it (\`git commit --fixup <commit>\`, then \`GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash ${onto}\`), reword the messages, or squash the branch into commits with clean messages, until no commit's message, line or file name names the board, its keys, its name or its links.`
           : "Commit (or drop) your uncommitted changes."
   return [
     leak ? `Jacob approved your work on ${key}, but it can't go to a pull request: ${e.message}. Nothing was pushed.` : `Jacob approved your work on ${key}, but it didn't merge: ${e.message}. Nothing landed on ${onto}.`,

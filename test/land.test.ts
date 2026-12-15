@@ -337,10 +337,10 @@ test("with pull requests on, approving gives it to its pull request instead of m
 const RULES = leakRules(["DEV", "OPS"], "https://board.example.dev/api")
 const leakOf = (o: { repo: string; branch: string }) => leakCheck({ ...o, rules: RULES }).then(() => null, (e: LandError) => e)
 
-test("the leak check reads the branch's commit messages and the lines it adds, not what it removes", async () => {
+test("the leak check reads each commit's message and the lines it adds, not what it removes", async () => {
   expect(await leakOf({ repo, branch: "issue-1" })).toBeNull()
   commit(repo, "old", "// DEV-3 from before\n", "DEV-3: on main already") // main's own history isn't the branch's
-  writeFileSync(join(wt, "old"), "")
+  git(wt, "rebase", "-q", "main")
   commit(wt, "c", "x\n", "ENG-482 Retry the fetch")
   expect(await leakOf({ repo, branch: "issue-1" })).toBeNull()
   git(wt, "rm", "-q", "old")
@@ -350,19 +350,58 @@ test("the leak check reads the branch's commit messages and the lines it adds, n
   const e = (await leakOf({ repo, branch: "issue-1" }))!
   expect(e).toBeInstanceOf(LandError)
   expect(e.step).toBe("leak")
-  expect(e.message).toMatch(/^it names the board: OPS-7 in commit [0-9a-f]{7}, and 1 more$/)
-  expect(e.output).toContain("d:2: DEV-31 (// see DEV-31)")
+  expect(e.base).toBe("main")
+  expect(e.message).toMatch(/^it names the board: OPS-7 in the message of commit [0-9a-f]{7}, and 1 more$/)
+  expect(e.output).toMatch(/^d:2 in commit [0-9a-f]{7}: DEV-31 \(\/\/ see DEV-31\)$/m)
 })
 
-test("the leak check compares with the remote's main when there is one", async () => {
+test("a key one commit adds and a later one removes is still found: every commit is pushed", async () => {
+  commit(wt, "c", "// DEV-31\n", "Retry the fetch")
+  const added = git(wt, "rev-parse", "--short=7", "HEAD")
+  commit(wt, "c", "\n", "Tidy")
+  expect((await leakOf({ repo, branch: "issue-1" }))?.message).toBe(`it names the board: DEV-31 in c:1 in commit ${added}`)
+})
+
+test("a new file named with a key is found, empty or binary; an edit to one already there isn't", async () => {
+  commit(repo, "DEV-2.md", "x\n", "on main")
+  git(wt, "rebase", "-q", "main")
+  commit(wt, "DEV-2.md", "y\n", "edit")
+  expect(await leakOf({ repo, branch: "issue-1" })).toBeNull()
+  commit(wt, "empty-DEV-6", "", "add")
+  writeFileSync(join(wt, "OPS-1.bin"), Buffer.from([0, 1, 2, 0]))
+  git(wt, "add", ".")
+  git(wt, "commit", "-qm", "bin")
+  const e = (await leakOf({ repo, branch: "issue-1" }))!
+  expect(e.output).toContain("the file name empty-DEV-6 in commit")
+  expect(e.output).toContain("the file name OPS-1.bin in commit")
+})
+
+test("a sub-issue is checked from its parent's branch: the parent's commits are its own to answer for", async () => {
+  commit(wt, "p", "// DEV-1\n", "DEV-1: the parent's work")
+  git(repo, "branch", "issue-2", "issue-1")
+  const sub = (await ensure(repo, "issue-2", null, root))!.path
+  commit(sub, "s", "clean\n", "The sub-issue's work")
+  expect(await leakCheck({ repo, branch: "issue-2", parent: "issue-1", rules: RULES }).then(() => null)).toBeNull()
+  commit(sub, "s", "// OPS-2\n", "more")
+  const e = (await leakCheck({ repo, branch: "issue-2", parent: "issue-1", rules: RULES }).then(() => null, (x: LandError) => x))!
+  expect(e.message).toBe("it names the board: OPS-2 in s:1 in commit " + git(sub, "rev-parse", "--short=7", "HEAD"))
+  expect(e.base).toBe("issue-1")
+})
+
+test("the leak check compares with the remote's main; what local main hasn't pushed is Jacob's, not the worker's", async () => {
   const origin = join(tmp, `origin-${n}`)
   git(tmp, "init", "-q", "--bare", "-b", "main", origin)
   git(repo, "remote", "add", "origin", origin)
   git(repo, "push", "-q", "origin", "main")
   git(repo, "fetch", "-q", "origin")
+  commit(wt, "w", "// OPS-4\n", "work")
+  expect((await leakOf({ repo, branch: "issue-1" }))?.base).toBe("origin/main")
+  git(wt, "reset", "-q", "--hard", "HEAD~1")
   commit(repo, "local", "x\n", "DEV-9: on local main, never pushed") // it would go with the branch
   git(wt, "rebase", "-q", "main")
-  expect((await leakOf({ repo, branch: "issue-1" }))?.message).toMatch(/DEV-9 in commit/)
+  const e = (await leakOf({ repo, branch: "issue-1" }))!
+  expect(e.step).toBe("inherited")
+  expect(e.message).toMatch(/^main has commits that aren't on origin and would be pushed with it, and it names the board: DEV-9 in the message of commit/)
   expect((await leakOf({ repo, branch: "issue-9" }))?.step).toBe("repo")
 })
 
@@ -374,9 +413,30 @@ test("with pull requests on, work that names the board goes back to its worker, 
   expect(b.labels("1")).toMatchObject({ status: "progress", approved: "jacob", "approved.fails": "1", waiting: "you" }) // its agent isn't running here
   expect(b.labels("1").review).toBeUndefined()
   const note = b.posted.at(-1)!
-  expect(note.text).toStartWith("**Approved, but it can't go to a pull request**: it names the board: DEV-31 in c:1. Nothing was pushed.")
+  expect(note.text).toStartWith("**Approved, but it can't go to a pull request**: it names the board: DEV-31 in c:1 in commit ")
+  expect(note.text).toContain(". Nothing was pushed.")
   expect(note.text).toContain("Your approval stands")
   expect(note.labels).toMatchObject({ kind: "merge-failed" })
+})
+
+test("with pull requests on, a repo that isn't there is refused, not checked in the config's cwd", async () => {
+  commit(wt, "c", "// DEV-31\n", "Retry the fetch")
+  const b = board({ repo: "gone" }, { prs: "on" })
+  const r = new Runner(b, CONFIG(repo)) // a branch issue-1 is in cwd, but the issue's repo is gone
+  await expect(r.approve(b.issue("1"), repo)).rejects.toThrow("the config has no repo `gone`")
+  expect(b.labels("1")).toMatchObject({ status: "review", waiting: "you" })
+  expect(b.labels("1").review).not.toBe("pr")
+  expect(b.posted.at(-1)?.labels).toMatchObject({ kind: "repo-missing" })
+})
+
+test("a fresh approval of work that names the board starts its count again", async () => {
+  commit(wt, "c", "// DEV-31\n", "Retry the fetch")
+  const b = board({ approved: "jacob", "approved.at": "2026-12-15T09:00:00.000Z", "approved.fails": "3", "approved.drop": "[\"7\"]" }, { prs: "on" })
+  const r = new Runner(b, CONFIG(repo))
+  await r.approve(b.issue("1"), repo)
+  expect(b.labels("1")).toMatchObject({ status: "progress", approved: "jacob", "approved.fails": "1" })
+  expect(b.labels("1")["approved.drop"]).toBeUndefined()
+  expect(b.posted.at(-1)!.text).toContain("Your approval stands")
 })
 
 test("a worker told its work names the board is told what to change, and the rule again", () => {
@@ -384,7 +444,8 @@ test("a worker told its work names the board is told what to change, and the rul
   const text = notLandedForWorker("DEV-1", "issue-1", "main", e, "/x/bin/issue", true, { keys: ["DEV"], linear: "ENG-482" })
   expect(text).toStartWith("Jacob approved your work on DEV-1, but it can't go to a pull request: it names the board: DEV-31 in c:1. Nothing was pushed.")
   expect(text).toContain("What names it:\n\nc:1: DEV-31 (// DEV-31)")
-  expect(text).toContain("rewrite those commits' messages")
+  expect(text).toContain("in the commit that brought it")
+  expect(text).toContain("git rebase -i --autosquash main")
   expect(text).toContain("use the Linear key, ENG-482, or nothing")
   expect(text).toContain("when it passes it goes on to its pull request")
   expect(notLandedForWorker("DEV-1", "issue-1", "main", new LandError("tests", "the tests failed"), "/x/bin/issue")).not.toContain("Linear")

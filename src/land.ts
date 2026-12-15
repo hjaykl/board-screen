@@ -9,18 +9,19 @@ import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { withoutBoard } from "./hooks"
 import { take } from "./slots"
-import { commitLeaks, diffLeaks, leakList, leakSummary, type Leak, type LeakRules } from "./leak"
+import { leakList, leakSummary, logLeaks, type LeakRules } from "./leak"
 import * as worktrees from "./worktrees"
 
-export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push" | "leak"
+export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push" | "leak" | "inherited"
 
 /** Why an issue didn't land: which step, in a sentence, and the output that says more (the test
- *  run's, a rebase's conflicts). */
+ *  run's, a rebase's conflicts). `base`: for a leak, where the branch's own commits start. */
 export class LandError extends Error {
   constructor(
     readonly step: Step,
     message: string,
     readonly output = "",
+    readonly base: string | null = null,
   ) {
     super(message)
   }
@@ -175,27 +176,38 @@ export async function land(o: { repo: string; branch: string; push: boolean; tes
 }
 
 /** The leak check (DEV-12676, src/leak.ts), before what would be pushed is pushed, in a project with
- *  pull requests on: the commit messages of `branch` that the remote's main hasn't
- *  (`git log origin/<main>..<branch>`) and the lines its diff from there adds. Local main when the
- *  remote has none (never fetched, or no remote). Throws a LandError, step `leak`, naming each commit
- *  or line that names the board, its output the whole list; step `repo` when git can't say. */
-export async function leakCheck(o: { repo: string; branch: string; rules: LeakRules; remote?: string }): Promise<void> {
+ *  pull requests on. Every commit a push of `branch` would send, each on its own (a key one commit
+ *  adds and a later one removes is still pushed): its message, the lines it adds and the names of
+ *  the files it adds. The branch's own commits start at the remote's main (local main when the
+ *  remote has none), and leave out what's on local main: a leak there is the worker's (step `leak`,
+ *  with `base` where its commits start, for the fix). What local main has that the remote hasn't would
+ *  be pushed with it, but isn't the worker's to fix: that is step `inherited`, Jacob's. A sub-issue's
+ *  own commits start at its parent's branch (`parent`, when it exists); its parent's are checked when
+ *  the parent's work goes, so not here. Step `repo` when git can't say. */
+export async function leakCheck(o: { repo: string; branch: string; rules: LeakRules; parent?: string | null; remote?: string }): Promise<void> {
   const { repo, branch } = o
   const remote = o.remote ?? "origin"
   if ((await git(repo, "rev-parse", "--show-toplevel")).code !== 0) throw new LandError("repo", `${repo} isn't a git repo`)
+  const head = `refs/heads/${branch}`
+  await must("repo", `there's no branch ${branch}`, git(repo, "rev-parse", "--verify", "--quiet", head))
+  const exists = async (ref: string) => (await git(repo, "rev-parse", "--verify", "--quiet", ref)).code === 0
+  const read = (...range: string[]) => must("repo", "couldn't read its commits", git(repo, "log", "--no-color", "--no-ext-diff", "--text", "-p", "-M", "-U0", "--format=%x1e%H%x1f%B%x1d", ...range))
+  if (o.parent && (await exists(`refs/heads/${o.parent}`))) {
+    const leaks = logLeaks(await read(head, "--not", `refs/heads/${o.parent}`), o.rules)
+    if (leaks.length) throw new LandError("leak", leakSummary(leaks), leakList(leaks), o.parent)
+    return
+  }
   const main = await worktrees.mainBranch(repo)
   if (!main) throw new LandError("repo", `${repo} has no main (or master) branch`)
   const theirs = `refs/remotes/${remote}/${main}`
-  const base = (await git(repo, "rev-parse", "--verify", "--quiet", theirs)).code === 0 ? theirs : `refs/heads/${main}`
-  const head = `refs/heads/${branch}`
-  await must("repo", `there's no branch ${branch}`, git(repo, "rev-parse", "--verify", "--quiet", head))
-  const log = await must("repo", "couldn't read its commits", git(repo, "log", "--no-color", "--format=%H%x1f%B%x1e", `${base}..${head}`))
-  const commits = log
-    .split("\x1e")
-    .map((c) => c.trim())
-    .filter(Boolean)
-    .map((c) => ({ sha: c.split("\x1f")[0]!, message: c.split("\x1f").slice(1).join("\x1f") }))
-  const diff = await must("repo", "couldn't diff it", git(repo, "diff", "--no-color", "--no-ext-diff", "-M", "-U0", `${base}...${head}`))
-  const leaks: Leak[] = [...commitLeaks(commits, o.rules), ...diffLeaks(diff, o.rules)]
-  if (leaks.length) throw new LandError("leak", leakSummary(leaks), leakList(leaks))
+  const ours = `refs/heads/${main}`
+  const onRemote = await exists(theirs)
+  const own = logLeaks(await read(head, "--not", ours, ...(onRemote ? [theirs] : [])), o.rules)
+  if (own.length) throw new LandError("leak", leakSummary(own), leakList(own), onRemote ? `${remote}/${main}` : main)
+  if (!onRemote) return
+  // What the branch has of local main that the remote hasn't: it would go with the push.
+  const from = (await git(repo, "merge-base", head, ours)).out
+  if (!from) return
+  const inherited = logLeaks(await read(from, "--not", theirs), o.rules)
+  if (inherited.length) throw new LandError("inherited", `${main} has commits that aren't on ${remote} and would be pushed with it, and ${leakSummary(inherited)}`, leakList(inherited))
 }

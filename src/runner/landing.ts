@@ -74,17 +74,25 @@ export async function approve(c: Ctx, issue: Issue, repo: string, drop: string[]
  *  nothing of the board. A hit is a failed landing that is the worker's to fix: back to In Progress,
  *  the note naming each commit and line, and Jacob's approval stands (src/approval.ts), so it is
  *  kept on the issue first, as a landing keeps it. One where git can't say is his, in his review.
- *  The PR flow (DEV-12682) will run the check before every push. */
+ *  What local main brings that isn't on the remote is his too. The PR flow (DEV-12682) will run the
+ *  check before every push. */
 export async function toPrChecked(c: Ctx, issue: Issue, why: string, by: Approver, drop: string[] = []) {
   const branch = c.store.labelOf(issue.id, BRANCH)
   if (!branch) return toPr(c, issue, why)
+  // A repo the config hasn't, or whose folder is gone, is refused as a landing is: checked in the
+  // config's cwd instead, a branch of the same name there could pass.
+  await c.refuseNoRepo(issue, "merge", yourReview())
   c.merging.add(issue.id) // a second `a` while it's checked is the same approval
   try {
     try {
-      await leakCheck({ repo: c.repoOf(issue), branch, rules: c.leakRules() })
+      await leakCheck({ repo: c.repoOf(issue), branch, parent: c.store.parentBranchOf(issue), rules: c.leakRules() })
     } catch (err) {
       const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
-      if (by === "you" && c.keeps(issue)) await c.label(issue.id, approvedLabels(new Date().toISOString(), drop))
+      // His new approval replaces any before it, its failures and drops too, as startLanding's does.
+      if (by === "you" && c.keeps(issue)) {
+        const set = approvedLabels(new Date().toISOString(), drop)
+        await c.label(issue.id, set, APPROVED_LABELS.filter((k) => !(k in set)))
+      }
       return await notLanded(c, issue, branch, e, by)
     }
     await toPr(c, issue, why)
@@ -175,8 +183,9 @@ async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by:
   const fails = (Number(c.store.labelOf(issue.id, APPROVED_FAILS)) || 0) + 1
   const then = afterFailure({ approved: !!c.standing(issue), agentReview: c.stagesFor(issue).agent, fails })
   const where = !workers ? "It stays in your review: approve again once that's sorted." : afterNotLanded(then, running ? (issue.agent ?? "its agent") : null)
-  const didnt = e.step === "leak" ? "but it can't go to a pull request" : "but it didn't merge"
-  await c.note(issue, `**${approvedBy(by)}, ${didnt}**: ${e.message}. ${e.step === "leak" ? "Nothing was pushed." : "Nothing landed."} ${where}${out}`, { [AUTHOR]: "runner", [KIND]: KINDS.mergeFailed, [WHY]: labelText(e.message, 200) })
+  const leak = e.step === "leak" || e.step === "inherited"
+  const didnt = leak ? "but it can't go to a pull request" : "but it didn't merge"
+  await c.note(issue, `**${approvedBy(by)}, ${didnt}**: ${e.message}. ${leak ? "Nothing was pushed." : "Nothing landed."} ${where}${out}`, { [AUTHOR]: "runner", [KIND]: KINDS.mergeFailed, [WHY]: labelText(e.message, 200) })
   c.log(`${issue.key} didn't land: ${e.message}`)
   const now = new Date().toISOString()
   // His to sort out even where his review is off: there's no one else.
@@ -187,7 +196,7 @@ async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by:
   if (!running) return c.label(issue.id, { ...set, ...waitsForYou(now) }, unset)
   await c.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING_LABELS])
   try {
-    await toAgent(c, worker!, notLandedForWorker(issue.key, branch, c.store.parentBranchOf(issue) ?? "main", e, ISSUE_CLI, stands, c.privateFor(issue)))
+    await toAgent(c, worker!, notLandedForWorker(issue.key, branch, e.base ?? c.store.parentBranchOf(issue) ?? "main", e, ISSUE_CLI, stands, c.privateFor(issue)))
     c.log(`sent ${issue.key}'s merge error to its agent`)
   } catch (err) {
     c.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)

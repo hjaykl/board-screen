@@ -1,6 +1,6 @@
 // The board stays private with pull requests on (DEV-12676): the leak check's rules, plain values.
 import { expect, test } from "bun:test"
-import { commitLeaks, diffLeaks, leakList, leakRules, leaksIn, leakSummary, prLeaks, privateRule } from "../src/leak"
+import { commitLeaks, diffLeaks, leakList, leakRules, leaksIn, leakSummary, logLeaks, prLeaks, privateRule } from "../src/leak"
 
 const rules = leakRules(["DEV", "OPS"], "https://board.example.dev:8443/api/board")
 
@@ -37,7 +37,7 @@ test("commits: each that names the board, by its short hash and subject", () => 
     ],
     rules,
   )
-  expect(leaks).toEqual([{ where: "commit aaaaaaa", found: "DEV-31", text: "Retry the fetch" }])
+  expect(leaks).toEqual([{ where: "the message of commit aaaaaaa", found: "DEV-31", text: "Retry the fetch" }])
 })
 
 const diff = `diff --git a/src/a.ts b/src/a.ts
@@ -56,6 +56,20 @@ new file mode 100644
 +++ b/docs/DEV-5.md
 @@ -0,0 +1 @@
 +notes
+diff --git a/docs/OPS-1.md b/docs/OPS-1.md
+index 3..4 100644
+--- a/docs/OPS-1.md
++++ b/docs/OPS-1.md
+@@ -1 +1 @@
+-old
++new
+diff --git a/empty-DEV-6 b/empty-DEV-6
+new file mode 100644
+index 0000000..e69de29
+diff --git a/logo.png b/art/DEV-7.png
+similarity index 100%
+rename from logo.png
+rename to art/DEV-7.png
 diff --git a/gone.ts b/gone.ts
 deleted file mode 100644
 --- a/gone.ts
@@ -64,13 +78,28 @@ deleted file mode 100644
 -// OPS-1
 `
 
-test("the diff: added lines by file and line, a file's new name, never removed lines", () => {
+test("a patch: added lines by file and line, the names of files it adds or renames, never removed lines or names it only edits", () => {
   expect(diffLeaks(diff, rules)).toEqual([
     { where: "src/a.ts:3", found: "DEV-31", text: "// retries (DEV-31)" },
     { where: "src/a.ts:4", found: "DEV-40", text: "++ DEV-40 a line that starts with two pluses" },
     { where: "the file name docs/DEV-5.md", found: "DEV-5", text: "docs/DEV-5.md" },
+    { where: "the file name empty-DEV-6", found: "DEV-6", text: "empty-DEV-6" },
+    { where: "the file name art/DEV-7.png", found: "DEV-7", text: "art/DEV-7.png" },
   ])
   expect(diffLeaks("", rules)).toEqual([])
+})
+
+test("a log: each commit's message and patch, by commit, so a key added then removed is still found", () => {
+  const sha = (c: string) => c.repeat(40)
+  const log = [
+    `\x1e${sha("a")}\x1fRetry the fetch\n\x1d\n\ndiff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,0 +2 @@\n+// DEV-31\n`,
+    `\x1e${sha("b")}\x1fDrop the note (DEV-31)\n\x1d\n\ndiff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2 +1,0 @@\n-// DEV-31\n`,
+  ].join("")
+  expect(logLeaks(log, rules)).toEqual([
+    { where: "a.ts:2 in commit aaaaaaa", found: "DEV-31", text: "// DEV-31" },
+    { where: "the message of commit bbbbbbb", found: "DEV-31", text: "Drop the note (DEV-31)" },
+  ])
+  expect(logLeaks("", rules)).toEqual([])
 })
 
 test("a PR's title and body", () => {
@@ -83,7 +112,7 @@ test("a PR's title and body", () => {
 
 test("the summary names the first and counts the rest; the list has each", () => {
   const leaks = diffLeaks(diff, rules)
-  expect(leakSummary(leaks)).toBe("it names the board: DEV-31 in src/a.ts:3, and 2 more")
+  expect(leakSummary(leaks)).toBe("it names the board: DEV-31 in src/a.ts:3, and 4 more")
   expect(leakSummary(leaks.slice(0, 1))).toBe("it names the board: DEV-31 in src/a.ts:3")
   expect(leakList(leaks).split("\n")[0]).toBe("src/a.ts:3: DEV-31 (// retries (DEV-31))")
 })

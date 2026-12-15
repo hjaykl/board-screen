@@ -192,18 +192,26 @@ sees: commit messages, code, comments, branch names, PR titles and bodies.
   line that breaks it a finding. The notes that ask the worker for commits (the reviewer's findings,
   a failed landing, a resurrected Done issue's brief) say it again; they may still name the key,
   since they reach only the agent.
-- **The leak check** (`src/leak.ts`, pure; `leakCheck` in `src/land.ts` reads git for it): the
-  branch's commit messages (`git log origin/<main>..<branch>`, local main when the remote has none)
-  and the lines its diff from there adds are searched for any team key of the config
+- **The leak check** (`src/leak.ts`, pure; `leakCheck` in `src/land.ts` reads git for it): every
+  commit a push would send, each on its own (a key one commit adds and a later one removes is
+  still pushed): its message, the lines it adds, and the names of the files it adds, renames or
+  copies (an empty or binary file included). Each is searched for any team key of the config
   (`\b(DEV|OPS)-\d+\b`, so not `DEVELOP-2` or `dev-31`), the board's names (`Vercel Board`,
   `board-screen`) and its address (the host and port of the runner's `BOARD_URL`; a loopback address
-  without a port isn't one). Lines it removes don't count. `prLeaks` checks a PR's title and body the
-  same way, for the PR flow.
+  without a port isn't one). Lines it removes don't count, nor the name of a file it only edits.
+  `prLeaks` checks a PR's title and body the same way, for the PR flow.
+- **Whose commits.** The worker's own are the branch's that neither the remote's main
+  (`origin/<main>`) nor local main has; a sub-issue's, those its parent's branch hasn't (the
+  parent's are checked when the parent's work goes). What local main has that the remote hasn't
+  would be pushed with the branch, but isn't the worker's to fix: a leak there is Jacob's, in his
+  review.
 - **When it runs**: before approved work goes to its pull request (`toPrChecked`,
   `src/runner/landing.ts`), from `a` or the reviewer's approval; the PR flow (DEV-12682) will run it
   before every push. A hit pushes nothing: it is a failed landing that is the worker's to fix, back
   to In Progress (`**Approved, but it can't go to a pull request**: it names the board: DEV-31 in
-  src/a.ts:3, and 2 more. Nothing was pushed.`, `kind=merge-failed`), the note to the worker naming
-  each commit and line and what to change. Jacob's approval stands through the fix, as for any
-  failed landing ([above](#an-approval-stands-through-a-fix)). A check git can't make (no such
-  branch, not a repo) is his, in his review.
+  src/a.ts:3 in commit 1a2b3c4, and 2 more. Nothing was pushed.`, `kind=merge-failed`), the note to the worker naming
+  each commit and line, and saying to fix each in the commit that brought it (a commit on top that
+  removes it isn't enough). Jacob's approval stands through the fix, as for any failed landing
+  ([above](#an-approval-stands-through-a-fix)); a fresh `a` starts its count again. A repo the
+  config hasn't, or whose folder is gone, is refused as a landing is (`kind=repo-missing`), and a
+  check git can't make (no such branch) is his, in his review.

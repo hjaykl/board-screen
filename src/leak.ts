@@ -53,23 +53,35 @@ const short = (s: string, n = 120) => (s.length > n ? `${s.slice(0, n - 1)}…` 
 export function commitLeaks(commits: { sha: string; message: string }[], r: LeakRules): Leak[] {
   return commits.flatMap((c) => {
     const found = leaksIn(c.message, r)
-    return found.length ? [{ where: `commit ${c.sha.slice(0, 7)}`, found: found.join(", "), text: short(c.message.trim().split("\n")[0] ?? "") }] : []
+    return found.length ? [{ where: `the message of commit ${c.sha.slice(0, 7)}`, found: found.join(", "), text: short(c.message.trim().split("\n")[0] ?? "") }] : []
   })
 }
 
-/** The added lines of a unified diff (`git diff -U0`) that name the board, by file and line, and the
- *  files whose new name does. Removed lines don't count: taking a key out is the fix. Lines are
- *  counted by the hunk's header, so an added line that starts with `++` isn't taken for a header. */
-export function diffLeaks(diff: string, r: LeakRules): Leak[] {
+/** A path as git writes it in a patch's header: quoted, with C escapes, when it has unusual
+ *  characters (core.quotePath). */
+const unquote = (p: string) => (p.startsWith('"') && p.endsWith('"') ? p.slice(1, -1).replace(/\\(["\\])/g, "$1") : p)
+
+/** One commit's patch (`git log -p -U0`, or `git diff -U0`): the lines it adds that name the board,
+ *  by file and line, and the files it adds, renames or copies to a name that does (an empty or
+ *  binary file has no lines, but its name is pushed). Removed lines don't count, nor the name of a
+ *  file it only edits: neither is something it brings. Lines are counted by the hunk's header, so an
+ *  added line that starts with `++` isn't taken for a header. `of`: the commit, for where. */
+export function diffLeaks(diff: string, r: LeakRules, of = ""): Leak[] {
   const out: Leak[] = []
+  const at = (w: string) => (of ? `${w} in commit ${of.slice(0, 7)}` : w)
   let file = ""
+  let header = "" // the diff --git line's paths, until the header says which is the file's
   let line = 0
   let left = { old: 0, new: 0 } // lines still to come in the current hunk
+  const named = (path: string) => {
+    const found = leaksIn(path, r)
+    if (found.length) out.push({ where: at(`the file name ${path}`), found: found.join(", "), text: path })
+  }
   for (const l of diff.split("\n")) {
     if (left.old > 0 || left.new > 0) {
       if (l.startsWith("+")) {
         const found = leaksIn(l.slice(1), r)
-        if (found.length) out.push({ where: `${file}:${line}`, found: found.join(", "), text: short(l.slice(1).trim()) })
+        if (found.length) out.push({ where: at(`${file}:${line}`), found: found.join(", "), text: short(l.slice(1).trim()) })
         line++
         left.new--
       } else if (l.startsWith("-")) left.old--
@@ -85,14 +97,35 @@ export function diffLeaks(diff: string, r: LeakRules): Leak[] {
       line = Number(hunk[2])
       continue
     }
-    const to = l.match(/^\+\+\+ (?:"?b\/)?(.*?)"?$/)
-    if (to && to[1] !== "/dev/null") {
-      file = to[1]!
-      const found = leaksIn(file, r)
-      if (found.length) out.push({ where: `the file name ${file}`, found: found.join(", "), text: file })
+    if (l.startsWith("diff --git ")) {
+      // `a/P b/P`: the same path twice, unless renamed (then `rename to` says the new one)
+      header = l.slice("diff --git ".length)
+      const half = (header.length - 1) / 2
+      file = Number.isInteger(half) ? unquote(header.slice(half + 1)).replace(/^"?b\//, "") : ""
+      continue
     }
+    if (l.startsWith("new file mode")) named(file)
+    const moved = l.match(/^(?:rename|copy) to (.*)$/)
+    if (moved) named((file = unquote(moved[1]!)))
+    const to = l.match(/^\+\+\+ (.*)$/)
+    if (to && to[1] !== "/dev/null") file = unquote(to[1]!).replace(/^b\//, "")
   }
   return out
+}
+
+/** Every commit of a `git log -p` read with the format `%x1e%H%x1f%B%x1d`: each one's message,
+ *  the lines it adds and the files it names, by commit. Each commit, not the branch's diff as a
+ *  whole: a push sends them all, so a key one commit adds and a later one removes is still pushed. */
+export function logLeaks(log: string, r: LeakRules): Leak[] {
+  return log
+    .split("\x1e")
+    .filter((c) => c.trim())
+    .flatMap((c) => {
+      const [head = "", patch = ""] = c.split("\x1d")
+      const sha = head.split("\x1f")[0]!.trim()
+      const message = head.split("\x1f").slice(1).join("\x1f")
+      return [...commitLeaks([{ sha, message }], r), ...diffLeaks(patch, r, sha)]
+    })
 }
 
 /** A PR's title and body that name the board (the PR flow checks them before they're sent). */

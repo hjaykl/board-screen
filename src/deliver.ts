@@ -8,14 +8,27 @@
 // transcript (Claude Code writes a person's message, or its queueing while busy, the moment it is
 // submitted), else in its emptied prompt box. Nothing is pressed or cleared to recover one: what is
 // left in a prompt may be Jacob's own typing.
+//
+// A message can reach the transcript after the look gives up: on DEV-12676 (2026-12-15, the mini's
+// load around 30) a reviewer's findings showed up a little after 8 s, the issue had already gone to
+// Jacob, and its agent was working on them (DEV-13936). So the look lasts longer on a loaded machine
+// (lookFor), and a message called undelivered once pasted is still watched for a while (Undelivered's
+// `late`), so whoever sent it can take the failure back. It is never pasted twice.
 
 import { readFileSync, statSync } from "node:fs"
-import { homedir } from "node:os"
+import { homedir, loadavg } from "node:os"
 import { join } from "node:path"
 import * as agents from "./agents"
 
 const CLI = join(homedir(), ".config/rex/agents/cli.lua")
 const DRAFT_WAIT = 600 // seconds a send waits while someone is typing in the agent's prompt
+const LATE = 10 * 60_000 // how long a pasted message called undelivered is still watched for (ms)
+const LATE_STEP = 5000 // and how often
+
+/** How long to look for a pasted message before calling it undelivered (ms), given the machine's
+ *  load average: 30 s, or a second for each unit of load, up to 2 minutes (DEV-13936: at a load of
+ *  30, 8 s was too short). A message that arrives ends the look at once, so only a failure waits. */
+export const lookFor = (load: number) => Math.round(Math.min(120_000, Math.max(30_000, load * 1000)))
 
 /** Text with its runs of whitespace made one space: how a message is compared once the agent has it
  *  (Claude Code may wrap a long paste, or add blank lines before it). */
@@ -83,15 +96,40 @@ export const pane: Pane = {
   sleep: (ms) => Bun.sleep(ms),
 }
 
-/** Thrown when a message didn't reach the agent: `message` says why, for Jacob. */
-export class Undelivered extends Error {}
+/** Thrown when a message didn't reach the agent: `message` says why, for Jacob. `pasted` when it was
+ *  pasted (it may still arrive), and then `late` says, within LATE, whether it showed up in the
+ *  agent's transcript after all (false at once when there is none to watch: for pi an emptied prompt
+ *  is no proof, as Jacob may have cleared it). */
+export class Undelivered extends Error {
+  constructor(
+    message: string,
+    readonly pasted = false,
+    readonly late: Promise<boolean> = Promise.resolve(false),
+  ) {
+    super(message)
+  }
+}
+
+/** Whether `text` shows up in `file` past byte `from`, looked for every `step` ms for `ms` ms. */
+async function watch(p: Pane, file: string, from: number, text: string, ms: number, step: number): Promise<boolean> {
+  let size = from
+  for (let waited = 0; waited < ms; waited += step) {
+    await p.sleep(step)
+    const now = sizeOf(file)
+    if (now === size) continue
+    size = now
+    if (arrived(linesSince(file, from), text)) return true
+  }
+  return false
+}
 
 /** Sends `text` to the agent in `row`, once nobody is typing in its prompt, and (unless `check` is
  *  false: a /command, which the agent's transcript records in its own form) makes sure it got there.
- *  Throws Undelivered, saying why, when it didn't. `look` is how long to look for it once pasted. */
-export async function deliver(row: agents.AgentRow, text: string, o: { check?: boolean; pane?: Pane; transcript?: string | null; look?: number } = {}): Promise<void> {
+ *  Throws Undelivered, saying why, when it didn't. `look` is how long to look for it once pasted
+ *  (lookFor the load, unless given), `late` how long after that it is still watched for (LATE). */
+export async function deliver(row: agents.AgentRow, text: string, o: { check?: boolean; pane?: Pane; transcript?: string | null; look?: number; late?: number } = {}): Promise<void> {
   const p = o.pane ?? pane
-  const look = o.look ?? 8000
+  const look = o.look ?? lookFor(loadavg()[0] ?? 0)
   // Claude Code writes what it is sent to its transcript at once; pi only once a queued message is
   // taken, so for pi (and an agent whose transcript can't be found) the prompt box is the evidence.
   const file = o.transcript !== undefined ? o.transcript : row.agent === "claude" ? agents.sessionFile(row) : null
@@ -109,9 +147,12 @@ export async function deliver(row: agents.AgentRow, text: string, o: { check?: b
     if (waited >= look) break
     await p.sleep(500)
   }
+  const late = file ? watch(p, file, from, text, o.late ?? LATE, LATE_STEP).catch(() => false) : Promise.resolve(false)
   throw new Undelivered(
     (await p.draft(row)) !== ""
       ? "it was pasted, but the agent's prompt still holds text and the message never showed up in its conversation"
       : "it was pasted, but never showed up in the agent's conversation",
+    true,
+    late,
   )
 }

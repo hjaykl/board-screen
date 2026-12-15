@@ -82,3 +82,41 @@ test("without a transcript, an emptied prompt box is the evidence", async () => 
   const stuck = claude({ submits: false })
   await expect(deliver({ ...row, agent: "pi" }, MSG, { pane: stuck.pane, transcript: null, look: 1000 })).rejects.toBeInstanceOf(Undelivered)
 })
+
+// ---- DEV-13936: on DEV-12676 (load around 30) the findings reached the transcript just after the look
+
+test("the look lasts 30 s, longer on a loaded machine, up to 2 minutes", async () => {
+  const { lookFor } = await import("../src/deliver")
+  expect(lookFor(0.5)).toBe(30_000)
+  expect(lookFor(45)).toBe(45_000)
+  expect(lookFor(400)).toBe(120_000)
+})
+
+test("a message that shows up after the look is undelivered, then late: pasted once", async () => {
+  const c = claude({ submits: false })
+  let pastes = 0
+  let sleeps = 0
+  const pane: Pane = {
+    ...c.pane,
+    paste: async (r, t) => (pastes++, c.pane.paste(r, t)),
+    // it reaches the transcript a while after the look gave up
+    sleep: async () => void (++sleeps === 10 && appendFileSync(c.file, user(MSG) + "\n")),
+  }
+  const err = await deliver(row, MSG, { pane, transcript: c.file, look: 1000, late: 60_000 }).catch((e) => e)
+  expect(err).toBeInstanceOf(Undelivered)
+  expect(err.pasted).toBe(true)
+  expect(await err.late).toBe(true)
+  expect(pastes).toBe(1)
+})
+
+test("one that never shows up isn't late; one never pasted, or with no transcript, isn't watched", async () => {
+  const c = claude({ submits: false })
+  const err = await deliver(row, MSG, { pane: c.pane, transcript: c.file, look: 1000, late: 20_000 }).catch((e) => e)
+  expect(await err.late).toBe(false)
+  const typed = await deliver(row, MSG, { pane: claude({ submits: true, draftFor: 600 }).pane, transcript: c.file, look: 1000 }).catch((e) => e)
+  expect(typed.pasted).toBe(false)
+  expect(await typed.late).toBe(false)
+  const pi = await deliver({ ...row, agent: "pi" }, MSG, { pane: claude({ submits: false }).pane, transcript: null, look: 1000 }).catch((e) => e)
+  expect(pi.pasted).toBe(true)
+  expect(await pi.late).toBe(false)
+})

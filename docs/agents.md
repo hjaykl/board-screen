@@ -114,12 +114,27 @@ clears up. Merging is approval's ([review.md](review.md#your-review)).
 Messages written in the thread go to the board, and then to the agent, one at a time per agent
 along with the runner's own (review findings, a merge error, /commands): pasted into its prompt once
 nobody is typing there (the dotfiles' `cli.lua send`, up to 10 minutes), then looked for in its
-transcript (Claude Code) or its emptied prompt box (pi). One that doesn't arrive gives its turn
+transcript (Claude Code) or its emptied prompt box (pi), for 30 s, or a second for each unit of the
+machine's load average up to 2 minutes (DEV-13936: at a load of 30 the 8 s it used to look for were too
+short); one that arrives ends the look at once. One that doesn't arrive gives its turn
 back: a turn open before it is open again, so the next look closes it (it may have ended meanwhile,
 and its close closed nothing while the message's turn was newer), and with none the issue waits for
 Jacob again, unless a reviewer has it. A message sent over one still on its way takes over what that
 one gives back, so after two that fail it's the turn before both (DEV-12333). The thread says "Couldn't deliver your message: <why>"; nothing left in the
 prompt is pressed or cleared, since it may be Jacob's own typing (DEV-832).
+
+Findings the worker didn't get go to Jacob's review instead (`review=you`); an approval's note loses
+its turn; a merge error the worker didn't get waits for Jacob. A message called undelivered once
+pasted can still arrive late: on DEV-12676 (2026-12-15) the findings reached the transcript just
+after the look, and the issue showed `● you` while its agent fixed them. So the failure marks the
+issue (`undelivered=<what>`, in the same write), the transcript is watched for 10 more minutes, and
+if the message shows up, or the agent starts working (a turn opens: the mark is what survives a
+restart), the failure is taken back as success would have written it: findings back to In Progress
+with `review.fix` and the turn, a merge error or Jacob's message its turn, a note its turn as the
+note's; `waiting=you` goes, so the issue never waits for Jacob with a turn open. Only while what the
+failure did stands: once Jacob has moved the issue on (written to it, approved), only the mark goes.
+It is logged; Jacob's message also gets "Your message reached the agent after all" in the thread,
+since it told him to send it again. Nothing is pasted twice (`src/undelivered.ts`, `src/runner/late.ts`).
 While an agent works, its steps show under the thread (read from its session file, never stored);
 when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob.
 `gt` brings the agent's tab into view: its full TUI is always there.

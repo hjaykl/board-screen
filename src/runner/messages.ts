@@ -7,7 +7,8 @@ import type { Issue } from "../model"
 import type { Request } from "../requests"
 import { whyOf } from "../writes"
 import { waitsForYou, type Ctx } from "./context"
-import { AUTHOR, BACK, KIND, KINDS, LEFTOVER, LEFTOVER_AT, REVIEW, SENT_UPTO, TURN } from "../labels"
+import { marked, watchLate } from "./late"
+import { AUTHOR, BACK, KIND, KINDS, LEFTOVER, LEFTOVER_AT, REVIEW, SENT_UPTO, TURN, UNDELIVERED } from "../labels"
 
 /** A `send` or `command` request to the issue's running agent, in `block`. A message opens a turn
  *  first, so the turn's end is after it. Delivering waits while someone types in the agent's prompt:
@@ -19,7 +20,7 @@ export async function send(c: Ctx, issue: Issue, block: string, req: Extract<Req
   const after = issue.status === "done"
   const turn = opening(c, issue.id, new Date().toISOString())
   try {
-    await c.label(issue.id, { [TURN]: turn.opened, ...(after ? { [BACK]: "yes" } : {}) }, after ? [LEFTOVER, LEFTOVER_AT] : [])
+    await c.label(issue.id, { [TURN]: turn.opened, ...(after ? { [BACK]: "yes" } : {}) }, after ? [LEFTOVER, LEFTOVER_AT, UNDELIVERED] : [UNDELIVERED])
   } catch (err) {
     return undelivered(c, issue, `the board couldn't be told its turn started (${whyOf(err)})`) // nobody would wait for the answer
   }
@@ -59,13 +60,18 @@ export function onItsWay(c: Ctx, id: string, turn: Opened) {
 }
 
 /** Jacob's message to an issue's agent, its turn (`turn.opened`) already open. One that doesn't
- *  arrive gives the turn back (giveBack), and the thread says why (DEV-832). */
+ *  arrive gives the turn back (giveBack), and the thread says why (DEV-832). One that was pasted
+ *  may still arrive: marked (label undelivered), it's watched for, and taken back if it does
+ *  (src/runner/late.ts, DEV-13936). */
 export async function message(c: Ctx, issue: Issue, block: string, req: Extract<Request, { kind: "send" }>, turn: Opened) {
   try {
     await toAgent(c, block, req.text)
   } catch (err) {
     await undelivered(c, issue, err instanceof Undelivered ? err.message : `the send failed (${(err as Error).message})`)
-    return giveBack(c, issue, turn)
+    await giveBack(c, issue, turn)
+    const mark = marked(err, "message")
+    if (Object.keys(mark).length) await c.label(issue.id, mark)
+    return watchLate(c, issue, "message", err, `late:${issue.id}:${turn.opened}`)
   } finally {
     turn.done = true
     if (c.messageTurns.get(issue.id) === turn) c.messageTurns.delete(issue.id)

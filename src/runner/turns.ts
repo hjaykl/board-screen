@@ -8,10 +8,11 @@ import { hisReview, type Issue } from "../model"
 import { resumeCommand, resumeLabel } from "../resurrect"
 import { asks } from "../stuck"
 import { judge, openedAt, replyKey } from "../turns"
+import { takeBack, withBack } from "../undelivered"
 import { forGood, whyOf } from "../writes"
 import { refusal, waitsForYou, type Ctx } from "./context"
 import { landWaiting } from "./landing"
-import { ASKED, AUTHOR, RESUME, REVIEW, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, WAITING_LABELS } from "../labels"
+import { ASKED, AUTHOR, RESUME, REVIEW, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS } from "../labels"
 
 /** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
  *  once the pane closes, and that's when it's needed (DEV-96). */
@@ -62,8 +63,16 @@ export function turns(c: Ctx, now = Date.now()) {
     const opens = `turn-start:${seen}:${c.turnSeen.get(seen) ?? ""}`
     const opening = `mark that ${issue.key}'s agent is working`
     const key = replyKey(block, turnAt ?? "")
-    if (what === "start" && his) c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now), [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, REVIEW_DUE, ...WAITING_LABELS])
-    else if (what === "start") c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now) })
+    // A delivery called failed, which it's now working on (it arrived late, DEV-13936): the failure is
+    // taken back, so the issue doesn't wait for Jacob with a turn open (src/undelivered.ts).
+    const back = what === "start" ? takeBack(c.store.labelOf(issue.id, UNDELIVERED), (k) => c.store.labelOf(issue.id, k), openedAt(row?.since, now)) : null
+    if (what === "start" && his) {
+      const w = withBack({ [TURN]: openedAt(row?.since, now), [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, REVIEW_DUE, ...WAITING_LABELS], back)
+      c.mark(issue, opens, opening, w.set, w.unset)
+    } else if (what === "start") {
+      const w = withBack({ [TURN]: openedAt(row?.since, now) }, [], back)
+      c.mark(issue, opens, opening, w.set, w.unset)
+    }
     else if (what === "end" && !c.refused.has(key)) {
       c.posting.add(block)
       void finished(c, issue, block, row?.state ?? "gone", turnAt!)

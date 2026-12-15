@@ -18,9 +18,10 @@ import { defaultSlots, slotsDir } from "../slots"
 import { persist } from "../writes"
 import { ISSUE_CLI, waitsForYou, yourReview, type Ctx } from "./context"
 import { clearUp } from "./clear-up"
+import { marked, watchLate } from "./late"
 import { toAgent } from "./messages"
 import { toPr } from "./reviews"
-import { APPROVED_DROP, APPROVED_FAILS, APPROVED_LABELS, AUTHOR, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
+import { APPROVED_DROP, APPROVED_FAILS, APPROVED_LABELS, AUTHOR, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, UNDELIVERED, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
 
 /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
  *  over, its reply posted or its tab gone. One cleared by Jacob's standing approval is his again
@@ -197,12 +198,13 @@ async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by:
   const set = { [STATUS]: "progress", ...(stands ? { [APPROVED_FAILS]: String(fails) } : {}) }
   const unset = [REVIEW, REVIEW_FIX, REVIEW_ROUND, REVIEW_DUE, MERGE, MERGE_AT, ...(stands ? [] : APPROVED_LABELS)]
   if (!running) return c.label(issue.id, { ...set, ...waitsForYou(now) }, unset)
-  await c.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING_LABELS])
+  await c.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING_LABELS, UNDELIVERED])
   try {
     await toAgent(c, worker!, notLandedForWorker(issue.key, branch, e.base ?? c.store.parentBranchOf(issue) ?? "main", e, ISSUE_CLI, stands, c.privateFor(issue), pr))
     c.log(`sent ${issue.key}'s merge error to its agent`)
   } catch (err) {
     c.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)
-    await c.label(issue.id, waitsForYou(), [TURN])
+    await c.label(issue.id, { ...waitsForYou(), ...marked(err, "merge-error") }, [TURN]) // pasted, it may still arrive (src/runner/late.ts)
+    watchLate(c, issue, "merge-error", err, `late:merge:${issue.id}:${now}`)
   }
 }

@@ -50,6 +50,9 @@ export const LEFTOVER_AT = "leftover.at" as const
 export const TURN = "turn.at" as const
 /** The same time, when that turn is the worker's answer to a reviewer's approval note. */
 export const TURN_NOTE = "turn.note" as const
+/** What the runner last called undelivered to its agent once pasted (UNDELIVEREDS), while what
+ *  that failure did stands: a late arrival or its agent starting work takes it back (DEV-13936). */
+export const UNDELIVERED = "undelivered" as const
 /** Whether its agent's last turn ended asking Jacob something: yes or no, written when it ended. */
 export const ASKED = "asked" as const
 /** Its agent is stuck (STUCK_KINDS), since when, and the question waiting in its tab (src/stuck.ts). */
@@ -178,6 +181,8 @@ export const REVIEWS_OLD: Readonly<Record<string, (typeof REVIEWS)[number]>> = {
 /** REVIEW_BY's values: the reviewer approved with Jacob's review off, no stage was on, or his
  *  approval from before a fix stood. */
 export const REVIEW_BYS = ["agent", "none", "jacob"] as const
+/** UNDELIVERED's values: a reviewer's findings, an approval's note, a merge error, Jacob's message. */
+export const UNDELIVEREDS = ["findings", "note", "merge-error", "message"] as const
 export const STUCK_KINDS = ["working", "blocked", "stopped", "gone"] as const
 export const VERDICTS = ["approve", "changes", "unclear"] as const
 /** ENTRY's values: Jacob's note, meeting and decision; done, what got done; the day's summary. */

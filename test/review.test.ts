@@ -968,3 +968,59 @@ test("a waiting review whose reviewer doesn't start is wholly Jacob's review", a
   expect(s.store.dev9["review.due"]).toBeUndefined()
   expect(hisReview(s.store.issue("9"))).toBe(true)
 })
+
+// ---- DEV-13936: findings called undelivered that arrived after all (DEV-12676, load around 30)
+
+// The reviewer asks for changes; the findings are pasted but not seen in time, so they're Jacob's.
+// `arrive` settles whether they show up in the worker's transcript later.
+async function findingsLate() {
+  const { Runner } = await import("../src/runner")
+  const { Undelivered } = await import("../src/deliver")
+  const { dir, store, config } = setup()
+  let arrive!: (ok: boolean) => void
+  const late = new Promise<boolean>((r) => (arrive = r))
+  const deliver = async () => {
+    throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true, late)
+  }
+  const runner = new Runner(store, config, dir, undefined, { ...rex, deliver })
+  store.relabel("9", { status: "review", review: "agent", reviewer: "reviewer", "review.round": "1", "review.block": "block:rev1", "review.at": new Date().toISOString() })
+  rows = [
+    { block_id: "block:w", session_id: "s", state: "idle", agent: "claude" },
+    { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" },
+  ]
+  answers["block:rev1"] = "VERDICT: changes\n- src/a.ts:1 wrong"
+  await runner.tick()
+  await until(() => store.dev9.review === "you")
+  expect(store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you", undelivered: "findings" })
+  expect(store.dev9["turn.at"]).toBeUndefined()
+  return { store, runner, arrive, posts: store.posted.length }
+}
+
+test("findings called undelivered that show up later go back to the worker's round, and nothing more is posted", async () => {
+  const { store, arrive, posts } = await findingsLate()
+  arrive(true)
+  await until(() => store.dev9.status === "progress")
+  expect(store.dev9).toMatchObject({ status: "progress", "review.fix": "1" })
+  expect(store.dev9["turn.at"]).toBeString()
+  for (const l of ["waiting", "waiting.at", "review", "undelivered"] as const) expect(store.dev9[l]).toBeUndefined()
+  expect(store.posted).toHaveLength(posts)
+})
+
+test("the worker starting on findings called undelivered takes the failure back: never Jacob's move with a turn open", async () => {
+  const { store, runner, arrive } = await findingsLate()
+  arrive(false) // not seen in the transcript (or the runner restarted): the agent working is the evidence
+  rows = [{ block_id: "block:w", session_id: "s", state: "working", since: later(), agent: "claude" }]
+  await runner.tick()
+  await until(() => store.dev9["turn.at"] !== undefined)
+  expect(store.dev9).toMatchObject({ status: "progress", "review.fix": "1" })
+  for (const l of ["waiting", "waiting.at", "review", "undelivered"] as const) expect(store.dev9[l]).toBeUndefined()
+})
+
+test("findings that show up after Jacob moved the issue on change nothing but drop the mark", async () => {
+  const { store, arrive } = await findingsLate()
+  store.relabel("9", { waiting: undefined, "waiting.at": undefined }) // he wrote in its thread
+  arrive(true)
+  await until(() => store.dev9.undelivered === undefined)
+  expect(store.dev9).toMatchObject({ status: "review", review: "you" })
+  expect(store.dev9["turn.at"]).toBeUndefined()
+})

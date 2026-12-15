@@ -71,7 +71,7 @@ An issue from Todo to Done, and which piece moves it:
 | 3 | agent | Works. The screen shows its steps live, read from its session file; nothing is stored. | |
 | 4 | runner (`turns`) | The pane goes idle: the turn ended. Posts the agent's last reply, keyed by the turn. | a reply `author=claude`; `waiting=you`, `asked` |
 | 5 | Jacob, screen | Writes in the thread. The screen posts it and queues `send`. | a reply; `queue/…json` |
-| 6 | runner (`deliver.ts`) | Pastes it into the agent's prompt once nobody is typing, checks the transcript. | `turn.at`, `sent.upto` |
+| 6 | runner (`deliver.ts`) | Pastes it into the agent's prompt once nobody is typing, checks the transcript. | `turn.at`, `sent.upto`; `undelivered` when it wasn't seen in time (taken back if it arrives late) |
 | 7 | agent | Runs `bin/issue ready "what changed"`, which queues `ready`. | |
 | 8 | runner (`ready`, `review.ts`) | Posts the summary, moves it to In Review, starts the reviewer in the same worktree (or, with the project's agents all running, leaves it waiting for room). | a reply `kind=summary`; `review=agent`, `review.block` (`review.due` while it waits) |
 | 9 | runner (`reviews`) | The reviewer's turn ends: posts its verdict, closes its tab. Changes go back to the worker once; otherwise it is Jacob's. | a reply `kind=review`; `review=you`, `waiting=you` |
@@ -302,7 +302,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `server.test.ts`, `setup.test.ts` | the local board: its callers file and settings, the server's auth and grants, that it listens on 127.0.0.1 only, `bin/board-server` start and stop as processes; setup on a new machine, run twice (the real server in the test's process, on a free port) |
 | `dotfiles.test.ts` | the runner's check of the dotfiles at start: what is missing, its tab and heartbeat (not its error), and that this doc's table and `rex/*.lua`'s calls match what is checked |
 | `github.test.ts` | what is read from `gh` (checks, reviews, mergeable, the poll), the required checks, the back-off, and the runner's start check of `gh`'s login, over a fake `gh` |
-| `deliver.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery, the Watcher and Jacob's actions (`Actions`), the isolation itself. The Watcher takes its listing of panes as `WatcherDeps`: its tests drive `look()` with a fake one, or take the panes with `see(rows)` (the look's second half) |
+| `deliver.test.ts`, `undelivered.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery and a late arrival taken back, the Watcher and Jacob's actions (`Actions`), the isolation itself. The Watcher takes its listing of panes as `WatcherDeps`: its tests drive `look()` with a fake one, or take the panes with `see(rows)` (the look's second half) |
 
 `test/seed.ts` and `test/peek.ts` are scripts, not tests: they fill and read the `test/screen`
 channel of a real board, by hand.

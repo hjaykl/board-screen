@@ -450,6 +450,34 @@ test("a message that doesn't arrive opens no turn, waits for Jacob, keeps sent.u
   ])
 })
 
+test("a message called undelivered that shows up later gets its turn back, and the thread says it arrived (DEV-13936)", async () => {
+  let arrive!: (ok: boolean) => void
+  const late = new Promise<boolean>((r) => (arrive = r))
+  const { r, store } = await messaging(async () => {
+    throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true, late)
+  })
+  await r.handle({ kind: "send", issue: "7", text: "what do you need from me? an approval?", upto: "2" })
+  await r.delivered()
+  await Bun.sleep(0)
+  expect(store.labels("7")).toMatchObject({ waiting: "you", undelivered: "message" })
+  arrive(true)
+  for (let i = 0; i < 100 && store.posted.length < 2; i++) await Bun.sleep(5)
+  expect(store.labels("7")["turn.at"]).toBeString()
+  expect(store.labels("7").waiting).toBeUndefined()
+  expect(store.labels("7").undelivered).toBeUndefined()
+  expect(store.posted.at(-1)).toMatchObject({ text: "Your message reached the agent after all, a little late: no need to send it again.", labels: { author: "runner" } })
+})
+
+test("a message never pasted isn't marked or watched", async () => {
+  const { r, store } = await messaging(async () => {
+    throw new Undelivered("something stayed typed in the agent's prompt for 10 minutes, so it was never pasted")
+  })
+  await r.handle({ kind: "send", issue: "7", text: "hello" })
+  await r.delivered()
+  await Bun.sleep(0)
+  expect(store.labels("7").undelivered).toBeUndefined()
+})
+
 test("messages to one agent go one at a time, in order", async () => {
   const log: string[] = []
   const { r } = await messaging(async (_row, text) => {

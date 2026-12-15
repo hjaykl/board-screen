@@ -19,7 +19,7 @@ refactors already filed, so you don't start one by accident.
 ```sh
 npm test                       # every test, then the frames again with NO_COLOR=1; no network
 npm run check                  # tsc --noEmit
-npm run tidy                   # after touching imports: puts their names in order
+npm run tidy                   # after touching imports or keys: puts imports' names in order, writes docs/keys.md
 node_modules/.bin/bun test --timeout 30000 test/land.test.ts   # one file
 ```
 
@@ -119,7 +119,7 @@ needs something there, say so in your hand-off. A new call into it goes in that 
 | a state file | `src/requests.ts` (a reader and a writer), and the list in `docs/architecture.md` | `test/start.test.ts` |
 | git | `src/git.ts` (`git()`), `src/worktrees.ts`, `src/land.ts` | real git in a temporary repo |
 | what a view draws | `src/ui/home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` | `test/frames.test.tsx` (text frames) |
-| a key | a row in the table in `src/ui/keys.ts` (its map, label, help text, hint), its action in the App's `act` (`src/ui/app.tsx`); Help and the hints follow, and the README's Keys table is the table's (`test/keys.test.ts` says what to paste) | a frame test that presses it |
+| a key | a row in the table in `src/ui/keys.ts` (its map, label, help text, hint), its action in the App's `act` (`src/ui/app.tsx`); Help and the hints follow, and `npm run tidy` writes `docs/keys.md` from it (`test/keys.test.ts` checks it) | a frame test that presses it |
 | a colour or a mark | `src/ui/theme.ts`; every mark also has a shape or a word, since `NO_COLOR` turns colour off | |
 
 ## Conventions

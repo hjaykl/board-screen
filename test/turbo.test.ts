@@ -25,7 +25,7 @@ import { join } from "node:path"
 import { spawn } from "node:child_process"
 
 const root = join(import.meta.dir, "..")
-const COPIED = ["src", "test", "bin", "rex", ".board", "docs", "package.json", "package-lock.json", "tsconfig.json", "bunfig.toml", "turbo.json", "README.md"]
+const COPIED = ["src", "test", "bin", "rex", ".board", "docs", "package.json", "package-lock.json", "tsconfig.json", "bunfig.toml", "turbo.json"]
 
 /** The repo's files in a new temporary folder (no git: the tests' git shim keeps git off the real
  *  repo), its node_modules linked, and two notes that aren't inputs: made up here, so the test
@@ -128,10 +128,10 @@ test("a change only in a doc the tests don't read is a hit for both", () => {
   expect(keys(dir)).toEqual(was)
 })
 
-test("the README, the docs and the hook the tests read are a miss for test, a hit for check", () => {
+test("the docs and the hook the tests read are a miss for test, a hit for check", () => {
   const dir = copy()
   let was = keys(dir)
-  for (const f of ["README.md", "docs/board.md", "docs/architecture.md", ".board/worktree-setup"]) {
+  for (const f of ["docs/architecture.md", "docs/board.md", "docs/keys.md", ".board/worktree-setup"]) {
     edit(dir, f)
     const now = keys(dir)
     expect({ f, test: now.test === was.test, check: now.check === was.check }).toEqual({ f, test: false, check: true })
@@ -169,7 +169,7 @@ test("NO_COLOR is part of test's key", () => {
   expect(bare.check).toBe(plain.check)
 })
 
-// A test that reads a repo file by name (keys.test.ts the README, labels.test.ts docs/board.md,
+// A test that reads a repo file by name (keys.test.ts docs/keys.md, labels.test.ts docs/board.md,
 // hooks.test.ts .board/worktree-setup) makes that file an input of `test:run`: without it there,
 // editing it would replay a pass.
 test("every repo file a test reads by name is one of test's inputs", () => {
@@ -185,7 +185,7 @@ test("every repo file a test reads by name is one of test's inputs", () => {
       }
     }
   }
-  expect(read).toContain("README.md")
+  expect(read).toContain("docs/keys.md")
   expect([...read].filter((f) => !covered(f))).toEqual([])
 })
 

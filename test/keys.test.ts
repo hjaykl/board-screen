@@ -1,5 +1,5 @@
 // The one table of keys (src/ui/keys.ts, DEV-10482): what the handler dispatches, the hints and
-// the README's Keys table all come from it.
+// docs/keys.md all come from it.
 import {
   expect,
   test,
@@ -10,18 +10,16 @@ import {
   HELP,
   hintLine,
   hints,
+  keysDoc,
   type Line,
   lookup,
   press,
-  readmeKeys,
 } from "../src/ui/keys"
 
 const key = (name: string, mods: { ctrl?: boolean; shift?: boolean } = {}) => ({ name, ...mods })
 
-test("the README's Keys table is the table's", () => {
-  const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8")
-  // On a failure, paste the expected table over the README's.
-  expect(readme).toContain(readmeKeys())
+test("docs/keys.md is the table's", () => {
+  if (readFileSync(join(import.meta.dir, "..", "docs/keys.md"), "utf8") !== keysDoc()) throw new Error("docs/keys.md isn't what src/ui/keys.ts says: run `npm run tidy`")
 })
 
 test("every line of hints offers only keys dispatched where it is shown", () => {
@@ -47,7 +45,7 @@ test("the hints say what they said before the table", () => {
   expect(hintLine("confirm")).toBe("y yes · any other key no")
 })
 
-test("Help shows the sections the README does, ending with writing", () => {
+test("Help shows the sections docs/keys.md does, ending with writing", () => {
   expect(HELP.map((s) => s.where)).toEqual(["Anywhere", "Home", "Board", "An issue", "Thread", "Writing"])
   expect(HELP.at(-1)!.keys.at(-1)).toEqual(["esc", "close the suggestions, or stop typing"])
 })

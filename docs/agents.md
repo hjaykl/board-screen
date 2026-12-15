@@ -196,7 +196,7 @@ moved, prints that pass's output again at once (`cache hit, replaying logs`, the
 waiting for a slot. That is the same code passing, not a skipped run. The replay is the first run's
 output as it was, so it can include that run's `waiting for a test slot (…)` line: it says the first
 run queued then, not that this one is. Any change to `src/`, `test/`,
-`bin/`, `rex/`, the package files, the README or the docs a test reads runs them for real; a failure is
+`bin/`, `rex/`, the package files or the docs a test reads runs them for real; a failure is
 never kept. `npm test -- --force` (or `TURBO_FORCE=1`) runs them for real anyway. Measured in December,
 test runs were a third of agents' time, much of it on code that hadn't changed.
 

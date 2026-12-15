@@ -1,7 +1,7 @@
 // Every key of the screen, in one table (DEV-10482): where it applies, the key, what it does, its
 // help text. The App's key handler dispatches from it, Help (overlays.tsx) and the bottom line's
-// hints are drawn from it, and test/keys.test.ts checks the README's Keys table against it. They
-// were three lists that had drifted apart; a key added here is in all of them.
+// hints are drawn from it, and `npm run tidy` writes docs/keys.md from it (test/keys.test.ts checks
+// that). They were three lists that had drifted apart; a key added here is in all of them.
 
 import { SCREEN_COMMANDS } from "../field"
 import type {
@@ -28,9 +28,9 @@ export type ThreadAt = "review" | "working" | "planning" | "done" | "relation" |
 export type Line = "home" | "home.todo" | "board" | "backlog" | `thread.${ThreadAt}` | "changes" | Exclude<Mode, "normal" | "stopped">
 
 type Row = {
-  /** The key as Help and the README show it. */
+  /** The key as Help and docs/keys.md show it. */
   label: string
-  /** What it does, as Help and the README say it. */
+  /** What it does, as Help and docs/keys.md say it. */
   does: string
   /** What the key handler dispatches: a key → an action. A key is its name (`j`, `return`, `escape`);
    *  in the view maps a shifted letter is its capital (`A`), and two keys are a sequence (`gg`, `zo`).
@@ -46,7 +46,7 @@ type Row = {
 }
 type Section = {
   map: MapName
-  /** Its heading in Help and the README; without one it is shown only in its own line of hints. */
+  /** Its heading in Help and docs/keys.md; without one it is shown only in its own line of hints. */
   title?: string
   /** `name`: a key is its name as the terminal gives it, so shift+j is still `j` (the overlays have
    *  always matched that way). Otherwise a shifted letter is its capital. */
@@ -428,13 +428,14 @@ export function hints(view: View, mode: Mode, split: boolean, focusThread: boole
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)
 }
 
-// ---- Help and the README
+// ---- Help and docs/keys.md
 
-/** The sections Help and the README show, with their rows. */
+/** The sections Help and docs/keys.md show, with their rows. */
 export const HELP: { where: string; keys: [key: string, does: string][] }[] = sections.filter((s) => s.title).map((s) => ({ where: s.title!, keys: s.rows.map((r) => [r.label, r.does]) }))
 
-/** The README's Keys table, as test/keys.test.ts expects to find it. */
-export function readmeKeys(): string {
-  const rows = HELP.map(({ where, keys }) => `| ${where} | ${keys.map(([k, does]) => `\`${k}\` ${does}`).join(" · ")} |`)
-  return ["| Where | Keys |", "| --- | --- |", ...rows].join("\n")
+/** docs/keys.md, as `npm run tidy` writes it (src/tidy-main.ts): a heading a view, a line a key, so two
+ *  features that each add a key to one view change two lines, not the same one (DEV-15396). */
+export function keysDoc(): string {
+  const views = HELP.map(({ where, keys }) => `## ${where}\n\n${keys.map(([k, does]) => `- \`${k}\` ${does}\n`).join("")}`)
+  return ["# Keys\n", "Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there, never here.\n", ...views].join("\n")
 }

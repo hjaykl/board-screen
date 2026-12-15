@@ -1,6 +1,6 @@
 # The screen
 
-The keys are in the [README](../README.md#keys). This is what the views do beyond them.
+The keys are in [keys.md](keys.md). This is what the views do beyond them.
 
 ## Home
 

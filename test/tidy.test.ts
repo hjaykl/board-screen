@@ -1,5 +1,6 @@
 // `npm run tidy` (src/tidy.ts, bin/tidy, DEV-15391): the rule for imports, on plain strings; the
-// command on a small repo of its own; and that this repo is tidy.
+// command on a small repo of its own, docs/keys.md included (DEV-15396); and that this repo is tidy
+// (its docs/keys.md is test/keys.test.ts's).
 
 import {
   expect,
@@ -20,6 +21,7 @@ import {
   SOURCES,
   tidyImports,
 } from "../src/tidy"
+import { keysDoc } from "../src/ui/keys"
 
 const root = join(import.meta.dir, "..")
 const tidy = (text: string) => tidyImports("a.ts", text)
@@ -99,21 +101,51 @@ test("an import that lost its closing brace is left as it is, and named", () => 
   expect(tidy(own).text).toBe(own)
 })
 
-test("bin/tidy writes the files that aren't tidy, names them, and changes nothing the second time", () => {
+/** A repo of its own with this one's bin/tidy and src/ (docs/keys.md is written from it), tidied once,
+ *  and how to run its tidy. */
+function tidied() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "board-screen-tidy-")))
-  for (const d of ["bin", "src", "test"]) mkdirSync(join(dir, d))
-  for (const f of ["bin/tidy", "src/tidy.ts", "src/tidy-main.ts"]) cpSync(join(root, f), join(dir, f))
+  for (const d of ["bin", "docs", "test"]) mkdirSync(join(dir, d))
+  cpSync(join(root, "bin/tidy"), join(dir, "bin/tidy"))
+  cpSync(join(root, "src"), join(dir, "src"), { recursive: true })
   symlinkSync(join(root, "node_modules"), join(dir, "node_modules"))
   const run = () => {
     const r = Bun.spawnSync([join(dir, "bin/tidy")], { cwd: tmpdir(), timeout: 20000 })
     expect({ code: r.exitCode, err: r.stderr.toString() }).toEqual({ code: 0, err: "" })
     return r.stdout.toString()
   }
-  run() // its own two files, however they are
+  run()
+  return { dir, run }
+}
+
+test("bin/tidy writes the files that aren't tidy, names them, and changes nothing the second time", () => {
+  const { dir, run } = tidied()
   writeFileSync(join(dir, "test/b.tsx"), `import { b, a } from "./x"\nimport { d, /* why */ c } from "./y"\n`)
   expect(run()).toBe("left alone: test/b.tsx:5: a comment inside the braces\ntidied test/b.tsx\n")
   expect(readFileSync(join(dir, "test/b.tsx"), "utf8")).toBe(`import {\n  a,\n  b,\n} from "./x"\nimport { d, /* why */ c } from "./y"\n`)
   expect(run()).toBe("left alone: test/b.tsx:5: a comment inside the braces\nalready tidy\n")
+})
+
+test("bin/tidy writes docs/keys.md from the table of keys, once its imports are tidied", () => {
+  const { dir, run } = tidied()
+  const [doc, table] = [join(dir, "docs/keys.md"), join(dir, "src/ui/keys.ts")]
+  expect(readFileSync(doc, "utf8")).toBe(keysDoc())
+  const was = readFileSync(table, "utf8")
+  // Both sides of a conflict kept: a key each added, and the name both imported, which doesn't load as it is.
+  const key = `{ label: "gh", does: "Home", keys: { gh: "home" } },`
+  expect(was).toContain(key)
+  expect(was).toContain("import { SCREEN_COMMANDS }")
+  writeFileSync(table, was.replace(key, `${key}\n      { label: "Z", does: "a new one" },`).replace("{ SCREEN_COMMANDS }", "{ SCREEN_COMMANDS, SCREEN_COMMANDS }"))
+  expect(run()).toBe("tidied src/ui/keys.ts\ntidied docs/keys.md\n")
+  expect(readFileSync(doc, "utf8")).toContain("- `gh` Home\n- `Z` a new one\n")
+  // A table that doesn't load leaves the doc as it is, and the imports are tidied all the same.
+  const kept = readFileSync(doc, "utf8")
+  writeFileSync(table, `<<<<<<< HEAD\n${was}`)
+  writeFileSync(join(dir, "test/b.ts"), `import { b, a } from "./x"\n`)
+  const said = run()
+  expect(said).toContain("tidied test/b.ts\n")
+  expect(said).toContain("left alone: docs/keys.md: can't load src/ui/keys.ts")
+  expect(readFileSync(doc, "utf8")).toBe(kept)
 })
 
 test("every file in src/ and test/ is tidy", () => {

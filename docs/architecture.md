@@ -34,7 +34,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 
 | Piece | Code | What it does |
 | --- | --- | --- |
-| **Screen** | `src/main.tsx`, `src/ui/`, `src/watch.ts`, `src/actions.ts` | The App holds where Jacob is and what each key does; which key does what, where, is the table in `keys.ts`, which Help, the hints and the README's Keys table come from; `home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` draw the views. The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version. `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests. |
+| **Screen** | `src/main.tsx`, `src/ui/`, `src/watch.ts`, `src/actions.ts` | The App holds where Jacob is and what each key does; which key does what, where, is the table in `keys.ts`, which Help, the hints and [keys.md](keys.md) come from; `home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` draw the views. The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version. `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests. |
 | **Store** | `src/store.ts`, `src/model.ts` | The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `createTodo`, `setNeeds`, `completeTask`). `model.ts` turns messages into issues, projects and Needs-you rows, `todos.ts` into Jacob's to-dos and the order Home shows them in (pure). |
 | **Queue** | `src/requests.ts` | Files in the state folder: `queue/` (what the screen and agents ask), `answers/` (what the runner tells an agent's `issue`), the lock, the heartbeat. |
 | **Runner** | `src/runner.ts`, `src/runner/`, `src/runner-main.ts` | Looks once a second: lists the panes, ends turns and posts replies, judges agents stuck, completes Done issues, starts waiting agents, moves reviews on, then works through the queue. `runner.ts` is the core (the look, the queue); each concern is a module of `src/runner/` (`turns`, `stuck`, `done`, `starts`, `reviews`, `landing`, `pr`, `pr-poll`, `resurrect`, `agent-requests`, `messages`, `worktree`, `clear-up`, `log-export`, `log-entries`, `keeper`, `rebase`, `handoff`, `needs`: telling an agent that what its issue waited on landed), functions of the context they share (`context.ts`: the store, Rex, the agents listed, the work in flight). |
@@ -285,7 +285,7 @@ Both are cached by Turborepo (DEV-14204). `npm test` is `bin/cached test:run` an
 `bin/cached check:run`; `test:run` and `check:run` are the commands above, through `bin/test-slot`, so a
 hit is replayed without waiting for a slot and a miss queues as before. `turbo.json` lists what each
 result depends on: `src/`, `test/`, `bin/`, `rex/`, the package files, `tsconfig.json`, and for the tests
-`bunfig.toml`, the README, the docs a test reads (`docs/board.md`, `docs/architecture.md`) and `.board/`, with
+`bunfig.toml`, the docs a test reads (`docs/board.md`, `docs/architecture.md`, `docs/keys.md`) and `.board/`, with
 `NO_COLOR`, `TERM`, the locale and the list of executable files in the key (turbo hashes contents,
 not modes, so `bin/cached` passes that list as `BOARD_EXECUTABLES`: a lost `chmod +x` is a miss). Both
 bun runs set `CI=1` themselves, as the landing's environment does: bun fails `test.only` and new
@@ -323,7 +323,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `labels.test.ts` | that `docs/board.md` names every label and reply kind in `src/labels.ts` |
 | `store.test.ts` | the store's reads and writes, completing a task, the live feed, the log's days and entries; and that the fake board keeps the board's rules |
 | `agents.test.ts` | an agent's session file and live steps, from transcripts as Claude Code and pi write them |
-| `tidy.test.ts` | `npm run tidy` (`src/tidy.ts`, `bin/tidy`): its rule for imports, on plain strings, the command in a temporary repo, and that every file in `src/` and `test/` is tidy |
+| `tidy.test.ts` | `npm run tidy` (`src/tidy.ts`, `bin/tidy`): its rule for imports, on plain strings, the command (imports and `docs/keys.md`) in a temporary repo, and that every file in `src/` and `test/` is tidy |
 | `issue-cli.test.ts` | `bin/issue` as a process, against a runner over the fake board |
 | `log-cli.test.ts`, `log-export.test.ts`, `log-entries.test.ts`, `agent-log.test.ts` | `log` over the fake board, and the export with real git in a temporary folder; the runner's nightly export; its `done` entries from board events; an agent's own (`issue log`) |
 | `issue-cmd.test.ts` | Jacob's `issue` commands over the fake board, through `Actions`; a move to Done followed through a runner's look |

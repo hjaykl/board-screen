@@ -5,7 +5,7 @@
   "remoteCache": { "enabled": false },
   "tasks": {
     "test:run": {
-      "inputs": ["src/**", "test/**", "bin/**", "rex/**", ".board/**", "package.json", "package-lock.json", "tsconfig.json", "bunfig.toml", "README.md", "docs/board.md", "docs/architecture.md"],
+      "inputs": ["src/**", "test/**", "bin/**", "rex/**", ".board/**", "package.json", "package-lock.json", "tsconfig.json", "bunfig.toml", "docs/architecture.md", "docs/board.md", "docs/keys.md"],
       "env": ["BOARD_EXECUTABLES", "NO_COLOR", "FORCE_COLOR", "TERM", "COLORTERM", "TZ", "LANG", "LC_ALL", "NODE_ENV"],
       "outputs": []
     },

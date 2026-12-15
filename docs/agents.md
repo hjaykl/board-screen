@@ -61,7 +61,8 @@ fixes, without Jacob moving issues around. Among a project's ready issues:
 3. each group **oldest first**, as before. A sub-issue with no milestone of its own goes by its
    parent's.
 
-The project's agent limit is unchanged: this only says which waiting issue takes a free place.
+The project's agent limit is unchanged: this only says which waiting issue takes a free place, and
+a review waiting for room still takes one before any start (DEV-13287).
 When one starts while an older one of its project waits, the runner's note of the start says why:
 `starting claude on DEV-13285: it's in Todo, assigned, and nothing blocks it; it goes before older
 DEV-12801, since it's in the current milestone, Work laptop`. When there was room for all of them it

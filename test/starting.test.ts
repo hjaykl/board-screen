@@ -14,7 +14,9 @@ import { FakeStore, issue as make, message, task } from "./fakes"
 
 // Assigned, in Todo, each made a second after the one before.
 let n = 0
-const issue = (id: string, o: Partial<Issue> = {}): Issue => make(id, { project: "board", agent: "claude", createdAt: `2026-12-14T10:00:${String(n++ % 60).padStart(2, "0")}.000Z`, ...o })
+// A second apart for good: the seconds alone wrapped past 60 once the file had enough issues, and an
+// issue made later came out older (DEV-13974).
+const issue = (id: string, o: Partial<Issue> = {}): Issue => make(id, { project: "board", agent: "claude", createdAt: new Date(Date.parse("2026-12-14T10:00:00.000Z") + 1000 * n++).toISOString(), ...o })
 const at = "2026-12-15T10:00:00.000Z"
 
 // A world for the rule: which issues have an agent, what each waits on, which starts failed.

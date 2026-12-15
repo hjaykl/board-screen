@@ -17,7 +17,9 @@ label on an issue's task or a reply in its thread. This is the whole vocabulary.
 | its assignee | label `agent=<profile>` (`A`); its agent once started, `rex.block=<pane>`; `start=failed` when its last start failed |
 | its agent's conversation | label `resume`: the command that resumes it (`["claude","--resume","<id>"]`, plus the model and effort it ran with), copied from Rex's resume record while its pane is open; `sent.upto`: the board ID of the last of Jacob's replies it was sent |
 | its branch | label `branch=issue-<n>`, checked out in the agent's worktree |
-| Jacob's move | labels `waiting=you` and `waiting.at` (set when an agent's turn ends; cleared when he writes or moves it to done) |
+| Jacob's move | labels `waiting=you` and `waiting.at` (set when an agent's turn ends; cleared when he writes, moves it to done, or, on a Done issue, opens its thread) |
+| a Done issue's agent was brought back | label `back=yes` (Jacob wrote to it), so its answers come to Needs you; `seen.at`: when he last saw one or wrote. All gone once it's cleared up ([Writing to a Done issue](agents.md#writing-to-a-done-issue)) |
+| a Done issue isn't cleared up | labels `leftover=<why>` and `leftover.at`, gone when its tab and worktree are; its thread's note is a reply labelled `author=runner`, `kind=leftover` ([A clear-up that's refused](agents.md#a-clear-up-thats-refused)) |
 | its agent's open turn | label `turn.at`: when it started (a message, a start, or the agent working on its own); gone once its reply is posted |
 | whether that turn asked Jacob something | label `asked=yes\|no`, written when the turn ends (a question mark in the reply's last paragraph) |
 | its agent is stuck | labels `stuck=working\|blocked\|stopped\|gone`, `stuck.at` (when the runner judged it so), `stuck.msg` (a question waiting in its tab); gone once it moves on ([Stuck agents](agents.md#stuck-agents)) |

@@ -102,7 +102,9 @@ branch is gone, and its first message says the issue is Done and merged (or how 
 reached main), where it is, and what Jacob wrote. A Done issue with no conversation to resume only
 takes the reply. What he writes while it's coming back (its worktree's setup can take minutes) opens
 no second tab: the runner sends it to the agent once its pane is listed. The issue is labelled
-`back`, so when the agent answers, the issue comes to Home's Needs you, though it stays Done.
+`back`, so when the agent answers, the issue comes to Home's Needs you (`answered`), though it stays
+Done. That is something to read, not a turn to take: opening its thread takes the row away (in the
+split, focusing it; an answer that comes while the thread is already open is seen at the next key).
 
 The issue stays Done. When the agent's work needs another landing it runs `issue follow-up "what's
 left"`: the board can't reopen a completed task, so the runner opens a follow-up issue In Progress
@@ -112,9 +114,24 @@ and open turn). The command tells the agent where to work; it hands off from the
 ready`, through review as usual. The Done issue's thread says `Follow-up: DEV-n`, and it's labelled
 `followed=<id>`, so writing to it again posts only (`claude carries on in DEV-n: write there`).
 
-The brought-back agent's tab (and a worktree made again for it) stays after it answers, since Jacob
-may write again; a follow-up's Done clears them up. Closing the tab by hand is fine: writing brings
-it back again.
+The brought-back agent's tab (and a worktree made again for it) stays until Jacob has seen the answer
+and 10 minutes have gone by without him writing again (label `seen.at`), then the runner clears them
+up as Done does; a follow-up's Done clears up what moved onto it. Closing the tab by hand is fine:
+writing brings it back again, and so does writing after the clear-up.
+
+## A clear-up that's refused
+
+Done doesn't remove a worktree with uncommitted changes, and then its tab stays too. The issue keeps
+why (labels `leftover`, `leftover.at`): a Needs-you row (`worktree has uncommitted changes`), its
+card's mark (`⚠ not cleared up`), its thread's state line, and one note in the thread with the
+worktree's path. Commit or discard the changes, or write to the agent to; the runner tries again
+every minute, and the row goes when the tab and the worktree do. The same holds for a tab that
+wouldn't close or a worktree git wouldn't remove.
+
+The runner looks for such issues itself, so it also clears up a Done issue that still holds its
+agent's tab for any other reason (moved to Done outside the screen, or a runner stopped half-way). Never
+under an agent at work or at a prompt, nor while an open issue has the same pane or branch. The rule
+is `src/leftover.ts` (`test/leftover.test.ts`).
 
 ## Stuck agents
 

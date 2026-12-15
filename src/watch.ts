@@ -18,6 +18,7 @@ import { enqueue, failing, readDown, readStatus, readUpdate, runnerPid } from ".
 import { ensureRunner, restartRunner } from "./start"
 import { touchesScreen } from "./update"
 import type { Store } from "./store"
+import { answered, SEEN } from "./leftover"
 import { choiceFor, doneHint, doneLine, onWrite, parseResume, RESUME, type Choice } from "./resurrect"
 import { TURN } from "./turns"
 import * as worktrees from "./worktrees"
@@ -420,6 +421,8 @@ export class Watcher {
     const block = this.blockOf(issue)
     const back = issue.approved ? APPROVED : []
     if (changes) await this.store.label(issue.id, { status: "progress" }, ["review", "review.fix", "waiting", "waiting.at", ...back])
+    // Writing to a Done issue's agent is being there too: its tab doesn't go for being quiet now.
+    else if (issue.status === "done" && block) await this.store.label(issue.id, { [SEEN]: new Date().toISOString() }, ["waiting", "waiting.at", ...back])
     else if (issue.waitingYou || issue.approved) await this.store.label(issue.id, {}, [...(issue.waitingYou ? ["waiting", "waiting.at"] : []), ...back])
     const resume = this.choice(issue).resurrect && !(issue.status === "done" && this.store.labelOf(issue.id, "followed"))
     const what = onWrite({ status: issue.status, block, running: !!block && this.rows.has(block), resume })
@@ -432,6 +435,12 @@ export class Watcher {
     // Done, its tab closed by the clear-up: it comes back, told so, with what he wrote (the runner).
     if (what === "revive" && cwd) return enqueue({ kind: "resurrect", issue: issue.id, cwd }), "revived"
     return null
+  }
+
+  /** Jacob has a Done issue's answer on his screen (DEV-10120): reading it was all there was to do, so
+   *  it leaves Needs you, and the runner clears up after a quiet while (src/leftover.ts). */
+  async seen(issue: Issue) {
+    if (answered(issue)) await this.store.label(issue.id, { [SEEN]: new Date().toISOString() }, ["waiting", "waiting.at"])
   }
 
   /** What a Done issue whose agent isn't running says of writing to it (DEV-828): the thread's state

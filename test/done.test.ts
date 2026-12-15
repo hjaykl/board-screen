@@ -201,3 +201,136 @@ test("what Jacob writes while its agent is coming back reaches it once its pane 
   await r.delivered()
   expect(delivered.length).toBe(1)
 })
+
+// ---- DEV-10120: what a Done issue leaves behind goes: after its answer was seen, or once what kept
+// the clear-up from removing it is gone.
+
+const MIN = 60_000
+function clearing(labels: Labels) {
+  const w = world({ "rex.block": "block:a", ...labels })
+  const closed: string[] = []
+  const calls = { resume: [] as { cwd: string; line: string }[], fail: false }
+  const r = new Runner(w.store as unknown as Store, config(), mkdtempSync(join(tmpdir(), "runner-state-")), root, {
+    resume: async (o) => (calls.resume.push(o), { block_id: "block:new", session_id: "s" }),
+    foreground: async () => null,
+    closeTab: async (b) => {
+      if (calls.fail) throw new Error("rex: timeout")
+      closed.push(b)
+      return true
+    },
+    deliver: async () => {},
+  })
+  const rows = (r as unknown as { rows: Map<string, unknown> }).rows
+  rows.set("block:a", { block_id: "block:a", state: "done" })
+  return { ...w, r, rows, closed, calls, l: w.issues[0]!.labels }
+}
+const addWorktree = () => {
+  const wt = join(root, "proj", "issue-620")
+  git(repo, "worktree", "add", wt, "issue-620")
+  return wt
+}
+
+test("a brought-back agent's tab and worktree stay until its answer was seen and it's been quiet, then go", async () => {
+  const wt = addWorktree()
+  const { r, closed, l } = clearing({ back: "yes", waiting: "you", "waiting.at": "2026-12-14T10:00:00Z" })
+  await r.clearLeftover()
+  expect(closed).toEqual([]) // he hasn't read it
+  delete l.waiting
+  delete l["waiting.at"]
+  l["seen.at"] = new Date().toISOString()
+  await r.clearLeftover()
+  expect(closed).toEqual([]) // he just did
+  await r.clearLeftover(Date.now() + 11 * MIN)
+  expect(closed).toEqual(["block:a"])
+  expect(existsSync(wt)).toBe(false)
+  expect(git(repo, "branch", "--list", "issue-620")).toContain("issue-620") // the branch stays
+  for (const k of ["rex.block", "back", "seen.at", "waiting", "leftover"]) expect(l[k]).toBeUndefined()
+  expect(l.resume).toBeString() // so writing brings it back again
+  await r.clearLeftover(Date.now() + 30 * MIN)
+  expect(closed.length).toBe(1)
+})
+
+test("a refused clear-up says why on the issue and once in its thread, and is tried again until the worktree is clean", async () => {
+  const wt = addWorktree()
+  writeFileSync(join(wt, "half-done"), "x")
+  const { r, closed, posted, l } = clearing({})
+  await r.handle({ kind: "clearUp", issue: "620", cwd: repo })
+  expect(closed).toEqual([])
+  expect(l.leftover).toBe("its worktree has uncommitted changes")
+  const at = l["leftover.at"]
+  expect(at).toBeString()
+  expect((r as unknown as { error: string }).error).toBe("DEV-620 is done, but its worktree has uncommitted changes, so it isn't cleared up")
+  expect(posted.map((p) => [p.labels, p.text])).toEqual([[{ author: "runner", kind: "leftover" }, expect.stringContaining(`${wt} has uncommitted changes. Commit or discard them, or ask claude to here`)]])
+  // Not on every look, and no more said while nothing changed.
+  rmSync(join(wt, "half-done"))
+  await r.clearLeftover()
+  expect(existsSync(wt)).toBe(true)
+  writeFileSync(join(wt, "half-done"), "x")
+  await r.clearLeftover(Date.now() + 2 * MIN)
+  expect(l["leftover.at"]).toBe(at!)
+  expect(posted.length).toBe(1)
+  // Clean again: it goes, and the issue says nothing is left.
+  rmSync(join(wt, "half-done"))
+  await r.clearLeftover(Date.now() + 4 * MIN)
+  expect(closed).toEqual(["block:a"])
+  expect(existsSync(wt)).toBe(false)
+  for (const k of ["rex.block", "leftover", "leftover.at"]) expect(l[k]).toBeUndefined()
+})
+
+test("a tab that wouldn't close keeps its labels, so a later look (or another runner) finishes it", async () => {
+  const wt = addWorktree()
+  const { r, closed, calls, l } = clearing({})
+  calls.fail = true
+  await r.clearLeftover()
+  expect(l["rex.block"]).toBe("block:a")
+  expect(l.leftover).toBe("its tab didn't close: rex: timeout")
+  expect(existsSync(wt)).toBe(true)
+  calls.fail = false
+  await r.clearLeftover(Date.now() + 2 * MIN)
+  expect(closed).toEqual(["block:a"])
+  expect(existsSync(wt)).toBe(false)
+  expect(l.leftover).toBeUndefined()
+})
+
+test("the runner's look does it by itself, for a Done issue nobody asked to clear up", async () => {
+  const closed: string[] = []
+  const { store, issues } = world({ "rex.block": "block:a", branch: "issue-621" })
+  Object.assign(store, { taskState: () => "completed", openNeeds: () => [] })
+  const r = new Runner(store as unknown as Store, config(), mkdtempSync(join(tmpdir(), "runner-state-")), root, {
+    listAgents: async () => [{ block_id: "block:a", session_id: "s", state: "done" }] as never,
+    closeTab: async (b) => (closed.push(b), true),
+  })
+  await r.tick()
+  expect((r as unknown as { error: string | null }).error).toBeNull()
+  expect(closed).toEqual(["block:a"])
+  expect(issues[0]!.labels["rex.block"]).toBeUndefined()
+})
+
+test("nothing is cleared up under an open issue that shares its branch", async () => {
+  const { r, closed, issues } = clearing({})
+  issues.push({ id: "901", status: "progress", title: "Follow-up", labels: { branch: "issue-620" } })
+  await r.clearLeftover()
+  expect(closed).toEqual([])
+  issues[1]!.status = "done"
+  await r.clearLeftover()
+  expect(closed).toEqual(["block:a"])
+})
+
+test("a message to a Done issue's running agent makes its answer his to read; one that finds it just cleared up brings it back", async () => {
+  const { r, rows, calls, l } = clearing({ branch: "issue-621", leftover: "its worktree has uncommitted changes", "leftover.at": "2026-12-14T10:00:00Z" })
+  await r.handle({ kind: "send", issue: "620", text: "commit it", upto: "4" })
+  await r.delivered()
+  expect(l.back).toBe("yes")
+  expect(l["turn.at"]).toBeString()
+  expect(l.leftover).toBeUndefined() // judged afresh after its turn
+  delete l["rex.block"]
+  delete l["turn.at"]
+  l["sent.upto"] = "2"
+  rows.clear()
+  await r.handle({ kind: "send", issue: "620", text: "merged now do the follow up dotfiles steps", upto: "4" })
+  await r.started()
+  expect(calls.resume.length).toBe(1)
+  expect(firstMessage(calls.resume[0]!.line)).toContain("merged now do the follow up dotfiles steps")
+  expect(l["rex.block"]).toBe("block:new")
+  expect(l["seen.at"]).toBeString()
+})

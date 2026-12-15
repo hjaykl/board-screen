@@ -191,3 +191,21 @@ test("approving nothing after the reviewer asked for changes asks first; real wo
   expect(await approving({ verdict: "changes", branch: "empty", needs: ["12"] })).toEqual({ question: "DEV-15 still waits on DEV-12, there's nothing to land, and the reviewer asked for changes: Done anyway?", drop: ["12"] })
   expect(await approving({ branch: "worked", needs: ["12"] })).toEqual({ question: "DEV-15 still waits on DEV-12: approve and merge anyway?", drop: ["12"] })
 })
+
+// DEV-10120: a Done issue's answer is something to read: seeing it takes it out of Needs you.
+test("seeing a Done issue's answer clears waiting and says when; any other issue's turn stays his", async () => {
+  const { watcher, did } = talking()
+  await watcher.seen({ ...issue, status: "done", back: true, waitingYou: true })
+  expect(did.length).toBe(1)
+  expect(did[0]).toMatch(/^label: {"seen\.at":"\d{4}-[^"]+"} -waiting,waiting\.at$/)
+  await watcher.seen({ ...issue, status: "progress", waitingYou: true })
+  await watcher.seen({ ...issue, status: "done", back: true, waitingYou: false })
+  expect(did.length).toBe(1)
+})
+
+test("writing again to a Done issue's agent counts as being there, so its tab doesn't go meanwhile", async () => {
+  const { watcher, did, sent } = talking()
+  expect(await watcher.message({ ...issue, status: "done", back: true, waitingYou: false }, "and the tests?")).toBe("sent")
+  expect(did[1]).toMatch(/^label: {"seen\.at":/)
+  expect(sent()).toEqual(["and the tests?"])
+})

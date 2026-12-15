@@ -66,7 +66,16 @@ test("needs you: a Done issue's brought-back agent's answer (DEV-828), though it
     toIssue({ ...task("5", { status: "done", back: "yes", waiting: "you", "waiting.at": "2026-12-14T13:00:00Z" }) } as MessageView, [team])!,
     toIssue(task("6", { status: "done", back: "yes" }), [team])!, // still working, or he answered
   ]
-  expect(needsYou(issues).map((n) => [n.issue.id, n.kind, n.since])).toEqual([["5", "reply", "2026-12-14T13:00:00Z"]])
+  expect(needsYou(issues).map((n) => [n.issue.id, n.kind, n.since])).toEqual([["5", "answer", "2026-12-14T13:00:00Z"]])
+})
+
+test("needs you: a Done issue whose clear-up was refused, until it goes; not while its agent is at it (DEV-10120)", () => {
+  const left = { status: "done", leftover: "its worktree has uncommitted changes", "leftover.at": "2026-12-14T14:00:00Z" }
+  const rows = (labels: Record<string, string>) => needsYou([toIssue(task("7", labels), [team])!]).map((n) => [n.kind, n.since])
+  expect(rows(left)).toEqual([["leftover", "2026-12-14T14:00:00Z"]])
+  expect(rows({ ...left, "turn.at": "2026-12-14T15:00:00Z" })).toEqual([])
+  expect(rows({ ...left, back: "yes", waiting: "you", "waiting.at": "2026-12-14T16:00:00Z" })).toEqual([["answer", "2026-12-14T16:00:00Z"]])
+  expect(rows({ ...left, status: "progress" })).toEqual([])
 })
 
 test("projects: counted from their top-level issues; finished ones drop out", () => {
@@ -132,7 +141,7 @@ test("the B picker offers its blockers first, then matches by number or title; n
 
 describe("the filter row", () => {
   const teams = [{ channel: "dev", key: "DEV", name: "Dev" }, { channel: "home", key: "HOME", name: "Home" }]
-  const issue = (id: string, title: string, o: Partial<Issue> = {}): Issue => ({ id, key: `DEV-${id}`, team: teams[0]!, title, body: "", status: "todo", project: null, repo: null, agent: null, parent: null, waitingYou: false, waitingSince: null, back: false, review: null, merging: false, approved: null, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: "2026-12-14T10:00:00.000Z", version: 1, ...o })
+  const issue = (id: string, title: string, o: Partial<Issue> = {}): Issue => ({ id, key: `DEV-${id}`, team: teams[0]!, title, body: "", status: "todo", project: null, repo: null, agent: null, parent: null, waitingYou: false, waitingSince: null, back: false, leftover: null, review: null, merging: false, approved: null, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: "2026-12-14T10:00:00.000Z", version: 1, ...o })
   const none = { team: null, project: null, repo: null, query: "" }
 
   test("a search matches a number from the start, a key, or every word of the title", () => {
@@ -162,7 +171,7 @@ describe("the filter row", () => {
 })
 
 describe("sub-issues and folds", () => {
-  const issue = (id: string, o: Partial<Issue> = {}): Issue => ({ id, key: `DEV-${id}`, team, title: `Issue ${id}`, body: "", status: "todo", project: null, repo: null, agent: null, parent: null, waitingYou: false, waitingSince: null, back: false, review: null, merging: false, approved: null, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: "2026-12-14T10:00:00.000Z", version: 1, ...o })
+  const issue = (id: string, o: Partial<Issue> = {}): Issue => ({ id, key: `DEV-${id}`, team, title: `Issue ${id}`, body: "", status: "todo", project: null, repo: null, agent: null, parent: null, waitingYou: false, waitingSince: null, back: false, leftover: null, review: null, merging: false, approved: null, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: "2026-12-14T10:00:00.000Z", version: 1, ...o })
   const parent = issue("10", { status: "progress" })
   const kids = [issue("13", { parent: "10" }), issue("11", { parent: "10", status: "done" }), issue("12", { parent: "10", status: "progress" }), issue("14", { parent: "10", status: "canceled" })]
   const all = [parent, ...kids, issue("20")]

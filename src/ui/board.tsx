@@ -101,6 +101,7 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   if (i.merging) return { s: `${SPIN[frame % SPIN.length]} merging`, c: t.working }
   // Stuck (the runner's judgement, src/stuck.ts): the reason is its mark.
   if (i.stuck && i.status !== "done" && i.status !== "canceled") return { s: stuckMark(i.stuck, { turnAt: i.turnAt }), c: i.stuck.kind === "gone" ? t.bad : t.you }
+  if (i.status === "done" && i.leftover && !i.turnAt && !i.waitingYou) return { s: "⚠ not cleared up", c: t.you }
   if (i.waitingYou) return { s: "● you", c: t.you, ...v }
   if (i.status === "review" && i.review === "team") return { s: "◇ team", c: t.dim, ...v }
   if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", c: t.dim, ...v }

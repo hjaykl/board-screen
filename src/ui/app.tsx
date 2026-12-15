@@ -159,6 +159,13 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     ? [{ id: threadIssue.id, text: threadIssue.body || threadIssue.title }, ...threadItems(store.replies(threadIssue.id) ?? []).map((it) => ({ id: it.reply.id, text: it.reply.text, fold: it.type === "event" && it.fold !== null }))]
     : []
   const msgFocus = msgAt && threadIssue && msgAt.id === threadIssue.id && msgAt.at < messages.length ? msgAt.at : null
+  // A Done issue's answer on screen, its thread open (in the split, focused: passing over a card isn't
+  // reading it) and read from the board: seen (DEV-10120). One that comes while the thread is already
+  // open is seen at the next key, so a screen left open with nobody at it doesn't take it for read.
+  // Help covers the thread: what comes behind it is seen once help closes.
+  const reading = threadIssue && mode !== "help" && (view.kind === "thread" || focusThread) && (store.replies(threadIssue.id) ?? []).some((r) => r.agent) ? threadIssue.id : null
+  const sawAnswer = () => void (reading && threadIssue && watcher.seen(threadIssue))
+  useEffect(sawAnswer, [reading])
   const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness }, history)
 
   const go = (v: View) => setStack((s) => [...s, v])
@@ -568,6 +575,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   }
 
   useKeyboard((key) => {
+    sawAnswer()
     if (key.ctrl && key.name === "c") return quit()
     if (mode === "search") {
       // The search field has the keys; enter (its submit) keeps the search, esc drops it.

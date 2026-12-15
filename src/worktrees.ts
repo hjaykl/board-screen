@@ -62,8 +62,20 @@ export async function ensure(repo: string, branch: string, base?: string | null,
   return { path, branch, base: from, created: true }
 }
 
+/** Why a worktree may not be removed: the whole of it (with its path) as the message, and `why` in
+ *  a few words, for a row on the screen. `dirty`: it has uncommitted changes. */
+export class NotRemovable extends Error {
+  constructor(
+    message: string,
+    readonly why: string,
+    readonly dirty = false,
+  ) {
+    super(message)
+  }
+}
+
 /** The worktree that has `branch` checked out, if it may be removed: its path, or null when no
- *  worktree has the branch (or `repo` isn't a git checkout). Throws when it may not: it is the
+ *  worktree has the branch (or `repo` isn't a git checkout). Throws (NotRemovable) when it may not: it is the
  *  repo's main checkout, or it has uncommitted changes. */
 export async function removable(repo: string, branch: string): Promise<string | null> {
   if (!(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
@@ -71,8 +83,8 @@ export async function removable(repo: string, branch: string): Promise<string | 
   const i = all.findIndex((c) => c.branch === branch)
   if (i < 0) return null
   const path = all[i]!.path
-  if (i === 0) throw new Error(`${branch} is checked out in the repo's main checkout, not a worktree`)
-  if (existsSync(path) && (await git(path, ["status", "--porcelain"]))) throw new Error(`${path} has uncommitted changes`)
+  if (i === 0) throw new NotRemovable(`${branch} is checked out in the repo's main checkout, not a worktree`, "its branch is checked out in the main checkout")
+  if (existsSync(path) && (await git(path, ["status", "--porcelain"]))) throw new NotRemovable(`${path} has uncommitted changes`, "its worktree has uncommitted changes", true)
   return path
 }
 

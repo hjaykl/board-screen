@@ -1026,3 +1026,86 @@ test("Home's selection stays on a row when rows go away (DEV-2384)", async () =>
   expect(homeRows(s.captureCharFrame()).on).toBe("T0")
   s.renderer.destroy()
 })
+
+// DEV-10120: a Done issue's brought-back agent answered; DEV-8's clear-up was refused.
+function answeredDone() {
+  const made = filled()
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  const done = (id: string, text: string, labels: Record<string, string>) => roots.set(id, { ...roots.get("5")!, id, text, labels: { project: "screen", status: "done", agent: "claude", ...labels }, version: 90 } as MessageView)
+  done("7", "Add a .gitignore", { back: "yes", waiting: "you", "waiting.at": "2026-12-14T10:00:00Z" })
+  done("8", "Combining marks", { leftover: "its worktree has uncommitted changes", "leftover.at": "2026-12-14T11:00:00Z" })
+  ;(made.store as any).threads.set("7", new Map([["70", { ...roots.get("5")!, id: "70", re: "7", task: undefined, text: "One line in .gitignore.", labels: { author: "claude" } }]]))
+  ;(made.store as any).threads.set("8", new Map())
+  const wrote: { id: string; set: Record<string, string>; unset: string[] }[] = []
+  const label = made.store.label.bind(made.store)
+  ;(made.store as any).team = { label: async () => {} }
+  made.store.label = async (id, set, unset = []) => (wrote.push({ id, set, unset }), label(id, set, unset))
+  return { ...made, wrote }
+}
+
+test("a Done issue's answer says answered, and one not cleared up says why; opening the answer takes its row away", async () => {
+  for (const width of [80, 120]) {
+    const f = await frame(width, 18, [], answeredDone())
+    console.log(f)
+    expect(f).toMatch(/DEV-7\s+Add a .gitignore\s+answered/)
+    expect(f).toMatch(/DEV-8\s+Combining marks\s+worktree has uncommitted/)
+  }
+  const made = answeredDone()
+  const thread = await frame(100, 18, ["return"], made)
+  expect(thread).toContain("One line in .gitignore.")
+  expect(made.wrote).toEqual([{ id: "7", set: { "seen.at": expect.any(String) }, unset: ["waiting", "waiting.at"] }])
+  const home = await frame(100, 18, ["return", "escape"], made)
+  expect(home).not.toContain("DEV-7")
+  expect(home).toContain("DEV-8")
+})
+
+test("an answer that comes while its thread is open is seen at the next key, not before", async () => {
+  const made = answeredDone()
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  const root = roots.get("7")!
+  roots.set("7", { ...root, labels: { project: "screen", status: "done", agent: "claude", back: "yes", "turn.at": new Date().toISOString() } } as MessageView)
+  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 100, height: 18 })
+  const press = (k: string) => act(async () => void (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
+  for (const k of ["b", "l", "l", "l", "j", "return"]) (await press(k), await s.renderOnce())
+  expect(s.captureCharFrame()).toContain("One line in .gitignore.")
+  await act(async () => {
+    roots.set("7", { ...root, version: 91 })
+    ;(made.store as any).changed()
+  })
+  await s.renderOnce()
+  expect(s.captureCharFrame()).toContain("claude answered")
+  expect(made.wrote).toEqual([])
+  await press("j")
+  expect(made.wrote.map((w) => w.id)).toEqual(["7"])
+  s.renderer.destroy()
+})
+
+test("an answer that comes while help covers its thread is seen once help closes, not at a key that scrolls it", async () => {
+  const made = answeredDone()
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  const root = roots.get("7")!
+  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 100, height: 18 })
+  const press = async (k: string) => {
+    await act(async () => void (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
+    await s.renderOnce()
+  }
+  await press("return") // the answer there now is read
+  await press("?")
+  made.wrote.length = 0
+  await act(async () => {
+    roots.set("7", { ...root, version: 99 })
+    ;(made.store as any).changed()
+  })
+  await press("j")
+  expect(made.wrote).toEqual([])
+  await press("q")
+  expect(made.wrote.map((w) => w.id)).toEqual(["7"])
+  s.renderer.destroy()
+})
+
+test("the thread and the card of a Done issue that isn't cleared up say so", async () => {
+  const f = await frame(80, 18, ["j", "return"], answeredDone())
+  console.log(f)
+  expect(f).toContain("not cleared up: its worktree has uncommitted changes")
+  expect(await frame(120, 18, ["b"], answeredDone())).toContain("⚠ not cleared up")
+})

@@ -44,14 +44,14 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **Hooks** | `src/hooks.ts`, `.board/worktree-setup` | A repo's own setup, run in a new worktree before the agent starts. |
 | **Review** | `src/review.ts` | The reviewer's brief, reading its verdict, the stages (agent, you, team) and where a verdict sends the issue (pure). |
 | **Landing** | `src/land.ts`, `src/notes.ts`, `src/approval.ts` | An approved branch: rebase, tests, fast-forward `main`, push. One at a time per repo. `notes.ts` is what the thread says about it; `approval.ts` is when Jacob's approval stands through a fix (pure). |
-| **Turns, stuck, resurrect** | `src/turns.ts`, `src/stuck.ts`, `src/resurrect.ts` | When a turn starts and ends; when an agent counts as stuck; how a stopped agent's conversation is resumed (all pure). |
+| **Turns, stuck, resurrect, leftover** | `src/turns.ts`, `src/stuck.ts`, `src/resurrect.ts`, `src/leftover.ts` | When a turn starts and ends; when an agent counts as stuck; how a stopped agent's conversation is resumed; when what a Done issue left behind may go (all pure). |
 | **Events** | `src/events.ts`, `src/thread.ts` | A thread's event lines (approval, verdict, landing, hand-off) for the screen, and the thread as Markdown for `issue thread` (pure). |
 | **Supervisor** | `src/supervise.ts`, `src/start.ts` | `start.ts` opens the runner's tab, stops and restarts it; the tab runs the runner under `supervise.ts`, which starts it again after a crash, with back-off, and gives up after three. |
 | **Self-update** | `src/update.ts`, `src/checkout.ts` | The runner runs from its own pinned checkout and moves itself to new code after a merge, on trial. |
 | **`issue`** | `bin/issue`, `src/issue-main.ts`, `src/issue-args.ts` | The agents' only way to the board: `ready`, `thread`, `new`, `follow-up`; and `runner start|restart`. It holds no board secret: it queues a request and waits for the answer. |
 
 Pure modules decide and impure ones do: `model`, `starting`, `stuck`, `turns`, `review`, `events`,
-`resurrect`, `thread`, `notes`, `approval` and `issue-args` take facts and return answers or text, and carry
+`resurrect`, `leftover`, `thread`, `notes`, `approval` and `issue-args` take facts and return answers or text, and carry
 most of the tests. New rules belong there, with the runner only calling them.
 
 ## A request's path
@@ -71,7 +71,7 @@ An issue from Todo to Done, and which piece moves it:
 | 9 | runner (`reviews`) | The reviewer's turn ends: posts its verdict, closes its tab. Changes go back to the worker once; otherwise it is Jacob's. | a reply `kind=review`; `review=you`, `waiting=you` |
 | 10 | Jacob, screen | `gd` the diff, then `a`. The screen posts `Approved.` and queues `approve`. | a reply `kind=approval` |
 | 11 | runner (`land.ts`) | Rebases, runs the tests, fast-forwards `main`, pushes if asked. | `merge=running`, then a reply `kind=merged` |
-| 12 | runner (`settle`, `clearUp`) | Completes the task, closes the agent's tab, removes the worktree. The branch stays. | `status=done`, the task completed |
+| 12 | runner (`settle`, `clearUp`) | Completes the task, closes the agent's tab, removes the worktree. The branch stays. What can't go is tried again (`clearLeftover`). | `status=done`, the task completed; `leftover` while something stays |
 
 Every label and reply kind is in [board.md](board.md). The branches off this path (a stopped
 agent, a failed landing, a stage turned off) are in [agents.md](agents.md) and [review.md](review.md).
@@ -88,6 +88,7 @@ Once a second (`Runner.tick`), in this order, each step reading the board and th
 6. `reviews`: read finished reviewers' verdicts and move their issues on.
 7. `catchUp`: send a brought-back agent what Jacob wrote while it came back.
 8. the queue: each request in order, deleted once handled.
+9. `clearLeftover`: clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
 
 Then it writes its heartbeat (`runner.json`) with its latest error, which the screen shows. Slow
 work (a start, a landing, a delivery) runs in the background and is tracked in the runner's maps,
@@ -169,7 +170,7 @@ writing to the live queue.
 
 | Tests | Cover |
 | --- | --- |
-| `model`, `field`, `events`, `stuck`, `starting`, `resurrect`, `markdown` | the pure modules, directly |
+| `model`, `field`, `events`, `stuck`, `starting`, `resurrect`, `leftover`, `markdown` | the pure modules, directly |
 | `runner.test.ts` | turns, the queue, the lock, picking a Rex session |
 | `review.test.ts`, `hooks.test.ts`, `done.test.ts`, `issue.test.ts` | the runner end to end over a fake store and fake Rex (`RunnerDeps`): reviews; worktree setup; Done and clear-up; `issue thread|new` |
 | `approval.test.ts` | an approval standing through a fix, the runner end to end with real git |

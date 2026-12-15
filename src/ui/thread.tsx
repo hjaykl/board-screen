@@ -3,6 +3,7 @@
 import type { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
 import { lengthNote } from "../field"
 import { ago, firstLine, type Issue } from "../model"
+import { answered } from "../leftover"
 import { stoppedLine, type Choice } from "../resurrect"
 import { clock, threadItems, type ThreadItem, type Tone } from "../events"
 import type { Store } from "../store"
@@ -71,6 +72,10 @@ export function Thread(p: {
         ? { s: "◇ approved: the team has it", c: t.dim }
       : issue.status === "review" && issue.review === "handoff"
         ? { s: `◌ cleared to merge: merges when ${issue.agent ?? "its agent"}'s turn ends`, c: t.dim }
+      : answered(issue)
+        ? { s: `● ${issue.agent ?? "its agent"} answered`, c: t.you }
+      : issue.status === "done" && issue.leftover
+        ? { s: `⚠ not cleared up: ${issue.leftover.why}`, c: t.you }
       : p.afterDone
         ? { s: p.afterDone, c: t.dim }
       : p.stopped && issue.status !== "review"

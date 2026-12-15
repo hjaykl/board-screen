@@ -49,8 +49,9 @@ function windowOf(items: Item[], at: number, room: number): [number, number] {
 export function Home({ needs, alerts = [], facts, reason, rows, row, width, height, frame }: { needs: NeedsYou[]; alerts?: RunnerAlert[]; facts: (n: NeedsYou) => ReviewRow | null; reason: (n: NeedsYou) => string; rows: ReturnType<typeof projectRows>; row: number; width: number; height: number; frame: number }) {
   const w = width - 4
   const rowFacts = needs.map(facts)
-  // A review's "what" is longer (verdict, diff size): with one in the list, every row gives it room.
-  const whatW = rowFacts.some(Boolean) ? Math.min(46, Math.max(24, Math.floor(w / 2) - 10)) : 24
+  // A review's "what" is longer (verdict, diff size): with one in the list, every row gives it room;
+  // so is why a Done issue isn't cleared up.
+  const whatW = rowFacts.some(Boolean) || needs.some((n) => n.kind === "leftover") ? Math.min(46, Math.max(24, Math.floor(w / 2) - 10)) : 24
   const keyW = keyWidth(needs.map((n) => n.issue.key))
   const titleW = w - 12 - keyW - whatW
   const besideAge = keyW + titleW + whatW + 1 // a row between its mark and its age
@@ -78,8 +79,8 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, heig
       at: k,
       draw: () => {
         const on = row === k
-        const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : n.kind === "stuck" ? reason(n) : f ? reviewWhat(f) : "your turn"
-        const whatC = n.kind === "question" || n.kind === "stuck" ? (n.issue.stuck?.kind === "gone" ? t.bad : t.you) : t.dim
+        const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : n.kind === "stuck" ? reason(n) : n.kind === "answer" ? "answered" : n.kind === "leftover" ? (n.issue.leftover?.why ?? "").replace(/^its /, "") : f ? reviewWhat(f) : "your turn"
+        const whatC = n.kind === "question" || n.kind === "stuck" || n.kind === "leftover" ? (n.issue.stuck?.kind === "gone" ? t.bad : t.you) : t.dim
         return (
           <box key={n.issue.id} flexDirection="column" height={f ? 2 : 1} backgroundColor={on ? t.selBg : undefined}>
             <box flexDirection="row" height={1}>

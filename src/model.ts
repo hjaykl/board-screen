@@ -9,6 +9,7 @@
 
 import type { MessageView } from "@vercel/board"
 import type { Profile } from "./agents"
+import { answered, LEFTOVER, LEFTOVER_AT } from "./leftover"
 import { asKind, type Stuck } from "./stuck"
 
 export const STATUSES = ["backlog", "todo", "progress", "review", "done", "canceled"] as const
@@ -36,7 +37,8 @@ export type Issue = {
   parent: string | null
   waitingYou: boolean // the agent's turn ended: Jacob's move
   waitingSince: string | null
-  back: boolean // Done, and its agent was brought back by Jacob writing to it (label back, DEV-828): its replies still need him
+  back: boolean // Done, and its agent was brought back by Jacob writing to it (label back, DEV-828): its answers are his to read
+  leftover: { why: string; at: string } | null // Done, but its clear-up was refused, and why (labels leftover, leftover.at; src/leftover.ts)
   review: string | null // its review stage (label review): agent (a reviewer has it), you, or team; handoff: cleared to land, once its agent's turn ends
   merging: boolean // approved, and the runner is landing it (label merge)
   approved: string | null // when Jacob approved it, while that stands (labels approved, approved.at; src/approval.ts)
@@ -93,6 +95,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     waitingYou: l.waiting === "you",
     waitingSince: l["waiting.at"] ?? null,
     back: !!l.back,
+    leftover: l[LEFTOVER] ? { why: l[LEFTOVER], at: l[LEFTOVER_AT] ?? m.createdAt } : null,
     review: l.review ?? null,
     merging: !!l.merge,
     approved: l.approved ? (l["approved.at"] ?? m.createdAt) : null,
@@ -135,18 +138,22 @@ export function newest(known: Map<string, MessageView>, views: MessageView[]): b
   return changed
 }
 
-export type NeedsYou = { issue: Issue; kind: "reply" | "review" | "question" | "stuck"; since: string; msg?: string }
+export type NeedsYou = { issue: Issue; kind: "reply" | "review" | "question" | "stuck" | "answer" | "leftover"; since: string; msg?: string }
 
 /** What waits for Jacob: an agent stopped at a question in its tab, a stuck agent (the runner's
  *  label, src/stuck.ts), an agent's turn that ended, or a review (not while a reviewer agent has it).
+ *  Of a Done issue, only its brought-back agent's answer until he has seen it, and a clear-up that
+ *  was refused until it goes (src/leftover.ts).
  *  Oldest first. `blocked` is live (from Rex), never on the board. */
 export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; since: string }> = new Map()): NeedsYou[] {
   const out: NeedsYou[] = []
   for (const i of issues) {
     const q = blocked.get(i.id)
     if (q) out.push({ issue: i, kind: "question", since: q.since, msg: q.msg })
-    // A Done issue's brought-back agent answered (DEV-828): the issue stays Done, but that's his move.
-    else if (i.status === "done" && i.back && i.waitingYou) out.push({ issue: i, kind: "reply", since: i.waitingSince ?? i.createdAt })
+    // A Done issue's brought-back agent answered (DEV-828): his to read; opening its thread is all it takes.
+    else if (answered(i)) out.push({ issue: i, kind: "answer", since: i.waitingSince ?? i.createdAt })
+    // Not while its agent is at it: he may have asked it to sort that out.
+    else if (i.status === "done" && i.leftover && !i.turnAt) out.push({ issue: i, kind: "leftover", since: i.leftover.at })
     else if (i.status === "done" || i.status === "canceled" || i.status === "backlog" || i.merging) continue
     else if (i.stuck) out.push({ issue: i, kind: "stuck", since: i.stuck.at })
     else if (i.status === "review" && i.review === "team") continue // a teammate has it (the PR), not Jacob

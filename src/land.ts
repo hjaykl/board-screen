@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { withoutBoard } from "./hooks"
 import { take } from "./slots"
-import { leakList, leakSummary, logLeaks, type LeakRules } from "./leak"
+import { leakList, leakSummary, shownLeaks, type Leak, type LeakRules } from "./leak"
 import * as worktrees from "./worktrees"
 
 export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push" | "leak" | "inherited"
@@ -38,17 +38,21 @@ export type Landed = {
   already: boolean // the branch had nothing that wasn't on base: nothing was rebased, tested or moved
 }
 
-type Run = { code: number; out: string }
+/** The most a command may print before it's stopped. */
+const MAX_OUTPUT = 32 << 20
+
+type Run = { code: number; out: string; overflow?: boolean }
 
 /** Runs `cmd`, by default without the runner's BOARD_*: git runs the repo's hooks (post-rewrite,
  *  pre-push…) with this environment, and with a committed core.hooksPath they come from the branch
  *  (DEV-11013). */
 function run(cmd: string, args: string[], cwd: string, o: { timeout?: number; env?: NodeJS.ProcessEnv } = {}): Promise<Run> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: o.timeout ?? 60000, maxBuffer: 32 << 20, env: o.env ?? withoutBoard(process.env) }, (err, stdout, stderr) => {
+    execFile(cmd, args, { cwd, timeout: o.timeout ?? 60000, maxBuffer: MAX_OUTPUT, env: o.env ?? withoutBoard(process.env) }, (err, stdout, stderr) => {
       const out = `${stdout}${stderr ? (stdout ? "\n" : "") + stderr : ""}`.trim()
       if (!err) return resolve({ code: 0, out })
       const e = err as NodeJS.ErrnoException & { killed?: boolean; code?: number | string }
+      if (e.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ code: 1, out: stderr.trim(), overflow: true })
       resolve({ code: typeof e.code === "number" ? e.code : 1, out: e.killed ? `${out}\n(stopped after ${Math.round((o.timeout ?? 60000) / 1000)}s)`.trim() : out || err.message })
     })
   })
@@ -191,23 +195,41 @@ export async function leakCheck(o: { repo: string; branch: string; rules: LeakRu
   const head = `refs/heads/${branch}`
   await must("repo", `there's no branch ${branch}`, git(repo, "rev-parse", "--verify", "--quiet", head))
   const exists = async (ref: string) => (await git(repo, "rev-parse", "--verify", "--quiet", ref)).code === 0
-  const read = (...range: string[]) => must("repo", "couldn't read its commits", git(repo, "log", "--no-color", "--no-ext-diff", "--text", "-p", "-M", "-U0", "--format=%x1e%H%x1f%B%x1d", ...range))
-  if (o.parent && (await exists(`refs/heads/${o.parent}`))) {
-    const leaks = logLeaks(await read(head, "--not", `refs/heads/${o.parent}`), o.rules)
-    if (leaks.length) throw new LandError("leak", leakSummary(leaks), leakList(leaks), o.parent)
-    return
-  }
   const main = await worktrees.mainBranch(repo)
   if (!main) throw new LandError("repo", `${repo} has no main (or master) branch`)
   const theirs = `refs/remotes/${remote}/${main}`
   const ours = `refs/heads/${main}`
   const onRemote = await exists(theirs)
-  const own = logLeaks(await read(head, "--not", ours, ...(onRemote ? [theirs] : [])), o.rules)
+  const mains = [ours, ...(onRemote ? [theirs] : [])]
+  if (o.parent && (await exists(`refs/heads/${o.parent}`))) {
+    // main's own commits aren't the sub-issue's either, when it has merged main in
+    const leaks = await readLeaks(repo, o.rules, head, "--not", `refs/heads/${o.parent}`, ...mains)
+    if (leaks.length) throw new LandError("leak", leakSummary(leaks), leakList(leaks), o.parent)
+    return
+  }
+  const own = await readLeaks(repo, o.rules, head, "--not", ...mains)
   if (own.length) throw new LandError("leak", leakSummary(own), leakList(own), onRemote ? `${remote}/${main}` : main)
   if (!onRemote) return
   // What the branch has of local main that the remote hasn't: it would go with the push.
   const from = (await git(repo, "merge-base", head, ours)).out
   if (!from) return
-  const inherited = logLeaks(await read(from, "--not", theirs), o.rules)
+  const inherited = await readLeaks(repo, o.rules, from, "--not", theirs)
   if (inherited.length) throw new LandError("inherited", `${main} has commits that aren't on ${remote} and would be pushed with it, and ${leakSummary(inherited)}`, leakList(inherited))
+}
+
+/** The leaks in each commit of `range`, read one commit at a time: its message, then (after a NUL,
+ *  which a message can't hold) its patch, so nothing a file holds can be read as the next commit. A
+ *  binary file shows as one line, not its bytes. A merge shows what its resolution changed
+ *  (`--remerge-diff`): what it merges in is checked as the commits that brought it. */
+async function readLeaks(repo: string, rules: LeakRules, ...range: string[]): Promise<Leak[]> {
+  const shas = (await must("repo", "couldn't list its commits", git(repo, "rev-list", "--reverse", ...range))).split("\n").filter(Boolean)
+  const out: Leak[] = []
+  for (const sha of shas) {
+    const r = await git(repo, "show", "--no-color", "--no-ext-diff", "--no-textconv", "--no-show-signature", "--remerge-diff", "-p", "-M", "-U0", "--format=%B%x00", sha)
+    const short = sha.slice(0, 7)
+    if (r.overflow) throw new LandError("repo", `commit ${short} changes more than ${MAX_OUTPUT >> 20} MB of text, too much to check for the board's keys: check it by hand, or split it`)
+    if (r.code !== 0) throw new LandError("repo", `couldn't read commit ${short}: ${lastLine(r.out).slice(0, 300)}`, tail(r.out))
+    out.push(...shownLeaks(sha, r.out, rules))
+  }
+  return out
 }

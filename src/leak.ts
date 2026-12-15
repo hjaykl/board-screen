@@ -61,9 +61,10 @@ export function commitLeaks(commits: { sha: string; message: string }[], r: Leak
  *  characters (core.quotePath). */
 const unquote = (p: string) => (p.startsWith('"') && p.endsWith('"') ? p.slice(1, -1).replace(/\\(["\\])/g, "$1") : p)
 
-/** One commit's patch (`git log -p -U0`, or `git diff -U0`): the lines it adds that name the board,
+/** One commit's patch (`git show -p -U0`, or `git diff -U0`): the lines it adds that name the board,
  *  by file and line, and the files it adds, renames or copies to a name that does (an empty or
- *  binary file has no lines, but its name is pushed). Removed lines don't count, nor the name of a
+ *  binary file has no lines, but its name is pushed; git shows no lines of a binary file, so its
+ *  contents aren't searched). Removed lines don't count, nor the name of a
  *  file it only edits: neither is something it brings. Lines are counted by the hunk's header, so an
  *  added line that starts with `++` isn't taken for a header. `of`: the commit, for where. */
 export function diffLeaks(diff: string, r: LeakRules, of = ""): Leak[] {
@@ -113,19 +114,15 @@ export function diffLeaks(diff: string, r: LeakRules, of = ""): Leak[] {
   return out
 }
 
-/** Every commit of a `git log -p` read with the format `%x1e%H%x1f%B%x1d`: each one's message,
- *  the lines it adds and the files it names, by commit. Each commit, not the branch's diff as a
+/** One commit as `git show --format=%B%x00 -p` prints it: its message, the lines it adds and the
+ *  files it names. The message ends at the first NUL, which git doesn't allow in one, so nothing a
+ *  patch holds can be taken for the next part. Each commit on its own, not the branch's diff as a
  *  whole: a push sends them all, so a key one commit adds and a later one removes is still pushed. */
-export function logLeaks(log: string, r: LeakRules): Leak[] {
-  return log
-    .split("\x1e")
-    .filter((c) => c.trim())
-    .flatMap((c) => {
-      const [head = "", patch = ""] = c.split("\x1d")
-      const sha = head.split("\x1f")[0]!.trim()
-      const message = head.split("\x1f").slice(1).join("\x1f")
-      return [...commitLeaks([{ sha, message }], r), ...diffLeaks(patch, r, sha)]
-    })
+export function shownLeaks(sha: string, shown: string, r: LeakRules): Leak[] {
+  const cut = shown.indexOf("\x00")
+  const message = cut < 0 ? shown : shown.slice(0, cut)
+  const patch = cut < 0 ? "" : shown.slice(cut + 1)
+  return [...commitLeaks([{ sha, message }], r), ...diffLeaks(patch, r, sha)]
 }
 
 /** A PR's title and body that name the board (the PR flow checks them before they're sent). */

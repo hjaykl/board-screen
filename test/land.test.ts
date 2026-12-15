@@ -376,6 +376,43 @@ test("a new file named with a key is found, empty or binary; an edit to one alre
   expect(e.output).toContain("the file name OPS-1.bin in commit")
 })
 
+test("a binary file's bytes can't hide the rest of its commit, nor a text file's odd bytes", async () => {
+  // sorted before the leaking file, and holding the bytes a log's separators were made of
+  writeFileSync(join(wt, "a.png"), Buffer.from([0x89, 0x50, 0, 0x1e, 0x1d, 0x1f, 0x1e, 0x0a, 0x1d, 0x0a, 0xff]))
+  writeFileSync(join(wt, "b.txt"), "one \x1e two \x1d three\n")
+  writeFileSync(join(wt, "src.ts"), "// DEV-31\n")
+  git(wt, "add", ".")
+  git(wt, "commit", "-qm", "A feature and its icon")
+  const sha = git(wt, "rev-parse", "--short=7", "HEAD")
+  const e = (await leakOf({ repo, branch: "issue-1" }))!
+  expect(e.message).toBe(`it names the board: DEV-31 in src.ts:1 in commit ${sha}`)
+  expect(e.output).not.toContain("\x00")
+})
+
+test("a big binary file isn't read, and too much text is a plain sentence", async () => {
+  writeFileSync(join(wt, "big.bin"), Buffer.alloc(40 << 20)) // all NULs: binary, and over what a command may print
+  git(wt, "add", ".")
+  git(wt, "commit", "-qm", "A big asset")
+  expect(await leakOf({ repo, branch: "issue-1" })).toBeNull()
+  writeFileSync(join(wt, "big.txt"), ("x".repeat(999) + "\n").repeat(34 << 10))
+  git(wt, "add", ".")
+  git(wt, "commit", "-qm", "A big text file")
+  const e = (await leakOf({ repo, branch: "issue-1" }))!
+  expect(e.step).toBe("repo")
+  expect(e.message).toBe(`commit ${git(wt, "rev-parse", "--short=7", "HEAD")} changes more than 32 MB of text, too much to check for the board's keys: check it by hand, or split it`)
+}, 60000)
+
+test("what a merge's resolution adds is checked; what it merges in is main's", async () => {
+  commit(repo, "m", "main's\n", "DEV-5: main's own")
+  commit(wt, "m", "the branch's\n", "The branch's side")
+  expect(() => git(wt, "merge", "-q", "main")).toThrow() // a conflict, left for the resolution
+  writeFileSync(join(wt, "m"), "both // DEV-31\n")
+  git(wt, "add", "m")
+  git(wt, "-c", "core.editor=true", "merge", "--continue")
+  const e = (await leakOf({ repo, branch: "issue-1" }))!
+  expect(e.message).toBe(`it names the board: DEV-31 in m:1 in commit ${git(wt, "rev-parse", "--short=7", "HEAD")}`)
+})
+
 test("a sub-issue is checked from its parent's branch: the parent's commits are its own to answer for", async () => {
   commit(wt, "p", "// DEV-1\n", "DEV-1: the parent's work")
   git(repo, "branch", "issue-2", "issue-1")

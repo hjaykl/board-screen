@@ -1,6 +1,6 @@
 // The board stays private with pull requests on (DEV-12676): the leak check's rules, plain values.
 import { expect, test } from "bun:test"
-import { commitLeaks, diffLeaks, leakList, leakRules, leaksIn, leakSummary, logLeaks, prLeaks, privateRule } from "../src/leak"
+import { commitLeaks, diffLeaks, leakList, leakRules, leaksIn, leakSummary, prLeaks, shownLeaks, privateRule } from "../src/leak"
 
 const rules = leakRules(["DEV", "OPS"], "https://board.example.dev:8443/api/board")
 
@@ -89,17 +89,15 @@ test("a patch: added lines by file and line, the names of files it adds or renam
   expect(diffLeaks("", rules)).toEqual([])
 })
 
-test("a log: each commit's message and patch, by commit, so a key added then removed is still found", () => {
-  const sha = (c: string) => c.repeat(40)
-  const log = [
-    `\x1e${sha("a")}\x1fRetry the fetch\n\x1d\n\ndiff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,0 +2 @@\n+// DEV-31\n`,
-    `\x1e${sha("b")}\x1fDrop the note (DEV-31)\n\x1d\n\ndiff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2 +1,0 @@\n-// DEV-31\n`,
-  ].join("")
-  expect(logLeaks(log, rules)).toEqual([
-    { where: "a.ts:2 in commit aaaaaaa", found: "DEV-31", text: "// DEV-31" },
-    { where: "the message of commit bbbbbbb", found: "DEV-31", text: "Drop the note (DEV-31)" },
+test("one commit as git show prints it: the message up to the first NUL, then the patch", () => {
+  const sha = "a".repeat(40)
+  const shown = `Drop the note (DEV-31)\n\x00\ndiff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,0 +2,2 @@\n+// OPS-7 \x1e\x1d\n+\x00 DEV-2\n`
+  expect(shownLeaks(sha, shown, rules)).toEqual([
+    { where: "the message of commit aaaaaaa", found: "DEV-31", text: "Drop the note (DEV-31)" },
+    { where: "a.ts:2 in commit aaaaaaa", found: "OPS-7", text: "// OPS-7 \x1e\x1d" },
+    { where: "a.ts:3 in commit aaaaaaa", found: "DEV-2", text: "\x00 DEV-2" },
   ])
-  expect(logLeaks("", rules)).toEqual([])
+  expect(shownLeaks(sha, "Tidy\n\x00", rules)).toEqual([])
 })
 
 test("a PR's title and body", () => {

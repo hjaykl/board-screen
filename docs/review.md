@@ -195,7 +195,9 @@ sees: commit messages, code, comments, branch names, PR titles and bodies.
 - **The leak check** (`src/leak.ts`, pure; `leakCheck` in `src/land.ts` reads git for it): every
   commit a push would send, each on its own (a key one commit adds and a later one removes is
   still pushed): its message, the lines it adds, and the names of the files it adds, renames or
-  copies (an empty or binary file included). Each is searched for any team key of the config
+  copies (an empty or binary file included; a binary file's contents aren't searched, as git shows
+  no lines of one), and for a merge, what its resolution changed (`--remerge-diff`; what it merges
+  in is checked as the commits that brought it). Each is searched for any team key of the config
   (`\b(DEV|OPS)-\d+\b`, so not `DEVELOP-2` or `dev-31`), the board's names (`Vercel Board`,
   `board-screen`) and its address (the host and port of the runner's `BOARD_URL`; a loopback address
   without a port isn't one). Lines it removes don't count, nor the name of a file it only edits.
@@ -214,4 +216,5 @@ sees: commit messages, code, comments, branch names, PR titles and bodies.
   removes it isn't enough). Jacob's approval stands through the fix, as for any failed landing
   ([above](#an-approval-stands-through-a-fix)); a fresh `a` starts its count again. A repo the
   config hasn't, or whose folder is gone, is refused as a landing is (`kind=repo-missing`), and a
-  check git can't make (no such branch) is his, in his review.
+  check git can't make (no such branch, or a commit with more than 32 MB of text) is his, in his
+  review.

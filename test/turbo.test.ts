@@ -4,7 +4,7 @@
 // cache) for each task's key on a copy of the repo, change one thing, and ask again.
 
 import { expect, test } from "bun:test"
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { spawn } from "node:child_process"
@@ -60,6 +60,32 @@ test("without turbo, bin/cached refuses a run given turbo flags, and runs a plai
   expect(existsSync(join(dir, "ran"))).toBe(false)
   expect(run().exitCode).toBe(0)
   expect(existsSync(join(dir, "ran"))).toBe(true)
+})
+
+// DEV-14824: bin/cached runs the checkout's .board/worktree-setup before every run, so a worktree still
+// linked to a main checkout not installed since a landing changed the lockfile, or the landing's own
+// rebased worktree, gets the new packages; a setup that fails stops the run. Not under the tests
+// (their copies of the repo share the real node_modules), so this one process runs without the marker.
+test("bin/cached sets up node_modules before it runs, and a failed setup stops it", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "board-screen-cached-")))
+  for (const d of ["bin", ".board", "node_modules/.bin"]) mkdirSync(join(dir, d), { recursive: true })
+  cpSync(join(root, "bin/cached"), join(dir, "bin/cached"))
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { "test:run": "touch ran" } }))
+  writeFileSync(join(dir, "package-lock.json"), "{}")
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "TESTS_RUNNING_BOARD_SCREEN")) as Record<string, string>
+  const run = (setup: string) => {
+    writeFileSync(join(dir, ".board/worktree-setup"), setup)
+    return Bun.spawnSync(["sh", join(dir, "bin/cached"), "test:run"], { cwd: dir, env: { ...env, BOARD_REPO: "/the/main/checkout" }, timeout: 20000 })
+  }
+  const ok = run(`echo "setup in $PWD for $BOARD_REPO" >setup.log\n`)
+  expect(ok.exitCode).toBe(0)
+  expect(readFileSync(join(dir, "setup.log"), "utf8").trim()).toBe(`setup in ${dir} for /the/main/checkout`)
+  expect(existsSync(join(dir, "ran"))).toBe(true)
+  rmSync(join(dir, "ran"))
+  const failed = run("exit 3\n")
+  expect(failed.exitCode).toBe(1)
+  expect(failed.stderr.toString()).toContain(".board/worktree-setup failed")
+  expect(existsSync(join(dir, "ran"))).toBe(false)
 })
 
 const edit = (dir: string, file: string) => writeFileSync(join(dir, file), readFileSync(join(dir, file), "utf8") + "\n// changed\n")

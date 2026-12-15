@@ -298,7 +298,10 @@ runs for real. Before each run, `bin/cached` runs `.board/worktree-setup`, which
 only while it has what this checkout's lockfile asks for, and otherwise links the main checkout's
 (when that has it) or installs: a landing that changes the lockfile doesn't install in the main
 checkout, so a worktree still linked there, or the landing's own rebased worktree, sets itself right
-(DEV-14824; not under the tests, whose copies of the repo share the real `node_modules`). A checkout
+(DEV-14824; not under the tests, whose copies of the repo share the real `node_modules`). It
+looks for each package on disk, not only npm's record of them, so an install that failed halfway is
+replaced, and it runs one at a time per checkout (a lock outside it, in `$TMPDIR`): `npm test` and
+`npm run check` started together would otherwise both run `npm ci` in one folder and break it. A checkout
 still without turbo runs a plain `bin/cached <task>` uncached, saying so, but refuses one given turbo
 flags (exit 2): the fallback once dropped `--dry=json` and ran the whole suite. Turbo
 exits 0 when it is stopped, so `bin/cached` runs it through `src/stopped-main.ts`, which passes the

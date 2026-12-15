@@ -7,27 +7,67 @@
 # that node_modules would lack it.
 #
 # A node_modules already here is kept only while it has what this branch's lockfile asks for
-# (DEV-14206): a worktree linked before a landing added turbo, then rebased onto it, kept the stale
-# link, and its tests ran without turbo (bin/cached's fallback, which then ran the whole suite inside
-# test/turbo.test.ts's copies until the machine ran out of processes). A stale link is removed (the
-# link only, never what it points to) and a stale install of its own replaced, so running this again
-# after a rebase that changed the lockfile, as the landing does, sets it right.
+# (DEV-14206, DEV-14824): a worktree linked before a landing added turbo, then rebased onto it, kept
+# the stale link, and its tests ran without turbo (bin/cached's fallback, which then ran the whole
+# suite inside test/turbo.test.ts's copies until the machine ran out of processes). A stale link is
+# removed (the link only, never what it points to) and a stale install of its own replaced, so
+# running this again after a rebase that changed the lockfile, as bin/cached does before every run,
+# sets it right.
+#
+# One run at a time per checkout (DEV-14824): bin/cached runs this before `npm test` and `npm run
+# check`, which agents start together, and a worker and its reviewer share a folder. Two `npm ci` in
+# one folder at once fail (ENOTEMPTY) and leave a few packages behind. A run that finds one going
+# waits for it, then looks again, and usually has nothing left to do.
 set -e
-installed() { # whether $1/node_modules has every package package-lock.json names (optional ones aside)
+installed() { # whether $1/node_modules has every package package-lock.json names (optional ones aside), on disk
   [ -f "$1/node_modules/.package-lock.json" ] || return 1
+  # The record npm keeps (.package-lock.json) outlives an install that failed halfway, so each
+  # package's folder and each top-level command in .bin is looked for too (DEV-14824).
   node -e '
-    const want = require(process.argv[1]).packages, have = require(process.argv[2]).packages
-    const missing = Object.keys(want).filter((k) => k && !want[k].optional && have[k]?.version !== want[k].version)
-    process.exit(missing.length ? 1 : 0)' "$PWD/package-lock.json" "$1/node_modules/.package-lock.json"
+    const { existsSync } = require("node:fs"), { join, basename } = require("node:path")
+    const [lock, record, root] = process.argv.slice(1)
+    const want = require(lock).packages, have = require(record).packages
+    const missing = Object.keys(want).filter((k) => {
+      if (!k || want[k].optional) return false
+      if (have[k]?.version !== want[k].version || !existsSync(join(root, k, "package.json"))) return true
+      if (!/^node_modules\/(@[^/]+\/)?[^/]+$/.test(k) || !want[k].bin) return false
+      const bins = typeof want[k].bin === "string" ? [basename(k)] : Object.keys(want[k].bin)
+      return bins.some((b) => !existsSync(join(root, "node_modules/.bin", b)))
+    })
+    process.exit(missing.length ? 1 : 0)' "$PWD/package-lock.json" "$1/node_modules/.package-lock.json" "$1"
 }
+# The common case, with nothing to do: no lock.
+if [ -e node_modules ] && installed "$PWD"; then exit 0; fi
+
+# The lock: a folder outside the checkout (git status stays clean, which the landing checks), named
+# from its path, with the holder's pid in it. A holder that died leaves it behind: whoever finds its
+# pid gone takes it over.
+lock="${TMPDIR:-/tmp}/board-screen-setup-$(pwd -P | cksum | cut -d' ' -f1)"
+waited=0
+while ! mkdir "$lock" 2>/dev/null; do
+  pid=$(cat "$lock/pid" 2>/dev/null || true)
+  if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+    rm -rf "$lock"
+    continue
+  fi
+  [ "$waited" -eq 0 ] && echo "waiting for another setup of this checkout's node_modules (${pid:-starting})"
+  waited=$((waited + 1))
+  [ "$waited" -le 1200 ] || { echo "gave up after 20 minutes waiting for $lock (pid ${pid:-unknown}): remove it if no setup is running" >&2; exit 1; }
+  sleep 1
+done
+echo $$ >"$lock/pid"
+trap 'rm -rf "$lock"' EXIT
+trap 'exit 1' HUP INT TERM
+
 if [ -e node_modules ] || [ -L node_modules ]; then
-  installed "$PWD" && exit 0
+  installed "$PWD" && exit 0 # the run we waited for set it up
   if [ -L node_modules ]; then
     echo "node_modules links to $(readlink node_modules), which doesn't have what package-lock.json asks for: replacing the link"
     rm node_modules
   else
     echo "node_modules doesn't have what package-lock.json asks for: installing again"
-    exec npm ci # it replaces the folder; a link can't go where it is
+    npm ci # it replaces the folder; a link can't go where it is
+    exit 0
   fi
 fi
 repo=${BOARD_REPO:-}

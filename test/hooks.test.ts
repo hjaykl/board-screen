@@ -2,7 +2,7 @@
 // the right variables, the config's command when the repo has no script, and a failing setup
 // stopping the agent's start (Rex and the board faked; git real).
 import { expect, test } from "bun:test"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readRepos } from "../src/config"
@@ -198,74 +198,127 @@ test("an assigned issue in Todo starts by itself, briefed with what its finished
   expect(w.store.labels("7")).toMatchObject({ agent: "claude", status: "progress", "rex.block": "block:1" })
 })
 
+// board-screen's own .board/worktree-setup, with npm faked: `npm ci` logs that it ran and, unless
+// told not to, installs what the lockfile names (a folder with a package.json each, and their
+// commands in .bin), as the real one would.
+const SETUP = join(import.meta.dir, "../.board/worktree-setup")
+const lock = (pkgs: Record<string, object>) => JSON.stringify({ packages: { "": {}, ...pkgs } })
+const WANT = lock({ "node_modules/turbo": { version: "2.0.0", bin: { turbo: "bin/turbo" } }, "node_modules/@turbo/linux-64": { version: "2.0.0", optional: true } })
+const FAKE_NPM = `#!/bin/sh
+echo "npm $*"
+echo "start $$" >>"\${NPM_LOG:-/dev/null}"
+sleep "\${NPM_SLOW:-0}"
+if [ -z "$NPM_BROKEN" ]; then
+  rm -rf node_modules && mkdir -p node_modules/turbo node_modules/.bin
+  echo '{}' >node_modules/turbo/package.json && touch node_modules/.bin/turbo && cp package-lock.json node_modules/.package-lock.json
+fi
+echo "end $$" >>"\${NPM_LOG:-/dev/null}"
+`
+const npmBin = () => {
+  const bin = temp("npm-bin")
+  writeFileSync(join(bin, "npm"), FAKE_NPM)
+  chmodSync(join(bin, "npm"), 0o755)
+  return bin
+}
+/** A checkout with WANT as its lockfile, and a node_modules installed to `record` (npm's
+ *  .package-lock.json) with the packages it names on disk unless `onDisk` is false. */
+const checkout = (record: string | null, onDisk = true) => {
+  const dir = temp("co")
+  writeFileSync(join(dir, "package-lock.json"), WANT)
+  if (record !== null) {
+    mkdirSync(join(dir, "node_modules/.bin"), { recursive: true })
+    writeFileSync(join(dir, "node_modules/.package-lock.json"), record)
+    if (onDisk) {
+      for (const k of Object.keys(JSON.parse(record).packages)) if (k) mkdirSync(join(dir, k), { recursive: true }), writeFileSync(join(dir, k, "package.json"), "{}")
+      writeFileSync(join(dir, "node_modules/.bin/turbo"), "")
+    }
+  }
+  return dir
+}
+const OLD = lock({})
+const CURRENT = lock({ "node_modules/turbo": { version: "2.0.0", bin: { turbo: "bin/turbo" } } }) // the optional one can be absent
+const setupEnv = (bin: string, main: string, more: Record<string, string> = {}) => ({ ...process.env, BOARD_REPO: main, PATH: `${bin}:${process.env.PATH}`, ...more })
+
 // board-screen's own hook links the main checkout's node_modules only when it has what this branch's
 // lockfile asks for (DEV-14204): a landing that adds a package moves the main checkout's lockfile
-// without installing it there. npm is faked: it says it ran.
+// without installing it there.
 test("board-screen's worktree-setup links main's node_modules only when it is installed to the lockfile", () => {
-  const lock = (pkgs: Record<string, object>) => JSON.stringify({ packages: { "": {}, ...pkgs } })
-  const want = lock({ "node_modules/turbo": { version: "2.0.0" }, "node_modules/@turbo/linux-64": { version: "2.0.0", optional: true } })
-  const bin = temp("npm-bin")
-  writeFileSync(join(bin, "npm"), `#!/bin/sh\necho "npm $*"\n`)
-  chmodSync(join(bin, "npm"), 0o755)
-  const run = (installed: string) => {
-    const main = temp("main")
-    const wt = temp("wt")
-    mkdirSync(join(main, "node_modules"))
-    writeFileSync(join(main, "package-lock.json"), want)
-    writeFileSync(join(main, "node_modules/.package-lock.json"), installed)
-    writeFileSync(join(wt, "package-lock.json"), want)
-    const r = Bun.spawnSync(["sh", join(import.meta.dir, "../.board/worktree-setup")], { cwd: wt, env: { ...process.env, BOARD_REPO: main, PATH: `${bin}:${process.env.PATH}` } })
+  const bin = npmBin()
+  const run = (main: string) => {
+    const r = Bun.spawnSync(["sh", SETUP], { cwd: checkout(null), env: setupEnv(bin, main) })
     return r.stdout.toString().trim().replace(main, "<main>")
   }
-  expect(run(lock({ "node_modules/turbo": { version: "2.0.0" } }))).toBe("linked <main>/node_modules") // the optional one can be absent
-  expect(run(lock({}))).toBe("npm ci")
-  expect(run(lock({ "node_modules/turbo": { version: "1.0.0" } }))).toBe("npm ci")
+  expect(run(checkout(CURRENT))).toBe("linked <main>/node_modules")
+  expect(run(checkout(OLD))).toBe("npm ci")
+  expect(run(checkout(lock({ "node_modules/turbo": { version: "1.0.0" } })))).toBe("npm ci")
+  // npm's record says it's all there, but an install that failed halfway left the packages out (DEV-14824)
+  expect(run(checkout(CURRENT, false))).toBe("npm ci")
 })
 
 // A node_modules already in the worktree is kept only while it has what the lockfile asks for
 // (DEV-14824, from DEV-14206): a worktree linked to main's before a landing added turbo, then rebased
 // onto it, kept the stale link, and its tests ran without turbo. bin/cached runs this before every
-// run, so the landing's tests and a rebased worktree's get the new packages. npm is faked.
+// run, so the landing's tests and a rebased worktree's get the new packages.
 test("board-screen's worktree-setup replaces a stale node_modules and keeps a current one", () => {
-  const lock = (pkgs: Record<string, object>) => JSON.stringify({ packages: { "": {}, ...pkgs } })
-  const want = lock({ "node_modules/turbo": { version: "2.0.0" } })
-  const bin = temp("npm-bin")
-  writeFileSync(join(bin, "npm"), `#!/bin/sh\necho "npm $*"\n`)
-  chmodSync(join(bin, "npm"), 0o755)
-  const setup = (wt: string, main: string) => {
-    const r = Bun.spawnSync(["sh", join(import.meta.dir, "../.board/worktree-setup")], { cwd: wt, env: { ...process.env, BOARD_REPO: main, PATH: `${bin}:${process.env.PATH}` } })
+  const bin = npmBin()
+  const setup = (wt: string, main: string, more: Record<string, string> = {}) => {
+    const r = Bun.spawnSync(["sh", SETUP], { cwd: wt, env: setupEnv(bin, main, more) })
     expect(r.exitCode).toBe(0)
     return main ? r.stdout.toString().trim().replaceAll(main, "<main>") : r.stdout.toString().trim()
   }
-  const checkout = (installed: string | null) => {
-    const dir = temp("co")
-    writeFileSync(join(dir, "package-lock.json"), want)
-    if (installed !== null) {
-      mkdirSync(join(dir, "node_modules"))
-      writeFileSync(join(dir, "node_modules/.package-lock.json"), installed)
-    }
-    return dir
-  }
-  const old = lock({}), current = want
 
   // linked to a main checkout installed before the lockfile changed: the link goes, never main's packages
-  const stale = checkout(old)
+  const stale = checkout(OLD)
   const wt = checkout(null)
   symlinkSync(join(stale, "node_modules"), join(wt, "node_modules"))
-  expect(setup(wt, stale)).toBe("node_modules links to <main>/node_modules, which doesn't have what package-lock.json asks for: replacing the link\nnpm ci")
-  expect(existsSync(join(wt, "node_modules"))).toBe(false) // the fake npm installed nothing
+  expect(setup(wt, stale, { NPM_BROKEN: "1" })).toBe("node_modules links to <main>/node_modules, which doesn't have what package-lock.json asks for: replacing the link\nnpm ci")
+  expect(existsSync(join(wt, "node_modules"))).toBe(false)
   expect(existsSync(join(stale, "node_modules/.package-lock.json"))).toBe(true)
 
   // ... and linked again to a main checkout that has them
-  const good = checkout(current)
+  const good = checkout(CURRENT)
   symlinkSync(join(stale, "node_modules"), join(wt, "node_modules"))
   expect(setup(wt, good)).toBe(`node_modules links to ${stale}/node_modules, which doesn't have what package-lock.json asks for: replacing the link\nlinked <main>/node_modules`)
 
   // a current one, linked or its own, is left alone without a word
   expect(setup(wt, good)).toBe("")
-  expect(setup(checkout(current), good)).toBe("")
-  // its own, stale: installed again
-  expect(setup(checkout(old), good)).toBe("node_modules doesn't have what package-lock.json asks for: installing again\nnpm ci")
+  expect(setup(checkout(CURRENT), good)).toBe("")
+  // its own, stale or damaged: installed again, and then it's current
+  expect(setup(checkout(OLD), good)).toBe("node_modules doesn't have what package-lock.json asks for: installing again\nnpm ci")
+  const damaged = checkout(CURRENT, false)
+  expect(setup(damaged, good)).toBe("node_modules doesn't have what package-lock.json asks for: installing again\nnpm ci")
+  expect(setup(damaged, good)).toBe("")
   // the main checkout itself never links to itself
   expect(setup(checkout(null), "")).toBe("npm ci")
+})
+
+// One setup at a time per checkout (DEV-14824): `npm test` and `npm run check`, started together on a
+// stale node_modules, each ran `npm ci` in the same folder, and the two broke it. The second waits,
+// looks again once it has the lock, and finds the first's install.
+test("board-screen's worktree-setup runs one at a time in a checkout, and the second finds the first's install", async () => {
+  const bin = npmBin()
+  const wt = checkout(OLD)
+  const log = join(temp("npm-log"), "log")
+  const env = setupEnv(bin, "", { NPM_LOG: log, NPM_SLOW: "1" })
+  const start = () => Bun.spawn(["sh", SETUP], { cwd: wt, env, stdout: "pipe" })
+  const a = start()
+  await Bun.sleep(200)
+  const b = start()
+  expect([await a.exited, await b.exited]).toEqual([0, 0])
+  const out = [await new Response(a.stdout).text(), await new Response(b.stdout).text()].join("\n")
+  expect(out.match(/npm ci/g)).toHaveLength(1)
+  expect(out).toContain("waiting for another setup of this checkout's node_modules")
+  expect(readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => l.split(" ")[0])).toEqual(["start", "end"])
+  expect(existsSync(join(wt, "node_modules/.bin/turbo"))).toBe(true)
+
+  // a holder that died leaves its lock behind: the next run takes it over
+  const lockDir = join(process.env.TMPDIR ?? "/tmp", `board-screen-setup-${Bun.spawnSync(["sh", "-c", "pwd -P | cksum | cut -d' ' -f1"], { cwd: wt }).stdout.toString().trim()}`)
+  const dead = Bun.spawnSync(["sh", "-c", "echo $$"]).stdout.toString().trim()
+  mkdirSync(lockDir)
+  writeFileSync(join(lockDir, "pid"), dead)
+  rmSync(join(wt, "node_modules/turbo"), { recursive: true })
+  const r = Bun.spawnSync(["sh", SETUP], { cwd: wt, env, timeout: 20000 })
+  expect(r.exitCode).toBe(0)
+  expect(r.stdout.toString()).toContain("npm ci")
+  expect(existsSync(lockDir)).toBe(false)
 })

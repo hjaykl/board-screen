@@ -13,11 +13,11 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, repoProblem, type Config } from "../config"
 import type { History } from "../field"
-import { COLUMNS, FILTER_FIELDS, ancestorIs, family, foldRows, repoOf, subIssues, blockerChoices, filterValues, matchesQuery, needsYou, nextStatus, passes, projectRows, reviewFacts, type Filter, type FilterField, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
+import { family, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
 import { stoppedQuestion } from "../resurrect"
 import { askedNote } from "../review"
 import { stuckText } from "../stuck"
-import { threadItems, verdictMark } from "../events"
+import { verdictMark } from "../events"
 import type { Store } from "../store"
 import { hisReview, type Watcher } from "../watch"
 import { BOLD, fit, t } from "./theme"
@@ -25,12 +25,16 @@ import { command, forAgent, tooLong } from "../field"
 import { whyOf } from "../writes"
 import { useField } from "./field"
 import { MSG, TITLE, copiedNote, copyText, selectionText } from "./copy"
-import { Board, ProjectHead, PROJECT_HEAD, Tabs, BACKLOG } from "./board"
+import { Board, ProjectHead, PROJECT_HEAD, Tabs } from "./board"
 import { Home, noteLine, runnerMark, type Note, type ReviewRow } from "./home"
 import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, Help, NEW_ISSUE, NewIssue, Picker, SearchField } from "./overlays"
 import { hintLine, hints, lookup, press, type Action, type KeyEvent, type MapName } from "./keys"
 import { Thread } from "./thread"
-import { TABS, type BoardView, type Mode, type Relation, type Tab, type View } from "./view"
+import { useBoard } from "./use-board"
+import { useFilter } from "./use-filter"
+import { useHomeSelection } from "./use-home"
+import { useThreadFocus } from "./use-thread"
+import { TABS, type BoardView, type Mode, type Tab, type View } from "./view"
 
 /** `clipboard` puts copied text on the clipboard (tests pass their own); true if it took it. */
 export function App({ store, watcher, config, history, clipboard }: { store: Store; watcher: Watcher; config: Config; history?: History; clipboard?: (text: string) => boolean }) {
@@ -44,8 +48,6 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const [mode, setMode] = useState<Mode>("normal")
   const [split, setSplit] = useState(false)
   const [focusThread, setFocusThread] = useState(false)
-  const [sel, setSel] = useState<string | null>(null) // the selected issue on a board
-  const [homeSel, setHomeSel] = useState<{ id: string | null; at: number }>({ id: null, at: 0 }) // Home's row: what it is, and where it was
   const [pick, setPick] = useState<{ id: string; at: number } | null>(null) // the A picker: whose agent, the highlighted profile
   const [note, setNote] = useState<Note | null>(null)
   const [ask, setAsk] = useState<{ text: string; yes: () => void } | null>(null) // a yes/no question, in confirm mode
@@ -57,19 +59,8 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const blockField = useRef<TextareaRenderable>(null)
   const [blocking, setBlocking] = useState<{ id: string; query: string; at: number } | null>(null) // the B picker: whose blockers, the search, the highlighted row
   const [changes, setChanges] = useState(false) // the field is open for what to change (x): sending it asks for changes
-  const [rel, setRel] = useState<{ id: string; at: number } | null>(null) // the highlighted relation line in a thread (r)
-  const [msgAt, setMsgAt] = useState<{ id: string; at: number } | null>(null) // the focused message in a thread ({ }), what y copies
-  const [unfolded, setUnfolded] = useState<Set<string>>(new Set()) // event lines opened (enter): reply IDs
-  const scroll = useRef<ScrollBoxRenderable>(null)
   const helpScroll = useRef<ScrollBoxRenderable>(null)
-  // The filter row: team and repo (the project is the board view's own) and the / search. Kept
-  // across board views, and shown on each, so what's hidden is never a surprise.
-  const [filt, setFilt] = useState<Omit<Filter, "project">>({ team: null, repo: null, query: "" })
-  const [filtering, setFiltering] = useState<{ field: number; at: number }>({ field: 0, at: 0 }) // f: the field, and the highlighted value (0 = all)
   const searchField = useRef<TextareaRenderable>(null)
-  // The board's open folds: parents whose sub-issues show under them (zo/zc/za, zR all, zM none).
-  // Folded by default, so a parent is one card.
-  const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [subOf, setSubOf] = useState<string | null>(null) // C: the parent of the sub-issue being made
 
   const issues = store.issues()
@@ -78,28 +69,9 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const blocked = watcher.blocked()
   const needs = needsYou(issues, blocked)
   const rows = projectRows(projects, issues, working, blocked)
-  // Home's selection stays on its issue or project when a row above it comes or goes, so `a` never
-  // approves a neighbour that slid under it (DEV-1249); when its own row goes, the next takes its place.
-  const homeIds = [...needs.map((n) => n.issue.id), ...rows.map((r) => r.project.id)]
-  const homeClamp = (at: number) => Math.max(0, Math.min(homeIds.length - 1, at))
-  const homeRowOf = (s: typeof homeSel) => {
-    const at = s.id === null ? -1 : homeIds.indexOf(s.id)
-    return at >= 0 ? at : homeClamp(s.at)
-  }
-  const homeRow = homeRowOf(homeSel)
-  const setHomeRow = (to: (row: number) => number) =>
-    setHomeSel((s) => {
-      const at = homeClamp(to(homeRowOf(s)))
-      return { id: homeIds[at] ?? null, at }
-    })
-  const homeId = homeIds[homeRow] ?? null
-  useEffect(() => {
-    // Until Jacob moves it, it's the top row, whatever that is.
-    if (homeSel.id !== null && homeId !== null) setHomeSel({ id: homeId, at: homeRow })
-  }, [homeId, homeRow])
+  const home = useHomeSelection(needs, rows)
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [store.version])
   const kids = useMemo(() => subIssues(issues), [store.version])
-  const parentOf = (i: Issue) => (i.parent ? (byId.get(i.parent) ?? null) : null)
   const youIds = new Set(needs.map((n) => n.issue.id))
   const familyOf = (i: Issue) => family(i, kids, youIds)
 
@@ -115,49 +87,20 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const place = stack.findLast((v): v is BoardView => v.kind === "board")
   const boardProject = place?.project ?? null
   const tab: Tab = place?.tab ?? "board"
-  const filter: Filter = { ...filt, project: boardProject }
-  const statuses = tab === "backlog" ? [BACKLOG] : COLUMNS
-  const inTab = (i: Issue, cols: { status: Status }[]) => cols.some((c) => c.status === i.status)
-  const passing = (i: Issue) => passes(i, filter, parentOf(i))
-  const onView = (i: Issue) => inTab(i, statuses) && passing(i)
-  // A sub-issue is a card of its own only when none of its parents is on this view; otherwise it
-  // is under its parent, shown when the parent's fold is open.
-  const shown = (i: Issue) => onView(i) && !ancestorIs(i, byId, onView)
-  const columns = statuses.map((c) => {
-    const top = issues.filter((i) => i.status === c.status && shown(i)).sort((a, b) => (c.status === "done" ? Number(b.id) - Number(a.id) : Number(a.id) - Number(b.id)))
-    const rows = foldRows(top, kids, open)
-    return { ...c, count: top.length, issues: rows.map((r) => r.issue), depth: new Map(rows.map((r) => [r.issue.id, r.depth])) }
-  })
-  const flat = columns.flatMap((c) => c.issues)
-  const depthOf = (i: Issue) => columns.find((c) => c.depth.has(i.id))?.depth.get(i.id) ?? 0
-  const found = columns.reduce((n, c) => n + c.count, 0)
-  // How many the search finds in the other tab, so a miss on this one says where to look.
-  const elsewhere = filt.query.trim() ? issues.filter((i) => passing(i) && inTab(i, tab === "backlog" ? COLUMNS : [BACKLOG]) && !ancestorIs(i, byId, passing)).length : 0
-  const repoNames = Object.keys(config.repos)
-  const fieldValues = (f: FilterField) => [{ value: null as string | null, name: "all" }, ...filterValues(f, issues, projects, config.teams, repoNames)]
+  const filt = useFilter({ issues, projects, config, boardProject, setStack })
+  const filter = filt.filter
   const narrow = width < 80
   const oneList = narrow || tab === "backlog"
-  const selected = (sel && flat.find((i) => i.id === sel)) || flat[0] || null
+  const board = useBoard({ issues, byId, kids, filter, tab, oneList, setNote })
+  const { columns, flat, selected } = board
   const threadIssue = view.kind === "thread" ? (byId.get(view.id) ?? null) : split && view.kind === "board" ? selected : null
   const failure = store.readError ?? watcher.error
   const status: Note | null = note ?? (failure ? { text: failure, bad: true } : null)
   const harness = threadIssue?.agent ? (config.profiles[threadIssue.agent]?.agent ?? threadIssue.agent) : null
-  const relations: Relation[] = threadIssue
-    ? [
-        ...(threadIssue.parent ? [{ kind: "parent" as const, id: threadIssue.parent }] : []),
-        ...(kids.get(threadIssue.id) ?? []).map((k) => ({ kind: "sub" as const, id: k.id })),
-        ...threadIssue.blockedBy.map((id) => ({ kind: "by" as const, id })), ...store.dependents(threadIssue.id).map((id) => ({ kind: "blocks" as const, id })),
-      ]
-    : []
-  const relAt = rel && threadIssue && rel.id === threadIssue.id && rel.at < relations.length ? rel.at : null
+  const focus = useThreadFocus({ issue: threadIssue, store, kids, setNote })
+  const { relations, relAt, messages, msgFocus, scroll } = focus
   const blockFor = blocking ? (byId.get(blocking.id) ?? null) : null
   const choices = blockFor ? blockerChoices(issues, blockFor, blocking!.query) : []
-  // The thread's messages, oldest first: the issue's own text, then its replies as the thread shows
-  // them (an approval and its landing are one line). { } walk them.
-  const messages: { id: string; text: string; fold?: boolean }[] = threadIssue
-    ? [{ id: threadIssue.id, text: threadIssue.body || threadIssue.title }, ...threadItems(store.replies(threadIssue.id) ?? []).map((it) => ({ id: it.reply.id, text: it.reply.text, fold: it.type === "event" && it.fold !== null }))]
-    : []
-  const msgFocus = msgAt && threadIssue && msgAt.id === threadIssue.id && msgAt.at < messages.length ? msgAt.at : null
   // A Done issue's answer on screen, its thread open (in the split, focused: passing over a card isn't
   // reading it) and read from the board: seen (DEV-10120). One that comes while the thread is already
   // open is seen at the next key, so a screen left open with nobody at it doesn't take it for read.
@@ -219,13 +162,6 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     return () => void renderer.off("selection", onSelection)
   }, [renderer])
   const issueText = (i: Issue) => `${i.key} ${i.title}`
-  // { } in a thread: the previous or next message, scrolled into view.
-  const stepMessage = (dir: 1 | -1) => {
-    if (!threadIssue || !messages.length) return
-    const at = Math.max(0, Math.min(messages.length - 1, msgFocus === null ? (dir < 0 ? messages.length - 1 : 0) : msgFocus + dir))
-    setMsgAt({ id: threadIssue.id, at })
-    scroll.current?.scrollChildIntoView(MSG + messages[at]!.id)
-  }
 
   // ---- actions on an issue
 
@@ -336,12 +272,6 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     setNote({ text: has ? `${i.key} no longer waits on ${b.key}` : `${i.key} waits on ${b.key}` })
     blockField.current?.setText("")
     setBlocking((x) => x && { ...x, query: "", at: 0 })
-  }
-  // r in a thread walks its relation lines; enter on one opens that issue's thread.
-  const nextRelation = () => {
-    if (!threadIssue || !relations.length) return setNote({ text: `${threadIssue?.key ?? "it"} has no sub-issues or blockers · C makes a sub-issue · B adds a blocker` })
-    const at = relAt === null ? 0 : relAt + 1
-    setRel(at < relations.length ? { id: threadIssue.id, at } : null)
   }
   // What Jacob typed leaves a field only once it has arrived: a message the board has, a command that
   // was taken, an issue that was made (DEV-10164). Refused, it stays, to be fixed or sent again. `busy`
@@ -467,80 +397,22 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       const repo = repoOf(parent, byId)
       const made = await make(parent.team, { parent: parent.id, ...(repo ? { repo } : {}), ...(parent.status === "backlog" ? { status: "backlog" } : {}) })
       if (!made) return
-      setOpen((s) => new Set(s).add(parent.id))
-      setSel(made.id)
+      board.unfold(parent.id)
+      board.select(made.id)
       return setNote({ text: `${made.key} is a sub-issue of ${parent.key}` })
     }
     // The filter row's team and repo apply only where the row shows: on Home they're out of sight,
     // and a hidden repo label would start the agent in the wrong folder.
     const onBoard = view.kind === "board"
-    const team = (onBoard && config.teams.find((x) => x.key === filt.team)) || (selected && selected.team) || config.teams[0]!
+    const team = (onBoard && config.teams.find((x) => x.key === filter.team)) || (selected && selected.team) || config.teams[0]!
     const labels: Record<string, string> = boardProject ? { project: boardProject } : {}
-    if (onBoard && filt.repo) labels.repo = filt.repo
+    if (onBoard && filter.repo) labels.repo = filter.repo
     if (tab === "backlog") labels.status = "backlog"
     const made = await make(team, labels)
     if (!made) return
     // A kept search that the new title doesn't match would hide it at once: drop the search instead.
-    if (!matchesQuery(made, filt.query)) setQuery("")
-    setSel(made.id)
-  }
-
-  // ---- moving the board selection
-
-  const moveSel = (dx: number, dy: number) => {
-    if (!flat.length) return
-    if (oneList) {
-      const k = Math.max(0, flat.indexOf(selected!))
-      return setSel(flat[Math.max(0, Math.min(flat.length - 1, k + dy))]!.id)
-    }
-    let ci = Math.max(0, columns.findIndex((c) => c.issues.includes(selected!)))
-    let ri = columns[ci]!.issues.indexOf(selected!)
-    if (dx) {
-      for (let n = ci + dx; n >= 0 && n < columns.length; n += dx) {
-        if (columns[n]!.issues.length) {
-          ci = n
-          ri = Math.min(ri, columns[n]!.issues.length - 1)
-          break
-        }
-      }
-    }
-    if (dy === Infinity) ri = columns[ci]!.issues.length - 1
-    else if (dy === -Infinity) ri = 0
-    else ri = Math.max(0, Math.min(columns[ci]!.issues.length - 1, ri + dy))
-    setSel(columns[ci]!.issues[ri]!.id)
-  }
-
-  // ---- folds: a parent's sub-issues under its card
-
-  // The row a nested sub-issue hangs from, up to the column's own card.
-  const topOf = (i: Issue) => {
-    let x = i
-    for (let n = 0; depthOf(x) > 0 && parentOf(x) && n < 20; n++) x = parentOf(x)!
-    return x
-  }
-  const fold = (c: string) => {
-    if (c === "R") return setOpen(new Set(kids.keys()))
-    if (c === "M") {
-      if (selected) setSel(topOf(selected).id)
-      return setOpen(new Set())
-    }
-    if (!selected) return
-    const has = kids.has(selected.id)
-    const up = depthOf(selected) > 0 ? parentOf(selected) : null
-    const openIt = () => setOpen((s) => new Set(s).add(selected.id))
-    // Closing a fold puts the selection on the card it closed, as vim's cursor goes to the fold.
-    const close = (x: Issue) => {
-      setOpen((s) => {
-        const n = new Set(s)
-        n.delete(x.id)
-        return n
-      })
-      setSel(x.id)
-    }
-    const none = () => setNote({ text: `${selected.key} has no sub-issues · C makes one` })
-    if (c === "o") return has ? openIt() : none()
-    if (c === "c") return has && open.has(selected.id) ? close(selected) : up ? close(up) : has ? undefined : none()
-    if (c === "a") return has ? (open.has(selected.id) ? close(selected) : openIt()) : up ? close(up) : none()
+    if (!matchesQuery(made, filter.query)) setQuery("")
+    board.select(made.id)
   }
 
   const switchTab = (dir: 1 | -1) => {
@@ -570,36 +442,14 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     field.current?.blur()
     setMode("search")
   }
-  const setQuery = (query: string) => setFilt((f) => ({ ...f, query }))
-  const fieldNow = (f: FilterField) => (f === "project" ? boardProject : filt[f])
-  const startFilter = () => {
-    const f = FILTER_FIELDS[filtering.field]!
-    setFiltering({ field: filtering.field, at: Math.max(0, fieldValues(f).findIndex((v) => v.value === fieldNow(f))) })
-    setMode("filter")
-  }
-  const setField = (f: FilterField, value: string | null) => {
-    if (f !== "project") return setFilt((x) => ({ ...x, [f]: value }))
-    setStack((s) => s.map((v, k) => (k === s.length - 1 && v.kind === "board" ? { ...v, project: value } : v)))
-  }
-  // f: up and down the field's values, which apply as they're passed; left and right the fields.
-  const filterMove = (dir: 1 | -1) => {
-    const f = FILTER_FIELDS[filtering.field]!
-    const values = fieldValues(f)
-    const at = Math.max(0, Math.min(values.length - 1, filtering.at + dir))
-    setFiltering({ field: filtering.field, at })
-    setField(f, values[at]!.value)
-  }
-  const filterField = (dir: 1 | -1) => {
-    const next = (filtering.field + dir + FILTER_FIELDS.length) % FILTER_FIELDS.length
-    const g = FILTER_FIELDS[next]!
-    setFiltering({ field: next, at: Math.max(0, fieldValues(g).findIndex((v) => v.value === fieldNow(g))) })
-  }
+  const setQuery = filt.setQuery
+  const startFilter = () => (filt.start(), setMode("filter"))
 
   // ---- what each key does: which key, where, is src/ui/keys.ts
 
   const onThread = view.kind === "thread" || (view.kind === "board" && split && focusThread)
   // What an issue's keys act on: the thread's issue, the board's card, Home's Needs-you row.
-  const target = onThread ? threadIssue : view.kind === "board" ? selected : view.kind === "home" ? (needs[homeRow]?.issue ?? null) : null
+  const target = onThread ? threadIssue : view.kind === "board" ? selected : view.kind === "home" ? (needs[home.row]?.issue ?? null) : null
   const keyMaps: MapName[] = [
     "anywhere",
     ...(view.kind === "home" ? (["home"] as const) : []),
@@ -626,42 +476,42 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     // esc lets go of the innermost thing first: a selection, a relation line, the search, a message.
     escape: () => {
       if (renderer.hasSelection) return renderer.clearSelection()
-      if (relAt !== null) return setRel(null)
-      if (view.kind === "board" && filt.query) return setQuery("")
-      if (msgFocus !== null && onThread) return setMsgAt(null)
+      if (relAt !== null) return focus.dropRelation()
+      if (view.kind === "board" && filter.query) return setQuery("")
+      if (msgFocus !== null && onThread) return focus.dropMessage()
       back()
     },
     q: () => (stack.length > 1 ? back() : quit()),
     restartRunner,
     // Home
-    homeDown: () => setHomeRow((r) => r + 1),
-    homeUp: () => setHomeRow((r) => r - 1),
-    homeFirst: () => setHomeRow(() => 0),
-    homeLast: () => setHomeRow(() => homeIds.length - 1),
+    homeDown: () => home.moveTo((r) => r + 1),
+    homeUp: () => home.moveTo((r) => r - 1),
+    homeFirst: () => home.moveTo(() => 0),
+    homeLast: () => home.moveTo(() => home.rows - 1),
     homeOpen: () => {
-      if (homeRow < needs.length) go({ kind: "thread", id: needs[homeRow]!.issue.id })
-      else if (rows[homeRow - needs.length]) go({ kind: "board", project: rows[homeRow - needs.length]!.project.slug, tab: "board" })
+      if (home.row < needs.length) go({ kind: "thread", id: needs[home.row]!.issue.id })
+      else if (rows[home.row - needs.length]) go({ kind: "board", project: rows[home.row - needs.length]!.project.slug, tab: "board" })
     },
     newIssue: () => startNew(),
     // a board, either of the split's panes
     split: () => (setSplit((s) => !s), setFocusThread(false)),
     panes: () => void (split && setFocusThread((f) => !f)),
     // the board
-    boardLeft: () => moveSel(-1, 0),
-    boardRight: () => moveSel(1, 0),
-    boardDown: () => moveSel(0, 1),
-    boardUp: () => moveSel(0, -1),
-    boardFirst: () => moveSel(0, -Infinity),
-    boardLast: () => moveSel(0, Infinity),
+    boardLeft: () => board.move(-1, 0),
+    boardRight: () => board.move(1, 0),
+    boardDown: () => board.move(0, 1),
+    boardUp: () => board.move(0, -1),
+    boardFirst: () => board.move(0, -Infinity),
+    boardLast: () => board.move(0, Infinity),
     boardOpen: () => void (selected && (split ? setFocusThread(true) : go({ kind: "thread", id: selected.id }))),
     tabBack: () => switchTab(-1),
     tabOn: () => switchTab(1),
     filter: startFilter,
-    foldOpen: () => fold("o"),
-    foldClose: () => fold("c"),
-    foldToggle: () => fold("a"),
-    foldAll: () => fold("R"),
-    foldNone: () => fold("M"),
+    foldOpen: () => board.fold("o"),
+    foldClose: () => board.fold("c"),
+    foldToggle: () => board.fold("a"),
+    foldAll: () => board.fold("R"),
+    foldNone: () => board.fold("M"),
     // a thread
     write,
     requestChanges: () => {
@@ -676,32 +526,23 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     pageUp: () => scroll.current?.scrollBy(-0.5, "viewport"),
     prevIssue: () => step(-1),
     nextIssue: () => step(1),
-    prevMessage: () => stepMessage(-1),
-    nextMessage: () => stepMessage(1),
+    prevMessage: () => focus.stepMessage(-1),
+    nextMessage: () => focus.stepMessage(1),
     copyMessage: () => {
       const m = messages[msgFocus ?? messages.length - 1]
       if (m) copy(m.text)
     },
-    relation: nextRelation,
+    relation: focus.nextRelation,
     // enter: the highlighted relation's thread, else the focused event's fold, else writing.
     threadEnter: () => {
       if (relAt !== null) {
         const r = relations[relAt]!
-        setRel(null)
+        focus.dropRelation()
         return byId.has(r.id) ? go({ kind: "thread", id: r.id }) : setNote({ text: `${store.keyOf(r.id)} isn't on this board`, bad: true })
       }
       if (msgFocus !== null && messages[msgFocus]?.fold) {
         const id = messages[msgFocus]!.id
-        const opening = !unfolded.has(id)
-        setUnfolded((s) => {
-          const n = new Set(s)
-          if (!n.delete(id)) n.add(id)
-          return n
-        })
-        // An opened fold reads from its event line down: at the end of the thread, the bottom
-        // stuck to the view and showed only its last findings (DEV-10407).
-        if (opening) scroll.current?.scrollChildIntoView(MSG + id, { align: "start" })
-        return
+        return focus.toggleFold(id)
       }
       write()
     },
@@ -737,14 +578,11 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     blockerUp: () => setBlocking((x) => x && { ...x, at: Math.max(0, x.at - 1) }),
     closeBlockers: () => (setMode("normal"), setBlocking(null)),
     dropSearch: () => (setQuery(""), setMode("normal")),
-    filterDown: () => filterMove(1),
-    filterUp: () => filterMove(-1),
-    filterLeft: () => filterField(-1),
-    filterRight: () => filterField(1),
-    filterAll: () => {
-      setFiltering({ field: filtering.field, at: 0 })
-      setField(FILTER_FIELDS[filtering.field]!, null)
-    },
+    filterDown: () => filt.move(1),
+    filterUp: () => filt.move(-1),
+    filterLeft: () => filt.switchField(-1),
+    filterRight: () => filt.switchField(1),
+    filterAll: filt.all,
     closeFilter: () => setMode("normal"),
     helpDown: () => helpScroll.current?.scrollBy(1),
     helpUp: () => helpScroll.current?.scrollBy(-1),
@@ -793,7 +631,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     if (mode === "new") newField.current?.focus()
     if (mode === "blockers") blockField.current?.focus()
     if (mode === "search") {
-      searchField.current?.setText(filt.query)
+      searchField.current?.setText(filter.query)
       searchField.current?.gotoBufferEnd()
       searchField.current?.focus()
     }
@@ -837,11 +675,11 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const project = view.kind === "board" && boardProject ? (projects.find((p) => p.slug === boardProject) ?? null) : null
   const head = project && !(split && focusThread) ? <ProjectHead project={project} width={width - 2} /> : null
   const row = view.kind === "board" ? (
-    <FilterRow filter={filter} names={(f) => fieldValues(f).find((v) => v.value === fieldNow(f))?.name ?? fieldNow(f) ?? "all"} focus={mode === "filter" ? FILTER_FIELDS[filtering.field]! : null} searching={mode === "search"} found={found} elsewhere={elsewhere} tab={tab} width={width - 2} />
+    <FilterRow filter={filter} names={filt.nameOf} focus={mode === "filter" ? filt.field : null} searching={mode === "search"} found={board.found} elsewhere={board.elsewhere} tab={tab} width={width - 2} />
   ) : null
   // The search field and the filter picker sit under the board, which shrinks to make room, so it
   // stays whole while they change it.
-  const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, fieldValues(FILTER_FIELDS[filtering.field]!).length) : 0
+  const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, filt.values(filt.field).length) : 0
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
   const homeOverlayH = mode === "new" ? NEW_ISSUE : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : 0
   const bodyH = height - 2 - (head ? PROJECT_HEAD : 0) - (row ? 1 : 0) - overlayH
@@ -867,14 +705,14 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       relations={relations}
       relAt={relAt}
       msgAt={msgFocus}
-      unfolded={unfolded}
+      unfolded={focus.unfolded}
       byId={byId}
       changes={changes}
     />
   )
   let body: React.ReactNode
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
-  else if (view.kind === "home") body = <Home needs={needs} alerts={watcher.alerts} facts={facts} reason={reason} rows={rows} row={homeRow} width={width} height={Math.max(0, bodyH - homeOverlayH)} frame={frame} />
+  else if (view.kind === "home") body = <Home needs={needs} alerts={watcher.alerts} facts={facts} reason={reason} rows={rows} row={home.row} width={width} height={Math.max(0, bodyH - homeOverlayH)} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
     body = thread(threadIssue)
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
@@ -886,7 +724,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
           {focusThread ? (
             <text fg={t.dim} selectable={false}>{fit(columns.map((c) => `${c.icon} ${c.name} ${c.count}`).join("   "), width - 2)}</text>
           ) : (
-            <Board columns={columns} selected={selected} width={width} height={boardH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={open} />
+            <Board columns={columns} selected={selected} width={width} height={boardH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={board.open} />
           )}
         </box>
         <box height={1} flexShrink={0}>
@@ -895,7 +733,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
         {thread(threadIssue)}
       </box>
     )
-  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={open} empty={boardProject} filtered={!!(filt.query.trim() || filt.team || filt.repo)} />
+  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={board.open} empty={boardProject} filtered={!!(filter.query.trim() || filter.team || filter.repo)} />
 
   return (
     <box flexDirection="column" width={width} height={height}>
@@ -924,10 +762,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
             onSubmit={() => void toggleBlocker()}
           />
         ) : null}
-        {mode === "filter" ? (() => {
-          const f = FILTER_FIELDS[filtering.field]!
-          return <FilterPicker field={f} values={fieldValues(f)} at={filtering.at} width={width} />
-        })() : null}
+        {mode === "filter" ? <FilterPicker field={filt.field} values={filt.values(filt.field)} at={filt.at} width={width} /> : null}
         {mode === "search" ? <SearchField field={searchField} width={width} onQuery={() => setQuery(searchField.current?.plainText ?? "")} onSubmit={() => setMode("normal")} /> : null}
         {footer}
       </box>

@@ -1,0 +1,54 @@
+// The board's filter row and its search (DEV-10482: out of the App, which held them beside
+// everything else).
+
+import { useState } from "react"
+import type { Config } from "../config"
+import { FILTER_FIELDS, filterValues, type Filter, type FilterField, type Issue, type Project } from "../model"
+import type { View } from "./view"
+
+/** The filter row: team and repo, and the / search. Kept across board views, and shown on each, so
+ *  what's hidden is never a surprise. Its project is the board view's own (`boardProject`), which
+ *  setting it changes, through `setStack`. While f is open, `field` is the field it changes and `at`
+ *  the highlighted value (0 = all). */
+export function useFilter(p: { issues: Issue[]; projects: Project[]; config: Config; boardProject: string | null; setStack: (f: (s: View[]) => View[]) => void }) {
+  const [filt, setFilt] = useState<Omit<Filter, "project">>({ team: null, repo: null, query: "" })
+  const [filtering, setFiltering] = useState<{ field: number; at: number }>({ field: 0, at: 0 })
+  const repoNames = Object.keys(p.config.repos)
+  const values = (f: FilterField) => [{ value: null as string | null, name: "all" }, ...filterValues(f, p.issues, p.projects, p.config.teams, repoNames)]
+  const now = (f: FilterField) => (f === "project" ? p.boardProject : filt[f])
+  const set = (f: FilterField, value: string | null) => {
+    if (f !== "project") return setFilt((x) => ({ ...x, [f]: value }))
+    p.setStack((s) => s.map((v, k) => (k === s.length - 1 && v.kind === "board" ? { ...v, project: value } : v)))
+  }
+  const field = FILTER_FIELDS[filtering.field]!
+  const at = (f: FilterField) => Math.max(0, values(f).findIndex((v) => v.value === now(f)))
+
+  return {
+    filter: { ...filt, project: p.boardProject } as Filter,
+    field,
+    at: filtering.at,
+    values,
+    /** What the row shows for a field: its value's name, or "all". */
+    nameOf: (f: FilterField) => values(f).find((v) => v.value === now(f))?.name ?? now(f) ?? "all",
+    setQuery: (query: string) => setFilt((f) => ({ ...f, query })),
+    /** f: the picker opens on the field it was last on, at the value set now. */
+    start: () => setFiltering({ field: filtering.field, at: at(field) }),
+    /** Up and down the field's values, which apply as they're passed. */
+    move: (dir: 1 | -1) => {
+      const vs = values(field)
+      const to = Math.max(0, Math.min(vs.length - 1, filtering.at + dir))
+      setFiltering({ field: filtering.field, at: to })
+      set(field, vs[to]!.value)
+    },
+    /** Left and right through the fields. */
+    switchField: (dir: 1 | -1) => {
+      const next = (filtering.field + dir + FILTER_FIELDS.length) % FILTER_FIELDS.length
+      setFiltering({ field: next, at: at(FILTER_FIELDS[next]!) })
+    },
+    /** x: this field shows all. */
+    all: () => {
+      setFiltering({ field: filtering.field, at: 0 })
+      set(field, null)
+    },
+  }
+}

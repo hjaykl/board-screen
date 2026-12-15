@@ -8,7 +8,7 @@
 import { listAgents, steps, type AgentRow, type Step } from "./agents"
 import { git } from "./git"
 import { sessionName, type Issue } from "./model"
-import { maxAgents, startNote, working } from "./starting"
+import { maxAgents, reviewWaitText, startNote, taken } from "./starting"
 import { failing, readDown, readStatus, readUpdate, runnerPidAsync } from "./requests"
 import { ensureRunner, restartRunner } from "./start"
 import { touchesScreen } from "./update"
@@ -304,8 +304,17 @@ export class Watcher {
     const group = (i: Issue) => sessionName(i, i.parent ? byId(i.parent) : null)
     const g = group(issue)
     const blockers = this.store.openNeeds(issue.id).map((n) => ({ key: this.store.keyOf(n), canceled: this.store.taskState(n) === "canceled" }))
-    const busy = working(issues, { hasAgent: this.running, started: (i) => !!this.blockOf(i), group }).get(g) ?? 0
+    const busy = taken(issues, { hasAgent: this.running, started: (i) => !!this.blockOf(i), group, reviewing: (i) => this.store.labelOf(i.id, REVIEW_BLOCK) !== null }).get(g) ?? 0
     return startNote(issue, { blockers, hasAgent: this.running(issue), busy, max: maxAgents(this.store.projectLabel(g, AGENTS)), group: g }, moved)
+  }
+
+  /** What an issue whose review waits for room says (DEV-13287): when its reviewer starts. Null
+   *  when it doesn't wait. */
+  reviewWait(issue: Issue): string | null {
+    if (!issue.reviewDue || issue.merging || this.store.labelOf(issue.id, REVIEW_BLOCK) !== null) return null
+    const parent = issue.parent ? (this.store.issues().find((i) => i.id === issue.parent) ?? null) : null
+    const g = sessionName(issue, parent)
+    return reviewWaitText(g, maxAgents(this.store.projectLabel(g, AGENTS)))
   }
 
   /** What a Done issue whose agent isn't running says of writing to it (DEV-828): the thread's state

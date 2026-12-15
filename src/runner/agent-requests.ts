@@ -12,7 +12,7 @@ import { threadMarkdown } from "../thread"
 import { persist, WriteError } from "../writes"
 import * as worktrees from "../worktrees"
 import { type Ctx } from "./context"
-import { onward, review, reviewerDidntStart } from "./reviews"
+import { hasRoom, onward, review, reviewerDidntStart, waitForRoom } from "./reviews"
 import { logEntryFor, logHandOff } from "./log-entries"
 import { AGENT_ENTRIES, AGENT_ENTRY_MAX, agentEntry } from "../log"
 import { branchFor, checkout } from "./worktree"
@@ -152,7 +152,7 @@ async function summaryPosted(c: Ctx, issue: Issue, turn: string | null, text: st
 /** Where a handed-off issue goes from In Review. A hand-off that answers a review's findings is its
  *  next round, told what was asked and the worker's summary, even where the project's agent review is
  *  off (the review was Jacob's R), and still his when he asked for it. Otherwise, with agent review
- *  off, it goes on to the next stage. */
+ *  off, it goes on to the next stage. A reviewer with no room in its project waits for it (DEV-13287). */
 async function toItsReview(c: Ctx, issue: Issue, text: string) {
   const reviewer = c.store.labelOf(issue.id, REVIEW_BLOCK)
   if (reviewer && c.rows.has(reviewer)) return
@@ -161,6 +161,7 @@ async function toItsReview(c: Ctx, issue: Issue, text: string) {
   const round = fixing ? (Number(c.store.labelOf(issue.id, REVIEW_ROUND)) || 1) + 1 : 1
   const asked = fixing && c.store.labelOf(issue.id, REVIEW_ASKED) !== null
   try {
+    if (!hasRoom(c, issue)) return await waitForRoom(c, issue, fixing ? "fix" : "first")
     const last = fixing ? { findings: lastVerdict(await c.store.thread(issue.id))?.text ?? "", answer: text } : null
     await review(c, issue, round, c.repoOf(issue), last, asked)
   } catch (err) {

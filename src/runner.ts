@@ -13,7 +13,7 @@
 //   stuck.ts           which agents are stuck
 //   done.ts            Done completes the issue's task
 //   starts.ts          starting agents (the start rule, the brief)
-//   reviews.ts         the reviewer agent and the stages a hand-off goes through
+//   reviews.ts         the reviewer agent, reviews waiting for room, and the stages a hand-off goes through
 //   landing.ts         Jacob's approval: landing on main, and what a failed landing does
 //   resurrect.ts       resurrecting a stopped agent, and what Jacob wrote meanwhile (catchUp)
 //   agent-requests.ts  `issue ready|thread|new|follow-up`
@@ -58,7 +58,7 @@ import { complete, settle } from "./runner/done"
 import { approve, unstick } from "./runner/landing"
 import { send } from "./runner/messages"
 import { catchUp, resurrect } from "./runner/resurrect"
-import { askedReview, reviews } from "./runner/reviews"
+import { askedReview, reviews, startWaiting } from "./runner/reviews"
 import { autostart, blockerWork, start, startFacts } from "./runner/starts"
 import { stuck } from "./runner/stuck"
 import { keepResume, turns } from "./runner/turns"
@@ -121,7 +121,7 @@ export class Runner {
    *  message being delivered, a task completing, the log's export) and nothing queued: a moment it can hand over to a new version without cutting
    *  anything off. */
   idle(): boolean {
-    return !this.c.merging.size && !this.landingsBusy && !this.c.starts.size && !this.c.posting.size && !this.c.completing.size && !this.c.sends.size && !this.c.logExport && pending(this.c.stateDir).length === 0
+    return !this.c.merging.size && !this.landingsBusy && !this.c.starts.size && !this.c.reviewStarts.size && !this.c.posting.size && !this.c.completing.size && !this.c.sends.size && !this.c.logExport && pending(this.c.stateDir).length === 0
   }
   private get landingsBusy() {
     return this.c.store.issues().some((i) => i.merging)
@@ -207,6 +207,7 @@ export class Runner {
     await this.step("tell which agents are stuck", () => stuck(this.c, now))
     await this.step("free merges that were cut off", () => unstick(this.c))
     await this.step("complete Done issues", () => settle(this.c, now))
+    await this.step("start waiting reviews", () => startWaiting(this.c))
     await this.step("start waiting agents", () => autostart(this.c))
     await this.step("follow the reviews", () => reviews(this.c, now))
     await this.step("catch up agents brought back", () => catchUp(this.c, now))
@@ -276,8 +277,8 @@ export class Runner {
     while (this.c.sends.size) await Promise.allSettled(this.c.sends.values())
   }
 
-  /** The starts in flight, for tests and for a clean stop. */
-  started = () => Promise.all(this.c.starts.values()).then(() => undefined)
+  /** The starts in flight, workers' and reviewers', for tests and for a clean stop. */
+  started = () => Promise.all([...this.c.starts.values(), ...this.c.reviewStarts.values()]).then(() => undefined)
 
   /** Clears up after one Done issue that may go (src/runner/clear-up.ts), as a look's last step does;
    *  at `now`, for tests. */

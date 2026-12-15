@@ -12,7 +12,7 @@ import type { MessageView } from "@vercel/board"
 import type { Profile } from "./agents"
 import { answered } from "./leftover"
 import { asKind, type Stuck } from "./stuck"
-import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, MERGE, PARENT, PROJECT, REPO, REVIEW, REVIEWS_OLD, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TURN, VERDICT, WAITING, WAITING_AT } from "./labels"
+import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, MERGE, PARENT, PROJECT, REPO, REVIEW, REVIEW_DUE, REVIEWS_OLD, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TURN, VERDICT, WAITING, WAITING_AT } from "./labels"
 
 export type Status = (typeof STATUSES)[number]
 // The board columns, in order. Backlog and canceled are out of sight on the board.
@@ -41,6 +41,7 @@ export type Issue = {
   back: boolean // Done, and its agent was resurrected by Jacob writing to it (label back, DEV-828): its answers are his to read
   leftover: { why: string; at: string } | null // Done, but its clear-up was refused, and why (labels leftover, leftover.at; src/leftover.ts)
   review: string | null // who has its review (label review): agent (a reviewer), you, pr (approved, with pull requests on: its PR has it; `team` read as pr), handoff: cleared to land, once its agent's turn ends
+  reviewDue: string | null // its reviewer waits for one of its project's agents to finish, since when (label review.due, DEV-13287): only while In Review with review=agent
   merging: boolean // approved, and the runner is landing it (label merge)
   approved: string | null // when Jacob approved it, while that stands (labels approved, approved.at; src/approval.ts)
   stuck: Stuck | null // its agent stopped making progress, and why (labels stuck, stuck.at, stuck.msg; src/stuck.ts)
@@ -100,6 +101,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     back: !!l[BACK],
     leftover: l[LEFTOVER] ? { why: l[LEFTOVER], at: l[LEFTOVER_AT] ?? m.createdAt } : null,
     review: l[REVIEW] ? (REVIEWS_OLD[l[REVIEW]] ?? l[REVIEW]) : null,
+    reviewDue: (status === "review" && l[REVIEW] === "agent" && l[REVIEW_DUE]) || null,
     merging: !!l[MERGE],
     approved: l[APPROVED] ? (l[APPROVED_AT] ?? m.createdAt) : null,
     stuck: asKind(l[STUCK] ?? null) ? { kind: asKind(l[STUCK]!)!, at: l[STUCK_AT] ?? m.createdAt, msg: l[STUCK_MSG] ?? null } : null,

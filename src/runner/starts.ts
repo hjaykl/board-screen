@@ -1,7 +1,9 @@
 // Starting work (DEV-366; DEV-10480, out of src/runner.ts). A only assigns (label agent). On every
 // look the runner starts the agent of each issue in Todo that is assigned, has no agent and nothing
 // open it waits on, a few per project at once (its root's label agents, default 3), oldest first,
-// briefed with what its finished blockers did. src/starting.ts has the rule and the brief.
+// briefed with what its finished blockers did. Reviewers count against the same limit, and a review
+// waiting for room goes first (DEV-13287, src/runner/reviews.ts). src/starting.ts has the rule and
+// the brief.
 
 import { sessionName, type Issue } from "../model"
 import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type StartFacts } from "../starting"
@@ -9,7 +11,7 @@ import { whyOf } from "../writes"
 import * as worktrees from "../worktrees"
 import { ISSUE_CLI, onceStarted, waitsForYou, type Ctx } from "./context"
 import { branchFor, checkout } from "./worktree"
-import { AGENT, AGENTS, BRANCH, KINDS, RESUME, REX_BLOCK, SENT_UPTO, START, STATUS, TURN, WAITING_LABELS } from "../labels"
+import { AGENT, AGENTS, BRANCH, KINDS, RESUME, REVIEW_BLOCK, REX_BLOCK, SENT_UPTO, START, STATUS, TURN, WAITING_LABELS } from "../labels"
 
 /** What the start rule (src/starting.ts) reads of the board and Rex. */
 export const startFacts = (c: Ctx): StartFacts => ({
@@ -22,6 +24,7 @@ export const startFacts = (c: Ctx): StartFacts => ({
   failed: (i) => c.store.labelOf(i.id, START) === "failed" || c.unmarked.get(i.id) === i.version,
   group: (i) => sessionName(i, c.parentOf(i)),
   max: (g) => maxAgents(c.store.projectLabel(g, AGENTS)),
+  reviewing: (i) => c.store.labelOf(i.id, REVIEW_BLOCK) !== null || c.reviewStarts.has(i.id),
 })
 
 /** Starts the agents of assigned issues in Todo that nothing blocks, as many as their projects

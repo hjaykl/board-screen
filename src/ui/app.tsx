@@ -834,6 +834,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
       stopped={watcher.stopped(i)}
       afterDone={watcher.afterDone(i)?.line ?? null}
       reviewing={watcher.reviewing(i)}
+      reviewWait={watcher.reviewWait(i)}
       frame={frame}
       width={width}
       mode={mode}

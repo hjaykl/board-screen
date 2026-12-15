@@ -7,18 +7,25 @@
 // (labels review.agent, review.you): a hand-off goes to the first stage that's on, an approval to
 // the next; past the last it lands (src/runner/landing.ts), or, with pull requests on (prs), waits
 // for its pull request (toPr). src/review.ts has the rules and the words.
+//
+// A reviewer counts against its project's agents limit as a worker does (DEV-13287): a review due
+// when the project has no room waits In Review (label review.due, waitForRoom) and starts on a later
+// look before any new agent (startWaiting). Findings going back to a worker that's running need no
+// room: its agent is running already.
 
 import { sessionName, type Issue } from "../model"
 import type { Approver } from "../notes"
-import { approvalNoteForWorker, cantReview, findingsForWorker, next, parseVerdict, reviewBrief, reviewNumber, stageAfter, verdictText, type Stage, type Verdict } from "../review"
+import { approvalNoteForWorker, cantReview, findingsForWorker, lastVerdict, next, parseVerdict, reviewBrief, reviewNumber, stageAfter, verdictText, type Stage, type Verdict } from "../review"
+import { maxAgents, reviewRoom, reviewWaitNote, toReview } from "../starting"
 import { judge } from "../turns"
 import { forGood } from "../writes"
 import * as worktrees from "../worktrees"
 import { ISSUE_CLI, refusal, waitsForYou, yourReview, type Ctx } from "./context"
 import { startLanding } from "./landing"
 import { toAgent } from "./messages"
+import { startFacts } from "./starts"
 import { checkout } from "./worktree"
-import { APPROVED_LABELS, AUTHOR, BRANCH, FROM, KIND, KINDS, NUMBER, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_AT, REVIEW_BLOCK, REVIEW_BY, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, ROUND, STATUS, TO, TURN, TURN_NOTE, VERDICT, WAITING_LABELS, WHY } from "../labels"
+import { AGENTS, APPROVED_LABELS, AUTHOR, BRANCH, FROM, KIND, KINDS, NUMBER, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_AT, REVIEW_BLOCK, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, ROUND, STATUS, TO, TURN, TURN_NOTE, VERDICT, WAITING_LABELS, WHY } from "../labels"
 
 /** Watches each reviewer's turn as turns() does a worker's: when it ends, its verdict is acted on. */
 export function reviews(c: Ctx, now = Date.now()) {
@@ -117,17 +124,74 @@ function filedIn(c: Ctx, issue: Issue): { key: string; title: string }[] {
 
 /** Jacob asked for a review (R): refused when there's nothing to review (cantReview), before a
  *  worktree is made or a label written. The screen checks too, to say so at once; this is for what
- *  changed since it asked. */
+ *  changed since it asked. Like any review it waits when the project has no room (DEV-13287). */
 export async function askedReview(c: Ctx, issue: Issue, repo: string) {
   c.mustHaveRepo(issue)
   const why = cantReview(issue, await worktrees.work(repo, c.store.branchOf(issue.id), c.store.parentBranchOf(issue), c.stagesFor(issue).prs))
   if (why) throw new Error(why)
+  if (!hasRoom(c, issue)) return waitForRoom(c, issue, "asked")
   return review(c, issue, 1, repo, null, true)
+}
+
+/** Which review waits for room: a hand-off's first, a fix's next round (review.fix), or one Jacob
+ *  asked for (R, review.asked). The labels say which, so a restarted runner starts the same one. */
+export type Waiting = "first" | "fix" | "asked"
+
+/** Whether the issue's project has room for its reviewer now (DEV-13287): its agents at work,
+ *  workers and reviewers, and the reviews already waiting, are under its limit. */
+export const hasRoom = (c: Ctx, issue: Issue) => reviewRoom(c.store.issues(), issue, startFacts(c))
+
+/** Its review is due but its project's agents are all running (DEV-13287): it waits In Review for
+ *  room (labels review=agent, review.due), which startWaiting gives it before any new start, and
+ *  its thread and card say so. A review that waits already keeps its place. */
+export async function waitForRoom(c: Ctx, issue: Issue, kind: Waiting) {
+  const at = c.store.labelOf(issue.id, REVIEW_DUE) ?? new Date().toISOString()
+  const set = { [REVIEW]: "agent", [REVIEW_DUE]: at, [STATUS]: "review", ...(kind === "asked" ? { [REVIEW_ASKED]: "1" } : {}) }
+  const unset = [...WAITING_LABELS, ...(kind === "fix" ? [] : [REVIEW_FIX]), ...(kind === "first" ? [REVIEW_ASKED] : [])]
+  await c.label(issue.id, set, unset)
+  const g = startFacts(c).group(issue)
+  const max = maxAgents(c.store.projectLabel(g, AGENTS))
+  await c.note(issue, reviewWaitNote(g, max), { [AUTHOR]: "runner" }, `review-wait:${issue.id}:${at}`)
+  c.log(`${issue.key}'s review waits for room: ${g} has its ${max} agents running`)
+}
+
+/** Starts the reviews waiting for room that have it now, longest waiting first, before the look
+ *  starts any new agent (DEV-13287): finished work moves on instead of piling up in review. Each
+ *  starts in the background, counted against the limit while it does; one that fails is Jacob's. */
+export function startWaiting(c: Ctx) {
+  for (const issue of toReview(c.store.issues(), startFacts(c))) {
+    c.log(`starting ${issue.key}'s review: there's room now`)
+    track(c, issue, fromWaiting(c, issue).catch((err) => reviewerDidntStart(c, issue, err)))
+  }
+}
+
+/** The review that waited, as it would have started then: its round, and on a fix's the last
+ *  findings and the worker's answer (its last hand-off), from the thread. */
+async function fromWaiting(c: Ctx, issue: Issue) {
+  const fixing = c.store.labelOf(issue.id, REVIEW_FIX) !== null
+  const asked = c.store.labelOf(issue.id, REVIEW_ASKED) !== null
+  const round = fixing ? (Number(c.store.labelOf(issue.id, REVIEW_ROUND)) || 1) + 1 : 1
+  const replies = fixing ? await c.store.thread(issue.id) : []
+  const last = fixing ? { findings: lastVerdict(replies)?.text ?? "", answer: replies.findLast((r) => r.handOff)?.text ?? "" } : null
+  await openReview(c, issue, round, c.repoOf(issue), last, asked)
+}
+
+/** A reviewer starting, kept in reviewStarts until it has (or hasn't): it counts against the limit
+ *  before its labels are on. */
+function track(c: Ctx, issue: Issue, job: Promise<void>): Promise<void> {
+  const j = job.finally(() => c.reviewStarts.delete(issue.id))
+  c.reviewStarts.set(issue.id, j)
+  return j
 }
 
 /** Starts the reviewer on an issue: in its worktree (made if it has none), briefed with the issue,
  *  where its work is, and on a later round the last findings and the worker's answer. */
-export async function review(c: Ctx, issue: Issue, round: number, repo: string, last: { findings: string; answer: string } | null = null, asked = false) {
+export function review(c: Ctx, issue: Issue, round: number, repo: string, last: { findings: string; answer: string } | null = null, asked = false): Promise<void> {
+  if (c.reviewStarts.has(issue.id)) return Promise.reject(new Error("its reviewer is already starting"))
+  return track(c, issue, openReview(c, issue, round, repo, last, asked))
+}
+
+async function openReview(c: Ctx, issue: Issue, round: number, repo: string, last: { findings: string; answer: string } | null, asked: boolean) {
   const running = c.store.labelOf(issue.id, REVIEW_BLOCK)
   if (running && c.rows.has(running)) throw new Error("a reviewer is already on it")
   const name = c.config.reviewer
@@ -146,7 +210,7 @@ export async function review(c: Ctx, issue: Issue, round: number, repo: string, 
   // What it reads, so a second hand-off of the same work doesn't start another (ready).
   const head = await worktrees.tip(repo, wt.branch).catch(() => null)
   const r = await c.openTab(() => c.deps.spawn({ profile, cwd: wt.path, label: `${issue.key} review`, brief, session: sessionName(issue, c.parentOf(issue)) }))
-  await c.attach(issue, r, { [REVIEW]: "agent", [REVIEW_BLOCK]: r.block_id, [REVIEW_AT]: at, [REVIEW_ROUND]: String(round), [REVIEWER]: name, [STATUS]: "review", [BRANCH]: wt.branch, ...(asked ? { [REVIEW_ASKED]: "1" } : {}), ...(head ? { [REVIEW_HEAD]: head } : {}) }, [...WAITING_LABELS, REVIEW_FIX, ...(asked ? APPROVED_LABELS : [REVIEW_ASKED]), ...(head ? [] : [REVIEW_HEAD])])
+  await c.attach(issue, r, { [REVIEW]: "agent", [REVIEW_BLOCK]: r.block_id, [REVIEW_AT]: at, [REVIEW_ROUND]: String(round), [REVIEWER]: name, [STATUS]: "review", [BRANCH]: wt.branch, ...(asked ? { [REVIEW_ASKED]: "1" } : {}), ...(head ? { [REVIEW_HEAD]: head } : {}) }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_DUE, ...(asked ? APPROVED_LABELS : [REVIEW_ASKED]), ...(head ? [] : [REVIEW_HEAD])])
   c.log(`started ${name} reviewing ${issue.key} (review ${round})`)
 }
 
@@ -156,7 +220,7 @@ export async function review(c: Ctx, issue: Issue, round: number, repo: string, 
 export async function reviewerDidntStart(c: Ctx, issue: Issue, err: unknown) {
   c.fail(`${issue.key} is in review, but its reviewer didn't start, so it's yours: ${(err as Error).message}`)
   await c.noteNoRepo(issue, "review")
-  await c.label(issue.id, waitsForYou(), [REVIEW_FIX, ...APPROVED_LABELS])
+  await c.label(issue.id, waitsForYou(), [REVIEW_FIX, REVIEW_DUE, ...APPROVED_LABELS])
 }
 
 /** Past stage `from` (null: just handed off), to the project's next stage that's on: the reviewer,
@@ -169,7 +233,7 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null) {
   const stands = from === "agent" ? c.standing(issue) : null
   if (stands && c.merging.has(issue.id)) return // he approved it again while the reviewer read it: it's landing
   const to = stageAfter(stands ? "you" : from, s)
-  if (to === "agent") return review(c, issue, 1, c.repoOf(issue)).catch((err) => reviewerDidntStart(c, issue, err))
+  if (to === "agent") return (hasRoom(c, issue) ? review(c, issue, 1, c.repoOf(issue)) : waitForRoom(c, issue, "first")).catch((err) => reviewerDidntStart(c, issue, err))
   if (to === "you") return c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, ...APPROVED_LABELS])
   const why = stands ? "The reviewer passed the fix, and your approval stands" : from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
   if (s.prs) return toPr(c, issue, why)

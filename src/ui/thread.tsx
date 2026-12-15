@@ -41,6 +41,7 @@ export function Thread(p: {
   stopped?: Choice | null // its agent's tab closed: what resurrecting it offers
   afterDone?: string | null // a Done issue whose agent isn't running: what writing to it does (DEV-828)
   reviewing: Live | null
+  reviewWait?: string | null // its review waits for room: when its reviewer starts (DEV-13287)
   frame: number
   width: number
   mode: Mode
@@ -72,6 +73,8 @@ export function Thread(p: {
       ? { s: `${SPIN[p.frame % SPIN.length]} ${reviewer} reviewing (review ${number}) · ${ago(new Date(reviewing.since).toISOString())}`, c: t.working }
       : live?.state === "working"
       ? { s: `${SPIN[p.frame % SPIN.length]} ${issue.agent} working · ${ago(new Date(live.since).toISOString())}`, c: t.working }
+      : p.reviewWait && issue.status === "review"
+        ? { s: `◌ ${p.reviewWait}`, c: t.dim }
       : issue.status === "review" && issue.review === "pr"
         ? { s: "◇ approved: waits for its pull request", c: t.dim }
       : issue.status === "review" && issue.review === "handoff"

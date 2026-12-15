@@ -115,6 +115,8 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   if (reviewing) return { s: `${spin} reviewing`, short: `${spin} review`, c: t.working, live: true }
   // Who has its review, when nothing live says more.
   if (i.status === "review" && i.review === "you") return { s: "● you", c: t.you, live: true }
+  // Its review waits for one of the project's agents to finish (DEV-13287).
+  if (i.status === "review" && i.review === "agent" && i.reviewDue) return { s: "◌ reviewer waits", short: "◌ waits", c: t.dim }
   if (i.status === "review" && i.review === "agent") return { s: "◇ reviewer", short: "◇ review", c: t.dim }
   if (live?.state === "working") return { s: `${SPIN[frame % SPIN.length]} ${i.agent ?? "agent"}`, c: t.working, live: true }
   if (live && (live.state === "error" || live.state === "gone") && i.status !== "done") return { s: "✕ stopped", c: t.bad, live: true }

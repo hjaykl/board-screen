@@ -34,6 +34,13 @@ same remark (DEV-10407). The runner opens the worker's turn for it (marked `turn
 answer isn't taken for Jacob asking for changes, a landing waits for that turn to end, and the
 answer goes in the thread without waiting for Jacob afresh (no new `waiting.at`, no `asked`).
 
+A reviewer counts against its project's `agents` limit like a worker (DEV-13287). When the project
+is full, the review waits In Review (`review=agent`, `review.due`; the card says `◌ reviewer
+waits`, and the thread `reviewer starts when one of board-screen's 6 agents finishes`), and the
+runner starts it on the first look with room, longest waiting first and before any new agent. That
+holds for a hand-off, a fix's next round and `R`. Findings going back to the worker need no room:
+its agent is running already.
+
 Findings that can't reach the worker (its tab is gone), and a reviewer that can't start, leave it
 with Jacob too. Moving the issue to done closes a reviewer still at work.
 

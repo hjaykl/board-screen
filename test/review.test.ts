@@ -669,3 +669,125 @@ test("a reviewer's approval note sent while the worker's last turn closes leaves
   expect(store.dev9["turn.note"]).toBe(opened)
   expect(store.dev9).toMatchObject({ status: "review", review: "you" })
 })
+
+// ---- the agents limit counts reviewers (DEV-13287)
+
+// The project `screen` with room for two agents, both taken: DEV-10's worker and DEV-12's reviewer,
+// each running. DEV-11 waits in Todo to start. DEV-9's worker is running too.
+function full(s: ReturnType<typeof setup>) {
+  s.store.settings({ agents: "2" })
+  s.store.put(
+    task("10", { project: "screen", status: "progress", agent: "claude", "rex.block": "block:x" }),
+    task("11", { project: "screen", status: "todo", agent: "claude" }),
+    task("12", { project: "screen", status: "review", agent: "claude", review: "agent", "review.block": "block:y", "review.at": new Date().toISOString() }),
+  )
+  rows = [
+    { block_id: "block:w", session_id: "s", state: "idle", agent: "claude" },
+    { block_id: "block:x", session_id: "s", state: "idle", agent: "claude" },
+    { block_id: "block:y", session_id: "s", state: "working", agent: "pi" },
+  ]
+}
+
+test("a hand-off with the project's agents all running waits for room, then takes it before a start", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const s = setup()
+  const { dir, store, config } = s
+  full(s)
+  const runner = new Runner(store, config, dir, undefined, rex)
+
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "q1" }, dir)
+  await runner.tick()
+  await runner.started()
+  expect(calls.spawn).toHaveLength(0) // neither DEV-9's reviewer nor DEV-11's worker
+  expect(store.dev9).toMatchObject({ status: "review", review: "agent" })
+  expect(store.dev9["review.due"]).toBeString()
+  expect(store.dev9["review.block"]).toBeUndefined()
+  expect(store.issue("9").reviewDue).toBe(store.dev9["review.due"]!)
+  const note = store.posted.filter((p) => p.text.startsWith("**The review waits for room**"))
+  expect(note).toHaveLength(1)
+  expect(note[0]!.text).toContain("reviewer starts when one of screen's 2 agents finishes")
+  expect(note[0]!.labels).toMatchObject({ author: "runner" })
+
+  // Another look while full: nothing starts, nothing more is said.
+  await runner.tick()
+  await runner.started()
+  expect(calls.spawn).toHaveLength(0)
+  expect(store.posted.filter((p) => p.text.startsWith("**The review waits for room**"))).toHaveLength(1)
+
+  // DEV-10 hands off by hand (no review for it): one slot frees, and DEV-9's review takes it, not DEV-11's start.
+  store.relabel("10", { status: "review", review: "you" })
+  await runner.tick()
+  await runner.started()
+  expect(calls.spawn.map((o) => o.label)).toEqual(["DEV-9 review"])
+  expect(store.dev9).toMatchObject({ status: "review", review: "agent", "review.block": "block:rev1", "review.round": "1" })
+  expect(store.dev9["review.due"]).toBeUndefined()
+  expect(store.labels("11").status).toBe("todo")
+
+  // DEV-12's reviewer is done with (moved to Done by hand): now DEV-11 starts.
+  store.relabel("12", { status: "done", "review.block": undefined })
+  rows = [...rows, { block_id: "block:rev1", session_id: "s", state: "working", agent: "pi" }]
+  await runner.tick()
+  await runner.started()
+  expect(calls.spawn.map((o) => o.label)).toEqual(["DEV-9 review", "DEV-11"])
+})
+
+test("findings go to a running worker with no room; its next hand-off waits, then review 2 starts with them", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const s = setup()
+  const { dir, store, config } = s
+  full(s)
+  // DEV-9 is in review 1 on top of the two: the limit was lowered meanwhile.
+  store.relabel("9", { status: "review", review: "agent", "review.block": "block:r1", "review.at": new Date(Date.now() - 1000).toISOString(), "review.round": "1", reviewer: "reviewer" })
+  rows = [...rows, { block_id: "block:r1", session_id: "s", state: "done", since: later(), agent: "pi" }]
+  answers["block:r1"] = "VERDICT: changes\n- src/a.ts:1 wrong"
+  const runner = new Runner(store, config, dir, undefined, rex)
+  await runner.tick()
+  await until(() => calls.send.length > 0)
+  // The fix is a turn of the worker already running: no room needed.
+  expect(calls.send.at(-1)).toMatchObject({ b: "block:w" })
+  expect(store.dev9).toMatchObject({ status: "progress", "review.fix": "1" })
+  expect(calls.spawn).toHaveLength(0)
+
+  // Its fix handed off: still no room (DEV-10 and DEV-12), so review 2 waits.
+  rows = rows.filter((r) => r.block_id !== "block:r1")
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Fixed src/a.ts.", id: "f1" }, dir)
+  await runner.tick()
+  await runner.started()
+  expect(calls.spawn).toHaveLength(0)
+  expect(store.dev9).toMatchObject({ status: "review", review: "agent", "review.fix": "1" })
+  expect(store.dev9["review.due"]).toBeString()
+
+  store.relabel("12", { status: "done", "review.block": undefined })
+  await runner.tick()
+  await runner.started()
+  expect(calls.spawn.map((o) => o.label)).toEqual(["DEV-9 review"])
+  expect(calls.spawn[0].brief).toContain("review 2 of 2")
+  expect(calls.spawn[0].brief).toContain("src/a.ts:1 wrong")
+  expect(calls.spawn[0].brief).toContain("Fixed src/a.ts.")
+  expect(store.dev9).toMatchObject({ "review.round": "2", "review.block": "block:rev1" })
+  expect(store.dev9["review.fix"]).toBeUndefined()
+  expect(store.dev9["review.due"]).toBeUndefined()
+})
+
+test("R with no room waits as Jacob's review, then starts as one", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const s = setup()
+  const { dir, store, r, config } = s
+  work(r)
+  full(s)
+  store.relabel("10", { status: "review", review: "you", "rex.block": undefined }) // DEV-9's worker is the second
+  const runner = new Runner(store, config, dir, undefined, rex)
+  enqueue({ kind: "review", issue: "9", repo: r.dir }, dir)
+  await runner.tick()
+  await runner.started()
+  expect(calls.spawn).toHaveLength(0)
+  expect(store.dev9).toMatchObject({ status: "review", review: "agent", "review.asked": "1" })
+  // In review, DEV-9's worker no longer counts: its reviewer has room on the next look.
+  await runner.tick()
+  await runner.started()
+  expect(calls.spawn.map((o) => o.label)).toEqual(["DEV-9 review"])
+  expect(store.dev9).toMatchObject({ "review.asked": "1", "review.round": "1" })
+})

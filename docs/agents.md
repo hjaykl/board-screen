@@ -14,16 +14,22 @@ Backlog is for discussing and refining: nothing in it starts or moves by itself.
 - **The runner starts** an issue that is in Todo, assigned, has no agent yet (none whose pane is
   open) and nothing open it waits on, on every look, so it starts as soon as its last blocker
   completes. It moves it to In Progress.
-- **A few at a time:** at most `agents` (a project setting, default 3) agents at work per project
-  (In Progress with a live pane, or still starting: it stays in Todo until its worktree is set up
-  and its tab open; a sub-issue counts with its parent's project, an issue with none
-  with its team). The rest wait in Todo, oldest first, and start as others hand off. An In Progress
+- **A few at a time:** at most `agents` (a project setting, default 3) agents running per project,
+  workers and reviewers together (DEV-13287). A worker counts while In Progress with a live pane, or
+  still starting (it stays in Todo until its worktree is set up and its tab open); a reviewer while
+  its tab is open (`review.block`) or it is starting. A sub-issue counts with its parent's project,
+  an issue with none with its team. The rest wait in Todo, oldest first, and start as others hand
+  off. A review that's due when the project is full waits In Review (`review.due`): its card says
+  `◌ reviewer waits`, its thread `reviewer starts when one of board-screen's 6 agents finishes`, and
+  it goes before any start when an agent finishes, so finished work moves on rather than piling up
+  in review. Findings sent back to a worker need no room: its agent is running already. An In Progress
   issue whose pane Rex doesn't list counts too until it's judged gone (2 minutes): Rex lists a pane
   only once it sees the agent running in it, and a runner that has just updated itself or restarted
   has seen none of the last one's panes (DEV-10532).
 - **The status line says** what happens when an issue is moved or assigned: `→ Todo: claude starts
   now`, `→ Todo: ⊘ waits for DEV-106; then claude starts`, `claude starts when one of
-  board-screen's 3 agents finishes`, or `claude is assigned; it starts once DEV-12 is in Todo`.
+  board-screen's 3 agents finishes` (counting its reviewers, and the reviews waiting for room), or
+  `claude is assigned; it starts once DEV-12 is in Todo`. `issue assign` answers the same.
 - **A canceled blocker never completes**, so what waits on it never starts; the status line names
   it (`B` removes it).
 - **Tabs open one at a time,** however many agents start in one look; reviewers and resurrected

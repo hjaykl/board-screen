@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { repoProblem } from "../src/config"
 import type { Issue } from "../src/model"
 import { Runner } from "../src/runner"
-import { blockersText, issueCommand, landedCommits, maxAgents, startNote, toStart, workerBrief, type StartFacts } from "../src/starting"
+import { blockersText, issueCommand, landedCommits, maxAgents, reviewRoom, reviewWaitNote, startNote, taken, toReview, toStart, workerBrief, type StartFacts } from "../src/starting"
 import { commits } from "../src/worktrees"
 import { landedText } from "../src/notes"
 import { FakeStore, issue as make, message, task } from "./fakes"
@@ -17,7 +17,7 @@ const issue = (id: string, o: Partial<Issue> = {}): Issue => make(id, { project:
 const at = "2026-12-15T10:00:00.000Z"
 
 // A world for the rule: which issues have an agent, what each waits on, which starts failed.
-function facts(o: { agents?: string[]; started?: string[]; needs?: Record<string, string[]>; failed?: string[]; max?: number } = {}): StartFacts {
+function facts(o: { agents?: string[]; started?: string[]; needs?: Record<string, string[]>; failed?: string[]; max?: number; reviewing?: string[] } = {}): StartFacts {
   return {
     hasAgent: (i) => (o.agents ?? []).includes(i.id),
     started: (i) => (o.started ?? o.agents ?? []).includes(i.id),
@@ -25,6 +25,7 @@ function facts(o: { agents?: string[]; started?: string[]; needs?: Record<string
     failed: (i) => (o.failed ?? []).includes(i.id),
     group: (i) => i.project ?? i.team.key.toLowerCase(),
     max: () => o.max ?? 3,
+    reviewing: (i) => (o.reviewing ?? []).includes(i.id),
   }
 }
 const ids = (xs: Issue[]) => xs.map((i) => i.id)
@@ -92,6 +93,45 @@ test("an agent whose pane Rex doesn't list yet still counts, until it's judged g
   // stuck some other way (working long, at a question) it is still at work
   opened[0]!.stuck = { kind: "blocked", at, msg: null }
   expect(toStart([...opened, ...waiting], f)).toEqual([])
+})
+
+test("reviewers count against the limit with the workers (DEV-13287)", () => {
+  // two workers and a reviewer in a project of 3: nothing more starts
+  const issues = [issue("1", { status: "progress" }), issue("2", { status: "progress" }), issue("3", { status: "review", review: "agent" }), issue("4")]
+  expect(toStart(issues, facts({ agents: ["1", "2"], reviewing: ["3"] }))).toEqual([])
+  expect(taken(issues, facts({ agents: ["1", "2"], reviewing: ["3"] })).get("board")).toBe(3)
+  // its reviewer finished: the start goes ahead
+  expect(ids(toStart(issues, facts({ agents: ["1", "2"] })))).toEqual(["4"])
+  // a reviewer on an In Progress issue (Jacob's R) counts beside its worker
+  const asked = [issue("1", { status: "progress" }), issue("2")]
+  expect(toStart(asked, facts({ agents: ["1"], reviewing: ["1"], max: 2 }))).toEqual([])
+  // a finished issue's leftover reviewer label doesn't
+  expect(ids(toStart([issue("1", { status: "done" }), issue("2")], facts({ reviewing: ["1"], max: 1 })))).toEqual(["2"])
+})
+
+test("a review waiting for room goes before any start, longest waiting first (DEV-13287)", () => {
+  const waiting = (id: string, due: string) => issue(id, { status: "review", review: "agent", reviewDue: due })
+  const issues = [issue("1", { status: "progress" }), waiting("2", "2026-12-15T10:00:02.000Z"), waiting("3", "2026-12-15T10:00:01.000Z"), issue("4")]
+  const f = facts({ agents: ["1"], max: 2 })
+  // one slot free: the review that waited longest takes it, and no worker starts
+  expect(ids(toReview(issues, f))).toEqual(["3"])
+  expect(toStart(issues, f)).toEqual([])
+  // with room for all, both reviews and then the start
+  expect(ids(toReview(issues, { ...f, max: () => 4 }))).toEqual(["3", "2"])
+  expect(ids(toStart(issues, { ...f, max: () => 4 }))).toEqual(["4"])
+  // a review whose reviewer is starting no longer waits: it counts as at work
+  expect(ids(toReview(issues, facts({ agents: ["1"], reviewing: ["3"], max: 3 })))).toEqual(["2"])
+  // a new review asks after those already waiting
+  const fresh = issue("5", { status: "review" })
+  expect(reviewRoom([...issues, fresh], fresh, { ...f, max: () => 3 })).toBe(false)
+  expect(reviewRoom([...issues, fresh], fresh, { ...f, max: () => 4 })).toBe(true)
+  // the one waiting longest has room before those after it
+  expect(reviewRoom(issues, issues[2]!, f)).toBe(true)
+  expect(reviewRoom(issues, issues[1]!, f)).toBe(false)
+})
+
+test("a review waiting for room says when its reviewer starts", () => {
+  expect(reviewWaitNote("board-screen", 6)).toContain("reviewer starts when one of board-screen's 6 agents finishes")
 })
 
 test("a Todo issue with an old pane on the board but none open is still ready", () => {

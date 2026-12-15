@@ -25,6 +25,12 @@ test("something live on the parent itself outranks the count", () => {
   expect(shown(mark(issue("10", { status: "review" }), null, 0, live("working")))).toMatch(/reviewing$/)
 })
 
+test("a card whose review waits for room says so; its reviewer running says more (DEV-13287)", () => {
+  const due = issue("10", { status: "review", review: "agent", reviewDue: "2026-12-15T10:00:00.000Z" })
+  expect(mark(due, null, 0)).toMatchObject({ s: "◌ reviewer waits", short: "◌ waits" })
+  expect(mark(due, null, 0, live("working")).s).toMatch(/reviewing$/)
+})
+
 test("a sub-issue waiting for Jacob makes the parent say ● you; a question on the parent still wins", () => {
   expect(familyMark(mark(issue("10", { status: "progress" }), null, 0), { ...family, you: true }).s).toBe("● you")
   const asks = { ...live("blocked"), msg: "which repo?" }

@@ -272,6 +272,16 @@ test("assign: the profile it names, else the default; in Todo the runner starts 
   expect(queued()).toEqual([])
 })
 
+test("assign's answer counts reviewers, and reviews waiting for room, against the limit (DEV-13287)", async () => {
+  const { run, store } = world()
+  // DEV-12's worker, and a reviewer on DEV-13: two of screen's three
+  store.relabel("13", { review: "agent", "review.block": "block:r", waiting: undefined })
+  expect((await run("assign", ["DEV-10"])).out).toBe("claude starts now")
+  // a review waiting for room goes first: it takes the third
+  store.put(task("17", { status: "review", review: "agent", "review.due": "2026-12-15T10:00:00.000Z", project: "screen" }, { text: "Waits" }))
+  expect((await run("assign", ["DEV-10"])).out).toBe("claude starts when one of screen's 3 agents finishes")
+})
+
 test("resurrect: queued for the runner when its tab closed, nothing when it runs (never moving Jacob's screen to it)", async () => {
   const running = world()
   expect(await running.run("resurrect", ["DEV-12"])).toEqual({ code: 0, out: "DEV-12's claude is running already" })

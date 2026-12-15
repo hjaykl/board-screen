@@ -67,6 +67,9 @@ export const REVIEW_AT = "review.at" as const
 export const REVIEW_HEAD = "review.head" as const
 export const REVIEW_FIX = "review.fix" as const
 export const REVIEW_ASKED = "review.asked" as const
+/** Its review is due but waits for one of its project's agents to finish (DEV-13287): since when.
+ *  Set with review=agent; the reviewer's start takes it off. */
+export const REVIEW_DUE = "review.due" as const
 /** The runner is landing it, since when. */
 export const MERGE = "merge" as const
 export const MERGE_AT = "merge.at" as const
@@ -189,7 +192,7 @@ export const KINDS = {
 
 export const WAITING_LABELS = [WAITING, WAITING_AT] as const
 export const STUCK_LABELS = [STUCK, STUCK_AT, STUCK_MSG] as const
-export const REVIEW_LABELS = [REVIEW, REVIEW_BLOCK, REVIEW_AT, REVIEW_ROUND, REVIEW_FIX, REVIEW_ASKED, REVIEW_BY, REVIEW_HEAD, REVIEWER] as const
+export const REVIEW_LABELS = [REVIEW, REVIEW_BLOCK, REVIEW_AT, REVIEW_ROUND, REVIEW_FIX, REVIEW_ASKED, REVIEW_BY, REVIEW_HEAD, REVIEWER, REVIEW_DUE] as const
 export const APPROVED_LABELS = [APPROVED, APPROVED_AT, APPROVED_FAILS, APPROVED_DROP] as const
 /** A Done issue's afterlife, gone once it's cleared up (src/leftover.ts). */
 export const AFTER_DONE = [BACK, SEEN, LEFTOVER, LEFTOVER_AT] as const

@@ -734,6 +734,14 @@ test("an In Review card says ● you alone: the reviewer's verdict is on Home an
   expect(working).not.toContain("✓ pi")
 })
 
+test("a review waiting for room says so on its card and in its thread (DEV-13287)", async () => {
+  const labels = { project: "screen", status: "review", review: "agent", "review.due": "2026-12-15T10:00:00.000Z" }
+  expect(await frame(120, 16, ["b"], withThread([HANDOFF], labels))).toMatch(/DEV-4\s+◌ reviewer waits\s/)
+  expect(await frame(80, 30, ["b", "l", "l", "return"], withThread([HANDOFF], labels))).toContain("◌ reviewer starts when one of screen's 3 agents finishes")
+  // once its reviewer runs it's reviewing, not waiting
+  expect(await frame(80, 30, ["b", "l", "l", "return"], withThread([HANDOFF], { ...labels, "review.block": "block:rev", "review.at": new Date().toISOString() }))).not.toContain("reviewer starts when")
+})
+
 test("approved with pull requests on, the card says ◇ PR and the thread that it waits for one (DEV-12608)", async () => {
   // review=team is review=pr before DEV-12608, read as it for one release.
   for (const review of ["pr", "team"]) {

@@ -71,7 +71,7 @@ An issue from Todo to Done, and which piece moves it:
 | 5 | Jacob, screen | Writes in the thread. The screen posts it and queues `send`. | a reply; `queue/…json` |
 | 6 | runner (`deliver.ts`) | Pastes it into the agent's prompt once nobody is typing, checks the transcript. | `turn.at`, `sent.upto` |
 | 7 | agent | Runs `bin/issue ready "what changed"`, which queues `ready`. | |
-| 8 | runner (`ready`, `review.ts`) | Posts the summary, moves it to In Review, starts the reviewer in the same worktree. | a reply `kind=summary`; `review=agent`, `review.block` |
+| 8 | runner (`ready`, `review.ts`) | Posts the summary, moves it to In Review, starts the reviewer in the same worktree (or, with the project's agents all running, leaves it waiting for room). | a reply `kind=summary`; `review=agent`, `review.block` (`review.due` while it waits) |
 | 9 | runner (`reviews`) | The reviewer's turn ends: posts its verdict, closes its tab. Changes go back to the worker once; otherwise it is Jacob's. | a reply `kind=review`; `review=you`, `waiting=you` |
 | 10 | Jacob, screen | `gd` the diff, then `a`. The screen posts `Approved.` and queues `approve`. | a reply `kind=approval` |
 | 11 | runner (`land.ts`) | Rebases, runs the tests, fast-forwards `main`, pushes if asked. | `merge=running`, then a reply `kind=merged` |
@@ -91,7 +91,7 @@ step is a function of `src/runner/<module>`, named here):
 2. `turns` (`turns.ts`): start and end turns; post the replies of ended ones.
 3. `stuck` (`stuck.ts`): judge agents stuck, and clear the mark when they move on; `unstick` (`landing.ts`): free a landing a restart cut off.
 4. `settle` (`done.ts`): complete the task of every issue in Done.
-5. `autostart` (`starts.ts`): start the agents that may start.
+5. `startWaiting` (`reviews.ts`): start the reviews that waited for room in their project and have it now (DEV-13287); then `autostart` (`starts.ts`): start the agents that may start, in the room left. The limit counts workers and reviewers together.
 6. `reviews` (`reviews.ts`): read finished reviewers' verdicts and move their issues on.
 7. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
 8. the queue: each request in order (`Runner.handle`), deleted once handled.

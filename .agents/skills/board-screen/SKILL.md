@@ -34,7 +34,8 @@ node_modules/.bin/bun test --timeout 30000 test/land.test.ts   # one file
   Let it wait, and don't raise `npm test`'s `--timeout` by hand. A one-file `bun test` doesn't queue.
 - Both are cached by Turborepo (`turbo.json`, `bin/cached`, DEV-14204): on code that already passed
   they replay that pass's output at once (`cache hit, replaying logs` … `FULL TURBO`). That is the same
-  code passing, not a skipped run; `npm test -- --force` runs it for real. A test that reads a new repo
+  code passing, not a skipped run; `npm test -- --force` runs it for real. A replay can repeat the
+  first run's `waiting for a test slot` line: that run queued, this one didn't. A test that reads a new repo
   file by name adds it to `test:run`'s inputs in `turbo.json` (`test/turbo.test.ts` says so).
 - Commit to your branch as you go. Messages are `DEV-<n>: what is true now` (for a review round,
   `DEV-<n>: review 1: …`), with a body that says why. Don't push and don't merge: landing is the

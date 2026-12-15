@@ -6,12 +6,12 @@
   "tasks": {
     "test:run": {
       "inputs": ["src/**", "test/**", "bin/**", "rex/**", ".board/**", "package.json", "package-lock.json", "tsconfig.json", "bunfig.toml", "README.md", "docs/board.md", "docs/architecture.md"],
-      "env": ["NO_COLOR", "FORCE_COLOR", "TERM", "COLORTERM", "TZ", "LANG", "LC_ALL", "NODE_ENV"],
+      "env": ["BOARD_EXECUTABLES", "NO_COLOR", "FORCE_COLOR", "TERM", "COLORTERM", "TZ", "LANG", "LC_ALL", "NODE_ENV"],
       "outputs": []
     },
     "check:run": {
       "inputs": ["src/**", "test/**", "bin/**", "rex/**", "package.json", "package-lock.json", "tsconfig.json"],
-      "env": [],
+      "env": ["BOARD_EXECUTABLES"],
       "outputs": []
     }
   }

@@ -107,5 +107,6 @@ label, or what it finds), so a landing in another repo counts against the machin
 run inside a slot (`TEST_SLOT_HELD` is set for it, as board-screen's own `npm test` is in its landing)
 doesn't wait for a second one.
 
-A run replayed from the test cache (DEV-14204, [architecture.md](architecture.md#tests)) takes no slot:
-turbo looks first, and only a miss runs `bin/test-slot`.
+An agent's run replayed from the test cache (DEV-14204, [architecture.md](architecture.md#tests)) takes
+no slot: turbo looks first, and only a miss runs `bin/test-slot`. The landing still takes its slot
+before it runs the tests, hit or miss (DEV-14324).

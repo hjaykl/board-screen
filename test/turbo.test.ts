@@ -4,29 +4,34 @@
 // cache) for each task's key on a copy of the repo, change one thing, and ask again.
 
 import { expect, test } from "bun:test"
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 const root = join(import.meta.dir, "..")
-const turbo = join(root, "node_modules/.bin/turbo")
-const COPIED = ["src", "test", "bin", "rex", ".board", "docs", "package.json", "package-lock.json", "tsconfig.json", "bunfig.toml", "turbo.json", "README.md", "AGENTS.md"]
+const COPIED = ["src", "test", "bin", "rex", ".board", "docs", "package.json", "package-lock.json", "tsconfig.json", "bunfig.toml", "turbo.json", "README.md"]
 
-/** The repo's files in a new temporary folder (no git: the tests' git shim keeps git off the real repo). */
+/** The repo's files in a new temporary folder (no git: the tests' git shim keeps git off the real
+ *  repo), its node_modules linked, and two notes that aren't inputs: made up here, so the test
+ *  depends on no file it doesn't declare. */
 function copy(): string {
   const dir = mkdtempSync(join(tmpdir(), "board-screen-turbo-"))
   for (const f of COPIED) cpSync(join(root, f), join(dir, f), { recursive: true })
+  symlinkSync(join(root, "node_modules"), join(dir, "node_modules"))
+  writeFileSync(join(dir, "NOTES.md"), "# notes\n")
+  writeFileSync(join(dir, "docs/notes.md"), "# notes\n")
   return dir
 }
 
 type Keys = { test: string; check: string }
 
-/** Each task's cache key in `dir`, as turbo works it out, under `env` on top of a plain one. */
+/** Each task's cache key in `dir`, as `npm test` would have turbo work it out (through the copy's
+ *  bin/cached), under `env` on top of a plain one. */
 function keys(dir: string, env: Record<string, string> = {}): Keys {
-  const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(NO_COLOR|FORCE_COLOR|TURBO_)/.test(k)))
-  const r = Bun.spawnSync([turbo, "run", "test:run", "check:run", "--dry=json"], {
+  const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(NO_COLOR|FORCE_COLOR|CI|TURBO_)/.test(k)))
+  const r = Bun.spawnSync(["sh", join(dir, "bin/cached"), "test:run", "check:run", "--dry=json"], {
     cwd: dir,
-    env: { ...base, TURBO_TELEMETRY_DISABLED: "1", TURBO_NO_UPDATE_NOTIFIER: "1", TURBO_CACHE_DIR: join(dir, ".cache"), ...env },
+    env: { ...base, BOARD_TURBO_CACHE: join(dir, ".cache"), ...env },
   })
   if (r.exitCode !== 0) throw new Error(`turbo --dry failed: ${r.stderr.toString()}`)
   const tasks: { taskId: string; hash: string }[] = JSON.parse(r.stdout.toString()).tasks
@@ -54,8 +59,8 @@ test("a change in src/, test/, bin/ or the packages is a miss for both", () => {
 test("a change only in a doc the tests don't read is a hit for both", () => {
   const dir = copy()
   const was = keys(dir)
-  edit(dir, "docs/agents.md")
-  edit(dir, "AGENTS.md")
+  edit(dir, "docs/notes.md")
+  edit(dir, "NOTES.md")
   expect(keys(dir)).toEqual(was)
 })
 
@@ -68,6 +73,28 @@ test("the README, the docs and the hook the tests read are a miss for test, a hi
     expect({ f, test: now.test === was.test, check: now.check === was.check }).toEqual({ f, test: false, check: true })
     was = now
   }
+})
+
+// Turbo hashes contents, not modes; bin/cached puts the executable files in the key (BOARD_EXECUTABLES).
+test("a script that loses its executable bit is a miss for both", () => {
+  const dir = copy()
+  const was = keys(dir)
+  chmodSync(join(dir, "bin/issue"), 0o644)
+  const now = keys(dir)
+  expect(now.test).not.toBe(was.test)
+  expect(now.check).not.toBe(was.check)
+})
+
+// The landing runs the tests with CI=1, workers and reviewers don't, and bun fails test.only and new
+// snapshots under CI. CI isn't in the key (or the landing would never share the worker's pass): the
+// tests set it themselves, for both runs, so every pass was made under it.
+test("both of test's bun runs are under CI=1, and CI from outside doesn't change the key", () => {
+  const script: string = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts["test:run"]
+  const runs = script.split("&&")
+  expect(runs.length).toBe(2)
+  for (const run of runs) expect(run).toMatch(/\bCI=1 (NO_COLOR=1 )?bun test\b/)
+  const dir = copy()
+  expect(keys(dir, { CI: "1" })).toEqual(keys(dir))
 })
 
 test("NO_COLOR is part of test's key", () => {

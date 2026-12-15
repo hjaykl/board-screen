@@ -280,7 +280,11 @@ Both are cached by Turborepo (DEV-14204). `npm test` is `bin/cached test:run` an
 hit is replayed without waiting for a slot and a miss queues as before. `turbo.json` lists what each
 result depends on: `src/`, `test/`, `bin/`, `rex/`, the package files, `tsconfig.json`, and for the tests
 `bunfig.toml`, the README, the docs a test reads (`docs/board.md`, `docs/architecture.md`) and `.board/`, with
-`NO_COLOR`, `TERM` and the locale in the key. A test that reads a new repo file by name must add it
+`NO_COLOR`, `TERM`, the locale and the list of executable files in the key (turbo hashes contents,
+not modes, so `bin/cached` passes that list as `BOARD_EXECUTABLES`: a lost `chmod +x` is a miss). Both
+bun runs set `CI=1` themselves, as the landing's environment does: bun fails `test.only` and new
+snapshots under CI, and a pass made without it, replayed at the landing, would let through what the
+landing used to refuse. `CI` from outside isn't in the key, so the landing shares the worker's pass. A test that reads a new repo file by name must add it
 there: `test/turbo.test.ts` fails until it does, and checks with turbo's own dry run that a change to
 code or tests is a miss, one to another doc a hit, that `NO_COLOR` counts, and that the key doesn't
 include the folder. Only passes are kept, with their output, in one folder outside the repo

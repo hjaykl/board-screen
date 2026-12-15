@@ -2,7 +2,9 @@
 # `cached <task> [turbo flags…]`: run one of package.json's tasks through Turborepo (DEV-14204), so a
 # repeat run on code that hasn't changed is replayed from the cache instead of run again. `npm test`
 # is `cached test:run` and `npm run check` is `cached check:run`; turbo.json says what each one's
-# result depends on (its files and environment variables). Only passes are cached.
+# result depends on (its files and environment variables). Only passes are cached. test:run runs
+# both bun runs under CI=1, whoever runs it: bun refuses test.only and new snapshots under CI, and
+# the landing sets CI, so a worker's pass replayed at the landing must have been made under it too.
 #
 # The cache is one folder outside the repo, shared by every worktree and the runner's checkouts:
 # $BOARD_TURBO_CACHE, else $XDG_CACHE_HOME/board-screen/turbo (~/.cache/…). No telemetry, no
@@ -20,5 +22,10 @@ if [ ! -x "$here/node_modules/.bin/turbo" ]; then
   cd "$here" && exec npm run --silent "$task"
 fi
 export TURBO_CACHE_DIR="${BOARD_TURBO_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/board-screen/turbo}"
+# Turbo's key has the files' contents but not their modes, and bin/ and .board/ are run directly: the
+# list of executable files goes in the key as BOARD_EXECUTABLES (turbo.json), so a lost `chmod +x`
+# is a miss, not a replayed pass. Relative paths, sorted: the same in every worktree.
+BOARD_EXECUTABLES=$(cd "$here" && find src test bin rex .board -type f -perm -u+x 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')
+export BOARD_EXECUTABLES
 export TURBO_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1 TURBO_NO_UPDATE_NOTIFIER=1
 cd "$here" && exec "$here/node_modules/.bin/turbo" run "$task" --output-logs=full --log-order=stream --log-prefix=none "$@"

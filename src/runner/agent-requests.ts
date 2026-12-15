@@ -3,7 +3,6 @@
 // new issue (`issue new`), `followUp` moves a Done issue's agent onto a follow-up issue (DEV-828).
 // Each is answered in answers/<id>.json, which its `issue` prints.
 
-import { createHash } from "node:crypto"
 import { AFTER_DONE } from "../leftover"
 import { branchOf, parentBranch, splitText, type Issue } from "../model"
 import { writeAnswer, type Request } from "../requests"
@@ -87,10 +86,11 @@ async function file(c: Ctx, req: Extract<Request, { kind: "file" }>): Promise<st
   return `filed ${made.key}: ${title} (${where}${project ? `, project ${project}` : ""})${noted ? "" : `; couldn't note it in ${from.key}'s thread`}`
 }
 
-/** The agent says its work is finished: its summary goes on the thread (labelled kind=summary) and
- *  the issue moves to In Review. Handed off again while in Jacob's review with nothing changed since
- *  the reviewer read it (agents run it again after answering a question, DEV-10407), the summary is
- *  all: it stays his. Its answer says so, or why it couldn't. Once it is In Review it is handed off,
+/** The agent says its work is finished: its summary goes on the thread (labelled kind=summary,
+ *  posted once however often the request is tried, and once a turn for the same text) and the issue
+ *  moves to In Review. Handed off again while in Jacob's review with nothing changed since the
+ *  reviewer read it (agents run it again after answering a question, DEV-10407), the summary is all:
+ *  it stays his. Its answer says so, or why it couldn't. Once it is In Review it is handed off,
  *  and the answer says so even when what comes next fails (DEV-11390): told it failed, the agent
  *  would hand off again. */
 async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<string> {
@@ -100,7 +100,8 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   if (issue.status === "canceled") throw new Error(`${issue.key} is already canceled`)
   const text = req.text.trim()
   if (!text) throw new Error("ready needs a summary of what changed")
-  await c.reply(issue.id, text, { author: issue.agent ?? "agent", kind: "summary" }, summaryKey(issue.id, c.store.labelOf(issue.id, TURN), text, req.id))
+  const turn = c.store.labelOf(issue.id, TURN)
+  if (!(await summaryPosted(c, issue, turn, text))) await c.reply(issue.id, text, { author: issue.agent ?? "agent", kind: "summary", ...(turn ? { turn } : {}) }, `ready:${req.id}`)
   if (his && (await reviewedAlready(c, issue))) {
     c.log(`${issue.key} was handed off again with nothing new since its review: it stays in your review`)
     return "nothing changed since its review, so it stays in Jacob's review, with your summary on its thread"
@@ -118,14 +119,13 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   }
 }
 
-/** The idempotency key of a hand-off's summary (DEV-11390): its issue, turn and text, not the
- *  request. An agent told its hand-off failed tries again with a new request, and its summary was on
- *  the thread already; the same summary in the same turn is posted once. With no turn open, a retry
- *  can't be told from a later hand-off in the same words, so the key is the request's, as before. */
-function summaryKey(issue: string, turnAt: string | null, text: string, request: string): string {
-  if (turnAt === null) return `ready:${request}`
-  const hash = createHash("sha256").update(text).digest("hex").slice(0, 16)
-  return `ready:${issue}:${turnAt}:${hash}`.slice(0, 200)
+/** Whether this summary is on the thread already from this turn (label turn, DEV-11390). The same
+ *  request tried again (a restart replays it) posts once by its key, `ready:<id>`; but an agent told
+ *  its hand-off failed tries again with a new request, and its summary was posted already. With no
+ *  turn open, a retry can't be told from a later hand-off in the same words, so only the key counts. */
+async function summaryPosted(c: Ctx, issue: Issue, turn: string | null, text: string): Promise<boolean> {
+  if (turn === null) return false
+  return (await c.store.thread(issue.id)).some((r) => r.summary && r.labels?.turn === turn && r.text.trim() === text)
 }
 
 /** Where a handed-off issue goes from In Review. A hand-off that answers a review's findings is its

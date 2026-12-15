@@ -116,7 +116,8 @@ test("ready posts the summary and moves the agent's issue to In Review", async (
   expect(store.issues().map((i) => i.status)).toEqual(["progress", "review"])
 })
 
-// DEV-11390: a retry is a new request, so the summary is keyed by the issue, its turn and its text.
+// DEV-11390: a retry is a new request, so a summary already on the thread from the same turn, in the same
+// words, isn't posted again.
 test("a hand-off the board didn't take, tried again, posts its summary once", async () => {
   const store = new FakeStore([task("8", { status: "progress", agent: "pi", "rex.block": "block:b", "turn.at": at })])
   const dir = stateDir()
@@ -134,6 +135,18 @@ test("a hand-off the board didn't take, tried again, posts its summary once", as
   store.relabel("8", { "turn.at": after(60_000) })
   await ready("r4", "Added X.")
   expect(store.posted.map((p) => p.text)).toEqual(["Added X.", "Added X and Y.", "Added X."])
+})
+
+test("a hand-off replayed after a restart posts its summary once, though its turn has closed or moved on since", async () => {
+  for (const later of [undefined, after(60_000)]) {
+    const store = new FakeStore([task("8", { status: "progress", agent: "pi", "rex.block": "block:b", "turn.at": at })])
+    const req = { kind: "ready" as const, issue: "", block: "block:b", text: "Added X.", id: "r1" }
+    await new Runner(store, CONFIG, stateDir()).handle(req)
+    expect(store.posted).toEqual([{ id: "8", text: "Added X.", labels: { author: "pi", kind: "summary", turn: at }, key: "ready:r1" }])
+    store.relabel("8", { status: "progress", "turn.at": later }) // stopped before its queue file went
+    await new Runner(store, CONFIG, stateDir()).handle(req)
+    expect(store.posted.map((p) => p.text)).toEqual(["Added X."])
+  }
 })
 
 test("a hand-off whose landing is refused is still handed off, and the agent is told not to hand off again", async () => {

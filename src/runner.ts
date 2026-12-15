@@ -93,6 +93,8 @@ import * as worktrees from "./worktrees"
 import { message, send, toAgent } from "./runner/messages"
 import { checkout } from "./runner/worktree"
 import { clearLeftover, clearUp } from "./runner/clear-up"
+import { complete, settle } from "./runner/done"
+import { stuck } from "./runner/stuck"
 import { ASKED_TO, Ctx, defaultDeps, ISSUE_CLI, onceStarted, refusal, TURN_NOTE, WAITING, waitsForYou, yourReview, type RunnerConfig, type RunnerDeps } from "./runner/context"
 
 export type { RunnerDeps }
@@ -215,9 +217,9 @@ export class Runner {
   private async steps(now?: number) {
     await this.step("keep how agents are resumed", () => this.keepResume())
     await this.step("follow the agents' turns", () => this.turns(now))
-    await this.step("tell which agents are stuck", () => this.stuck(now))
+    await this.step("tell which agents are stuck", () => stuck(this.c, now))
     await this.step("free merges that were cut off", () => this.unstick())
-    await this.step("complete Done issues", () => this.settle(now))
+    await this.step("complete Done issues", () => settle(this.c, now))
     await this.step("start waiting agents", () => this.autostart())
     await this.step("follow the reviews", () => this.reviews(now))
     await this.step("catch up agents brought back", () => this.catchUp(now))
@@ -319,43 +321,6 @@ export class Runner {
     // Whether it asked him anything: a turn that ended In Progress with neither that nor a hand-off
     // is stuck after a while (src/stuck.ts).
     await this.c.store.label(issue.id, { ...waitsForYou(), [ASKED]: text && asks(text) ? "yes" : "no" }, [TURN, ...(this.c.store.labelOf(issue.id, TURN_NOTE) !== null ? [TURN_NOTE] : [])])
-  }
-
-  /** Judges each issue's agent stuck or not (src/stuck.ts) and keeps the labels saying so: set when
-   *  it gets stuck, the reason changed when it changes, gone once it moves on. */
-  private stuck(now = Date.now()) {
-    const at = new Date(now).toISOString()
-    for (const issue of this.c.store.issues()) {
-      const had = this.c.store.labelOf(issue.id, STUCK)
-      const block = this.c.blockOf(issue)
-      if (!had && (!block || issue.status === "done" || issue.status === "canceled")) {
-        this.c.goneSince.delete(issue.id)
-        continue
-      }
-      const row = block ? this.c.rows.get(block) : undefined
-      if (block && !row && !this.c.goneSince.has(issue.id)) this.c.goneSince.set(issue.id, had === "gone" ? goneFrom(this.c.store.labelOf(issue.id, STUCK_AT), now) : now)
-      if (row) this.c.goneSince.delete(issue.id)
-      const verdict = stuckNow({
-        status: issue.status,
-        block,
-        starting: this.c.starts.has(issue.id),
-        state: row ? (row.state ?? "idle") : "gone",
-        since: row?.since,
-        msg: row?.msg,
-        goneSince: this.c.goneSince.get(issue.id) ?? null,
-        turnAt: this.c.store.labelOf(issue.id, TURN),
-        waitingYou: issue.waitingYou,
-        waitingAt: issue.waitingSince,
-        asked: this.c.store.labelOf(issue.id, ASKED),
-        limit: workingLimit(this.c.store.projectLabel(this.c.projectOf(issue), "working.limit")),
-        now,
-      })
-      const change = stuckLabels({ kind: had, msg: this.c.store.labelOf(issue.id, STUCK_MSG) }, verdict, at)
-      if (!change) continue
-      if (verdict && verdict.kind !== had) this.c.log(`${issue.key} is stuck: ${verdict.kind}${verdict.msg ? ` (${verdict.msg})` : ""}`)
-      if (!verdict) this.c.log(`${issue.key} moved on: no longer stuck (${had})`)
-      this.c.mark(issue, `stuck:${issue.id}:${verdict?.kind ?? ""}:${verdict?.msg ?? ""}`, verdict ? `mark ${issue.key} stuck` : `clear ${issue.key}'s stuck mark`, change.set, change.unset)
-    }
   }
 
   /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
@@ -497,54 +462,6 @@ export class Runner {
     const r = await this.c.openTab(() => this.c.deps.spawn({ profile, cwd: wt.path, label: `${issue.key} review`, brief, session: sessionName(issue, this.c.parentOf(issue)) }))
     await this.c.attach(issue, r, { review: "agent", "review.block": r.block_id, "review.at": at, "review.round": String(round), reviewer: name, status: "review", branch: wt.branch, ...(asked ? { "review.asked": "1" } : {}), ...(head ? { "review.head": head } : {}) }, [...WAITING, "review.fix", ...(asked ? APPROVED : ["review.asked"]), ...(head ? [] : ["review.head"])])
     this.c.log(`started ${name} reviewing ${issue.key} (review ${round})`)
-  }
-
-  /** Completes the tasks of issues in Done. One that fails is tried again a minute later. One whose
-   *  task still waits for another is left open (only Jacob drops a need, when the screen asks him),
-   *  and its thread says so; it completes once what it waits on does. */
-  private settle(now = Date.now()) {
-    for (const issue of this.c.store.issues()) {
-      const state = this.c.store.taskState(issue.id)
-      if (!needsCompleting(issue.status, state)) continue
-      if (state === "waiting") {
-        this.tellWaiting(issue)
-        continue
-      }
-      if (this.c.completing.has(issue.id) || this.c.refused.has(`complete:${issue.id}`) || (this.c.retryAt.get(issue.id) ?? 0) > now) continue
-      this.c.completing.add(issue.id)
-      void this.complete(issue).finally(() => this.c.completing.delete(issue.id))
-    }
-  }
-
-  /** Says once in a done issue's thread that its task still waits, so it isn't completed. The
-   *  board's idempotency key keeps a restarted runner from saying it again for the same needs. */
-  private tellWaiting(issue: Issue) {
-    const needs = this.c.store.openNeeds(issue.id)
-    const key = `${issue.id}:${needs.join(",")}`
-    if (!needs.length || this.c.told.has(key)) return
-    this.c.told.add(key)
-    const them = andList(needs.map((n) => this.c.store.keyOf(n)))
-    const text = `${issue.key} is in Done but still waits on ${them}, so its task isn't completed and what needs ${issue.key} keeps waiting. It completes once ${them} ${needs.length === 1 ? "does" : "do"}.`
-    void this.c.store.reply(issue.id, text, { author: "runner" }, `waits-${key}`).then(
-      () => this.c.log(`told ${issue.key}'s thread it still waits on ${them}`),
-      (err) => {
-        if (!forGood(err)) this.c.told.delete(key) // the next look tells it
-        this.c.fail(`couldn't tell ${issue.key}'s thread it still waits on ${them}: ${whyOf(err)}`)
-      },
-    )
-  }
-
-  /** Completes an issue's task. What needs it stays in its column: nothing leaves Backlog by itself. */
-  async complete(issue: Issue) {
-    try {
-      await this.c.store.completeTask(issue.id)
-      this.c.retryAt.delete(issue.id)
-      this.c.log(`completed ${issue.key}'s task`)
-    } catch (err) {
-      if (forGood(err)) return this.c.notTaken(issue, `complete:${issue.id}`, `complete ${issue.key}'s task, so what needs it keeps waiting`, err)
-      this.c.retryAt.set(issue.id, Date.now() + 60000)
-      this.c.fail(`${issue.key} is done, but its task couldn't complete: ${(err as Error).message}`)
-    }
   }
 
   // ---- Jacob's approval
@@ -1100,5 +1017,10 @@ export class Runner {
    *  at `now`, for tests. */
   clearLeftover(now?: number) {
     return clearLeftover(this.c, now)
+  }
+
+  /** Completes an issue's task (src/runner/done.ts), as a look does for one in Done. */
+  complete(issue: Issue) {
+    return complete(this.c, issue)
   }
 }

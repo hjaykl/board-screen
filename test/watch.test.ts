@@ -220,19 +220,41 @@ test("a turn that ends leaves the issue not working", async () => {
     listAgents: async () => rows,
     answer: async () => "Done: the fix is in.",
   })
-  const watcher = new Watcher(store)
-  const see = () => watcher.see(rows)
+  const watcher = new Watcher(store, { listAgents: async () => rows }) // the same panes the runner lists
+  const see = () => watcher.look()
   await runner.tick()
-  see()
+  await see()
   expect(watcher.working().has("9")).toBe(true)
   rows = [{ block_id: "block:w", session_id: "s", state: "done", since: ago(2000), agent: "claude" }]
   await runner.tick()
   for (let i = 0; i < 200 && store.labels("9")["turn.at"]; i++) await Bun.sleep(5)
-  see()
+  await see()
   expect(store.posted.map((p) => p.text)).toEqual(["Done: the fix is in."])
   expect(store.issue("9").waitingYou).toBe(true)
   expect(watcher.live(store.issue("9"))?.state).toBe("done")
   expect(watcher.working().has("9")).toBe(false)
+})
+
+// DEV-11213: the Watcher's look lists the panes through its deps, so a test drives the look itself.
+test("a look takes the panes Rex lists; one that fails says so until a listing works again", async () => {
+  const store = new FakeStore([task("9", { status: "progress", agent: "claude", "rex.block": "block:w" })])
+  let listing: () => Promise<AgentRow[]> = async () => [{ block_id: "block:w", session_id: "s", state: "blocked", msg: "Allow edit?", agent: "claude" }]
+  const watcher = new Watcher(store, { listAgents: () => listing() })
+  let changes = 0
+  watcher.subscribe(() => changes++)
+  await watcher.look()
+  expect(watcher.live(store.issue("9"))).toMatchObject({ state: "blocked", msg: "Allow edit?" })
+  expect(watcher.listed("block:w")).toBe(true)
+  expect(changes).toBe(1)
+  listing = async () => { throw new Error("no Rex server") }
+  await watcher.look()
+  expect(watcher.error).toBe("couldn't list agents: no Rex server")
+  expect(watcher.live(store.issue("9"))?.state).toBe("blocked") // the last listing's, until a new one
+  listing = async () => []
+  await watcher.look()
+  expect(watcher.error).toBeNull()
+  expect(watcher.live(store.issue("9"))?.state).toBe("gone")
+  expect(changes).toBe(3)
 })
 
 // DEV-10484: what the board refuses isn't shown as done, and the runner isn't asked to act on it.

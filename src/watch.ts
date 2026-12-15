@@ -35,6 +35,10 @@ export function runnerAlerts(down: { error: string; at: number } | null, update:
   return out
 }
 
+/** What the Watcher asks of Rex, as Runner takes RunnerDeps: tests pass a fake listing and drive
+ *  look() itself, rather than reaching into its rows (DEV-11213). */
+export type WatcherDeps = { listAgents: () => Promise<AgentRow[]> }
+
 export class Watcher {
   private rows = new Map<string, AgentRow>()
   private stepsOf = new Map<string, Step[]>()
@@ -56,7 +60,10 @@ export class Watcher {
   private versionAt = 0
   version = 0
 
-  constructor(private store: Store) {
+  private deps: WatcherDeps
+
+  constructor(private store: Store, deps: Partial<WatcherDeps> = {}) {
+    this.deps = { listAgents, ...deps }
     this.startSha = git(new URL("..", import.meta.url).pathname, ["rev-parse", "HEAD"], 10000).catch(() => null)
   }
 
@@ -96,11 +103,6 @@ export class Watcher {
   }
 
   private blockOf = (issue: Issue) => this.store.labelOf(issue.id, "rex.block")
-
-  /** Takes `rows` as the panes Rex lists, as a look does first, without asking Rex: for tests. */
-  see(rows: AgentRow[]) {
-    this.rows = new Map(rows.map((r) => [r.block_id, r]))
-  }
 
   /** Whether Rex listed a pane `block` on the last look. */
   listed = (block: string) => this.rows.has(block)
@@ -156,14 +158,26 @@ export class Watcher {
 
   private async tick() {
     this.keepRunner()
+    await this.look()
+  }
+
+  /** Lists the agent panes and takes them in (see). A listing that fails is said on the top line
+   *  until one works again. */
+  async look() {
     let rows: AgentRow[]
     try {
-      rows = await listAgents()
+      rows = await this.deps.listAgents()
       if (this.local?.startsWith("couldn't list agents")) this.local = null
     } catch (err) {
       this.local = `couldn't list agents: ${(err as Error).message}`
       return this.changed()
     }
+    this.see(rows)
+  }
+
+  /** Takes `rows` as the panes Rex lists: each issue's agent's and reviewer's row, and the steps of
+   *  those at work. The second half of a look; tests with no listing to fake call it alone. */
+  see(rows: AgentRow[]) {
     this.rows = new Map(rows.map((r) => [r.block_id, r]))
     this.stepsOf.clear()
     for (const issue of this.store.issues()) {

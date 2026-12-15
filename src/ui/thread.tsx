@@ -1,0 +1,213 @@
+// An issue's thread: its header and relations, its messages and events, and its agent's live steps.
+
+import type { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
+import { ago, type Issue } from "../model"
+import { stoppedLine, type Choice } from "../resurrect"
+import { clock, threadItems, type ThreadItem, type Tone } from "../events"
+import type { Store } from "../store"
+import type { Live } from "../watch"
+import { statusName } from "./board"
+import { BOLD, SPIN, fit, pad, t } from "./theme"
+import { Suggestions, type Popup } from "./field"
+import { Markdown } from "./markdown"
+import { MSG, MSG_HEAD } from "./copy"
+import type { Mode, Relation } from "./view"
+
+/** An agent's steps in its current turn, live under the thread; never kept. */
+function Steps(p: { live: Live; frame: number; width: number; what: string }) {
+  return (
+    <box flexDirection="column" paddingLeft={2} paddingBottom={1}>
+      {p.live.steps.length === 0 ? <text fg={t.dim}>Thinking…</text> : null}
+      {p.live.steps.map((s, k) => (
+        <text key={k} fg={t.dim}>
+          {`✓ ${fit(s.text, p.width - 10)}`}
+        </text>
+      ))}
+      <text fg={t.working} selectable={false}>{`${SPIN[p.frame % SPIN.length]} ${p.what}`}</text>
+    </box>
+  )
+}
+
+export function Thread(p: {
+  issue: Issue
+  diff: string | null
+  store: Store
+  live: Live | null
+  stopped?: Choice | null // its agent's tab closed: what bringing it back offers
+  afterDone?: string | null // a Done issue whose agent isn't running: what writing to it does (DEV-828)
+  reviewing: Live | null
+  frame: number
+  width: number
+  mode: Mode
+  field: React.RefObject<TextareaRenderable | null>
+  scroll: React.RefObject<ScrollBoxRenderable | null>
+  onSend: () => void
+  popup: Popup | null
+  onField: () => void
+  relations: Relation[]
+  relAt: number | null
+  msgAt: number | null
+  unfolded: Set<string>
+  byId: Map<string, Issue>
+  changes?: boolean // the field is open for what to change (x)
+}) {
+  const { issue, live, reviewing } = p
+  const replies = p.store.replies(issue.id)
+  const reviewer = p.store.labelOf(issue.id, "reviewer") ?? "reviewer"
+  const round = p.store.labelOf(issue.id, "review.round")
+  const state = issue.merging
+    ? { s: `${SPIN[p.frame % SPIN.length]} merging: rebase onto main, tests, fast-forward`, c: t.working }
+    : live?.state === "blocked"
+      ? { s: `⚠ ${issue.agent} waits in its tab: ${live.msg ?? "a question"} · gt to answer`, c: t.you }
+      : reviewing?.state === "blocked"
+      ? { s: `⚠ ${reviewer} waits in its tab (${issue.key} review): ${reviewing.msg ?? "a question"}`, c: t.you }
+      : reviewing
+      ? { s: `${SPIN[p.frame % SPIN.length]} ${reviewer} reviewing${round ? ` (review ${round})` : ""} · ${ago(new Date(reviewing.since).toISOString())}`, c: t.working }
+      : live?.state === "working"
+      ? { s: `${SPIN[p.frame % SPIN.length]} ${issue.agent} working · ${ago(new Date(live.since).toISOString())}`, c: t.working }
+      : issue.status === "review" && issue.review === "team"
+        ? { s: "◇ approved: the team has it", c: t.dim }
+      : issue.status === "review" && issue.review === "handoff"
+        ? { s: `◌ cleared to merge: merges when ${issue.agent ?? "its agent"}'s turn ends`, c: t.dim }
+      : p.afterDone
+        ? { s: p.afterDone, c: t.dim }
+      : p.stopped && issue.status !== "review"
+        ? { s: stoppedLine(issue.agent ?? "agent", p.stopped), c: t.bad }
+      : issue.stuck?.kind === "stopped"
+        ? { s: `● ${issue.agent ?? "its agent"} stopped without handing off · write to it`, c: t.you }
+      : issue.waitingYou || (issue.status === "review" && issue.review !== "agent")
+        ? { s: issue.status === "review" ? "● your review · a approve · x request changes · gd diff · write to ask" : "● your turn", c: t.you }
+        : live && live.state !== "gone"
+          ? { s: `◇ ${issue.agent} · ${live.state}`, c: t.dim }
+          : issue.agent
+            ? { s: `◇ ${issue.agent} · not running`, c: t.dim }
+            : { s: "no agent · A assigns one", c: t.dim }
+  const typing = p.mode === "insert"
+  return (
+    <box flexDirection="column" flexGrow={1}>
+      <text flexShrink={0} selectable={false}>
+        <span fg={t.dim}>{`${statusName(issue.status)} · ${issue.project ?? (issue.parent ? p.byId.get(issue.parent)?.project : null) ?? "no project"} · ${p.diff ? `${p.diff} · ` : ""}`}</span>
+        <span fg={state.c}>{state.s}</span>
+      </text>
+      <Relations relations={p.relations} at={p.relAt} byId={p.byId} store={p.store} width={p.width} />
+      <box height={1} flexShrink={0} />
+      <scrollbox ref={p.scroll} flexGrow={1} stickyScroll stickyStart="bottom">
+        <Message id={issue.id} who="jacob" agent={false} at={issue.createdAt} text={issue.body || issue.title} on={p.msgAt === 0} />
+        {replies === null ? <text fg={t.dim}>Reading the thread…</text> : null}
+        {threadItems(replies ?? []).map((it, k) =>
+          it.type === "event" ? (
+            <Event key={it.reply.id} item={it} open={p.unfolded.has(it.reply.id)} on={p.msgAt === k + 1} width={p.width} />
+          ) : (
+            <Message key={it.reply.id} id={it.reply.id} who={it.reply.who} agent={it.reply.agent} at={it.reply.at} text={it.reply.text} on={p.msgAt === k + 1} />
+          ),
+        )}
+        {live?.state === "working" ? <Steps live={live} frame={p.frame} width={p.width} what="working" /> : null}
+        {reviewing ? <Steps live={reviewing} frame={p.frame} width={p.width} what={`${reviewer} reviewing`} /> : null}
+      </scrollbox>
+      {typing && p.popup ? <Suggestions popup={p.popup} width={p.width} /> : null}
+      <box flexDirection="row" height={4} flexShrink={0} backgroundColor={typing ? t.field : undefined}>
+        <text fg={typing ? t.accent : t.faint} selectable={false}>{"▌\n▌\n▌\n▌"}</text>
+        <textarea
+          ref={p.field}
+          flexGrow={1}
+          height={4}
+          placeholder={p.changes ? `What should ${issue.agent ?? "it"} change?` : issue.agent ? `Message ${issue.agent}…  (i)` : "Write in the thread…  (i)"}
+          placeholderColor={t.dim}
+          textColor={t.text}
+          focusedBackgroundColor={t.field}
+          keyBindings={[
+            { name: "return", action: "submit" },
+            { name: "return", shift: true, action: "newline" },
+            { name: "return", meta: true, action: "newline" },
+            { name: "linefeed", action: "newline" },
+            { name: "j", ctrl: true, action: "newline" },
+          ]}
+          onSubmit={p.onSend}
+          onContentChange={p.onField}
+          onCursorChange={p.onField}
+        />
+      </box>
+    </box>
+  )
+}
+
+const RELATION: Record<Relation["kind"], string> = { parent: "  Part of", sub: "  Sub-issues", by: "⊘ Blocked by", blocks: "  Blocks" }
+
+/** Under a thread's header: the issue it is part of, its sub-issues, what it waits on ("Blocked by") and what waits on it ("Blocks"), one
+ *  line each; r highlights one, enter opens it. Nothing when there are none. */
+function Relations(p: { relations: Relation[]; at: number | null; byId: Map<string, Issue>; store: Store; width: number }) {
+  if (!p.relations.length) return null
+  return (
+    <box flexDirection="column" flexShrink={0}>
+      {p.relations.map((r, k) => {
+        const on = p.at === k
+        const first = k === 0 || p.relations[k - 1]!.kind !== r.kind
+        const label = first ? RELATION[r.kind] : ""
+        const i = p.byId.get(r.id)
+        const what = i ? `${i.title} · ${statusName(i.status)}` : "not on this board"
+        return (
+          <box key={`${r.kind}-${r.id}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
+            <text selectable={false}>
+              <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+              <span fg={r.kind === "blocks" ? t.dim : t.text}>{pad(label, 14)}</span>
+            </text>
+            <text fg={t.dim}>{pad(i?.key ?? p.store.keyOf(r.id), 9) + fit(what, p.width - 28)}</text>
+          </box>
+        )
+      })}
+    </box>
+  )
+}
+
+/** A message in a thread: who wrote it and when, then its Markdown. The ids are what copying
+ *  looks for (`copy.ts`): a selection over all of its body copies its source. `on` when { } has
+ *  focused it (y copies it). */
+export function Message({ id, who, agent, at, text, on }: { id: string; who: string; agent: boolean; at: string; text: string; on?: boolean }) {
+  return (
+    <box id={MSG + id} flexDirection="row" paddingBottom={1}>
+      <text fg={t.accent} selectable={false} width={1} flexShrink={0}>{on ? "▌" : ""}</text>
+      <box flexDirection="column" flexGrow={1}>
+        <box id={MSG_HEAD + id} flexDirection="row" height={1}>
+          <text fg={agent ? t.agent : t.accent} attributes={BOLD}>
+            {who}
+          </text>
+          <text selectable={false}>
+            <span fg={t.faint}>{`  ${ago(at)}`}</span>
+          </text>
+        </box>
+        <Markdown text={text} />
+      </box>
+    </box>
+  )
+}
+
+const TONE: Record<Tone, string | undefined> = { good: t.working, bad: t.bad, warn: t.you, handoff: t.accent }
+
+/** An event in a thread (src/events.ts): one line in its own colour, `✓ you approved · merged into
+ *  main (3 commits) · 20:05`, with its longer text folded under it: `▸ findings: …`, enter (once
+ *  { } has focused it) opens it. */
+export function Event({ item, open, on, width }: { item: Extract<ThreadItem, { type: "event" }>; open: boolean; on?: boolean; width: number }) {
+  const { reply: r, fold } = item
+  const c = TONE[item.tone]
+  const preview = fold ? `: ${fold.text.split("\n").find((l) => l.trim())?.replace(/^[#>*\s-]+/, "").replace(/\*\*/g, "") ?? ""}` : ""
+  return (
+    <box id={MSG + r.id} flexDirection="row" paddingBottom={1}>
+      <text fg={t.accent} selectable={false} width={1} flexShrink={0}>{on ? "▌" : ""}</text>
+      <box flexDirection="column" flexGrow={1}>
+        <box id={MSG_HEAD + r.id} flexDirection="row" height={1}>
+          <text fg={c}>{fit(`${item.icon} ${item.line}`, width - 12)}</text>
+          <text fg={t.faint} selectable={false}>{` · ${clock(r.at)}`}</text>
+        </box>
+        {fold && !open ? (
+          <text fg={t.dim} selectable={false} paddingLeft={2}>{fit(`▸ ${fold.label}${preview}`, width - (on ? 19 : 5)) + (on ? "  enter opens" : "")}</text>
+        ) : null}
+        {fold && open ? (
+          <box flexDirection="column" paddingLeft={2}>
+            <text fg={t.dim} selectable={false}>{`▾ ${fold.label}${on ? "  enter folds" : ""}`}</text>
+            <Markdown text={fold.text} />
+          </box>
+        ) : null}
+      </box>
+    </box>
+  )
+}

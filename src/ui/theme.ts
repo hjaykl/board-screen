@@ -1,5 +1,7 @@
 // Colours by meaning, never by name at the call site. Every mark also has a shape or a word, so the
 // screen reads the same in monochrome (NO_COLOR turns the colours off).
+import { TextAttributes } from "@opentui/core"
+
 const plain = !!process.env.NO_COLOR
 const c = (hex: string) => (plain ? undefined : hex)
 
@@ -32,3 +34,5 @@ export function fit(s: string, w: number): string {
 export const pad = (s: string, w: number) => s + " ".repeat(Math.max(0, w - Bun.stringWidth(s)))
 
 export const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+
+export const BOLD = TextAttributes.BOLD

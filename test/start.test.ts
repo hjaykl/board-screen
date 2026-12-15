@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { claimStart, lock, runnerPid, START_GRACE, unlock } from "../src/requests"
 import { ensureRunner, runnerSession } from "../src/start"
-import { runnerMark } from "../src/ui/app"
+import { runnerMark } from "../src/ui/home"
 
 const fresh = () => mkdtempSync(join(tmpdir(), "board-start-"))
 

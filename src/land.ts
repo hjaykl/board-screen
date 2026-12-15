@@ -260,9 +260,11 @@ export async function preparePr(o: { repo: string; branch: string; test?: string
  *  there last (`lease`, its label pr.head; null: nothing, so the branch must not be there yet). An
  *  explicit lease, never a plain one: a fetch moves the remote-tracking ref, and a plain lease then
  *  passes over someone else's push (tried on the sandbox, DEV-12564). Already there at `head` (a
- *  runner stopped after pushing, before it labelled): nothing to push. Throws step `push` when the
- *  push is refused, someone else having pushed among the reasons. */
-export async function pushBranch(o: { repo: string; branch: string; head: string; lease: string | null }): Promise<"pushed" | "already"> {
+ *  runner stopped after pushing, before it labelled): nothing to push. `mine`: a commit an earlier
+ *  push of the runner's may have left there before it could label it (pr.push); found there, it is
+ *  the lease, so a stop between a push and its label never blocks the next one. Throws step `push`
+ *  when the push is refused, someone else having pushed among the reasons. */
+export async function pushBranch(o: { repo: string; branch: string; head: string; lease: string | null; mine?: string | null }): Promise<"pushed" | "already"> {
   const { repo, branch } = o
   const ref = `refs/heads/${branch}`
   const env = { ...withoutBoard(process.env), GIT_TERMINAL_PROMPT: "0" }
@@ -270,10 +272,11 @@ export async function pushBranch(o: { repo: string; branch: string; head: string
   if (there.code !== 0) throw new LandError("push", `couldn't reach origin: ${lastLine(there.out)}`, there.out)
   const at = there.out.split(/\s/)[0] ?? ""
   if (at === o.head) return "already"
-  const r = await run("git", ["push", "--porcelain", `--force-with-lease=${ref}:${o.lease ?? ""}`, "origin", `${o.head}:${ref}`], repo, { timeout: 120000, env })
+  const lease = at && at === o.mine ? at : o.lease
+  const r = await run("git", ["push", "--porcelain", `--force-with-lease=${ref}:${lease ?? ""}`, "origin", `${o.head}:${ref}`], repo, { timeout: 120000, env })
   if (r.code === 0) return "pushed"
   const stale = /stale info|fetch first|rejected/i.test(r.out)
-  const why = stale && at ? (o.lease ? `${branch} on origin isn't what the runner pushed last (${o.lease.slice(0, 7)}): someone else pushed to it (it's at ${at.slice(0, 7)})` : `${branch} is on origin already (at ${at.slice(0, 7)}), and the runner didn't push it`) : `couldn't push ${branch} to origin: ${lastLine(r.out)}`
+  const why = stale && at ? (lease ? `${branch} on origin isn't what the runner pushed last (${lease.slice(0, 7)}): someone else pushed to it (it's at ${at.slice(0, 7)})` : `${branch} is on origin already (at ${at.slice(0, 7)}), and the runner didn't push it`) : `couldn't push ${branch} to origin: ${lastLine(r.out)}`
   throw new LandError("push", why, r.out)
 }
 

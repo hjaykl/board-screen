@@ -4,7 +4,7 @@
 // repo can be read from it); the board, Rex and gh faked: no network, no panes.
 import { afterAll, beforeEach, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { GitHub, type GhRun } from "../src/github"
@@ -97,13 +97,17 @@ function board(extra: Labels = {}, gh = fakeGh(), store?: FakeStore) {
   let spawned = 0
   let closed = 0
   const answers: Record<string, string> = {}
+  let held: Promise<void> = Promise.resolve()
   const runner = new Runner(store, { profiles: { claude: { agent: "claude" }, reviewer: { agent: "pi" } }, reviewer: "reviewer", repos: {}, cwd: repo }, state, root, {
     listAgents: async () => rows,
     answer: async (b) => answers[b] ?? "",
     spawn: async () => (spawned++, { block_id: "block:rev", session_id: "s" }),
     closeTab: async () => (closed++, true),
     paneExists: async () => true,
-    deliver: async (_row, text) => void sent.push(text),
+    deliver: async (_row, text) => {
+      sent.push(text)
+      await held
+    },
     github: new GitHub(gh.run),
     waits: [],
   })
@@ -111,6 +115,10 @@ function board(extra: Labels = {}, gh = fakeGh(), store?: FakeStore) {
   return {
     store: s, sent, runner, gh,
     spawned: () => spawned,
+    /** From now on, deliveries wait for `p` (someone typing in the worker's prompt). */
+    hold: (p: Promise<void>) => void (held = p),
+    /** Another landing in the repo, queued ahead of whatever comes next, until `p` settles. */
+    ahead: (p: Promise<void>) => void (runner as any).c.landings.set(repo, p),
     closed: () => closed,
     /** Its worker mid-turn: working, a turn open since a moment ago. */
     working() {
@@ -135,13 +143,13 @@ function board(extra: Labels = {}, gh = fakeGh(), store?: FakeStore) {
     /** The file the worker was told to write its description to. */
     file: () => sent.at(-1)!.match(/Write it to `([^`]+)`/)![1]!,
     /** The worker writes its description (or not: null) and its turn ends; the opening settles. */
-    async writes(text: string | null, settled = () => runner.idle()) {
+    async writes(text: string | null, settled = () => runner.idle(), land = true) {
       if (text !== null) writeFileSync(this.file(), text)
       rows = [{ block_id: "block:w", session_id: "s", state: "done", agent: "claude", since: later() }]
       answers["block:w"] = "Written."
       await runner.tick()
       await until(settled)
-      await runner.landed()
+      if (land) await runner.landed()
       rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
     },
   }
@@ -204,7 +212,8 @@ test("a runner stopped between opening the PR and labelling finds it on GitHub, 
   await again.writes(TEXT)
   expect(gh.creates()).toHaveLength(1)
   expect(again.labels).toMatchObject({ review: "pr", pr: "14", "pr.state": "draft", "pr.head": git(origin, "rev-parse", BRANCH) })
-  expect(again.store.posted.at(-1)!.text).toContain("its draft PR #14 was open already")
+  // The event went up before the labels the first time (keyed pr:9:14), so it's there once.
+  expect(again.store.posted.filter((p) => p.labels?.kind === "pr")).toHaveLength(1)
 }, GIT_TIMEOUT)
 
 test("a push the remote refuses (someone else pushed to the branch) opens nothing and is Jacob's", async () => {
@@ -467,6 +476,128 @@ test("a sub-issue approved mid-turn drops the needs Jacob said to drop when it l
   expect(b.labels.status).toBe("done")
   expect(b.store.board.wrote("needs")).toEqual([{ id: "9", needs: [] }])
   expect(b.store.posted.some((p) => p.text.includes("dropped"))).toBe(true)
+}, GIT_TIMEOUT)
+
+// ---- review 3
+
+test("Jacob's a doesn't wait for the description's message to arrive: the runner's looks go on", async () => {
+  const b = board()
+  let arrive!: () => void
+  let fail!: (e: Error) => void
+  b.hold(new Promise<void>((y, n) => ((arrive = y), (fail = n))))
+  await b.approve() // returns with the message still on its way
+  expect(b.labels["pr.text"]).toBeDefined()
+  await b.runner.tick() // a look isn't held up either
+  arrive()
+  await until(() => b.runner.idle())
+  expect(b.labels["pr.text"]).toBeDefined()
+
+  const c = board()
+  c.hold(new Promise<void>((_, n) => (fail = n)))
+  await c.approve()
+  fail(new Error("the prompt never cleared"))
+  await until(() => c.labels.review === "you")
+  expect(c.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(c.labels["pr.text"]).toBeUndefined()
+}, GIT_TIMEOUT)
+
+test("an opening withdrawn while it waits behind another landing pushes nothing, and keeps the status Jacob gave", async () => {
+  for (const change of [{ status: "done" }, { status: "progress" }, { approved: undefined, "approved.at": undefined }] as Labels[]) {
+    const b = board()
+    let go!: () => void
+    await b.approve()
+    b.ahead(new Promise<void>((y) => (go = y)))
+    await b.writes(TEXT, () => b.labels.merge === "running", false)
+    b.store.relabel("9", change)
+    go()
+    await until(() => b.runner.idle())
+    await b.runner.landed()
+    expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+    expect(b.gh.prCalls()).toHaveLength(0)
+    expect(b.labels.merge).toBeUndefined()
+    expect(b.labels.status).toBe(change.status ?? "review")
+    if (!change.status) expect(b.labels).toMatchObject({ review: "you", waiting: "you" })
+  }
+}, GIT_TIMEOUT)
+
+test("an opening withdrawn while its tests run pushes nothing", async () => {
+  const b = board()
+  const started = join(tmp, `started-${n}`)
+  const go = join(tmp, `go-${n}`)
+  b.store.relabel("1", { test: `touch ${started}; while [ ! -f ${go} ]; do sleep 0.05; done` })
+  await b.approve()
+  await b.writes(TEXT, () => existsSync(started), false)
+  b.store.relabel("9", { status: "done" })
+  writeFileSync(go, "")
+  await until(() => b.runner.idle())
+  await b.runner.landed()
+  expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+  expect(b.gh.prCalls()).toHaveLength(0)
+  expect(b.labels.status).toBe("done")
+}, GIT_TIMEOUT)
+
+test("a sub-issue's failed landing tells its worker the rule, and says it didn't merge, not that nothing was pushed", async () => {
+  const store = new FakeStore([
+    project("1", "p", { test: "none", prs: "on" }),
+    task("8", { project: "p", status: "progress", branch: BRANCH }, { text: "Parent" }),
+    task("9", { status: "review", review: "you", waiting: "you", agent: "claude", "rex.block": "block:w", branch: "sub", parent: "8" }, { text: "Sub" }),
+  ])
+  git(repo, "branch", "sub", BRANCH)
+  const sub = (await ensure(repo, "sub", null, root))!.path
+  commit(sub, "s", "sub\n", "Sub's work")
+  writeFileSync(join(sub, "loose"), "uncommitted\n")
+  const b = board({}, fakeGh(), store)
+  await b.approve()
+  await b.runner.landed()
+  expect(b.store.posted.at(-1)!.text).toContain("but it didn't merge")
+  expect(b.store.posted.at(-1)!.text).toContain("Nothing landed.")
+  expect(b.sent.at(-1)).toContain("but it didn't merge")
+  expect(b.sent.at(-1)).toContain("This repo is shared with a team, and the board is private.")
+}, GIT_TIMEOUT)
+
+test("a runner stopped between the push and pr.head knows its push again, even once origin/main has moved", async () => {
+  const gh = fakeGh()
+  const first = board({}, gh)
+  const label = first.store.label.bind(first.store)
+  first.store.label = (id, set, unset) => (set["pr.head"] ? Promise.reject(new Error("stopped")) : label(id, set, unset))
+  await first.approve()
+  await first.writes(TEXT, () => git(origin, "branch", "--list", BRANCH) !== "")
+  await until(() => first.runner.idle() || first.labels.merge === "running")
+  await first.runner.landed()
+  const pushed = git(origin, "rev-parse", BRANCH)
+  expect(first.labels["pr.head"]).toBeUndefined()
+  expect(first.labels["pr.push"]).toBe(pushed)
+  first.store.label = label
+  commit(other, "c", "another teammate's\n")
+  git(other, "push", "-q", "origin", "main") // so the rebase makes a new commit
+
+  const again = board({}, gh, first.store)
+  await again.runner.tick() // frees the cut-off opening
+  await until(() => again.labels.merge === undefined)
+  await again.approve()
+  await again.writes(TEXT)
+  expect(git(origin, "rev-parse", BRANCH)).not.toBe(pushed)
+  expect(again.labels).toMatchObject({ pr: "14", "pr.head": git(origin, "rev-parse", BRANCH) })
+  expect(again.labels["pr.push"]).toBeUndefined()
+}, GIT_TIMEOUT)
+
+test("an open PR from a branch of the same name that the runner didn't push (a fork's) isn't taken for its own", async () => {
+  const gh = fakeGh()
+  gh.prs.push({ number: 3, url: "https://github.com/acme/app/pull/3", title: "Theirs", state: "OPEN", isDraft: false, headRefName: BRANCH, headRefOid: "f".repeat(40) })
+  const b = board({}, gh)
+  await b.approve()
+  await b.writes(TEXT)
+  expect(gh.creates()).toHaveLength(1)
+  expect(b.labels.pr).toBe("15")
+}, GIT_TIMEOUT)
+
+test("the opened event is posted before the labels, so a stop between them keeps the PR's address", async () => {
+  const b = board()
+  const label = b.store.label.bind(b.store)
+  b.store.label = (id, set, unset) => (set.pr ? Promise.reject(new Error("stopped")) : label(id, set, unset))
+  await b.approve()
+  await b.writes(TEXT, () => b.gh.creates().length === 1)
+  await until(() => b.store.posted.some((p) => p.labels?.kind === "pr"))
 }, GIT_TIMEOUT)
 
 // ---- the pieces

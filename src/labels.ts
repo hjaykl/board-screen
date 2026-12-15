@@ -114,6 +114,9 @@ export const MERGE_AT = "merge.at" as const
 export const PR = "pr" as const
 export const PR_STATE = "pr.state" as const
 export const PR_HEAD = "pr.head" as const
+/** The commit it is about to push, written just before the push and gone with pr.head's write after
+ *  it: a runner stopped between them knows that commit on origin as its own push. */
+export const PR_PUSH = "pr.push" as const
 export const PR_TEXT = "pr.text" as const
 /** How many times the worker has been asked to write the PR's description again since the approval,
  *  because the last one named the board. */

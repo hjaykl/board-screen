@@ -34,7 +34,7 @@ import { yourReview, type Ctx } from "./context"
 import { originRepo } from "./github"
 import { notLanded, startLanding } from "./landing"
 import { toAgent } from "./messages"
-import { APPROVED_LABELS, AUTHOR, BRANCH, LINEAR, MERGE, MERGE_AT, PR, PR_HEAD, PR_STATE, PR_TEXT, PR_TRIES, REVIEW, REVIEW_ASKED, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_REBASE, REVIEW_SKIP, STATUS, TEST, TURN, TURN_NOTE, WAITING_LABELS, type Label } from "../labels"
+import { APPROVED, APPROVED_LABELS, AUTHOR, BRANCH, LINEAR, MERGE, MERGE_AT, PR, PR_HEAD, PR_PUSH, PR_STATE, PR_TEXT, PR_TRIES, REVIEW, REVIEW_ASKED, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_REBASE, REVIEW_SKIP, STATUS, TEST, TURN, TURN_NOTE, WAITING_LABELS, type Label } from "../labels"
 
 /** Where the worker writes the PR's description: in its worktree's git folder (a worktree's `.git` is
  *  a file), so nothing it writes there is committed. */
@@ -138,13 +138,18 @@ async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worke
   const off = [...WAITING_LABELS, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, TURN_NOTE, ...(leaked ? [] : [PR_TRIES]), ...unapprove, ...(o.off ?? [])]
   await c.label(issue.id, set, off.filter((k) => !(k in set)))
   const title = prTitle(issue.title, c.store.labelOf(issue.id, LINEAR))
-  try {
-    await toAgent(c, worker, prTextForWorker({ file, title, template: templateIn(dir), closes: closesOf(c, issue), priv: c.privateFor(issue)!, leaked }))
-    c.log(`asked ${issue.key}'s agent for its pull request's description`)
-  } catch (err) {
-    c.fail(`couldn't ask ${issue.key}'s agent for its pull request's description, so it's yours: ${(err as Error).message}`)
-    await c.label(issue.id, yourReview(), [PR_TEXT, PR_TRIES, TURN, REVIEW_BY, ...APPROVED_LABELS])
-  }
+  // In the background: delivering waits while someone types in its prompt (up to deliver's
+  // DRAFT_WAIT), and Jacob's `a` comes through the runner's queue, which no look may wait on (as
+  // send() doesn't). A message that doesn't arrive leaves it his, unless its turn has moved on.
+  const ask = prTextForWorker({ file, title, template: templateIn(dir), closes: closesOf(c, issue), priv: c.privateFor(issue)!, leaked })
+  void toAgent(c, worker, ask).then(
+    () => c.log(`asked ${issue.key}'s agent for its pull request's description`),
+    async (err) => {
+      c.fail(`couldn't ask ${issue.key}'s agent for its pull request's description, so it's yours: ${(err as Error).message}`)
+      if (c.store.labelOf(issue.id, PR_TEXT) !== now) return
+      await c.label(issue.id, yourReview(), [PR_TEXT, PR_TRIES, TURN, REVIEW_BY, ...APPROVED_LABELS]).catch((e) => c.fail(`couldn't give ${issue.key} back to you: ${(e as Error).message}`))
+    },
+  )
 }
 
 /** The worker's turn writing the PR's description has ended (its reply posted): the PR is opened in
@@ -181,9 +186,31 @@ export async function opening(c: Ctx, issue: Issue) {
 /** What gh said, as a step that's Jacob's: nothing the worker can fix. */
 const ghFailed = (what: string, err: unknown) => new LandError("github", `${what}: ${err instanceof GhError ? err.message : (err as Error).message}`)
 
+/** Why an opening shouldn't go on, as Jacob left the issue now: moved out of review (Done, back to
+ *  work), or the approval it runs on taken back (his standing one, or his own `a` where the project
+ *  keeps approvals: a message or `x` takes its label off). Null when it should. */
+function withdrawn(c: Ctx, id: string, by: Approver): string | null {
+  const issue = c.store.find(id)
+  if (!issue || issue.status !== "review" || c.store.labelOf(id, REVIEW) !== "pr") return "it was moved on"
+  if (typeof by === "object" && !c.standing(issue)) return "your approval no longer stands"
+  if (by === "you" && c.keeps(issue) && c.store.labelOf(id, APPROVED) !== "jacob") return "you took your approval back"
+  return null
+}
+
+/** An opening withdrawn while it waited or tested: nothing is pushed. Its labels go; an issue still
+ *  in review is his review again, and one he moved keeps the status he gave it. */
+async function stop(c: Ctx, issue: Issue, why: string) {
+  c.log(`${issue.key}'s pull request isn't opened: ${why}`)
+  const still = c.store.find(issue.id)?.status === "review"
+  await c.label(issue.id, still ? yourReview() : {}, [MERGE, MERGE_AT, REVIEW_BY, PR_TRIES, ...(still ? APPROVED_LABELS : [])])
+}
+
 async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   const issue = c.store.find(id)
   if (!issue) return
+  // Re-read after the queue: he may have moved it, or taken his approval back, meanwhile.
+  const off = withdrawn(c, id, by)
+  if (off) return stop(c, issue, off)
   const branch = c.store.labelOf(id, BRANCH)
   const fail = (e: unknown) => notLanded(c, issue, branch ?? "", e instanceof LandError ? e : new LandError("repo", (e as Error).message), by)
   if (!branch) return fail(new LandError("repo", "it has no branch"))
@@ -207,25 +234,39 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   const body = prBody(text, closesOf(c, issue))
   const leaks = prLeaks({ title, body }, c.leakRules())
   if (leaks.length) return textLeaked(c, issue, repo, branch, by, leaks.some((l) => l.where === "the PR's title"), leakSummary(leaks), leakList(leaks), prepared.onto)
+  // And again after the tests (up to 15 minutes), just before anything reaches the team.
+  const late = withdrawn(c, id, by)
+  if (late) return stop(c, issue, late)
+  const lease = c.store.labelOf(id, PR_HEAD)
+  const mine = c.store.labelOf(id, PR_PUSH) // what an earlier opening was about to push when it stopped
   try {
-    await pushBranch({ repo, branch, head: prepared.head, lease: c.store.labelOf(id, PR_HEAD) })
+    // What it is about to push, first: a runner stopped after pushing, before pr.head, then knows
+    // the branch on origin as its own push, not someone else's (pushBranch's `mine`).
+    await c.label(id, { [PR_PUSH]: prepared.head })
+    await pushBranch({ repo, branch, head: prepared.head, lease, mine })
   } catch (err) {
     return fail(err)
   }
   // Before anything that can fail: the next push's lease is what this one pushed.
-  await c.label(id, { [PR_HEAD]: prepared.head })
+  await c.label(id, { [PR_HEAD]: prepared.head }, [PR_PUSH])
   let pr: { number: number; url: string; draft: boolean }
   let found = false
   try {
     // A runner stopped after opening it, before labelling: it's on GitHub, so that's where to look.
-    const open = (await c.deps.github.prList(gh, branch)).find((p) => p.state === "open")
+    // Its head is what the runner pushed (now, or last): a fork's PR from a branch of the same name isn't.
+    const ours = new Set([prepared.head, ...[lease, mine].filter((x): x is string => !!x)])
+    const open = (await c.deps.github.prList(gh, branch)).find((p) => p.state === "open" && ours.has(p.headSha))
     found = !!open
     pr = open ? { number: open.number, url: open.url, draft: open.draft } : { ...(await c.deps.github.prCreate(gh, { head: branch, base: prepared.base, title, body })), draft: true }
   } catch (err) {
     return fail(ghFailed(`${branch} is pushed, but its pull request couldn't be opened`, err))
   }
-  await c.label(id, { [REVIEW]: "pr", [STATUS]: "review", [PR]: String(pr.number), [PR_STATE]: pr.draft ? "draft" : "ready", [PR_HEAD]: prepared.head }, [MERGE, MERGE_AT, REVIEW_SKIP, REVIEW_REBASE, REVIEW_BY, PR_TEXT, PR_TRIES, REVIEW_FIX, REVIEW_DUE, ...WAITING_LABELS, ...APPROVED_LABELS])
+  // The event first (keyed, so posted once), as a landing's note is: a stop before the labels
+  // doesn't lose the PR's address.
   await c.note(issue, prOpenedText({ number: pr.number, url: pr.url, branch, onto: prepared.onto, commits: prepared.commits, test: prepared.test, found, by }), prLabels("opened", pr.number, pr.url, prepared.commits), `pr:${id}:${pr.number}`)
+  // A status he changed while it pushed stays his: only an issue still in review is put at review=pr.
+  const still = c.store.find(id)?.status === "review"
+  await c.label(id, { ...(still ? { [REVIEW]: "pr", [STATUS]: "review" } : {}), [PR]: String(pr.number), [PR_STATE]: pr.draft ? "draft" : "ready", [PR_HEAD]: prepared.head }, [MERGE, MERGE_AT, REVIEW_SKIP, REVIEW_REBASE, REVIEW_BY, PR_TEXT, PR_TRIES, REVIEW_FIX, REVIEW_DUE, ...(still ? WAITING_LABELS : []), ...APPROVED_LABELS])
   c.log(`${found ? "found" : "opened"} ${issue.key}'s draft PR #${pr.number}`)
 }
 

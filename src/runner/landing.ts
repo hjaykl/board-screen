@@ -134,7 +134,7 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
     r = await land({ repo, branch, parent, push: isOn(c.store.projectLabel(project, PUSH)), leaks: c.isPrivate(issue) ? c.leakRules() : null, test: c.store.projectLabel(project, TEST), slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() }, main: !c.stagesFor(issue).prs })
   } catch (err) {
     const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
-    return notLanded(c, issue, branch, e, by)
+    return notLanded(c, issue, branch, e, by, [], true)
   }
   // Cleared without a review: the hand-off only rebased the approved commits (DEV-14231).
   const skipped = c.store.labelOf(id, REVIEW_SKIP) === "identical"
@@ -169,7 +169,7 @@ async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[]) {
  *  until landing has failed too often: then it's his. A rebase that conflicted keeps what was
  *  approved (approved.head, approved.base), so the worker's rebase gets a lighter review (DEV-14231,
  *  lighterAfter). */
-export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by: Approver, off: readonly Label[] = []) {
+export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by: Approver, off: readonly Label[] = [], local = false) {
   const out = e.output ? `\n\n\`\`\`\n${tail(e.output).replace(/```/g, "ˋˋˋ")}\n\`\`\`` : ""
   const worker = c.blockOf(issue)
   const running = !!worker && c.rows.has(worker)
@@ -177,10 +177,11 @@ export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandErr
   const fails = (Number(c.store.labelOf(issue.id, APPROVED_FAILS)) || 0) + 1
   const then = afterFailure({ approved: !!c.standing(issue), agentReview: c.stagesFor(issue).agent, fails })
   const where = !workers ? "It stays in your review: approve again once that's sorted." : afterNotLanded(then, running ? (issue.agent ?? "its agent") : null)
-  // With pull requests on, nothing lands anyway: what didn't happen is the push (a sub-issue's
-  // landing on its parent's branch aside). A leak with them off stops push=true's push (DEV-12806).
+  // A landing (`local`: landIt, on main or, with pull requests on, a sub-issue's parent's branch)
+  // didn't merge, or (a team's repo, DEV-12806) a leak stopped push=true's push; anything else is a
+  // pull request's opening (src/runner/pr.ts), which pushes nothing.
   const leak = e.step === "leak" || e.step === "inherited"
-  const pr = c.stagesFor(issue).prs && (leak || e.step === "github" || !(c.store.parentBranchOf(issue) && e.base === c.store.parentBranchOf(issue)))
+  const pr = !local
   const didnt = pr ? "but it can't go to a pull request" : leak ? "but it can't be pushed to the team" : "but it didn't merge"
   const nothing = e.step === "github" && /is pushed/.test(e.message) ? "" : pr || leak ? "Nothing was pushed. " : "Nothing landed. "
   await c.note(issue, `**${approvedBy(by)}, ${didnt}**: ${e.message}. ${nothing}${where}${out}`, { [AUTHOR]: "runner", [KIND]: KINDS.mergeFailed, [WHY]: labelText(e.message, 200) })

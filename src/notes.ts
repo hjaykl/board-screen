@@ -64,8 +64,9 @@ export function afterNotLanded(then: "stands" | "too-often" | "none", agent: str
  *  through the fix, so the reviewer's is all it needs. `light`: a rebase alone gets a lighter review
  *  (DEV-14231), so it is told to hand off only the rebase. `pr`: it was on its way to a pull request
  *  (DEV-12682), so nothing was pushed, a leak (DEV-12676) or anything else; a leak otherwise stops
- *  push=true's push of main (DEV-12806). The note names what to change. Where the repo is a team's (`priv`), the rule again, since it asks for
- *  commits. */
+ *  push=true's push of main (DEV-12806). The note names what to change. Where the repo is a team's
+ *  (`priv`), the rule again, since it asks for commits, a sub-issue's landing on its parent's branch
+ *  included. */
 export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string, stands = false, priv: Private | null = null, pr = true, light = false): string {
   const leak = e.step === "leak"
   const fix =

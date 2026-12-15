@@ -236,7 +236,9 @@ issue is.
    the team: what changed and why, how it was tested, following the repo's
    `.github/pull_request_template.md` (or wherever GitHub would find one) if there is one, without
    the board's keys or links, to `board-pr.md` in its worktree's git folder (`git rev-parse
-   --absolute-git-dir`: never committed). That turn is marked (`pr.text`, its `turn.at`), so its
+   --absolute-git-dir`: never committed). The message goes in the background, as Jacob's own do, so
+   one held up by text in the worker's prompt never holds up the runner's looks; one that doesn't
+   arrive leaves it his review. That turn is marked (`pr.text`, its `turn.at`), so its
    answer is posted but isn't a hand-off, more work, or a reply waiting for Jacob; the issue is
    `review=pr` meanwhile. `issue ready` in that turn is refused (it isn't a hand-off: no review
    starts); in a turn Jacob's message opened since, it is a hand-off like any other, and ends the
@@ -253,24 +255,31 @@ issue is.
 3. **As a landing, up to the fast-forward, against the remote**, once that turn ends, under
    `merge=running` (one at a time per repo): fetch origin, rebase the branch onto `origin/main` in its
    worktree, the project's tests, then the leak check again (the rebased commits) and of the PR's
-   title and body. A conflict, failing tests or uncommitted work go back to the worker as a failed
+   title and body. Before it starts and again just before the push it reads the issue afresh: moved
+   out of review (Done, back to work) or with the approval it runs on taken back, it pushes nothing,
+   and an issue he moved keeps the status he gave it. A conflict, failing tests or uncommitted work go back to the worker as a failed
    landing does, his approval standing; a description that names the board is asked for again with
    what named it, at most twice, then it's his; a title that does (the issue's own) is his to rename.
 4. **The push**: `git push --force-with-lease=refs/heads/<branch>:<pr.head> origin <sha>:refs/heads/<branch>`,
    the lease naming what the runner pushed last (none the first time: the branch mustn't be there),
    never a plain lease, which a fetch fools. A branch already at that commit isn't pushed again (a
    runner stopped after pushing). Refused (someone else pushed) is Jacob's, never a forced push.
-   `pr.head` is written as soon as it's pushed.
+   The commit it is about to push is written first (`pr.push`), and `pr.head` as soon as it's
+   pushed: a runner stopped between them finds that commit on origin and takes it as the lease, so
+   the next push isn't refused as someone else's even once a new rebase makes a new commit.
 5. **Find or open**: `gh pr list --head <branch> --state all` first, so a runner stopped between
-   opening and labelling finds its open PR rather than opening a second; else `gh pr create --draft
+   opening and labelling finds its open PR rather than opening a second (only one whose head is a
+   commit the runner pushed: a fork's PR from a branch of the same name isn't its own); else `gh pr create --draft
    --base main`. Title: `ENG-482 <title>` with a `linear` label, else the title; body: the worker's
    text, then `Closes ENG-482` and each Done sub-issue's Linear key, when there are any. gh failing
    is Jacob's (the branch is pushed; `a` again finds what's there).
-6. **Labels and event**: `review=pr`, `pr=<n>`, `pr.state=draft`, `pr.head=<sha>`, his approval's
+6. **Event and labels**, the event first, so a stop between them keeps the PR's address: `review=pr`
+   (only while it's still in review: a status he changed meanwhile stays), `pr=<n>`, `pr.state=draft`, `pr.head=<sha>`, his approval's
    labels gone; the event `◇ draft PR #14 opened · 3 commits`, the address folded under it
    (`kind=pr`, keyed `pr:<issue>:<n>`).
 
-A failure's note says `**Approved, but it can't go to a pull request**: …`. A restart that cuts off
+A failure's note says `**Approved, but it can't go to a pull request**: …`; a sub-issue's landing
+on its parent's branch says it didn't merge, and its worker is told the rule all the same. A restart that cuts off
 step 3–6 is Jacob's review again (`a` again: the push and the PR already made are found, not made
 twice). What follows the draft (marking it ready, GitHub's checks and reviews, merged) is the PR
 poll's (DEV-12691).

@@ -19,6 +19,7 @@ The design is the `board-design` skill in the dotfiles. Agents working on this r
 bin/board-screen          # the screen, as the settings' `me` (jacob)
 bin/issue runner start    # the runner, in a background Rex tab (Rex's config and the screen start it too)
 bin/log "what happened"   # an entry in today's daily log, from any shell (docs/log.md)
+bin/issue list --waiting  # the board from a shell: list, show, next, new, move, needs, reply… (bin/issue help)
 npm test                  # every test, then the frames again with NO_COLOR=1; no network
 npm run check             # types
 ```
@@ -27,6 +28,8 @@ npm run check             # types
 caller's secret in `~/.config/vb/callers.env` (`BOARD_CALLER=<name>` picks another caller). It runs
 the project's own Bun (`node_modules/.bin/bun`), so nothing is installed globally. It needs Rex
 (agents are Rex tabs) and the dotfiles' agent tooling ([what exactly](docs/architecture.md#what-it-needs-from-the-dotfiles)).
+`bin/issue`'s commands for Jacob find the board the same way; each is the same change as the
+screen's key ([the `issue` command](docs/agents.md#jacobs-commands-on-any-issue)).
 
 `bun test` never reaches your own state, config, history, worktrees, board or Rex: `test/preload.ts`
 points them all at a temporary folder (and fakes `rex` and `hunk-open` so a stray call fails), and

@@ -30,8 +30,10 @@ node_modules/.bin/bun test test/land.test.ts   # one file
   runner's, when Jacob approves.
 - When the work is committed and tested, hand off with the command your brief names
   (`…/bin/issue ready "what changed"`). `issue thread` prints your issue's thread; `issue new
-  "title" --body "…"` files a follow-up in Backlog. `issue` is your only way to the board: you have
-  no board secret, and you don't need one.
+  "title" --body "…"` files a follow-up in Backlog. `issue` is your only way to the board: never a
+  script against `@vercel/board`. `issue list|show|next` read any issue, and `issue move|needs|reply…`
+  change one exactly as Jacob's keys do (`issue help`, DEV-334), but act on other issues only when
+  asked to.
 - A reviewer agent then reads your diff with a fresh context. Its findings come back to you once;
   fix them and run `issue ready` again.
 
@@ -74,8 +76,9 @@ posts has an idempotency key so posting it again is harmless. Don't add a file o
 that is the only record of something.
 
 **The self-update rule.** After your change lands, the runner moves itself onto it if it touches
-what the runner loads (`src/`, `bin/`, `rex/`, the package files; not `src/ui/`, `src/main.tsx`,
-`src/watch.ts`, `src/actions.ts`). A module the runner imports must not import from the screen's side;
+what the runner loads (`src/`, `bin/`, `rex/`, the package files; not `src/ui/` or `src/main.tsx`;
+`src/watch.ts` and `src/actions.ts` count, since `issue` loads them from the runner's checkout). A
+module the runner or `issue` imports must not import from `src/ui/` or `src/main.tsx`;
 `test/update.test.ts` walks the imports and fails if one does. A runner that crashes on your code
 fails its trial and the old one carries on, but a runner that runs and misbehaves does not, so
 changes to `src/runner.ts`, `src/runner/`, `src/start.ts`, `src/update.ts` and `src/supervise.ts` deserve a test
@@ -98,6 +101,7 @@ needs something there, say so in your hand-off. A new call into it goes in that 
 | words the runner posts or tells an agent | `notes.ts`, `review.ts`, `starting.ts`, `resurrect.ts`, `stuck.ts` (pure) | the same |
 | how the runner acts on a rule | the concern's module in `src/runner/` (`turns`, `reviews`, `landing`, `starts`, …), calling the pure module; `src/runner.ts` only for the look and the queue | a runner test over `FakeStore` (`test/fakes.ts`) and `RunnerDeps`, driven by `runner.look(rows)` |
 | a new request from the screen or `issue` | `Request` in `src/requests.ts`, `Runner.handle` (an agent's: `src/runner/agent-requests.ts`), then `src/actions.ts` or `src/issue-main.ts` | `test/runner.test.ts`, `test/issue.test.ts` |
+| something Jacob does (a key, or an `issue` command) | a method of `Actions` (`src/actions.ts`), which the key's handler in `src/ui/app.tsx` and the command in `src/issue-cmd.ts` both call: never a board write in either | `test/issue-cmd.test.ts`, `test/watch.test.ts` |
 | a new label or reply kind | a constant in `src/labels.ts` (never the name typed out), and the table in `docs/board.md` | `test/labels.test.ts` (that the table names it) |
 | a state file | `src/requests.ts` (a reader and a writer), and the list in `docs/architecture.md` | `test/start.test.ts` |
 | git | `src/git.ts` (`git()`), `src/worktrees.ts`, `src/land.ts` | real git in a temporary repo |

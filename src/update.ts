@@ -29,8 +29,10 @@ import { changedFiles, headOf, isAncestor, keysBetween, mainSha, pin, pinnedLink
 import { alive, clearTrialError, clearUpdate, readStatus, holds, readTrialError, readUpdate, retakeLock, runnerPid, writeUpdate, type Update } from "./requests"
 import { openRunnerTab, stopProcess } from "./start"
 
-/** What only the screen loads: a change to nothing else leaves the runner where it is. */
-export const SCREEN_ONLY = [/^src\/ui\//, /^src\/main\.tsx$/, /^src\/watch\.ts$/, /^src\/actions\.ts$/]
+/** What only the screen loads: a change to nothing else leaves the runner where it is. Not
+ *  src/actions.ts or src/watch.ts, since DEV-334: `issue`, which agents run from the runner's own
+ *  checkout, loads them, so a change to them moves that checkout too. */
+export const SCREEN_ONLY = [/^src\/ui\//, /^src\/main\.tsx$/]
 
 /** Whether a change to these files (repo-relative) touches what the runner loads: its code (src/, but
  *  not the screen's alone), its scripts (bin/, rex/), its packages and settings. Tests, docs and the

@@ -37,3 +37,62 @@ export function parseThread(args: string[]): { since?: string } | string {
   const m = args.join(" ").match(/^--since(?:=|\s+)#?(\d+)$/)
   return m ? { since: m[1]! } : `thread takes only --since <message id>`
 }
+
+/** A command's words and options (`issue list --status todo`, `issue move DEV-3 done --yes`):
+ *  `valued` take a value (`--x v` or `--x=v`; given twice, the values join with a comma), `flags`
+ *  none. A string is the usage error to print. */
+export function parseOptions(args: string[], valued: readonly string[], flags: readonly string[] = []): { words: string[]; opts: Record<string, string>; on: Set<string> } | string {
+  const words: string[] = []
+  const opts: Record<string, string> = {}
+  const on = new Set<string>()
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!
+    const m = a.match(/^--([a-z-]+)(?:=([\s\S]*))?$/)
+    if (!m) {
+      words.push(a)
+      continue
+    }
+    const name = m[1]!
+    if (flags.includes(name)) {
+      if (m[2] !== undefined) return `--${name} takes no value`
+      on.add(name)
+      continue
+    }
+    if (!valued.includes(name)) return `no option --${name}`
+    const v = m[2] ?? args[++i]
+    if (v === undefined) return `--${name} needs a value`
+    opts[name] = opts[name] === undefined ? v : `${opts[name]},${v}`
+  }
+  return { words, opts, on }
+}
+
+/** An issue key as typed (`DEV-12`, `dev-12`, `#12`, `12`), as the store finds it: `DEV-12` or `12`. */
+export const asKey = (k: string) => k.trim().replace(/^#/, "").toUpperCase()
+
+/** `issue needs DEV-n +DEV-a -DEV-b DEV-c`: what to add (a bare key adds) and take off. */
+export function parseNeeds(words: string[]): { add: string[]; remove: string[] } | string {
+  const add: string[] = []
+  const remove: string[] = []
+  for (const w of words.flatMap((w) => w.split(/[,\s]+/)).filter(Boolean)) {
+    const m = w.match(/^([+-]?)(#?\d+|[A-Za-z]+-\d+)$/)
+    if (!m) return `needs takes +DEV-a to add and -DEV-b to take off, not ${w}`
+    ;(m[1] === "-" ? remove : add).push(asKey(m[2]!))
+  }
+  if (!add.length && !remove.length) return "needs takes what to add (+DEV-a) or take off (-DEV-b)"
+  return { add, remove }
+}
+
+/** The statuses `issue move` and `issue list --status` take, by the names Jacob might type. */
+const STATUS_NAMES: Record<string, "backlog" | "todo" | "progress" | "review" | "done" | "canceled"> = {
+  backlog: "backlog",
+  todo: "todo",
+  progress: "progress",
+  "in-progress": "progress",
+  doing: "progress",
+  review: "review",
+  "in-review": "review",
+  done: "done",
+  canceled: "canceled",
+  cancelled: "canceled",
+}
+export const asStatus = (s: string) => STATUS_NAMES[s.trim().toLowerCase().replace(/\s+/g, "-")] ?? null

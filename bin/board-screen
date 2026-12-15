@@ -7,13 +7,8 @@
 #                                (bin/log; a check)
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
-settings="${VB_SETTINGS:-$HOME/.config/vb/settings}"
-setting() { sed -n "s/^$1=//p" "$settings" | tail -1 | sed "s|^~|$HOME|"; }
-url=$(setting board_url); me=${BOARD_CALLER:-$(setting me)}
-callers=$(setting callers_file); callers=${callers:-$HOME/.config/vb/callers.env}
-secret=$(sed -n "s/^$me=//p" "$callers" 2>/dev/null)
-[ -n "$url" ] && [ -n "$secret" ] || { echo "board-screen: no board_url in $settings, or no caller '$me' in $callers" >&2; exit 2; }
-export BOARD_URL="$url" BOARD_TOKEN="$secret" BOARD_CALLER="$me"
+. "$here/bin/board-env"
+board_env board-screen || exit 2
 # The screen runs for hours: a Rex app client named in REX_CLIENT (a popup sets it) may be gone
 # by then, and every rex call would fail with "client target not found". Its rex calls name
 # their session or block instead.

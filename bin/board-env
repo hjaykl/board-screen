@@ -1,0 +1,16 @@
+# Sourced by bin/board-screen and bin/issue: the board this machine uses and the secret of one caller
+# (default: the settings' `me`), found as vb-as finds them: the address in ~/.config/vb/settings
+# (VB_SETTINGS), the secret in its callers file. `board_env` exports BOARD_URL, BOARD_TOKEN and
+# BOARD_CALLER, or says what's missing on stderr (after `$1: `) and fails. Nothing here prints a secret.
+board_env() {
+  _settings="${VB_SETTINGS:-$HOME/.config/vb/settings}"
+  _setting() { sed -n "s/^$1=//p" "$_settings" 2>/dev/null | tail -1 | sed "s|^~|$HOME|"; }
+  _url=$(_setting board_url); _me=${BOARD_CALLER:-$(_setting me)}
+  _callers=$(_setting callers_file); _callers=${_callers:-$HOME/.config/vb/callers.env}
+  _secret=$(sed -n "s/^$_me=//p" "$_callers" 2>/dev/null)
+  if [ -z "$_url" ] || [ -z "$_secret" ]; then
+    echo "${1:+$1: }no board_url in $_settings, or no caller '$_me' in $_callers" >&2
+    return 1
+  fi
+  export BOARD_URL="$_url" BOARD_TOKEN="$_secret" BOARD_CALLER="$_me"
+}

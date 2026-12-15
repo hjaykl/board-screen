@@ -202,7 +202,7 @@ issue stays In Progress. `issue` needs no board secret: it finds its issue from 
 through the queue, then waits a few seconds to say whether the runner did it (or that it is queued,
 when no runner runs).
 
-That command is an agent's only way to the board (DEV-1280), and the brief teaches two more (a resurrected Done issue's agent also learns `issue follow-up`, above):
+Those are an agent's own, about its issue (DEV-1280), and the brief teaches two more (a resurrected Done issue's agent also learns `issue follow-up`, above):
 
 - **`issue thread [--since <id>]`** prints the issue's thread as Markdown: the issue, then each
   message under who wrote it (with `hand-off` or `review: approve` where it is one), when, and its
@@ -217,3 +217,37 @@ That command is an agent's only way to the board (DEV-1280), and the brief teach
 Both work from the reviewer's pane too (as the reviewer). The runner answers each (and `follow-up`) in
 `<state>/answers/<id>.json`, which `issue` prints and deletes; it waits up to 30 s. With no runner,
 `thread` fails and `new` is queued (filed when it starts).
+
+### Jacob's commands, on any issue
+
+`issue` also does what Jacob does on the board (DEV-334), for the lead, a Claude Code session helping
+him, or an agent: hand-written calls to `@vercel/board` got the details wrong (an issue moved to Done
+by its label alone, its task never completed, so what waited on it stayed blocked). Each change goes
+through the screen's own `Actions` (`src/actions.ts`), so it is the same change as the key:
+
+| Command | Is the screen's |
+| --- | --- |
+| `issue list [--status todo,review] [--project p] [--team DEV] [--waiting] [--all]` | the board (open issues unless `--status` or `--all`); `--waiting` is Needs you |
+| `issue show DEV-n` | the thread, with where it is, what it waits on and blocks, its sub-issues and labels |
+| `issue next [--project p]` | Todo with nothing open it waits on and no agent yet, oldest first: the order the runner starts them |
+| `issue new "title" [--body …\|-] [--status backlog\|todo] [--project p] [--team DEV] [--parent DEV-n] [--repo r] [--needs DEV-a,DEV-b]` | `c` (`C` with `--parent`); Backlog unless `--status todo` |
+| `issue edit DEV-n [--title …] [--body …\|-] [--project p\|none] [--repo r\|none] [--parent DEV-n\|none]` | (no key yet) |
+| `issue move DEV-n <status> [--yes]` | `< >` and `/move`: into Done it asks what the screen asks (it still waits on others, its branch has commits not on main) and `--yes` answers yes, dropping those needs; then the runner completes its task and clears up |
+| `issue needs DEV-n +DEV-a -DEV-b` | `B` |
+| `issue cancel DEV-n [--reason …]` | (no key yet): its task is canceled; what waits on it keeps waiting; the runner closes its tab |
+| `issue reply DEV-n "text"\|- [--changes]` | writing in its thread, as Jacob: posted, then sent to its agent if it runs, or bringing back a Done issue's; `--changes` is `x` |
+| `issue send DEV-n "/model opus"` | an agent's own `/command`: typed into its pane by the runner, never posted |
+| `issue assign DEV-n [--profile p]` | `A` (the config's default profile when none is named) |
+| `issue resurrect DEV-n` | `r` on a stopped agent; one that runs is left as it is (the screen would bring its tab into view) |
+
+Each takes `--json` (`{"ok": true, "text": …}`, with the issues where it reads them, or `{"ok":
+false, "error": …}`). A refusal goes to stderr with exit 1, a usage error exit 2. What touches an
+agent (a message, a start, Done's clear-up) waits in the queue for the runner, which `issue` says
+when none runs. `move`, `reply`, `send`, `assign` and `resurrect` list the agents' panes first, as
+the screen does every second, and refuse rather than guess when Rex doesn't answer.
+
+These read and write the board as Jacob, with the screen's credentials: `bin/issue` finds them as
+`bin/board-screen` does (`bin/board-env`: `~/.config/vb/settings`, or `VB_SETTINGS`, and its callers
+file), unless `BOARD_URL` and `BOARD_TOKEN` are set. The agents' commands above need neither. `issue
+new` is the agent's in an issue's worktree (on `issue-<n>`) or an issue's agent's or reviewer's pane,
+and Jacob's anywhere else.

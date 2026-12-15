@@ -20,7 +20,9 @@ test("what touches the runner: its code, scripts and packages; not the screen al
   expect(touchesRunner(["rex/agents.lua"])).toBe(true)
   expect(touchesRunner(["package.json"])).toBe(true)
   expect(touchesRunner(["package-lock.json"])).toBe(true)
-  expect(touchesRunner(["src/ui/app.tsx", "src/main.tsx", "src/watch.ts", "src/actions.ts"])).toBe(false)
+  expect(touchesRunner(["src/ui/app.tsx", "src/main.tsx"])).toBe(false)
+  expect(touchesRunner(["src/actions.ts"])).toBe(true) // `issue` loads it, from the runner's checkout (DEV-334)
+  expect(touchesRunner(["src/watch.ts"])).toBe(true)
   expect(touchesRunner(["README.md", "test/runner.test.ts", ".board/worktree-setup"])).toBe(false)
   expect(touchesRunner(["src/ui/app.tsx", "src/land.ts"])).toBe(true)
   expect(touchesRunner([])).toBe(false)
@@ -29,8 +31,8 @@ test("what touches the runner: its code, scripts and packages; not the screen al
   expect(touchesScreen(["bin/issue", "README.md", "test/x.test.ts"])).toBe(false)
 })
 
-// The screen-only list must be true: nothing the runner (or its supervisor) imports is in it, or a
-// change to it would never reach the runner.
+// The screen-only list must be true: nothing the runner (or its supervisor, or `issue`, which agents
+// run from the runner's checkout) imports is in it, or a change to it would never reach the runner.
 test("nothing the runner loads is in the screen-only list", () => {
   const root = resolve(import.meta.dir, "..")
   const seen = new Set<string>()
@@ -48,6 +50,7 @@ test("nothing the runner loads is in the screen-only list", () => {
   }
   walk(join(root, "src/runner-main.ts"))
   walk(join(root, "src/supervise.ts"))
+  walk(join(root, "src/issue-main.ts"))
   const loaded = [...seen].map((f) => relative(root, f))
   expect(loaded).toContain("src/runner.ts")
   expect(loaded).toContain("src/runner/context.ts")

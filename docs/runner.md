@@ -76,8 +76,8 @@ The first start makes it at `main`. Each gets its packages from the repo's `.boa
 
 **Onto new code after a merge.** Every 30 s it looks at `main`. When `main` has moved past what it
 runs and the change touches what the runner loads (`src/`, `bin/`, `rex/`, the package files; not
-the screen alone: `src/ui/`, `src/main.tsx`, `src/watch.ts`, `src/actions.ts`; `src/update.ts` has the rule, and a test
-walks the runner's imports to keep it true), it waits for an idle moment (no merge, start or reply in
+the screen alone: `src/ui/`, `src/main.tsx`; `src/update.ts` has the rule, and a test
+walks the imports of the runner and of `issue`, which agents run from its checkout, to keep it true), it waits for an idle moment (no merge, start or reply in
 flight, nothing queued), checks the new commit out in its other worktree and starts it beside itself
 in a new tab, on trial:
 

@@ -22,6 +22,7 @@ Object.assign(process.env, {
   BOARD_REX_AGENTS: join(root, "rex-agents"), // none: the dotfiles' agents library (src/dotfiles.ts)
   BOARD_URL: "http://127.0.0.1:9/api/board", // nothing listens: a test's store never reaches the board
   BOARD_TOKEN: "test",
+  VB_SETTINGS: join(root, "vb-settings"), // none: bin/issue and bin/board-screen find no board of Jacob's (DEV-334)
 })
 
 // Rex and Hunk are faked by the tests that use them; a call that slips through fails, loudly.

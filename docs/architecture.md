@@ -49,7 +49,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **Supervisor** | `src/supervise.ts`, `src/start.ts` | `start.ts` opens the runner's tab, stops and restarts it; the tab runs the runner under `supervise.ts`, which starts it again after a crash, with back-off, and gives up after three. |
 | **Self-update** | `src/update.ts`, `src/checkout.ts` | The runner runs from its own pinned checkout and moves itself to new code after a merge, on trial. |
 | **Log** | `src/log.ts`, `Store.log*`, `src/log-export.ts`, `src/runner/log-export.ts`, `bin/log`, `src/log-main.ts`, `src/ui/use-log.ts` | The daily log ([log.md](log.md)): a thread a day in the log channel, its entries, a day as Markdown (pure); the export of a day to a git repo, nightly by the runner; `log`, Jacob's command for it, which posts to the board as him; `n` in the screen. |
-| **`issue`** | `bin/issue`, `src/issue-main.ts`, `src/issue-args.ts` | The agents' only way to the board: `ready`, `thread`, `new`, `follow-up`; and `runner start|restart`. It holds no board secret: it queues a request and waits for the answer. |
+| **`issue`** | `bin/issue`, `src/issue-main.ts`, `src/issue-args.ts`, `src/issue-cmd.ts` | The board from a shell. An agent's own commands about its issue (`ready`, `thread`, `new`, `follow-up`; `runner start\|restart`) hold no board secret: they queue a request and wait for the answer. Jacob's (`list`, `show`, `next`, `new`, `edit`, `move`, `needs`, `cancel`, `reply`, `send`, `assign`, `resurrect`, `src/issue-cmd.ts`, DEV-334) read and write the board with the screen's credentials, through the screen's `Actions`, so each is the same change as its key ([agents.md](agents.md#jacobs-commands-on-any-issue)). |
 
 Pure modules decide and impure ones do: `model`, `starting`, `stuck`, `turns`, `review`, `events`,
 `resurrect`, `leftover`, `thread`, `notes`, `approval`, `log` and `issue-args` take facts and return answers or text, and carry
@@ -124,7 +124,7 @@ label the board refuses goes back to what it was. `forGood` tells the two kinds 
 
 | From | Kinds |
 | --- | --- |
-| the screen | `assign` (start an agent now), `send` (a message), `command` (a `/command` for the agent), `resurrect`, `review` (`R`), `approve` (`a`), `clearUp` (Done) |
+| the screen, and Jacob's `issue` commands | `assign` (start an agent now), `send` (a message), `command` (a `/command` for the agent), `resurrect`, `review` (`R`), `approve` (`a`), `clearUp` (Done) |
 | an agent's `issue` | `ready`, `thread`, `file` (`issue new`), `followUp` |
 
 An agent's requests are each answered in `answers/<id>.json` (what was done, or why not), which
@@ -182,7 +182,7 @@ These are used by path or name, unversioned, so a rename there breaks the runner
 | the `agent_spawn` action | `~/.config/rex/agents/init.lua` | `src/agents.ts` |
 | `hunk-open`, honouring `HUNK_AGENT` and `REX_SESSION` | `~/.bin/hunk-open` | `src/actions.ts` (`gd`) |
 | the popup (`cmd+j`) and `issue runner start --wait` at Rex's start | `~/.config/rex/init.lua` | starts the screen and the runner |
-| `vb-as`'s settings and callers file | `~/.config/vb/` | `bin/board-screen` (the screen and the runner; `bin/issue` needs neither) |
+| `vb-as`'s settings and callers file | `~/.config/vb/` | `bin/board-env`, for `bin/board-screen` (the screen and the runner) and `bin/issue`'s commands for Jacob (an agent's own need neither) |
 
 **Checked when the runner starts** (DEV-10490, `src/dotfiles.ts`): the first four rows, by name (lib.lua
 loads and has those functions, through `rex/needs.lua`; cli.lua has those commands; Rex offers the
@@ -203,16 +203,17 @@ dotfiles and board-screen land separately. That fallback goes once the dotfiles 
 ## What the runner loads, and why it matters
 
 The runner restarts itself onto new code only when a merge changes something it loads:
-`src/`, `bin/`, `rex/` and the package files, but not the screen's own (`src/ui/`, `src/main.tsx`,
-`src/watch.ts`, `src/actions.ts`). `touchesRunner` in `src/update.ts` has the rule and `test/update.test.ts` walks the
-runner's imports to keep it true. So:
+`src/`, `bin/`, `rex/` and the package files, but not the screen's own (`src/ui/`, `src/main.tsx`).
+`src/watch.ts` and `src/actions.ts` count since DEV-334: `issue`, which agents run from the runner's
+checkout, loads them. `touchesRunner` in `src/update.ts` has the rule and `test/update.test.ts` walks the
+imports of the runner and of `issue` to keep it true. So:
 
-- a module the runner imports must not import from `src/ui/`, `src/main.tsx`, `src/watch.ts` or `src/actions.ts`;
+- a module the runner or `issue` imports must not import from `src/ui/` or `src/main.tsx`;
 - a new top-level folder the runner loads must be added to the rule.
 
 ## Tests
 
-`npm test` runs `bun test` (41 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
+`npm test` runs `bun test` (42 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
 process of its own because `src/ui/theme.ts` reads the variable once, on load. Both run with no
 network, no Rex and none of your folders: `test/preload.ts` (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex` and `hunk-open` on the PATH that fail loudly. `src/guard.ts`
@@ -234,6 +235,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `agents.test.ts` | an agent's session file and live steps, from transcripts as Claude Code and pi write them |
 | `issue-cli.test.ts` | `bin/issue` as a process, against a runner over the fake board |
 | `log-cli.test.ts`, `log-export.test.ts` | `log` over the fake board, and the export with real git in a temporary folder; the runner's nightly export |
+| `issue-cmd.test.ts` | Jacob's `issue` commands over the fake board, through `Actions`; a move to Done followed through a runner's look |
 | `writes.test.ts` | a write the board doesn't take: which are for good, trying again, taking a label back, and what the runner does |
 | `runner.test.ts` | turns, the queue, the lock, picking a Rex session. Runner tests drive a look with `look(rows, now)` (or take the agents with `see(rows)` and call one step), never the runner's privates |
 | `review.test.ts`, `hooks.test.ts`, `done.test.ts`, `issue.test.ts` | the runner end to end over the fake board and fake Rex (`RunnerDeps`): reviews; worktree setup; Done and clear-up; `issue thread|new` |

@@ -123,6 +123,11 @@ export class Store {
     return out.sort((a, b) => a.name.localeCompare(b.name))
   }
 
+  /** Every label on a root (`issue show`). */
+  labelsOf(id: string): Record<string, string> {
+    return { ...this.roots.get(id)?.labels }
+  }
+
   labelOf(id: string, key: string): string | null {
     return this.roots.get(id)?.labels?.[key] ?? null
   }

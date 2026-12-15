@@ -12,8 +12,8 @@ const CLI = join(import.meta.dir, "../bin/issue")
 const temp = (name: string) => mkdtempSync(join(tmpdir(), `${name}-`))
 
 /** `issue …` run to its end: in `cwd`, in the pane `block` when given, with `stdin` to read. */
-async function issue(dir: string, args: string[], o: { block?: string; cwd?: string; stdin?: string } = {}) {
-  const p = Bun.spawn([CLI, ...args], { cwd: o.cwd ?? dir, env: { ...process.env, BOARD_SCREEN_STATE: dir, REX_BLOCK: o.block ?? "" }, stdin: new Blob([o.stdin ?? ""]), stdout: "pipe", stderr: "pipe" })
+async function issue(dir: string, args: string[], o: { block?: string; cwd?: string; stdin?: string; env?: Record<string, string> } = {}) {
+  const p = Bun.spawn([CLI, ...args], { cwd: o.cwd ?? dir, env: { ...process.env, BOARD_SCREEN_STATE: dir, REX_BLOCK: o.block ?? "", ...o.env }, stdin: new Blob([o.stdin ?? ""]), stdout: "pipe", stderr: "pipe" })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
   return { out: out.trim(), err: err.trim(), code }
 }
@@ -117,4 +117,14 @@ test("asked wrongly, it says how to ask and queues nothing", async () => {
   }
   expect(await issue(dir, ["--help"])).toMatchObject({ code: 0, out: expect.stringContaining("issue thread [--since <id>]") })
   expect(existsSync(join(dir, "queue"))).toBe(false)
+}, 30000)
+
+// DEV-334: Jacob's commands read the board as the screen does, with credentials bin/issue finds in
+// ~/.config/vb (VB_SETTINGS, none under test); without them they say so and touch nothing.
+test("Jacob's commands with no board to reach say so; an agent's new still goes to the runner", async () => {
+  const dir = temp("issue-cli")
+  const none = { env: { BOARD_URL: "", BOARD_TOKEN: "" } }
+  for (const args of [["list"], ["move", "DEV-1", "done"]]) expect(await issue(dir, args, none)).toMatchObject({ code: 1, err: expect.stringContaining("issue: no board to reach") })
+  expect(await issue(dir, ["new", "More"], { ...none, block: "block:a" })).toMatchObject({ code: 0, out: expect.stringContaining("it's filed when it starts") })
+  expect(await issue(dir, ["--help"])).toMatchObject({ code: 0, out: expect.stringContaining("issue move DEV-n backlog|todo|progress|review|done [--yes]") })
 }, 30000)

@@ -1,4 +1,8 @@
-// The agents' side of the board (bin/issue): an agent says what it has done to its issue.
+// `issue` (bin/issue): the board from a shell. Two sides:
+//
+// The agents' own, about the issue they work on (its pane, $REX_BLOCK, the issue's rex.block, else
+// its branch issue-<n>). These never talk to the board: they ask the runner through the queue
+// (src/requests.ts), wait a little for its answer (answers/<id>.json) and print that.
 //   issue ready "what changed"   the work is finished: the summary is posted to the issue's thread
 //                                and the issue moves to In Review (`-` reads the summary from stdin)
 //   issue thread [--since <id>]  prints the issue's thread as Markdown, each message under who wrote
@@ -15,15 +19,23 @@
 //                                checkout (when the screen says it's failing, or it gave up)
 //   issue runner start [--wait]  starts the runner when none runs (Rex's config runs it, with --wait,
 //                                when the Rex server starts: it waits up to a minute for Rex to answer)
-// It never talks to the board itself (agents have no board secret): it asks the runner through the
-// queue (src/requests.ts), then waits a little for its answer (answers/<id>.json) and prints that.
-// Its issue is the one whose agent runs in this pane ($REX_BLOCK, the issue's rex.block), else its branch issue-<n>.
+//
+// Jacob's (DEV-334): list, show, next, new (outside an agent's worktree and pane), edit, move,
+// needs, cancel, reply, send, assign, resurrect, in src/issue-cmd.ts, through the screen's own
+// Actions. These read and write the board as Jacob, with the screen's credentials (bin/issue finds
+// them as bin/board-screen does), and leave the runner what touches an agent, as the screen does.
 
 import { execFileSync } from "node:child_process"
 import { existsSync, rmSync } from "node:fs"
+import { Actions, type Eyes } from "./actions"
+import { loadConfig } from "./config"
 import { parseNew, parseThread } from "./issue-args"
+import { isJacobCommand, jacob, NEEDS_PANES, USAGE_JACOB, type JacobCommand } from "./issue-cmd"
+import { REVIEW_BLOCK, REX_BLOCK } from "./labels"
 import { enqueue, readDown, runnerPid, takeAnswer, type Request } from "./requests"
 import { ensureRunner, restartRunner, RUNNER_SESSION, waitForRex } from "./start"
+import { Store } from "./store"
+import { Watcher } from "./watch"
 
 const USAGE = [
   'usage: issue ready "what changed"   (or: issue ready - < summary.md)',
@@ -32,6 +44,8 @@ const USAGE = [
   '       issue follow-up "what\'s left"   (a Done issue\'s work that needs another landing; `-` reads stdin)',
   "       issue runner restart",
   "       issue runner start [--wait]",
+  "Jacob's, on any issue:",
+  USAGE_JACOB,
 ].join("\n")
 const die = (why: string, code = 1): never => {
   console.error(`issue: ${why}`)
@@ -51,6 +65,66 @@ const [cmd, ...rest] = process.argv.slice(2)
 if (cmd === "-h" || cmd === "--help" || cmd === "help") {
   console.log(USAGE)
   process.exit(0)
+}
+
+/** The board as the screen holds it, read as Jacob; dies when bin/issue found no credentials. */
+async function board(): Promise<{ store: Store; config: ReturnType<typeof loadConfig> }> {
+  if (!process.env.BOARD_URL || !process.env.BOARD_TOKEN) die("no board to reach: bin/issue reads its address and Jacob's caller from ~/.config/vb (VB_SETTINGS), as bin/board-screen does, and found none")
+  let config: ReturnType<typeof loadConfig>
+  try {
+    config = loadConfig()
+  } catch (err) {
+    throw die((err as Error).message)
+  }
+  const store = new Store(config.teams)
+  try {
+    await store.load()
+  } catch (err) {
+    die(`couldn't read the board at ${process.env.BOARD_URL}: ${(err as Error).message}`)
+  }
+  return { store, config }
+}
+
+/** Runs one of Jacob's commands (src/issue-cmd.ts) and exits with its answer. */
+async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnType<typeof board>>): Promise<never> {
+  const json = args.includes("--json")
+  const { store, config } = held ?? (await board())
+  const said: string[] = []
+  const watcher = new Watcher(store)
+  let noPanes: string | null = null
+  if (NEEDS_PANES.includes(c)) {
+    await watcher.look()
+    noPanes = watcher.error
+  }
+  const eyes: Eyes = { say: (why) => void said.push(why), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, moved) => watcher.startNote(i, moved) }
+  const r = await jacob(c, args.filter((a) => a !== "--json"), { store, actions: new Actions(store, eyes), eyes, config, said, noPanes, json, stdin: () => Bun.stdin.text() })
+  store.stop()
+  if (r.code === 0) console.log(r.out)
+  else console.error(r.code === 2 || json ? r.out : `issue: ${r.out}`)
+  // What touches an agent, or Done's clear-up, waits in the queue for the runner.
+  if (r.code === 0 && !["list", "show", "next", "todo"].includes(c) && runnerPid() === null) console.error("issue: the board's runner isn't running, so what it does next (starting, sending, clearing up) waits: `issue runner start` starts it")
+  process.exit(r.code)
+}
+
+/** Whether `issue new` here is an agent filing from its issue: in an issue's worktree (its branch), or
+ *  in the pane of an issue's agent or reviewer. Anywhere else it's Jacob's. */
+if (isJacobCommand(cmd) && cmd !== "new") await asJacob(cmd, rest)
+// Without the board to ask (no credentials, or it can't be read), it's the agent's, as it always was.
+if (cmd === "new" && !branchIssue() && process.env.BOARD_URL && process.env.BOARD_TOKEN) {
+  const held = await (async () => {
+    try {
+      const config = loadConfig()
+      const store = new Store(config.teams)
+      await store.load()
+      return { store, config }
+    } catch {
+      return null
+    }
+  })()
+  const block = process.env.REX_BLOCK
+  const agents = !!block && !!held?.store.issues().some((i) => held.store.labelOf(i.id, REX_BLOCK) === block || held.store.labelOf(i.id, REVIEW_BLOCK) === block)
+  if (held && !agents) await asJacob("new", rest, held)
+  held?.store.stop()
 }
 if (cmd === "runner") {
   const sub = rest.join(" ")

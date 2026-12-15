@@ -13,14 +13,14 @@ import { join } from "node:path"
 import { focus, mySession, hasTab, type AgentRow } from "./agents"
 import { verdictMark } from "./events"
 import { answered } from "./leftover"
-import { andList, branchOf, cantMove, hisReview, parentBranch, parentCantMove, repoOf, subIssues, type Issue, type Status, type Team } from "./model"
+import { andList, branchOf, cantMove, hisReview, inLoop, parentBranch, parentCantMove, repoOf, subIssues, type Issue, type Status, type Team } from "./model"
 import { enqueue } from "./requests"
 import { onWrite, parseResume, type Choice } from "./resurrect"
 import { cantReview, stageAfter, stagesOf } from "./review"
 import type { Store } from "./store"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
-import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KIND, KINDS, PARENT, REPO, RESUME, REVIEW, REVIEW_BLOCK, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KIND, KINDS, PARENT, PROJECT, REPO, RESUME, REVIEW, REVIEW_BLOCK, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
 
 /** What Actions asks of whoever watches the agents' panes, and where it says what went wrong: the
  *  screen's Watcher (src/watch.ts), or `issue`'s one look (src/issue-main.ts), which prints it. */
@@ -223,17 +223,44 @@ export class Actions {
     return this.store.createIssue(p ? p.team : o.team, title, labels, o.needs?.length ? { needs: o.needs } : {})
   }
 
-  /** Changes an issue's title or description (`issue edit`): its task's text, first line the title. */
-  async edit(issue: Issue, o: { title?: string; body?: string }): Promise<Outcome> {
+  /** Changes an issue (`issue edit`): its title or description (its task's text, the first line the
+ *  title), and its project, repo and parent labels (null takes one off). A parent that is the issue
+ *  or under it is refused, since it would loop (inLoop). */
+  async edit(issue: Issue, o: { title?: string; body?: string; project?: string | null; repo?: string | null; parent?: Issue | null }): Promise<Outcome> {
     const title = (o.title ?? issue.title).trim()
     const body = (o.body ?? issue.body).trim()
     if (!title) return { refused: `${issue.key} needs a title` }
-    try {
-      await this.store.edit(issue.id, body ? `${title}\n\n${body}` : title)
-    } catch (err) {
-      return { refused: `${issue.key} didn't change: ${whyOf(err)}` }
+    if (o.parent && inLoop({ ...issue, parent: o.parent.id }, new Map(this.store.issues().map((i) => [i.id, i])))) return { refused: `${o.parent.key} can't be ${issue.key}'s parent: it is ${o.parent.id === issue.id ? "the issue itself" : "under it"}` }
+    const said: string[] = []
+    const texted = o.title !== undefined || o.body !== undefined
+    if (texted) {
+      try {
+        await this.store.edit(issue.id, body ? `${title}\n\n${body}` : title)
+      } catch (err) {
+        return { refused: `${issue.key} didn't change: ${whyOf(err)}` }
+      }
+      said.push(o.title !== undefined && title !== issue.title ? `titled "${title}"` : "its description changed")
     }
-    return { text: `${issue.key} is now: ${title}` }
+    const set: Record<string, string> = {}
+    const unset: Label[] = []
+    const labels: [Label, string | null | undefined, string][] = [
+      [PROJECT, o.project, "project"],
+      [REPO, o.repo, "repo"],
+      [PARENT, o.parent === undefined ? undefined : (o.parent?.id ?? null), "parent"],
+    ]
+    for (const [k, v, name] of labels) {
+      if (v === undefined) continue
+      if (v === null) unset.push(k), said.push(`no ${name}`)
+      else (set[k] = v), said.push(`${name} ${k === PARENT ? o.parent!.key : v}`)
+    }
+    if (Object.keys(set).length || unset.length) {
+      try {
+        await this.store.label(issue.id, set, unset)
+      } catch (err) {
+        return { refused: `${issue.key}${texted ? "'s text changed, but" : ""} its labels didn't change: ${whyOf(err)}` }
+      }
+    }
+    return said.length ? { text: `${issue.key}: ${said.join(", ")}` } : { refused: "nothing to change: give --title, --body, --project, --repo or --parent" }
   }
 
   /** Cancels an issue (`issue cancel`): its task is canceled, so it never completes, and what waits on

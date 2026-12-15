@@ -255,6 +255,28 @@ for (const [name, world] of Object.entries(boards))
       expect(w.store.issues()).toEqual([]) // nor an issue
     })
 
+    test("the log: a deleted day's thread is started again, once for two writers, and its later entries are seen (DEV-12668)", async () => {
+      const w = world()
+      const other = w.fake ? w.store : Object.assign(new Store([DEV, HOME]), { team: w.team }) // a second writer, as `log` beside the screen
+      const del = async (id: string) => {
+        if (w.fake) w.fake.roots.set(id, { ...w.fake.roots.get(id)!, deleted: true, labels: {}, text: "" })
+        else await w.team.delete(id)
+      }
+      await w.store.logEntry("log", "2026-12-15", "lost", { entry: "note" })
+      const first = (await w.store.logDay("log", "2026-12-15"))!
+      await del(first.id)
+      expect(await w.store.logDay("log", "2026-12-15")).toBeNull()
+      await w.store.logEntry("log", "2026-12-15", "after", { entry: "note" })
+      await other.logEntry("log", "2026-12-15", "and more", { entry: "note" })
+      const second = (await w.store.logDay("log", "2026-12-15"))!
+      expect(second.id).not.toBe(first.id)
+      expect(second).toMatchObject({ labels: { kind: "log", day: "2026-12-15" }, text: "Log · Tuesday 15 December 2026" })
+      expect((await w.store.logEntries("log", "2026-12-15"))!.map((m) => m.text)).toEqual(["after", "and more"])
+      await del(second.id) // and again
+      await w.store.logEntry("log", "2026-12-15", "third time", { entry: "note" })
+      expect((await w.store.logEntries("log", "2026-12-15"))!.map((m) => m.text)).toEqual(["third time"])
+    })
+
     test("the log: a day's entries are read past one page", async () => {
       const w = world()
       for (let n = 0; n < 205; n++) await w.store.logEntry("log", "2026-12-15", `entry ${n}`, { entry: "note" })

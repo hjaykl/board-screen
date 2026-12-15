@@ -4,22 +4,23 @@
 // changed, so an edit to the file is overwritten. The runner exports the last week every night
 // (src/runner/log-export.ts); `log --export` does one day by hand.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { LogConfig } from "./config"
 import { git } from "./git"
 import { logMarkdown, toEntry, type LogEntry } from "./log"
 import type { Store } from "./store"
 
-/** What exporting a day did: wrote its file (and committed it), found it as it was, or found nothing
- *  logged that day (no file). */
-export type Exported = "wrote" | "same" | "nothing"
+/** What exporting a day did: wrote its file (and committed it), found it as it was, removed the file
+ *  of a day whose entries were all deleted since (and committed that), or found nothing logged that
+ *  day and no file. */
+export type Exported = "wrote" | "same" | "removed" | "nothing"
 
 /** Exports one day of the log to `folder`. Throws when the board can't be read or git fails. */
 export async function exportDay(store: Store, log: Pick<LogConfig, "channel">, folder: string, day: string): Promise<Exported> {
   const replies = await store.logEntries(log.channel, day)
   const entries = (replies ?? []).map(toEntry).filter((e): e is LogEntry => e !== null)
-  if (!entries.length) return "nothing"
+  if (!entries.length) return (await removeDay(folder, day)) ? "removed" : "nothing"
   return (await writeDay(folder, day, logMarkdown(day, entries))) ? "wrote" : "same"
 }
 
@@ -34,6 +35,22 @@ export async function writeDay(folder: string, day: string, markdown: string): P
   if (changed) writeFileSync(file, markdown)
   if (!(await git(folder, ["rev-parse", "--show-toplevel"]).catch(() => null))) await git(folder, ["init", "--quiet"])
   if (!(await git(folder, ["status", "--porcelain", "--", name]))) return changed
+  await git(folder, ["add", "--", name])
+  await git(folder, ["commit", "--quiet", "--message", `log: ${day}`, "--", name])
+  return true
+}
+
+/** Removes `<folder>/<day>.md` and commits that, for a day with nothing logged any more: a day whose
+ *  entries were all deleted keeps no file (DEV-12668). Only that file is committed. True when it was
+ *  there (or was removed before and never committed: a commit that failed is made now). */
+async function removeDay(folder: string, day: string): Promise<boolean> {
+  if (!existsSync(folder)) return false
+  const name = `${day}.md`
+  const file = join(folder, name)
+  const had = existsSync(file)
+  if (had) rmSync(file)
+  if (!(await git(folder, ["rev-parse", "--show-toplevel"]).catch(() => null))) return had
+  if (!(await git(folder, ["status", "--porcelain", "--", name]))) return had
   await git(folder, ["add", "--", name])
   await git(folder, ["commit", "--quiet", "--message", `log: ${day}`, "--", name])
   return true

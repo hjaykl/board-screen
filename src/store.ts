@@ -386,15 +386,25 @@ export class Store {
     return roots.sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0] ?? null
   }
 
-  /** Posts an entry in a day's thread, starting the thread with the day's first. The thread is posted
-   *  with the day's key, so two writers starting it at once make one. `key` makes the entry's own post
-   *  idempotent. Throws a WriteError. */
+  /** Posts an entry in a day's thread, starting the thread with the day's first. `key` makes the
+   *  entry's own post idempotent. Throws a WriteError. */
   async logEntry(channel: string, day: string, text: string, labels: Record<string, string>, key: string = crypto.randomUUID()): Promise<MessageView> {
     return this.write("couldn't log it", async () => {
-      const r = dayRoot(day)
-      const root = (await this.logDay(channel, day)) ?? (await this.team.post(channel, { text: r.text, labels: r.labels, id: r.key }))
+      const root = (await this.logDay(channel, day)) ?? (await this.startDay(channel, day))
       return this.team.reply(root.id, { text, labels, id: key })
     })
+  }
+
+  /** Starts a day's thread, posted with the day's key so two writers starting it at once make one.
+   *  When the thread that key made was deleted, the board hands that one back, and an entry replied to
+   *  it would be lost from the day (DEV-12668): a fresh thread is started then, with a key named after
+   *  the deleted one, so two writers still make one. */
+  private async startDay(channel: string, day: string): Promise<MessageView> {
+    const r = dayRoot(day)
+    let root = await this.team.post(channel, { text: r.text, labels: r.labels, id: r.key })
+    for (let n = 0; root.deleted && n < DAY_RESTARTS; n++) root = await this.team.post(channel, { text: r.text, labels: r.labels, id: `${r.key}-after-${root.id}` })
+    if (root.deleted) throw new Error(`the log's thread for ${day} was deleted each time it was started`)
+    return root
   }
 
   /** Every reply of a day's thread, oldest first; null when nothing was logged that day. */
@@ -411,6 +421,10 @@ export class Store {
     return out
   }
 }
+
+/** How many deleted threads of a day the log starts again after before it gives up: past one or two,
+ *  someone is deleting them on purpose. */
+const DAY_RESTARTS = 5
 
 /** How many of a day's entries one read of the board takes. */
 const LOG_PAGE = 200

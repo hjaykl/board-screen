@@ -220,7 +220,7 @@ export class FakeBoard implements Client {
     this.check("post")
     const o = typeof input === "string" ? { text: input } : input
     const had = o.id ? this.keys.get(`post ${o.id}`) : undefined
-    if (had) return had
+    if (had) return this.roots.get(had.id) ?? had // as it is now: deleted since, the board gives its tombstone
     const id = String(this.nextId++)
     const m = view(id, { channel, text: o.text, labels: o.labels ?? {}, createdAt: new Date().toISOString() })
     this.roots.set(id, m)

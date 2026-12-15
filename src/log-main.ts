@@ -45,7 +45,9 @@ export async function runLog(argv: string[], store: Store, log: LogConfig, w: Lo
       if (!log.export) return die('the config names no folder to export to: add "log": { "export": "~/Notes/log" }')
       const day = a.day ?? today
       const did = await exportDay(store, log, log.export, day)
-      w.out(`log: ${did === "nothing" ? `nothing was logged on ${day}` : `${did === "wrote" ? "wrote" : "already had"} ${join(log.export, `${day}.md`)}`}\n`)
+      const file = join(log.export, `${day}.md`)
+      const said = { nothing: `nothing was logged on ${day}`, removed: `nothing is logged on ${day} any more: removed ${file}`, wrote: `wrote ${file}`, same: `already had ${file}` }
+      w.out(`log: ${said[did]}\n`)
       return 0
     }
     const raw = a.stdin ? await w.stdin() : (a.text ?? w.editor())

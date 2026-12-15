@@ -36,7 +36,8 @@ export function exportLog(c: Ctx, now = Date.now()) {
     const wrote: string[] = []
     for (let k = 1; k <= EXPORT_DAYS; k++) {
       const day = daysBefore(today, k)
-      if ((await exportDay(c.store, log, folder, day)) === "wrote") wrote.push(day)
+      const did = await exportDay(c.store, log, folder, day)
+      if (did === "wrote" || did === "removed") wrote.push(day)
     }
     return wrote
   })()

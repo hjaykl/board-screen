@@ -11,7 +11,7 @@ a team's channel, since the log's threads aren't issues):
 
 | Thing | Is |
 | --- | --- |
-| a day | a thread labelled `kind=log`, `day=2026-12-15`, its text `Log · Tuesday 15 December 2026`. Whoever logs the day's first entry starts it, posted with the key `log-<day>`, so two writers at once make one |
+| a day | a thread labelled `kind=log`, `day=2026-12-15`, its text `Log · Tuesday 15 December 2026`. Whoever logs the day's first entry starts it, posted with the key `log-<day>`, so two writers at once make one. If that thread was deleted, the next entry starts a fresh one, keyed `log-<day>-after-<deleted id>` (DEV-12668) |
 | an entry | a reply in its day's thread labelled `entry=note\|meeting\|decision\|done\|summary`, and `project=<slug>` when it belongs to one; `author=<profile>` when an agent wrote it |
 
 A day is Jacob's local day, so a note at 00:30 goes in the new day's thread. His words are never
@@ -74,7 +74,7 @@ holds 10,000 characters, so the export gives `grep` and a copy off the board.
 
 One line per entry, so `grep decision ~/Notes/log/*` finds it with its day in the file's name; a long
 entry's further lines are indented under it. Deleted entries are left out, and a day with nothing
-logged has no file.
+logged has no file: when a day's entries were all deleted, its file is removed and that committed.
 
 **Nightly**, the runner exports it (`src/runner/log-export.ts`): its first look of each day writes the
 week before (yesterday back to seven days ago), so an entry added to a past day late, or a night the

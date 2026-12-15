@@ -114,3 +114,24 @@ test("the export skips deleted and empty replies, and a day with only those is n
   expect(await exportDay(store, LOG, folder, "2026-12-15")).toBe("wrote")
   expect(readFileSync(join(folder, "2026-12-15.md"), "utf8")).not.toContain("gone")
 })
+
+test("a day whose entries were all deleted loses its file, and the removal is committed (DEV-12668)", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "board-notes-"))
+  gitIn(repo, "init", "--quiet")
+  writeFileSync(join(repo, "todo.md"), "mine")
+  gitIn(repo, "add", "todo.md") // staged by Jacob: not the export's to commit
+  const folder = join(repo, "log")
+  const config = { ...LOG, export: folder }
+  const store = new FakeStore()
+  const a = await store.logEntry("log", "2026-12-15", "first", { entry: "note" })
+  const b = await store.logEntry("log", "2026-12-15", "second", { entry: "note" })
+  expect(await exportDay(store, LOG, folder, "2026-12-15")).toBe("wrote")
+  store.put({ ...a, deleted: true, version: a.version + 1000 }, { ...b, deleted: true, version: b.version + 1000 })
+  expect((await log(["--export"], { store, config })).out).toBe(`log: nothing is logged on 2026-12-15 any more: removed ${folder}/2026-12-15.md\n`)
+  expect(existsSync(join(folder, "2026-12-15.md"))).toBe(false)
+  expect(gitIn(repo, "log", "--format=%s")).toBe("log: 2026-12-15\nlog: 2026-12-15")
+  expect(gitIn(repo, "status", "--porcelain")).toBe("A  todo.md")
+  expect(await exportDay(store, LOG, folder, "2026-12-15")).toBe("nothing") // once
+  expect(await exportDay(store, LOG, join(repo, "never"), "2026-12-15")).toBe("nothing") // no folder: none made
+  expect(existsSync(join(repo, "never"))).toBe(false)
+})

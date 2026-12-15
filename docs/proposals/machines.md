@@ -50,13 +50,16 @@ means the tab is gone. With two runners, every agent on the other machine looks 
 | a blocker's commits in a brief (`blockerWork`, `starts.ts`) | Reads the landed commit from the local repo, where it isn't until a fetch. |
 | self-update (`src/update.ts`) | Watches **local** main of the runner's repo, which moves only when this machine lands. The MacBook's runner would never update itself. |
 | the screen (`src/watch.ts`, `src/agents.ts`, `src/actions.ts`) | Live state and steps come from this machine's Rex and session files. `gt` focuses a local block, and `gd` runs `hunk-open` on a local worktree. The diff size reads a local worktree. The runner's health is a file (`runner.json`). |
+| the screen's checks before a request (`src/actions.ts`) | `Actions` decides from local Rex and local git before it calls `enqueue`, so for another machine's issue the request is never made. A message: the pane isn't listed, so `onWrite` gives `ask`, `write` returns "stopped", nothing is queued, and Jacob is offered a resurrect of a live agent. `R`: `worktrees.work` finds no local branch, so it's refused as "nothing to review yet". A command (`/model`): refused as "no running agent" (`watcher.running`). Move to Done: `unmerged` returns null for a missing branch, so the "commits not on main" question is skipped without a word. |
 
 What already works across machines:
 
 - **Rex block IDs are UUIDs**, so one machine never mistakes another's pane for its own.
-- **A project's `agents` count is mostly label-based.** `atWork` counts an In Progress issue with a
-  `rex.block` until it's `stuck=gone`, and `reviewing` is the `review.block` label. Once only the
-  owner judges `gone`, the count is right on every machine.
+- **A project's `agents` count is partly label-based.** `atWork` counts an In Progress issue with a
+  `rex.block` until it's `stuck=gone`, and `reviewing` is the `review.block` label. What isn't on
+  the board yet is a start in progress: a worker being set up stays in Todo and counts only through
+  the in-memory `c.starts`, a reviewer through `c.reviewStarts`, for minutes while `npm ci` runs.
+  Section 3 adds labels for both.
 - **Replies are keyed by turn** (`replyKey(block, turnAt)`), and blocks differ, so two runners never
   post the same key with different text.
 - **The agent's own requests** (`issue ready|thread|new|follow-up|log`) go to its own machine's
@@ -71,16 +74,31 @@ What already works across machines:
 
 ## 1. An issue belongs to one machine
 
-**The label.** `machine=<name>`, written by the runner that starts the issue's worker, in the same
-write as `rex.block` (`attach`). It stays until the issue is Done and cleared up, or until Jacob
-re-assigns the issue (`A`), which frees it for any machine. A review, a resurrect and a landing
-happen where the label says.
+**The label.** `machine=<name>`, written by the runner that wins the claim, **before** it makes the
+worktree (section 2), not later with `rex.block`: the label is what tells the other runner to keep
+off during a setup that can take minutes. It stays until the issue is Done and cleared up. **A
+re-assign (`A`) keeps it**: the branch and worktree are on that machine, unpushed, so another
+machine would cut `issue-<n>` from main again without the commits, and the old one would never
+close the tab or remove the worktree. A re-assign starts the new agent on the same machine. Moving
+an issue to another machine is the hand-over that section 7 leaves for later. A review, a
+resurrect and a landing happen where the label says.
 
-**Who honours it.** Every per-issue step of the look and every request starts with one test:
-`mine(issue)`. It's true when the label names this machine, or when there's no label and this runner
-is the primary. That covers issues started before this change, and to-dos, which never have an
-agent. Everything in the table above goes through it. That is most of the change: one predicate,
-called in about a dozen places.
+**Who honours it.** Three cases, not two:
+
+| The issue | Whose |
+| --- | --- |
+| labelled `machine=<name>` | that machine's |
+| unlabelled, and started before this change: it has a `rex.block`, `branch`, `review.block`, `merge`, `leftover` or `resume` label | the primary's: its branch and worktree are there |
+| unlabelled and never started (a new Todo issue, Backlog, a to-do) | **open**: any machine may claim it at a start (section 2). Nothing else is done to it until then |
+
+`mine(issue)` is true in the first two cases for the machine named. `open(issue)` is the third.
+`autostart` and an `assign` request take issues that are `open` or `mine`, claiming the open ones.
+Every other per-issue step of the look (turns, keepResume, stuck, unstick, settle, startWaiting,
+reviews, catchUp, resurrect, clearLeftover, clearUp) and every other request takes only `mine`.
+`settle`, which completes Done issues, takes `mine`, and on the primary `open` as well: a to-do or an
+issue moved to Done without ever starting still has its task completed.
+The keeper is a project's, not an issue's, and is the primary's (section 8). That is most of the
+change: two predicates, called in about a dozen places.
 
 **The name.** `machine` in the config (`{ "name": "macbook", "agents": 12 }`). It defaults to
 the host's short name, so a config without it keeps working. The name must be stable: renaming a
@@ -101,8 +119,14 @@ Starting does: the claim, then the label, then the worktree, setup and tab.
    `task_claimed` and the runner skips the issue for this look.
 2. The winner reads the issue again from the board (`thread(id, { limit: 1 })`, not the snapshot).
    A `machine` label for another machine means it lost an earlier race: it releases and skips.
-3. It labels `machine=<me>` and `start=<me>`, then **releases** the claim. The label is the
-   ownership. The claim only decides who writes it first.
+3. It labels `machine=<me>` and `starting=<me>`, then **releases** the claim. The label is the
+   ownership. The claim only decides who writes it first. `starting` tells every machine the start
+   holds a place in its project (section 3) until `attach` swaps it for `rex.block`, or a failed
+   start swaps it for `start=failed`.
+4. Then the worktree, setup and tab, as today.
+
+An issue that's already `mine` (a re-assign, a sub-issue whose parent is mine) skips the claim and
+writes `starting` alone.
 
 **Why not hold the claim for the whole run.** Tried on a scratch board (below):
 
@@ -131,9 +155,17 @@ this race.
   needs room in both: under its project's `agents` and under this machine's cap. Counted from the
   issues labelled with this machine. Unset, there's no machine cap, as today.
 - **Per project, across machines.** `agents=<n>` on the project root still means the whole
-  project, wherever its agents run. `working()` already counts from labels (`rex.block`,
-  `review.block`). Two things have to be true for it: only the owner judges `gone`, and a waiting
-  review's room (`review.due`) is counted by every machine, which it already is.
+  project, wherever its agents run. `working()` counts from labels: `rex.block` and `review.block`
+  as today, and two new ones for a start in progress, `starting=<machine>` for a worker (section 2)
+  and `review.starting=<machine>` for a reviewer, written before its worktree and tab. A machine
+  counts its own starts from memory as well, as today (`c.starts`, `c.reviewStarts`), and the
+  other machines' from those labels. Only the owner judges `gone`. A waiting review's room
+  (`review.due`) is counted by every machine, which it already is.
+- **The overshoot that's accepted.** The claim is per issue, so two runners that look in the same
+  moment can each fill a project's last place with a different issue, before either sees the
+  other's `starting`. At most one extra agent per other machine, rarely. It corrects itself: no
+  start happens while a project is over its limit. Preventing it would mean a claim on the project
+  for every start, and the limit is a guide to load, not a hard rule.
 - **Reviewers count where they run**, which is where the worker is: the reviewer needs the worktree.
   DEV-13287 already counts them against the project. The machine cap counts them too.
 - **The keeper** counts against the primary's cap, not a project's (as now: it isn't an issue's
@@ -153,12 +185,50 @@ on the mini has to reach the MacBook, and wait for it if it's asleep.
 | Latency | The live feed: well under a second | About the same |
 
 **How.** Each screen request becomes a reply in the issue's thread: `kind=request`,
-`request=<approve|send|…>`, `author=jacob`, with the request's JSON as its text, keyed by the
-request's ID. The owner (or, for an issue with no machine, any runner with room) acts on requests
-newer than the issue's `request.upto` label, then moves the label forward. A crash between the two
-repeats the request, which is safe for each kind: sends are guarded by `sent.upto`, landings by
-`merge`, starts by the claim. The thread view and `issue thread` leave these replies out. Most of
-them repeat a reply that's already there ("Approved.", Jacob's message), so nothing he reads changes.
+`request=<approve|send|…>`, `author=jacob`, its JSON as the text, keyed by the request's ID. Then
+the screen labels the issue's root `request.last=<that reply's ID>`. The thread view and `issue
+thread` leave these replies out. Most of them repeat a reply that's already there ("Approved.",
+Jacob's message), so nothing Jacob reads changes.
+
+- **The JSON carries no folder.** Today `assign`, `approve`, `review`, `resurrect` and `clearUp`
+  carry `repo`, an absolute path from the screen's own config, and `Runner.handle` uses it as
+  given. On the MacBook that would be the mini's path. The request names only the issue. The
+  owner resolves the folder from its own config (`c.repoOf`).
+- **Finding requests, after a restart too.** The Store drops an issue's replies from the feed unless
+  its thread is open, and `load()` reads only roots, so a runner can't scan for replies. Roots'
+  labels are in the snapshot and the feed, so `request.last` is how a request is found: when an
+  issue that's `mine` (or, for `assign`, `open`) has `request.last` newer than its `request.upto`,
+  the runner reads that thread and acts on the requests after `request.upto`, in order. A request
+  made while the runner was down, or asleep, is found by its first look.
+- **Who acts.** The owner. For an `open` issue only `assign` applies, and any runner with room
+  takes it with the claim, as at a start. A request for an unlabelled issue started before this
+  change is the primary's.
+- **A crash between acting and moving `request.upto`.** Each kind is made safe by its own guard,
+  or else is done at most once, with `request.upto` moved **before** acting:
+
+  | Kind | Repeated, it would | So |
+  | --- | --- | --- |
+  | `send` | be delivered twice: `send()` writes `sent.upto` after delivering, but never checks it | `send()` skips a message whose reply ID is at or before `sent.upto` (new). Acted on, then `request.upto` |
+  | `command` | type `/compact` twice. There's no guard | At most once: `request.upto` first. A lost command is cheap to send again |
+  | `assign` | open a second agent: the claim is free again and the label is already mine | At most once: `request.upto` first. A lost start shows as no agent, and Jacob presses `A` again |
+  | `approve` | land twice | Skipped when the issue is `merge=running`, Done, or its last landing is newer than the request |
+  | `review` | start a second reviewer | Skipped while `review.block` or `review.starting` is set (`askedReview` already refuses a running one) |
+  | `resurrect` | open a second tab | Skipped while its pane is listed (it's only brought into view, as today) |
+  | `clearUp` | nothing | Already safe to repeat |
+
+**The screen's checks for another machine's issue.** `Actions` decides from local Rex and git before
+it queues anything (see the table at the top), so on the mini nothing would ever be sent for a
+MacBook issue. For an issue that isn't this machine's, the screen judges from labels and the
+owner's heartbeat instead, and leaves to the owner what only the owner can see:
+
+- A message is sent when the owner is awake and the issue isn't `stuck=gone`. The resurrect or
+  re-assign question comes only from the owner's `stuck=gone`. While the owner is asleep, the
+  message waits on the board ("macbook is asleep: it gets this when it wakes").
+- `R` and commands are sent without the local check. The owner refuses as today, and says why in
+  the thread: the screen on another machine can't see its answer any other way.
+- Done's "commits not on main" question reads the branch from `origin` when the project pushes,
+  else asks "on macbook: can't check its branch from here. Done anyway?". It never skips the
+  question without a word.
 
 `keeper` (`u`) is the primary's. Agents' own requests stay in the local queue: the agent and its
 runner are on the same machine, and `issue` waits on a local answer file.
@@ -298,12 +368,12 @@ Proposed here, for Jacob to overrule (none answered yet):
 
 | # | Question | Proposed |
 | --- | --- | --- |
-| 1 | What says where an issue runs | The label `machine=<name>`, written at the start by the runner that won the claim. Kept until Done or a re-assign |
+| 1 | What says where an issue runs | The label `machine=<name>`, written by the runner that won the claim, before its worktree. Kept until Done; a re-assign (`A`) keeps it, so the new agent starts on the same machine |
 | 2 | The claim | Only the start's tie-breaker: claim for 60 s, label, release. Not held for the run |
-| 3 | Issues from before, to-dos, and issues with no `repo` | The primary's |
+| 3 | Issues with no `machine` label | Started before this change (an agent, branch, review, landing or leftover label): the primary's. Never started: open to any machine, by the claim. An issue with no `repo` is started only by the primary |
 | 4 | Sub-issues | Their parent's machine |
-| 5 | Limits | `machine.agents` per machine in its config, and the project's `agents` across all machines, reviewers included |
-| 6 | Requests | Through the board: a `kind=request` reply per screen request, acted on by the owner. Agents' requests stay local |
+| 5 | Limits | `machine.agents` per machine in its config, and the project's `agents` across all machines, reviewers included. Starts in progress count through `starting` and `review.starting` labels. An overshoot of one per other machine in a race is accepted |
+| 6 | Requests | Through the board: a `kind=request` reply per screen request, with no folder in it, found through `request.last` on the root, acted on by the owner, each kind guarded against a repeat. For another machine's issue, the screen checks labels and the heartbeat, not local Rex and git. Agents' requests stay local |
 | 7 | Repos on two machines | The remote is the truth: `push=true` or `prs=on`, fetch and rebase onto `origin/main`, retry a refused push up to three times. With no remote or `push` off, one machine |
 | 8 | Self-update | Follows `origin/main` on every machine |
 | 9 | Once-only jobs | On the primary, named in its config. No lease for now |
@@ -332,11 +402,12 @@ working as now, and the tests say so.
 
 | Issue | What | Waits on |
 | --- | --- | --- |
-| DEV-14490 | This machine's name and its issues: `machine` in the config, `machine=` written at a start, `mine()` in every step and request; unlabelled issues the primary's | — |
-| DEV-14505 | The claim at the start: claim, read again, label, release; sub-issues go with their parent | DEV-14490 |
+| DEV-14490 | This machine's name and its issues: `machine` in the config, `mine()` and `open()` in every step and request; unlabelled started issues the primary's, unlabelled new ones open; `A` keeps the label | — |
+| DEV-14505 | The claim at the start: claim, read again, label `machine` and `starting` before the worktree, release; sub-issues go with their parent | DEV-14490 |
 | DEV-14508 | Each machine's heartbeat on the board: the `machines` thread, its labels once a minute, the second-primary warning; repos lacking here are skipped when another machine has them | DEV-14490 |
-| DEV-14511 | Limits per machine: `machine.agents`, counted with the project's `agents` across machines | DEV-14490 |
-| DEV-14514 | The screen's requests through the board: `kind=request`, `request.upto`, hidden from the thread | DEV-14490 |
+| DEV-14511 | Limits per machine: `machine.agents`, counted with the project's `agents` across machines, starts in progress through `starting` and `review.starting` | DEV-14490, DEV-14505 |
+| DEV-14514 | The screen's requests through the board: `kind=request` with no folder, `request.last` and `request.upto`, each kind's guard against a repeat, hidden from the thread | DEV-14490 |
+| DEV-14590 | The screen's checks for another machine's issue: from labels and the owner's heartbeat, not local Rex and git; the owner refuses in the thread | DEV-14514, DEV-14508 |
 | DEV-14493 | Landing against the remote: fetch, fast-forward to `origin/main`, rebase, test, push, retry a refused push; worktrees from `origin/main` with `push=true` too; blockers' commits after a fetch | — |
 | DEV-14496 | Self-update follows `origin/main` | — |
 | DEV-14517 | Once-only jobs on the primary: the keeper, `settle` for unowned issues; the PR poll and Linear look noted for when they're built | DEV-14490, DEV-14508 |
@@ -344,7 +415,9 @@ working as now, and the tests say so.
 | DEV-14523 | A sleeping machine: stuck clocks from `woke`, `caffeinate` while agents work | DEV-14508 |
 | DEV-14526 | Pins: `runs.on=<machine>` on a project or issue | DEV-14505 |
 | DEV-14529 | `board-setup --join`: the board's address, the secret, the machine's name, cap and repos | DEV-14490, DEV-14508 |
-| DEV-14532 | Try it: the MacBook joins, a checklist run there, with one project pinned to it first | DEV-14505, DEV-14511, DEV-14514, DEV-14493, DEV-14520, DEV-14529 |
+| DEV-14532 | Try it: the MacBook joins, a checklist run there, with one project pinned to it first | DEV-14505, DEV-14508, DEV-14511, DEV-14514, DEV-14590, DEV-14493, DEV-14517, DEV-14520, DEV-14523, DEV-14526, DEV-14529 |
 
-Until DEV-14490, DEV-14505 and DEV-14514 have landed, **don't start a runner on the MacBook against the lab's
-board**: it would start the mini's Todo issues a second time and mark the mini's agents gone.
+Until DEV-14490, DEV-14505, DEV-14508, DEV-14514, DEV-14517 and DEV-14590 have landed, **don't start
+a runner on the MacBook against the lab's board**. Without them it would start the mini's Todo issues
+a second time, mark the mini's agents gone, end the mini's keepers and start its own, mark issues in
+repos it lacks `start=failed`, and its screen couldn't reach the mini's agents.

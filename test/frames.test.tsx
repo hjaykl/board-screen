@@ -202,7 +202,8 @@ test("a thread opened from the backlog keeps the backlog under it", async () => 
   expect(f).toContain("Backlog view")
 })
 
-test("a progress note on the bottom line is neutral; only a failure gets ✕ in red", async () => {
+// It asserts colours, which NO_COLOR turns off; the rest of this file runs with NO_COLOR too.
+test.skipIf(!!process.env.NO_COLOR)("a progress note on the bottom line is neutral; only a failure gets ✕ in red", async () => {
   const { store, watcher } = filled()
   watcher.approve = async () => true // no board, no runner
   const s = await testRender(<App store={store} watcher={watcher} config={config} />, { width: 100, height: 16 })

@@ -65,8 +65,8 @@ type Family = { done: number; total: number; you: boolean }
  *  (merging, working, stopped, stuck), still says so. */
 export function familyMark(own: ReturnType<typeof mark>, f: Family): ReturnType<typeof mark> {
   if (own.s.startsWith("⚠")) return own
-  if (f.you) return { s: "● you", c: t.you }
-  if (own.c === t.working || own.c === t.bad || own.c === t.you) return own
+  if (f.you) return { s: "● you", c: t.you, live: true }
+  if (own.live) return own
   return { s: `${f.done}/${f.total}`, c: f.done === f.total ? t.text : t.dim }
 }
 
@@ -92,31 +92,33 @@ export function mark(
 }
 
 // s: the mark; short: what a narrow card says instead (DEV-10158), when it differs; ok: Jacob's
-// approval, still standing, after it.
-type Mark = { s: string; short?: string; c: string | undefined; ok?: string }
+// approval, still standing, after it; live: something is happening or waits for Jacob (not a quiet
+// ◇ or a blocked-by), which a parent's card shows over its sub-issue count. Said here, not read off
+// the colour: under NO_COLOR every colour is undefined.
+type Mark = { s: string; short?: string; c: string | undefined; ok?: string; live?: true }
 
 function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | null, keyOf: (id: string) => string, verdict: { s: string; verdict: string } | null): Mark {
   const spin = SPIN[frame % SPIN.length]
-  if (live?.state === "blocked") return { s: `⚠ ${live.msg ?? "asks"}`, short: "⚠ prompt", c: t.you }
-  if (reviewing?.state === "blocked") return { s: `⚠ reviewer: ${reviewing.msg ?? "asks"}`, short: "⚠ reviewer", c: t.you }
-  if (i.merging) return { s: `${spin} merging`, short: `${spin} merge`, c: t.working }
+  if (live?.state === "blocked") return { s: `⚠ ${live.msg ?? "asks"}`, short: "⚠ prompt", c: t.you, live: true }
+  if (reviewing?.state === "blocked") return { s: `⚠ reviewer: ${reviewing.msg ?? "asks"}`, short: "⚠ reviewer", c: t.you, live: true }
+  if (i.merging) return { s: `${spin} merging`, short: `${spin} merge`, c: t.working, live: true }
   // Stuck (the runner's judgement, src/stuck.ts): the reason is its mark.
-  if (i.stuck && i.status !== "done" && i.status !== "canceled") return { ...stuckMark(i.stuck, { turnAt: i.turnAt }), c: i.stuck.kind === "gone" ? t.bad : t.you }
-  if (i.status === "done" && i.leftover && !i.turnAt && !i.waitingYou) return { s: "⚠ not cleared up", short: "⚠ cleanup", c: t.you }
-  if (i.waitingYou) return { s: "● you", c: t.you }
+  if (i.stuck && i.status !== "done" && i.status !== "canceled") return { ...stuckMark(i.stuck, { turnAt: i.turnAt }), c: i.stuck.kind === "gone" ? t.bad : t.you, live: true }
+  if (i.status === "done" && i.leftover && !i.turnAt && !i.waitingYou) return { s: "⚠ not cleared up", short: "⚠ cleanup", c: t.you, live: true }
+  if (i.waitingYou) return { s: "● you", c: t.you, live: true }
   if (i.status === "review" && i.review === "team") return { s: "◇ team", c: t.dim }
   if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", short: "◌ merge", c: t.dim }
-  if (reviewing) return { s: `${spin} reviewing`, short: `${spin} review`, c: t.working }
+  if (reviewing) return { s: `${spin} reviewing`, short: `${spin} review`, c: t.working, live: true }
   // Who has its review, when nothing live says more.
-  if (i.status === "review" && i.review === "you") return { s: "● you", c: t.you }
+  if (i.status === "review" && i.review === "you") return { s: "● you", c: t.you, live: true }
   if (i.status === "review" && i.review === "agent") return { s: "◇ reviewer", short: "◇ review", c: t.dim }
-  if (live?.state === "working") return { s: `${SPIN[frame % SPIN.length]} ${i.agent ?? "agent"}`, c: t.working }
-  if (live && (live.state === "error" || live.state === "gone") && i.status !== "done") return { s: "✕ stopped", c: t.bad }
+  if (live?.state === "working") return { s: `${SPIN[frame % SPIN.length]} ${i.agent ?? "agent"}`, c: t.working, live: true }
+  if (live && (live.state === "error" || live.state === "gone") && i.status !== "done") return { s: "✕ stopped", c: t.bad, live: true }
   const blocked = blockedMark(i, keyOf)
   if (blocked) return { s: blocked, short: bareKey(blocked, i.team.key), c: t.dim } // ⊘ 1103, but ⊘ OPS-12
   // In review with nothing else to say: the reviewer's verdict is the mark. Beside another it was a
   // second mark, which the brief rules out (DEV-10158); Home and the thread still show it.
-  if (i.status === "review" && verdict) return { s: verdict.s, c: verdict.verdict === "approve" ? t.working : t.you }
+  if (i.status === "review" && verdict) return { s: verdict.s, c: verdict.verdict === "approve" ? t.working : t.you, live: true }
   if (i.agent) return { s: `◇ ${i.agent}`, c: t.dim }
   return { s: "", c: t.dim }
 }

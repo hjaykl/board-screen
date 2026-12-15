@@ -168,8 +168,8 @@ async function summaryPosted(c: Ctx, issue: Issue, turn: string | null, text: st
  *  off, it goes on to the next stage. A reviewer with no room in its project waits for it (DEV-13287).
  *  After an approved landing's rebase failed (labels approved.head, approved.base), the hand-off is
  *  compared with what was approved first (DEV-14231): the same patches land without a review, a
- *  rebase that differs from git's own only inside its conflicts gets a rebase review (openReview tells it),
- *  and anything else a full one, the thread saying which and why. Neither starts a new round. */
+ *  rebase that differs from git's own in its conflicts and a few small edits beyond them (DEV-15075,
+ *  src/rebase.ts EDIT_LINES) gets a rebase review (openReview tells it), and anything else a full one, the thread saying which and why. Neither starts a new round. */
 async function toItsReview(c: Ctx, issue: Issue, text: string, id: string) {
   const reviewer = c.store.labelOf(issue.id, REVIEW_BLOCK)
   if ((reviewer && c.rows.has(reviewer)) || c.reviewStarts.has(issue.id)) return

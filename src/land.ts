@@ -426,7 +426,8 @@ export async function rebaseFacts(o: { repo: string; branch: string; onto: strin
         const [added, removed, ...file] = row.split("\t")
         beyond[file.join("\t")] = added === "-" || removed === "-" ? Infinity : Number(added) + Number(removed)
       }
-      for (const file of differs.filter((x) => conflicts.includes(x))) {
+      // A conflicted binary file keeps numstat's Infinity: no diff can show its resolution.
+      for (const file of differs.filter((x) => conflicts.includes(x) && beyond[x] !== Infinity)) {
         const merged = await blob(repo, `${tree}:${file}`)
         const resolved = await blob(repo, `${c.sha}:${file}`)
         // Gone on one side (a modify/delete conflict): nothing to hold it to, the reviewer reads it.

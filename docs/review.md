@@ -257,7 +257,7 @@ the worker's commit is compared with that replay exactly, whitespace included:
   work is a finding. Its verdicts are a full review's: approve lands it (the approval standing),
   changes go to the worker. The thread says `↻ a rebase review: …`, with the edits by file folded
   under it when there are any, then `✓ claude: the rebase keeps both sides (rebase review 3)`.
-- **Anything else** (a commit added, dropped, moved, split or squashed, a merge; edits beyond the
+- **Anything else** (a commit added, dropped, moved, replaced, split or squashed, a merge; edits beyond the
   conflicts past the limits below; a binary file changed; uncommitted changes; or git can't tell): a
   full review, as any hand-off, and `approved.head` goes. The thread says why: `↻ a full review: a
   commit was added since the approval, 1a2b3c4 Retry the fetch`.
@@ -265,7 +265,11 @@ the worker's commit is compared with that replay exactly, whitespace included:
 An edit beyond the conflicts is what the worker's commit changes against git's replay outside the
 conflict hunks: all of a file that didn't conflict, and in a conflicted file what lies outside its
 `<<<<<<<`…`>>>>>>>` hunks. It is counted as `git diff --stat` counts lines, added and removed, so a
-changed line is two. A rebase review takes at most **50 lines in 6 files** of them, across all the
+changed line is two; a file that differs with no lines changed (its mode, an empty file) is an edit
+of no lines, still named, and never identical. Where one hunk of git's diff both resolves a conflict
+and changes a line beside it, the lines it adds beyond what it removes from the conflict count too.
+A changed subject is a reword when its commit changed nothing beyond its conflicts; with edits too,
+it is another commit in the approved one's place, and a full review. A rebase review takes at most **50 lines in 6 files** of them, across all the
 commits (`EDIT_LINES`, `EDIT_FILES`); past either, it is more than a rebase needs. Measured on the
 rebases of 15 Dec 2026:
 
@@ -276,7 +280,8 @@ rebases of 15 Dec 2026:
 | DEV-13125 | 3 commits, conflicts in 3 files, nothing beyond them | rebase review | rebase review, unchanged |
 | DEV-12682 | 7 commits, conflicts in 13 files; 43 lines in 6 files beyond them, all fitting main (labels main added, cleared in four more writes in `src/runner/pr.ts`; a helper passing main's new argument; a test count; two test expectations) | full | rebase review, naming the 6 files |
 
-DEV-13111's second rebase reads as 259 lines in 11 files when its commits are compared by place, so
+The issue named three DEV-13111 rebases, but its branch's reflog holds two: its third failed landing
+was the tests (fixed outside the branch), not a rebase. DEV-13111's second rebase reads as 259 lines in 11 files when its commits are compared by place, so
 a commit whose place holds another approved commit (by subject) is now a full review by itself; a
 reworded subject is the same commit. New work is mostly bigger than the limit: of the 69 fix-round
 commits made on 15 Dec, 57 were past 50 lines or 6 files. A smaller one would get a rebase review,

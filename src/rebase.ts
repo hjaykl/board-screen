@@ -87,13 +87,21 @@ export function classify(f: RebaseFacts): Check {
   const edits: Edit[] = []
   for (const p of f.pairs) {
     if (p.conflicts.length && !p.differs.length) return full(`${short(p.now)} keeps git's conflict markers`)
+    const mine: Edit[] = []
     for (const x of p.differs) {
       const conflicted = p.conflicts.includes(x)
       if (conflicted) files.add(x)
       const lines = p.beyond[x] ?? 0
       if (lines === Infinity) return full(`${short(p.now)} changes ${x}, a binary file, differently from the approved commit`)
-      if (lines > 0) edits.push({ sha: p.now.sha, subject: p.now.subject, file: x, lines, conflicted })
+      // A file that didn't conflict is an edit even at 0 lines (a mode change, an empty file): it
+      // differs, so the patches aren't identical. A conflicted one at 0 is its resolution alone.
+      if (lines > 0 || !conflicted) mine.push({ sha: p.now.sha, subject: p.now.subject, file: x, lines, conflicted })
     }
+    // A subject that changed is a reword only where the commit changed nothing beyond its
+    // conflicts; with edits as well, it's another commit in the approved one's place.
+    const was = f.approved[f.pairs.indexOf(p)]
+    if (mine.length && was && was.subject !== p.now.subject) return full(`an approved commit was dropped or replaced, ${short(was)}, where it has ${short(p.now)}`)
+    edits.push(...mine)
   }
   const lines = edits.reduce((n, e) => n + e.lines, 0)
   const edited = [...new Set(edits.map((e) => e.file))].sort()
@@ -145,8 +153,9 @@ export function keptOutside(merged: string, resolved: string): boolean {
 /** How many lines of `diff` (a `git diff -U0` of `merged`, git's replay with conflict markers, against
  *  the worker's file) change something outside merged's conflict hunks (from `<<<<<<<` to `>>>>>>>`):
  *  each removed line outside them, and for a hunk that touches no conflict, each line it adds; a hunk
- *  that touches both counts its added lines up to as many as it removes outside. What a hunk does
- *  inside a conflict is the resolution, not counted. Used when keptOutside says something outside
+ *  that touches both counts as many added lines as it removes outside, or as it adds beyond the
+ *  conflict lines it removes, whichever is more (a line beside a conflict replaced by 200 is 200
+ *  or so, not 2). What a hunk does inside a conflict is the resolution, not counted. Used when keptOutside says something outside
  *  changed, to say how much (classify's threshold). */
 export function outsideConflicts(merged: string, diff: string): number {
   const inside: boolean[] = [false] // 1-based: whether merged's line n is in a conflict hunk
@@ -168,7 +177,7 @@ export function outsideConflicts(merged: string, diff: string): number {
     }
     let out = 0
     for (let i = from; i < from + removed; i++) if (!inside[i]) out++
-    n += out + (out === removed ? added : Math.min(added, out))
+    n += out + (out === removed ? added : Math.max(Math.min(added, out), added - (removed - out)))
   }
   return n
 }
@@ -184,7 +193,7 @@ export function editLines(edits: Edit[]): string[] {
     const mine = edits.filter((e) => e.file === file)
     const lines = mine.reduce((n, e) => n + e.lines, 0)
     const where = mine[0]!.conflicted ? "outside its conflicts" : "in a file that didn't conflict"
-    return `- \`${file}\`: ${plural(lines, "line")} ${where} (${mine.map((e) => e.sha.slice(0, 7)).join(", ")})`
+    return `- \`${file}\`: ${lines ? plural(lines, "line") : "no lines (its mode, or an empty file)"} ${where} (${mine.map((e) => e.sha.slice(0, 7)).join(", ")})`
   })
 }
 

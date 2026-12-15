@@ -3,7 +3,7 @@
 // thread shows it. The runner's paths are in test/approval.test.ts.
 import { afterAll, beforeEach, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { lighterAfter, RETRIES } from "../src/approval"
@@ -34,7 +34,8 @@ test("small edits beyond the conflicts, in files that conflicted or not, are a r
   const now = [c("b1", { subject: "Open a PR" }), c("b2", { subject: "Review 1" })]
   const p1 = pair(now[0]!, { conflicts: ["land.ts"], differs: ["land.ts", "pr.ts", "pr.test.ts"], beyond: { "land.ts": 4, "pr.ts": 2, "pr.test.ts": 2 } })
   const p2 = pair(now[1]!, { differs: ["pr.ts"], beyond: { "pr.ts": 2 } })
-  const check = classify(facts([c("a1"), c("a2")], now, [p1, p2]))
+  const was = [c("a1", { subject: "Open a PR" }), c("a2", { subject: "Review 1" })]
+  const check = classify(facts(was, now, [p1, p2]))
   expect(check).toMatchObject({ scope: "rebase", why: "the same commits, changed in their conflicts (land.ts) and beyond them, 10 lines in land.ts, pr.test.ts, pr.ts", files: ["land.ts"] })
   expect(check.edits).toEqual([
     { sha: now[0]!.sha, subject: "Open a PR", file: "land.ts", lines: 4, conflicted: true },
@@ -43,8 +44,23 @@ test("small edits beyond the conflicts, in files that conflicted or not, are a r
     { sha: now[1]!.sha, subject: "Review 1", file: "pr.ts", lines: 2, conflicted: false },
   ])
   // An edit where nothing conflicted is still one: the rebase moved the commit onto a new main.
-  const alone = classify(facts([c("a1")], [now[0]!], [pair(now[0]!, { differs: ["pr.ts"], beyond: { "pr.ts": 2 } })]))
+  const alone = classify(facts([was[0]!], [now[0]!], [pair(now[0]!, { differs: ["pr.ts"], beyond: { "pr.ts": 2 } })]))
   expect(alone).toMatchObject({ scope: "rebase", why: "the same commits, with 2 lines in pr.ts changed", files: [] })
+  // A file that differs with no lines changed (its mode, an empty file) is still an edit: never identical.
+  const mode = classify(facts([was[0]!], [now[0]!], [pair(now[0]!, { differs: ["s.sh"], beyond: { "s.sh": 0 } })]))
+  expect(mode).toMatchObject({ scope: "rebase", edits: [{ file: "s.sh", lines: 0, conflicted: false }] })
+  expect(checkText(mode)).toContain("- `s.sh`: no lines (its mode, or an empty file) in a file that didn't conflict (b100000)")
+})
+
+test("a commit in an approved one's place, with another subject and edits beyond its conflicts, is a full review", () => {
+  // approved A, Fix the leak; handed off A, New feature: the fix gone, other work in its place.
+  const was = [c("a1", { subject: "A" }), c("a2", { subject: "Fix the leak" })]
+  const now = [c("b1", { subject: "A" }), c("b2", { subject: "New feature" })]
+  const replaced = classify(facts(was, now, [pair(now[0]!), pair(now[1]!, { differs: ["a", "z"], beyond: { a: 2, z: 2 } })]))
+  expect(replaced).toMatchObject({ scope: "full", why: "an approved commit was dropped or replaced, a200000 Fix the leak, where it has b200000 New feature" })
+  // reworded, with only its conflicts resolved: the same commit
+  const reworded = classify(facts(was, now, [pair(now[0]!), pair(now[1]!, { conflicts: ["a"], differs: ["a"], beyond: { a: 0 } })]))
+  expect(reworded.scope).toBe("rebase")
 })
 
 test("edits beyond the conflicts past the limits, in lines or in files, are a full review", () => {
@@ -102,7 +118,8 @@ test("lines changed outside the conflicts are counted from git's diff of the rep
   expect(outsideConflicts(merged, "@@ -0,0 +1 @@\n+new")).toBe(1) // a line added above it all
   expect(outsideConflicts(merged, "@@ -3,0 +4,2 @@")).toBe(0) // added between the markers: the resolution
   expect(outsideConflicts(merged, "@@ -6,0 +7 @@")).toBe(1) // added just after the hunk's end
-  expect(outsideConflicts(merged, "@@ -5,3 +5,4 @@")).toBe(2) // X, >>> and c into four lines: c's change
+  expect(outsideConflicts(merged, "@@ -5,3 +5,4 @@")).toBe(3) // X, >>> and c into four lines: c's change, and the line added beyond the conflict's two
+  expect(outsideConflicts(merged, "@@ -6,2 +6,200 @@")).toBe(200) // >>> and c into 200 lines: c replaced by 199 more, not counted as 2
   expect(outsideConflicts("a\nb\n", "@@ -1,2 +0,0 @@")).toBe(2) // two removed, where nothing conflicted
 })
 
@@ -211,6 +228,44 @@ test("a new commit during the rebase is a full review, however small", async () 
   rebased("| a |\n| theirs |\n| ours |\n")
   commit(wt, { other: "1\n2\n3\n" }, "One more line")
   expect(classify(await facts$())).toMatchObject({ scope: "full", why: expect.stringContaining("a commit was added since the approval") })
+})
+
+test("a mode change or an empty file added beside the resolution is an edit, never identical", async () => {
+  commit(wt, { "s.sh": "echo\n" }, "A script")
+  approved = { head: git(wt, "rev-parse", "HEAD"), base: approved.base }
+  git(wt, "reset", "-q", "--hard", "main")
+  commit(wt, { table: "| a |\n| theirs |\n| ours |\n", other: "1\n2\n", big: big((l) => ((l[0] = "main's"), (l[39] = "ours"))) }, "Add our row")
+  commit(wt, { "s.sh": "echo\n", "__init__.py": "" }, "A script")
+  chmodSync(join(wt, "s.sh"), 0o755)
+  git(wt, "commit", "-q", "-a", "--amend", "--no-edit")
+  const f = await facts$()
+  expect(f.pairs[1]!.beyond).toEqual({ "__init__.py": 0, "s.sh": 0 })
+  const check = classify(f)
+  expect(check.scope).toBe("rebase")
+  expect(check.edits.map((e) => [e.file, e.lines])).toEqual([["__init__.py", 0], ["s.sh", 0]])
+})
+
+test("a conflicted binary file resolved to a third version is a full review", async () => {
+  const dir = join(tmp, String(n++))
+  const r = join(dir, "bin")
+  mkdirSync(r, { recursive: true })
+  git(r, "init", "-q", "-b", "main")
+  const png = (b: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, b, 0])
+  writeFileSync(join(r, "p.png"), png(1))
+  git(r, "add", ".")
+  git(r, "commit", "-qm", "first")
+  const w = (await ensure(r, "issue-3", null, join(dir, "wt")))!.path
+  writeFileSync(join(w, "p.png"), png(2))
+  git(w, "commit", "-qam", "Ours")
+  const ok = { head: git(w, "rev-parse", "HEAD"), base: git(r, "rev-parse", "main") }
+  writeFileSync(join(r, "p.png"), png(3))
+  git(r, "commit", "-qam", "Theirs")
+  git(w, "reset", "-q", "--hard", "main")
+  writeFileSync(join(w, "p.png"), png(4))
+  git(w, "commit", "-qam", "Ours")
+  const f = await rebaseFacts({ repo: r, branch: "issue-3", onto: "main", approved: ok })
+  expect(f.pairs[0]).toMatchObject({ conflicts: ["p.png"], beyond: { "p.png": Infinity } })
+  expect(classify(f)).toMatchObject({ scope: "full", why: expect.stringContaining("changes p.png, a binary file") })
 })
 
 test("the approved commit rebased as it was, main having taken its change back, is identical", async () => {

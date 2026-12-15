@@ -37,7 +37,8 @@ export function turns(c: Ctx, now = Date.now()) {
     // The worker started on its own while Jacob has its review: his notes from Hunk (gd), or words
     // typed in its tab. That asks for changes, so the issue goes back to In Progress.
     const his = hisReview(issue) && !c.merging.has(issue.id)
-    const opens = `turn-start:${issue.id}:${block}`
+    // Keyed by when Rex saw the turn start, so a refusal holds for that turn only (DEV-11393).
+    const opens = `turn-start:${issue.id}:${block}:${row?.since ?? ""}`
     const opening = `mark that ${issue.key}'s agent is working`
     const key = replyKey(block, turnAt ?? "")
     if (what === "start" && his) c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now), status: "progress" }, ["review", "review.fix", ...WAITING])

@@ -103,7 +103,11 @@ Every write of the Store's throws its own `WriteError` (`src/writes.ts`) to whoe
 label the board refuses goes back to what it was. `forGood` tells the two kinds apart:
 
 - **Refused** (a 4xx: a reply over 10,000 characters, a label it won't take): said once in the issue's
-  thread (a reply `kind=refused`) and not tried again while that runner runs.
+  thread (a reply `kind=refused`) and not tried again while that runner runs. Only while it runs: the
+  runner keeps refusals in memory, so after a restart each is tried once more, and the note's keyed
+  reply keeps the thread from saying it twice. A refusal covers what was tried, no more: a turn's
+  start refused is that turn's only (keyed by when Rex saw it start), so the agent's next turn in the
+  pane still opens.
 - **Not just then** (no answer, a 5xx, a 429, a task someone holds): tried again, by the next look when
   it would do it anyway, else twice more within a few seconds (`persist`).
 

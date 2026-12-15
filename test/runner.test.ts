@@ -656,3 +656,22 @@ test("a turn that ends with nothing else opened still closes and waits for Jacob
   expect(store.labels("7")["turn.at"]).toBeUndefined()
   expect(store.labels("7").waiting).toBe("you")
 })
+
+test("a turn start the board refuses is said once and not tried again, but the agent's next turn opens (DEV-11393)", async () => {
+  const store = new FakeStore([task("1", { status: "progress", agent: "claude", "rex.block": "block:a" })])
+  const r = new Runner(store, CONFIG, stateDir())
+  const working = (since: string): AgentRow[] => [{ block_id: "block:a", session_id: "s", state: "working", since, agent: "claude" }]
+  store.board.refuse("label", "no such label")
+  await r.look(working(after(0)), t + 1000)
+  await Bun.sleep(5)
+  expect(store.posted.map((p) => p.labels?.kind)).toEqual(["refused"])
+  store.board.refuse("label", null)
+  await r.look(working(after(0)), t + 2000) // the same turn: not tried again
+  await Bun.sleep(5)
+  expect(store.labels("1")["turn.at"]).toBeUndefined()
+  await r.look([{ block_id: "block:a", session_id: "s", state: "done", since: after(3000), agent: "claude" }], t + 4000)
+  await r.look(working(after(5000)), t + 6000) // a turn it started by itself later
+  await Bun.sleep(5)
+  expect(store.labels("1")["turn.at"]).toBe(after(5000))
+  expect(store.posted).toHaveLength(1)
+})

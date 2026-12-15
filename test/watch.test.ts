@@ -41,6 +41,16 @@ test("a yes drops the needs, says which in the thread, then moves it", async () 
   expect(did()[2]).toStartWith('label: {"status":"done"}')
 })
 
+// DEV-10671: the needs are gone by then, so it still moves; the missing note is said, not lost.
+test("a yes whose note the board refuses still moves it, and the screen says the thread lacks the note", async () => {
+  const { store, watcher, actions, issue, did } = world({ status: "review" })
+  store.board.refuse("reply", "not now")
+  expect(await actions.move(issue, "done", "/nowhere", ["12"])).toBe(true)
+  expect(did()[0]).toBe("needs: none")
+  expect(did()[1]).toStartWith('label: {"status":"done"}')
+  expect(watcher.error).toBe("couldn't note in DEV-15's thread what was dropped: not now")
+})
+
 // DEV-830: writing during Jacob's review is a question; asking for changes is explicit.
 function talking(labels: Labels) {
   const state = mkdtempSync(join(tmpdir(), "board-screen-test-"))

@@ -32,33 +32,212 @@ Three rules hold the design together, and most bugs so far were one of them bend
 
 ## The pieces
 
-| Piece | Code | What it does |
-| --- | --- | --- |
-| **Screen** | `src/main.tsx`, `src/ui/`, `src/watch.ts`, `src/actions.ts` | The App holds where Jacob is and what each key does; which key does what, where, is the table in `keys.ts`, which Help, the hints and [keys.md](keys.md) come from; `home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` draw the views. The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version. `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests. |
-| **Store** | `src/store.ts`, `src/model.ts` | The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `createTodo`, `setNeeds`, `completeTask`). `model.ts` turns messages into issues, projects and Needs-you rows, `todos.ts` into Jacob's to-dos and the order Home shows them in (pure). |
-| **Queue** | `src/requests.ts` | Files in the state folder: `queue/` (what the screen and agents ask), `answers/` (what the runner tells an agent's `issue`), the lock, the heartbeat. |
-| **Runner** | `src/runner.ts`, `src/runner/`, `src/runner-main.ts` | Looks once a second: lists the panes, ends turns and posts replies, judges agents stuck, completes Done issues, starts waiting agents, moves reviews on, then works through the queue. `runner.ts` is the core (the look, the queue); each concern is a module of `src/runner/` (`turns`, `stuck`, `done`, `starts`, `reviews`, `landing`, `pr`, `pr-poll`, `resurrect`, `agent-requests`, `messages`, `worktree`, `clear-up`, `log-export`, `log-entries`, `keeper`, `rebase`, `handoff`, `needs`: telling an agent that what its issue waited on landed), functions of the context they share (`context.ts`: the store, Rex, the agents listed, the work in flight). |
-| **Keeper** | `src/keeper.ts`, `src/runner/keeper.ts` | The project keeper ([agents.md](agents.md#the-project-keeper)): when a project's update is due, the facts and brief it's given (pure); starting it, following its turn, posting its update in the project's thread. |
-| **Starting** | `src/starting.ts` | When an issue's agent may start (Todo, assigned, unblocked, under the project's limit), what the status line says, and the brief (pure). |
-| **Agents** | `src/agents.ts`, `src/deliver.ts`, `rex/*.lua` | Rex: list panes, open a tab, close it, focus it, read a pane's last reply and live steps. `deliver.ts` sends one message at a time per pane and checks it arrived. |
-| **Worktrees** | `src/worktrees.ts`, `src/git.ts` | An issue's git worktree on its branch (its `branch` label); the branch names a new branch may not take: made, reused, removed; its diff's size. |
-| **GitHub** | `src/github.ts`, `src/runner/github.ts` | Pull requests through the `gh` CLI (DEV-12611): list by branch, open a draft, ready and back, view, the tracked PRs by number (one GraphQL query for up to 100), the open PRs paged and the recently merged (to find new ones), re-run failed checks, a run's failed log; the required checks, read once a repo; the back-off from an SSO 403 (per org) or a rate limit (per host). Taken through `RunnerDeps.github`. The start check of `gh`'s login (below), opening a draft PR on approval (`src/runner/pr.ts`, DEV-12682) and the PR poll (`src/runner/pr-poll.ts`, by the rule in `src/pr-state.ts`, DEV-12691) call it; the rest of the pull-request flow (DEV-12564) builds on it. |
-| **Hooks** | `src/hooks.ts`, `.board/worktree-setup` | A repo's own setup, run in a new worktree before the agent starts. |
-| **Review** | `src/review.ts` | The reviewer's brief, reading its verdict, the stages (agent, you), the `prs` setting (pull requests on or off: where approved work goes) and where a verdict sends the issue (pure). |
-| **Linear** | `src/linear.ts` | Linear's GraphQL API, read only, with `fetch` (DEV-13108): one issue by key, link or UUID with every comment, child and blocking relation, and the look (the issues asked for as one filtered list, each with its history since a time, and the comments since); every list paged to the end, a missing issue as missing; the key from the keychain; the back-off from a missing or refused key and a rate limit. Taken through `RunnerDeps.linear`, and only when the config has a `linear` entry ([What it needs from Linear](#what-it-needs-from-linear)). `src/linear-import.ts` makes a Linear issue a board issue's text, labels and place, and the event of its comments so far (pure); `Actions.importLinear` does the import, which `issue linear` calls ([linear.md](linear.md)), finishing it in `src/linear-finish.ts`. The look (DEV-13125): `src/runner/linear.ts` every 5 minutes, by the rule in `src/linear-look.ts` (pure): changes as keyed events, canceled, done and reassigned as `linear.ask` questions, which `Actions.answerLinear` answers ([linear.md](linear.md#the-look)). |
-| **Landing** | `src/land.ts`, `src/notes.ts`, `src/approval.ts`, `src/leak.ts`, `src/rebase.ts`, `src/runner/rebase.ts`, `src/handoff.ts`, `src/runner/handoff.ts` | An approved branch: rebase, tests, fast-forward `main`, push. One at a time per repo. `notes.ts` is what the thread says about it; `approval.ts` is when Jacob's approval stands through a fix (pure). After its rebase conflicted, `rebase.ts` says which review the worker's rebase gets: none, a rebase review or a full one (pure; `rebaseFacts` in `land.ts` reads git for it, DEV-14231). At hand-off the branch is rebased onto its base before review, so a conflict goes back to the worker then, not at the landing (`src/handoff.ts`, pure; `rebaseAtHandOff` in `land.ts`; `src/runner/handoff.ts`, DEV-15260). With pull requests on, approval opens a draft pull request instead (`src/runner/pr.ts`: the worker's description, then rebase onto `origin/main`, tests, the leak check, the push with its lease, `gh`). In a team's repo (pull requests on, or `private` in the config), `leak.ts` is the leak check before anything is pushed, to its pull request or `push=true`'s push of main: nothing that names the board (pure). `src/evidence.ts` keeps the passes of the project's tests the board saw, by the code's fingerprint: a landing on code that passed doesn't run them again, and `src/runner/evidence.ts` labels the issue and tells its reviewer (DEV-14206, [review.md](review.md#test-results-as-evidence)). |
-| **Turns, stuck, resurrect, leftover** | `src/turns.ts`, `src/stuck.ts`, `src/resurrect.ts`, `src/leftover.ts` | When a turn starts and ends; when an agent counts as stuck; how a stopped agent's conversation is resumed; when what a Done issue left behind may go (all pure). |
-| **Events** | `src/events.ts`, `src/thread.ts` | A thread's event lines (approval, verdict, landing, hand-off) for the screen, and the thread as Markdown for `issue thread` (pure). |
-| **Supervisor** | `src/supervise.ts`, `src/start.ts` | `start.ts` opens the runner's tab, stops and restarts it; the tab runs the runner under `supervise.ts`, which starts it again after a crash, with back-off, and gives up after three. |
-| **Self-update** | `src/update.ts`, `src/checkout.ts` | The runner runs from its own pinned checkout and moves itself to new code after a merge, on trial. |
-| **Local board** | `src/server/`, `src/server-main.ts`, `bin/board-server` | A machine that can't reach the lab's board keeps its own: @vercel/board over SQLite, on 127.0.0.1, its callers' secrets from the callers file. `bin/board-screen` starts it ([setup.md](setup.md)). |
-| **Setup** | `src/setup.ts`, `src/setup-main.ts`, `bin/board-setup` | A new machine's config, settings, secrets, board and first project; again, harmlessly, whenever. |
-| **Log** | `src/log.ts`, `Store.log*`, `src/log-export.ts`, `src/runner/log-export.ts`, `src/runner/log-entries.ts`, `bin/log`, `src/log-main.ts`, `src/ui/use-log.ts` | The daily log ([log.md](log.md)): a thread a day in the log channel, its entries, a day as Markdown (pure); the export of a day to a git repo, nightly by the runner; the runner's `done` entries from an issue done or handed off, and an agent's own (`issue log`); `log`, Jacob's command for it, which posts to the board as him; `n` in the screen. |
-| **`issue`** | `bin/issue`, `src/issue-main.ts`, `src/issue-args.ts`, `src/issue-cmd.ts` | The board from a shell. An agent's own commands about its issue (`ready`, `thread`, `new`, `follow-up`, `log`; `runner start\|restart`) hold no board secret: they queue a request and wait for the answer. Jacob's (`list`, `show`, `next`, `new`, `edit`, `move`, `needs`, `cancel`, `reply`, `send`, `assign`, `resurrect`, `keeper`, `linear`, `src/issue-cmd.ts`, DEV-334) read and write the board with the screen's credentials, through the screen's `Actions`, so each is the same change as its key ([agents.md](agents.md#jacobs-commands-on-any-issue)). |
+Each piece is a block: its code, then what it does, a sentence a line (a long sentence goes on to a new
+line after its semicolons). The blocks, and the code in each, are in name order.
 
-Pure modules decide and impure ones do: `model`, `todos`, `starting`, `keeper`, `stuck`, `turns`, `review`, `events`,
-`resurrect`, `leftover`, `thread`, `notes`, `approval`, `log`, `linear-import`, `linear-look` and `issue-args` take facts and return answers or text, and carry
-most of the tests. New rules belong there, with the runner only calling them.
+Pure modules decide and impure ones do. A pure one's functions take facts and return answers or text:
+they never touch the board, Rex, git, the network or a file, and are given what was read there. Pure
+modules carry most of the tests. New rules belong there, with the runner only calling them.
+
+### Agents
+
+- `rex/*.lua`
+- `src/agents.ts`
+- `src/deliver.ts`
+
+Rex: list panes, open a tab, close it, focus it, read a pane's last reply and live steps.
+`deliver.ts` sends one message at a time per pane and checks it arrived.
+
+### Events
+
+- `src/events.ts`
+- `src/thread.ts`
+
+A thread's event lines (approval, verdict, landing, hand-off) for the screen, and the thread as Markdown for `issue thread` (pure).
+
+### GitHub
+
+- `src/github.ts`
+- `src/runner/github.ts`
+
+Pull requests through the `gh` CLI (DEV-12611): list by branch, open a draft, ready and back, view, the tracked PRs by number (one GraphQL query for up to 100), the open PRs paged and the recently merged (to find new ones), re-run failed checks, a run's failed log;
+the required checks, read once a repo;
+the back-off from an SSO 403 (per org) or a rate limit (per host).
+Taken through `RunnerDeps.github`.
+The start check of `gh`'s login (below), opening a draft PR on approval (`src/runner/pr.ts`, DEV-12682) and the PR poll (`src/runner/pr-poll.ts`, by the rule in `src/pr-state.ts`, DEV-12691) call it;
+the rest of the pull-request flow (DEV-12564) builds on it.
+
+### Hooks
+
+- `.board/worktree-setup`
+- `src/hooks.ts`
+
+A repo's own setup, run in a new worktree before the agent starts.
+
+### `issue`
+
+- `bin/issue`
+- `src/issue-args.ts`
+- `src/issue-cmd.ts`
+- `src/issue-main.ts`
+
+The board from a shell.
+An agent's own commands about its issue (`ready`, `thread`, `new`, `follow-up`, `log`; `runner start|restart`) hold no board secret: they queue a request and wait for the answer.
+Jacob's (`list`, `show`, `next`, `new`, `edit`, `move`, `needs`, `cancel`, `reply`, `send`, `assign`, `resurrect`, `keeper`, `linear`, `src/issue-cmd.ts`, DEV-334) read and write the board with the screen's credentials, through the screen's `Actions`, so each is the same change as its key ([agents.md](agents.md#jacobs-commands-on-any-issue)).
+
+### Keeper
+
+- `src/keeper.ts`
+- `src/runner/keeper.ts`
+
+The project keeper ([agents.md](agents.md#the-project-keeper)): when a project's update is due, the facts and brief it's given (pure);
+starting it, following its turn, posting its update in the project's thread.
+
+### Landing
+
+- `src/approval.ts`
+- `src/handoff.ts`
+- `src/land.ts`
+- `src/leak.ts`
+- `src/notes.ts`
+- `src/rebase.ts`
+- `src/runner/handoff.ts`
+- `src/runner/rebase.ts`
+
+An approved branch: rebase, tests, fast-forward `main`, push.
+One at a time per repo.
+`notes.ts` is what the thread says about it; `approval.ts` is when Jacob's approval stands through a fix (pure).
+After its rebase conflicted, `rebase.ts` says which review the worker's rebase gets: none, a rebase review or a full one (pure; `rebaseFacts` in `land.ts` reads git for it, DEV-14231).
+At hand-off the branch is rebased onto its base before review, so a conflict goes back to the worker then, not at the landing (`src/handoff.ts`, pure; `rebaseAtHandOff` in `land.ts`; `src/runner/handoff.ts`, DEV-15260).
+With pull requests on, approval opens a draft pull request instead (`src/runner/pr.ts`: the worker's description, then rebase onto `origin/main`, tests, the leak check, the push with its lease, `gh`).
+In a team's repo (pull requests on, or `private` in the config), `leak.ts` is the leak check before anything is pushed, to its pull request or `push=true`'s push of main: nothing that names the board (pure).
+`src/evidence.ts` keeps the passes of the project's tests the board saw, by the code's fingerprint: a landing on code that passed doesn't run them again, and `src/runner/evidence.ts` labels the issue and tells its reviewer (DEV-14206, [review.md](review.md#test-results-as-evidence)).
+
+### Linear
+
+- `src/linear.ts`
+
+Linear's GraphQL API, read only, with `fetch` (DEV-13108): one issue by key, link or UUID with every comment, child and blocking relation, and the look (the issues asked for as one filtered list, each with its history since a time, and the comments since);
+every list paged to the end, a missing issue as missing;
+the key from the keychain;
+the back-off from a missing or refused key and a rate limit.
+Taken through `RunnerDeps.linear`, and only when the config has a `linear` entry ([What it needs from Linear](#what-it-needs-from-linear)).
+`src/linear-import.ts` makes a Linear issue a board issue's text, labels and place, and the event of its comments so far (pure);
+`Actions.importLinear` does the import, which `issue linear` calls ([linear.md](linear.md)), finishing it in `src/linear-finish.ts`.
+The look (DEV-13125): `src/runner/linear.ts` every 5 minutes, by the rule in `src/linear-look.ts` (pure): changes as keyed events, canceled, done and reassigned as `linear.ask` questions, which `Actions.answerLinear` answers ([linear.md](linear.md#the-look)).
+
+### Local board
+
+- `bin/board-server`
+- `src/server-main.ts`
+- `src/server/`
+
+A machine that can't reach the lab's board keeps its own: @vercel/board over SQLite, on 127.0.0.1, its callers' secrets from the callers file.
+`bin/board-screen` starts it ([setup.md](setup.md)).
+
+### Log
+
+- `bin/log`
+- `src/log-export.ts`
+- `src/log-main.ts`
+- `src/log.ts`
+- `src/runner/log-entries.ts`
+- `src/runner/log-export.ts`
+- `src/ui/use-log.ts`
+- `Store.log*`
+
+The daily log ([log.md](log.md)): a thread a day in the log channel, its entries, a day as Markdown (pure);
+the export of a day to a git repo, nightly by the runner;
+the runner's `done` entries from an issue done or handed off, and an agent's own (`issue log`);
+`log`, Jacob's command for it, which posts to the board as him;
+`n` in the screen.
+
+### Queue
+
+- `src/requests.ts`
+
+Files in the state folder: `queue/` (what the screen and agents ask), `answers/` (what the runner tells an agent's `issue`), the lock, the heartbeat.
+
+### Review
+
+- `src/review.ts`
+
+The reviewer's brief, reading its verdict, the stages (agent, you), the `prs` setting (pull requests on or off: where approved work goes) and where a verdict sends the issue (pure).
+
+### Runner
+
+- `src/runner-main.ts`
+- `src/runner.ts`
+- `src/runner/`
+
+Looks once a second: lists the panes, ends turns and posts replies, judges agents stuck, completes Done issues, starts waiting agents, moves reviews on, then works through the queue.
+`runner.ts` is the core (the look, the queue);
+each concern is a module of `src/runner/`, functions of the context they share (`context.ts`: the store, Rex, the agents listed, the work in flight).
+
+### Screen
+
+- `src/actions.ts`
+- `src/main.tsx`
+- `src/ui/`
+- `src/watch.ts`
+
+The App holds where Jacob is and what each key does;
+which key does what, where, is the table in `keys.ts`, which Help, the hints and [keys.md](keys.md) come from;
+`home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` draw the views.
+The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version.
+`Actions` (`actions.ts`) turns Jacob's actions into board writes and requests.
+
+### Self-update
+
+- `src/checkout.ts`
+- `src/update.ts`
+
+The runner runs from its own pinned checkout and moves itself to new code after a merge, on trial.
+
+### Setup
+
+- `bin/board-setup`
+- `src/setup-main.ts`
+- `src/setup.ts`
+
+A new machine's config, settings, secrets, board and first project; again, harmlessly, whenever.
+
+### Starting
+
+- `src/starting.ts`
+
+When an issue's agent may start (Todo, assigned, unblocked, under the project's limit), what the status line says, and the brief (pure).
+
+### Store
+
+- `src/model.ts`
+- `src/store.ts`
+
+The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `createTodo`, `setNeeds`, `completeTask`).
+`model.ts` turns messages into issues, projects and Needs-you rows, `todos.ts` into Jacob's to-dos and the order Home shows them in (pure).
+
+### Supervisor
+
+- `src/start.ts`
+- `src/supervise.ts`
+
+`start.ts` opens the runner's tab, stops and restarts it; the tab runs the runner under `supervise.ts`, which starts it again after a crash, with back-off, and gives up after three.
+
+### Turns, stuck, resurrect, leftover
+
+- `src/leftover.ts`
+- `src/resurrect.ts`
+- `src/stuck.ts`
+- `src/turns.ts`
+
+When a turn starts and ends; when an agent counts as stuck; how a stopped agent's conversation is resumed; when what a Done issue left behind may go (all pure).
+
+### Worktrees
+
+- `src/git.ts`
+- `src/worktrees.ts`
+
+An issue's git worktree on its branch (its `branch` label); the branch names a new branch may not take: made, reused, removed; its diff's size.
 
 ## A request's path
 
@@ -90,18 +269,18 @@ Once a second (`Runner.tick`), in this order, each step reading the board and th
 step is a function of `src/runner/<module>`, named here):
 
 1. `keepResume` (`turns.ts`): copy each agent's resume record onto its issue, since Rex forgets it when the pane closes.
-2. `turns` (`turns.ts`): start and end turns; post the replies of ended ones.
-3. `stuck` (`stuck.ts`): judge agents stuck, and clear the mark when they move on; `unstick` (`landing.ts`): free a landing (or a pull request's opening) a restart cut off.
-4. `settle` (`done.ts`): complete the task of every issue in Done, labelling it `done.at` first.
-5. `startWaiting` (`reviews.ts`): start the reviews that waited for room in their project and have it now (DEV-13287); then `autostart` (`starts.ts`): start the agents that may start, in the room left. The limit counts workers and reviewers together.
-6. `reviews` (`reviews.ts`): read finished reviewers' verdicts and move their issues on.
-7. `keepers` (`keeper.ts`): post the update of a project keeper that has finished, and start one where issues landed since the last update (a burst gone quiet, an hour since its last run).
-8. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
-9. the queue: each request in order (`Runner.handle`), deleted once handled.
-10. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
-11. `exportLog` (`log-export.ts`): on the first look of a day, export the last week of the daily log to Markdown, in the background ([log.md](log.md#the-export)).
-12. `checkGitHub` (`github.ts`): look, in the background, at `gh`'s login for each repo with pull requests on not looked at yet ([What it needs from GitHub](#what-it-needs-from-github)); then `pollPrs` (`pr-poll.ts`): read, in the background, each such repo's PRs that open issues hold, once a minute (15 s after a new one), and follow them: ready, a draft again, merged (Done), closed ([review.md](review.md#following-the-pull-request), DEV-12691).
-13. `lookInLinear` (`linear.ts`): every 5 minutes, with Linear on, look in the background at each open imported issue in Linear and bring its comments and changes in as events, and canceled, done and reassigned as questions ([linear.md](linear.md#the-look)).
+1. `turns` (`turns.ts`): start and end turns; post the replies of ended ones.
+1. `stuck` (`stuck.ts`): judge agents stuck, and clear the mark when they move on; `unstick` (`landing.ts`): free a landing (or a pull request's opening) a restart cut off.
+1. `settle` (`done.ts`): complete the task of every issue in Done, labelling it `done.at` first.
+1. `startWaiting` (`reviews.ts`): start the reviews that waited for room in their project and have it now (DEV-13287); then `autostart` (`starts.ts`): start the agents that may start, in the room left. The limit counts workers and reviewers together.
+1. `reviews` (`reviews.ts`): read finished reviewers' verdicts and move their issues on.
+1. `keepers` (`keeper.ts`): post the update of a project keeper that has finished, and start one where issues landed since the last update (a burst gone quiet, an hour since its last run).
+1. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
+1. the queue: each request in order (`Runner.handle`), deleted once handled.
+1. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
+1. `exportLog` (`log-export.ts`): on the first look of a day, export the last week of the daily log to Markdown, in the background ([log.md](log.md#the-export)).
+1. `checkGitHub` (`github.ts`): look, in the background, at `gh`'s login for each repo with pull requests on not looked at yet ([What it needs from GitHub](#what-it-needs-from-github)); then `pollPrs` (`pr-poll.ts`): read, in the background, each such repo's PRs that open issues hold, once a minute (15 s after a new one), and follow them: ready, a draft again, merged (Done), closed ([review.md](review.md#following-the-pull-request), DEV-12691).
+1. `lookInLinear` (`linear.ts`): every 5 minutes, with Linear on, look in the background at each open imported issue in Linear and bring its comments and changes in as events, and canceled, done and reassigned as questions ([linear.md](linear.md#the-look)).
 
 Then it writes its heartbeat (`runner.json`) with its latest error, which the screen shows. Slow
 work (a start, a landing, a delivery) runs in the background and is tracked in the runner's maps,

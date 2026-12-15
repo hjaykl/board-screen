@@ -8,7 +8,7 @@ import { dated } from "./events"
 import type { HookRun } from "./hooks"
 import { tail, type LandError, type Landed } from "./land"
 import { privateRule, type Private } from "./leak"
-import { ALREADY, AUTHOR, BY, COMMITS, INTO, KIND, KINDS, PR, PR_EVENT, PR_URL, PUSHED, STANDS } from "./labels"
+import { ALREADY, AUTHOR, BY, COMMITS, INTO, KIND, KINDS, PR, PR_EVENT, PR_URL, PUSHED, STANDS, TESTS_AT } from "./labels"
 
 /** Who let it land: Jacob (`a`), the reviewer (his review off), or no one (every stage off). Jacob's
  *  approval from before a fix the reviewer passed (src/approval.ts) is the time he gave it. */
@@ -18,9 +18,10 @@ export const approvedBy = (by: Approver) =>
 const andMerged = (by: Approver) => `${approvedBy(by)}${typeof by === "object" ? ": merged" : " and merged"}`
 
 /** A landing's labels: the facts its event line shows (src/events.ts). `by`: jacob, the reviewer's
- *  profile, or none; `stands`: when he approved, if that was before a fix. */
+ *  profile, or none; `stands`: when he approved, if that was before a fix; tests.at: when its tests
+ *  had passed on exactly this code, so they weren't run again (DEV-14206). */
 export function landedLabels(r: Landed, by: string, stands: string | null = null): Record<string, string> {
-  return { [AUTHOR]: "runner", [KIND]: KINDS.merged, [BY]: by, ...(stands ? { [STANDS]: stands } : {}), [INTO]: r.base, [COMMITS]: String(r.commits), ...(r.already ? { [ALREADY]: "yes" } : {}), ...(r.pushed ? { [PUSHED]: "yes" } : {}) }
+  return { [AUTHOR]: "runner", [KIND]: KINDS.merged, [BY]: by, ...(stands ? { [STANDS]: stands } : {}), [INTO]: r.base, [COMMITS]: String(r.commits), ...(r.already ? { [ALREADY]: "yes" } : {}), ...(r.pushed ? { [PUSHED]: "yes" } : {}), ...(r.passed ? { [TESTS_AT]: r.passed } : {}) }
 }
 
 /** The thread's note of a landing. `skipped`: it landed without a review, its hand-off only
@@ -36,7 +37,11 @@ export function landedText(branch: string, r: Landed, by: Approver = "you", skip
   return `**${andMerged(by)}**: ${landedWhat(branch, r)}`
 }
 function landedWhat(branch: string, r: Landed): string {
-  const tests = r.test ? `the tests passed (\`${r.test.replace(/^\[ -d node_modules \] \|\| [^;]+; /, "")}\`)` : "no tests to run (the project has none: label test=<command> on its root names some)"
+  const tests = r.passed
+    ? `the tests had passed on exactly this code at ${dated(r.passed)} (run by the board), so they weren't run again`
+    : r.test
+      ? `the tests passed (\`${r.test.replace(/^\[ -d node_modules \] \|\| [^;]+; /, "")}\`)`
+      : "no tests to run (the project has none: label test=<command> on its root names some)"
   return `${branch} rebased onto ${r.base}, ${tests}, and ${r.base} fast-forwarded to ${r.to.slice(0, 7)} (${r.commits} commit${r.commits === 1 ? "" : "s"})${r.pushed ? ", pushed to origin" : ""}.`
 }
 

@@ -28,11 +28,14 @@
 //   review.rebase  this review is a rebase review: after an approved landing's rebase failed, it
 //                  reads what the worker's rebase changed (DEV-14231, src/rebase.ts)
 //   review.skip    identical: cleared to land without a review, the rebase's patches the same
+//   tests.passed   the project's tests passed on exactly the branch's code, run by the board, and
+//                  tests.at when (DEV-14206, src/evidence.ts): the brief says so (testsPart)
 // Its verdict: a reply labelled author=<reviewer profile>, kind=review, verdict=approve|changes,
 // round=<n>, to=worker|you (where it sent the issue), and number=<n>: which review of the issue's
 // life it is, which the thread shows (DEV-10160); scope=rebase on a rebase review's.
 
 import type { Profile } from "./agents"
+import { dated } from "./events"
 import { privateRule, type Private } from "./leak"
 import { isOn, profileText, type Issue, type Reply } from "./model"
 import type { Work } from "./worktrees"
@@ -161,8 +164,20 @@ export function approvalNoteForWorker(reviewer: string, round: number, note: str
     .join("\n\n")
 }
 
+const SLOT_WAIT = "a run that prints `waiting for a test slot (…)` is queued behind others on this machine, so let it wait."
+
+/** The brief's words on the tests. Without evidence, run them and the checks, as before. With a pass
+ *  the board saw on exactly this code (`tests`, DEV-14206), don't repeat the suite: the reviewer used
+ *  to run it again at every review (213 reviews for 100 issues), on code the worker had just tested.
+ *  The checks (types, lint) aren't covered by that pass, so they are still asked for. */
+export function testsPart(tests: { at: string } | null | undefined): string {
+  if (!tests) return `Run the project's tests and checks (its README or package scripts say how): ${SLOT_WAIT}`
+  return `The project's tests passed on exactly this code at ${dated(tests.at)} (run by the board). Don't run the full suite again unless you change something or have a reason to doubt it; run the tests that bear on your findings. Its checks (types, lint) aren't covered by that: run those as its README or package scripts say; ${SLOT_WAIT}`
+}
+
 /** The reviewer's brief: the issue and what Jacob said about it (not the worker's replies: a fresh
- *  context), where the work is, and how to answer. On a later round, the last findings and the
+ *  context), where the work is, and how to answer. With `tests`, a pass of the project's tests the board saw
+ *  on exactly this code, it isn't told to run them again (testsPart). On a later round, the last findings and the
  *  worker's answer, so it checks those rather than starting over. A rebase review (DEV-14231) checks
  *  what the rebase changed (`rebase`), not the approved change again. Where the repo is a team's (pull
  *  requests on, or `private: true`: DEV-12806), it doesn't open with the board's key, and it tells
@@ -177,6 +192,7 @@ export function reviewBrief(o: {
   fixOf?: string | null // Jacob approved it, but it didn't merge, for this reason: this is the fix (src/approval.ts)
   rebase?: string | null // a rebase review (DEV-14231): what to read and check instead (src/rebase.ts rebaseBriefPart)
   private?: Private | null // the repo is a team's: the board stays private (DEV-12676, DEV-12806)
+  tests?: { at: string } | null // the project's tests passed on exactly this code, run by the board (DEV-14206)
 }): string {
   // Linear's events are the team's words, not Jacob's (DEV-13111): said apart, as Linear's.
   const said = o.replies.filter((r) => !r.agent && r.kind !== KINDS.review && r.kind !== KINDS.approval && r.kind !== KINDS.linear)
@@ -196,9 +212,7 @@ export function reviewBrief(o: {
     o.fixOf && !o.rebase
       ? `Jacob already approved this work, but it didn't merge: ${o.fixOf}. The worker has fixed that, and your approval merges it without Jacob looking again. So check the fix above all: that it solved the problem, and that resolving it lost or changed nothing of what was approved, or of what is on ${o.base}.`
       : "",
-    o.rebase
-      ? "Run the project's tests and checks (its README or package scripts say how): a run that prints `waiting for a test slot (…)` is queued behind others on this machine, so let it wait."
-      : "Check it against the issue: does it do what was asked, is it correct, does it break anything, is it tested? Run the project's tests and checks (its README or package scripts say how): a run that prints `waiting for a test slot (…)` is queued behind others on this machine, so let it wait.",
+    o.rebase ? testsPart(o.tests) : `Check it against the issue: does it do what was asked, is it correct, does it break anything, is it tested? ${testsPart(o.tests)}`,
     o.last
       ? `This is review ${o.round} of ${ROUNDS}. The last review asked for:\n\n${o.last.findings}\n\nThe worker answered:\n\n${o.last.answer}\n\nCheck those were fixed, or soundly declined; raise anything new only if it matters.`
       : "",

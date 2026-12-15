@@ -7,7 +7,8 @@ A hand-off goes to the reviewer, then to Jacob, then lands: the stages, and what
 When an agent hands off (`issue ready`), or on `R` on an issue (or `/review` in its thread), the
 `reviewer` profile starts in a background tab (`DEV-182 review`) in the issue's worktree,
 with a fresh context: the issue, what Jacob said in its thread (not the worker's replies or
-summary), the branch and its base for `git diff`, and an ask to run the tests. It gives findings
+summary), the branch and its base for `git diff`, and an ask to run the tests (or, when the board saw
+them pass on exactly this code, not to run the whole suite again: [below](#test-results-as-evidence)). It gives findings
 only, never edits, and ends with `VERDICT: approve` or `VERDICT: changes` and its findings. The
 issue sits in In Review, marked `reviewing`, with the reviewer's steps live under the thread; the
 end of the worker's turn doesn't make it Jacob's while the reviewer has it.
@@ -53,6 +54,45 @@ commits its base doesn't (uncommitted work alone doesn't count). Otherwise nothi
 and the bottom line says why: `DEV-12 has nothing to review yet (no commits on issue-12)`, `DEV-12
 is Done: its work is on main`. The rule is `cantReview` in `src/review.ts`; the screen checks it to
 answer at once, and the runner again before it starts the reviewer.
+
+## Test results as evidence
+
+The board used to run the same suite on the same code three times: the worker before `issue ready`,
+the reviewer at every review (213 reviews for 100 issues, measured 15 Dec 2026), and the landing.
+Caching inside a repo is the repo's own business (board-screen's is Turborepo, DEV-14204); the
+board's part is narrower, and works for any repo without changing it: a run the board itself saw pass
+counts as evidence (DEV-14206, `src/evidence.ts`).
+
+- **Where it comes from.** Only a run that went through something the board controls, never an
+  agent's word: `bin/test-slot --evidence` (board-screen's `npm test`, [config.md](config.md#test-slots)),
+  and the landing's own test run, in any repo. A pass is recorded by the code's **fingerprint**: the
+  tree git would write for the worktree as it is, untracked files included and ignored ones not,
+  built with a temporary index (`GIT_INDEX_FILE`, `git add -A`, `git write-tree`), so the worktree's
+  own index is never touched. bin/test-slot takes it before and after the run, and records only when
+  the two agree. With it go the command, `NO_COLOR` and when. The records are in the state folder's
+  `evidence/`, by repo (its git common folder, so every worktree of it shares them) and tree, and
+  count for a day.
+- **Never on a failure.** Only passes are recorded; a failure forgets any pass of that code. A run
+  that is stopped records nothing either way.
+- **On the issue.** At hand-off and when its reviewer starts, the runner fingerprints the issue's
+  worktree and looks for a pass of that code. With one, the issue is labelled `tests.passed=<tree>`
+  and `tests.at`, and the reviewer's brief says: "The project's tests passed on exactly this code at
+  15 Dec 16:42 (run by the board). Don't run the full suite again unless you change something or have
+  a reason to doubt it; run the tests that bear on your findings." Its checks (types, lint) aren't
+  covered, so it is still asked to run those. Without one, the labels go and the brief is as before.
+- **The landing.** If the rebased code has a pass (main didn't move since the worker's run, so the
+  rebase changed nothing), its tests aren't run again, and the merged reply says so: `tests.at` on it,
+  the event line `✓ you approved · merged into main (3 commits) · tests: passed on this code at 16:42`,
+  and the note `the tests had passed on exactly this code at 15 Dec 16:42 (run by the board), so they
+  weren't run again`. Otherwise they run as before, their pass or failure recorded for that code.
+
+Only board-screen gets evidence as its agents work for now, since only its tests run through
+`bin/test-slot`. Elsewhere the only pass the board sees is its landing's, and the reviewer is briefed
+as before. The runner running a project's `test` label itself at hand-off was considered and left
+out: it would only move the reviewer's run into the runner, holding up every review by a suite's
+length and needing a restart-safe step of its own, and what it saves is the landing's run where main
+didn't move. A pass replayed from board-screen's Turborepo cache isn't recorded either:
+that is the repo's judgment of what the result depends on, not a run the board saw.
 
 ## Stages
 
@@ -127,7 +167,7 @@ The thread's review line says so: `a approve · x request changes · gd diff · 
   main (3 commits)`). Where the project has pull requests off, approving is
   the merge: the runner rebases the branch onto main (a sub-issue's onto its parent's branch when that branch exists, the base
   its review and diff used, so the parent's unreviewed work never rides along) in the issue's worktree, runs the project's
-  tests there, fast-forwards main (and the main checkout with it), and pushes first when the project
+  tests there (unless the board saw them pass on exactly the rebased code: [above](#test-results-as-evidence)), fast-forwards main (and the main checkout with it), and pushes first when the project
   says so. Then the issue goes to Done, which clears up as usual. It runs in the background, one at a
   time per repo, with the issue marked `⠹ merging`. If anything fails, nothing lands:
   - the rebase conflicts (undone), the tests fail (the branch stays rebased), or the worktree has

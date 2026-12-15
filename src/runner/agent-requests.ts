@@ -15,6 +15,7 @@ import { type Ctx } from "./context"
 import { hasRoom, onward, review, reviewerDidntStart, waitForRoom } from "./reviews"
 import { rebaseCheck } from "./rebase"
 import { checkText } from "../rebase"
+import { evidenceOf, testsLabels } from "./evidence"
 import { logEntryFor, logHandOff } from "./log-entries"
 import { AGENT_ENTRIES, AGENT_ENTRY_MAX, agentEntry } from "../log"
 import { branchFor, checkout } from "./worktree"
@@ -112,7 +113,8 @@ async function log(c: Ctx, req: Extract<Request, { kind: "log" }>): Promise<stri
  *  posted once however often the request is tried, and once a turn for the same text) and the issue
  *  moves to In Review. Handed off again while in Jacob's review with nothing changed since the
  *  reviewer read it (agents run it again after answering a question, DEV-10407), the summary is all:
- *  it stays his. Its answer says so, or why it couldn't. Once it is In Review it is handed off,
+ *  it stays his. A pass of the project's tests the board saw on its code as it is now goes on the
+ *  issue (tests.passed, src/runner/evidence.ts). Its answer says so, or why it couldn't. Once it is In Review it is handed off,
  *  and the answer says so even when what comes next fails (DEV-11390): told it failed, the agent
  *  would hand off again. */
 async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<string> {
@@ -135,7 +137,9 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   }
   // A real hand-off after a description's turn Jacob's message cut short: that opening is over, so
   // a later approval asks for the description afresh rather than taking itself for the same one.
-  await c.label(issue.id, { [STATUS]: "review" }, writing !== null ? [...PR_OPENING, REVIEW_BY] : [])
+  // A pass of the project's tests the board saw on exactly this code goes on the issue (DEV-14206).
+  const tests = testsLabels(await evidenceOf(c, issue))
+  await c.label(issue.id, { [STATUS]: "review", ...tests.set }, [...tests.unset, ...(writing !== null ? [...PR_OPENING, REVIEW_BY] : [])])
   await logHandOff(c, issue, text, turn ?? req.id)
   const handedOff = "handed off; it is In Review with your summary on its thread"
   c.log(`${issue.key} is ready for review`)

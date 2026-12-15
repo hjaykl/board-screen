@@ -111,3 +111,8 @@ doesn't wait for a second one.
 An agent's run replayed from the test cache (DEV-14204, [architecture.md](architecture.md#tests)) takes
 no slot: turbo looks first, and only a miss runs `bin/test-slot`. The landing still takes its slot
 before it runs the tests, hit or miss (DEV-14324).
+
+`bin/test-slot --evidence <command…>` says the command is the project's tests: a pass is recorded in
+the state folder by the code's fingerprint, and a failure forgets any pass of that code (DEV-14206,
+[review.md](review.md#test-results-as-evidence)). board-screen's `npm test` passes it; `npm run check`
+doesn't, since a type check isn't the tests.

@@ -1,12 +1,13 @@
 // Landing an approved issue (DEV-184): where a project has pull requests off, Jacob's approval is the
 // merge. The issue's branch is rebased onto the repo's main branch in its worktree, the project's
-// tests run there, and main is fast-forwarded to it (pushed first when the project says so; in a
+// tests run there (unless the board saw them pass on exactly that code, DEV-14206), and main is fast-forwarded to it (pushed first when the project says so; in a
 // team's repo, only once the leak check passes, DEV-12806). If any step fails nothing lands: main and origin stay as they were, and the error says which step and why.
 // Plain git, like src/worktrees.ts; nothing here knows about the board or Rex.
 
 import { execFile } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { fingerprint, forget, lookup, record, repoKey } from "./evidence"
 import { withoutBoard } from "./hooks"
 import { take } from "./slots"
 import { leakList, leakSummary, shownLeaks, type Leak, type LeakRules } from "./leak"
@@ -39,6 +40,7 @@ export type Landed = {
   was: string // main's head before
   commits: number // how many commits landed
   test: string | null // the test command that passed; null when the project has none
+  passed?: string | null // when the tests had passed on exactly the rebased code, so they weren't run again (DEV-14206)
   pushed: boolean
   already: boolean // the branch had nothing that wasn't on base: nothing was rebased, tested or moved
 }
@@ -120,10 +122,13 @@ export function testCommand(dir: string): string | null {
  *  take one of the machine's test slots (`slots`: its folder and how many), ahead of anyone waiting
  *  (DEV-13285): whatever the repo, a landing counts against the machine. With `leaks` (a team's
  *  repo, DEV-12806), a push to main sends nothing that names the board: every commit it would send
- *  is checked first (pushLeaks), after the rebase and before the tests. Throws a LandError
+ *  is checked first (pushLeaks), after the rebase and before the tests. With `evidence` (the state
+ *  folder, src/evidence.ts, DEV-14206), a pass the board saw on exactly the rebased code (main didn't
+ *  move since the worker's tested run) stands for the tests, which aren't run again; the tests' own
+ *  result is recorded there, a pass for a later landing of the same code, a failure forgetting it. Throws a LandError
  *  when anything stops it, with nothing landed. A rebase that conflicts is undone; one that
  *  worked stays on the branch when the tests then fail (they failed on top of main). */
-export async function land(o: { repo: string; branch: string; push: boolean; leaks?: LeakRules | null; test?: string | null; testTimeout?: number; slots?: { dir: string; n: number }; remote?: string; root?: string; parent?: string | null; main?: boolean }): Promise<Landed> {
+export async function land(o: { repo: string; branch: string; push: boolean; leaks?: LeakRules | null; test?: string | null; testTimeout?: number; slots?: { dir: string; n: number }; evidence?: string; remote?: string; root?: string; parent?: string | null; main?: boolean }): Promise<Landed> {
   const { repo, branch } = o
   const remote = o.remote ?? "origin"
   if ((await git(repo, "rev-parse", "--show-toplevel")).code !== 0) throw new LandError("repo", `${repo} isn't a git repo`)
@@ -149,7 +154,7 @@ export async function land(o: { repo: string; branch: string; push: boolean; lea
   const ahead = Number(await must("repo", "couldn't count commits", git(repo, "rev-list", "--count", `${base}..${branch}`)))
   if (ahead === 0) {
     const at = await must("repo", `couldn't read ${base}`, git(repo, "rev-parse", `refs/heads/${base}`))
-    return { base, from, to: at, was: at, commits: 0, test: null, pushed: await pushAlready(at), already: true }
+    return { base, from, to: at, was: at, commits: 0, test: null, passed: null, pushed: await pushAlready(at), already: true }
   }
   // Its worktree (made again if it was removed by hand), where the rebase and the tests run.
   const wt = await worktrees.ensure(repo, branch, null, o.root)
@@ -166,10 +171,24 @@ export async function land(o: { repo: string; branch: string; push: boolean; lea
   const to = await must("repo", `couldn't read ${branch}`, git(dir, "rev-parse", "HEAD"))
   const commits = Number(await must("repo", "couldn't count commits", git(repo, "rev-list", "--count", `${was}..${to}`)))
   // Its commits were on base under other hashes (cherry-picked, rebased there): the rebase dropped them.
-  if (commits === 0) return { base, from, to, was, commits, test: null, pushed: await pushAlready(was), already: true }
+  if (commits === 0) return { base, from, to, was, commits, test: null, passed: null, pushed: await pushAlready(was), already: true }
   if (push && o.leaks) await pushLeaks(repo, o.leaks, remote, base, was, to)
 
-  const test = await runTests(dir, branch, base, o)
+  // The rebased code's fingerprint, and a pass the board saw on it (DEV-14206). Git that can't say
+  // means no evidence: the tests run.
+  const command = o.test === "none" ? null : (o.test ?? testCommand(dir))
+  const code = command && o.evidence ? await Promise.all([fingerprint(dir), repoKey(dir)]).catch(() => null) : null
+  const passed = code ? (lookup(o.evidence!, code[1], code[0])?.at ?? null) : null
+  let test: string | null = command
+  if (!passed) {
+    try {
+      test = await runTests(dir, branch, base, o)
+    } catch (err) {
+      if (code && err instanceof LandError && err.step === "tests") forget(o.evidence!, code[1], code[0])
+      throw err
+    }
+    if (code && test) record(o.evidence!, code[1], { tree: code[0], command: test, env: { NO_COLOR: process.env.NO_COLOR ?? null }, at: new Date().toISOString(), by: "landing" })
+  }
 
   // Main may have moved while the tests ran: then this isn't a fast-forward any more.
   const now = await must("repo", `couldn't read ${base}`, git(repo, "rev-parse", `refs/heads/${base}`))
@@ -189,7 +208,7 @@ export async function land(o: { repo: string; branch: string; push: boolean; lea
 
   if (at) await must("main", `couldn't fast-forward ${base} in ${at.path}${push ? ` (it is pushed to ${remote}: pull it there by hand)` : ""}`, git(at.path, "merge", "--ff-only", "--quiet", to))
   else await must("main", `couldn't move ${base}`, git(repo, "update-ref", `refs/heads/${base}`, to, was))
-  return { base, from, to, was, commits, test, pushed: push, already: false }
+  return { base, from, to, was, commits, test, passed, pushed: push, already: false }
 }
 
 /** Rebases the branch checked out in `dir` onto `onto`. One that conflicts is undone, so the

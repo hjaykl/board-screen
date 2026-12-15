@@ -1,7 +1,7 @@
 // Landing an approved issue (DEV-10480, out of src/runner.ts). Where the project has pull requests
 // off (prs, DEV-12608), Jacob's approval (`a`) is the merge (with them on, it opens a draft pull
 // request instead: src/runner/pr.ts, which a failure leaves to notLanded here as a landing's does): the issue's branch is rebased onto main (a sub-issue's onto its
-// parent's branch, the base its review diffed against) in its worktree, the project's tests run, main
+// parent's branch, the base its review diffed against) in its worktree, the project's tests run (unless the board saw them pass on exactly that code, DEV-14206), main
 // is fast-forwarded (pushed first when the root says push=true; in a team's repo, only once the leak
 // check passes, DEV-12806), and the issue goes to Done, which
 // clears up as usual. A rebase or tests that fail land nothing: the issue goes back to In Progress,
@@ -131,7 +131,7 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
     const parent = c.store.parentBranchOf(issue) // a sub-issue lands on its parent's branch
     // With pull requests on only a sub-issue lands, on its parent's branch: never main (DEV-12682).
     // A team's repo (DEV-12806): what push=true would send is checked for the board first.
-    r = await land({ repo, branch, parent, push: isOn(c.store.projectLabel(project, PUSH)), leaks: c.isPrivate(issue) ? c.leakRules() : null, test: c.store.projectLabel(project, TEST), slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() }, main: !c.stagesFor(issue).prs })
+    r = await land({ repo, branch, parent, push: isOn(c.store.projectLabel(project, PUSH)), leaks: c.isPrivate(issue) ? c.leakRules() : null, test: c.store.projectLabel(project, TEST), slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() }, main: !c.stagesFor(issue).prs, evidence: c.stateDir ?? stateDir() })
   } catch (err) {
     const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
     return notLanded(c, issue, branch, e, by, [], true)

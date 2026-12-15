@@ -9,7 +9,8 @@
 //   review         author=<reviewer>, verdict, round, to=worker|you
 //   summary        author=<worker>                            `issue ready` (runner.ts)
 //   merged         by=jacob|<reviewer>|none, into, commits, already, pushed; stands=<when> when
-//                  Jacob's approval was from before a fix (src/approval.ts)
+//                  Jacob's approval was from before a fix (src/approval.ts); tests.at=<when> when its
+//                  tests weren't run again, having passed on exactly this code then (DEV-14206)
 //   merge-failed   why
 //   rebase-check   scope=identical|rebase|full, why: which review a hand-off after a failed rebase
 //                  gets (DEV-14231); scope=rebase on a review is a rebase review's verdict, and
@@ -22,7 +23,7 @@
 
 import { firstLine, type Reply } from "./model"
 import { ROUNDS } from "./review"
-import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PR, PUSHED, ROUND, SCOPE, STANDS, TO, WHY } from "./labels"
+import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PR, PUSHED, ROUND, SCOPE, STANDS, TESTS_AT, TO, WHY } from "./labels"
 
 export type Tone = "good" | "bad" | "warn" | "handOff" | "info"
 
@@ -75,7 +76,9 @@ export function toItem(r: Reply): ThreadItem {
       const who = l[SCOPE] === "identical" ? "rebase only, identical patches: landed without review" : l[STANDS] ? `your approval (${clock(l[STANDS])}) stands` : l[BY] === "none" ? "not reviewed" : `${approver(l[BY])} approved`
       const n = Number(l[COMMITS]) || 0
       const what = l[ALREADY] === "yes" ? `already on ${l[INTO]}` : `merged into ${l[INTO]} (${n} commit${n === 1 ? "" : "s"})`
-      return ev("✓", `${who} · ${what}${l[PUSHED] === "yes" ? " · pushed" : ""}`, "good", { label: "details", text: r.text.trim() })
+      // Its tests had passed on exactly this code, so they weren't run again (DEV-14206).
+      const tests = l[TESTS_AT] ? ` · tests: passed on this code at ${clock(l[TESTS_AT])}` : ""
+      return ev("✓", `${who} · ${what}${l[PUSHED] === "yes" ? " · pushed" : ""}${tests}`, "good", { label: "details", text: r.text.trim() })
     }
     case KINDS.rebaseCheck: {
       const why = l[WHY] ?? firstLine(r.text)

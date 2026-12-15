@@ -30,6 +30,7 @@ import { startFacts } from "./starts"
 import { checkout } from "./worktree"
 import { rebaseCheck } from "./rebase"
 import { rebaseBriefPart } from "../rebase"
+import { evidenceAt, testsLabels } from "./evidence"
 import { AGENTS, APPROVED_LABELS, AUTHOR, BRANCH, FROM, KIND, KINDS, NUMBER, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_AT, REVIEW_BLOCK, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_REBASE, REVIEW_ROUND, REVIEW_SKIP, ROUND, SCOPE, STATUS, TO, TURN, TURN_NOTE, UNDELIVERED, UNDELIVERED_LABELS, VERDICT, WAITING_LABELS, WHY } from "../labels"
 
 /** Watches each reviewer's turn as turns() does a worker's: when it ends, its verdict is acted on. */
@@ -216,7 +217,8 @@ function track(c: Ctx, issue: Issue, job: Promise<void>): Promise<void> {
 }
 
 /** Starts the reviewer on an issue: in its worktree (made if it has none), briefed with the issue,
- *  where its work is, and on a later round the last findings and the worker's answer. */
+ *  where its work is, on a later round the last findings and the worker's answer, and whether the
+ *  board saw the project's tests pass on exactly this code (DEV-14206). */
 export function review(c: Ctx, issue: Issue, round: number, repo: string, last: { findings: string; answer: string } | null = null, asked = false): Promise<void> {
   if (c.reviewStarts.has(issue.id)) return Promise.reject(new Error("its reviewer is already starting"))
   return track(c, issue, openReview(c, issue, round, repo, last, asked))
@@ -242,7 +244,11 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
   // hand-off checked it (toItsReview), and it is checked again as it is now, after any wait for room.
   const check = asked ? null : await rebaseCheck(c, issue)
   const rebase = check && check.scope !== "full" ? rebaseBriefPart({ approved: check.approved, base: check.base, onto: check.onto, failed, range: check.range, files: check.files }) : null
-  const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, last, fixOf, rebase, private: c.privateFor(issue) })
+  // A pass of the project's tests the board saw on exactly this code: the reviewer isn't told to run
+  // the suite again (DEV-14206), and the issue says so.
+  const passed = await evidenceAt(c, wt.path)
+  const tests = testsLabels(passed)
+  const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, last, fixOf, rebase, private: c.privateFor(issue), tests: passed })
   const at = new Date().toISOString()
   // What it reads, so a second hand-off of the same work doesn't start another (ready).
   const head = await worktrees.tip(repo, wt.branch).catch(() => null)
@@ -254,7 +260,7 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
     await c.deps.closeTab(r.block_id, r.session_id).catch((e) => c.fail(`couldn't close the reviewer tab just opened for ${issue.key}: ${(e as Error).message}`))
     return c.log(`${issue.key} moved on while its reviewer started: its tab closed`)
   }
-  await c.attach(issue, r, { [REVIEW]: "agent", [REVIEW_BLOCK]: r.block_id, [REVIEW_AT]: at, [REVIEW_ROUND]: String(round), [REVIEWER]: name, [STATUS]: "review", [BRANCH]: wt.branch, ...(asked ? { [REVIEW_ASKED]: "1" } : {}), ...(head ? { [REVIEW_HEAD]: head } : {}), ...(rebase ? { [REVIEW_REBASE]: "1" } : {}) }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_DUE, REVIEW_SKIP, ...UNDELIVERED_LABELS, ...(asked ? APPROVED_LABELS : [REVIEW_ASKED]), ...(head ? [] : [REVIEW_HEAD]), ...(rebase ? [] : [REVIEW_REBASE])])
+  await c.attach(issue, r, { [REVIEW]: "agent", [REVIEW_BLOCK]: r.block_id, [REVIEW_AT]: at, [REVIEW_ROUND]: String(round), [REVIEWER]: name, [STATUS]: "review", [BRANCH]: wt.branch, ...(asked ? { [REVIEW_ASKED]: "1" } : {}), ...(head ? { [REVIEW_HEAD]: head } : {}), ...(rebase ? { [REVIEW_REBASE]: "1" } : {}), ...tests.set }, [...tests.unset, ...WAITING_LABELS, REVIEW_FIX, REVIEW_DUE, REVIEW_SKIP, ...UNDELIVERED_LABELS, ...(asked ? APPROVED_LABELS : [REVIEW_ASKED]), ...(head ? [] : [REVIEW_HEAD]), ...(rebase ? [] : [REVIEW_REBASE])])
   c.log(`started ${name} reviewing ${issue.key} (review ${round}${rebase ? ", a rebase review" : ""})`)
 }
 

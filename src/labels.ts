@@ -102,6 +102,11 @@ export const REVIEW_AT = "review.at" as const
 export const REVIEW_HEAD = "review.head" as const
 export const REVIEW_FIX = "review.fix" as const
 export const REVIEW_ASKED = "review.asked" as const
+/** The project's tests passed on the branch's code as it was at hand-off or review start, run by the
+ *  board (DEV-14206, src/evidence.ts): the code's fingerprint (a tree) and when. Gone when there was
+ *  no such pass. On a landing's reply, tests.at says its tests weren't run again: that pass counted. */
+export const TESTS_PASSED = "tests.passed" as const
+export const TESTS_AT = "tests.at" as const
 /** Its review is due but waits for one of its project's agents to finish (DEV-13287): since when.
  *  Set with review=agent; the reviewer's start takes it off. */
 export const REVIEW_DUE = "review.due" as const
@@ -296,6 +301,7 @@ export const APPROVED_LABELS = [APPROVED, APPROVED_AT, APPROVED_FAILS, APPROVED_
 export const REBASE_LABELS = [APPROVED_HEAD, APPROVED_BASE] as const
 /** A pull request's opening while the worker writes its description (src/runner/pr.ts). */
 export const PR_OPENING = [PR_TEXT, PR_SENT, PR_TRIES] as const
+export const TESTS_LABELS = [TESTS_PASSED, TESTS_AT] as const
 /** A Done issue's afterlife, gone once it's cleared up (src/leftover.ts). */
 export const AFTER_DONE = [BACK, SEEN, LEFTOVER, LEFTOVER_AT] as const
 /** What ties an issue to a Linear issue, as an import or `issue edit --linear` writes it at once. */

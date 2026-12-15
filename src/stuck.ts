@@ -123,11 +123,13 @@ export function stuckText(s: Pick<Stuck, "kind" | "msg">, o: { turnAt: string | 
 }
 
 /** The card's mark for it, and a shorter form for a narrow card that still says which kind of stuck
- *  it is (DEV-10158: at 80 columns `⚠ trust…` said nothing). The message itself is in the thread. */
+ *  it is (DEV-10158: at 80 columns `⚠ trust…` said nothing). The message itself is in the thread.
+ *  Too long at work is short `⚠ working`, not `⚠ 75m`: a bare time didn't say what it counts, and
+ *  the minutes are on the Needs-you row and the wider card (DEV-11345). */
 export function stuckMark(s: Pick<Stuck, "kind" | "msg">, o: { turnAt: string | null; now?: number }): { s: string; short: string } {
   if (s.kind === "working") {
     const m = minutes(o.turnAt, o.now ?? Date.now())
-    return m === null ? { s: "⚠ working long", short: "⚠ working" } : { s: `⚠ working ${m}m`, short: `⚠ ${m}m` }
+    return { s: m === null ? "⚠ working long" : `⚠ working ${m}m`, short: "⚠ working" }
   }
   if (s.kind === "blocked") return { s: `⚠ ${s.msg ?? "waits in its tab"}`, short: "⚠ prompt" }
   if (s.kind === "stopped") return { s: "⚠ no hand-off", short: "⚠ idle" }

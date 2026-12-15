@@ -1086,34 +1086,51 @@ test("the thread and the card of a Done issue that isn't cleared up say so", asy
 
 // ---- DEV-10158: a mark that always fits and always reads
 
-// One issue per kind of mark, with four-digit keys as on the real board.
+// One issue per kind of mark, with four-digit keys as on the real board, and one issue of another
+// team's (OPS-1201) that DEV-1101 waits on.
+const OPS = { channel: "ops", key: "OPS", name: "Ops" }
+const twoTeams: Config = { ...config, teams: [...config.teams, OPS] }
 function everyMark(msg = "Do you want to allow this very long command to run in this folder?") {
   const at = ago(5 * 60e3)
-  const ids = ["1099", "1100", "1103", "1107", "1109", "1105", "1111", "1112", "1113", "1404"]
-  const store = new FakeStore([
-    project("1", "screen", {}, { text: "Board screen\nThe TUI" }),
-    old("1099", "Blocked by two", { project: "screen", status: "todo" }, { task: { needs: ["1100", "1103"] } }),
-    old("1100", "Blocked by one", { project: "screen", status: "todo" }, { task: { needs: ["1103"] } }),
-    old("1103", "Stuck at a prompt", { project: "screen", status: "progress", agent: "claude", stuck: "blocked", "stuck.at": at, "stuck.msg": msg }),
-    old("1107", "No hand-off yet", { project: "screen", status: "progress", agent: "claude", stuck: "stopped", "stuck.at": at }),
-    old("1109", "Its tab closed", { project: "screen", status: "progress", agent: "claude", "rex.block": "block:closed" }),
-    old("1105", "Waits for your review", { project: "screen", status: "review", review: "you", waiting: "you" }),
-    old("1111", "Merging now", { project: "screen", status: "review", review: "you", merge: "true" }),
-    old("1112", "Reviewer has it", { project: "screen", status: "review", review: "agent" }),
-    old("1113", "Waits to land", { project: "screen", status: "review", review: "handoff" }),
-    old("1404", "Left something behind", { project: "screen", status: "done", agent: "claude", leftover: "its worktree has uncommitted changes", "leftover.at": at }, { task: { state: "completed" } }),
-    message("40", "1105", "Done", { author: "claude", kind: "summary" }, { createdAt: ago(HOUR) }),
-    message("41", "1105", "**Approved** (review 1)", { author: "pi", kind: "review", verdict: "approve" }, { createdAt: ago(HOUR) }),
-  ])
+  const ids = ["1099", "1100", "1101", "1103", "1107", "1109", "1115", "1116", "1105", "1111", "1112", "1113", "1114", "1404", "1201"]
+  const store = new FakeStore(
+    [
+      project("1", "screen", {}, { text: "Board screen\nThe TUI" }),
+      old("1099", "Blocked by two", { project: "screen", status: "todo" }, { task: { needs: ["1100", "1103"] } }),
+      old("1100", "Blocked by one", { project: "screen", status: "todo" }, { task: { needs: ["1103"] } }),
+      old("1101", "Blocked by ops", { project: "screen", status: "todo" }, { task: { needs: ["1201"] } }),
+      old("1201", "Open the port", { status: "todo" }, { channel: "ops" }),
+      old("1103", "Stuck at a prompt", { project: "screen", status: "progress", agent: "claude", stuck: "blocked", "stuck.at": at, "stuck.msg": msg }),
+      old("1107", "No hand-off yet", { project: "screen", status: "progress", agent: "claude", stuck: "stopped", "stuck.at": at }),
+      old("1109", "Its tab closed", { project: "screen", status: "progress", agent: "claude", "rex.block": "block:closed" }),
+      old("1115", "Its tab is gone", { project: "screen", status: "progress", agent: "claude", stuck: "gone", "stuck.at": at }),
+      old("1116", "Works too long", { project: "screen", status: "progress", agent: "claude", stuck: "working", "stuck.at": at, "turn.at": ago(75 * 60e3) }),
+      old("1105", "Waits for your review", { project: "screen", status: "review", review: "you", waiting: "you" }),
+      old("1111", "Merging now", { project: "screen", status: "review", review: "you", merge: "true" }),
+      old("1112", "Reviewer has it", { project: "screen", status: "review", review: "agent" }),
+      old("1113", "Waits to land", { project: "screen", status: "review", review: "handoff" }),
+      old("1114", "Reviewer asks", { project: "screen", status: "review", review: "agent", "review.block": "block:rev", "review.at": at }),
+      old("1404", "Left something behind", { project: "screen", status: "done", agent: "claude", leftover: "its worktree has uncommitted changes", "leftover.at": at }, { task: { state: "completed" } }),
+      message("40", "1105", "Done", { author: "claude", kind: "summary" }, { createdAt: ago(HOUR) }),
+      message("41", "1105", "**Approved** (review 1)", { author: "pi", kind: "review", verdict: "approve" }, { createdAt: ago(HOUR) }),
+    ],
+    { teams: twoTeams.teams },
+  )
   store.open(...ids)
-  return { store, watcher: new Watcher(store) }
+  const watcher = new Watcher(store)
+  watcher["rows"] = new Map([["block:rev", { block_id: "block:rev", session_id: "s", agent: "claude", state: "blocked", msg }]]) // the reviewer's pane, at a prompt
+  return { store, watcher }
 }
 
 test("at 80 columns every card's mark reads whole: its short form, one mark, the key's prefix cut before the mark (DEV-10158)", async () => {
-  const f = await frame(80, 24, ["b"], everyMark())
+  const f = await frame(80, 40, ["b"], everyMark(), twoTeams)
   console.log(f)
   expect(f).toMatch(/DEV-1099 ⊘ 2/)
   expect(f).toMatch(/DEV-1100 ⊘ 1103/)
+  expect(f).toMatch(/ 1101 ⊘ OPS-1201/) // another team's key keeps its prefix, not ⊘ 1201 (DEV-11345)
+  expect(f).toMatch(/ 1116 ⚠ working/) // the word, not a bare 75m (DEV-11345)
+  expect(f).toMatch(/DEV-1115 ✕ gone/)
+  expect(f).toMatch(/ 1114 ⚠ reviewer/)
   expect(f).toMatch(/DEV-1103 ⚠ prompt/)
   expect(f).toMatch(/DEV-1107 ⚠ idle/)
   expect(f).toMatch(/ 1109 ✕ stopped/) // no room for DEV-1109 and the mark: the prefix goes
@@ -1126,9 +1143,13 @@ test("at 80 columns every card's mark reads whole: its short form, one mark, the
   const lines = f.split("\n")
   for (const [k, l] of lines.entries()) if (/\d{4} /.test(l)) expect(l, lines[k - 1]).not.toContain("…")
   // With room, a card says it all.
-  const wide = await frame(200, 24, ["b"], everyMark("trust this folder"))
+  const wide = await frame(200, 40, ["b"], everyMark("trust this folder"), twoTeams)
   console.log(wide)
   expect(wide).toMatch(/DEV-1100 ⊘ DEV-1103/)
+  expect(wide).toMatch(/DEV-1101 ⊘ OPS-1201/)
+  expect(wide).toMatch(/DEV-1116 ⚠ working 75m/)
+  expect(wide).toMatch(/DEV-1115 ✕ tab gone/)
+  expect(wide).toMatch(/DEV-1114 ⚠ reviewer: trust this folder/)
   expect(wide).toMatch(/DEV-1103 ⚠ trust this folder/)
   expect(wide).toMatch(/DEV-1105 ● you\s/)
   expect(wide).toMatch(/DEV-1113 ◌ to merge/)
@@ -1136,7 +1157,7 @@ test("at 80 columns every card's mark reads whole: its short form, one mark, the
 })
 
 test("in the narrow list a long mark keeps to its share: the key and the title keep theirs (DEV-10158)", async () => {
-  const f = await frame(60, 20, ["b"], everyMark())
+  const f = await frame(60, 20, ["b"], everyMark(), twoTeams)
   console.log(f)
   const row = f.split("\n").find((l) => l.includes("Stuck at a prompt"))!
   expect(row).toMatch(/^\s+DEV-1103 Stuck at a prompt\s+⚠ prompt\s*$/)

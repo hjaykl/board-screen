@@ -113,7 +113,7 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   if (live?.state === "working") return { s: `${SPIN[frame % SPIN.length]} ${i.agent ?? "agent"}`, c: t.working }
   if (live && (live.state === "error" || live.state === "gone") && i.status !== "done") return { s: "✕ stopped", c: t.bad }
   const blocked = blockedMark(i, keyOf)
-  if (blocked) return { s: blocked, short: bareKey(blocked), c: t.dim } // ⊘ 1103: the number is enough in one team
+  if (blocked) return { s: blocked, short: bareKey(blocked, i.team.key), c: t.dim } // ⊘ 1103, but ⊘ OPS-12
   // In review with nothing else to say: the reviewer's verdict is the mark. Beside another it was a
   // second mark, which the brief rules out (DEV-10158); Home and the thread still show it.
   if (i.status === "review" && verdict) return { s: verdict.s, c: verdict.verdict === "approve" ? t.working : t.you }
@@ -195,7 +195,7 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
                       {fold ? <text fg={t.dim} selectable={false}>{fold}</text> : null}
                       <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, w - 3 - fw), w - 2 - fw)}</text>
                     </box>
-                    <CardFoot m={m} k={key} kw={kw} w={w - 2} />
+                    <CardFoot m={m} k={key} team={i.team.key} kw={kw} w={w - 2} />
                   </box>
                 </box>
               )
@@ -208,9 +208,10 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
   )
 }
 
-/** A key without its team's prefix: `DEV-1103` → `1103`, `◐ DEV-12` → `◐ 12`. Inside one team the
- *  number says which issue (DEV-10158). */
-const bareKey = (key: string) => key.replace(/\b[A-Z][A-Z0-9]*-(?=\d)/g, "")
+/** Keys without the card's own team's prefix: for a DEV card `DEV-1103` → `1103`, `◐ DEV-12` →
+ *  `◐ 12`. Inside one team the number says which issue (DEV-10158); another team's key keeps its
+ *  prefix (`⊘ OPS-12`), since `12` alone would name a DEV issue (DEV-11345). */
+const bareKey = (key: string, team: string) => key.replace(new RegExp(`\\b${team}-(?=\\d)`, "g"), "")
 
 type Fitted = { s: string; c: string | undefined; ok?: string }
 
@@ -228,11 +229,11 @@ function fitMark(m: Mark, w: number, cut = true): Fitted | null {
 /** A card's second line in `w` cells: its key padded to the column's `kw`, then its mark. When the
  *  mark doesn't fit even short, the key loses its team's prefix before the mark loses its meaning
  *  (`1109 ✕ stopped`, DEV-10158); only past that is the short form cut. */
-function CardFoot({ m, k, kw, w }: { m: Mark; k: string; kw: number; w: number }) {
+function CardFoot({ m, k, team, kw, w }: { m: Mark; k: string; team: string; kw: number; w: number }) {
   let key = pad(k, kw)
   let f = fitMark(m, w - kw, false)
   if (!f) {
-    key = bareKey(k) + " "
+    key = bareKey(k, team) + " "
     f = fitMark(m, w - Bun.stringWidth(key))
   }
   return (

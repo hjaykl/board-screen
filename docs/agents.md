@@ -170,7 +170,7 @@ keeps the reason on the issue (`stuck`, `stuck.at`), so it survives restarts:
 
 | Reason | When | Needs-you row · card |
 | --- | --- | --- |
-| `working` | its turn has run longer than the project's `working.limit` (default 60 min); a turn the runner opened on seeing the agent already at work counts from when Rex saw it start, which can be before the runner looked (after a restart) | `working 75 min` · `⚠ working 75m` |
+| `working` | its turn has run longer than the project's `working.limit` (default 60 min); a turn the runner opened on seeing the agent already at work counts from when Rex saw it start, which can be before the runner looked (after a restart) | `working 75 min` · `⚠ working 75m` (narrow: `⚠ working`) |
 | `blocked` | it has waited at a prompt in its tab (Rex's blocked state) for over 5 min | `waits in its tab: trust this folder` · `⚠ trust this folder` |
 | `stopped` | In Progress, its turn ended over 30 min ago without `issue ready` and without asking anything | `stopped without handing off` · `⚠ no hand-off` |
 | `gone` | In Progress and its tab has been gone for over 2 min | `tab gone · write to resurrect · A re-assign` · `✕ tab gone` |

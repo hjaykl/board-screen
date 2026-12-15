@@ -21,7 +21,8 @@ approved review), the next one takes its place.
 A card is a title, its key and one mark (the board-design brief's table). Every mark reads whole or
 not at all (DEV-10158): with room it says it all (`⚠ trust this folder`, `⊘ DEV-1103`, `◌ to merge`);
 in a narrow column it says its short form, made for the card (`⚠ prompt`, `⊘ 1103`, `◌ merge`,
-`⠹ review`, `⚠ idle`, `✕ gone`), and the long text is one step in, in the thread. When even that
+`⠹ review`, `⚠ idle`, `⚠ working`, `⚠ reviewer`, `✕ gone`), and the long text is one step in, in
+the thread. A blocker from another team keeps its prefix (`⊘ OPS-12`, DEV-11345). When even that
 doesn't fit beside the key, the key loses its team's prefix first (`1109 ✕ stopped`). In review the
 reviewer's verdict is the mark only when nothing else is: beside `● you`, `◇ team` or `◌ to merge` it
 was a second mark, so it is on the Home row and in the thread instead. The one exception is Jacob's

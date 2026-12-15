@@ -449,6 +449,8 @@ test("a rebase with identical patches lands without a review, the approval stand
   expect(b.labels["approved.head"]).toBe(git(repo, "rev-parse", "issue-9"))
   expect(b.labels["approved.base"]).toBe(git(repo, "rev-parse", "main~1"))
   expect(b.sent.at(-1)).toContain("Hand off only the rebase, with no new work")
+  expect(b.sent.at(-1)).toContain("change beyond them only what main's changes make necessary (a name, a call, a test expectation), in the commit it belongs to, saying each in your hand-off")
+  expect(b.sent.at(-1)).toContain("over 50 lines or 6 files beyond the conflicts")
   commit(repo, "a", "1\n") // main takes its change back, so the approved commit rebases as it was
   git(wt, "rebase", "-q", "main")
   await b.handOff()
@@ -483,6 +485,26 @@ test("a conflict resolved in a rebase gets a rebase review with the range-diff, 
   expect(verdict.labels).toMatchObject({ scope: "rebase", round: "1", verdict: "approve" })
   expect(verdict.text).toStartWith("**Approved** (rebase review 1): the rebase keeps both sides")
   expect(b.posted.find((p) => p.labels?.kind === "merged")!.labels).toMatchObject({ by: "jacob" })
+}, GIT_TIMEOUT)
+
+test("a rebase that also fits a line to main gets a rebase review naming that edit, not a full one (DEV-15075)", async () => {
+  const b = board()
+  await b.approve()
+  git(wt, "reset", "-q", "--hard", "main")
+  writeFileSync(join(wt, "b"), "fits main\n") // beyond the conflict, in the same commit
+  commit(wt, "a", "both\n")
+  await b.handOff()
+  expect(b.labels).toMatchObject({ review: "agent", "review.round": "1", "review.rebase": "1", approved: "jacob" })
+  const check = b.posted.find((p) => p.labels?.kind === "rebase-check")!
+  expect(check.labels).toMatchObject({ scope: "rebase", why: "the same commits, changed in their conflicts (a) and beyond them, 1 line in b" })
+  expect(check.text).toContain("- `b`: 1 line in a file that didn't conflict (")
+  const brief = b.briefs[0]!
+  expect(brief).toContain("This is a rebase review.")
+  expect(brief).toContain("- `b`: 1 line in a file that didn't conflict (")
+  expect(brief).toContain("say for each whether it changes what the branch does")
+  await b.verdict("VERDICT: approve")
+  expect(b.labels.status).toBe("done") // the landing's own tests still ran on the rebased tree
+  expect(git(repo, "show", "main:b")).toBe("fits main")
 }, GIT_TIMEOUT)
 
 test("a commit added during the fix gets a full review, saying why", async () => {

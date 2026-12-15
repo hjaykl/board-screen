@@ -11,7 +11,7 @@ import { fingerprint, forget, lookup, repoKey } from "./evidence"
 import { withoutBoard } from "./hooks"
 import { take } from "./slots"
 import { leakList, leakSummary, shownLeaks, type Leak, type LeakRules } from "./leak"
-import { keptOutside, type Commit, type Pair, type RebaseFacts } from "./rebase"
+import { keptOutside, outsideConflicts, type Commit, type Pair, type RebaseFacts } from "./rebase"
 import * as worktrees from "./worktrees"
 
 export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push" | "leak" | "inherited" | "github"
@@ -389,8 +389,8 @@ async function readLeaks(repo: string, rules: LeakRules, ...range: string[]): Pr
  *  and the branch's now, from where it meets `onto` (the branch it lands on). With as many of each
  *  and no merge, each approved commit is replayed by git onto the commit before the worker's in its
  *  place (`git merge-tree`, as a rebase would), and the worker's compared with that, exactly: the
- *  files that conflicted, the files that differ, and whether a conflicted one keeps every line git
- *  merged outside its conflicts. Also `git range-diff` of the two, for a rebase review's brief.
+ *  files that conflicted, the files that differ, and how many lines each changes beyond its
+ *  conflicts (DEV-15075). Also `git range-diff` of the two, for a rebase review's brief.
  *  Throws when git can't say (an approved commit gone, say): the caller gives it a full review then. */
 export async function rebaseFacts(o: { repo: string; branch: string; onto: string; approved: { head: string; base: string } }): Promise<RebaseFacts & { range: string; base: string; head: string }> {
   const { repo } = o
@@ -417,14 +417,26 @@ export async function rebaseFacts(o: { repo: string; branch: string; onto: strin
       if (m.code !== 0 && m.code !== 1) throw new LandError("repo", `couldn't replay commit ${was.slice(0, 7)}: ${lastLine(m.out)}`)
       const [tree, ...conflicts] = m.out.split("\n").filter(Boolean)
       const differs = (await must("repo", `couldn't compare commit ${c.sha.slice(0, 7)}`, git(repo, "diff", "--name-only", "-z", "--no-renames", tree!, c.sha))).split("\0").filter(Boolean)
-      const kept: Record<string, boolean> = {}
+      // Lines changed beyond the conflicts (DEV-15075): all of a file that didn't conflict, as
+      // --numstat counts them ("-" for a binary file); in a conflicted one, what lies outside its
+      // conflict hunks.
+      const stat = (await must("repo", `couldn't compare commit ${c.sha.slice(0, 7)}`, git(repo, "diff", "--numstat", "-z", "--no-renames", tree!, c.sha))).split("\0").filter(Boolean)
+      const beyond: Record<string, number> = {}
+      for (const row of stat) {
+        const [added, removed, ...file] = row.split("\t")
+        beyond[file.join("\t")] = added === "-" || removed === "-" ? Infinity : Number(added) + Number(removed)
+      }
       for (const file of differs.filter((x) => conflicts.includes(x))) {
         const merged = await blob(repo, `${tree}:${file}`)
         const resolved = await blob(repo, `${c.sha}:${file}`)
         // Gone on one side (a modify/delete conflict): nothing to hold it to, the reviewer reads it.
-        kept[file] = merged === null || resolved === null || keptOutside(merged, resolved)
+        if (merged === null || resolved === null || keptOutside(merged, resolved)) beyond[file] = 0
+        else {
+          const d = await must("repo", `couldn't compare ${file} in commit ${c.sha.slice(0, 7)}`, git(repo, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", `${tree}:${file}`, `${c.sha}:${file}`))
+          beyond[file] = Math.max(1, outsideConflicts(merged, d))
+        }
       }
-      pairs.push({ now: c, conflicts: [...new Set(conflicts)], differs, kept })
+      pairs.push({ now: c, conflicts: [...new Set(conflicts)], differs, beyond })
     }
   }
   const range = await git(repo, "range-diff", "--no-color", "--creation-factor=100", `${o.approved.base}..${o.approved.head}`, `${base}..${head}`)

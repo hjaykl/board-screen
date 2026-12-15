@@ -26,6 +26,6 @@ export async function rebaseCheck(c: Ctx, issue: Issue): Promise<Rebased | null>
     const f = await rebaseFacts({ repo, branch, onto, approved })
     return { ...classify(f), approved, base: f.base, onto, range: f.range }
   } catch (err) {
-    return { scope: "full", why: `it couldn't be compared with the approved commits (${(err as Error).message})`, files: [], approved, base: "", onto, range: "" }
+    return { scope: "full", why: `it couldn't be compared with the approved commits (${(err as Error).message})`, files: [], edits: [], approved, base: "", onto, range: "" }
   }
 }

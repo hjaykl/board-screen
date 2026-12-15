@@ -83,7 +83,8 @@ export function toItem(r: Reply): ThreadItem {
     case KINDS.rebaseCheck: {
       const why = l[WHY] ?? firstLine(r.text)
       if (l[SCOPE] === "identical") return ev("↻", "rebase only, identical patches: no review", "handOff")
-      if (l[SCOPE] === "rebase") return ev("↻", `a rebase review: ${why.replace(/^rebase only: /, "")}`, "handOff")
+      // With edits beyond the conflicts (DEV-15075), the note lists them by file, folded under it.
+      if (l[SCOPE] === "rebase") return ev("↻", `a rebase review: ${why.replace(/^rebase only: /, "")}`, "handOff", /\n- `/.test(r.text) ? { label: "edits", text: r.text.trim() } : null)
       return ev("↻", `a full review: ${why}`, "handOff")
     }
     case KINDS.mergeFailed: {

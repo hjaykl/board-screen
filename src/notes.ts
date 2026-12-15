@@ -8,6 +8,7 @@ import { dated } from "./events"
 import type { HookRun } from "./hooks"
 import { tail, type LandError, type Landed } from "./land"
 import { privateRule, type Private } from "./leak"
+import { EDIT_FILES, EDIT_LINES } from "./rebase"
 import { ALREADY, AUTHOR, BY, COMMITS, INTO, KIND, KINDS, PR, PR_EVENT, PR_URL, PUSHED, STANDS, TESTS_AT } from "./labels"
 
 /** Who let it land: Jacob (`a`), the reviewer (his review off), or no one (every stage off). Jacob's
@@ -67,7 +68,8 @@ export function afterNotLanded(then: "stands" | "too-often" | "none", agent: str
 /** What the worker is told when Jacob's approval didn't land because of its branch. `onto`: the
  *  branch it was landing on (main, or a sub-issue's parent's); `stands`: whether his approval stands
  *  through the fix, so the reviewer's is all it needs. `light`: a rebase alone gets a lighter review
- *  (DEV-14231), so it is told to hand off only the rebase. `pr`: it was on its way to a pull request
+ *  (DEV-14231), so it is told to hand off only the rebase, with what main needs beyond the
+ *  conflicts (DEV-15075). `pr`: it was on its way to a pull request
  *  (DEV-12682), so nothing was pushed, a leak (DEV-12676) or anything else; a leak otherwise stops
  *  push=true's push of main (DEV-12806). The note names what to change. Where the repo is a team's
  *  (`priv`), the rule again, since it asks for commits, a sub-issue's landing on its parent's branch
@@ -92,7 +94,7 @@ export function notLandedForWorker(key: string, branch: string, onto: string, e:
     fix,
     priv ? privateRule(priv.keys, priv.linear) : "",
     light
-      ? `Hand off only the rebase, with no new work: keep the approved commits as they are apart from resolving the conflicts (no commit added, dropped or squashed, nothing else changed). Then the reviewer reads only what the rebase changed, and when the patches come out the same as approved it lands with no review at all; anything more gets a full review again.`
+      ? `Hand off only the rebase, with no new work: keep the approved commits (no commit added, dropped, moved or squashed), resolve the conflicts, and change beyond them only what ${onto}'s changes make necessary (a name, a call, a test expectation), in the commit it belongs to, saying each in your hand-off. Then the reviewer reads only what differs from the approved commits, and when the patches come out the same as approved it lands with no review at all; more than a rebase needs (over ${EDIT_LINES} lines or ${EDIT_FILES} files beyond the conflicts) gets a full review again.`
       : "",
     `Then commit and hand off again with \`${cli} ready "what you changed"\`: ${light ? `the reviewer reads what the rebase changed, and when it passes it merges${stands ? " (Jacob's approval stands)" : ""}.` : stands ? `the reviewer reads the fix, and when it passes it ${pr ? "goes on to its pull request" : "merges"} (Jacob's approval stands). Change only what the fix needs.` : "it goes through review again."}`,
   ]

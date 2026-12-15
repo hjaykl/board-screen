@@ -225,13 +225,16 @@ runner can't tell that from the agent carrying on by itself.
 
 Most failed landings are a rebase onto main that conflicts, and most of those conflicts are
 trivial: both sides added an import, a table row, a test (64 of 100 issues measured on 15 Dec 2026).
-The approved change hasn't changed, only where it sits, so the worker's fix is reviewed for what the
-rebase changed, not the whole diff again (DEV-14231, `src/rebase.ts`).
+The approved change hasn't changed, only where it sits, so the worker's fix is reviewed for what
+differs from the approved commits, not the whole diff again (DEV-14231, widened by DEV-15075,
+`src/rebase.ts`).
 
 It applies when the work was approved, by Jacob with his approval standing ([above](#an-approval-stands-through-a-fix))
 or by the reviewer with his review off, and the landing failed at the rebase. The runner keeps what
 was approved: `approved.head`, the branch's commit, and `approved.base`, the commit of main it was
-cut from. The worker is told to hand off only the rebase, with no new work. At its next hand-off the
+cut from. The worker is told to hand off only the rebase, with no new work: the same commits, the
+conflicts resolved, and beyond them only what main's changes make necessary (a name, a call, a test
+expectation), each said in its hand-off. At its next hand-off the
 runner compares the branch with the approved commits, commit by commit: git replays each approved
 commit onto the commit before the worker's in its place (`git merge-tree`, as a rebase would), and
 the worker's commit is compared with that replay exactly, whitespace included:
@@ -241,19 +244,46 @@ the worker's commit is compared with that replay exactly, whitespace included:
   standing, and the thread says so: `↻ rebase only, identical patches: no review`, then `✓ rebase
   only, identical patches: landed without review · merged into main (2 commits)`. Landing still runs
   the tests on the rebased code.
-- **Different only inside the conflicts** (each commit matches git's replay except within the hunks
-  git couldn't merge, the resolutions): a **rebase review**. The same reviewer profile, with a brief
-  that hands it `git range-diff` of the approved commits against the new ones, and the conflicted
-  files. It checks that each conflict was resolved keeping both sides' intent, that nothing from the
-  approved commits or from main was lost or added twice, and that the tests pass on the merged code;
-  it doesn't review the original change. Its verdicts are a full review's: approve lands it (the
-  approval standing), changes go to the worker. The thread says `↻ a rebase review: …`, then `✓
-  claude: the rebase keeps both sides (rebase review 3)`.
-- **Anything else** (a commit added, dropped or squashed, a merge; a change in a file that didn't
-  conflict, even one main changed, or a line changed outside a conflicted file's conflict hunks;
-  uncommitted changes; or git can't tell): a full review, as any hand-off, and `approved.head` goes.
-  The thread says why: `↻ a full review: a commit was added since the approval, 1a2b3c4 Retry the
-  fetch`.
+- **The same commits, changed in their conflicts and at most a little beyond them**: a **rebase
+  review**. The same reviewer profile, with a brief that hands it `git range-diff` of the approved
+  commits against the new ones: per commit, the change to the change, which shows every difference,
+  the conflicts' resolutions and any edit beyond them, in files that conflicted or not. It reads all
+  of that and judges whether the branch still does what was approved, on top of the new main; main's
+  own changes, which the branch now sits on, are context, not something to review again. It checks
+  that each conflict was resolved keeping both sides' intent, that nothing from the approved commits
+  or from main was lost or added twice, and that the tests pass on the merged code. The brief names
+  each edit beyond the conflicts by file (lines, commits), and the reviewer says for each whether it
+  changes what the branch does beyond what was approved and what main requires; one that brings new
+  work is a finding. Its verdicts are a full review's: approve lands it (the approval standing),
+  changes go to the worker. The thread says `↻ a rebase review: …`, with the edits by file folded
+  under it when there are any, then `✓ claude: the rebase keeps both sides (rebase review 3)`.
+- **Anything else** (a commit added, dropped, moved, split or squashed, a merge; edits beyond the
+  conflicts past the limits below; a binary file changed; uncommitted changes; or git can't tell): a
+  full review, as any hand-off, and `approved.head` goes. The thread says why: `↻ a full review: a
+  commit was added since the approval, 1a2b3c4 Retry the fetch`.
+
+An edit beyond the conflicts is what the worker's commit changes against git's replay outside the
+conflict hunks: all of a file that didn't conflict, and in a conflicted file what lies outside its
+`<<<<<<<`…`>>>>>>>` hunks. It is counted as `git diff --stat` counts lines, added and removed, so a
+changed line is two. A rebase review takes at most **50 lines in 6 files** of them, across all the
+commits (`EDIT_LINES`, `EDIT_FILES`); past either, it is more than a rebase needs. Measured on the
+rebases of 15 Dec 2026:
+
+| Rebase | What it was | Then | Now |
+| --- | --- | --- | --- |
+| DEV-13111, first | 2 approved commits, 3 handed off (a commit counting the test files) | (before DEV-14231) | full: a commit was added |
+| DEV-13111, second | 4 and 4, but that commit dropped and another added at the end | full | full: an approved commit was dropped or moved |
+| DEV-13125 | 3 commits, conflicts in 3 files, nothing beyond them | rebase review | rebase review, unchanged |
+| DEV-12682 | 7 commits, conflicts in 13 files; 43 lines in 6 files beyond them, all fitting main (labels main added, cleared in four more writes in `src/runner/pr.ts`; a helper passing main's new argument; a test count; two test expectations) | full | rebase review, naming the 6 files |
+
+DEV-13111's second rebase reads as 259 lines in 11 files when its commits are compared by place, so
+a commit whose place holds another approved commit (by subject) is now a full review by itself; a
+reworded subject is the same commit. New work is mostly bigger than the limit: of the 69 fix-round
+commits made on 15 Dec, 57 were past 50 lines or 6 files. A smaller one would get a rebase review,
+where the reviewer is named it and judges it; the limits only bound what it is asked to read.
+
+A rebase review that approves is still followed by the landing's own full test run on the rebased
+tree.
 
 Patch-ids would be the obvious test, but `git patch-id --stable` ignores whitespace, so a conflict
 resolved one indent level out (in Python, YAML, a Makefile) would have counted as identical and

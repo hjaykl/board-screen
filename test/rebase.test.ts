@@ -9,24 +9,55 @@ import { join } from "node:path"
 import { lighterAfter, RETRIES } from "../src/approval"
 import { toItem } from "../src/events"
 import { rebaseFacts } from "../src/land"
-import { checkText, classify, keptOutside, type Commit, type Pair, type RebaseFacts } from "../src/rebase"
+import { checkText, classify, EDIT_FILES, EDIT_LINES, keptOutside, outsideConflicts, rebaseBriefPart, type Commit, type Edit, type Pair, type RebaseFacts } from "../src/rebase"
 import { verdictText } from "../src/review"
 import { ensure } from "../src/worktrees"
 import { reply } from "./fakes"
 
 const c = (sha: string, o: Partial<Commit> = {}): Commit => ({ sha: sha.padEnd(40, "0"), subject: `commit ${sha.slice(1)}`, merge: false, ...o })
-const pair = (now: Commit, o: Partial<Pair> = {}): Pair => ({ now, conflicts: [], differs: [], kept: {}, ...o })
+const pair = (now: Commit, o: Partial<Pair> = {}): Pair => ({ now, conflicts: [], differs: [], beyond: {}, ...o })
 const facts = (approved: Commit[], now: Commit[], pairs: Pair[] = [], dirty = false): RebaseFacts => ({ approved, now, pairs, dirty })
 
 test("each commit exactly as git replays the approved one is a rebase that needs no review", () => {
   const now = [c("b1"), c("b2")]
-  expect(classify(facts([c("a1"), c("a2")], now, now.map((x) => pair(x))))).toEqual({ scope: "identical", why: "rebase only, identical patches", files: [] })
+  expect(classify(facts([c("a1"), c("a2")], now, now.map((x) => pair(x))))).toEqual({ scope: "identical", why: "rebase only, identical patches", files: [], edits: [] })
 })
 
 test("differences only inside the conflicts are a rebase review, naming the files", () => {
   const now = [c("b1")]
-  const p = pair(now[0]!, { conflicts: ["x.ts", "y.ts"], differs: ["x.ts", "y.ts"], kept: { "x.ts": true, "y.ts": true } })
-  expect(classify(facts([c("a1")], now, [p]))).toEqual({ scope: "rebase", why: "rebase only: the same commits, changed only in their conflicts (x.ts, y.ts)", files: ["x.ts", "y.ts"] })
+  const p = pair(now[0]!, { conflicts: ["x.ts", "y.ts"], differs: ["x.ts", "y.ts"], beyond: { "x.ts": 0, "y.ts": 0 } })
+  expect(classify(facts([c("a1")], now, [p]))).toEqual({ scope: "rebase", why: "rebase only: the same commits, changed only in their conflicts (x.ts, y.ts)", files: ["x.ts", "y.ts"], edits: [] })
+})
+
+test("small edits beyond the conflicts, in files that conflicted or not, are a rebase review that names each", () => {
+  // DEV-12682 on 15 Dec: one line of pr.ts to fit main's rule, a test expectation, beside the resolutions.
+  const now = [c("b1", { subject: "Open a PR" }), c("b2", { subject: "Review 1" })]
+  const p1 = pair(now[0]!, { conflicts: ["land.ts"], differs: ["land.ts", "pr.ts", "pr.test.ts"], beyond: { "land.ts": 4, "pr.ts": 2, "pr.test.ts": 2 } })
+  const p2 = pair(now[1]!, { differs: ["pr.ts"], beyond: { "pr.ts": 2 } })
+  const check = classify(facts([c("a1"), c("a2")], now, [p1, p2]))
+  expect(check).toMatchObject({ scope: "rebase", why: "the same commits, changed in their conflicts (land.ts) and beyond them, 10 lines in land.ts, pr.test.ts, pr.ts", files: ["land.ts"] })
+  expect(check.edits).toEqual([
+    { sha: now[0]!.sha, subject: "Open a PR", file: "land.ts", lines: 4, conflicted: true },
+    { sha: now[0]!.sha, subject: "Open a PR", file: "pr.ts", lines: 2, conflicted: false },
+    { sha: now[0]!.sha, subject: "Open a PR", file: "pr.test.ts", lines: 2, conflicted: false },
+    { sha: now[1]!.sha, subject: "Review 1", file: "pr.ts", lines: 2, conflicted: false },
+  ])
+  // An edit where nothing conflicted is still one: the rebase moved the commit onto a new main.
+  const alone = classify(facts([c("a1")], [now[0]!], [pair(now[0]!, { differs: ["pr.ts"], beyond: { "pr.ts": 2 } })]))
+  expect(alone).toMatchObject({ scope: "rebase", why: "the same commits, with 2 lines in pr.ts changed", files: [] })
+})
+
+test("edits beyond the conflicts past the limits, in lines or in files, are a full review", () => {
+  const b1 = c("b1")
+  const edits = (beyond: Record<string, number>) => classify(facts([c("a1")], [b1], [pair(b1, { conflicts: ["x.ts"], differs: ["x.ts", ...Object.keys(beyond)], beyond: { "x.ts": 0, ...beyond } })]))
+  expect(edits({ "y.ts": EDIT_LINES }).scope).toBe("rebase")
+  expect(edits({ "y.ts": EDIT_LINES + 1 })).toMatchObject({ scope: "full", why: `beyond its conflicts it changes ${EDIT_LINES + 1} lines in 1 file (y.ts), more than a rebase needs (at most ${EDIT_LINES} lines in ${EDIT_FILES} files)` })
+  const files = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`f${i}.ts`, 2]))
+  expect(edits(files(EDIT_FILES)).scope).toBe("rebase")
+  expect(edits(files(EDIT_FILES + 1))).toMatchObject({ scope: "full", why: expect.stringContaining(`in ${EDIT_FILES + 1} files (f0.ts, f1.ts, f2.ts, f3.ts, f4.ts, and ${EDIT_FILES - 4} more)`) })
+  // lines outside a conflicted file's conflicts count too
+  expect(classify(facts([c("a1")], [b1], [pair(b1, { conflicts: ["x.ts"], differs: ["x.ts"], beyond: { "x.ts": EDIT_LINES + 1 } })])).scope).toBe("full")
+  expect(edits({ "logo.png": Infinity })).toMatchObject({ scope: "full", why: "b100000 commit 1 changes logo.png, a binary file, differently from the approved commit" })
 })
 
 test("anything else is a full review, and says why", () => {
@@ -35,10 +66,12 @@ test("anything else is a full review, and says why", () => {
   const b1 = c("b1")
   expect(why(facts(was, [b1, c("b2", { subject: "More" })]))).toEqual(["full", "a commit was added since the approval, b200000 More"])
   expect(why(facts([...was, c("a2", { subject: "Two" })], [b1]))).toEqual(["full", "an approved commit was dropped, a200000 Two"])
-  // a change in a file that didn't conflict (main may have changed it: it merged cleanly)
-  expect(why(facts(was, [b1], [pair(b1, { conflicts: ["x.ts"], differs: ["x.ts", "big.ts"], kept: { "x.ts": true } })]))).toEqual(["full", "b100000 commit 1 changes big.ts, which didn't conflict, differently from the approved commit"])
-  // a change in a conflicted file, but outside its conflicts
-  expect(why(facts(was, [b1], [pair(b1, { conflicts: ["x.ts"], differs: ["x.ts"], kept: { "x.ts": false } })]))).toEqual(["full", "b100000 commit 1 changes x.ts outside its conflicts"])
+  // a commit compared with another approved one's place: one dropped and one added, or moved (DEV-13111)
+  const two = [c("a1", { subject: "One" }), c("a2", { subject: "Two" })]
+  expect(why(facts(two, [c("b1", { subject: "Two" }), c("b2", { subject: "Three" })], [pair(b1), pair(c("b2"))]))).toEqual(["full", "an approved commit was dropped or moved, a100000 One"])
+  expect(why(facts(two, [c("b1", { subject: "Two" }), c("b2", { subject: "One" })], [pair(b1), pair(c("b2"))]))).toEqual(["full", "an approved commit was dropped or moved, a100000 One"])
+  // a reworded subject is the same commit
+  expect(why(facts(two, [c("b1", { subject: "One, reworded" }), c("b2", { subject: "Two" })], [pair(b1), pair(c("b2"))]))[0]).toBe("identical")
   expect(why(facts(was, [b1], [pair(b1, { conflicts: ["x.ts"] })]))).toEqual(["full", "b100000 commit 1 keeps git's conflict markers"])
   expect(why(facts(was, [c("b1", { merge: true })]))).toEqual(["full", "it has a merge, b100000 commit 1"])
   expect(why(facts(was, [b1], [pair(b1)], true))).toEqual(["full", "it has uncommitted changes"])
@@ -61,6 +94,18 @@ test("a resolution keeps every line git merged outside the conflicts, exactly, w
   expect(keptOutside(two, "1\n4")).toBe(false)
 })
 
+test("lines changed outside the conflicts are counted from git's diff of the replay, the resolution not", () => {
+  // merged: 1 a, 2 <<<, 3 M, 4 ===, 5 X, 6 >>>, 7 c, 8 d
+  const merged = ["a", "<<<<<<< ours", "M", "=======", "X", ">>>>>>> theirs", "c", "d", ""].join("\n")
+  expect(outsideConflicts(merged, "@@ -2,5 +2,2 @@\n-<<<<<<< ours\n M\n")).toBe(0) // the resolution alone
+  expect(outsideConflicts(merged, "@@ -2,5 +2,2 @@\n@@ -8 +5 @@\n-d\n+D")).toBe(2) // and d changed
+  expect(outsideConflicts(merged, "@@ -0,0 +1 @@\n+new")).toBe(1) // a line added above it all
+  expect(outsideConflicts(merged, "@@ -3,0 +4,2 @@")).toBe(0) // added between the markers: the resolution
+  expect(outsideConflicts(merged, "@@ -6,0 +7 @@")).toBe(1) // added just after the hunk's end
+  expect(outsideConflicts(merged, "@@ -5,3 +5,4 @@")).toBe(2) // X, >>> and c into four lines: c's change
+  expect(outsideConflicts("a\nb\n", "@@ -1,2 +0,0 @@")).toBe(2) // two removed, where nothing conflicted
+})
+
 test("a lighter review follows only a failed rebase, of an approval that stands or the reviewer's, until landing fails too often", () => {
   const at = (o: Partial<Parameters<typeof lighterAfter>[0]>) => lighterAfter({ step: "rebase", then: "stands", reviewer: false, fails: 1, ...o })
   expect(at({})).toBe(true)
@@ -78,13 +123,13 @@ test("the thread tells a rebase review from a full one, and says why a review wa
   expect(line(verdict("changes"))).toBe("✕ pi asked for changes to the rebase (rebase review 3) · sent to the worker")
   expect(line(verdict("unclear"))).toBe("? pi gave no clear verdict on the rebase (review 3)")
   expect(line(toItem(reply("1", "**Approved** (review 3)", { author: "pi", kind: "review", verdict: "approve", number: "3" })))).toBe("✓ pi approved (review 3)")
-  const check = (scope: string, why: string) => line(toItem(reply("1", checkText({ scope: scope as "full", why, files: [] }), { author: "runner", kind: "rebase-check", scope, why })))
+  const check = (scope: string, why: string) => line(toItem(reply("1", checkText({ scope: scope as "full", why, files: [], edits: [] }), { author: "runner", kind: "rebase-check", scope, why })))
   expect(check("identical", "rebase only, identical patches")).toBe("↻ rebase only, identical patches: no review")
   expect(check("rebase", "rebase only: the same commits, changed only in their conflicts (a.ts)")).toBe("↻ a rebase review: the same commits, changed only in their conflicts (a.ts)")
   expect(check("full", "a commit was added since the approval, 1a2b3c4 More")).toBe("↻ a full review: a commit was added since the approval, 1a2b3c4 More")
   const merged = toItem(reply("1", "x", { author: "runner", kind: "merged", by: "jacob", stands: "2026-12-15T10:02:00Z", into: "main", commits: "2", scope: "identical" }))
   expect(line(merged)).toBe("✓ rebase only, identical patches: landed without review · merged into main (2 commits)")
-  expect(checkText({ scope: "identical", why: "", files: [] })).toBe("**Rebase only, identical patches**: the same commits as approved, so it lands without another review.")
+  expect(checkText({ scope: "identical", why: "", files: [], edits: [] })).toBe("**Rebase only, identical patches**: the same commits as approved, so it lands without another review.")
 })
 
 // ---- git's facts, in throwaway repos
@@ -133,25 +178,39 @@ test("a conflict resolved keeping both rows is a rebase review, with the range-d
   rebased("| a |\n| theirs |\n| ours |\n")
   const f = await facts$()
   expect(f.base).toBe(git(repo, "rev-parse", "main"))
-  expect(f.pairs[0]).toMatchObject({ conflicts: ["table"], differs: ["table"], kept: { table: true } })
-  expect(classify(f)).toMatchObject({ scope: "rebase", files: ["table"] })
+  expect(f.pairs[0]).toMatchObject({ conflicts: ["table"], differs: ["table"], beyond: { table: 0 } })
+  expect(classify(f)).toMatchObject({ scope: "rebase", files: ["table"], edits: [] })
   expect(f.range).toContain("1:  ")
   expect(f.range).toContain("Add our row")
 })
 
-test("work slipped into a file main didn't touch is a full review", async () => {
-  rebased("| a |\n| theirs |\n| ours |\n", { other: "1\n2\n3\n" })
-  expect(classify(await facts$())).toMatchObject({ scope: "full", why: expect.stringContaining("changes other, which didn't conflict") })
+test("a line changed in a file main didn't touch is an edit beyond the conflicts, counted as git counts it", async () => {
+  rebased("| a |\n| theirs |\n| ours |\n", { other: "1\nII\n" })
+  const f = await facts$()
+  expect(f.pairs[0]!.beyond).toEqual({ table: 0, other: 2 }) // a line changed: one removed, one added
+  expect(classify(f)).toMatchObject({ scope: "rebase", why: "the same commits, changed in their conflicts (table) and beyond them, 2 lines in other", edits: [{ file: "other", lines: 2, conflicted: false }] })
 })
 
-test("work slipped into a file main changed too, where it didn't conflict, is a full review", async () => {
-  rebased("| a |\n| theirs |\n| ours |\n", { big: big((l) => ((l[0] = "main's"), (l[10] = "new work"), (l[39] = "ours"))) })
-  expect(classify(await facts$())).toMatchObject({ scope: "full", why: expect.stringContaining("changes big, which didn't conflict") })
+test("a line changed in a file main changed too, where it didn't conflict, is an edit beyond the conflicts", async () => {
+  rebased("| a |\n| theirs |\n| ours |\n", { big: big((l) => ((l[0] = "main's"), (l[10] = "fits main"), (l[39] = "ours"))) })
+  expect(classify(await facts$())).toMatchObject({ scope: "rebase", edits: [{ file: "big", lines: 2, conflicted: false }] })
 })
 
-test("a line added to a conflicted file outside its conflict is a full review", async () => {
+test("a line added to a conflicted file outside its conflict is an edit beyond it; the resolution isn't counted", async () => {
   rebased("new work\n| a |\n| theirs |\n| ours |\n")
-  expect(classify(await facts$())).toMatchObject({ scope: "full", why: expect.stringContaining("changes table outside its conflicts") })
+  expect(classify(await facts$())).toMatchObject({ scope: "rebase", files: ["table"], edits: [{ file: "table", lines: 1, conflicted: true }] })
+})
+
+test("more work than a rebase needs, slipped in beside the resolution, is a full review", async () => {
+  const work = Array.from({ length: EDIT_LINES + 1 }, (_, i) => `step ${i}`).join("\n") + "\n"
+  rebased("| a |\n| theirs |\n| ours |\n", { other: "1\n2\n" + work })
+  expect(classify(await facts$())).toMatchObject({ scope: "full", why: expect.stringContaining(`beyond its conflicts it changes ${EDIT_LINES + 1} lines in 1 file (other)`) })
+})
+
+test("a new commit during the rebase is a full review, however small", async () => {
+  rebased("| a |\n| theirs |\n| ours |\n")
+  commit(wt, { other: "1\n2\n3\n" }, "One more line")
+  expect(classify(await facts$())).toMatchObject({ scope: "full", why: expect.stringContaining("a commit was added since the approval") })
 })
 
 test("the approved commit rebased as it was, main having taken its change back, is identical", async () => {
@@ -188,4 +247,42 @@ test("uncommitted changes in the worktree are a full review", async () => {
 
 test("an approved commit git no longer has can't be compared: it throws, for a full review", async () => {
   await expect(rebaseFacts({ repo, branch: "issue-1", onto: "main", approved: { head: "0".repeat(40), base: approved.base } })).rejects.toThrow()
+})
+
+// ---- the brief and the note for a rebase review with edits (DEV-15075)
+
+const EDITS: Edit[] = [
+  { sha: "c722ec8".padEnd(40, "0"), subject: "Open a PR", file: "src/runner/pr.ts", lines: 2, conflicted: false },
+  { sha: "c722ec8".padEnd(40, "0"), subject: "Open a PR", file: "src/land.ts", lines: 4, conflicted: true },
+  { sha: "aa9eb9b".padEnd(40, "0"), subject: "Review 3", file: "src/runner/pr.ts", lines: 2, conflicted: false },
+]
+const brief = (edits: Edit[]) => rebaseBriefPart({ approved: { head: "a".repeat(40), base: "b".repeat(40) }, base: "c".repeat(40), onto: "main", failed: "conflicts in src/land.ts", range: "1:  1111111 ! 1:  2222222 Open a PR", files: ["src/land.ts"], edits })
+
+test("a rebase review's brief reads everything that differs from the approved commits, and names each edit beyond the conflicts", () => {
+  const b = brief(EDITS)
+  expect(b).toContain("Don't review the original change again: it was approved. Review everything that differs from the approved commits")
+  expect(b).toContain("main's own changes, which the branch now sits on, are context for those differences, not something to review")
+  expect(b).toContain("- each edit beyond the conflicts, listed below, only fits the approved change to main")
+  expect(b).toContain("say for each whether it changes what the branch does, beyond what was approved and what main requires, and why")
+  expect(b).toContain("The edits beyond the conflicts, each to look at (lines added and removed, and the commits they are in):\n\n- `src/land.ts`: 4 lines outside its conflicts (c722ec8)\n- `src/runner/pr.ts`: 4 lines in a file that didn't conflict (c722ec8, aa9eb9b)")
+  expect(b).toContain("is neither a conflict's resolution nor fitting the approved change to main is new work, and a finding")
+  expect(b).toContain("The conflicted files the worker resolved: src/land.ts.")
+  expect(b).toContain("```\n1:  1111111 ! 1:  2222222 Open a PR\n```")
+  // with no edits, as before: only the resolutions
+  const plain = brief([])
+  expect(plain).toContain("resolved that, with no new work")
+  expect(plain).not.toContain("edit beyond the conflicts")
+  expect(plain).toContain("isn't resolving a conflict with main is new work, and a finding")
+})
+
+test("the thread lists a rebase review's edits beyond the conflicts by file, folded under its event", () => {
+  const check = { scope: "rebase" as const, why: "the same commits, changed in their conflicts (src/land.ts) and beyond them, 8 lines in src/land.ts, src/runner/pr.ts", files: ["src/land.ts"], edits: EDITS }
+  const text = checkText(check)
+  expect(text).toBe(
+    "**A rebase review**: the same commits, changed in their conflicts (src/land.ts) and beyond them, 8 lines in src/land.ts, src/runner/pr.ts. The reviewer reads everything that differs from the approved commits, not the approved change again, and looks at each edit beyond the conflicts:\n\n- `src/land.ts`: 4 lines outside its conflicts (c722ec8)\n- `src/runner/pr.ts`: 4 lines in a file that didn't conflict (c722ec8, aa9eb9b)",
+  )
+  const item = toItem(reply("1", text, { author: "runner", kind: "rebase-check", scope: "rebase", why: check.why }))
+  expect(item).toMatchObject({ type: "event", icon: "↻", line: `a rebase review: ${check.why}`, fold: { label: "edits", text } })
+  const plain = toItem(reply("1", checkText({ ...check, edits: [] }), { author: "runner", kind: "rebase-check", scope: "rebase", why: "rebase only: x" }))
+  expect(plain).toMatchObject({ type: "event", fold: null })
 })

@@ -3,6 +3,7 @@
 // hints are drawn from it, and test/keys.test.ts checks the README's Keys table against it. They
 // were three lists that had drifted apart; a key added here is in all of them.
 
+import { SCREEN_COMMANDS } from "../field"
 import type { Mode, View } from "./view"
 
 /** A key as the terminal reports it. */
@@ -140,7 +141,11 @@ export const KEYS = [
       { id: "editor", label: "ctrl+g", does: "write in $EDITOR", hint: "ctrl+g editor", keys: { "ctrl+g": "editor" } },
       { id: "history", label: "↑ ↓", does: "earlier, later messages", hint: "↑ earlier" },
       { id: "mention", label: "@", does: "mention an issue or agent", hint: "@ mention" },
-      { id: "command", label: "/", does: "a command: /agent /move /edit /review /changes; the agent's own (/model, /compact…) go to it; with words after an unlisted one it asks", hint: "/ command" },
+      // A row per command (DEV-10827): in one sentence, word wrap broke a name after its slash.
+      // The words say "slash" only in the labels for the same reason.
+      { id: "command", label: "/", does: "a command: the screen's, below, or the agent's own", hint: "/ command" },
+      ...SCREEN_COMMANDS.map((c) => ({ label: `/${c.name}`, does: c.about })),
+      { label: "/…", does: "any other goes to the agent as typed (model, compact…); with words after it, it is a message" },
       { label: "tab", does: "take a suggestion (enter does too)" },
       { id: "stop", label: "esc", does: "close the suggestions, or stop typing", hint: ({ line }) => (line === "changes" ? "esc cancel" : "esc stop typing"), keys: { escape: "stopTyping" } },
     ],

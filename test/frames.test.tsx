@@ -175,6 +175,17 @@ test("a thread's bottom line fits 80 columns and ends in ? keys (DEV-10579)", as
   }
 })
 
+// ? at 40 and 60 columns: the / row's commands were one sentence, and word wrap broke a name after
+// its slash (`/review /` then `changes`). Each is a row of its own now, its name whole.
+for (const w of [40, 60])
+  test(`? at ${w} columns keeps every command's name whole (DEV-10827)`, async () => {
+    const help = await frame(w, 200, ["?"])
+    const lines = help.split("\n")
+    expect(lines.filter((l) => / \/$/.test(l.trimEnd()))).toEqual([])
+    for (const name of ["agent", "move", "edit", "review", "changes"]) expect(help).toMatch(new RegExp(`^ /${name} +\\S`, "m"))
+    expect(help).toMatch(/^ \/… +any other goes to the/m)
+  })
+
 test("closing ? gives the view back as it was: the thread's scroll and the board (DEV-1255)", async () => {
   const long = () => {
     const made = filled()

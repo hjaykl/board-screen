@@ -184,6 +184,27 @@ test("with pull requests on, R fetches first and the reviewer diffs from origin/
   expect(said.filter((l) => l.includes("couldn't fetch origin"))).toHaveLength(1)
 })
 
+test("with pull requests on, a sub-issue whose parent has no branch is fetched for too: its base is origin/main", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, r, config } = setup()
+  store.settings({ prs: "on" })
+  store.relabel("9", { parent: "8" }) // a parent that only groups sub-issues: no issue-8 branch
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+  const git = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", ...args], { cwd, env }).stdout.toString().trim()
+  const mate = `${r.dir}-mate`
+  git(r.dir, "clone", "-q", `${r.dir}-origin.git`, mate)
+  git(mate, "commit", "-q", "--allow-empty", "-m", "teammate's")
+  git(mate, "push", "-q", "origin", "main")
+  work(r)
+  const runner = new Runner(store, config, dir, undefined, rex)
+  rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  enqueue({ kind: "review", issue: "9", repo: r.dir }, dir)
+  await runner.tick()
+  expect(git(r.dir, "rev-parse", "origin/main")).toBe(git(mate, "rev-parse", "HEAD"))
+  expect(calls.spawn[0].brief).toContain("git diff origin/main...HEAD")
+})
+
 // DEV-10450: R on an issue nobody worked on moved it to In Review, and on a Done one back into review.
 test("R with nothing to review, or on an issue that isn't being worked on, starts and moves nothing", async () => {
   const { Runner } = await import("../src/runner")

@@ -48,8 +48,7 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }))
 let n = 0
 let repo: string, root: string, wt: string, state: string
 
-// main and issue-9 both changed the same line of `a` since they parted, so landing conflicts. main
-// is on a remote of its own in the temp folder too, which pull requests compare with (DEV-12755).
+// main and issue-9 both changed the same line of `a` since they parted, so landing conflicts.
 beforeEach(async () => {
   const dir = join(tmp, String(n++))
   repo = join(dir, "proj")
@@ -62,10 +61,14 @@ beforeEach(async () => {
   wt = (await ensure(repo, "issue-9", null, root))!.path
   commit(wt, "a", "theirs\n")
   commit(repo, "a", "main's\n")
-  git(dir, "init", "-q", "--bare", "origin.git")
-  git(repo, "remote", "add", "origin", join(dir, "origin.git"))
-  git(repo, "push", "-q", "origin", "main")
 })
+/** main on a remote of its own in the temp folder, which pull requests compare with (DEV-12755). */
+const withOrigin = () => {
+  const origin = join(repo, "..", "origin.git")
+  git(repo, "init", "-q", "--bare", origin)
+  git(repo, "remote", "add", "origin", origin)
+  git(repo, "push", "-q", "origin", "main")
+}
 /** What the worker does about the conflict: its branch onto main, its own line kept. */
 const resolve = () => {
   git(wt, "reset", "-q", "--hard", "main")
@@ -376,6 +379,7 @@ test("the needs he said to drop when he approved go when the fix lands", async (
 })
 
 test("with pull requests turned on meanwhile, the passed fix goes to its pull request, not back to Jacob", async () => {
+  withOrigin()
   const b = board()
   await b.approve()
   b.set({ prs: "on" })

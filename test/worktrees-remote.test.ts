@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { baseOf, diffStat, ensure, fetchOrigin, unmerged, work } from "../src/worktrees"
+import { baseOf, commits, diffStat, ensure, fetchOrigin, unmerged, work } from "../src/worktrees"
 
 let tmp: string, origin: string, repo: string, mate: string, root: string
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } }).trim()
@@ -66,6 +66,21 @@ test("a teammate's commit on the remote's main never shows in the issue's diff o
   expect(await work(repo, "issue-1", null, true)).toMatchObject({ commits: 1 })
   expect(await unmerged(repo, "issue-1", null, true)).toEqual({ commits: 1, base: "origin/main" })
   expect(await diffStat(repo, "issue-1", base)).toEqual({ files: 1, added: 1, removed: 0 })
+})
+
+test("a finished blocker's commits, for the next agent's brief, are its own, not a teammate's", async () => {
+  expect((await commits(repo, { branch: "issue-1", remote: true })).map((l) => l.replace(/^\S+ /, ""))).toEqual(["the issue's"])
+  expect(await commits(repo, { branch: "issue-1" })).toHaveLength(3) // against local main: the teammate's too
+})
+
+test("fetches of one repo at once share one fetch, rather than failing on git's lock", async () => {
+  commit(mate, "m-at-once", "teammate's, fetched three at once")
+  git(mate, "push", "-q", "origin", "main")
+  const all = [fetchOrigin(repo), fetchOrigin(repo), fetchOrigin(repo)]
+  expect(all[1]).toBe(all[0])
+  await Promise.all(all)
+  expect(git(repo, "rev-parse", "origin/main")).toBe(git(mate, "rev-parse", "HEAD"))
+  await fetchOrigin(repo) // and once it's done, the next asks again
 })
 
 test("a sub-issue keeps its parent's branch", async () => {

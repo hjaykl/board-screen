@@ -57,9 +57,12 @@ instead (`review=pr`, the mark `◇ PR`, out of Needs you); nothing opens the pu
 (DEV-188), so the issue waits there and its thread says so. With pull requests on, an issue's work
 is compared with `origin/main` (the remote's main as last fetched), not local main, which only
 moves when one of the board's own PRs merges (DEV-12755): the reviewer's diff, `gd`, the diff's
-size, its commit count and the commits Done asks about. The runner fetches before it makes a
-worktree or starts a review (a fetch that fails is said once, until one works again), and `gd`
-before it opens the diff (saying so beside it when it fails); either way the last fetch is used. A sub-issue still compares with its parent's branch.
+size, its commit count, the commits Done asks about and a finished blocker's commits in the next
+agent's brief. The runner fetches before it makes a worktree or starts a review (a fetch that fails
+is said once, until one works again; fetches of one repo at once share one), `gd` before it opens
+the diff and Done before it asks (each saying so when it fails); either way the last fetch is used.
+A fetch never prompts for a password and gives up after 30s. A sub-issue still compares with its
+parent's branch, or with `origin/main`, fetched first, when its parent has no branch.
 
 - agent review off: a hand-off is Jacob's review straight away;
 - your review off: the reviewer's approval lands it (the thread says `Approved by the reviewer

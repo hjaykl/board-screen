@@ -51,7 +51,7 @@ in `~/Dev/.worktrees/<repo>/<branch>` (`$WT_ROOT` moves it), the dotfiles' `wt` 
 still opens one by hand; the screen never calls `wt`. A sub-issue's branch starts from its parent's
 when that exists, any other from the repo checkout's HEAD; starting again reuses the worktree, and
 so does a branch already checked out elsewhere. In a project with pull requests on, an issue that
-isn't a sub-issue starts from `origin/main` instead, fetched first (DEV-12755): local main moves
+doesn't start from its parent's branch starts from `origin/main` instead, fetched first (DEV-12755): local main moves
 only when one of the board's own PRs merges, so it's stale once a teammate merges anything. A fetch
 that fails (offline) is said once and the last `origin/main` fetched is used, never local main.
 

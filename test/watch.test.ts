@@ -36,6 +36,32 @@ test("Done on an issue whose repo isn't there says its branch can't be checked, 
   })
 })
 
+// DEV-12755: with pull requests on, Done asks about commits not on origin/main, fetched first, so a
+// PR that merged a moment ago isn't asked about; a fetch that fails falls back to the last one, said.
+test("with pull requests on, Done fetches first: a branch merged on the remote isn't asked about", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "board-screen-done-"))
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).trim()
+  const origin = join(tmp, "origin.git"), repo = join(tmp, "proj")
+  git(tmp, "init", "-q", "--bare", "-b", "main", origin)
+  git(tmp, "clone", "-q", origin, repo)
+  git(repo, "commit", "-q", "--allow-empty", "-m", "first")
+  git(repo, "push", "-q", "origin", "main")
+  git(repo, "checkout", "-q", "-b", "issue-15")
+  git(repo, "commit", "-q", "--allow-empty", "-m", "the work")
+  git(repo, "checkout", "-q", "main")
+  const store = new FakeStore([project("1", "p", { prs: "on" }), task("15", { status: "review", project: "p", branch: "issue-15" })])
+  const actions = new Actions(store, new Watcher(store))
+  const issue = store.issue("15")
+  expect(await actions.beforeDone(issue, repo)).toEqual({ question: "issue-15 has 1 commit not on origin/main: Done anyway?", drop: [] })
+  git(repo, "push", "-q", "origin", "issue-15:main") // its PR merged, on GitHub
+  expect(await actions.beforeDone(issue, repo)).toBeNull()
+  git(repo, "checkout", "-q", "-b", "issue-16", "issue-15")
+  git(repo, "commit", "-q", "--allow-empty", "-m", "more")
+  git(repo, "remote", "set-url", "origin", join(tmp, "gone.git"))
+  store.relabel("15", { branch: "issue-16" })
+  expect((await actions.beforeDone(store.issue("15"), repo))?.question).toBe("issue-16 has 1 commit not on origin/main as last fetched: Done anyway?")
+})
+
 test("a yes drops the needs, says which in the thread, then moves it", async () => {
   const { watcher, actions, issue, did } = world({ status: "review" })
   await actions.move(issue, "done", "/nowhere", ["12"])

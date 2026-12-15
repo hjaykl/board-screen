@@ -8,10 +8,10 @@ import { execFile } from "node:child_process"
 import { withoutBoard } from "./hooks"
 
 /** `git <args>` in `cwd`: its output, trimmed. Throws `git <command>: <the last line of what it
- *  said>` when it fails or runs past `timeout`. */
-export function git(cwd: string, args: string[], timeout = 60000): Promise<string> {
+ *  said>` when it fails or runs past `timeout`. `env` is added to git's environment. */
+export function git(cwd: string, args: string[], timeout = 60000, env: Record<string, string> = {}): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile("git", args, { cwd, timeout, maxBuffer: 8 << 20, env: withoutBoard(process.env) }, (err, stdout, stderr) => {
+    execFile("git", args, { cwd, timeout, maxBuffer: 8 << 20, env: { ...withoutBoard(process.env), ...env } }, (err, stdout, stderr) => {
       if (err) reject(new Error(`git ${args[0]}: ${(stderr || err.message).trim().split("\n").pop()}`))
       else resolve(stdout.trim())
     })

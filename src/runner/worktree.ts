@@ -13,15 +13,15 @@ import { waitsForYou, type Ctx } from "./context"
 import { AUTHOR, KIND, KINDS } from "../labels"
 
 /** The issue's worktree (null when `repo` isn't a git checkout), made if need be. With pull requests
- *  on, a new one starts from the remote's main (origin/main), fetched first unless it's a sub-issue's
- *  (`base`, its parent's branch), so it starts from, and is compared with, what the team has now
- *  (DEV-12755). A new one is set up first by the repo's "worktree created" hook (src/hooks.ts), so
+ *  on, a new one starts from the remote's main (origin/main), fetched first unless it starts from
+ *  `base` (a sub-issue's parent's branch, when that exists), so it starts from, and is compared
+ *  with, what the team has now (DEV-12755). A new one is set up first by the repo's "worktree created" hook (src/hooks.ts), so
  *  what works in it finds its packages; so is one whose setup didn't finish (it failed, or the runner stopped mid-way). When
  *  the setup fails the issue's thread says so, with its log's end, it's Jacob's, and this throws:
  *  `who` doesn't start. */
 export async function checkout(c: Ctx, issue: Issue, repo: string, branch: string, base: string | null, who: string): Promise<worktrees.Worktree | null> {
   const remote = c.stagesFor(issue).prs
-  if (remote && !base) await fetched(c, repo)
+  if (remote && !(base && (await worktrees.hasBranch(repo, base)))) await fetched(c, repo)
   const wt = await worktrees.ensure(repo, branch, base, c.worktreeRoot, remote)
   if (!wt) return null
   const main = await worktrees.mainCheckout(repo)

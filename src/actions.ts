@@ -78,7 +78,8 @@ export class Actions {
     if (!branch) return say(`${issue.key} has no branch to diff`)
     const remote = this.prsOn(issue)
     let unfetched: string | null = null
-    if (remote && !parentBranch(issue)) await worktrees.fetchOrigin(repo).catch((err) => (unfetched = `couldn't fetch origin (${(err as Error).message}), so this is from origin/main as last fetched`))
+    const parent = parentBranch(issue)
+    if (remote && !(parent && (await worktrees.hasBranch(repo, parent)))) await worktrees.fetchOrigin(repo).catch((err) => (unfetched = `couldn't fetch origin (${(err as Error).message}), so this is from origin/main as last fetched`))
     let base: string, dir: string
     try {
       base = await worktrees.baseOf(repo, parentBranch(issue), remote)
@@ -309,7 +310,9 @@ export class Actions {
    *  yes drops: its task still waits on others (DEV-15 still waits on DEV-12), or its branch has
    *  commits that aren't on main, so its work would be left on a branch nobody looks at. Null when
    *  nothing does. `repo` is the issue's repo folder; `noRepo`, why it isn't there (repoProblem), so the
-   *  branch can't be read: asked about, not skipped without a word (DEV-9967). */
+   *  branch can't be read: asked about, not skipped without a word (DEV-9967). With pull requests on
+   *  it's origin/main, fetched first, so a PR merged a moment ago isn't asked about (DEV-12755); a
+   *  fetch that fails falls back to the last one, and the question says so. */
   async beforeDone(issue: Issue, repo: string, noRepo: string | null = null): Promise<{ question: string; drop: string[] } | null> {
     const why: string[] = []
     const drop = this.store.openNeeds(issue.id)
@@ -318,8 +321,10 @@ export class Actions {
     if (branch && noRepo) why.push(`couldn't tell whether ${branch} is on main (${noRepo})`)
     else if (branch) {
       try {
-        const u = await worktrees.unmerged(repo, branch, null, this.prsOn(issue))
-        if (u?.commits) why.push(`${branch} has ${u.commits} commit${u.commits === 1 ? "" : "s"} not on ${u.base}`)
+        const remote = this.prsOn(issue)
+        const stale = remote ? await worktrees.fetchOrigin(repo).then(() => "", () => " as last fetched") : ""
+        const u = await worktrees.unmerged(repo, branch, null, remote)
+        if (u?.commits) why.push(`${branch} has ${u.commits} commit${u.commits === 1 ? "" : "s"} not on ${u.base}${stale}`)
       } catch (err) {
         why.push(`couldn't tell whether ${branch} is on main (${(err as Error).message})`)
       }

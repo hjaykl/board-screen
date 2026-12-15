@@ -103,7 +103,7 @@ export async function blockerWork(c: Ctx, issue: Issue): Promise<BlockerWork[]> 
       const at = landed ? landedCommits(landed.text) : null
       const branch = c.store.labelOf(id, BRANCH)
       const repo = b ? c.repoOf(b) : c.config.cwd
-      const commits = at ? await worktrees.commits(repo, { to: at.to, n: at.commits }) : branch ? await worktrees.commits(repo, { branch }) : []
+      const commits = at ? await worktrees.commits(repo, { to: at.to, n: at.commits }) : branch ? await worktrees.commits(repo, { branch, remote: !!b && c.stagesFor(b).prs }) : []
       out.push({ key: b?.key ?? c.store.keyOf(id), title: b?.title ?? "", summary: summary?.text ?? null, commits })
     } catch (err) {
       c.fail(`couldn't read what ${c.store.keyOf(id)} did for ${issue.key}'s brief: ${(err as Error).message}`)

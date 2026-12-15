@@ -191,10 +191,20 @@ async function mustRemoteMain(repo: string): Promise<string> {
 
 /** Fetches origin, so origin/main is the remote's as it is now: before a worktree starts from it or
  *  a review compares with it, with pull requests on (DEV-12755). Throws when it can't (offline, no
- *  remote): what was fetched last is left as it was. */
-export async function fetchOrigin(repo: string): Promise<void> {
-  await git(repo, ["fetch", "--quiet", "origin"], 120000)
+ *  remote): what was fetched last is left as it was. One fetch at a time per repo: two at once
+ *  (the runner starting several issues in one look) fail on git's lock of origin/main, so a second
+ *  ask while one runs shares it. Never prompts for a password (there's no one at the terminal to
+ *  answer), and gives up after 30s, since a review or `gd` waits on it. */
+export function fetchOrigin(repo: string): Promise<void> {
+  const had = fetching.get(repo)
+  if (had) return had
+  const p = git(repo, ["fetch", "--quiet", "origin"], 30000, { GIT_TERMINAL_PROMPT: "0" })
+    .then(() => undefined)
+    .finally(() => fetching.delete(repo))
+  fetching.set(repo, p)
+  return p
 }
+const fetching = new Map<string, Promise<void>>()
 
 export type DiffStat = { files: number; added: number; removed: number }
 
@@ -219,12 +229,14 @@ export const diffText = (d: DiffStat) => (d.files ? `+${d.added} −${d.removed}
 
 /** Commits as `<short sha> <subject>`, newest first: the `n` ending at `to` when given (what a
  *  landing put on its base), else what `branch` has that the main branch hasn't (work that never
- *  landed). Empty when there's nothing to read: not a git checkout, or no such commit or branch. */
-export async function commits(repo: string, at: { to: string; n: number } | { branch: string }, max = 30): Promise<string[]> {
+ *  landed; with pull requests on, `remote`, the remote's main as last fetched, DEV-12755, so a
+ *  teammate's merged commits aren't listed as the branch's). Empty when there's nothing to read:
+ *  not a git checkout, or no such commit or branch. */
+export async function commits(repo: string, at: { to: string; n: number } | { branch: string; remote?: boolean }, max = 30): Promise<string[]> {
   const fmt = "--format=%h %s"
   try {
     if ("to" in at) return lines(await git(repo, ["log", fmt, "-n", String(Math.min(at.n, max)), at.to]))
-    const base = await mainBranch(repo)
+    const base = at.remote ? await remoteMain(repo) : await mainBranch(repo)
     if (!base || base === at.branch || !(await hasRef(repo, `refs/heads/${at.branch}`))) return []
     return lines(await git(repo, ["log", fmt, "-n", String(max), `${base}..${at.branch}`]))
   } catch {

@@ -106,18 +106,18 @@ function checkLabels(labels: Labels | undefined) {
 
 /** A write the board took, as it was asked. */
 export type Write =
-  | { kind: "reply"; id: string; text: string; labels?: Labels; key?: string }
-  | { kind: "post"; id: string; channel: string; text: string; labels: Labels; key?: string }
-  | { kind: "label"; id: string; set: Labels; unset: string[] }
-  | { kind: "create"; id: string; text: string; labels: Labels; needs: string[]; key?: string }
-  | { kind: "needs"; id: string; needs: string[] }
   | { kind: "assign"; id: string; to: string | null }
-  | { kind: "reopen"; id: string }
-  | { kind: "unblock"; id: string }
+  | { kind: "cancel"; id: string; reason: string }
   | { kind: "claim"; id: string }
   | { kind: "complete"; id: string }
-  | { kind: "cancel"; id: string; reason: string }
+  | { kind: "create"; id: string; text: string; labels: Labels; needs: string[]; key?: string }
   | { kind: "edit"; id: string; text: string }
+  | { kind: "label"; id: string; set: Labels; unset: string[] }
+  | { kind: "needs"; id: string; needs: string[] }
+  | { kind: "post"; id: string; channel: string; text: string; labels: Labels; key?: string }
+  | { kind: "reopen"; id: string }
+  | { kind: "reply"; id: string; text: string; labels?: Labels; key?: string }
+  | { kind: "unblock"; id: string }
 type Kind = Write["kind"]
 type Of<K extends Kind> = Omit<Extract<Write, { kind: K }>, "kind">
 

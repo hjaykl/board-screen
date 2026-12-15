@@ -1,5 +1,5 @@
 // docs/board.md is the board's vocabulary written out for people; src/labels.ts is the same for the
-// code (DEV-10486). This keeps them one list: a label or reply kind the code names, the table names.
+// code (DEV-10486). This keeps them one list: a label or reply kind the code names, the doc names.
 
 import {
   expect,

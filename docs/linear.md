@@ -47,7 +47,7 @@ It makes a board issue (`src/linear-import.ts`):
   copied.
 - **Its labels**: `linear=ENG-482`, `linear.id=<UUID>` (which never changes, even when the issue moves
   team), `linear.branch=<Linear's suggested branch name>` (left off when git wouldn't take it as a
-  branch). The table is in [board.md](board.md).
+  branch). The whole list is in [board.md](board.md).
 - **One write**: a single `createIssue` with the idempotency key `linear:<uuid>`, so a crash between
   reading Linear and the board can't make two. The board hands back what a key first made for good:
   an issue deleted since is made afresh under `linear:<uuid>-after-<its ID>`, and one tied to another

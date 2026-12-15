@@ -128,3 +128,12 @@ test("Jacob's commands with no board to reach say so; an agent's new still goes 
   expect(await issue(dir, ["new", "More"], { ...none, block: "block:a" })).toMatchObject({ code: 0, out: expect.stringContaining("it's filed when it starts") })
   expect(await issue(dir, ["--help"])).toMatchObject({ code: 0, out: expect.stringContaining("issue move DEV-n backlog|todo|progress|review|done [--yes]") })
 }, 30000)
+
+// Review: a board that can't be read made `issue new` the agent's, which then said only that it
+// couldn't tell the issue; the board's own error is said too.
+test("new where the board can't be read and no issue is known says why the board couldn't be read", async () => {
+  const dir = temp("issue-cli")
+  const r = await issue(dir, ["new", "More"]) // the tests' board address: nothing listens
+  expect(r.code).toBe(1)
+  expect(r.err).toStartWith("issue: can't tell which issue this is: not in an agent's Rex pane, nor on a branch issue-<n>; and as Jacob's, the board couldn't be read: ")
+}, 30000)

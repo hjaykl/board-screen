@@ -109,7 +109,9 @@ async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnTyp
 /** Whether `issue new` here is an agent filing from its issue: in an issue's worktree (its branch), or
  *  in the pane of an issue's agent or reviewer. Anywhere else it's Jacob's. */
 if (isJacobCommand(cmd) && cmd !== "new") await asJacob(cmd, rest)
-// Without the board to ask (no credentials, or it can't be read), it's the agent's, as it always was.
+// Without the board to ask (no credentials, or it can't be read), it's the agent's, as it always was;
+// why it couldn't be read is kept, for when that can't tell the issue either.
+let unread: string | null = null
 if (cmd === "new" && !branchIssue() && process.env.BOARD_URL && process.env.BOARD_TOKEN) {
   const held = await (async () => {
     try {
@@ -117,7 +119,8 @@ if (cmd === "new" && !branchIssue() && process.env.BOARD_URL && process.env.BOAR
       const store = new Store(config.teams)
       await store.load()
       return { store, config }
-    } catch {
+    } catch (err) {
+      unread = (err as Error).message
       return null
     }
   })()
@@ -154,7 +157,7 @@ if (cmd !== "ready" && cmd !== "thread" && cmd !== "new" && cmd !== "follow-up")
 const block = process.env.REX_BLOCK || undefined
 const issue = branchIssue()
 const which = () => {
-  if (!block && !issue) die("can't tell which issue this is: not in an agent's Rex pane, nor on a branch issue-<n>")
+  if (!block && !issue) die(`can't tell which issue this is: not in an agent's Rex pane, nor on a branch issue-<n>${unread ? `; and as Jacob's, the board couldn't be read: ${unread}` : ""}`)
 }
 
 /** What to say of a request still in the queue: what it does once the runner gets to it, and what in

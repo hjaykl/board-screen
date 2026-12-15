@@ -140,6 +140,11 @@ test("edit: its title and description, and its project and parent (none takes on
   expect(store.issue("12")).toMatchObject({ title: "Working", body: "New details." })
   expect((await run("edit", ["DEV-16", "--parent", "DEV-12"])).out).toBe("DEV-16: parent DEV-12")
   expect(await run("edit", ["DEV-12", "--parent", "DEV-15"])).toEqual({ code: 1, out: "DEV-15 can't be DEV-12's parent: it is under it" })
+  // A finished parent's branch is kept and a sub-issue lands there: refused, as C refuses it.
+  expect(await run("edit", ["DEV-10", "--parent", "DEV-14"])).toEqual({ code: 1, out: "DEV-14 is done: more work is a follow-up issue, not a sub-issue" })
+  await run("cancel", ["DEV-16"])
+  expect(await run("edit", ["DEV-10", "--parent", "DEV-16"])).toEqual({ code: 1, out: "DEV-16 is canceled: more work is a follow-up issue, not a sub-issue" })
+  expect(store.issue("10").parent).toBeNull()
   expect(await run("edit", ["DEV-12"])).toMatchObject({ code: 1, out: expect.stringContaining("nothing to change") })
 })
 
@@ -198,6 +203,11 @@ test("cancel: its task is canceled, what waits on it is named, and a finished on
   expect(store.board.wrote("cancel")).toEqual([{ id: "10", reason: "not needed" }])
   expect(await run("cancel", ["DEV-10"])).toEqual({ code: 1, out: "DEV-10 is canceled: there's nothing to cancel" })
   expect(await run("cancel", ["DEV-14"])).toEqual({ code: 1, out: "DEV-14 is done: there's nothing to cancel" })
+  // Its open sub-issues would still start, and land on its kept branch: refused, as Done refuses it.
+  expect(await run("cancel", ["DEV-12"])).toEqual({ code: 1, out: "DEV-12 has open sub-issues (DEV-15): cancel or finish them first" })
+  expect(store.issue("12").status).toBe("progress")
+  expect((await run("cancel", ["DEV-15"])).out).toBe("canceled DEV-15")
+  expect((await run("cancel", ["DEV-12"])).out).toBe("canceled DEV-12")
 })
 
 test("reply is writing in its thread: posted as Jacob, then sent to its running agent; --changes sends a review back", async () => {

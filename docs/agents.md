@@ -231,10 +231,10 @@ through the screen's own `Actions` (`src/actions.ts`), so it is the same change 
 | `issue show DEV-n` | the thread, with where it is, what it waits on and blocks, its sub-issues and labels |
 | `issue next [--project p]` | Todo with nothing open it waits on and no agent yet, oldest first: the order the runner starts them |
 | `issue new "title" [--body …\|-] [--status backlog\|todo] [--project p] [--team DEV] [--parent DEV-n] [--repo r] [--needs DEV-a,DEV-b]` | `c` (`C` with `--parent`); Backlog unless `--status todo` |
-| `issue edit DEV-n [--title …] [--body …\|-] [--project p\|none] [--repo r\|none] [--parent DEV-n\|none]` | (no key yet) |
+| `issue edit DEV-n [--title …] [--body …\|-] [--project p\|none] [--repo r\|none] [--parent DEV-n\|none]` | (no key yet); a done or canceled parent is refused, as `C` refuses one |
 | `issue move DEV-n <status> [--yes]` | `< >` and `/move`: into Done it asks what the screen asks (it still waits on others, its branch has commits not on main) and `--yes` answers yes, dropping those needs; then the runner completes its task and clears up |
 | `issue needs DEV-n +DEV-a -DEV-b` | `B`; a canceled blocker is refused, as B never offers one |
-| `issue cancel DEV-n [--reason …]` | (no key yet): its task is canceled; what waits on it keeps waiting; the runner closes its tab |
+| `issue cancel DEV-n [--reason …]` | (no key yet): its task is canceled; what waits on it keeps waiting; the runner closes its tab. Refused for a parent with open sub-issues, as Done is: they'd still start, and land on its kept branch |
 | `issue reply DEV-n "text"\|- [--changes]` | writing in its thread, as Jacob: posted, then sent to its agent if it runs (what its @mentions name, and "Jacob writes:" before a leading `/`, as the screen sends it), or bringing back a Done issue's; `--changes` is `x` |
 | `issue send DEV-n "/model opus"` | an agent's own `/command`: typed into its pane by the runner, never posted. Only a `/command`: words are `issue reply`, which is posted and checked to arrive |
 | `issue assign DEV-n [--profile p]` | `A` (the config's default profile when none is named) |

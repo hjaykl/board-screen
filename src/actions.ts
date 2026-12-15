@@ -238,6 +238,9 @@ export class Actions {
     const title = (o.title ?? issue.title).trim()
     const body = (o.body ?? issue.body).trim()
     if (!title) return { refused: `${issue.key} needs a title` }
+    // A finished parent's branch is kept, and a sub-issue lands on it: its work would never reach main.
+    const finished = o.parent ? noSubIssue(o.parent) : null
+    if (finished) return { refused: finished }
     if (o.parent && inLoop({ ...issue, parent: o.parent.id }, new Map(this.store.issues().map((i) => [i.id, i])))) return { refused: `${o.parent.key} can't be ${issue.key}'s parent: it is ${o.parent.id === issue.id ? "the issue itself" : "under it"}` }
     const said: string[] = []
     const texted = o.title !== undefined || o.body !== undefined
@@ -272,10 +275,14 @@ export class Actions {
   }
 
   /** Cancels an issue (`issue cancel`): its task is canceled, so it never completes, and what waits on
-   *  it keeps waiting (the board's rule) until Jacob drops that need. Its agent's tab is closed by the
+   *  it keeps waiting (the board's rule) until Jacob drops that need. Not a parent with open
+   *  sub-issues: they would still start, and land on its kept branch, never reaching main (as Done
+   *  refuses one, parentCantMove). Its agent's tab is closed by the
    *  runner's clear-up of canceled issues (src/runner/clear-up.ts, DEV-10407); its branch stays. */
   async cancel(issue: Issue, reason = "canceled"): Promise<Outcome> {
     if (issue.status === "done" || issue.status === "canceled") return { refused: `${issue.key} is ${issue.status}: there's nothing to cancel` }
+    const open = (subIssues(this.store.issues()).get(issue.id) ?? []).filter((k) => k.status !== "done")
+    if (open.length) return { refused: `${issue.key} has open sub-issues (${andList(open.map((k) => k.key))}): cancel or finish them first` }
     try {
       await this.store.cancel(issue.id, reason)
     } catch (err) {

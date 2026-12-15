@@ -78,6 +78,8 @@ export const yourReview = (at?: string) => ({ review: "you", status: "review", .
 export const refusal = (err: unknown) => `the board refused it (${whyOf(err).replace(/\.$/, "")}).`
 /** What Jacob asked for, for a thread that says it couldn't be done. */
 export const ASKED_TO: Partial<Record<Request["kind"], string>> = { assign: "start an agent on", send: "send your message on", resurrect: "bring back the agent of", command: "send the command on", clearUp: "clear up after", review: "start a review of", approve: "approve" }
+/** The turn an approval note opened (its turn.at), so its answer isn't counted as a reply for Jacob. */
+export const TURN_NOTE = "turn.note"
 /** An issue's status once its agent runs: In Progress, unless it was further on. */
 export const onceStarted = (s: Status): Status => (s === "todo" || s === "backlog" ? "progress" : s)
 

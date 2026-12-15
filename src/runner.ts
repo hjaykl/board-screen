@@ -91,12 +91,12 @@ import { ASKED, asks, goneFrom, STUCK, STUCK_AT, STUCK_MSG, stuckLabels, stuckNo
 import { judge, openedAt, replyKey, TURN } from "./turns"
 import * as worktrees from "./worktrees"
 import { message, send, toAgent } from "./runner/messages"
-import { ASKED_TO, Ctx, defaultDeps, ISSUE_CLI, onceStarted, refusal, WAITING, waitsForYou, yourReview, type RunnerConfig, type RunnerDeps } from "./runner/context"
+import { checkout } from "./runner/worktree"
+import { clearLeftover, clearUp } from "./runner/clear-up"
+import { ASKED_TO, Ctx, defaultDeps, ISSUE_CLI, onceStarted, refusal, TURN_NOTE, WAITING, waitsForYou, yourReview, type RunnerConfig, type RunnerDeps } from "./runner/context"
 
 export type { RunnerDeps }
 
-/** The turn an approval note opened (its turn.at), so its answer isn't counted as a reply for Jacob. */
-const TURN_NOTE = "turn.note"
 const CATCH_UP_FOR = 120_000 // how long a brought-back agent's pane may take to be listed, for what Jacob wrote meanwhile
 
 export class Runner {
@@ -222,7 +222,7 @@ export class Runner {
     await this.step("follow the reviews", () => this.reviews(now))
     await this.step("catch up agents brought back", () => this.catchUp(now))
     await this.step("work through the queue", () => this.queue())
-    await this.step("clear up after Done issues", () => this.clearLeftover(now))
+    await this.step("clear up after Done issues", () => clearLeftover(this.c, now))
   }
 
   /** One step of a look. What it throws is its own failure, by its name, and the steps after it still
@@ -485,7 +485,7 @@ export class Runner {
     this.c.mustHaveRepo(issue)
     const parent = parentBranch(issue)
     const branch = this.c.store.labelOf(issue.id, "branch") ?? branchOf(issue.id)
-    const wt = await this.checkout(issue, repo, branch, parent, "the reviewer")
+    const wt = await checkout(this.c, issue, repo, branch, parent, "the reviewer")
     if (!wt) throw new Error(`${repo} isn't a git repo, so there's no diff to review`)
     const base = await worktrees.baseOf(repo, parent)
     const replies = await this.c.store.thread(issue.id)
@@ -673,7 +673,7 @@ export class Runner {
       }
     }
     await this.c.label(issue.id, { status: "done" }, [...WAITING, "review", "review.fix", "merge", "merge.at", ...APPROVED])
-    await this.clearUp(issue, cwd)
+    await clearUp(this.c, issue, cwd)
   }
 
   /** It didn't land. A rebase that conflicts, tests that fail, or uncommitted work are the worker's
@@ -715,7 +715,7 @@ export class Runner {
     const issue = this.c.store.find(req.issue)
     if (!issue) throw new Error("no such issue on the board")
     if (req.kind === "assign") return this.start(issue, req.profile, req.cwd)
-    if (req.kind === "clearUp") return this.clearUp(issue, req.cwd)
+    if (req.kind === "clearUp") return clearUp(this.c, issue, req.cwd)
     if (req.kind === "review") return this.askedReview(issue, req.cwd)
     if (req.kind === "approve") return this.approve(issue, req.cwd, req.drop)
     if (req.kind === "resurrect") return this.resurrect(issue, req.cwd)
@@ -889,7 +889,7 @@ export class Runner {
         this.c.deps.waits,
       ))
     const branch = keep ? old! : branchOf(follow.id)
-    const wt = await this.checkout(follow, repo, branch, parentBranch(done), "the follow-up")
+    const wt = await checkout(this.c, follow, repo, branch, parentBranch(done), "the follow-up")
     const block = l("rex.block")
     // The agent and its open turn move over: its turn's reply goes on the follow-up's thread.
     await this.c.label(follow.id, { branch, ...(block ? { "rex.block": block, [TURN]: l(TURN) ?? new Date().toISOString() } : {}) })
@@ -968,7 +968,7 @@ export class Runner {
     if (!profile) throw new Error(`no agent profile named ${profileName}`)
     await this.c.refuseNoRepo(issue, "start", waitsForYou())
     // Its own worktree on its own branch (a sub-issue's starts from its parent's), set up.
-    const wt = await this.checkout(issue, cwd, branchOf(issue.id), parentBranch(issue), "the agent")
+    const wt = await checkout(this.c, issue, cwd, branchOf(issue.id), parentBranch(issue), "the agent")
     const replies = await this.c.store.thread(issue.id)
     const brief = workerBrief({ issue, replies, blockers: await this.blockerWork(issue), worktree: wt, cli: ISSUE_CLI })
     const started = new Date().toISOString()
@@ -1064,7 +1064,7 @@ export class Runner {
     // A Done issue's (DEV-828) comes back on its branch while that's there, else in the main checkout.
     const done = issue.status === "done"
     const where = done ? doneWhere(!!branch && (await worktrees.hasBranch(cwd, branch))) : branch ? "worktree" : null
-    const wt = where === "worktree" ? await this.checkout(issue, cwd, branch!, parentBranch(issue), "the agent") : null
+    const wt = where === "worktree" ? await checkout(this.c, issue, cwd, branch!, parentBranch(issue), "the agent") : null
     const home = where === "main" ? ((await worktrees.mainCheckout(cwd)) ?? cwd) : cwd
     const replies = await this.c.store.thread(issue.id)
     const missed = unsent(replies, this.c.store.labelOf(issue.id, SENT_UPTO))
@@ -1096,124 +1096,9 @@ export class Runner {
     this.c.log(`resurrected ${issue.key}'s agent${reused ? " in its open pane" : ""}${missed.length ? `, with ${missed.length} message${missed.length === 1 ? "" : "s"} from while it was down` : ""}`)
   }
 
-  /** The issue's worktree (null when `repo` isn't a git checkout), made if need be. A new one is set
-   *  up first by the repo's "worktree created" hook (src/hooks.ts), so what works in it finds its
-   *  packages; so is one whose setup didn't finish (it failed, or the runner stopped mid-way). When
-   *  the setup fails the issue's thread says so, with its log's end, it's Jacob's, and this throws:
-   *  `who` doesn't start. */
-  private async checkout(issue: Issue, repo: string, branch: string, base: string | null, who: string): Promise<worktrees.Worktree | null> {
-    const wt = await worktrees.ensure(repo, branch, base, this.c.worktreeRoot)
-    if (!wt) return null
-    const main = (await worktrees.list(repo))[0]!.path
-    const log = join(this.c.stateDir ?? stateDir(), "worktrees", basename(main), `${worktrees.slug(branch)}.log`)
-    const unfinished = log.replace(/\.log$/, ".unfinished")
-    if (!wt.created && !existsSync(unfinished)) return wt
-    mkdirSync(join(log, ".."), { recursive: true })
-    writeFileSync(unfinished, "")
-    const configured = this.c.config.hooks?.[repo] ?? this.c.config.hooks?.[main]
-    const r = await runHook("worktree created", { cwd: wt.path, repo: main, env: { BOARD_BRANCH: branch }, configured, log })
-    if (r && r.code !== 0) {
-      await this.c.note(issue, setupFailedText(who, r), { author: "runner", kind: "setup-failed" })
-      await this.c.label(issue.id, waitsForYou()).catch((err) => this.c.fail(`couldn't mark ${issue.key} as waiting for you: ${whyOf(err)}`))
-      throw new Error(`its worktree's setup (${r.source}) failed with exit ${r.code}; see ${log}`)
-    }
-    rmSync(unfinished)
-    if (r) this.c.log(`set up ${issue.key}'s worktree (${r.source})`)
-    return wt
-  }
-
-  /** Clears up after a Done issue that still holds its agent's tab, or whose clear-up was refused,
-   *  and after a canceled one that still holds an agent's or a reviewer's tab (DEV-10407)
-   *  (src/leftover.ts has the rule). One a look, after the queue, so it never runs beside a request
-   *  about the same issue and a long list of them doesn't hold the look up. */
-  async clearLeftover(now = Date.now()) {
-    const issues = this.c.store.issues()
-    const l = (id: string, k: string) => this.c.store.labelOf(id, k)
-    for (const issue of issues) {
-      if ((issue.status !== "done" && issue.status !== "canceled") || (this.c.clearAt.get(issue.id) ?? 0) > now) continue
-      const block = this.c.blockOf(issue)
-      const reviewer = issue.status === "canceled" && l(issue.id, "review.block") !== null
-      // Most Done and canceled issues: cleared up already. Out before `shared`, which reads every issue.
-      if (!block && !reviewer && l(issue.id, LEFTOVER) === null) continue
-      const branch = l(issue.id, "branch")
-      const row = block ? this.c.rows.get(block) : undefined
-      const may = mayClear({
-        status: issue.status,
-        block,
-        reviewer,
-        leftover: l(issue.id, LEFTOVER) !== null,
-        back: l(issue.id, BACK) !== null,
-        waitingYou: l(issue.id, "waiting") === "you",
-        seenAt: l(issue.id, SEEN),
-        turnAt: l(issue.id, TURN),
-        state: row ? (row.state ?? "idle") : null,
-        busy: this.c.starts.has(issue.id) || this.c.catchUps.has(issue.id) || this.c.merging.has(issue.id) || (!!block && (this.c.posting.has(block) || this.c.sends.has(block))),
-        shared: issues.some((o) => o.id !== issue.id && o.status !== "done" && o.status !== "canceled" && ((!!block && this.c.blockOf(o) === block) || (!!branch && l(o.id, "branch") === branch))),
-        now,
-      })
-      if (!may) continue
-      return this.clearUp(issue, this.c.repoOf(issue)).catch((err) => {
-        this.c.clearAt.set(issue.id, now + RETRY_EVERY)
-        this.c.fail(`couldn't clear up after ${issue.key}: ${(err as Error).message}`)
-      })
-    }
-  }
-
-  /** The issue is done, so its agent's work is over: its tab closes (that one tab, never its
-   *  session) and its worktree goes (the branch stays). A worktree with uncommitted changes stays,
-   *  and so does its tab: the issue says why, and it's tried again (clearLeftover). Its labels go
-   *  last, so a runner stopped half-way finishes it on its next look. `cwd` is the issue's repo.
-   *  A canceled issue's agent is stopped all the same (DEV-10407): its tab closes first, and only a
-   *  worktree with uncommitted changes stays. */
-  private async clearUp(issue: Issue, cwd: string) {
-    const block = this.c.blockOf(issue)
-    const branch = this.c.store.labelOf(issue.id, "branch")
-    if (branch && issue.status !== "canceled") {
-      // Before the tab closes, so a worktree that can't go keeps its agent too.
-      try {
-        await worktrees.removable(cwd, branch)
-      } catch (err) {
-        return this.staysBehind(issue, "its worktree couldn't be checked", err as Error)
-      }
-    }
-    if (block) {
-      try {
-        await this.c.deps.closeTab(block, this.c.rows.get(block)?.session_id)
-      } catch (err) {
-        return this.staysBehind(issue, "its tab didn't close", err as Error)
-      }
-    }
-    const reviewer = this.c.store.labelOf(issue.id, "review.block")
-    if (reviewer) await this.c.deps.closeTab(reviewer, this.c.rows.get(reviewer)?.session_id).catch((err) => this.c.fail(`${issue.key} is done, but its reviewer's tab didn't close: ${(err as Error).message}`))
-    const drop = (keys: string[]) => {
-      const had = keys.filter((k) => this.c.store.labelOf(issue.id, k) !== null)
-      return had.length ? this.c.label(issue.id, {}, had) : undefined
-    }
-    if (branch) {
-      try {
-        await worktrees.remove(cwd, branch)
-      } catch (err) {
-        await drop(["rex.block", TURN, ...REVIEW_LABELS]) // its tab is gone already
-        return this.staysBehind(issue, "its worktree couldn't be removed", err as Error)
-      }
-    }
-    await drop(["rex.block", TURN, TURN_NOTE, ...WAITING, ...REVIEW_LABELS, ...AFTER_DONE])
-    this.c.clearAt.delete(issue.id)
-    this.c.log(`cleared up after ${issue.key}${issue.status === "canceled" ? ", canceled" : ""}`)
-  }
-
-  /** A Done issue's clear-up was refused: the reason goes on the issue (a Needs-you row until it's
-   *  gone) and once in its thread, and it's tried again in a while. Said again only when it changes. */
-  private async staysBehind(issue: Issue, what: string, err: Error) {
-    this.c.clearAt.set(issue.id, Date.now() + RETRY_EVERY)
-    const no = err instanceof worktrees.NotRemovable ? err : null
-    const why = (no?.why ?? `${what}: ${firstLine(err.message)}`).slice(0, 200)
-    const had = this.c.store.labelOf(issue.id, LEFTOVER)
-    if (had === why) return
-    const status = issue.status === "canceled" ? "canceled" : "done"
-    this.c.fail(`${issue.key} is ${status}, but ${why}, so it isn't cleared up`)
-    const key = `leftover:${issue.id}:${this.c.blockOf(issue) ?? ""}:${why}`.slice(0, 200)
-    await this.c.note(issue, leftoverText(issue.key, issue.agent, no ? err.message : `${what} (${firstLine(err.message)})`, !!no?.dirty, status), { author: "runner", kind: "leftover" }, key)
-    await this.c.label(issue.id, { [LEFTOVER]: why, ...(had ? {} : { [LEFTOVER_AT]: new Date().toISOString() }) })
+  /** Clears up after one Done issue that may go (src/runner/clear-up.ts), as a look's last step does;
+   *  at `now`, for tests. */
+  clearLeftover(now?: number) {
+    return clearLeftover(this.c, now)
   }
 }

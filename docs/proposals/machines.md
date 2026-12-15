@@ -93,7 +93,7 @@ resurrect and a landing happen where the label says.
 | --- | --- |
 | labelled `machine=<name>` | that machine's |
 | unlabelled, and started before this change: it has a `rex.block`, `branch`, `review.block`, `merge`, `leftover` or `resume` label | the primary's: its branch and worktree are there |
-| unlabelled, never started, and a sub-issue of a labelled parent | the parent's machine (below) |
+| unlabelled, never started, and a sub-issue of a parent that is some machine's (labelled, or unlabelled and started before this change, so the primary's) | the parent's machine (below) |
 | unlabelled and never started otherwise (a new Todo issue, Backlog, a to-do) | **open**: any machine may claim it at a start (section 2). Nothing else is done to it until then |
 
 `mine(issue)` is true in the first three cases for the machine named. `open(issue)` is the last.
@@ -110,8 +110,10 @@ the host's short name, so a config without it keeps working. The name must be st
 machine orphans its issues (they'd be nobody's), so the config says so and setup asks once.
 
 **Sub-issues go with their parent.** A sub-issue's branch is cut from its parent's and lands back on
-it, so when the parent has a machine, the sub-issue is that machine's. No claim is needed, and it is
-never `open`: the other machine doesn't claim it.
+it, so a sub-issue belongs to whichever machine its parent is `mine` for, labelled or not. A parent
+the mini started before this change has no label but is the primary's, and its branch is only on the
+mini: a MacBook that took the sub-issue would find no parent branch, cut it from main, and land it on
+main and push it. So no claim is needed, and such a sub-issue is never `open`.
 
 **A follow-up goes with its agent.** `issue follow-up` (`followUp`, `src/runner/agent-requests.ts`)
 makes a new issue already In Progress and moves the running agent onto it (`rex.block`, `branch`,
@@ -137,6 +139,16 @@ Starting does: the claim, then the label, then the worktree, setup and tab.
    holds a place in its project (section 3) until `attach` swaps it for `rex.block`, or a failed
    start swaps it for `start=failed`.
 4. Then the worktree, setup and tab, as today.
+
+**Every start that ends takes its label off.** A worker's start takes `starting` off as `attach`
+writes `rex.block`, or as a failed start writes `start=failed`. A reviewer's start takes
+`review.starting` off as it writes `review.block`, when it fails (`reviewerDidntStart`,
+`waitingDidntStart`), and when `openReview` gives up because the issue moved on. **A runner that
+stopped mid-start** leaves one behind, so on each look the owner drops its own `starting` and
+`review.starting` labels that have no start in memory (`c.starts`, `c.reviewStarts`), as `unstick`
+does for `merge`. Without that, a stale `review.starting` would make `R` do nothing on that issue for
+good (the request's guard skips it), and both labels would hold a place in the project on every
+machine.
 
 An issue that's already `mine` (a re-assign, a sub-issue whose parent is mine) skips the claim and
 writes `starting` alone.
@@ -179,6 +191,13 @@ this race.
   other's `starting`. At most one extra agent per other machine, rarely. It corrects itself: no
   start happens while a project is over its limit. Preventing it would mean a claim on the project
   for every start, and the limit is a guide to load, not a hard rule.
+- **A sleeping machine's agents don't count for the others.** A project's count includes every
+  machine's `rex.block`, `review.block` and waiting reviews, and only the owner can judge an agent
+  gone. If the MacBook's lid closes with three agents on a project whose limit is three, the mini
+  would start nothing there until it wakes. Its agents use nothing while it sleeps, so a machine
+  whose heartbeat is stale (section 6) is left out of the other machines' count. The trade-off:
+  when it wakes, the project can be over its limit, by up to the agents it had. No start happens
+  there until it's back under. (Decided row 14.)
 - **Reviewers count where they run**, which is where the worker is: the reviewer needs the worktree.
   DEV-13287 already counts them against the project. The machine cap counts them too.
 - **The keeper** counts against the primary's cap, not a project's (as now: it isn't an issue's
@@ -198,10 +217,26 @@ on the mini has to reach the MacBook, and wait for it if it's asleep.
 | Latency | The live feed: well under a second | About the same |
 
 **How.** Each screen request becomes a reply in the issue's thread: `kind=request`,
-`request=<approve|send|…>`, `author=jacob`, its JSON as the text, keyed by the request's ID. Then
-the screen labels the issue's root `request.last=<that reply's ID>`. The thread view and `issue
-thread` leave these replies out. Most of them repeat a reply that's already there ("Approved.",
+`request=<approve|send|…>`, its JSON as the text, keyed by the request's ID. It carries no `author`
+label: it's neither an agent's reply nor Jacob's words. Then the screen labels the issue's root
+`request.last=<that reply's ID>`. Most requests repeat a reply that's already there ("Approved.",
 Jacob's message), so nothing Jacob reads changes.
+
+- **Every reader of a thread skips them, in one place.** It's not only the thread view and `issue
+  thread`. `unsent()` (`src/resurrect.ts`) decides what a resurrected agent is told, and
+  `workerBrief` and `reviewBrief` quote the thread to a new agent. A request seen as an agent's reply
+  would hide the message Jacob wrote before it from a resurrected agent (on an issue with no
+  `sent.upto` yet, as when he writes to a Done issue, DEV-828). Seen as his words, it would hand the
+  agent raw JSON as "Jacob wrote this". So the Store's `thread()` and `replies()` leave `kind=request`
+  out, and the runner reads requests with a reader of their own (`requests(id, after)`). Tests:
+  resurrect with and without `sent.upto` on a thread that holds a request.
+- **`u` (a project's update) goes to the primary's own thread.** Its request names a project, not an
+  issue, and a reply in the project's thread would be taken by `Store.keepReply` as the project's
+  latest update (Home would show the JSON as news, and the keeper's "since" would move). So `keeper`
+  requests are replies in the primary's heartbeat thread in the `machines` channel (section 6), with
+  `request.last` on that root, and the primary finds them as it finds an issue's. `keepReply` and
+  `loadMilestones` skip `kind=request` as well, so a request in a project's thread can't be read as
+  news either.
 
 - **The JSON carries no folder.** Today `assign`, `approve`, `review`, `resurrect` and `clearUp`
   carry `repo`, an absolute path from the screen's own config, and `Runner.handle` uses it as
@@ -243,7 +278,7 @@ owner's heartbeat instead, and leaves to the owner what only the owner can see:
   else asks "on macbook: can't check its branch from here. Done anyway?". It never skips the
   question without a word.
 
-`keeper` (`u`) is the primary's. Agents' own requests stay in the local queue: the agent and its
+`keeper` (`u`) is the primary's, through its own thread (above). Agents' own requests stay in the local queue: the agent and its
 runner are on the same machine, and `issue` waits on a local answer file.
 
 One path for every screen request, not "local for my issues, the board for the others'". A single
@@ -352,6 +387,10 @@ lease is one more thing to renew, so not now.
   means it takes most of a burst. To steer work, **pin**: `runs.on=<machine>` on a project's root or
   an issue makes only that machine take it (heavy builds to the MacBook, `push`-off repos to the
   mini). An issue's pin beats its project's.
+- **A project's `agents` limit still caps it everywhere.** A project at its limit on the mini
+  gains nothing from the MacBook until the limit is raised: the limit counts every machine.
+  Raise `agents` on the projects you want the MacBook to speed up, and let each machine's cap
+  keep each machine within what it can run.
 - **Claude's limits are per account.** Both machines run as the same Claude account, so a second
   machine adds CPU, memory and parallel test runs, not model quota. Twelve agents on the MacBook
   plus four on the mini draw on one account's usage.
@@ -394,6 +433,7 @@ Proposed here, for Jacob to overrule (none answered yet):
 | 11 | A sleeping machine | Its issues show as asleep and aren't taken over. Stuck clocks restart when it wakes. Moving work is a later, explicit hand-over |
 | 12 | Keeping the MacBook awake | `caffeinate -i` while it has agents at work |
 | 13 | Heartbeats | A thread per machine in a `machines` channel, labels refreshed once a minute, asleep after 3 minutes quiet |
+| 14 | A sleeping machine's agents and the project limit | Left out of the other machines' count while it sleeps, so a closed lid doesn't stop a project on the mini. On waking, the project may be over its limit until agents finish |
 
 ## Open
 
@@ -416,17 +456,17 @@ working as now, and the tests say so.
 | Issue | What | Waits on |
 | --- | --- | --- |
 | DEV-14490 | This machine's name and its issues: `machine` in the config, `mine()` and `open()` in every step and request; unlabelled started issues the primary's, unlabelled new ones open; `A` keeps the label | — |
-| DEV-14505 | The claim at the start: claim, read again, label `machine` and `starting` before the worktree, release; sub-issues go with their parent | DEV-14490 |
+| DEV-14505 | The claim at the start: claim, read again, label `machine` and `starting` before the worktree, release; sub-issues go with their parent; every ended start takes its label off, and each look drops its own stale ones | DEV-14490 |
 | DEV-14508 | Each machine's heartbeat on the board: the `machines` thread, its labels once a minute, the second-primary warning; repos lacking here are skipped when another machine has them | DEV-14490 |
-| DEV-14511 | Limits per machine: `machine.agents`, counted with the project's `agents` across machines, starts in progress through `starting` and `review.starting` | DEV-14490, DEV-14505 |
-| DEV-14514 | The screen's requests through the board: `kind=request` with no folder, `request.last` and `request.upto`, each kind's guard against a repeat, hidden from the thread | DEV-14490 |
+| DEV-14511 | Limits per machine: `machine.agents`, counted with the project's `agents` across machines, starts in progress through `starting` and `review.starting`; a sleeping machine's agents left out of the others' count | DEV-14490, DEV-14505, DEV-14508 |
+| DEV-14514 | The screen's requests through the board: `kind=request` with no folder, `request.last` and `request.upto`, each kind's guard against a repeat, hidden from the thread; every thread reader skips them; `u` through the primary's thread | DEV-14490, DEV-14508 |
 | DEV-14590 | The screen's checks for another machine's issue: from labels and the owner's heartbeat, not local Rex and git; the owner refuses in the thread | DEV-14514, DEV-14508 |
 | DEV-14493 | Landing against the remote: fetch, fast-forward to `origin/main`, rebase, test, push, retry a refused push; worktrees from `origin/main` with `push=true` too; blockers' commits after a fetch | — |
 | DEV-14496 | Self-update follows `origin/main` | — |
 | DEV-14517 | Once-only jobs on the primary: the keeper, `settle` for unowned issues; the PR poll and Linear look noted for when they're built | DEV-14490, DEV-14508 |
 | DEV-14520 | The screen's view of other machines: the machine on the card, state from labels, asleep, the top line, `gt`/`gd` say where | DEV-14508 |
 | DEV-14523 | A sleeping machine: stuck clocks from `woke`, `caffeinate` while agents work | DEV-14508 |
-| DEV-14526 | Pins: `runs.on=<machine>` on a project or issue | DEV-14505 |
+| DEV-14526 | Pins: `runs.on=<machine>` on a project or issue | DEV-14505, DEV-14508 |
 | DEV-14529 | `board-setup --join`: the board's address, the secret, the machine's name, cap and repos | DEV-14490, DEV-14508 |
 | DEV-14532 | Try it: the MacBook joins, a checklist run there, with one project pinned to it first | DEV-14505, DEV-14508, DEV-14511, DEV-14514, DEV-14590, DEV-14493, DEV-14496, DEV-14517, DEV-14520, DEV-14523, DEV-14526, DEV-14529 |
 

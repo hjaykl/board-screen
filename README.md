@@ -18,7 +18,7 @@ The design is the `board-design` skill in the dotfiles. Agents working on this r
 ```sh
 bin/board-screen          # the screen, as the settings' `me` (jacob)
 bin/issue runner start    # the runner, in a background Rex tab (Rex's config and the screen start it too)
-bun test                  # every test, no network (node_modules/.bin/bun test without a global Bun)
+npm test                  # every test, then the frames again with NO_COLOR=1; no network
 npm run check             # types
 ```
 

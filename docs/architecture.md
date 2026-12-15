@@ -178,8 +178,9 @@ runner's imports to keep it true. So:
 
 ## Tests
 
-`bun test` (30 files) runs with no network, no Rex and none of your folders: `test/preload.ts`
-(loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
+`npm test` runs `bun test` (31 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
+process of its own because `src/ui/theme.ts` reads the variable once, on load. Both run with no
+network, no Rex and none of your folders: `test/preload.ts` (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex` and `hunk-open` on the PATH that fail loudly. `src/guard.ts`
 makes a default path throw under test, so a test that forgets to pass a folder fails rather than
 writing to the live queue.

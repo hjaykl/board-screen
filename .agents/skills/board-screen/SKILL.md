@@ -17,12 +17,14 @@ refactors already filed, so you don't start one by accident.
 ## The loop
 
 ```sh
-node_modules/.bin/bun test     # every test, about 20 s, no network (plain `bun test` with a global Bun)
+npm test                       # every test, then the frames again with NO_COLOR=1; no network
 npm run check                  # tsc --noEmit
 node_modules/.bin/bun test test/land.test.ts   # one file
 ```
 
-- Both must pass before every commit, not only the last one.
+- Both must pass before every commit, not only the last one. `npm test` is `bun test` plus a second
+  run of `test/frames.test.tsx` under `NO_COLOR=1` (its own process: `src/ui/theme.ts` reads the
+  variable once, on load), since some faults only show without colour.
 - Commit to your branch as you go. Messages are `DEV-<n>: what is true now` (for a review round,
   `DEV-<n>: review 1: …`), with a body that says why. Don't push and don't merge: landing is the
   runner's, when Jacob approves.

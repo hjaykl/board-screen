@@ -146,5 +146,4 @@ test("issue new says why when the board refuses it", async () => {
   const r = new Runner(store, CONFIG, dir)
   await r.handle({ kind: "file", issue: "7", id: "e1", title: "X", status: "backlog" })
   expect(takeAnswer("e1", dir)).toEqual({ ok: false, error: "couldn't create the issue: forbidden" })
-  expect(store.error).toBeNull()
 })

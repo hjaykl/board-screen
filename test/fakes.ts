@@ -75,6 +75,9 @@ export const reply = (id: string, text: string, labels: Labels = {}, o: Partial<
 
 // ---- the board
 
+/** An error of the board's own, as its client throws it. */
+const refusal = (code: string, why: string, status: number) => new BoardError(code, why, status, { origin: "board" })
+
 /** A write the board took, as it was asked. */
 export type Write =
   | { kind: "reply"; id: string; text: string; labels?: Labels; key?: string }
@@ -98,20 +101,22 @@ export class FakeBoard implements Client {
   roots = new Map<string, MessageView>()
   replies = new Map<string, MessageView[]>() // by their root's ID
   writes: Write[] = []
-  private refused = new Map<Kind | "thread", string>()
+  private refused = new Map<Kind | "thread", { why: string; status: number }>()
   private keys = new Map<string, MessageView>() // what each idempotency key made
+  onChange = () => {} // a root changed here: the store over it shares them (FakeStore)
 
   /** `nextId`: the ID of the next message posted, counting up from there. */
   constructor(public nextId = 1000) {}
 
-  /** Refuses every write of `kind` from now on ("thread": reading one), saying `why`; none takes them again. */
-  refuse(kind: Kind | "thread", why: string | null) {
+  /** Refuses every write of `kind` from now on ("thread": reading one), saying `why`; none takes them again.
+   *  For good (403) unless `status` says the board couldn't just then (502: no answer). */
+  refuse(kind: Kind | "thread", why: string | null, status = 403) {
     if (why === null) this.refused.delete(kind)
-    else this.refused.set(kind, why)
+    else this.refused.set(kind, { why, status })
   }
   private check(kind: Kind | "thread") {
-    const why = this.refused.get(kind)
-    if (why) throw new BoardError("forbidden", why, 403)
+    const no = this.refused.get(kind)
+    if (no) throw refusal(no.status === 403 ? "forbidden" : "unreachable", no.why, no.status)
   }
 
   /** The writes of one kind, in order. */
@@ -121,17 +126,18 @@ export class FakeBoard implements Client {
 
   private root(id: string): MessageView {
     const m = this.roots.get(id)
-    if (!m) throw new BoardError("message_not_found", `message not found: #${id}`, 404)
+    if (!m) throw refusal("message_not_found", `message not found: #${id}`, 404)
     return m
   }
   private taskAt(id: string): Task {
     const t = this.root(id).task
-    if (!t) throw new BoardError("not_a_task", `#${id} isn't a task`, 409)
+    if (!t) throw refusal("not_a_task", `#${id} isn't a task`, 409)
     return t
   }
   private set(id: string, o: Partial<MessageView>): MessageView {
     const m = { ...this.root(id), ...o, version: version++ }
     this.roots.set(id, m)
+    this.onChange()
     return m
   }
   /** A task's next state: `waiting` in place of ready while something it needs hasn't completed. */
@@ -142,7 +148,7 @@ export class FakeBoard implements Client {
   }
   private unfinished(id: string, over: Task["state"][] = ["completed", "canceled"]): Task {
     const t = this.taskAt(id)
-    if (over.includes(t.state)) throw new BoardError("task_finished", `#${id} is ${t.state}`, 409)
+    if (over.includes(t.state)) throw refusal("task_finished", `#${id} is ${t.state}`, 409)
     return t
   }
 
@@ -206,10 +212,10 @@ export class FakeBoard implements Client {
     needs: async (id: string, needs: string[]) => {
       this.check("needs")
       const t = this.unfinished(id, ["completed", "canceled", "failed"])
-      if (t.state === "claimed") throw new BoardError("task_claimed", `#${id} is claimed until ${t.claim!.until}: what it needs changes once no one holds it`, 409)
+      if (t.state === "claimed") throw refusal("task_claimed", `#${id} is claimed until ${t.claim!.until}: what it needs changes once no one holds it`, 409)
       const waitsOn = (n: string): boolean => n === id || !!this.roots.get(n)?.task?.needs.some(waitsOn)
       const loop = needs.find(waitsOn)
-      if (loop) throw new BoardError("invalid_needs", `needs: #${loop} waits for #${id} already: they would wait for each other`, 400)
+      if (loop) throw refusal("invalid_needs", `needs: #${loop} waits for #${id} already: they would wait for each other`, 400)
       const m = this.move(id, { needs, ...(t.state === "waiting" ? { state: "ready" as const } : {}) })
       this.writes.push({ kind: "needs", id, needs })
       return m
@@ -239,8 +245,8 @@ export class FakeBoard implements Client {
     claim: async (id: string): Promise<Pick<ClaimedTask, "complete">> => {
       this.check("claim")
       const t = this.unfinished(id, ["completed", "canceled", "failed"])
-      if (t.state !== "ready") throw new BoardError(`task_${t.state}`, t.state === "claimed" ? `#${id} is claimed until ${t.claim!.until}` : `#${id} is ${t.state}`, 409)
-      if (t.for && t.for !== ME) throw new BoardError("task_assigned", `#${id} is for ${t.for}`, 409)
+      if (t.state !== "ready") throw refusal(`task_${t.state}`, t.state === "claimed" ? `#${id} is claimed until ${t.claim!.until}` : `#${id} is ${t.state}`, 409)
+      if (t.for && t.for !== ME) throw refusal("task_assigned", `#${id} is for ${t.for}`, 409)
       this.move(id, { state: "claimed", epoch: t.epoch + 1, claim: { actor: ME, until: new Date(Date.now() + 60_000).toISOString() } })
       this.writes.push({ kind: "claim", id })
       return {
@@ -267,6 +273,7 @@ export class FakeStore extends Store {
     super(o.teams ?? [DEV])
     this.board = new FakeBoard(o.nextId)
     this["team"] = this.board as unknown as Board // the one cast: the rest of the client isn't faked
+    this.board.onChange = () => void this.version++
     this["roots"] = this.board.roots // one copy: what the board holds is what the store shows
     this.put(...views)
   }

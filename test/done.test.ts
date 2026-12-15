@@ -115,7 +115,8 @@ test("a follow-up opens a linked issue on the Done one's branch and moves the ag
   await r.handle({ kind: "ready", issue: "", block: "block:a", text: "Ran it.", id: "r1" })
   expect(store.issue("901").status).toBe("review")
   store.relabel("620", { "rex.block": "block:b" })
-  expect(r.handle({ kind: "ready", issue: "", block: "block:b", text: "x", id: "r2" })).rejects.toThrow("issue follow-up")
+  await r.handle({ kind: "ready", issue: "", block: "block:b", text: "x", id: "r2" })
+  expect(takeAnswer("r2", dir)).toMatchObject({ ok: false, error: expect.stringContaining("issue follow-up") })
   git(repo, "worktree", "remove", join(root, "proj", "issue-620"))
 })
 

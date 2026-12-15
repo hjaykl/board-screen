@@ -6,6 +6,7 @@ import { board, type Board } from "@vercel/board"
 import { local } from "@vercel/board/backend-local"
 import type { Team } from "../src/model"
 import { Store } from "../src/store"
+import { forGood } from "../src/writes"
 import { DEV, FakeBoard, FakeStore, message, project, task, type Labels } from "./fakes"
 
 const HOME: Team = { channel: "home", key: "HOME", name: "Home" }
@@ -86,7 +87,6 @@ for (const [name, world] of Object.entries(boards))
       await w.store.completeTask(b)
       expect(await w.store.setNeeds(b, [])).toBe("its task is finished")
       expect(await w.store.setNeeds("404", [])).toContain("not found")
-      expect(w.store.error).toBeNull() // each is the caller's to show
     })
 
     test("a label shows at once, before the board answers, and is on the board after", async () => {
@@ -104,18 +104,22 @@ for (const [name, world] of Object.entries(boards))
       expect(on).toMatchObject({ status: "progress", agent: "claude" })
       expect(on.waiting).toBeUndefined()
       stop()
-      w.store.clearError()
+      w.store.clearReadError()
       expect(told).toBe(1) // no longer listening
     })
 
-    test("a write the board refuses is the store's error, until cleared", async () => {
+    test("a write the board refuses throws its own reason, for good, and a label goes back to what it was (DEV-10152)", async () => {
       const w = world()
-      await w.store.label("404", { status: "done" })
-      expect(w.store.error).toStartWith("couldn't label #404: ")
-      w.store.clearError()
-      expect(w.store.error).toBeNull()
-      expect(await w.store.reply("404", "hello?")).toBeNull()
-      expect(w.store.error).toStartWith("couldn't reply on #404: ")
+      const reply = await w.store.reply("404", "hello?").catch((e) => e)
+      expect(reply.message).toStartWith("couldn't reply on #404: ")
+      expect(forGood(reply)).toBe(true)
+      const a = await make(w, "a", { waiting: "you" })
+      w.store["team"] = { ...w.team, label: () => w.team.label("404", {}) } as Board // refused as the board does
+      const job = w.store.label(a, { status: "done" }, ["waiting"])
+      expect(w.store.find(a)).toMatchObject({ status: "done", waitingYou: false }) // shown at once
+      await expect(job).rejects.toThrow(`couldn't label #${a}: `)
+      expect(w.store.find(a)).toMatchObject({ status: "todo", waitingYou: true })
+      expect(w.store.issues()).toBe(w.store.issues()) // one list until something changes
     })
 
     test("replies come oldest first, read the first time they're asked for, and a key posts once", async () => {
@@ -141,10 +145,10 @@ for (const [name, world] of Object.entries(boards))
       await w.team.reply(a, { text: "one" })
       expect((await w.store.thread(a)).map((x) => x.text)).toEqual(["one"]) // an empty one is read again
       await expect(w.store.thread("404")).rejects.toThrow("not found")
-      expect(w.store.error).toBeNull()
+      expect(w.store.readError).toBeNull()
       expect(w.store.replies("405")).toBeNull()
-      await until(() => w.store.error !== null)
-      expect(w.store.error).toStartWith("couldn't read #405: ")
+      await until(() => w.store.readError !== null)
+      expect(w.store.readError).toStartWith("couldn't read #405: ")
     })
 
     // ---- completeTask: the board completes only a task someone holds, so it clears the way first
@@ -238,7 +242,7 @@ test("a load has every team's issues, and the projects by name with their latest
   await until(() => w.store.replies(a)!.length === 1)
   await w.team.tasks.cancel(c, "not needed")
   await until(() => w.store.issues().find((i) => i.id === c)!.status === "canceled")
-  expect(w.store.error).toBeNull()
+  expect(w.store.readError).toBeNull()
 })
 
 test("a load reads every page of a team's tasks", async () => {
@@ -254,8 +258,8 @@ test("a feed that stops for good is the store's error", async () => {
     throw new Error("the board said no")
   }
   await store.load()
-  await until(() => store.error !== null)
-  expect(store.error).toBe("the board's feed stopped: the board said no")
+  await until(() => store.readError !== null)
+  expect(store.readError).toBe("the board's feed stopped: the board said no")
 })
 
 test("a project's setting is found by its slug: none for no project, an unknown or deleted one, or an issue in it", () => {
@@ -287,8 +291,7 @@ test("an older view of a message never replaces a newer one", () => {
 test("the fake refuses the writes it's told to, records the ones it took, and no others", async () => {
   const store = new FakeStore([task("1")])
   store.board.refuse("create", "forbidden")
-  expect(await store.createIssue(DEV, "x", {})).toBeNull()
-  expect(store.error).toBe("couldn't create the issue: forbidden")
+  await expect(store.createIssue(DEV, "x", {})).rejects.toThrow("couldn't create the issue: forbidden")
   store.board.refuse("create", null)
   await store.createIssue(DEV, "y", {}, { key: "k" })
   await store.reply("1", "hi", { author: "claude" }, "r")

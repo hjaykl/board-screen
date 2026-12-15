@@ -92,7 +92,19 @@ Once a second (`Runner.tick`), in this order, each step reading the board and th
 
 Then it writes its heartbeat (`runner.json`) with its latest error, which the screen shows. Slow
 work (a start, a landing, a delivery) runs in the background and is tracked in the runner's maps,
-so a look never waits for it.
+so a look never waits for it. Each step has its own catch: one that fails is named in the error, and
+the steps after it still run (none do when the agents can't be listed). `store.issues()` is made once
+and kept until something on the board changes, so a look passes over the board once, not once a step.
+
+### A write the board doesn't take
+
+Every write of the Store's throws its own `WriteError` (`src/writes.ts`) to whoever asked for it, and a
+label the board refuses goes back to what it was. `forGood` tells the two kinds apart:
+
+- **Refused** (a 4xx: a reply over 10,000 characters, a label it won't take): said once in the issue's
+  thread (a reply `kind=refused`) and not tried again while that runner runs.
+- **Not just then** (no answer, a 5xx, a 429, a task someone holds): tried again, by the next look when
+  it would do it anyway, else twice more within a few seconds (`persist`).
 
 ### Requests
 
@@ -103,8 +115,8 @@ so a look never waits for it.
 | the screen | `assign` (start an agent now), `send` (a message), `command` (a `/command` for the agent), `resurrect`, `review` (`R`), `approve` (`a`), `clearUp` (Done) |
 | an agent's `issue` | `ready`, `thread`, `file` (`issue new`), `followUp` |
 
-`thread`, `file` and `followUp` are answered in `answers/<id>.json`, which `issue` prints and
-deletes. `ready` is not yet: `issue` learns of a failure from the runner's status (see the audit).
+An agent's requests are each answered in `answers/<id>.json` (what was done, or why not), which
+`issue` prints and deletes.
 
 ## The state folder
 
@@ -113,7 +125,7 @@ issue; all of it can be deleted with the runner stopped.
 
 ```
 queue/*.json              requests, oldest first; deleted once handled
-answers/*.json            the runner's answer to `issue thread|new|follow-up`; `issue` prints and deletes it
+answers/*.json            the runner's answer to `issue ready|thread|new|follow-up`; `issue` prints and deletes it
 runner.lock               the running runner's process id: one runner at a time
 runner.lock.break         held for a moment while a starter takes over a stale lock
 runner.json               its heartbeat and latest error

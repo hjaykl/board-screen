@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test"
+import { BoardError } from "@vercel/board"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pickSession, sessionOf, type AgentRow } from "../src/agents"
 import { Undelivered } from "../src/deliver"
-import { done, enqueue, failing, FAILING_AFTER, lock, pending, readStatus, runnerPid, unlock } from "../src/requests"
+import { done, enqueue, failing, FAILING_AFTER, lock, pending, readStatus, runnerPid, takeAnswer, unlock } from "../src/requests"
 import { Runner } from "../src/runner"
 import { judge, openedAt, replyKey } from "../src/turns"
 import { FakeStore, message, project, task, type Labels } from "./fakes"
@@ -117,13 +118,15 @@ test("ready posts the summary and moves the agent's issue to In Review", async (
 
 test("ready finds the issue by its branch when not in an agent's pane, and refuses a done one", async () => {
   const store = new FakeStore([task("7", { status: "progress" })])
-  const r = new Runner(store, CONFIG)
+  const dir = stateDir()
+  const r = new Runner(store, CONFIG, dir)
   await r.handle({ kind: "ready", issue: "7", text: "done", id: "r2" })
   expect(store.issue("7").status).toBe("review")
   store.relabel("7", { status: "done" })
-  expect(r.handle({ kind: "ready", issue: "7", text: "again", id: "r3" })).rejects.toThrow("already done")
-  expect(r.handle({ kind: "ready", issue: "9", block: "block:x", text: "x", id: "r4" })).rejects.toThrow("no issue has the agent")
-  expect(r.handle({ kind: "ready", issue: "7", text: "  ", id: "r5" })).rejects.toThrow()
+  const refused = async (id: string, o: { issue: string; block?: string; text: string }) => (await r.handle({ kind: "ready", id, ...o }), takeAnswer(id, dir))
+  expect(await refused("r3", { issue: "7", text: "again" })).toMatchObject({ ok: false, error: expect.stringContaining("already done") })
+  expect(await refused("r4", { issue: "9", block: "block:x", text: "x" })).toMatchObject({ ok: false, error: expect.stringContaining("no issue has the agent") })
+  expect(await refused("r5", { issue: "7", text: "  " })).toMatchObject({ ok: false })
 })
 
 // ---- DEV-96: a stopped agent's conversation is kept on its issue, to resurrect it
@@ -468,4 +471,57 @@ test("a runner that has just taken over counts the agents the last one opened, l
   const runner = new Runner(store, CONFIG)
   expect(store.issues().filter((i) => i.status === "todo")).toHaveLength(4)
   expect(toStart(store.issues(), runner.startFacts())).toEqual([])
+})
+
+// ---- DEV-10484: each failure is its own
+
+const ended = () => {
+  const store = new FakeStore([task("7", { status: "progress", agent: "claude", "rex.block": "block:a", "turn.at": at })])
+  const dir = stateDir()
+  const row: AgentRow = { block_id: "block:a", session_id: "s", state: "done", since: after(1000), agent: "claude" }
+  const r = new Runner(store, CONFIG, dir, undefined, { listAgents: async () => [row], answer: async () => "All done.", waits: [] })
+  const look = async () => (await r.tick(), await Bun.sleep(5))
+  return { store, dir, r, look }
+}
+
+test("a reply the board will never take is said once in the thread, and the turn ends (DEV-1247)", async () => {
+  const { store, look } = ended()
+  const reply = store.board.reply.bind(store.board)
+  let tries = 0
+  store.board.reply = async (id, o) => {
+    if (typeof o !== "string" && o.labels?.author === "claude") {
+      tries++
+      throw new BoardError("text_too_long", "A message's text is at most 10,000 characters.", 400, { origin: "board" })
+    }
+    return reply(id, o)
+  }
+  for (let i = 0; i < 3; i++) await look()
+  expect(tries).toBe(1)
+  expect(store.posted.map((p) => [p.text, p.labels?.kind])).toEqual([["claude replied, but not here: the board refused it (A message's text is at most 10,000 characters). The reply is only in its tab (`gt`).", "refused"]])
+  expect(store.labels("7")["turn.at"]).toBeUndefined()
+  expect(store.labels("7").waiting).toBe("you")
+})
+
+test("a reply the board couldn't take just then keeps its turn open, and the next look posts it", async () => {
+  const { store, look } = ended()
+  store.board.refuse("reply", "no answer", 502)
+  await look()
+  expect(store.labels("7")["turn.at"]).toBe(at)
+  store.board.refuse("reply", null)
+  await look()
+  expect(store.posted.map((p) => p.text)).toEqual(["All done."])
+  expect(store.labels("7")["turn.at"]).toBeUndefined()
+})
+
+test("a step of the look that fails is named, and the steps after it still run", async () => {
+  const { store, dir, r } = ended()
+  ;(r as unknown as { stuck(): void }).stuck = () => {
+    throw new Error("boom")
+  }
+  enqueue({ kind: "thread", issue: "7", id: "t" }, dir)
+  await r.tick()
+  expect(readStatus(dir)).toMatchObject({ error: "couldn't tell which agents are stuck: boom", okAt: expect.any(Number) })
+  expect(takeAnswer("t", dir)).toMatchObject({ ok: true })
+  expect(pending(dir)).toEqual([])
+  expect(store.issue("7").status).toBe("progress")
 })

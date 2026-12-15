@@ -22,6 +22,7 @@ import type { Store } from "../store"
 import { hisReview, type Watcher } from "../watch"
 import { BOLD, fit, t } from "./theme"
 import { command, forAgent, tooLong } from "../field"
+import { whyOf } from "../writes"
 import { useField } from "./field"
 import { MSG, TITLE, copiedNote, copyText, selectionText } from "./copy"
 import { Board, ProjectHead, PROJECT_HEAD, Tabs, BACKLOG } from "./board"
@@ -140,7 +141,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const oneList = narrow || tab === "backlog"
   const selected = (sel && flat.find((i) => i.id === sel)) || flat[0] || null
   const threadIssue = view.kind === "thread" ? (byId.get(view.id) ?? null) : split && view.kind === "board" ? selected : null
-  const failure = store.error ?? watcher.error
+  const failure = store.readError ?? watcher.error
   const status: Note | null = note ?? (failure ? { text: failure, bad: true } : null)
   const harness = threadIssue?.agent ? (config.profiles[threadIssue.agent]?.agent ?? threadIssue.agent) : null
   const relations: Relation[] = threadIssue
@@ -182,7 +183,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   }
   const clearErr = () => {
     setNote(null)
-    if (store.error) store.clearError()
+    if (store.readError) store.clearReadError()
     watcher.error = null
   }
 
@@ -238,7 +239,8 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   // on main. Only a yes moves it (and drops what it waits on).
   const moveTo = async (i: Issue, s: Status) => {
     const q = s === "done" && i.status !== "done" ? await watcher.beforeDone(i, cwdFor(i), repoProblem(config, repoName(i))) : null
-    if (!q) return void watcher.move(i, s, cwdFor(i)).then(() => {
+    if (!q) return void watcher.move(i, s, cwdFor(i)).then((moved) => {
+      if (!moved) return // the watcher's error says why
       if (s === "todo" || s === "backlog") setNote({ text: watcher.startNote({ ...i, status: s }, true) })
     })
     field.current?.blur()
@@ -251,7 +253,10 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   // the runner won't start it (DEV-9967), so the status line says why now rather than later.
   const assign = (i: Issue, profile: string) => {
     const why = repoProblem(config, repoName(i))
-    void watcher.assign(i, profile, cwdFor(i)).then((text) => setNote(why && i.status !== "done" && i.status !== "canceled" ? { text: `${i.key} won't start: ${why}`, bad: true } : { text }))
+    void watcher.assign(i, profile, cwdFor(i)).then((text) => {
+      if (text === null) return setNote(null) // not assigned: the watcher's error says why
+      setNote(why && i.status !== "done" && i.status !== "canceled" ? { text: `${i.key} won't start: ${why}`, bad: true } : { text })
+    })
   }
   // What works on an issue's repo (R, a, gd) is refused at once, with the reason, when it names one
   // that isn't there: not run against the cwd or a missing folder, which said "isn't a git repo"
@@ -266,10 +271,11 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const approve = async (i: Issue) => {
     if (i.merging) return setNote({ text: `${i.key} is already being merged`, bad: true })
     if (noRepo(i, "merge")) return
+    const approved = (ok: boolean) => void (ok && setNote({ text: `approved ${i.key}: merging` })) // else the watcher's error says why
     const q = await watcher.beforeApprove(i, cwdFor(i))
-    if (!q) return void watcher.approve(i, cwdFor(i)).then(() => setNote({ text: `approved ${i.key}: merging` }))
+    if (!q) return void watcher.approve(i, cwdFor(i)).then(approved)
     field.current?.blur()
-    setAsk({ text: q.question, yes: () => void watcher.approve(i, cwdFor(i), q.drop).then(() => setNote({ text: `approved ${i.key}: merging` })) })
+    setAsk({ text: q.question, yes: () => void watcher.approve(i, cwdFor(i), q.drop).then(approved) })
     setMode("confirm")
   }
   // Restarts the runner: straight away when it's failing or down, after a yes when it looks fine.
@@ -397,9 +403,9 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     busy.current = true
     setNote({ text: "sending" })
     const r = await (asked ? watcher.requestChanges(i, text, forAgent(text, issues), cwdFor(i)) : watcher.message(i, text, forAgent(text, issues), cwdFor(i))).finally(() => (busy.current = false))
-    if (r === "failed") {
+    if (r !== null && typeof r === "object") {
       const kept = field.current?.plainText.startsWith(raw)
-      return setNote({ text: `not sent to ${i.key}: ${store.takeError()}${kept ? "" : " · ↑ in the field brings it back"}`, bad: true })
+      return setNote({ text: `not sent to ${i.key}: ${r.refused}${kept ? "" : " · ↑ in the field brings it back"}`, bad: true })
     }
     emptyField(field.current, raw)
     setNote(null)
@@ -410,7 +416,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     }
     if (r === "stopped") return askStopped(i)
     if (r === "revived") return revived(i)
-    if (asked && was) setNote({ text: `asked for changes on ${i.key}: back to In Progress${r === "sent" ? `, with ${i.agent ?? "its agent"}` : ""}` })
+    if (asked && was && store.labelOf(i.id, "status") === "progress") setNote({ text: `asked for changes on ${i.key}: back to In Progress${r === "sent" ? `, with ${i.agent ?? "its agent"}` : ""}` })
   }
   const editField = async () => {
     const dir = mkdtempSync(join(tmpdir(), "board-screen-"))
@@ -441,8 +447,14 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     const make = async (team: Team, labels: Record<string, string>) => {
       busy.current = true
       setNote({ text: "creating" })
-      const made = await store.createIssue(team, title, labels).finally(() => (busy.current = false))
-      if (!made) return void setNote({ text: `not created: ${store.takeError()}`, bad: true })
+      let made: Issue
+      try {
+        made = await store.createIssue(team, title, labels)
+      } catch (err) {
+        return void setNote({ text: `not created: ${whyOf(err)}`, bad: true })
+      } finally {
+        busy.current = false
+      }
       setNote(null)
       if (newField.current?.plainText === raw) setMode("normal")
       else emptyField(newField.current, raw) // he typed on: that's the next one's title

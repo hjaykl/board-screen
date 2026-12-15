@@ -22,6 +22,7 @@ import { answered, SEEN } from "./leftover"
 import { choiceFor, doneHint, doneLine, onWrite, parseResume, RESUME, type Choice } from "./resurrect"
 import { TURN } from "./turns"
 import * as worktrees from "./worktrees"
+import { whyOf } from "./writes"
 
 // state: working, blocked (stopped at a question in its tab: msg says which), done, error, idle, gone
 export type Live = { row: AgentRow | null; state: string; msg: string | null; since: number; steps: Step[] }
@@ -85,6 +86,12 @@ export class Watcher {
     this.local = e
     if (e === null) this.seenUntil = Date.now()
     this.changed() // a key that dismisses it clears the line at once, not on the next look
+  }
+
+  /** Shows an error of the screen's own. */
+  private say(why: string) {
+    this.local = why
+    this.changed()
   }
 
   start() {
@@ -264,13 +271,20 @@ export class Watcher {
   }
 
   /** Jacob approves an issue in review. The runner lands it (or hands it to the team stage), and
-   *  the thread keeps his approval. `drop`: needs he said to drop. `cwd` is the issue's repo. */
-  async approve(issue: Issue, cwd: string, drop: string[] = []) {
-    if (issue.status !== "review") return void ((this.local = `${issue.key} isn't in review`), this.changed())
-    if (issue.merging) return void ((this.local = `${issue.key} is already being merged`), this.changed())
+   *  the thread keeps his approval: one the board doesn't take isn't acted on. False, with the screen
+   *  saying why, when it isn't approved. `drop`: needs he said to drop. `cwd` is the issue's repo. */
+  async approve(issue: Issue, cwd: string, drop: string[] = []): Promise<boolean> {
+    const no = (why: string) => (this.say(why), false)
+    if (issue.status !== "review") return no(`${issue.key} isn't in review`)
+    if (issue.merging) return no(`${issue.key} is already being merged`)
     // An event, not a message (DEV-608): the thread shows it as `✓ you approved`.
-    await this.store.reply(issue.id, "Approved.", { kind: "approval", by: "jacob" })
+    try {
+      await this.store.reply(issue.id, "Approved.", { kind: "approval", by: "jacob" })
+    } catch (err) {
+      return no(`${issue.key} isn't approved: ${whyOf(err)}`)
+    }
     enqueue({ kind: "approve", issue: issue.id, cwd, ...(drop.length ? { drop } : {}) })
+    return true
   }
 
   /** What stands in the way of approving: what the issue still waits on (a yes drops it once it
@@ -308,11 +322,15 @@ export class Watcher {
   /** Assigns an issue to a profile (DEV-366). In Backlog or Todo that's all it does: the runner
    *  starts the agent once the issue is in Todo and nothing blocks it. Further on (an issue whose
    *  agent is gone, or a new harness for it), the runner starts it now. Returns what the status line
-   *  says. `cwd` is the issue's repo. */
-  async assign(issue: Issue, profileName: string, cwd: string): Promise<string> {
+   *  says; null, with the screen saying why, when the board doesn't take it. `cwd` is the issue's repo. */
+  async assign(issue: Issue, profileName: string, cwd: string): Promise<string | null> {
     if (issue.status === "done" || issue.status === "canceled") return `${issue.key} is ${issue.status}: nothing to start`
     if (issue.status === "backlog" || issue.status === "todo") {
-      await this.store.label(issue.id, { agent: profileName }, ["start"])
+      try {
+        await this.store.label(issue.id, { agent: profileName }, ["start"])
+      } catch (err) {
+        return this.say(`${profileName} isn't assigned to ${issue.key}: ${whyOf(err)}`), null
+      }
       return this.startNote({ ...issue, agent: profileName })
     }
     enqueue({ kind: "assign", issue: issue.id, profile: profileName, cwd })
@@ -340,12 +358,18 @@ export class Watcher {
   /** Asks the reviewer to review the issue now (the runner starts it): a first review. Its verdict
    *  is Jacob's, so an approval of his that stood through a fix doesn't any more (src/approval.ts),
    *  even when a reviewer is already on it or this is refused: taken back before git is asked, so it
-   *  can't land meanwhile. False, with the screen saying why, when one is on it already or there's
+   *  can't land meanwhile (nothing is asked when the board won't take it back). False, with the screen saying why, when one is on it already or there's
    *  nothing to review (cantReview). `cwd` is the issue's repo. */
   async review(issue: Issue, cwd: string): Promise<boolean> {
     const no = (why: string) => ((this.local = why), this.changed(), false)
     const block = this.store.labelOf(issue.id, "review.block")
-    if (issue.approved) void this.store.label(issue.id, {}, APPROVED)
+    if (issue.approved) {
+      try {
+        await this.store.label(issue.id, {}, APPROVED)
+      } catch (err) {
+        return no(`couldn't take back your approval of ${issue.key}, so no review was asked for: ${whyOf(err)}`)
+      }
+    }
     if (block && this.rows.has(block)) return no(`${issue.key} is already being reviewed${issue.approved ? ": your approval no longer stands, so it comes to you after" : ""}`)
     const back = issue.approved ? "; your approval no longer stands" : ""
     try {
@@ -383,33 +407,39 @@ export class Watcher {
   /** Moves an issue to a status, which takes back an approval of Jacob's standing through a fix. Into done, the runner completes its task (what needs it turns
    *  ready) and clears up after its agent: its tab closes and its worktree goes (the branch stays).
    *  `drop` are needs Jacob said to drop: they go first, and the thread says which. Out of done it
-   *  can't: the screen says so. `cwd` is the issue's repo. */
-  async move(issue: Issue, status: Status, cwd: string, drop: string[] = []) {
-    if (status === issue.status) return
+   *  can't: the screen says so. Whether it moved: not when the board doesn't take it, which the screen
+   *  says (DEV-10152). `cwd` is the issue's repo. */
+  async move(issue: Issue, status: Status, cwd: string, drop: string[] = []): Promise<boolean> {
+    const no = (why: string) => (this.say(why), false)
+    if (status === issue.status) return false
     const why = cantMove(issue.status, status)
-    if (why) return void ((this.local = `${issue.key} ${why}`), this.changed())
+    if (why) return no(`${issue.key} ${why}`)
     if (status === "done" && drop.length) {
       try {
         await this.store.dropNeeds(issue.id)
       } catch (err) {
-        this.local = `${issue.key} stays where it is: couldn't drop what it waits on: ${(err as Error).message}`
-        return this.changed()
+        return no(`${issue.key} stays where it is: couldn't drop what it waits on: ${(err as Error).message}`)
       }
       const them = andList(drop.map((n) => this.store.keyOf(n)))
-      await this.store.reply(issue.id, `Moved to Done while it still waited on ${them}: ${drop.length === 1 ? "that need was" : "those needs were"} dropped, so its task completes.`)
+      await this.store.reply(issue.id, `Moved to Done while it still waited on ${them}: ${drop.length === 1 ? "that need was" : "those needs were"} dropped, so its task completes.`).catch((err) => this.say(`couldn't note in ${issue.key}'s thread what was dropped: ${whyOf(err)}`))
     }
     // Into Todo it may start (the runner's start rule): a start that failed before is tried again.
     const unset = status === "done" ? ["waiting", "waiting.at", "review", "review.fix"] : status === "todo" ? ["start"] : []
-    await this.store.label(issue.id, { status }, [...unset, ...(issue.approved ? APPROVED : [])])
+    try {
+      await this.store.label(issue.id, { status }, [...unset, ...(issue.approved ? APPROVED : [])])
+    } catch (err) {
+      return no(`${issue.key} stays where it is: ${whyOf(err)}`)
+    }
     const leftover = this.blockOf(issue) || this.store.labelOf(issue.id, "branch") || this.store.labelOf(issue.id, "review.block")
     if (status === "done" && leftover) enqueue({ kind: "clearUp", issue: issue.id, cwd })
+    return true
   }
 
   /** Jacob's message: onto the board, then (by the runner) to the issue's agent if it has one (as
    *  `agentText` when given: his words plus what his @mentions refer to). Writing during his review
    *  is a question: the issue stays In Review, waiting for him (DEV-830); requestChanges() is what
    *  sends it back. Writing to a Done issue brings its agent back (DEV-828): "revived". When the
-   *  board doesn't take it, "failed": the agent isn't told and nothing changes. Whatever he writes
+   *  board doesn't take it, why (`refused`): the agent isn't told and nothing changes. Whatever he writes
    *  takes back an approval of his standing through a fix (src/approval.ts). `cwd` is the issue's
    *  repo. */
   async message(issue: Issue, text: string, agentText = text, cwd?: string): Promise<Written> {
@@ -424,16 +454,22 @@ export class Watcher {
   }
 
   private async write(issue: Issue, text: string, agentText: string, changes: boolean, cwd?: string): Promise<Written> {
-    const m = await this.store.reply(issue.id, text, changes ? { kind: "changes" } : undefined)
-    // Not on the board, so not said (DEV-10164): the thread holds what Jacob wrote, and an agent told
-    // something that isn't there would answer nobody. The store's error says why.
-    if (!m) return "failed"
+    let m: { id: string }
+    try {
+      m = await this.store.reply(issue.id, text, changes ? { kind: "changes" } : undefined)
+    } catch (err) {
+      // Not on the board, so not said (DEV-10164): the thread holds what Jacob wrote, and an agent told
+      // something that isn't there would answer nobody.
+      return { refused: whyOf(err) }
+    }
     const block = this.blockOf(issue)
     const back = issue.approved ? APPROVED : []
-    if (changes) await this.store.label(issue.id, { status: "progress" }, ["review", "review.fix", "waiting", "waiting.at", ...back])
+    // His words are on the board, so the agent gets them whether or not the labels follow.
+    const label = (set: Record<string, string>, unset: string[]) => this.store.label(issue.id, set, unset).catch((err) => this.say(`your message is on the board, but ${issue.key}'s labels didn't change: ${whyOf(err)}`))
+    if (changes) await label({ status: "progress" }, ["review", "review.fix", "waiting", "waiting.at", ...back])
     // Writing to a Done issue's agent is being there too: its tab doesn't go for being quiet now.
-    else if (issue.status === "done" && block) await this.store.label(issue.id, { [SEEN]: new Date().toISOString() }, ["waiting", "waiting.at", ...back])
-    else if (issue.waitingYou || issue.approved) await this.store.label(issue.id, {}, [...(issue.waitingYou ? ["waiting", "waiting.at"] : []), ...back])
+    else if (issue.status === "done" && block) await label({ [SEEN]: new Date().toISOString() }, ["waiting", "waiting.at", ...back])
+    else if (issue.waitingYou || issue.approved) await label({}, [...(issue.waitingYou ? ["waiting", "waiting.at"] : []), ...back])
     const resume = this.choice(issue).resurrect && !(issue.status === "done" && this.store.labelOf(issue.id, "followed"))
     const what = onWrite({ status: issue.status, block, running: !!block && this.rows.has(block), resume })
     if (what === "send") {
@@ -450,7 +486,7 @@ export class Watcher {
   /** Jacob has a Done issue's answer on his screen (DEV-10120): reading it was all there was to do, so
    *  it leaves Needs you, and the runner clears up after a quiet while (src/leftover.ts). */
   async seen(issue: Issue) {
-    if (answered(issue)) await this.store.label(issue.id, { [SEEN]: new Date().toISOString() }, ["waiting", "waiting.at"])
+    if (answered(issue)) await this.store.label(issue.id, { [SEEN]: new Date().toISOString() }, ["waiting", "waiting.at"]).catch((err) => this.say(`couldn't mark ${issue.key}'s answer read: ${whyOf(err)}`))
   }
 
   /** What a Done issue whose agent isn't running says of writing to it (DEV-828): the thread's state
@@ -514,9 +550,9 @@ export class Watcher {
 }
 
 /** What became of a message to an issue's agent: sent; its tab closed (the screen asks what to do);
- *  a Done issue's agent being brought back (DEV-828); the board didn't take it, so nothing happened
- *  (DEV-10164); or nothing more (only posted). */
-export type Written = "sent" | "stopped" | "revived" | "failed" | null
+ *  a Done issue's agent being brought back (DEV-828); the board didn't take it, and why, so nothing
+ *  happened (DEV-10164); or nothing more (only posted). */
+export type Written = "sent" | "stopped" | "revived" | { refused: string } | null
 
 /** Whether the issue waits on Jacob's own review: In Review, past any reviewer agent, not handed
  *  to the team, not landing. */

@@ -16,14 +16,13 @@
 //   issue runner start [--wait]  starts the runner when none runs (Rex's config runs it, with --wait,
 //                                when the Rex server starts: it waits up to a minute for Rex to answer)
 // It never talks to the board itself (agents have no board secret): it asks the runner through the
-// queue (src/requests.ts), then waits a little to say whether the runner did it; `thread` and `new`
-// wait for its answer (answers/<id>.json). Its issue is the
-// one whose agent runs in this pane ($REX_BLOCK, the issue's rex.block), else its branch issue-<n>.
+// queue (src/requests.ts), then waits a little for its answer (answers/<id>.json) and prints that.
+// Its issue is the one whose agent runs in this pane ($REX_BLOCK, the issue's rex.block), else its branch issue-<n>.
 
 import { execFileSync } from "node:child_process"
 import { existsSync, rmSync } from "node:fs"
 import { parseNew, parseThread } from "./issue-args"
-import { enqueue, readDown, readStatus, runnerPid, takeAnswer, type Request } from "./requests"
+import { enqueue, readDown, runnerPid, takeAnswer, type Request } from "./requests"
 import { ensureRunner, restartRunner, waitForRex } from "./start"
 
 const USAGE = [
@@ -84,30 +83,38 @@ const which = () => {
   if (!block && !issue) die("can't tell which issue this is: not in an agent's Rex pane, nor on a branch issue-<n>")
 }
 
-/** Asks the runner and prints its answer (`thread`, `new`), waiting up to `ms` for it. */
+/** What to say of a request still in the queue: what it does once the runner gets to it, and what in
+ *  the thread then shows it was done. */
+const LATER: Partial<Record<Request["kind"], { does: string; shows: string }>> = {
+  ready: { does: "the issue moves to In Review", shows: "your summary" },
+  file: { does: "it's filed", shows: 'its "filed" note' },
+  followUp: { does: "it's opened", shows: 'its "Follow-up:" note' },
+}
+
+/** Asks the runner and prints its answer, waiting up to `ms` for it. */
 async function ask(req: Request & { id: string }, ms = 30000): Promise<never> {
   if (runnerPid() === null) {
     if (req.kind === "thread") die("the board's runner isn't running, so it can't read the thread: `issue runner start` starts it")
     enqueue(req)
-    console.log(`issue: queued; the board's runner isn't running, so it's ${req.kind === "followUp" ? "opened" : "filed"} when it starts (\`issue thread\` then shows it)`)
+    console.log(`issue: queued; the board's runner isn't running, so ${LATER[req.kind]?.does} when it starts (\`issue thread\` then shows it)`)
     process.exit(0)
   }
   const file = enqueue(req)
   for (let waited = 0; waited < ms; waited += 200) {
     const a = takeAnswer(req.id)
     if (a?.ok) {
-      console.log(a.text)
+      console.log(req.kind === "ready" ? `issue: ${a.text}` : a.text)
       process.exit(0)
     }
-    if (a) die(a.error)
+    if (a) die(req.kind === "ready" ? `the runner couldn't hand it off: ${a.error}` : a.error)
     await Bun.sleep(200)
   }
-  // Not taken yet: a thread read later is no use, so it goes; a new issue is still filed.
+  // Not taken yet: a thread read later is no use, so it goes; anything else is still done.
   if (req.kind === "thread" && existsSync(file)) {
     rmSync(file, { force: true })
     die("the runner is busy and didn't get to it; try again in a minute")
   }
-  console.log(req.kind === "thread" ? "issue: the runner didn't answer in time; try again" : `issue: queued; the runner hasn't answered yet, so check \`issue thread\` for its ${req.kind === "followUp" ? '"Follow-up:"' : '"filed"'} note before asking again`)
+  console.log(req.kind === "thread" ? "issue: the runner didn't answer in time; try again" : `issue: queued; the runner hasn't answered yet, so check \`issue thread\` for ${LATER[req.kind]?.shows} before asking again`)
   process.exit(req.kind === "thread" ? 1 : 0)
 }
 
@@ -134,17 +141,5 @@ if (cmd === "follow-up") {
 if (!text) die(`ready needs a summary of what changed\n${USAGE}`, 2)
 which()
 
-const asked = Date.now()
-const file = enqueue({ kind: "ready", issue, ...(block ? { block } : {}), text, id: crypto.randomUUID() })
-if (runnerPid() === null) {
-  console.log("issue: queued; the board's runner isn't running, so the issue moves to In Review when it starts")
-  process.exit(0)
-}
-for (let i = 0; i < 40 && existsSync(file); i++) await Bun.sleep(250)
-if (existsSync(file)) {
-  console.log("issue: queued; the runner hasn't taken it yet, it will")
-  process.exit(0)
-}
-const s = readStatus()
-if (s?.error && (s.errorAt ?? 0) >= asked && s.error.startsWith("couldn't ready")) die(s.error.replace(/^couldn't ready on #\S*: /, "the runner couldn't hand it off: "))
-console.log("issue: handed off; it is In Review with your summary on its thread")
+// Answered once its reviewer has started, whose worktree may need setting up first.
+await ask({ kind: "ready", issue, ...(block ? { block } : {}), text, id: crypto.randomUUID() })

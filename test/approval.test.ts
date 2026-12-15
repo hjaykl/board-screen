@@ -90,7 +90,8 @@ function board(project: Labels = {}, extra: Labels = {}) {
   const toIssue = () =>
     ({ id: "9", key: "DEV-9", team: { channel: "dev", key: "DEV", name: "Dev" }, title: "x", body: "", status: labels.status, project: "p", agent: "claude", parent: null, waitingYou: !!labels.waiting, waitingSince: null, review: labels.review ?? null, merging: !!labels.merge, needs: [], createdAt: "", version: 1 }) as unknown as Issue
   const store = {
-    error: null,
+    readError: null,
+    find: (id: string) => (id === "9" || id === "DEV-9" ? toIssue() : null),
     issues: () => [toIssue()],
     labelOf: (_id: string, k: string) => labels[k] ?? null,
     projectLabel: (_slug: string | null, k: string) => settings[k] ?? null,

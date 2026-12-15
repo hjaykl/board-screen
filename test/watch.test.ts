@@ -85,8 +85,7 @@ test("a message the board refuses changes nothing: no label, nothing to the agen
   for (const ask of ["message", "requestChanges"] as const) {
     const { store, watcher, issue, did, sent } = talking(IN_REVIEW)
     store.board.refuse("reply", "not now")
-    expect(await watcher[ask](issue, "keep the old flag too")).toBe("failed")
-    expect(store.error).toContain("not now") // why, for the screen to say
+    expect(await watcher[ask](issue, "keep the old flag too")).toEqual({ refused: "not now" }) // why, for the screen to say
     expect(did()).toEqual([])
     expect(sent()).toEqual([])
   }

@@ -1,11 +1,17 @@
 // The board, as the screen and the runner each hold it: a snapshot of every team's tasks and
 // projects, kept current by the board's live feed, and the writes they make. Readers ask `issues()`,
-// `projects()` and `replies()`; `subscribe` tells them when something changed.
+// `projects()` and `replies()`; `subscribe` tells them when something changed. A write the board
+// doesn't take throws its own WriteError (src/writes.ts), to whoever asked for it.
 
 import { board, type MessageView } from "@vercel/board"
 import { andList, newest, toIssue, toProject, toReply, type Issue, type Project, type Reply, type TaskState, type Team } from "./model"
+import { WriteError } from "./writes"
 
 type Listener = () => void
+
+/** A label write the board hasn't answered yet: what it left each label it changed at, and what that
+ *  was before (undefined: not there), on the view of the root it changed. */
+type Labelling = { version: number; now: Record<string, string | undefined>; had: Record<string, string | undefined> }
 
 export class Store {
   private team = board()
@@ -13,10 +19,15 @@ export class Store {
   private lastReply = new Map<string, MessageView>() // a project's latest reply, by its root's ID
   private threads = new Map<string, Map<string, MessageView>>() // replies of threads that are open, by root ID
   private listeners = new Set<Listener>()
+  private labelling = new Map<string, Labelling[]>() // label writes under way, oldest first, by root ID
+  private listed: { version: number; issues: Issue[] } | null = null // what issues() made, of which version
+  private projectRoots: { version: number; roots: Map<string, MessageView> } | null = null // the same, projects' roots by slug
   private abort = new AbortController()
   version = 0
   feed: "connecting" | "live" | "retrying" = "connecting"
-  error: string | null = null
+  /** Why something nobody waits for couldn't be read: the live feed stopped, or a thread being shown.
+   *  Never a write's: that one is thrown to its caller. */
+  readError: string | null = null
 
   constructor(readonly teams: Team[]) {}
 
@@ -69,7 +80,7 @@ export class Store {
       }
     } catch (err) {
       if (!this.abort.signal.aborted) {
-        this.error = `the board's feed stopped: ${(err as Error).message}`
+        this.readError = `the board's feed stopped: ${(err as Error).message}`
         this.changed()
       }
     }
@@ -79,13 +90,26 @@ export class Store {
     this.abort.abort()
   }
 
+  /** Every issue, oldest first. Made once and kept until something changes, so a look that asks again
+   *  and again costs one pass over the board, not one each (DEV-10154). The caller doesn't change it. */
   issues(): Issue[] {
+    if (this.listed?.version !== this.version) this.listed = { version: this.version, issues: this.listIssues() }
+    return this.listed.issues
+  }
+  private listIssues(): Issue[] {
     const out: Issue[] = []
     for (const m of this.roots.values()) {
       const i = toIssue(m, this.teams)
       if (i) out.push({ ...i, blockedBy: this.openNeeds(i.id) })
     }
     return out.sort((a, b) => Number(a.id) - Number(b.id))
+  }
+
+  /** The issue with this ID or key (DEV-12), as it is now; null when it isn't held here. */
+  find(idOrKey: string): Issue | null {
+    const m = this.roots.get(idOrKey) ?? this.roots.get(idOrKey.slice(idOrKey.lastIndexOf("-") + 1))
+    const i = m ? toIssue(m, this.teams) : null
+    return i && (i.id === idOrKey || i.key === idOrKey) ? { ...i, blockedBy: this.openNeeds(i.id) } : null
   }
 
   projects(): Project[] {
@@ -105,8 +129,12 @@ export class Store {
    *  there's no such project or label. */
   projectLabel(slug: string | null, key: string): string | null {
     if (!slug) return null
-    for (const m of this.roots.values()) if (m.re === null && m.labels?.kind === "project" && m.labels.project === slug && !m.deleted) return m.labels[key] ?? null
-    return null
+    if (this.projectRoots?.version !== this.version) {
+      const roots = new Map<string, MessageView>()
+      for (const m of this.roots.values()) if (m.re === null && m.labels?.kind === "project" && m.labels.project && !m.deleted && !roots.has(m.labels.project)) roots.set(m.labels.project, m)
+      this.projectRoots = { version: this.version, roots }
+    }
+    return this.projectRoots.roots.get(slug)?.labels?.[key] ?? null
   }
 
   /** An issue's key (DEV-12) when it's one held here, else its ID (#12). */
@@ -172,7 +200,7 @@ export class Store {
           newest(this.threads.get(id)!, v.replies)
           this.changed()
         },
-        (err) => ((this.error = `couldn't read #${id}: ${err.message}`), this.changed()),
+        (err) => ((this.readError = `couldn't read #${id}: ${err.message}`), this.changed()),
       )
       return null
     }
@@ -193,50 +221,75 @@ export class Store {
     this.changed()
   }
 
-  private async attempt<T>(what: string, fn: () => Promise<T>): Promise<T | null> {
+  private async write<T>(what: string, fn: () => Promise<T>): Promise<T> {
     try {
       return await fn()
     } catch (err) {
-      this.error = `${what}: ${(err as Error).message}`
-      this.changed()
-      return null
+      throw new WriteError(what, err)
     }
   }
 
-  clearError() {
-    this.error = null
+  clearReadError() {
+    this.readError = null
     this.changed()
   }
 
-  /** Why the write that just failed was refused, without what it was (the caller says that), and
-   *  taken, so the screen doesn't say it a second time. */
-  takeError(): string {
-    const why = this.error?.replace(/^couldn't [^:]+: /, "") ?? "the board refused it"
-    this.clearError()
-    return why
-  }
-
   /** `o.needs`: the task IDs it waits for; `o.key`: an idempotency key, so a retry makes it once. */
-  async createIssue(team: Team, title: string, labels: Record<string, string>, o: { needs?: string[]; key?: string } = {}): Promise<Issue | null> {
-    const r = await this.attempt("couldn't create the issue", () =>
+  async createIssue(team: Team, title: string, labels: Record<string, string>, o: { needs?: string[]; key?: string } = {}): Promise<Issue> {
+    const r = await this.write("couldn't create the issue", () =>
       this.team.tasks.create(team.channel, { text: title, labels: { status: "todo", ...labels }, ...(o.needs?.length ? { needs: o.needs } : {}), ...(o.key ? { id: o.key } : {}) }),
     )
-    if (!r) return null
     this.take(r.task)
-    return toIssue(r.task, this.teams)
+    return toIssue(r.task, this.teams)!
   }
 
   /** Labels a root. `label` answers no message, so the change shows at once here, and the feed's
-   *  newer view of the message (a higher version) replaces it. */
-  async label(id: string, set: Record<string, string>, unset: string[] = []) {
-    const root = this.roots.get(id)
-    if (root) {
-      const labels = { ...root.labels, ...set }
-      for (const k of unset) delete labels[k]
-      this.roots.set(id, { ...root, labels })
-      this.changed()
+   *  newer view of the message (a higher version) replaces it. One the board refuses is taken back
+   *  here too (DEV-10152), and throws. */
+  async label(id: string, set: Record<string, string>, unset: string[] = []): Promise<void> {
+    const mine = this.showLabels(id, set, unset)
+    try {
+      await this.write(`couldn't label #${id}`, () => this.team.label(id, { set, unset }))
+    } catch (err) {
+      if (mine) this.labelDone(id, mine, false)
+      throw err
     }
-    await this.attempt(`couldn't label #${id}`, () => this.team.label(id, { set, unset }))
+    if (mine) this.labelDone(id, mine, true)
+  }
+
+  /** Shows a label write here before the board has answered it. */
+  private showLabels(id: string, set: Record<string, string>, unset: string[]): Labelling | null {
+    const root = this.roots.get(id)
+    if (!root) return null
+    const now: Labelling["now"] = { ...set, ...Object.fromEntries(unset.map((k) => [k, undefined])) }
+    const mine = { version: root.version, now, had: Object.fromEntries(Object.keys(now).map((k) => [k, root.labels?.[k]])) }
+    this.labelling.set(id, [...(this.labelling.get(id) ?? []), mine])
+    this.roots.set(id, { ...root, labels: withLabels(root.labels, now) })
+    this.changed()
+    return mine
+  }
+
+  /** The board answered a label write. Refused, each label it changed goes back to what it was, unless
+   *  another write has changed it since: if that one is refused in turn, it goes back to the same. Once
+   *  the board's own newer view of the root is here, that's the truth and there's nothing to take back. */
+  private labelDone(id: string, mine: Labelling, ok: boolean) {
+    const all = this.labelling.get(id) ?? []
+    const at = all.indexOf(mine)
+    const rest = all.filter((l) => l !== mine)
+    if (rest.length) this.labelling.set(id, rest)
+    else this.labelling.delete(id)
+    // Taken: what an earlier write, still unanswered, would put back isn't what's on the board now.
+    if (ok) return void all.slice(0, at).forEach((l) => Object.keys(mine.now).forEach((k) => delete l.had[k]))
+    const root = this.roots.get(id)
+    if (root?.version !== mine.version) return
+    const back: Labelling["had"] = {}
+    for (const [k, v] of Object.entries(mine.had)) {
+      const after = all.slice(at + 1).find((l) => l.version === mine.version && k in l.had)
+      if (after) after.had[k] = v
+      else if (root.labels?.[k] === mine.now[k]) back[k] = v
+    }
+    this.roots.set(id, { ...root, labels: withLabels(root.labels, back) })
+    this.changed()
   }
 
   /** An issue's replies, oldest first, read from the board when they aren't held yet. */
@@ -269,9 +322,14 @@ export class Store {
   }
 
   /** `key` makes it idempotent: the same key never posts twice (the board's idempotency key). */
-  async reply(id: string, text: string, labels?: Record<string, string>, key: string = crypto.randomUUID()) {
-    const m = await this.attempt(`couldn't reply on #${id}`, () => this.team.reply(id, { text, ...(labels ? { labels } : {}), id: key }))
-    if (m) this.take(m)
+  async reply(id: string, text: string, labels?: Record<string, string>, key: string = crypto.randomUUID()): Promise<MessageView> {
+    const m = await this.write(`couldn't reply on #${id}`, () => this.team.reply(id, { text, ...(labels ? { labels } : {}), id: key }))
+    this.take(m)
     return m
   }
+}
+
+/** `labels` with each of `change` set, or taken off where it's undefined. */
+function withLabels(labels: MessageView["labels"], change: Record<string, string | undefined>): MessageView["labels"] {
+  return Object.fromEntries(Object.entries({ ...labels, ...change }).filter((e): e is [string, string] => e[1] !== undefined))
 }

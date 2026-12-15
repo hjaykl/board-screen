@@ -4,8 +4,8 @@
 //                           approve, clear up), and agents of the board (`issue ready|thread|new|follow-up`);
 //                           the runner does each in order and deletes it, so nothing is lost while the
 //                           runner is busy or restarting
-//   answers/<id>.json       the runner's answer to an agent's `issue thread`, `issue new` or
-//                           `issue follow-up`, which its `issue` prints and deletes
+//   answers/<id>.json       the runner's answer to an agent's `issue ready|thread|new|follow-up`, which
+//                           its `issue` prints and deletes
 //   runner.lock             the running runner's process id: one runner at a time; it counts only while
 //                           that process is Bun and started before the file was written (a pid is reused)
 //   runner.lock.break       held for a moment by a starter taking over a stale lock
@@ -40,6 +40,7 @@ export type Request =
   | { kind: "clearUp"; issue: string; cwd: string } // the issue is done
   // The agent says its work is finished (`issue ready`): its summary is posted and the issue moves
   // to In Review. Its issue is the one whose agent runs in `block`, else `issue` (from its branch).
+  // Answered as `thread`: handed off, or why not.
   | { kind: "ready"; issue: string; block?: string; text: string; id: string }
   // An agent reads its issue's thread (`issue thread`, DEV-1280): the runner answers in
   // answers/<id>.json (writeAnswer), as Markdown, only the messages after `since` when given.
@@ -95,7 +96,7 @@ export function pending(dir = stateDir()): Queued[] {
 
 export const done = (q: Queued) => rmSync(q.file, { force: true })
 
-// ---- answers to an agent's request (`issue thread`, `issue new`, `issue follow-up`):
+// ---- answers to an agent's request (`issue ready`, `issue thread`, `issue new`, `issue follow-up`):
 // answers/<id>.json, which the agent's `issue` prints and deletes
 
 export type Answer = { ok: true; text: string } | { ok: false; error: string }

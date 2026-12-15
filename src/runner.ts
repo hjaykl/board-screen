@@ -61,6 +61,10 @@
 //
 // Everything it needs to carry on after a restart is on the board (turn.at) or in the queue, so a
 // restarted runner neither misses a turn that ended while it was down nor posts one twice.
+//
+// A write the board doesn't take throws (DEV-10484, src/writes.ts). One that could work later is tried
+// again: by the next look where the look would do it anyway (mark, notTaken), else a couple of times
+// on the spot (label, reply). One that never will is said once in the issue's thread and left.
 
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
@@ -80,6 +84,7 @@ import { landedCommits, maxAgents, repoRefusedText, toStart, workerBrief, type B
 import { catchUp, doneBrief, doneWhere, followUpText, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
 import { approvalNoteForWorker, cantReview, findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
+import { forGood, persist, WAITS, whyOf, WriteError } from "./writes"
 import { ASKED, asks, goneFrom, STUCK, STUCK_AT, STUCK_MSG, stuckLabels, stuckNow, workingLimit } from "./stuck"
 import { judge, openedAt, replyKey, TURN } from "./turns"
 import * as worktrees from "./worktrees"
@@ -102,6 +107,10 @@ const waitsForYou = (at = new Date().toISOString()) => ({ waiting: "you", "waiti
 const WAITING = ["waiting", "waiting.at"]
 /** The labels of an issue in Jacob's review, waiting for him. */
 const yourReview = (at?: string) => ({ review: "you", status: "review", ...waitsForYou(at) })
+/** What a thread says of a write the board will never take, as a sentence of its own. */
+const refusal = (err: unknown) => `the board refused it (${whyOf(err).replace(/\.$/, "")}).`
+/** What Jacob asked for, for a thread that says it couldn't be done. */
+const ASKED_TO: Partial<Record<Request["kind"], string>> = { assign: "start an agent on", send: "send your message on", resurrect: "bring back the agent of", command: "send the command on", clearUp: "clear up after", review: "start a review of", approve: "approve" }
 /** An issue's status once its agent runs: In Progress, unless it was further on. */
 const onceStarted = (s: Status): Status => (s === "todo" || s === "backlog" ? "progress" : s)
 
@@ -127,6 +136,8 @@ export type RunnerDeps = {
   /** Whether it still holds the lock: one that lost it (a new version took over and then lost its
    *  trial) stops. None in tests. */
   ownsLock?: () => boolean
+  /** How long to wait before each further try of a write the board couldn't take just then. */
+  waits: readonly number[]
 }
 
 export class Runner {
@@ -136,6 +147,8 @@ export class Runner {
   private retryAt = new Map<string, number>() // issues whose task couldn't complete: when to try again
   private clearAt = new Map<string, number>() // Done issues whose clear-up was refused: when to try again
   private told = new Set<string>() // done issues still waiting, told in their thread: <id>:<needs>
+  private refused = new Set<string>() // what the board will never take, said in the issue's thread: not tried again while this runs
+  private unmarked = new Map<string, number>() // failed starts the board couldn't be told of (start=failed): the issue's version then
   private merging = new Set<string>() // issues being landed (approved), by ID
   private landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
   private starts = new Map<string, Promise<void>>() // agents being started (worktree, setup, tab), by issue ID
@@ -165,7 +178,7 @@ export class Runner {
     private worktreeRoot = worktrees.ROOT,
     deps: Partial<RunnerDeps> = {},
   ) {
-    this.deps = { pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, ...deps }
+    this.deps = { pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, waits: WAITS, ...deps }
   }
 
   /** Looks once a second until stopped. Never two looks at once: a slow start waits for the last. */
@@ -210,12 +223,11 @@ export class Runner {
    *  the newest of `keys` (from the commits' subjects) on the board. (Needs you shows it from
    *  runner.update.json: the merged issue is Done.) Its key, or null when none is on the board. */
   async updateFailed(to: string, why: string, keys: string[]): Promise<string | null> {
-    const issue = keys.map((k) => this.issue(k)).find((i): i is Issue => !!i)
+    const issue = keys.map((k) => this.store.find(k)).find((i): i is Issue => !!i)
     this.fail(`the runner didn't move to ${to.slice(0, 7)}: ${why}`)
     if (!issue) return null
     const text = `**The runner didn't move to ${to.slice(0, 7)}**, which this merge brought: ${why}. The old version is still running, so nothing stopped; it tries again when main next moves, or on \`issue runner restart\`.`
-    await this.store.reply(issue.id, text, { author: "runner", kind: "update-failed" }, `update-failed:${to}`)
-    return issue.key
+    return (await this.note(issue, text, { author: "runner", kind: "update-failed" }, `update-failed:${to}`)) ? issue.key : null
   }
 
   private fail(why: string) {
@@ -225,6 +237,47 @@ export class Runner {
   }
   private log(what: string) {
     console.log(`${new Date().toISOString()} ${what}`)
+  }
+
+  // ---- writes. Each throws when the board doesn't take it, unless it says otherwise.
+
+  /** Labels an issue, tried again a moment later when the board couldn't be reached: for a step that
+   *  no later look would do again. */
+  private label = (id: string, set: Record<string, string>, unset: string[] = []) => persist(() => this.store.label(id, set, unset), this.deps.waits)
+  /** The same for a reply, with one key for every try, so it's posted once. */
+  private reply = (id: string, text: string, labels: Record<string, string>, key: string = crypto.randomUUID()) => persist(() => this.store.reply(id, text, labels, key), this.deps.waits)
+
+  /** A reply that only tells what has happened: when the board doesn't take it, that's an error of the
+   *  runner's and nothing more, since what it tells stands. Whether it was posted. */
+  private async note(issue: Issue, text: string, labels: Record<string, string>, key?: string): Promise<boolean> {
+    return this.reply(issue.id, text, labels, key).then(
+      () => true,
+      (err) => (this.fail(`couldn't note in ${issue.key}'s thread what happened: ${whyOf(err)}`), false),
+    )
+  }
+
+  /** A label a look writes in passing: the next look writes it again if the board couldn't take it.
+   *  `key` names it, so one the board never will take isn't tried for ever; `what` finishes "couldn't". */
+  private mark(issue: Issue, key: string, what: string, set: Record<string, string>, unset: string[] = []) {
+    if (this.refused.has(key)) return
+    void this.store.label(issue.id, set, unset).catch((err) => this.notTaken(issue, key, what, err))
+  }
+
+  /** What a look tried for an issue failed. It's tried again on a later look, unless the board will
+   *  never take it: then `key` is left alone (until the runner restarts) and the thread says so. */
+  private async notTaken(issue: Issue, key: string, what: string, err: unknown) {
+    if (!forGood(err)) return this.fail(`couldn't ${what}: ${whyOf(err)}`)
+    this.refused.add(key)
+    await this.tellRefused(issue, key, `Couldn't ${what}: ${refusal(err)} It isn't tried again.`).catch((e) => this.fail(`couldn't note in ${issue.key}'s thread what the board refused: ${whyOf(e)}`))
+  }
+
+  /** Says in an issue's thread, once for `key`, what the board will never take. Throws when the thread
+   *  can't take this now either but may later. */
+  private async tellRefused(issue: Issue, key: string, text: string) {
+    this.fail(`${issue.key}: ${text}`)
+    await this.reply(issue.id, text, { author: "runner", kind: "refused" }, `refused:${key}`.slice(0, 200)).catch((err) => {
+      if (!forGood(err)) throw err // refused there too: the runner's error is all there is
+    })
   }
 
   private blockOf = (issue: Issue) => this.store.labelOf(issue.id, "rex.block")
@@ -246,34 +299,50 @@ export class Runner {
       this.stop()
       return this.log(`stopping: its pane (${this.deps.pane}) is gone`)
     }
-    try {
-      this.rows = new Map((await this.deps.listAgents()).map((r) => [r.block_id, r]))
+    if (await this.step("list agents", async () => void (this.rows = new Map((await this.deps.listAgents()).map((r) => [r.block_id, r]))))) {
       this.okAt = Date.now()
-      this.keepResume()
-      this.turns()
-      this.stuck()
-      this.unstick()
-      this.settle()
-      try {
-        this.autostart()
-      } catch (err) {
-        this.fail(`couldn't start waiting agents: ${(err as Error).message}`)
-      }
-      this.reviews()
-      await this.catchUp()
-      for (const q of pending(this.stateDir)) {
-        await this.handle(q.req).catch((err) => this.fail(`couldn't ${q.req.kind} on #${q.req.issue}: ${(err as Error).message}`))
-        done(q)
-      }
-      await this.clearLeftover()
-    } catch (err) {
-      this.fail(`couldn't list agents: ${(err as Error).message}`)
+      await this.step("keep how agents are resumed", () => this.keepResume())
+      await this.step("follow the agents' turns", () => this.turns())
+      await this.step("tell which agents are stuck", () => this.stuck())
+      await this.step("free merges that were cut off", () => this.unstick())
+      await this.step("complete Done issues", () => this.settle())
+      await this.step("start waiting agents", () => this.autostart())
+      await this.step("follow the reviews", () => this.reviews())
+      await this.step("catch up agents brought back", () => this.catchUp())
+      await this.step("work through the queue", () => this.queue())
+      await this.step("clear up after Done issues", () => this.clearLeftover())
     }
-    if (this.store.error) {
-      this.fail(this.store.error)
-      this.store.error = null
+    if (this.store.readError) {
+      this.fail(this.store.readError)
+      this.store.clearReadError()
     }
     writeStatus({ pid: process.pid, beat: Date.now(), error: this.error, errorAt: this.errorAt, since: this.since, okAt: this.okAt, block: this.deps.pane }, this.stateDir)
+  }
+
+  /** One step of a look. What it throws is its own failure, by its name, and the steps after it still
+   *  run (DEV-10484: one catch around them all called every failure "couldn't list agents"). */
+  private async step(name: string, run: () => unknown): Promise<boolean> {
+    try {
+      await run()
+      return true
+    } catch (err) {
+      this.fail(`couldn't ${name}: ${(err as Error).message}`)
+      return false
+    }
+  }
+
+  /** The requests waiting, in order, each deleted once handled. One that fails is said and not tried
+   *  again; in its issue's thread too when that's because the board will never take it. */
+  private async queue() {
+    for (const q of pending(this.stateDir)) {
+      const { kind, issue } = q.req
+      await this.handle(q.req).catch(async (err) => {
+        const on = this.store.find(issue)
+        if (on && forGood(err)) await this.notTaken(on, `request:${basename(q.file)}`, `${ASKED_TO[kind] ?? kind} ${on.key}`, err)
+        else this.fail(`couldn't ${kind} on #${issue}: ${(err as Error).message}`)
+      })
+      done(q)
+    }
   }
 
   /** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
@@ -285,7 +354,7 @@ export class Runner {
       const c = row ? resumeCommand(row.resume) : null
       if (!c) continue
       const label = JSON.stringify(c)
-      if (this.store.labelOf(issue.id, RESUME) !== label) void this.store.label(issue.id, { [RESUME]: label })
+      if (this.store.labelOf(issue.id, RESUME) !== label) this.mark(issue, `resume:${issue.id}:${label}`, `keep how ${issue.key}'s agent is resumed`, { [RESUME]: label })
     }
   }
 
@@ -300,35 +369,45 @@ export class Runner {
       // The worker started on its own while Jacob has its review: his notes from Hunk (gd), or words
       // typed in its tab. That asks for changes, so the issue goes back to In Progress.
       const hisReview = issue.status === "review" && (issue.review === null || issue.review === "you") && !issue.merging && !this.merging.has(issue.id)
-      if (what === "start" && hisReview) void this.store.label(issue.id, { [TURN]: openedAt(row?.since, now), status: "progress" }, ["review", "review.fix", ...WAITING])
-      else if (what === "start") void this.store.label(issue.id, { [TURN]: openedAt(row?.since, now) })
-      else if (what === "end") {
+      const opens = `turn-start:${issue.id}:${block}`
+      const opening = `mark that ${issue.key}'s agent is working`
+      const key = replyKey(block, turnAt ?? "")
+      if (what === "start" && hisReview) this.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now), status: "progress" }, ["review", "review.fix", ...WAITING])
+      else if (what === "start") this.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now) })
+      else if (what === "end" && !this.refused.has(key)) {
         this.posting.add(block)
-        void this.finished(issue, block, row?.state ?? "gone", turnAt!).finally(() => this.posting.delete(block))
+        void this.finished(issue, block, row?.state ?? "gone", turnAt!)
+          .catch((err) => this.notTaken(issue, key, `finish ${issue.key}'s turn`, err))
+          .finally(() => this.posting.delete(block))
       }
     }
   }
 
+  /** A turn ended: its reply goes on the thread, then the turn closes. Throws when the board doesn't
+   *  take it: the turn stays open, so the next look does it again (its key posts it once). A reply the
+   *  board will never take (over its limit, DEV-1247) is said in the thread instead. */
   private async finished(issue: Issue, block: string, state: string, turnAt: string) {
     let text = await this.lastReply(issue, block, state, "reply")
     if (state === "error" && !text) text = "(the agent stopped with an error; its tab has the details)"
     if (state === "gone" && !text) {
-      await this.store.label(issue.id, {}, [TURN])
-      return this.landWaiting(issue) // its tab closed mid-turn: what was handed off still lands
+      if (this.store.labelOf(issue.id, "review") === "handoff") return this.landWaiting(issue) // its tab closed mid-turn: what was handed off still lands
+      return this.store.label(issue.id, {}, [TURN])
     }
     if (!text) this.fail(`couldn't read ${issue.key}'s reply from its transcript; gt shows its tab`)
     if (text) {
-      const m = await this.store.reply(issue.id, text, { author: issue.agent ?? "agent" }, replyKey(block, turnAt))
-      if (!m) return // the store's error says why; the turn stays open, so the next look tries again
-      this.log(`posted ${issue.key}'s reply`)
+      const key = replyKey(block, turnAt)
+      try {
+        await this.store.reply(issue.id, text, { author: issue.agent ?? "agent" }, key)
+        this.log(`posted ${issue.key}'s reply`)
+      } catch (err) {
+        if (!forGood(err)) throw err
+        await this.tellRefused(issue, key, `${issue.agent ?? "The agent"} replied, but not here: ${refusal(err)} The reply is only in its tab (\`gt\`).`)
+      }
     }
     // Handed off during the turn, and a reviewer has it now: not Jacob's move yet.
     const stage = this.store.labelOf(issue.id, "review")
-    if (stage === "agent") return void (await this.store.label(issue.id, {}, [TURN]))
-    if (stage === "handoff") {
-      await this.store.label(issue.id, {}, [TURN])
-      return this.landWaiting(issue)
-    }
+    if (stage === "agent") return this.store.label(issue.id, {}, [TURN])
+    if (stage === "handoff") return this.landWaiting(issue)
     // Whether it asked him anything: a turn that ended In Progress with neither that nor a hand-off
     // is stuck after a while (src/stuck.ts).
     await this.store.label(issue.id, { ...waitsForYou(), [ASKED]: text && asks(text) ? "yes" : "no" }, [TURN])
@@ -380,27 +459,26 @@ export class Runner {
       if (!change) continue
       if (verdict && verdict.kind !== had) this.log(`${issue.key} is stuck: ${verdict.kind}${verdict.msg ? ` (${verdict.msg})` : ""}`)
       if (!verdict) this.log(`${issue.key} moved on: no longer stuck (${had})`)
-      void this.store.label(issue.id, change.set, change.unset)
+      this.mark(issue, `stuck:${issue.id}:${verdict?.kind ?? ""}:${verdict?.msg ?? ""}`, verdict ? `mark ${issue.key} stuck` : `clear ${issue.key}'s stuck mark`, change.set, change.unset)
     }
   }
 
   /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
    *  over, its reply posted or its tab gone. One cleared by Jacob's standing approval is his again
-   *  when he took that back meanwhile. */
+   *  when he took that back meanwhile. The turn closes in the same write, so one the board doesn't
+   *  take leaves the turn open and the next look does all of it again. */
   private async landWaiting(issue: Issue) {
-    if (this.store.labelOf(issue.id, "review") !== "handoff") return
     const who = this.store.labelOf(issue.id, "review.by")
     const stands = this.standing(issue)
-    if (who === "jacob" && !stands) return void (await this.store.label(issue.id, yourReview(), ["review.by", ...APPROVED]))
+    if (who === "jacob" && !stands) return this.store.label(issue.id, yourReview(), ["review.by", TURN, ...APPROVED])
     const by: Approver = who === "jacob" ? { stands: stands! } : who === "agent" ? "agent" : "none"
-    await this.store.label(issue.id, {}, ["review", "review.by"])
-    await this.startLanding(issue, this.repoOf(issue), by).catch((err) => this.fail(`couldn't merge ${issue.key}: ${(err as Error).message}`))
+    await this.startLanding(issue, this.repoOf(issue), by, [], ["review", "review.by", TURN])
   }
 
   // Its own repo label, else its parent's: a sub-issue works where its parent does.
   private repoOf = (issue: Issue) => cwdFor(this.config, this.repoName(issue))
   /** The repo the issue names: its own label, else its parent's (and so on up). */
-  private repoName = (issue: Issue) => this.store.labelOf(issue.id, "repo") ?? repoOf(issue, new Map(this.store.issues().map((i) => [i.id, i])))
+  private repoName = (issue: Issue) => this.store.labelOf(issue.id, "repo") ?? repoOf(issue, { get: (id) => this.store.find(id) ?? undefined })
   /** Throws when the issue names a repo the config hasn't, or whose folder is gone (DEV-9967): what
    *  starts in it or works on its branch doesn't, rather than run in the config's cwd or the home folder. */
   private mustHaveRepo(issue: Issue) {
@@ -408,12 +486,12 @@ export class Runner {
     if (why) throw new Error(why)
   }
   /** The same, for a start or a landing, whose failure otherwise shows only in the runner's errors:
-   *  its thread says why too, and it's Jacob's (`labels`). */
-  private async refuseNoRepo(issue: Issue, what: "start" | "merge", labels: Record<string, string>) {
+   *  its thread says why too, and it's Jacob's (`set`, and `unset` in the same write). */
+  private async refuseNoRepo(issue: Issue, what: "start" | "merge", set: Record<string, string>, unset: string[] = []) {
     const why = repoProblem(this.config, this.repoName(issue))
     if (!why) return
-    await this.store.reply(issue.id, repoRefusedText(what, why), { author: "runner", kind: "repo-missing" })
-    await this.store.label(issue.id, labels)
+    await this.note(issue, repoRefusedText(what, why), { author: "runner", kind: "repo-missing" }, `repo-missing:${what}:${issue.id}:${issue.version}`)
+    await this.label(issue.id, set, unset)
     throw new Error(why)
   }
 
@@ -425,10 +503,11 @@ export class Runner {
       if (!block || this.posting.has(block)) continue
       const row = this.rows.get(block)
       const at = this.store.labelOf(issue.id, "review.at") ?? ""
-      if (judge({ turnAt: at, state: row ? (row.state ?? "idle") : "gone", since: row?.since, now }) !== "end") continue
+      const key = `review:${block}:${at}`.slice(0, 200)
+      if (this.refused.has(key) || judge({ turnAt: at, state: row ? (row.state ?? "idle") : "gone", since: row?.since, now }) !== "end") continue
       this.posting.add(block)
       void this.reviewed(issue, block, row?.state ?? "gone", at)
-        .catch((err) => this.fail(`couldn't finish ${issue.key}'s review: ${(err as Error).message}`))
+        .catch((err) => this.notTaken(issue, key, `finish ${issue.key}'s review`, err))
         .finally(() => this.posting.delete(block))
     }
   }
@@ -443,13 +522,23 @@ export class Runner {
     const v: Verdict = text ? parseVerdict(text) : { verdict: "unclear", findings: `(${why})` }
     const worker = this.blockOf(issue)
     const to = next(v, round, !!worker && this.rows.has(worker))
-    const m = await this.store.reply(issue.id, verdictText(v, round, to), { author: reviewer, kind: "review", verdict: v.verdict, round: String(round), to }, `review:${block}:${at}`.slice(0, 200))
-    if (!m) return // the store's error says why; the review stays open, so the next look tries again
-    this.log(`posted ${issue.key}'s review ${round}: ${v.verdict}`)
-    // Kept when its verdict couldn't be read, so its tab still shows it.
-    if (text || state !== "done") await this.deps.closeTab(block, this.rows.get(block)?.session_id).catch((err) => this.fail(`couldn't close ${issue.key}'s reviewer tab: ${(err as Error).message}`))
+    const key = `review:${block}:${at}`.slice(0, 200)
     const now = new Date().toISOString()
-    const toYou = () => this.store.label(issue.id, yourReview(now), ["review.block", "review.at", "review.fix", "review.asked", ...APPROVED])
+    const toYou = () => this.label(issue.id, yourReview(now), ["review.block", "review.at", "review.fix", "review.asked", ...APPROVED])
+    try {
+      await this.reply(issue.id, verdictText(v, round, to), { author: reviewer, kind: "review", verdict: v.verdict, round: String(round), to }, key)
+    } catch (err) {
+      if (!forGood(err)) throw err // the review stays open, so the next look tries again
+      // Never going on the board, so nobody acts on it but Jacob, who can read it in its tab.
+      await this.tellRefused(issue, key, `${reviewer} finished review ${round}, but its review isn't here: ${refusal(err)} It's only in its tab, which stays open, and the issue is yours.`)
+      return toYou()
+    }
+    this.log(`posted ${issue.key}'s review ${round}: ${v.verdict}`)
+    // Once its labels are off the issue: a look that has to do this again reads the verdict from its
+    // tab. Kept when its verdict couldn't be read, so its tab still shows it.
+    const close = async () => {
+      if (text || state !== "done") await this.deps.closeTab(block, this.rows.get(block)?.session_id).catch((err) => this.fail(`couldn't close ${issue.key}'s reviewer tab: ${(err as Error).message}`))
+    }
     // An approval moves on to the project's next stage (past Jacob's when his own approval stands
     // through the fix just reviewed: onward), unless Jacob asked for this review (R): then it's his. Anything else that isn't the worker's is his whatever the stages.
     const asked = this.store.labelOf(issue.id, "review.asked") !== null
@@ -457,27 +546,32 @@ export class Runner {
     // isn't lost. It opens the worker's turn first: its answer isn't a request for changes, and a
     // landing waits for that turn to end (onward: handoff), as for the turn it handed off in.
     if (v.verdict === "approve" && v.findings && worker && this.rows.has(worker)) {
-      await this.store.label(issue.id, { [TURN]: now })
       try {
+        await this.label(issue.id, { [TURN]: now })
         await this.toAgent(worker, approvalNoteForWorker(reviewer, round, v.findings, ISSUE_CLI))
         this.log(`sent ${issue.key}'s approval note to its agent`)
       } catch (err) {
-        await this.store.label(issue.id, {}, [TURN])
+        await this.label(issue.id, {}, [TURN])
         this.fail(`couldn't send ${issue.key}'s approval note to its agent (it's in the thread): ${(err as Error).message}`)
       }
     }
     if (to === "you" && v.verdict === "approve" && !asked) {
-      await this.store.label(issue.id, {}, ["review.block", "review.at", "review.fix"])
+      await this.label(issue.id, {}, ["review.block", "review.at", "review.fix"])
+      await close()
       return this.onward(issue, "agent")
     }
-    if (to === "you") return void (await toYou())
-    await this.store.label(issue.id, { status: "progress", "review.fix": "1", [TURN]: now }, ["review", "review.block", "review.at", ...WAITING])
+    if (to === "you") {
+      await toYou()
+      return close()
+    }
+    await this.label(issue.id, { status: "progress", "review.fix": "1", [TURN]: now }, ["review", "review.block", "review.at", ...WAITING])
+    await close()
     try {
       await this.toAgent(worker!, findingsForWorker(reviewer, round, v.findings, ISSUE_CLI))
       this.log(`sent ${issue.key}'s findings to its agent`)
     } catch (err) {
       this.fail(`couldn't send ${issue.key}'s findings to its agent, so they're yours: ${(err as Error).message}`)
-      await this.store.label(issue.id, {}, [TURN])
+      await this.label(issue.id, {}, [TURN])
       await toYou()
     }
   }
@@ -511,8 +605,19 @@ export class Runner {
     const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, last, fixOf })
     const at = new Date().toISOString()
     const r = await this.openTab(() => this.deps.spawn({ profile, cwd: wt.path, label: `${issue.key} review`, brief, session: sessionName(issue, this.parentOf(issue)) }))
-    await this.store.label(issue.id, { review: "agent", "review.block": r.block_id, "review.at": at, "review.round": String(round), reviewer: name, status: "review", branch: wt.branch, ...(asked ? { "review.asked": "1" } : {}) }, [...WAITING, "review.fix", ...(asked ? APPROVED : ["review.asked"])])
+    await this.attach(issue, r, { review: "agent", "review.block": r.block_id, "review.at": at, "review.round": String(round), reviewer: name, status: "review", branch: wt.branch, ...(asked ? { "review.asked": "1" } : {}) }, [...WAITING, "review.fix", ...(asked ? APPROVED : ["review.asked"])])
     this.log(`started ${name} reviewing ${issue.key} (review ${round})`)
+  }
+
+  /** Labels an issue with the agent whose tab has just opened for it. When the board doesn't take that,
+   *  nobody would follow the agent, so its tab closes again. Throws why. */
+  private async attach(issue: Issue, tab: { block_id: string; session_id?: string }, set: Record<string, string>, unset: string[]) {
+    try {
+      await this.label(issue.id, set, unset)
+    } catch (err) {
+      await this.deps.closeTab(tab.block_id, tab.session_id).catch((e) => this.fail(`couldn't close the tab just opened for ${issue.key}: ${(e as Error).message}`))
+      throw err
+    }
   }
 
   /** Completes the tasks of issues in Done. One that fails is tried again a minute later. One whose
@@ -527,7 +632,7 @@ export class Runner {
         this.tellWaiting(issue)
         continue
       }
-      if (this.completing.has(issue.id) || (this.retryAt.get(issue.id) ?? 0) > now) continue
+      if (this.completing.has(issue.id) || this.refused.has(`complete:${issue.id}`) || (this.retryAt.get(issue.id) ?? 0) > now) continue
       this.completing.add(issue.id)
       void this.complete(issue).finally(() => this.completing.delete(issue.id))
     }
@@ -542,10 +647,13 @@ export class Runner {
     this.told.add(key)
     const them = andList(needs.map((n) => this.store.keyOf(n)))
     const text = `${issue.key} is in Done but still waits on ${them}, so its task isn't completed and what needs ${issue.key} keeps waiting. It completes once ${them} ${needs.length === 1 ? "does" : "do"}.`
-    void this.store.reply(issue.id, text, { author: "runner" }, `waits-${key}`).then((m) => {
-      if (m) this.log(`told ${issue.key}'s thread it still waits on ${them}`)
-      else this.told.delete(key)
-    })
+    void this.store.reply(issue.id, text, { author: "runner" }, `waits-${key}`).then(
+      () => this.log(`told ${issue.key}'s thread it still waits on ${them}`),
+      (err) => {
+        if (!forGood(err)) this.told.delete(key) // the next look tells it
+        this.fail(`couldn't tell ${issue.key}'s thread it still waits on ${them}: ${whyOf(err)}`)
+      },
+    )
   }
 
   /** Completes an issue's task. What needs it stays in its column: nothing leaves Backlog by itself. */
@@ -555,6 +663,7 @@ export class Runner {
       this.retryAt.delete(issue.id)
       this.log(`completed ${issue.key}'s task`)
     } catch (err) {
+      if (forGood(err)) return this.notTaken(issue, `complete:${issue.id}`, `complete ${issue.key}'s task, so what needs it keeps waiting`, err)
       this.retryAt.set(issue.id, Date.now() + 60000)
       this.fail(`${issue.key} is done, but its task couldn't complete: ${(err as Error).message}`)
     }
@@ -568,11 +677,13 @@ export class Runner {
    *  again (approve again). */
   private unstick() {
     for (const issue of this.store.issues()) {
-      if (!issue.merging || this.merging.has(issue.id)) continue
+      const key = `cut-off:${issue.id}:${this.store.labelOf(issue.id, "merge.at")}`
+      if (!issue.merging || this.merging.has(issue.id) || this.refused.has(key)) continue
       this.merging.add(issue.id) // until the labels are written, so it's done once
       void this.store
         .label(issue.id, waitsForYou(), ["merge", "merge.at", ...APPROVED])
         .then(() => this.fail(`${issue.key}'s merge was cut off (the runner stopped): approve it again`))
+        .catch((err) => this.notTaken(issue, key, `give ${issue.key} back to you after its merge was cut off`, err))
         .finally(() => this.merging.delete(issue.id))
     }
   }
@@ -608,7 +719,7 @@ export class Runner {
     if (stands && this.merging.has(issue.id)) return // he approved it again while the reviewer read it: it's landing
     const to = stageAfter(stands ? "you" : from, s)
     if (to === "agent") return this.review(issue, 1, this.repoOf(issue))
-    if (to === "you") return void (await this.store.label(issue.id, yourReview(), ["review.fix", "review.asked", ...APPROVED]))
+    if (to === "you") return this.label(issue.id, yourReview(), ["review.fix", "review.asked", ...APPROVED])
     const why = stands ? "The reviewer passed the fix, and your approval stands" : from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
     if (to === "team") return this.toTeam(issue, why)
     const by: Approver = stands ? { stands } : from === "agent" ? "agent" : "none"
@@ -616,27 +727,34 @@ export class Runner {
     // one it handed off in), it waits for that turn to end (finished, landWaiting).
     const block = this.blockOf(issue)
     if (block && this.rows.has(block) && this.store.labelOf(issue.id, TURN) !== null)
-      return void (await this.store.label(issue.id, { review: "handoff", "review.by": typeof by === "object" ? "jacob" : by, status: "review" }, ["review.fix", "review.asked", ...WAITING]))
+      return this.label(issue.id, { review: "handoff", "review.by": typeof by === "object" ? "jacob" : by, status: "review" }, ["review.fix", "review.asked", ...WAITING])
     return this.startLanding(issue, this.repoOf(issue), by)
   }
 
   /** Over to the team stage (review=team), out of Jacob's hands. */
   private async toTeam(issue: Issue, why: string) {
-    await this.store.label(issue.id, { review: "team", status: "review" }, [...WAITING, "review.fix", "review.asked", ...APPROVED])
-    await this.store.reply(issue.id, `${why}: over to the team stage. Its pull request is DEV-188's, not built yet, so it waits here.`, { author: "runner" }, `team:${issue.id}:${issue.version}`)
+    await this.label(issue.id, { review: "team", status: "review" }, [...WAITING, "review.fix", "review.asked", ...APPROVED])
+    await this.note(issue, `${why}: over to the team stage. Its pull request is DEV-188's, not built yet, so it waits here.`, { author: "runner" }, `team:${issue.id}:${issue.version}`)
     this.log(`${issue.key}: over to the team`)
   }
 
   /** Lands it in the background (one at a time per repo), then Done. `by`: who approved it (Jacob,
    *  the reviewer, or nobody when no stage is on), which the thread says. Jacob's `a` is kept on the
-   *  issue from here, so it can stand if this landing fails (src/approval.ts). */
-  private async startLanding(issue: Issue, cwd: string, by: Approver, drop: string[] = []) {
-    await this.refuseNoRepo(issue, "merge", yourReview())
+   *  issue from here, so it can stand if this landing fails (src/approval.ts). `off`: labels that go
+   *  in the same write. Throws, landing nothing, when the board doesn't take that. */
+  private async startLanding(issue: Issue, cwd: string, by: Approver, drop: string[] = [], off: string[] = []) {
+    const his = yourReview()
+    await this.refuseNoRepo(issue, "merge", his, off.filter((k) => !(k in his)))
     this.merging.add(issue.id)
     const now = new Date().toISOString()
     const set: Record<string, string> = { merge: "running", "merge.at": now, ...(by === "you" && this.keeps(issue) ? approvedLabels(now, drop) : {}) }
     if (typeof by === "object") drop = dropsOf(this.store.labelOf(issue.id, "approved.drop"), this.store.openNeeds(issue.id))
-    await this.store.label(issue.id, set, [...WAITING, ...(typeof by === "object" ? [] : APPROVED.filter((k) => !(k in set)))])
+    try {
+      await this.label(issue.id, set, [...WAITING, ...off, ...(typeof by === "object" ? [] : APPROVED.filter((k) => !(k in set)))])
+    } catch (err) {
+      this.merging.delete(issue.id)
+      throw err
+    }
     const job = (this.landings.get(cwd) ?? Promise.resolve())
       .then(() => this.landIt(issue.id, cwd, by, drop))
       .catch((err) => this.fail(`couldn't merge ${issue.key}: ${(err as Error).message}`))
@@ -648,13 +766,13 @@ export class Runner {
   landed = () => Promise.all(this.landings.values()).then(() => undefined)
 
   private async landIt(id: string, cwd: string, by: Approver, drop: string[]) {
-    const issue = this.issue(id)
+    const issue = this.store.find(id)
     if (!issue) return
     // He took his standing approval back while this waited for another landing in the repo.
-    if (typeof by === "object" && !this.standing(issue)) return void (await this.store.label(id, yourReview(), ["merge", "merge.at", ...APPROVED]))
+    if (typeof by === "object" && !this.standing(issue)) return this.label(id, yourReview(), ["merge", "merge.at", ...APPROVED])
     const branch = this.store.labelOf(id, "branch")
     if (!branch) {
-      await this.store.reply(id, `${approvedBy(by)}. It has no branch, so there's nothing to merge.`, { author: "runner" })
+      await this.note(issue, `${approvedBy(by)}. It has no branch, so there's nothing to merge.`, { author: "runner" })
       return this.toDone(issue, cwd, drop)
     }
     const project = this.projectOf(issue)
@@ -667,9 +785,11 @@ export class Runner {
       const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
       return this.notLanded(issue, branch, e, by)
     }
-    await this.store.reply(id, landedText(branch, r, by), landedLabels(r, this.approverName(issue, by), typeof by === "object" ? by.stands : null), `merged:${id}:${r.to}`)
+    await this.note(issue, landedText(branch, r, by), landedLabels(r, this.approverName(issue, by), typeof by === "object" ? by.stands : null), `merged:${id}:${r.to}`)
     this.log(r.already ? `${issue.key} was already on ${r.base}` : `landed ${issue.key} on ${r.base} (${r.to.slice(0, 7)})`)
-    await this.toDone(issue, cwd, drop)
+    // It has landed whatever the board says now; an issue left in review is his to approve again, which
+    // finds nothing more to merge (unstick).
+    await this.toDone(issue, cwd, drop).catch((err) => this.fail(`${issue.key} landed, but not everything after it worked: ${(err as Error).message}`))
   }
 
   /** Into Done after landing: what Jacob said to drop goes first, then it clears up as a move to
@@ -677,14 +797,14 @@ export class Runner {
   private async toDone(issue: Issue, cwd: string, drop: string[]) {
     if (drop.length) {
       try {
-        await this.store.dropNeeds(issue.id)
+        await persist(() => this.store.dropNeeds(issue.id), this.deps.waits)
         const them = andList(drop.map((n) => this.store.keyOf(n)))
-        await this.store.reply(issue.id, `Approved while it still waited on ${them}: ${drop.length === 1 ? "that need was" : "those needs were"} dropped, so its task completes.`, { author: "runner" })
+        await this.note(issue, `Approved while it still waited on ${them}: ${drop.length === 1 ? "that need was" : "those needs were"} dropped, so its task completes.`, { author: "runner" })
       } catch (err) {
         this.fail(`${issue.key} landed, but what it waits on couldn't be dropped, so its task waits: ${(err as Error).message}`)
       }
     }
-    await this.store.label(issue.id, { status: "done" }, [...WAITING, "review", "review.fix", "merge", "merge.at", ...APPROVED])
+    await this.label(issue.id, { status: "done" }, [...WAITING, "review", "review.fix", "merge", "merge.at", ...APPROVED])
     await this.clearUp(issue, cwd)
   }
 
@@ -700,44 +820,31 @@ export class Runner {
     const fails = (Number(this.store.labelOf(issue.id, "approved.fails")) || 0) + 1
     const then = afterFailure({ approved: !!this.standing(issue), agentReview: this.stagesFor(issue).agent, fails })
     const where = !workers ? "It stays in your review: approve again once that's sorted." : afterNotLanded(then, running ? (issue.agent ?? "its agent") : null)
-    await this.store.reply(issue.id, `**${approvedBy(by)}, but it didn't merge**: ${e.message}. Nothing landed. ${where}${out}`, { author: "runner", kind: "merge-failed", why: e.message.slice(0, 200) })
+    await this.note(issue, `**${approvedBy(by)}, but it didn't merge**: ${e.message}. Nothing landed. ${where}${out}`, { author: "runner", kind: "merge-failed", why: e.message.slice(0, 200) })
     this.log(`${issue.key} didn't land: ${e.message}`)
     const now = new Date().toISOString()
     // His to sort out even where his review is off: there's no one else.
-    if (!workers || then === "too-often") return void (await this.store.label(issue.id, yourReview(now), ["merge", "merge.at", ...APPROVED]))
+    if (!workers || then === "too-often") return this.label(issue.id, yourReview(now), ["merge", "merge.at", ...APPROVED])
     const stands = then === "stands"
     const set = { status: "progress", ...(stands ? { "approved.fails": String(fails) } : {}) }
     const unset = ["review", "review.fix", "review.round", "merge", "merge.at", ...(stands ? [] : APPROVED)]
-    if (!running) return void (await this.store.label(issue.id, { ...set, ...waitsForYou(now) }, unset))
-    await this.store.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING])
+    if (!running) return this.label(issue.id, { ...set, ...waitsForYou(now) }, unset)
+    await this.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING])
     try {
       await this.toAgent(worker!, notLandedForWorker(issue.key, branch, parentBranch(issue) ?? "main", e, ISSUE_CLI, stands))
       this.log(`sent ${issue.key}'s merge error to its agent`)
     } catch (err) {
       this.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)
-      await this.store.label(issue.id, waitsForYou(), [TURN])
+      await this.label(issue.id, waitsForYou(), [TURN])
     }
   }
 
-  /** The issue with this ID or key (DEV-12), if it's on the board. */
-  private issue(id: string): Issue | null {
-    return this.store.issues().find((i) => i.id === id || i.key === id) ?? null
-  }
-
-  /** Why a write the store just refused failed: its error, taken (so the look doesn't report it a
-   *  second time), else `fallback`. */
-  private refused(fallback: string): Error {
-    const why = this.store.error ?? fallback
-    this.store.error = null
-    return new Error(why)
-  }
-
   async handle(req: Request) {
-    if (req.kind === "ready") return this.ready(req)
+    if (req.kind === "ready") return this.answer(req, () => this.ready(req))
     if (req.kind === "thread") return this.answer(req, () => this.thread(req))
     if (req.kind === "file") return this.answer(req, () => this.file(req))
     if (req.kind === "followUp") return this.answer(req, () => this.followUp(req))
-    const issue = this.issue(req.issue)
+    const issue = this.store.find(req.issue)
     if (!issue) throw new Error("no such issue on the board")
     if (req.kind === "assign") return this.start(issue, req.profile, req.cwd)
     if (req.kind === "clearUp") return this.clearUp(issue, req.cwd)
@@ -760,7 +867,11 @@ export class Runner {
     // To a Done issue's agent (still there: not cleared up yet), its answer is Jacob's to read, and
     // what kept it from being cleared up is judged afresh after it.
     const after = issue.status === "done"
-    await this.store.label(issue.id, { [TURN]: new Date().toISOString(), ...(after ? { [BACK]: "yes" } : {}) }, after ? [LEFTOVER, LEFTOVER_AT] : [])
+    try {
+      await this.label(issue.id, { [TURN]: new Date().toISOString(), ...(after ? { [BACK]: "yes" } : {}) }, after ? [LEFTOVER, LEFTOVER_AT] : [])
+    } catch (err) {
+      return this.undelivered(issue, `the board couldn't be told its turn started (${whyOf(err)})`) // nobody would wait for the answer
+    }
     void this.message(issue, block, req).catch((err) => this.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
   }
 
@@ -786,21 +897,24 @@ export class Runner {
     try {
       await this.toAgent(block, req.text)
     } catch (err) {
-      await this.store.label(issue.id, {}, [TURN])
-      const why = err instanceof Undelivered ? err.message : `the send failed (${(err as Error).message})`
-      this.fail(`couldn't deliver ${issue.key} a message: ${why}`)
-      await this.store.reply(issue.id, `Couldn't deliver your message: ${why}. Send it again.`, { author: "runner", kind: "undelivered" })
-      return
+      await this.undelivered(issue, err instanceof Undelivered ? err.message : `the send failed (${(err as Error).message})`)
+      return this.label(issue.id, {}, [TURN])
     }
-    if (req.upto) await this.store.label(issue.id, { [SENT_UPTO]: req.upto })
     this.log(`sent ${issue.key} a message`)
+    if (req.upto) await this.label(issue.id, { [SENT_UPTO]: req.upto }).catch((err) => this.fail(`sent ${issue.key} a message, but if its agent is brought back it's told it again: ${whyOf(err)}`))
+  }
+
+  /** Jacob's message didn't reach the agent: the runner's error and the thread say why. */
+  private async undelivered(issue: Issue, why: string) {
+    this.fail(`couldn't deliver ${issue.key} a message: ${why}`)
+    await this.note(issue, `Couldn't deliver your message: ${why}. Send it again.`, { author: "runner", kind: "undelivered" })
   }
 
   /** The issue an agent's request is about: the one whose agent runs in its pane (with `reviewer`,
    *  or whose reviewer does), else its branch's (`req.issue`). */
   private agentIssue(req: { issue: string; block?: string }, reviewer = false): Issue {
     const mine = (i: Issue) => this.blockOf(i) === req.block || (reviewer && this.store.labelOf(i.id, "review.block") === req.block)
-    const issue = (req.block ? this.store.issues().find(mine) : undefined) ?? this.issue(req.issue)
+    const issue = (req.block ? this.store.issues().find(mine) : undefined) ?? this.store.find(req.issue)
     if (!issue) throw new Error(req.block ? `no issue has the agent in ${req.block}` : "no such issue on the board")
     return issue
   }
@@ -812,16 +926,17 @@ export class Runner {
     return issue.agent ?? "agent"
   }
 
-  /** Answers an agent's request (`issue thread`, `issue new`, `issue follow-up`) in answers/<id>.json, which its
+  /** Answers an agent's request (`issue ready|thread|new|follow-up`) in answers/<id>.json, which its
    *  `issue` prints: what it did, or why it couldn't. A refusal is the agent's to act on, not the
-   *  runner's error. */
+   *  runner's error; the board not taking a write is both. */
   private async answer(req: { kind: string; id: string; issue: string }, fn: () => Promise<string>) {
     try {
       writeAnswer(req.id, { ok: true, text: await fn() }, this.stateDir)
     } catch (err) {
       const error = (err as Error).message
       writeAnswer(req.id, { ok: false, error }, this.stateDir)
-      this.log(`refused an agent's ${req.kind} (#${req.issue || "?"}): ${error}`)
+      if (err instanceof WriteError) this.fail(`couldn't do what an agent asked (${req.kind}, #${req.issue || "?"}): ${error}`)
+      else this.log(`refused an agent's ${req.kind} (#${req.issue || "?"}): ${error}`)
     }
   }
 
@@ -842,7 +957,7 @@ export class Runner {
     if (req.status !== "backlog" && req.status !== "todo") throw new Error(`a new issue goes in backlog or todo, not ${req.status}`)
     const needs = (req.needs ?? []).map((k) => {
       const want = k.trim().replace(/^#/, "").toUpperCase()
-      const n = this.issue(want)
+      const n = this.store.find(want)
       if (!n) throw new Error(`no issue ${k} on the board`)
       return n.id
     })
@@ -850,34 +965,36 @@ export class Runner {
     const repo = this.store.labelOf(from.id, "repo")
     const labels = { status: req.status, from: from.key, ...(project ? { project } : {}), ...(repo ? { repo } : {}) }
     const body = req.body?.trim()
-    const made = await this.store.createIssue(from.team, body ? `${title}\n\n${body}` : title, labels, { needs, key: `file:${req.id}` })
-    if (!made) throw this.refused("couldn't create the issue")
+    const made = await persist(() => this.store.createIssue(from.team, body ? `${title}\n\n${body}` : title, labels, { needs, key: `file:${req.id}` }), this.deps.waits)
     this.log(`${from.key}'s agent filed ${made.key}`)
-    const noted = await this.store.reply(from.id, `filed ${made.key}: ${title}`, { author: this.authorOf(from, req.block), kind: "filed", filed: made.id }, `filed:${req.id}`)
-    if (!noted) this.store.error = null
+    const noted = await this.note(from, `filed ${made.key}: ${title}`, { author: this.authorOf(from, req.block), kind: "filed", filed: made.id }, `filed:${req.id}`)
     const where = req.status === "backlog" ? "Backlog" : "Todo"
     return `filed ${made.key}: ${title} (${where}${project ? `, project ${project}` : ""})${noted ? "" : `; couldn't note it in ${from.key}'s thread`}`
   }
 
   /** The agent says its work is finished: its summary goes on the thread (labelled kind=summary,
-   *  posted once however often the request is tried) and the issue moves to In Review. */
-  private async ready(req: Extract<Request, { kind: "ready" }>) {
+   *  posted once however often the request is tried) and the issue moves to In Review. Its answer says
+   *  so, or why it couldn't. */
+  private async ready(req: Extract<Request, { kind: "ready" }>): Promise<string> {
     const issue = this.agentIssue(req)
     if (issue.status === "done") throw new Error(`${issue.key} is already done: work that needs another landing goes on a follow-up issue (\`issue follow-up "what's left"\`), handed off from there`)
     if (issue.status === "canceled") throw new Error(`${issue.key} is already canceled`)
     const text = req.text.trim()
     if (!text) throw new Error("ready needs a summary of what changed")
-    const m = await this.store.reply(issue.id, text, { author: issue.agent ?? "agent", kind: "summary" }, `ready:${req.id}`)
-    if (!m) throw this.refused("couldn't post the summary")
-    await this.store.label(issue.id, { status: "review" })
+    await this.reply(issue.id, text, { author: issue.agent ?? "agent", kind: "summary" }, `ready:${req.id}`)
+    await this.label(issue.id, { status: "review" })
+    const handedOff = "handed off; it is In Review with your summary on its thread"
     this.log(`${issue.key} is ready for review`)
     // A hand-off that answers a review's findings is its next round, told what was asked and the
     // worker's summary, even where the project's agent review is off (the review was Jacob's R), and
     // still his when he asked for it. Otherwise, with agent review off, it goes on to the next stage.
     const reviewer = this.store.labelOf(issue.id, "review.block")
-    if (reviewer && this.rows.has(reviewer)) return
+    if (reviewer && this.rows.has(reviewer)) return handedOff
     const fixing = this.store.labelOf(issue.id, "review.fix") !== null
-    if (!fixing && !this.stagesFor(issue).agent) return this.onward(issue, null)
+    if (!fixing && !this.stagesFor(issue).agent) {
+      await this.onward(issue, null)
+      return handedOff
+    }
     const round = fixing ? (Number(this.store.labelOf(issue.id, "review.round")) || 1) + 1 : 1
     const asked = fixing && this.store.labelOf(issue.id, "review.asked") !== null
     try {
@@ -885,8 +1002,9 @@ export class Runner {
       await this.review(issue, round, this.repoOf(issue), last, asked)
     } catch (err) {
       this.fail(`${issue.key} is in review, but its reviewer didn't start, so it's yours: ${(err as Error).message}`)
-      await this.store.label(issue.id, waitsForYou(), ["review.fix", ...APPROVED])
+      await this.label(issue.id, waitsForYou(), ["review.fix", ...APPROVED])
     }
+    return handedOff
   }
 
   /** A Done issue's agent (brought back by Jacob writing to it) has work that needs another landing
@@ -900,7 +1018,7 @@ export class Runner {
     if (!title) throw new Error("follow-up needs a title: what's left")
     const made = this.store.issues().find((i) => this.store.labelOf(i.id, "follows.req") === req.id)
     if (!made && issue.status !== "done") throw new Error(`${issue.key} isn't Done: hand off with \`issue ready\`, no follow-up needed`)
-    const done = made ? (this.issue(this.store.labelOf(made.id, "follows") ?? "") ?? issue) : issue
+    const done = made ? (this.store.find(this.store.labelOf(made.id, "follows") ?? "") ?? issue) : issue
     const repo = this.repoOf(done)
     const project = this.projectOf(done)
     const old = this.store.labelOf(done.id, "branch")
@@ -908,28 +1026,31 @@ export class Runner {
     const l = (k: string) => this.store.labelOf(done.id, k)
     const follow =
       made ??
-      (await this.store.createIssue(
-        done.team,
-        followUpText(title, body, done.key),
-        {
-          status: "progress",
-          follows: done.id,
-          "follows.req": req.id,
-          ...(project ? { project } : {}),
-          ...Object.fromEntries((["repo", "agent", "parent", RESUME, SENT_UPTO] as const).flatMap((k) => (l(k) ? [[k, l(k)!]] : []))),
-        },
-        { key: `follow-up:${req.id}` },
+      (await persist(
+        () =>
+          this.store.createIssue(
+            done.team,
+            followUpText(title, body, done.key),
+            {
+              status: "progress",
+              follows: done.id,
+              "follows.req": req.id,
+              ...(project ? { project } : {}),
+              ...Object.fromEntries((["repo", "agent", "parent", RESUME, SENT_UPTO] as const).flatMap((k) => (l(k) ? [[k, l(k)!]] : []))),
+            },
+            { key: `follow-up:${req.id}` },
+          ),
+        this.deps.waits,
       ))
-    if (!follow) throw this.refused("couldn't create the follow-up issue")
     const branch = keep ? old! : branchOf(follow.id)
     const wt = await this.checkout(follow, repo, branch, parentBranch(done), "the follow-up")
     const block = l("rex.block")
     // The agent and its open turn move over: its turn's reply goes on the follow-up's thread.
-    await this.store.label(follow.id, { branch, ...(block ? { "rex.block": block, [TURN]: l(TURN) ?? new Date().toISOString() } : {}) })
+    await this.label(follow.id, { branch, ...(block ? { "rex.block": block, [TURN]: l(TURN) ?? new Date().toISOString() } : {}) })
     // The conversation is the follow-up's now: writing to the Done issue no longer brings it back.
     // Its pane and branch are the follow-up's too, so nothing of the Done one is left to clear up.
-    await this.store.label(done.id, { followed: follow.id }, [...(block ? ["rex.block", TURN] : []), ...AFTER_DONE, ...WAITING])
-    await this.store.reply(done.id, `Follow-up: ${follow.key}, ${title}. ${done.agent ?? "Its agent"} carries on there.`, { author: "runner", kind: "follow-up" }, `follow-up-note:${req.id}`)
+    await this.label(done.id, { followed: follow.id }, [...(block ? ["rex.block", TURN] : []), ...AFTER_DONE, ...WAITING])
+    await this.note(done, `Follow-up: ${follow.key}, ${title}. ${done.agent ?? "Its agent"} carries on there.`, { author: "runner", kind: "follow-up" }, `follow-up-note:${req.id}`)
     this.log(`opened ${follow.key}, a follow-up to ${done.key}`)
     return `opened ${follow.key}, a follow-up linked to ${done.key}, and moved you onto it. Work on branch ${branch}${wt ? ` in ${wt.path}` : ""}, commit there, and hand off with \`issue ready "what changed"\`: it goes through review.`
   }
@@ -942,7 +1063,7 @@ export class Runner {
     },
     started: (i) => !!this.blockOf(i),
     openNeeds: (i) => this.store.openNeeds(i.id),
-    failed: (i) => this.store.labelOf(i.id, "start") === "failed",
+    failed: (i) => this.store.labelOf(i.id, "start") === "failed" || this.unmarked.get(i.id) === i.version,
     group: (i) => sessionName(i, this.parentOf(i)),
     max: (g) => maxAgents(this.store.projectLabel(g, "agents")),
   })
@@ -959,7 +1080,7 @@ export class Runner {
         this.log(`starting ${profile} on ${issue.key}: it's in Todo, assigned, and nothing blocks it`)
       } catch (err) {
         this.fail(`couldn't start ${profile} on ${issue.key}: ${(err as Error).message}`)
-        void this.store.label(issue.id, { start: "failed" })
+        void this.startFailed(issue)
       }
     }
   }
@@ -973,10 +1094,23 @@ export class Runner {
     const job = this.assign(issue, profileName, cwd)
       .catch((err) => {
         this.fail(`couldn't start ${profileName} on ${issue.key}: ${(err as Error).message}`)
-        return this.store.label(issue.id, { start: "failed" })
+        return this.startFailed(issue)
       })
       .finally(() => this.starts.delete(issue.id))
     this.starts.set(issue.id, job)
+  }
+
+  /** Marks an issue whose agent didn't start, so the start rule leaves it until Jacob does something.
+   *  Told only here when the board doesn't take the mark: otherwise every look would start it again,
+   *  worktree, setup, tab and all. It's tried again once anything about the issue changes. */
+  private async startFailed(issue: Issue) {
+    this.unmarked.set(issue.id, this.store.find(issue.id)?.version ?? issue.version)
+    try {
+      await this.label(issue.id, { start: "failed" })
+      this.unmarked.delete(issue.id)
+    } catch (err) {
+      this.fail(`couldn't mark that ${issue.key}'s agent didn't start: ${whyOf(err)}`)
+    }
   }
 
   /** Opens an agent's tab (a worker's, a reviewer's, a resurrected one's) once the one before has
@@ -1007,7 +1141,7 @@ export class Runner {
     const r = await this.openTab(() => this.deps.spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: sessionName(issue, this.parentOf(issue)) }))
     const status = onceStarted(issue.status)
     const upto = replies.at(-1)?.id
-    await this.store.label(issue.id, { agent: profileName, "rex.block": r.block_id, [TURN]: started, ...(wt ? { branch: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), status }, [...WAITING, "start", RESUME, ...(upto ? [] : [SENT_UPTO])])
+    await this.attach(issue, r, { agent: profileName, "rex.block": r.block_id, [TURN]: started, ...(wt ? { branch: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), status }, [...WAITING, "start", RESUME, ...(upto ? [] : [SENT_UPTO])])
     this.log(`started ${profileName} on ${issue.key}`)
   }
 
@@ -1018,7 +1152,7 @@ export class Runner {
     const out: BlockerWork[] = []
     for (const id of issue.needs) {
       if (this.store.taskState(id) !== "completed") continue
-      const b = this.issue(id)
+      const b = this.store.find(id)
       try {
         const replies = await this.store.thread(id)
         const summary = replies.findLast((r) => r.summary) ?? replies.findLast((r) => r.agent && r.kind === null && r.who !== "runner")
@@ -1056,17 +1190,18 @@ export class Runner {
    *  listed, as a message he sent (a turn, sent.upto moved on). */
   async catchUp(now = Date.now()) {
     for (const [id, since] of this.catchUps) {
-      const issue = this.issue(id)
+      const issue = this.store.find(id)
       const block = issue ? this.blockOf(issue) : null
       if (!issue || !block || now - since > CATCH_UP_FOR) {
         this.catchUps.delete(id)
         continue
       }
       if (!this.rows.has(block)) continue
-      this.catchUps.delete(id)
+      // Forgotten only once the board has taken it: a look that can't read or label leaves it to the next.
       const missed = unsent(await this.store.thread(id), this.store.labelOf(id, SENT_UPTO))
+      if (missed.length) await this.store.label(id, { [TURN]: this.store.labelOf(id, TURN) ?? new Date(now).toISOString() }, WAITING)
+      this.catchUps.delete(id)
       if (!missed.length) continue
-      await this.store.label(id, { [TURN]: this.store.labelOf(id, TURN) ?? new Date(now).toISOString() }, WAITING)
       const text = missed.map((m) => m.text.trim()).join("\n\n")
       void this.message(issue, block, { kind: "send", issue: id, text, upto: missed.at(-1)!.id }).catch((err) => this.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
       this.log(`sent ${issue.key}'s agent ${missed.length} message${missed.length === 1 ? "" : "s"} written while it came back`)
@@ -1113,7 +1248,10 @@ export class Runner {
     const status = onceStarted(issue.status)
     // A Done issue's (DEV-828) is labelled back, so what it answers comes to Home though it stays Done,
     // and seen.at says Jacob was just there (he wrote), which is what its quiet while counts from.
-    await this.store.label(issue.id, { "rex.block": r.block_id, status, ...(text ? { [TURN]: new Date().toISOString() } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), ...(done ? { [BACK]: "yes", [SEEN]: new Date().toISOString() } : {}) }, [...(text ? WAITING : [TURN]), ...(done ? [LEFTOVER, LEFTOVER_AT] : [])])
+    const set = { "rex.block": r.block_id, status, ...(text ? { [TURN]: new Date().toISOString() } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), ...(done ? { [BACK]: "yes", [SEEN]: new Date().toISOString() } : {}) }
+    const unset = [...(text ? WAITING : [TURN]), ...(done ? [LEFTOVER, LEFTOVER_AT] : [])]
+    // Its old pane isn't the runner's to close, whatever the board says.
+    await (reused ? this.label(issue.id, set, unset) : this.attach(issue, r, set, unset))
     this.log(`resurrected ${issue.key}'s agent${reused ? " in its open pane" : ""}${missed.length ? `, with ${missed.length} message${missed.length === 1 ? "" : "s"} from while it was down` : ""}`)
   }
 
@@ -1134,8 +1272,8 @@ export class Runner {
     const configured = this.config.hooks?.[repo] ?? this.config.hooks?.[main]
     const r = await runHook("worktree created", { cwd: wt.path, repo: main, env: { BOARD_BRANCH: branch }, configured, log })
     if (r && r.code !== 0) {
-      await this.store.reply(issue.id, setupFailedText(who, r), { author: "runner", kind: "setup-failed" })
-      await this.store.label(issue.id, waitsForYou())
+      await this.note(issue, setupFailedText(who, r), { author: "runner", kind: "setup-failed" })
+      await this.label(issue.id, waitsForYou()).catch((err) => this.fail(`couldn't mark ${issue.key} as waiting for you: ${whyOf(err)}`))
       throw new Error(`its worktree's setup (${r.source}) failed with exit ${r.code}; see ${log}`)
     }
     rmSync(unfinished)
@@ -1143,7 +1281,7 @@ export class Runner {
     return wt
   }
 
-  private parentOf = (issue: Issue): Issue | null => (issue.parent ? this.issue(issue.parent) : null)
+  private parentOf = (issue: Issue): Issue | null => (issue.parent ? this.store.find(issue.parent) : null)
 
   /** Clears up after a Done issue that still holds its agent's tab, or whose clear-up was refused
    *  (src/leftover.ts has the rule). One a look, after the queue, so it never runs beside a request
@@ -1205,7 +1343,7 @@ export class Runner {
     if (reviewer) await this.deps.closeTab(reviewer, this.rows.get(reviewer)?.session_id).catch((err) => this.fail(`${issue.key} is done, but its reviewer's tab didn't close: ${(err as Error).message}`))
     const drop = (keys: string[]) => {
       const had = keys.filter((k) => this.store.labelOf(issue.id, k) !== null)
-      return had.length ? this.store.label(issue.id, {}, had) : undefined
+      return had.length ? this.label(issue.id, {}, had) : undefined
     }
     if (branch) {
       try {
@@ -1230,7 +1368,7 @@ export class Runner {
     if (had === why) return
     this.fail(`${issue.key} is done, but ${why}, so it isn't cleared up`)
     const key = `leftover:${issue.id}:${this.blockOf(issue) ?? ""}:${why}`.slice(0, 200)
-    await this.store.reply(issue.id, leftoverText(issue.key, issue.agent, no ? err.message : `${what} (${firstLine(err.message)})`, !!no?.dirty), { author: "runner", kind: "leftover" }, key)
-    await this.store.label(issue.id, { [LEFTOVER]: why, ...(had ? {} : { [LEFTOVER_AT]: new Date().toISOString() }) })
+    await this.note(issue, leftoverText(issue.key, issue.agent, no ? err.message : `${what} (${firstLine(err.message)})`, !!no?.dirty), { author: "runner", kind: "leftover" }, key)
+    await this.label(issue.id, { [LEFTOVER]: why, ...(had ? {} : { [LEFTOVER_AT]: new Date().toISOString() }) })
   }
 }

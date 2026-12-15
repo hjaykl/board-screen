@@ -204,7 +204,7 @@ test("a thread opened from the backlog keeps the backlog under it", async () => 
 
 test("a progress note on the bottom line is neutral; only a failure gets ✕ in red", async () => {
   const { store, watcher } = filled()
-  watcher.approve = async () => {} // no board, no runner
+  watcher.approve = async () => true // no board, no runner
   const s = await testRender(<App store={store} watcher={watcher} config={config} />, { width: 100, height: 16 })
   const bottom = async (keys: string[]) => {
     for (const k of keys) {
@@ -221,7 +221,7 @@ test("a progress note on the bottom line is neutral; only a failure gets ✕ in 
   expect(note.fg).toEqual(RGBA.fromHex(t.text!))
   expect((await bottom(["j"])).text).not.toContain("approved") // a key clears it
   await act(async () => {
-    store.error = "the board is unreachable"
+    store.readError = "the board is unreachable"
     store["changed"]()
   })
   const fail = await bottom([])
@@ -234,7 +234,7 @@ test("a on an issue with nothing to land, after the reviewer asked for changes, 
   const { store, watcher } = filled()
   store.put(message("41", "4", "**Changes requested** (review 1)", { author: "pi", kind: "review", verdict: "changes" }, { createdAt: ago(HOUR) }))
   const approved: string[] = []
-  watcher.approve = async (i) => void approved.push(i.key)
+  watcher.approve = async (i) => approved.push(i.key) > 0
   const s = await testRender(<App store={store} watcher={watcher} config={config} />, { width: 80, height: 16 })
   const press = async (k: string) => {
     await act(async () => {
@@ -733,7 +733,7 @@ test("C on a Home Needs-you row makes a sub-issue of its issue", async () => {
 /** The App over `made`, with what it would do recorded instead of done. */
 async function acting(made = filled(), width = 100, height = 24) {
   const did: string[] = []
-  made.watcher.approve = async (i) => void did.push(`approve ${i.key}`)
+  made.watcher.approve = async (i) => did.push(`approve ${i.key}`) > 0
   made.watcher.assign = async (i, profile) => (did.push(`assign ${profile} ${i.key}`), `starting ${profile} on ${i.key}`)
   made.watcher.review = async (i) => (did.push(`review ${i.key}`), true)
   made.watcher.openDiff = async (i) => void did.push(`diff ${i.key}`)

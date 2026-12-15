@@ -762,11 +762,14 @@ test("a turn that ends with nothing else opened still closes and waits for Jacob
 
 // DEV-12333: Jacob's message opened a turn while the old one closed, so that close closed nothing
 // (DEV-11059); then the message didn't arrive, and the issue was left with no turn and nobody's move.
-function undeliveredWhileClosing(labels?: Labels) {
+// `arrives` says, message by message, which ones get there (by default none).
+function undeliveredWhileClosing(labels?: Labels, arrives: boolean[] = []) {
   const gate = Promise.withResolvers<void>()
+  let n = 0
   const deliver = async () => {
+    const ok = arrives[n++] ?? false
     await gate.promise
-    throw new Undelivered("it was pasted, but never showed up in the agent's conversation")
+    if (!ok) throw new Undelivered("it was pasted, but never showed up in the agent's conversation")
   }
   const c = closing({ labels, deps: { deliver } })
   const rows: AgentRow[] = [{ block_id: "block:a", session_id: "s", state: "done", since: after(1000), agent: "claude" }]
@@ -816,6 +819,82 @@ test("a message that doesn't arrive after a newer turn opened leaves that turn a
   await store.label("7", { "turn.at": newer }) // say, a reviewer's findings sent meanwhile
   await fail()
   expect(store.labels("7")["turn.at"]).toBe(newer)
+  expect(store.labels("7").waiting).toBeUndefined()
+})
+
+const UNDELIVERED = "Couldn't deliver your message: it was pasted, but never showed up in the agent's conversation. Send it again."
+
+test("two messages that don't arrive while the old turn closes give back the turn before both, and the next look closes it (DEV-12333)", async () => {
+  const { store, r, begin, release, fail, look } = undeliveredWhileClosing()
+  await begin()
+  await r.handle({ kind: "send", issue: "7", text: "and now this", upto: "2" })
+  await Bun.sleep(2) // a turn of its own
+  await r.handle({ kind: "send", issue: "7", text: "and this", upto: "3" })
+  await release()
+  await fail()
+  expect(store.labels("7")["turn.at"]).toBe(at)
+  await look()
+  expect(store.labels("7")["turn.at"]).toBeUndefined()
+  expect(store.labels("7").waiting).toBe("you")
+  expect(store.posted.map((p) => p.text)).toEqual(["All done.", UNDELIVERED, UNDELIVERED])
+})
+
+test("two messages that don't arrive while a handed-off turn closes still take it to Jacob's review (DEV-12333)", async () => {
+  const { store, r, begin, release, fail, look } = undeliveredWhileClosing({ review: "handoff", "review.by": "jacob" })
+  await begin()
+  await r.handle({ kind: "send", issue: "7", text: "and now this", upto: "2" })
+  await Bun.sleep(2)
+  await r.handle({ kind: "send", issue: "7", text: "and this", upto: "3" })
+  await release()
+  await fail()
+  await look()
+  expect(store.labels("7")["turn.at"]).toBeUndefined()
+  expect(store.labels("7").review).toBe("you")
+})
+
+test("of two messages, a first that doesn't arrive leaves the second's turn open when that one does (DEV-12333)", async () => {
+  const { store, r, begin, release, fail } = undeliveredWhileClosing(undefined, [false, true])
+  await begin()
+  await r.handle({ kind: "send", issue: "7", text: "and now this", upto: "2" })
+  await Bun.sleep(2)
+  await r.handle({ kind: "send", issue: "7", text: "and this", upto: "3" })
+  const second = store.labels("7")["turn.at"]
+  await release()
+  await fail()
+  expect(store.labels("7")["turn.at"]).toBe(second)
+  expect(store.labels("7")["sent.upto"]).toBe("3")
+  expect(store.labels("7").waiting).toBeUndefined()
+})
+
+test("two messages to an idle agent that don't arrive leave it waiting for Jacob, with no turn (DEV-12333)", async () => {
+  const gate = Promise.withResolvers<void>()
+  const { r, store } = await messaging(async () => {
+    await gate.promise
+    throw new Undelivered("it was pasted, but never showed up in the agent's conversation")
+  })
+  await r.handle({ kind: "send", issue: "7", text: "a", upto: "2" })
+  await Bun.sleep(2)
+  await r.handle({ kind: "send", issue: "7", text: "b", upto: "3" })
+  gate.resolve()
+  await r.delivered()
+  await Bun.sleep(5)
+  expect(store.labels("7")["turn.at"]).toBeUndefined()
+  expect(store.labels("7").waiting).toBe("you")
+})
+
+test("a message that doesn't arrive at an idle worker whose review a reviewer has doesn't make it Jacob's (DEV-12333)", async () => {
+  const store = new FakeStore([task("7", { status: "review", agent: "claude", "rex.block": "block:a", review: "agent" })])
+  const r = new Runner(store, CONFIG, stateDir(), undefined, {
+    deliver: async () => {
+      throw new Undelivered("it was pasted, but never showed up in the agent's conversation")
+    },
+  })
+  await r.look([{ block_id: "block:a", session_id: "s", state: "done", agent: "claude" }])
+  await r.handle({ kind: "send", issue: "7", text: "how's it going?", upto: "2" })
+  await r.delivered()
+  await Bun.sleep(5)
+  expect(store.labels("7")["turn.at"]).toBeUndefined()
+  expect(store.labels("7").review).toBe("agent")
   expect(store.labels("7").waiting).toBeUndefined()
 })
 

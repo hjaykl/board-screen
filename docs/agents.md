@@ -79,7 +79,8 @@ nobody is typing there (the dotfiles' `cli.lua send`, up to 10 minutes), then lo
 transcript (Claude Code) or its emptied prompt box (pi). One that doesn't arrive gives its turn
 back: a turn open before it is open again, so the next look closes it (it may have ended meanwhile,
 and its close closed nothing while the message's turn was newer), and with none the issue waits for
-Jacob again (DEV-12333). The thread says "Couldn't deliver your message: <why>"; nothing left in the
+Jacob again, unless a reviewer has it. A message sent over one still on its way takes over what that
+one gives back, so after two that fail it's the turn before both (DEV-12333). The thread says "Couldn't deliver your message: <why>"; nothing left in the
 prompt is pressed or cleared, since it may be Jacob's own typing (DEV-832).
 While an agent works, its steps show under the thread (read from its session file, never stored);
 when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob.

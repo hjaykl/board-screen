@@ -19,6 +19,7 @@ import { GitHub, type Repo } from "../github"
 import { repoOf, type Issue, type Status } from "../model"
 import { stateDir, type Request } from "../requests"
 import { stagesOf, type Stages } from "../review"
+import type { Opened } from "./messages"
 import { passedEnv } from "../start"
 import { issueCommand, repoRefusedText, type RepoRefused } from "../starting"
 import type { Store } from "../store"
@@ -109,6 +110,7 @@ export class Ctx {
   // came back) is sent once its pane is listed, or dropped after CATCH_UP_FOR. By issue ID: since when.
   catchUps = new Map<string, number>()
   sends = new Map<string, Promise<void>>() // the last message queued per agent pane: one at a time there
+  messageTurns = new Map<string, Opened>() // the turn of the last message on its way, per issue: a failed one before it hands on what it gives back (DEV-12333)
   logExport: Promise<void> | null = null // the daily log's export under way (src/runner/log-export.ts)
   logExported: string | null = null // the day whose nightly export ran
   logExportAt: number | null = null // no export before then (ms): set by the first look, and after a failed one

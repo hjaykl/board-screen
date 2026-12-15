@@ -12,7 +12,7 @@ import { catchUp as catchUpText, doneBrief, doneWhere, inPane, isShell, parseRes
 import { forGood } from "../writes"
 import * as worktrees from "../worktrees"
 import { ISSUE_CLI, onceStarted, type Ctx } from "./context"
-import { message, type Opened } from "./messages"
+import { message, onItsWay, opening, type Opened } from "./messages"
 import { checkout } from "./worktree"
 import { BACK, BRANCH, LEFTOVER, LEFTOVER_AT, RESUME, REX_BLOCK, SEEN, SENT_UPTO, STATUS, TURN, WAITING_LABELS } from "../labels"
 
@@ -51,8 +51,7 @@ export async function catchUp(c: Ctx, now = Date.now()) {
     let turn: Opened
     try {
       missed = unsent(await c.store.thread(id), c.store.labelOf(id, SENT_UPTO))
-      const before = c.store.labelOf(id, TURN)
-      turn = { opened: before ?? new Date(now).toISOString(), before }
+      turn = opening(c, id, new Date(now).toISOString(), true)
       if (missed.length) await c.store.label(id, { [TURN]: turn.opened }, WAITING_LABELS)
     } catch (err) {
       if (forGood(err)) c.catchUps.delete(id)
@@ -62,6 +61,7 @@ export async function catchUp(c: Ctx, now = Date.now()) {
     c.catchUps.delete(id)
     if (!missed.length) continue
     const text = missed.map((m) => m.text.trim()).join("\n\n")
+    onItsWay(c, id, turn)
     void message(c, issue, block, { kind: "send", issue: id, text, upto: missed.at(-1)!.id }, turn).catch((err) => c.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
     c.log(`sent ${issue.key}'s agent ${missed.length} message${missed.length === 1 ? "" : "s"} written while it came back`)
   }

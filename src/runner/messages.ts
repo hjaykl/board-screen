@@ -7,7 +7,7 @@ import type { Issue } from "../model"
 import type { Request } from "../requests"
 import { whyOf } from "../writes"
 import { waitsForYou, type Ctx } from "./context"
-import { AUTHOR, BACK, KIND, KINDS, LEFTOVER, LEFTOVER_AT, SENT_UPTO, TURN } from "../labels"
+import { AUTHOR, BACK, KIND, KINDS, LEFTOVER, LEFTOVER_AT, REVIEW, SENT_UPTO, TURN } from "../labels"
 
 /** A `send` or `command` request to the issue's running agent, in `block`. A message opens a turn
  *  first, so the turn's end is after it. Delivering waits while someone types in the agent's prompt:
@@ -17,12 +17,13 @@ import { AUTHOR, BACK, KIND, KINDS, LEFTOVER, LEFTOVER_AT, SENT_UPTO, TURN } fro
 export async function send(c: Ctx, issue: Issue, block: string, req: Extract<Request, { kind: "send" | "command" }>) {
   if (req.kind === "command") return void toAgent(c, block, req.text, { check: false }).catch((err) => c.fail(`couldn't send ${issue.key} ${req.text}: ${(err as Error).message}`))
   const after = issue.status === "done"
-  const turn = { opened: new Date().toISOString(), before: c.store.labelOf(issue.id, TURN) }
+  const turn = opening(c, issue.id, new Date().toISOString())
   try {
     await c.label(issue.id, { [TURN]: turn.opened, ...(after ? { [BACK]: "yes" } : {}) }, after ? [LEFTOVER, LEFTOVER_AT] : [])
   } catch (err) {
     return undelivered(c, issue, `the board couldn't be told its turn started (${whyOf(err)})`) // nobody would wait for the answer
   }
+  onItsWay(c, issue.id, turn)
   void message(c, issue, block, req, turn).catch((err) => c.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
 }
 
@@ -38,8 +39,24 @@ export function toAgent(c: Ctx, block: string, text: string, o?: { check?: boole
 }
 
 /** The turn a message opened (its turn.at), and the one open before it, if any: what a message that
- *  doesn't arrive gives back (giveBack). */
-export type Opened = { opened: string; before: string | null }
+ *  doesn't arrive gives back (giveBack). `next` is a message opened over it while it was on its way,
+ *  and `done` says it has arrived or failed (DEV-12333). */
+export type Opened = { opened: string; before: string | null; next?: Opened; done?: boolean }
+
+/** The turn a message is about to open: `opened`, or with `keep` the turn already open, if any (a
+ *  catch-up after a resurrect adds to that one). Read before turn.at is labelled. */
+export function opening(c: Ctx, id: string, opened: string, keep = false): Opened {
+  const before = c.store.labelOf(id, TURN)
+  return { opened: keep ? (before ?? opened) : opened, before }
+}
+
+/** The message's turn is on the board, and the message on its way: one still on its way whose turn
+ *  this opened over learns of it, so a failure there hands on what it would give back (giveBack). */
+export function onItsWay(c: Ctx, id: string, turn: Opened) {
+  const last = c.messageTurns.get(id)
+  if (last && !last.done && last.opened === turn.before) last.next = turn
+  c.messageTurns.set(id, turn)
+}
 
 /** Jacob's message to an issue's agent, its turn (`turn.opened`) already open. One that doesn't
  *  arrive gives the turn back (giveBack), and the thread says why (DEV-832). */
@@ -49,6 +66,9 @@ export async function message(c: Ctx, issue: Issue, block: string, req: Extract<
   } catch (err) {
     await undelivered(c, issue, err instanceof Undelivered ? err.message : `the send failed (${(err as Error).message})`)
     return giveBack(c, issue, turn)
+  } finally {
+    turn.done = true
+    if (c.messageTurns.get(issue.id) === turn) c.messageTurns.delete(issue.id)
   }
   c.log(`sent ${issue.key} a message`)
   if (req.upto) await c.label(issue.id, { [SENT_UPTO]: req.upto }).catch((err) => c.fail(`sent ${issue.key} a message, but if its agent is brought back it's told it again: ${whyOf(err)}`))
@@ -59,12 +79,18 @@ export async function message(c: Ctx, issue: Issue, block: string, req: Extract<
  *  message was on its way closed nothing (DEV-11059: the message's turn was newer), so the next look
  *  closes it, waiting for Jacob or landing what was handed off (its reply key stops a second post).
  *  With none open, the agent was idle: the issue waits for Jacob again, as before he wrote (writing
- *  took its waiting=you away). Nothing changes when turn.at isn't the message's any more: a turn
- *  opened since is the agent's now. */
-function giveBack(c: Ctx, issue: Issue, { opened, before }: Opened) {
+ *  took its waiting=you away), unless a reviewer has it (review=agent: not his move yet).
+ *  A message sent over this one, still on its way (`next`; what blocks one delivery, such as text
+ *  left in the prompt, usually blocks the next), takes over what this one gives back: if it fails
+ *  too, it goes back to the turn before both, not to this one's, which never reached the agent; if
+ *  it arrives, its turn stays. Otherwise nothing changes when turn.at isn't the message's any more:
+ *  a turn opened since is the agent's now. */
+function giveBack(c: Ctx, issue: Issue, { opened, before, next }: Opened) {
+  if (next && !next.done) return void (next.before = before)
   if (c.store.labelOf(issue.id, TURN) !== opened) return
   if (before === opened) return // caught up into a turn already open (resurrect's catchUp): it stays
   if (before !== null) return c.label(issue.id, { [TURN]: before })
+  if (c.store.labelOf(issue.id, REVIEW) === "agent") return c.label(issue.id, {}, [TURN])
   return c.label(issue.id, waitsForYou(), [TURN])
 }
 

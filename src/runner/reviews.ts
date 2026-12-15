@@ -162,8 +162,8 @@ export async function waitForRoom(c: Ctx, issue: Issue, kind: Waiting) {
  *  When the board won't take that either, review.due stays on: it isn't tried again, a tab a look,
  *  until something about the issue changes (as startFailed does for a worker's start). */
 export function startWaiting(c: Ctx) {
-  const issues = c.store.issues().filter((i) => c.reviewUnmarked.get(i.id) !== i.version)
-  for (const issue of toReview(issues, startFacts(c))) {
+  // One in reviewUnmarked is left out by startFacts' stalled, and holds no room meanwhile.
+  for (const issue of toReview(c.store.issues(), startFacts(c))) {
     c.reviewUnmarked.delete(issue.id)
     c.log(`starting ${issue.key}'s review: there's room now`)
     void track(c, issue, fromWaiting(c, issue).catch((err) => waitingDidntStart(c, issue, err)))
@@ -244,7 +244,10 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
 export async function reviewerDidntStart(c: Ctx, issue: Issue, err: unknown) {
   c.fail(`${issue.key} is in review, but its reviewer didn't start, so it's yours: ${(err as Error).message}`)
   await c.noteNoRepo(issue, "review")
-  await c.label(issue.id, waitsForYou(), [REVIEW_FIX, REVIEW_DUE, ...APPROVED_LABELS])
+  // review=agent (a review that waited for room, DEV-13287) would keep it out of his review: x and
+  // a worker's own turn treat it as the reviewer's.
+  const his: Record<string, string> = c.store.labelOf(issue.id, REVIEW) === "agent" ? { [REVIEW]: "you" } : {}
+  await c.label(issue.id, { ...waitsForYou(), ...his }, [REVIEW_FIX, REVIEW_DUE, ...APPROVED_LABELS])
 }
 
 /** Past stage `from` (null: just handed off), to the project's next stage that's on: the reviewer,

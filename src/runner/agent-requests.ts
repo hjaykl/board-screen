@@ -16,7 +16,7 @@ import { hasRoom, onward, review, reviewerDidntStart, waitForRoom } from "./revi
 import { logEntryFor, logHandOff } from "./log-entries"
 import { AGENT_ENTRIES, AGENT_ENTRY_MAX, agentEntry } from "../log"
 import { branchFor, checkout } from "./worktree"
-import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SENT_UPTO, STATUS, TURN, WAITING_LABELS } from "../labels"
+import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SENT_UPTO, STATUS, TURN, WAITING_LABELS } from "../labels"
 
 /** An agent's request, answered (answer). */
 export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" | "log" }>) {
@@ -156,6 +156,9 @@ async function summaryPosted(c: Ctx, issue: Issue, turn: string | null, text: st
 async function toItsReview(c: Ctx, issue: Issue, text: string) {
   const reviewer = c.store.labelOf(issue.id, REVIEW_BLOCK)
   if ((reviewer && c.rows.has(reviewer)) || c.reviewStarts.has(issue.id)) return
+  // A review waiting for room stands (DEV-13287): it reads the latest hand-off when it starts, and
+  // one Jacob asked for (R) stays his, rather than the hand-off going on to the next stage.
+  if (c.store.labelOf(issue.id, REVIEW_DUE) !== null && c.store.labelOf(issue.id, REVIEW) === "agent") return
   const fixing = c.store.labelOf(issue.id, REVIEW_FIX) !== null
   if (!fixing && !c.stagesFor(issue).agent) return onward(c, issue, null)
   const round = fixing ? (Number(c.store.labelOf(issue.id, REVIEW_ROUND)) || 1) + 1 : 1

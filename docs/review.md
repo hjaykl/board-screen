@@ -40,9 +40,9 @@ waits`, and the thread `reviewer starts when one of board-screen's 6 agents fini
 runner starts it on the first look with room, longest waiting first and before any new agent. That
 holds for a hand-off, a fix's next round and `R`. Findings going back to the worker need no room:
 its agent is running already. While a waiting review's reviewer starts, a second hand-off leaves it
-starting, an approval waits for it, and an issue moved to Done meanwhile has the new tab closed. One
-that doesn't start is Jacob's; if the board won't take that either, the error says so and it isn't
-tried again until the issue changes. Leaving review any other way (a move, a landing, Jacob's `x`)
+starting (as does a hand-off while it waits: the waiting review stands, and one Jacob asked for stays his), an approval waits for it, and an issue moved to Done meanwhile has the new tab closed. One
+that doesn't start is Jacob's review (`review=you`); if the board won't take that either, the error says so and it isn't
+tried again until the issue changes, holding no room meanwhile. Leaving review any other way (a move, a landing, Jacob's `x`)
 takes `review.due` off, so a later wait starts at the back.
 
 Findings that can't reach the worker (its tab is gone), and a reviewer that can't start, leave it

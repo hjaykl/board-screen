@@ -806,12 +806,14 @@ test("a waiting review whose reviewer didn't start, and the board won't take tha
   const { Runner } = await import("../src/runner")
   const s = setup()
   const runner = new Runner(s.store, s.config, s.dir, undefined, waitingWithRoom(s))
+  s.store.relabel("11", { status: "backlog" }) // no start to fail beside it (that a stalled review holds no room is test/starting.test.ts's)
   s.store.board.refuse("label", "no labels for you")
   for (let i = 0; i < 5; i++) {
     await runner.tick()
     await runner.started()
   }
-  expect(calls.spawn).toHaveLength(1) // one tab, closed when its labels weren't taken
+  const reviewers = () => calls.spawn.filter((o) => o.label === "DEV-9 review")
+  expect(reviewers()).toHaveLength(1) // one tab, closed when its labels weren't taken
   expect(calls.closed).toEqual(["block:rev1"])
   expect(s.store.dev9["review.due"]).toBeString()
   expect(runner.lastError).toContain("DEV-9's reviewer didn't start, and it couldn't be given to you")
@@ -820,8 +822,8 @@ test("a waiting review whose reviewer didn't start, and the board won't take tha
   s.store.relabel("9", { title: "touched" })
   await runner.tick()
   await runner.started()
-  expect(calls.spawn).toHaveLength(2)
-  expect(s.store.dev9).toMatchObject({ "review.block": "block:rev2" })
+  expect(reviewers()).toHaveLength(2)
+  expect(s.store.dev9["review.block"]).toBeString()
 })
 
 test("an approval while a waiting review's reviewer starts waits for it, so the landing's Done stands", async () => {
@@ -886,4 +888,41 @@ test("a review that waited and left review another way doesn't keep its place", 
   const watcher = new Watcher(s.store)
   await new Actions(s.store, watcher).move(s.store.issue("9"), "progress", s.r.dir)
   expect(s.store.dev9["review.due"]).toBeUndefined()
+})
+
+test("a hand-off while R's review waits for room keeps that review, Jacob's, even with every stage off", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const s = setup()
+  const { dir, store, r, config } = s
+  work(r)
+  full(s)
+  store.settings({ agents: "2", "review.agent": "off", "review.you": "off", test: "none" })
+  store.relabel("10", { status: "review", review: "you", "rex.block": undefined }) // DEV-9's worker is the second
+  const runner = new Runner(store, config, dir, undefined, rex)
+  enqueue({ kind: "review", issue: "9", repo: r.dir }, dir)
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "w1" }, dir)
+  await runner.tick()
+  await runner.started()
+  await runner.landed()
+  expect(store.dev9).toMatchObject({ status: "review", review: "agent", "review.asked": "1" })
+  expect(store.dev9["review.due"]).toBeString()
+  expect(store.posted.some((p) => p.text.includes("merged"))).toBe(false)
+  await runner.tick()
+  await runner.started()
+  expect(calls.spawn.map((o) => o.label)).toEqual(["DEV-9 review"])
+  expect(store.dev9).toMatchObject({ "review.asked": "1", "review.block": "block:rev1" })
+})
+
+test("a waiting review whose reviewer doesn't start is wholly Jacob's review", async () => {
+  const { Runner } = await import("../src/runner")
+  const { hisReview } = await import("../src/model")
+  const s = setup()
+  const runner = new Runner(s.store, { ...s.config, reviewer: "nobody" }, s.dir, undefined, waitingWithRoom(s))
+  await runner.tick()
+  await runner.started()
+  expect(calls.spawn).toHaveLength(0)
+  expect(s.store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(s.store.dev9["review.due"]).toBeUndefined()
+  expect(hisReview(s.store.issue("9"))).toBe(true)
 })

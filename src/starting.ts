@@ -33,6 +33,9 @@ export type StartFacts = {
   max: (group: string) => number
   /** A reviewer runs on it (label review.block), or is starting. */
   reviewing: (i: Issue) => boolean
+  /** A waiting review that didn't start and couldn't be handed to Jacob either: not tried again
+   *  until it changes, so it holds no room meanwhile (DEV-13287). None outside the runner. */
+  stalled?: (i: Issue) => boolean
 }
 
 /** Whether an issue counts against its project's limit: an agent at work on it (In Progress), or
@@ -66,11 +69,11 @@ export function working(issues: Issue[], f: Pick<StartFacts, "hasAgent" | "start
 
 /** Whether its review waits for room (label review.due, DEV-13287): In Review, the reviewer's, and
  *  none running or starting. */
-export const reviewWaits = (i: Issue, f: Pick<StartFacts, "reviewing">) => !!i.reviewDue && !i.merging && !f.reviewing(i)
+export const reviewWaits = (i: Issue, f: Pick<StartFacts, "reviewing" | "stalled">) => !!i.reviewDue && !i.merging && !f.reviewing(i) && !f.stalled?.(i)
 
 /** The room taken in each group, as a start sees it: the agents at work, and the reviews waiting
  *  for room, which go first. */
-export function taken(issues: Issue[], f: Pick<StartFacts, "hasAgent" | "started" | "group" | "reviewing">): Map<string, number> {
+export function taken(issues: Issue[], f: Pick<StartFacts, "hasAgent" | "started" | "group" | "reviewing" | "stalled">): Map<string, number> {
   const n = working(issues, f)
   for (const i of issues) if (reviewWaits(i, f)) n.set(f.group(i), (n.get(f.group(i)) ?? 0) + 1)
   return n

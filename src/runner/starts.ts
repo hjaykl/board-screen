@@ -25,6 +25,7 @@ export const startFacts = (c: Ctx): StartFacts => ({
   group: (i) => sessionName(i, c.parentOf(i)),
   max: (g) => maxAgents(c.store.projectLabel(g, AGENTS)),
   reviewing: (i) => c.store.labelOf(i.id, REVIEW_BLOCK) !== null || c.reviewStarts.has(i.id),
+  stalled: (i) => c.reviewUnmarked.get(i.id) === i.version,
 })
 
 /** Starts the agents of assigned issues in Todo that nothing blocks, as many as their projects

@@ -130,6 +130,13 @@ test("a review waiting for room goes before any start, longest waiting first (DE
   expect(reviewRoom(issues, issues[1]!, f)).toBe(false)
 })
 
+test("a waiting review that's stalled (couldn't start nor be handed over) holds no room", () => {
+  const issues = [issue("1", { status: "review", review: "agent", reviewDue: at }), issue("2")]
+  expect(toStart(issues, facts({ max: 1 }))).toEqual([])
+  expect(ids(toStart(issues, { ...facts({ max: 1 }), stalled: (i) => i.id === "1" }))).toEqual(["2"])
+  expect(toReview(issues, { ...facts({ max: 1 }), stalled: (i) => i.id === "1" })).toEqual([])
+})
+
 test("a review waiting for room says when its reviewer starts", () => {
   expect(reviewWaitNote("board-screen", 6)).toContain("reviewer starts when one of board-screen's 6 agents finishes")
 })

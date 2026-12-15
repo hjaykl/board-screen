@@ -260,7 +260,7 @@ imports of the runner and of `issue` to keep it true. So:
 
 ## Tests
 
-`npm test` runs `bun test` (54 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
+`npm test` runs `bun test` (55 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
 process of its own because `src/ui/theme.ts` reads the variable once, on load. Both run with no
 network, no Rex and none of your folders: `test/preload.ts` (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex`, `hunk-open` and `gh` on the PATH that fail loudly. `src/guard.ts`

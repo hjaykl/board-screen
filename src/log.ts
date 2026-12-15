@@ -103,6 +103,31 @@ export function logMarkdown(day: string, entries: LogEntry[], time: (iso: string
   return `# ${dayTitle(day)}\n\n${items.length ? items.join("\n") : "Nothing logged."}\n`
 }
 
+// ---- `done` entries the runner makes from the day's board events (DEV-12637, src/runner/log-entries.ts)
+
+/** What an issue's landing said (its `merged` reply's labels): the branch it went into, how many
+ *  commits, and whether it was there already. */
+export type Landing = { into: string; commits: number; already: boolean }
+
+/** The entry for an issue done: `DEV-12 Message field: merged into main (3 commits)` when it landed,
+ *  else `DEV-12 Message field: done`. One entry for both, since a landing is what moves it to Done. */
+export function doneEntry(key: string, title: string, landed: Landing | null): string {
+  const what = !landed ? "done" : landed.already ? `done, already on ${landed.into}` : `merged into ${landed.into} (${landed.commits} commit${landed.commits === 1 ? "" : "s"})`
+  return `${key} ${title}: ${what}`
+}
+
+/** How much of a hand-off's summary its entry keeps. */
+const SUMMARY_LINE = 200
+
+/** The entry for a hand-off (`issue ready`): `DEV-12 Message field: ready for review: <the summary's
+ *  first line>`. Only its first line: the rest is in the issue's thread, and an entry is one line of
+ *  the export. */
+export function handOffEntry(key: string, title: string, summary: string): string {
+  const first = summary.split("\n").map((l) => l.replace(/^#+\s*/, "").replaceAll("**", "").trim()).find(Boolean) ?? ""
+  const line = first.length > SUMMARY_LINE ? `${first.slice(0, SUMMARY_LINE - 1).trimEnd()}…` : first
+  return `${key} ${title}: ready for review${line ? `: ${line}` : ""}`
+}
+
 // ---- the `log` command (src/log-main.ts)
 
 export const LOG_USAGE = [

@@ -12,6 +12,7 @@ import { persist, WriteError } from "../writes"
 import * as worktrees from "../worktrees"
 import { type Ctx } from "./context"
 import { onward, review, reviewerDidntStart } from "./reviews"
+import { logHandOff } from "./log-entries"
 import { checkout } from "./worktree"
 import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SENT_UPTO, STATUS, TURN, WAITING_LABELS } from "../labels"
 
@@ -106,6 +107,7 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
     return "nothing changed since its review, so it stays in Jacob's review, with your summary on its thread"
   }
   await c.label(issue.id, { [STATUS]: "review" })
+  await logHandOff(c, issue, text, turn ?? req.id)
   const handedOff = "handed off; it is In Review with your summary on its thread"
   c.log(`${issue.key} is ready for review`)
   try {

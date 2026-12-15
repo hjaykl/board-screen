@@ -21,6 +21,7 @@
 //   worktree.ts        an issue's worktree, made and set up
 //   clear-up.ts        what a Done or canceled issue leaves behind: its tab and worktree
 //   log-export.ts      the daily log's nightly export to Markdown (DEV-133)
+//   log-entries.ts     the daily log's `done` entries, from an issue done or handed off (DEV-12637)
 //
 // It runs in a Rex tab, and stops (lock released) when that tab is gone (DEV-449): a runner whose
 // pane closed is no use to anyone looking for it, and runner-main starts its replacement in a new tab. Its rex calls

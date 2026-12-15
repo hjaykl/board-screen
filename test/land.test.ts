@@ -229,6 +229,16 @@ test("approving lands it and moves it to Done, which clears up its worktree", as
   expect(existsSync(wt)).toBe(false) // cleared up; the branch stays
 })
 
+test("a landing goes in today's log as the issue done, when its task completes (DEV-12637)", async () => {
+  const b = board({}, { test: "test -f b" })
+  const r = new Runner(b, { ...CONFIG(repo), log: { channel: "log", export: null } })
+  await r.approve(b.issue("1"), repo)
+  await r.landed()
+  expect(b.posted.filter((p) => p.labels?.entry)).toEqual([])
+  await r.complete(b.issue("1")) // as the next look does, for an issue in Done
+  expect(b.posted.filter((p) => p.labels?.entry).map((p) => [p.text, p.labels])).toEqual([[`DEV-1 ${b.issue("1").title}: merged into main (1 commit)`, { entry: "done", project: "p", author: "runner" }]])
+})
+
 test("approving a branch already on main ends in Done, as a merge would", async () => {
   git(repo, "merge", "-q", "--ff-only", "issue-1") // its agent merged it
   const main = git(repo, "rev-parse", "main")

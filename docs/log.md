@@ -20,6 +20,22 @@ rewritten: nothing edits an entry.
 The screen and the runner hold only the teams' channels, so the log is asked of the board when it is
 needed (`Store.logDay`, `logEntry`, `logEntries`), never followed by the live feed.
 
+## What the runner logs
+
+`done` entries are made from the day's board events, so no agent reports in the log what the board
+already knows (`src/runner/log-entries.ts`, DEV-12637). The runner posts them, labelled `entry=done`,
+`author=runner` and the issue's project:
+
+| Event | Entry |
+| --- | --- |
+| an issue done: moved to Done by anyone, or landed | `DEV-12 Message field: done`, or for a landing `DEV-12 Message field: merged into main (3 commits)` (from the thread's note of it). Logged as the runner completes its task, once an issue |
+| a hand-off (`issue ready`) | `DEV-12 Message field: ready for review: <the summary's first line>`. Not when it stays in Jacob's review with nothing new since he read it |
+
+Each is posted with a key of its event (`log-done:<issue>`, `log-ready:<issue>:<turn>`), so a runner
+that does the step again after a restart posts nothing twice. An entry only tells: one the board
+doesn't take is the runner's error, and completing the task or the hand-off goes on. A runner whose
+config has no `log` logs nothing (tests).
+
 ## `n`, in the screen
 
 `n` from any view opens a field for an entry in today's log; the project on screen goes with it
@@ -81,6 +97,6 @@ Both are optional: the channel is `log` unless it says, and with no `export` not
 
 ## Not built yet
 
-From the brief, still to come: `done` entries made from the day's board events, the lead's evening
+From the brief, still to come: the lead's evening
 `summary` (and Home showing its first line), agents posting their own entries, keepers promoting
 decisions to their projects' threads.

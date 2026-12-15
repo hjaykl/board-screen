@@ -1,9 +1,11 @@
 // Done completes an issue's task (DEV-106; DEV-10480, out of src/runner.ts), so what needs it turns
-// ready: every issue in Done whose task isn't completed, whoever moved it there and whenever.
+// ready: every issue in Done whose task isn't completed, whoever moved it there and whenever. That is
+// also when it goes in the daily log as done (DEV-12637, src/runner/log-entries.ts).
 
 import { andList, needsCompleting, type Issue } from "../model"
 import { forGood, whyOf } from "../writes"
 import type { Ctx } from "./context"
+import { logDone } from "./log-entries"
 import { AUTHOR } from "../labels"
 
 /** Completes the tasks of issues in Done. One that fails is tried again a minute later. One whose
@@ -41,8 +43,11 @@ function tellWaiting(c: Ctx, issue: Issue) {
   )
 }
 
-/** Completes an issue's task. What needs it stays in its column: nothing leaves Backlog by itself. */
+/** Completes an issue's task. What needs it stays in its column: nothing leaves Backlog by itself.
+ *  It goes in today's log first (DEV-12637), so a runner stopped between the two still logs it when
+ *  it completes the task on its next look. */
 export async function complete(c: Ctx, issue: Issue) {
+  await logDone(c, issue)
   try {
     await c.store.completeTask(issue.id)
     c.retryAt.delete(issue.id)

@@ -130,6 +130,8 @@ for another stays open, since only Jacob drops a need (by answering the screen's
 runner says so once in its thread, and completes it when what it waits on completes. What needs it
 stays in its column: nothing leaves Backlog by itself, since moving an issue to Todo is what
 commits to it. One in Todo and assigned starts once nothing it waits on is open ([Starting work](agents.md#starting-work)).
+Just before completing it, the runner puts it in today's log as done, or as merged when it landed
+([What the runner logs](log.md#what-the-runner-logs)); a hand-off goes there too.
 
 A turn lives on the board (label `turn.at`) and its reply is posted with the turn as idempotency
 key, so a restarted runner posts the replies of turns that ended while it was down, and never one

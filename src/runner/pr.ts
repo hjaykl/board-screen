@@ -23,7 +23,7 @@ import { join } from "node:path"
 import { approvedLabels, RETRIES } from "../approval"
 import { git } from "../git"
 import { GhError, type Repo } from "../github"
-import { LandError, leakCheck, preparePr, pushBranch, type Prepared } from "../land"
+import { LandError, leakCheck, preparePr, pushBranch, remoteHead, type Prepared } from "../land"
 import { leakList, leakSummary, prLeaks } from "../leak"
 import type { Issue } from "../model"
 import { approvedBy, prBody, prLabels, prOpenedText, prTextForWorker, prTitle, type Approver } from "../notes"
@@ -215,7 +215,7 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   const fail = (e: unknown) => notLanded(c, issue, branch ?? "", e instanceof LandError ? e : new LandError("repo", (e as Error).message), by)
   if (!branch) return fail(new LandError("repo", "it has no branch"))
   let text: string
-  let prepared: Prepared
+  let prepared: Prepared | null = null
   let gh: Repo | null
   try {
     const { file } = await textFile(c, repo, branch)
@@ -223,23 +223,36 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
     if (!text) throw new LandError("repo", `its agent didn't write the pull request's description (${file})`)
     gh = await originRepo(repo)
     if (!gh) throw new LandError("github", "its repo's origin isn't on GitHub")
+  } catch (err) {
+    return fail(err)
+  }
+  let failed: unknown = null
+  try {
     c.log(`opening ${issue.key}'s pull request (${branch})`)
     const project = c.projectOf(issue)
     prepared = await preparePr({ repo, branch, test: c.store.projectLabel(project, TEST), slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() }, root: c.worktreeRoot })
     await leakCheck({ repo, branch, parent: null, rules: c.leakRules() })
   } catch (err) {
-    return fail(err)
+    failed = err
   }
+  // And again after the tests (up to 15 minutes), however they ended, before anything acts on them:
+  // a failure sent to the worker, the description asked for again, or the push.
+  const late = withdrawn(c, id, by)
+  if (late) return stop(c, issue, late)
+  if (failed || !prepared) return fail(failed)
   const title = prTitle(issue.title, c.store.labelOf(id, LINEAR))
   const body = prBody(text, closesOf(c, issue))
   const leaks = prLeaks({ title, body }, c.leakRules())
   if (leaks.length) return textLeaked(c, issue, repo, branch, by, leaks.some((l) => l.where === "the PR's title"), leakSummary(leaks), leakList(leaks), prepared.onto)
-  // And again after the tests (up to 15 minutes), just before anything reaches the team.
-  const late = withdrawn(c, id, by)
-  if (late) return stop(c, issue, late)
-  const lease = c.store.labelOf(id, PR_HEAD)
+  let lease = c.store.labelOf(id, PR_HEAD)
   const mine = c.store.labelOf(id, PR_PUSH) // what an earlier opening was about to push when it stopped
   try {
+    // That earlier push made it to origin: it becomes pr.head before pr.push is overwritten, so a
+    // second failure in a row (this push refused, or another stop) still knows it as the runner's.
+    if (mine && mine !== lease && (await remoteHead(repo, branch)) === mine) {
+      await c.label(id, { [PR_HEAD]: mine }, [PR_PUSH])
+      lease = mine
+    }
     // What it is about to push, first: a runner stopped after pushing, before pr.head, then knows
     // the branch on origin as its own push, not someone else's (pushBranch's `mine`).
     await c.label(id, { [PR_PUSH]: prepared.head })

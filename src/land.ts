@@ -256,6 +256,14 @@ export async function preparePr(o: { repo: string; branch: string; test?: string
   return { base, onto, head, commits, test }
 }
 
+/** The commit `branch` is at on origin now (`git ls-remote`), "" when origin hasn't it. Throws step
+ *  `push` when origin can't be reached. */
+export async function remoteHead(repo: string, branch: string): Promise<string> {
+  const there = await run("git", ["ls-remote", "origin", `refs/heads/${branch}`], repo, { timeout: 30000, env: { ...withoutBoard(process.env), GIT_TERMINAL_PROMPT: "0" } })
+  if (there.code !== 0) throw new LandError("push", `couldn't reach origin: ${lastLine(there.out)}`, there.out)
+  return there.out.split(/\s/)[0] ?? ""
+}
+
 /** Pushes `head` to the branch `branch` on origin, with a lease that names what the runner pushed
  *  there last (`lease`, its label pr.head; null: nothing, so the branch must not be there yet). An
  *  explicit lease, never a plain one: a fetch moves the remote-tracking ref, and a plain lease then
@@ -268,9 +276,7 @@ export async function pushBranch(o: { repo: string; branch: string; head: string
   const { repo, branch } = o
   const ref = `refs/heads/${branch}`
   const env = { ...withoutBoard(process.env), GIT_TERMINAL_PROMPT: "0" }
-  const there = await run("git", ["ls-remote", "origin", ref], repo, { timeout: 30000, env })
-  if (there.code !== 0) throw new LandError("push", `couldn't reach origin: ${lastLine(there.out)}`, there.out)
-  const at = there.out.split(/\s/)[0] ?? ""
+  const at = await remoteHead(repo, branch)
   if (at === o.head) return "already"
   const lease = at && at === o.mine ? at : o.lease
   const r = await run("git", ["push", "--porcelain", `--force-with-lease=${ref}:${lease ?? ""}`, "origin", `${o.head}:${ref}`], repo, { timeout: 120000, env })

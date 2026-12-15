@@ -600,6 +600,73 @@ test("the opened event is posted before the labels, so a stop between them keeps
   await until(() => b.store.posted.some((p) => p.labels?.kind === "pr"))
 }, GIT_TIMEOUT)
 
+// ---- review 4
+
+/** DEV-9 approved, its description written, and its tests started and held until Jacob has moved it
+ *  to Done: they then end with `code`. What it's left as, once all settles. */
+async function doneDuringTests(text: string, code: number, settings: Labels = {}) {
+  const b = board()
+  const started = join(tmp, `started-${n}`)
+  const go = join(tmp, `go-${n}`)
+  b.store.relabel("1", { test: `touch ${started}; while [ ! -f ${go} ]; do sleep 0.05; done; exit ${code}`, ...settings })
+  await b.approve()
+  const sent = b.sent.length
+  await b.writes(text, () => existsSync(started), false)
+  b.store.relabel("9", { status: "done" })
+  writeFileSync(go, "")
+  await until(() => b.runner.idle())
+  await b.runner.landed()
+  return { b, sentSince: b.sent.slice(sent) }
+}
+
+test("moved to Done while its tests run, a description that names the board isn't asked for again, nor its status undone", async () => {
+  for (const settings of [{}, { approval: "each-time" }] as Labels[]) {
+    const { b, sentSince } = await doneDuringTests("Fixes DEV-9.", 0, settings)
+    expect(b.labels.status).toBe("done")
+    expect(b.labels["pr.text"]).toBeUndefined()
+    expect(sentSince).toEqual([])
+    expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+  }
+}, GIT_TIMEOUT)
+
+test("moved to Done while its tests run, tests that then fail aren't sent to the worker, nor its status undone", async () => {
+  const { b, sentSince } = await doneDuringTests(TEXT, 1)
+  expect(b.labels.status).toBe("done")
+  expect(sentSince).toEqual([])
+  expect(b.store.posted.some((p) => p.labels?.kind === "merge-failed")).toBe(false)
+}, GIT_TIMEOUT)
+
+test("two failures in a row after a stop between push and pr.head still know the first push as the runner's", async () => {
+  const gh = fakeGh()
+  const first = board({}, gh)
+  const label = first.store.label.bind(first.store)
+  first.store.label = (id, set, unset) => (set["pr.head"] && !set["pr.state"] ? Promise.reject(new Error("stopped")) : label(id, set, unset))
+  await first.approve()
+  await first.writes(TEXT, () => git(origin, "branch", "--list", BRANCH) !== "")
+  await until(() => first.labels.merge === "running")
+  await first.runner.landed()
+  const a = git(origin, "rev-parse", BRANCH)
+  first.store.label = label
+  commit(other, "c", "another teammate's\n")
+  git(other, "push", "-q", "origin", "main")
+  // origin refuses the next push once (a hook), as a network or a hook might
+  const flag = join(tmp, `refuse-${n}`)
+  writeFileSync(flag, "")
+  writeFileSync(join(origin, "hooks", "pre-receive"), `#!/bin/sh\nif [ -f ${flag} ]; then rm ${flag}; echo refused >&2; exit 1; fi\n`, { mode: 0o755 })
+
+  const again = board({}, gh, first.store)
+  await again.runner.tick()
+  await until(() => again.labels.merge === undefined)
+  await again.approve()
+  await again.writes(TEXT)
+  expect(git(origin, "rev-parse", BRANCH)).toBe(a) // refused
+  expect(again.labels["pr.head"]).toBe(a) // but the first push is known as the runner's
+  await again.approve()
+  await again.writes(TEXT)
+  expect(git(origin, "rev-parse", BRANCH)).not.toBe(a)
+  expect(again.labels).toMatchObject({ pr: "14", "pr.head": git(origin, "rev-parse", BRANCH) })
+}, GIT_TIMEOUT)
+
 // ---- the pieces
 
 test("the push's lease names what was pushed last: a fetch can't fool it", async () => {

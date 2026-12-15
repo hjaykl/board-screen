@@ -255,7 +255,9 @@ issue is.
 3. **As a landing, up to the fast-forward, against the remote**, once that turn ends, under
    `merge=running` (one at a time per repo): fetch origin, rebase the branch onto `origin/main` in its
    worktree, the project's tests, then the leak check again (the rebased commits) and of the PR's
-   title and body. Before it starts and again just before the push it reads the issue afresh: moved
+   title and body. Before it starts, and again once the rebase, tests and commits' leak check are over (however they
+   ended, before a failure goes to the worker, the description is asked for again, or anything is
+   pushed), it reads the issue afresh: moved
    out of review (Done, back to work) or with the approval it runs on taken back, it pushes nothing,
    and an issue he moved keeps the status he gave it. A conflict, failing tests or uncommitted work go back to the worker as a failed
    landing does, his approval standing; a description that names the board is asked for again with
@@ -266,7 +268,9 @@ issue is.
    runner stopped after pushing). Refused (someone else pushed) is Jacob's, never a forced push.
    The commit it is about to push is written first (`pr.push`), and `pr.head` as soon as it's
    pushed: a runner stopped between them finds that commit on origin and takes it as the lease, so
-   the next push isn't refused as someone else's even once a new rebase makes a new commit.
+   the next push isn't refused as someone else's even once a new rebase makes a new commit. Found
+   there, it becomes `pr.head` before the new commit is written to `pr.push`, so a second failure in
+   a row still knows it.
 5. **Find or open**: `gh pr list --head <branch> --state all` first, so a runner stopped between
    opening and labelling finds its open PR rather than opening a second (only one whose head is a
    commit the runner pushed: a fork's PR from a branch of the same name isn't its own); else `gh pr create --draft

@@ -29,6 +29,9 @@ node_modules/.bin/bun test --timeout 30000 test/land.test.ts   # one file
   renders, a landing in real git) pass 5 s when other agents load the machine. Bun starts each file
   at its own default again, so neither a preload nor bunfig.toml can set it; run one heavy file with
   `--timeout 30000` too. Don't give a test its own shorter timeout unless it is about one.
+- Both go through `bin/test-slot`, the machine's queue for heavy runs (DEV-13285, `docs/config.md`):
+  `waiting for a test slot (3 in use: …)` on stderr means it is queued behind those runs, not stuck.
+  Let it wait, and don't raise `npm test`'s `--timeout` by hand. A one-file `bun test` doesn't queue.
 - Commit to your branch as you go. Messages are `DEV-<n>: what is true now` (for a review round,
   `DEV-<n>: review 1: …`), with a body that says why. Don't push and don't merge: landing is the
   runner's, when Jacob approves.

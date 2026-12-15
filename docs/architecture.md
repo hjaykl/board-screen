@@ -158,6 +158,7 @@ start.log                 what `issue runner start --wait` said, started by Rex'
 prompts/                  a resurrected agent's first message, as a file its resume line reads
 worktrees/<repo>/<branch>.log   a worktree's setup output (.unfinished beside it while it runs)
 history.json              the message field's history ($BOARD_SCREEN_HISTORY moves it elsewhere)
+test-slots/               the machine's test slots: held-*.json and wait-*.json, by every checkout's bin/test-slot and the landing (src/slots.ts)
 ```
 
 `src/requests.ts` owns the queue, the answers and the `runner.*` files: other modules go through
@@ -266,6 +267,10 @@ writing to the live queue.
 Both give each test 30 s (`--timeout 30000`), not bun's 5 s default: the heavy ones (69 frame renders, a
 landing in real git) took past 5 s when other agents loaded the machine, and failed only for that
 (DEV-12225). Bun starts each file at its own default again, so a preload or `bunfig.toml` can't set it.
+
+Both `npm test` and `npm run check` run in one of the machine's test slots (`bin/test-slot`, `src/slots.ts`,
+[config.md](config.md#test-slots)), waiting for one when `testSlots` runs are going already, so a busy
+machine queues runs rather than slowing every one of them past that 30 s (DEV-13285).
 
 A test that needs the board uses `test/fakes.ts`: `FakeStore` is the real `Store` over a board kept in
 memory (`FakeBoard`), so `toIssue` and every read and write run for real; it records the writes and can

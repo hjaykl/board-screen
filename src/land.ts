@@ -8,6 +8,7 @@ import { execFile } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { withoutBoard } from "./hooks"
+import { take } from "./slots"
 import * as worktrees from "./worktrees"
 
 export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push"
@@ -90,10 +91,12 @@ export function testCommand(dir: string): string | null {
  *  exists, the same base its review diffed against, else the repo's main branch. Rebase onto it, run the tests (`test`, else what
  *  testCommand finds; "none" for none), fast-forward it, push when `push` and it is main (a
  *  parent's branch stays local: it reaches main when the parent is approved). A branch with no
- *  commits that aren't on it already is landed as it is (`already`), skipping all that. Throws a LandError
+ *  commits that aren't on it already is landed as it is (`already`), skipping all that. The tests
+ *  take one of the machine's test slots (`slots`: its folder and how many), ahead of anyone waiting
+ *  (DEV-13285): whatever the repo, a landing counts against the machine. Throws a LandError
  *  when anything stops it, with nothing landed. A rebase that conflicts is undone; one that
  *  worked stays on the branch when the tests then fail (they failed on top of main). */
-export async function land(o: { repo: string; branch: string; push: boolean; test?: string | null; testTimeout?: number; remote?: string; root?: string; parent?: string | null }): Promise<Landed> {
+export async function land(o: { repo: string; branch: string; push: boolean; test?: string | null; testTimeout?: number; slots?: { dir: string; n: number }; remote?: string; root?: string; parent?: string | null }): Promise<Landed> {
   const { repo, branch } = o
   const remote = o.remote ?? "origin"
   if ((await git(repo, "rev-parse", "--show-toplevel")).code !== 0) throw new LandError("repo", `${repo} isn't a git repo`)
@@ -141,8 +144,11 @@ export async function land(o: { repo: string; branch: string; push: boolean; tes
   // and without the runner's board address and secret: a test never reaches the real board.
   const test = o.test === "none" ? null : (o.test ?? testCommand(dir))
   if (test) {
-    const env = withoutBoard({ ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, CI: "1" })
-    const r = await run("sh", ["-c", test], dir, { timeout: o.testTimeout ?? 15 * 60000, env })
+    // TEST_SLOT_HELD: a test script that goes through bin/test-slot itself (board-screen's) runs in
+    // this slot, not waiting for a second.
+    const env = withoutBoard({ ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, CI: "1", ...(o.slots ? { TEST_SLOT_HELD: "1" } : {}) })
+    const release = o.slots ? await take({ ...o.slots, label: "landing", first: true, poll: 200 }) : () => {}
+    const r = await run("sh", ["-c", test], dir, { timeout: o.testTimeout ?? 15 * 60000, env }).finally(release)
     if (r.code !== 0) throw new LandError("tests", `the tests failed on ${branch} rebased onto ${base} (\`${test}\`)`, r.out)
   }
 

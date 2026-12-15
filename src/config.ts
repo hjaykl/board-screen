@@ -9,6 +9,8 @@
 //   log             the daily log (src/log.ts): { channel, export }: the channel its days are threads
 //                   in (`log` unless it says), and the folder the runner exports them to as Markdown
 //                   each night (none unless it says; made, and made a git repo, when it isn't one)
+//   testSlots       how many heavy test runs the machine runs at once (src/slots.ts): about a third
+//                   of the cores unless it says
 import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -17,10 +19,11 @@ import { notUnderTest } from "./guard"
 import { HOOKS, type RepoHooks } from "./hooks"
 import { LOG_CHANNEL } from "./log"
 import { andList, type Team } from "./model"
+import { defaultSlots } from "./slots"
 
 /** `repos`: each repo's folder, by name. `hooks`: the hooks a repo's config entry names, by its
  *  folder (the repo's own .board scripts come first: src/hooks.ts). */
-export type Config = { teams: Team[]; profiles: Record<string, Profile>; defaultProfile: string; reviewer: string; repos: Record<string, string>; hooks?: Record<string, RepoHooks>; cwd: string; log: LogConfig }
+export type Config = { teams: Team[]; profiles: Record<string, Profile>; defaultProfile: string; reviewer: string; repos: Record<string, string>; hooks?: Record<string, RepoHooks>; cwd: string; log: LogConfig; testSlots: number }
 
 /** The daily log's channel, and the folder its nightly export goes to (null: no export). */
 export type LogConfig = { channel: string; export: string | null }
@@ -39,8 +42,10 @@ function parse(path: string): unknown {
   }
 }
 
+const configPath = () => process.env.BOARD_SCREEN_CONFIG ?? notUnderTest(join(homedir(), ".config/board-screen/config.json"), "BOARD_SCREEN_CONFIG")
+
 export function loadConfig(): Config {
-  const path = process.env.BOARD_SCREEN_CONFIG ?? notUnderTest(join(homedir(), ".config/board-screen/config.json"), "BOARD_SCREEN_CONFIG")
+  const path = configPath()
   if (!existsSync(path)) throw new Error(`no config at ${path} (README.md shows one)`)
   const c = parse(path) as Partial<Omit<Config, "repos" | "log">> & { repos?: Record<string, RepoEntry>; log?: Partial<LogConfig> }
   if (!c.teams?.length) throw new Error(`${path} names no teams`)
@@ -49,7 +54,25 @@ export function loadConfig(): Config {
   const defaultProfile = c.defaultProfile ?? Object.keys(profiles)[0]!
   const reviewer = c.reviewer ?? (profiles.reviewer ? "reviewer" : defaultProfile)
   if (!profiles[reviewer]) throw new Error(`${path}: reviewer names no profile (${reviewer})`)
-  return { teams: c.teams, profiles, defaultProfile, reviewer, repos, hooks, cwd: tilde(c.cwd ?? "~"), log: readLog(c.log ?? {}, c.teams, path) }
+  return { teams: c.teams, profiles, defaultProfile, reviewer, repos, hooks, cwd: tilde(c.cwd ?? "~"), log: readLog(c.log ?? {}, c.teams, path), testSlots: readSlots(c.testSlots, path) }
+}
+
+/** The config's `testSlots`: a whole number from 1, else the default (about a third of the cores). */
+export function readSlots(n: unknown, path = "the config"): number {
+  if (n === undefined || n === null) return defaultSlots()
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1) throw new Error(`${path}: testSlots isn't a whole number from 1`)
+  return n
+}
+
+/** How many test slots bin/test-slot has (DEV-13285): the config's `testSlots`, read alone, so a
+ *  config that's broken elsewhere, or none (a new machine, another checkout's tests), still queues
+ *  runs, at the default. */
+export function testSlots(): number {
+  try {
+    return readSlots((parse(configPath()) as { testSlots?: unknown }).testSlots)
+  } catch {
+    return defaultSlots()
+  }
 }
 
 /** The config's `log`. Its channel can't be a team's: the log's threads aren't issues. */

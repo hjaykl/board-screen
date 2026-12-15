@@ -173,7 +173,7 @@ export function reviewBrief(o: {
     o.fixOf
       ? `Jacob already approved this work, but it didn't merge: ${o.fixOf}. The worker has fixed that, and your approval merges it without Jacob looking again. So check the fix above all: that it solved the problem, and that resolving it lost or changed nothing of what was approved, or of what is on ${o.base}.`
       : "",
-    "Check it against the issue: does it do what was asked, is it correct, does it break anything, is it tested? Run the project's tests and checks (its README or package scripts say how).",
+    "Check it against the issue: does it do what was asked, is it correct, does it break anything, is it tested? Run the project's tests and checks (its README or package scripts say how): a run that prints `waiting for a test slot (…)` is queued behind others on this machine, so let it wait.",
     o.last
       ? `This is review ${o.round} of ${ROUNDS}. The last review asked for:\n\n${o.last.findings}\n\nThe worker answered:\n\n${o.last.answer}\n\nCheck those were fixed, or soundly declined; raise anything new only if it matters.`
       : "",

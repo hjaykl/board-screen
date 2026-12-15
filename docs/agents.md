@@ -103,6 +103,21 @@ provider's overloaded or rate-limit reply even when it will retry, then `working
 seconds later for the retry; ended at once, the error was posted as the reply, the retry's answer
 came as a second turn, and a reviewer's tab was closed under its retry.
 
+## Test runs
+
+Agents' test runs share the machine's test slots ([config.md](config.md#test-slots)): board-screen's
+`npm test` and `npm run check` wait for one of `testSlots` (3 on the mini) before they start, and say
+so on stderr while they wait:
+
+```
+waiting for a test slot (3 in use: issue-12333, issue-12676, landing)
+```
+
+That is three runs ahead of it, by branch, or the runner's landing: the run is queued, not stuck,
+and starts when one of them ends. The brief says so, and not to pass `--timeout` by hand: with the
+queue the machine isn't loaded past what `npm test`'s own timeout (30 s a test, DEV-12225) allows for, and a test that still
+times out is worth knowing about. Running one file with `bun test test/x.test.ts` doesn't queue.
+
 ## A stopped agent
 
 When an issue's agent isn't running (its tab closed, Rex restarted without it, its session

@@ -220,6 +220,12 @@ test("the brief teaches issue thread and issue new next to issue ready (DEV-1280
   expect(brief.indexOf("ready")).toBeLessThan(brief.indexOf("issue thread"))
 })
 
+test("the brief says a waiting test run is queued, and not to pass --timeout by hand (DEV-13285)", () => {
+  const brief = workerBrief({ issue: { key: "DEV-1", title: "T", body: "" }, replies: [], blockers: [], worktree: null, cli: "/x/bin/issue" })
+  expect(brief).toContain("`waiting for a test slot (…)` is queued")
+  expect(brief).toContain("don't pass `--timeout` by hand")
+})
+
 // ---- a repo it names that isn't there (DEV-9967)
 
 test("repoProblem: none named is fine; a name the config hasn't, or a folder that's gone, says why", () => {

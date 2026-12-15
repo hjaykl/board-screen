@@ -20,7 +20,8 @@
 //   runner.trial-error.json why a new version on trial crashed, for the old runner to report
 // Others keep their own files there: the runner's checkouts (src/checkout.ts: runner/a, runner/b,
 // runner-checkout), a resurrected agent's first message (prompts/), a worktree's setup log
-// (worktrees/<repo>/<branch>.log), start.log, and the message field's history.json (src/field.ts).
+// (worktrees/<repo>/<branch>.log), start.log, the message field's history.json (src/field.ts), and the
+// machine's test slots (test-slots/, src/slots.ts).
 // docs/architecture.md has the whole folder.
 //
 // Starting, stopping and restarting the runner is src/start.ts.

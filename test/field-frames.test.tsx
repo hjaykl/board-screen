@@ -9,7 +9,7 @@ import { History } from "../src/field"
 import type { Config } from "../src/config"
 import { FakeStore, task } from "./fakes"
 
-const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" }, pi: { agent: "pi" } }, defaultProfile: "claude", reviewer: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null } }
+const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" }, pi: { agent: "pi" } }, defaultProfile: "claude", reviewer: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null }, testSlots: 3 }
 
 function filled() {
   const store = new FakeStore([

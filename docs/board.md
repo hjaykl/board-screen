@@ -87,4 +87,4 @@ Labels on a project's root (`vb label <root> prs=on` and so on):
 | `push=true` | a landing on main pushes it to `origin` first (so a refused push lands nothing); a sub-issue lands on its parent's branch when the parent has one (only an agent that worked on the parent itself makes it), which stays local; else on main like any other |
 | `agents=<n>` | how many agents may be at work in the project at once (default 3); the rest wait in Todo, oldest first |
 | `working.limit=<minutes>` | how long an agent's turn may run before it counts as stuck (default 60) |
-| `test=<command>` | the tests a landing runs (`sh -c`, in the worktree); `none` for none. Unset: the repo's `package.json` test script (installing its packages first in a fresh worktree), else `make test`, else no tests, which the thread says |
+| `test=<command>` | the tests a landing runs (`sh -c`, in the worktree); `none` for none. Unset: the repo's `package.json` test script (installing its packages first in a fresh worktree), else `make test`, else no tests, which the thread says. It runs in one of the machine's test slots, ahead of agents' runs waiting ([config.md](config.md#test-slots)) |

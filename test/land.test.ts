@@ -2,11 +2,12 @@
 // an approval with the board faked (no network, no panes).
 import { afterAll, beforeEach, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { land, LandError, tail, testCommand } from "../src/land"
 import { isOn, needsYou, reviewFacts } from "../src/model"
+import { enter, release, tryTake } from "../src/slots"
 import { landedText, notLandedForWorker } from "../src/notes"
 import { Runner } from "../src/runner"
 import { notesWarning } from "../src/actions"
@@ -155,6 +156,20 @@ test("approving a sub-issue lands it on its parent's branch", async () => {
   expect(b.posted.at(-1)?.text).toContain("issue-2 rebased onto issue-1")
   expect(git(repo, "rev-parse", "main")).toBe(main)
   expect(git(repo, "rev-parse", "issue-1")).toBe(git(repo, "rev-parse", "issue-2"))
+})
+
+test("its tests take a test slot ahead of the agents' runs waiting, and give it back (DEV-13285)", async () => {
+  const dir = join(tmp, `slots-${n}`)
+  const agent = enter(dir, "issue-12333", false) // a run that holds the one slot (this process: it runs)
+  expect(tryTake(dir, agent, 1).taken).toBe(true)
+  const waiter = enter(dir, "issue-12676", false) // and one that came before the landing
+  // The tests run in the slot, held by the landing, and a test script's own bin/test-slot runs in it.
+  const p = land({ root, repo, branch: "issue-1", push: false, slots: { dir, n: 1 }, test: `grep -q '"landing"' ${dir}/held-0-*.json && test "$TEST_SLOT_HELD" = 1` })
+  while (!readdirSync(dir).some((f) => f.startsWith("wait-0-"))) await Bun.sleep(10) // the landing waits
+  release(dir, agent)
+  expect(tryTake(dir, waiter, 1).taken).toBe(false) // the landing goes first
+  expect(await p).toMatchObject({ commits: 1 })
+  expect(tryTake(dir, waiter, 1).taken).toBe(true) // and gave it back
 })
 
 test("a missing branch is refused; one with nothing new is already landed, untouched", async () => {

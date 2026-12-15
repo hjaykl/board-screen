@@ -10,7 +10,8 @@
   "reviewer": "pi",
   "repos": { "board-screen": "~/Dev/board-screen" },
   "cwd": "~/Dev",
-  "log": { "channel": "log", "export": "~/Notes/log" }
+  "log": { "channel": "log", "export": "~/Notes/log" },
+  "testSlots": 3
 }
 ```
 
@@ -49,3 +50,29 @@ own links the main checkout's `node_modules` (falling back to `npm ci`).
 The same goes for git's own hooks: the runner runs git (making worktrees, rebasing, pushing) without
 its `BOARD_*`, since a repo whose `core.hooksPath` is a committed folder (husky's `.husky/`) runs
 hooks from the branch.
+
+## Test slots
+
+Heavy test runs share one queue on the machine (DEV-13285): at most `testSlots` run at once, about a
+third of the cores unless the config says (3 on a 10-core mini), at least 1. With ten workers and
+their reviewers each running the whole suite, the tests were the load (a load average of 32–36 on
+10 cores), not the agents, and tests failed on their timeouts only because of it.
+
+`bin/test-slot <command…>` waits for a slot, then runs the command, its output and exit code passed
+through. board-screen's `npm test` and `npm run check` go through it, so every agent's and reviewer's
+run queues without being told; `bun test test/x.test.ts` alone doesn't. The slots are files in the
+state folder's `test-slots/`, so every checkout and worktree shares them. A run whose process is gone
+(killed, crashed) loses its slot to the next one to look, so nothing waits for ever.
+
+A run that has to wait says so once, on stderr, with who holds the slots: the branch each run is on,
+or `landing`:
+
+```
+waiting for a test slot (3 in use: issue-12333, issue-12676, landing)
+```
+
+It then waits its turn, oldest first. The runner's landing goes ahead of everyone waiting, so an
+approval doesn't wait behind agents' runs; its tests run in one slot whatever the repo (its `test`
+label, or what it finds), so a landing in another repo counts against the machine too. A test command
+run inside a slot (`TEST_SLOT_HELD` is set for it, as board-screen's own `npm test` is in its landing)
+doesn't wait for a second one.

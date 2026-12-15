@@ -12,6 +12,8 @@ import { afterFailure, approvedLabels, dropsOf } from "../approval"
 import { land, LandError, tail, type Landed } from "../land"
 import { andList, isOn, parentBranch, type Issue } from "../model"
 import { afterNotLanded, approvedBy, landedLabels, landedText, notLandedForWorker, type Approver } from "../notes"
+import { stateDir } from "../requests"
+import { defaultSlots, slotsDir } from "../slots"
 import { persist } from "../writes"
 import { ISSUE_CLI, waitsForYou, yourReview, type Ctx } from "./context"
 import { clearUp } from "./clear-up"
@@ -99,7 +101,7 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
   try {
     c.log(`landing ${issue.key} (${branch})`)
     const parent = parentBranch(issue) // a sub-issue lands on its parent's branch
-    r = await land({ repo, branch, parent, push: isOn(c.store.projectLabel(project, PUSH)), test: c.store.projectLabel(project, TEST) })
+    r = await land({ repo, branch, parent, push: isOn(c.store.projectLabel(project, PUSH)), test: c.store.projectLabel(project, TEST), slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() } })
   } catch (err) {
     const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
     return notLanded(c, issue, branch, e, by)

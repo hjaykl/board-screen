@@ -55,7 +55,7 @@ export function turns(c: Ctx, now = Date.now()) {
     const his = hisReview(issue) && !c.merging.has(issue.id)
     // A refused start holds for that turn only (DEV-11393), so it's keyed by the turn: Rex's since when
     // this runner first saw it. Not the since now, which moves while the agent works (it's when Rex last
-    // heard from it); a turn goes on while blocked, and is over at done, error or a pane gone.
+    // heard from it); a turn goes on while blocked, and is over at done, an error that lasts, or a pane gone.
     const seen = `${issue.id}:${block}`
     if (state !== "working" && state !== "blocked") c.turnSeen.delete(seen)
     else if (what === "start" && !c.turnSeen.has(seen)) c.turnSeen.set(seen, row?.since ?? "")

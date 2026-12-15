@@ -6,6 +6,12 @@
  *  how long a missing pane takes to count as stuck.) */
 export const TURN_ENDS_AFTER_GONE = 15000
 
+/** How long an agent's error must last to end its turn (DEV-11777). pi says error at a provider's
+ *  overloaded or rate-limit reply even when it will retry: it waits (2, 4, then 8 s by default) and
+ *  says working again for the retry. Ended at once, the turn posted that error as its reply, the
+ *  retry's real reply opened a second turn, and a reviewer's tab was closed under its retry. */
+export const ERROR_SETTLES = 30_000
+
 /** What to do about one agent at a look. `state` is its Rex state (or "gone": no pane), `since`
  *  when Rex last heard from it (set when its state changes, and moved again while it works).
  *   start  it works and no turn is open: open one now
@@ -16,10 +22,13 @@ export function judge(o: { turnAt: string | null; state: string; since?: string;
   const at = Date.parse(o.turnAt)
   if (Number.isNaN(at)) return "end" // a broken label: close it rather than hold the issue working forever
   if (o.state === "gone") return o.now - at > TURN_ENDS_AFTER_GONE ? "end" : null
-  // Done or error set after the turn started. Blocked is a question in the agent's tab (trust, a
-  // permission): the turn goes on once Jacob answers it there.
-  const over = o.state === "done" || o.state === "error"
-  return over && o.since !== undefined && Date.parse(o.since) > at ? "end" : null
+  // Done or error set after the turn started; an error once it has lasted ERROR_SETTLES, since a
+  // retry may follow. Blocked is a question in the agent's tab (trust, a permission): the turn goes
+  // on once Jacob answers it there.
+  if (o.state !== "done" && o.state !== "error") return null
+  const since = o.since !== undefined ? Date.parse(o.since) : NaN
+  if (!(since > at)) return null
+  return o.state === "done" || o.now - since >= ERROR_SETTLES ? "end" : null
 }
 
 /** When a turn the runner opens on seeing the agent work (judge's "start") began: Rex's `since`

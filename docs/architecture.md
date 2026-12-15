@@ -116,7 +116,7 @@ label the board refuses goes back to what it was. `forGood` tells the two kinds 
   reply keeps the thread from saying it twice. A refusal covers what was tried, no more: a turn's
   start refused is that turn's only, so the agent's next turn in the pane still opens. That turn is
   known by Rex's `since` when this runner first saw it working (Rex moves `since` while the agent
-  works; the turn goes on while it's blocked and is over at done, error or its pane gone), which is in
+  works; the turn goes on while it's blocked and is over at done, an error that lasts 30 s, or its pane gone), which is in
   memory too: a runner restarted mid-turn sees a later `since`, tries that start once more, and if
   it's refused again says so a second time.
 - **Not just then** (no answer, a 5xx, a 429, a task someone holds): tried again, by the next look when

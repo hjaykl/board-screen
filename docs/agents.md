@@ -87,12 +87,18 @@ when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread an
 `gt` brings the agent's tab into view: its full TUI is always there.
 
 pi was checked end to end against a real pi (DEV-98): its steps, its last reply, and a message's
-delivery all work as for Claude Code. One difference: Rex never shows pi as working. pi marks each
-message on its screen as a shell prompt (OSC 133), and Rex drops a `working` status at every new
-prompt, so a working pi is listed with no state, then `done`. A turn the runner opens (a start,
-Jacob's message, a resurrect) still shows as working and ends at that done. What pi does on its own
-isn't seen: work typed into its tab opens no turn, so its reply isn't posted, and a pi turn is never
-judged stuck `working`. The fix is in the dotfiles' pi extension (`rex.ts`), not here.
+delivery all work as for Claude Code. Rex shows a working pi as `working` once the dotfiles' pi
+extension (`rex.ts`) has DEV-11712's fix: pi marks each message on its screen as a shell prompt
+(OSC 133), and Rex drops a `working` status at every new prompt, so the extension says `working`
+again after each one. A pi started before that fix (until a `/reload`) is still listed with no
+state while it works: the runner then sees it as idle, so work typed into its tab opens no turn, it
+isn't judged stuck `working`, and a Done one brought back could be cleared up under it. A turn the
+runner opened still ends at its done.
+
+A turn ends at an error only once the error has lasted 30 seconds (DEV-11777). pi says `error` at a
+provider's overloaded or rate-limit reply even when it will retry, then `working` again a few
+seconds later for the retry; ended at once, the error was posted as the reply, the retry's answer
+came as a second turn, and a reviewer's tab was closed under its retry.
 
 ## A stopped agent
 

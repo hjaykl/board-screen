@@ -7,7 +7,7 @@ import { pickSession, sessionOf, type AgentRow } from "../src/agents"
 import { Undelivered } from "../src/deliver"
 import { done, enqueue, failing, FAILING_AFTER, lock, pending, readStatus, runnerPid, takeAnswer, unlock } from "../src/requests"
 import { Runner } from "../src/runner"
-import { judge, openedAt, replyKey } from "../src/turns"
+import { ERROR_SETTLES, judge, openedAt, replyKey } from "../src/turns"
 import { FakeStore, message, project, task, type Labels } from "./fakes"
 import { toStart } from "../src/starting"
 
@@ -26,12 +26,20 @@ test("an agent working with no turn open opens one", () => {
 
 test("a turn ends at done or error set after it started", () => {
   expect(judge({ turnAt: at, state: "done", since: after(1000), now: t + 2000 })).toBe("end")
-  expect(judge({ turnAt: at, state: "error", since: after(1000), now: t + 2000 })).toBe("end")
+  expect(judge({ turnAt: at, state: "error", since: after(1000), now: t + 1000 + ERROR_SETTLES })).toBe("end")
   // the last turn's done, before this one began: still waiting
   expect(judge({ turnAt: at, state: "done", since: after(-1000), now: t + 2000 })).toBeNull()
   expect(judge({ turnAt: at, state: "working", since: after(500), now: t + 2000 })).toBeNull()
   // a question in its tab doesn't end it
   expect(judge({ turnAt: at, state: "blocked", since: after(500), now: t + 2000 })).toBeNull()
+})
+
+test("an error ends a turn only once it has lasted: pi says error before it retries (DEV-11777)", () => {
+  expect(judge({ turnAt: at, state: "error", since: after(1000), now: t + 2000 })).toBeNull()
+  expect(judge({ turnAt: at, state: "error", since: after(1000), now: t + 1000 + ERROR_SETTLES - 1 })).toBeNull()
+  // the last turn's error, before this one began, never ends it
+  expect(judge({ turnAt: at, state: "error", since: after(-1000), now: t + ERROR_SETTLES * 2 })).toBeNull()
+  expect(judge({ turnAt: at, state: "error", now: t + ERROR_SETTLES * 2 })).toBeNull()
 })
 
 test("a turn that ended while the runner was down still ends when it comes back", () => {
@@ -597,8 +605,9 @@ test("a reply the board couldn't take just then keeps its turn open, and the nex
 })
 
 // DEV-98: pi's own screen marks each message as a shell prompt (OSC 133), and Rex drops a `working`
-// status at a new prompt, so Rex lists a working pi with no state at all, then `done` when it
-// finishes. The turn the runner opened is what says it works, and pi's done still ends it.
+// status at a new prompt, so a pi without the dotfiles' fix (DEV-11712, until a /reload) is listed
+// with no state at all while it works, then `done` when it finishes. The turn the runner opened is
+// what says it works, and pi's done still ends it.
 test("a pi turn ends at pi's done, though Rex shows no state while it works", async () => {
   const store = new FakeStore([task("8", { status: "progress", agent: "pi", "rex.block": "block:p", "turn.at": at })])
   let row: AgentRow = { block_id: "block:p", session_id: "s", agent: "pi" }
@@ -609,6 +618,36 @@ test("a pi turn ends at pi's done, though Rex shows no state while it works", as
   row = { ...row, state: "done", since: after(1000) }
   await r.tick()
   expect(store.posted.map((p) => [p.text, p.labels?.author])).toEqual([["DONE 2", "pi"]])
+  expect(store.labels("8")["turn.at"]).toBeUndefined()
+})
+
+// DEV-11777: at an overloaded or rate-limited reply pi says error, waits a few seconds, and says
+// working again for its retry. The turn goes on, and only the retry's reply is posted.
+test("a pi that retries after an error keeps its turn, and posts the retry's reply once", async () => {
+  const store = new FakeStore([task("8", { status: "progress", agent: "pi", "rex.block": "block:p", "turn.at": at })])
+  const now = () => new Date().toISOString()
+  let row: AgentRow = { block_id: "block:p", session_id: "s", agent: "pi", state: "error", since: now() }
+  const r = new Runner(store, CONFIG, stateDir(), undefined, { listAgents: async () => [row], answer: async () => "The real answer.", waits: [] })
+  const look = async () => (await r.tick(), await Bun.sleep(5))
+  await look()
+  expect(store.posted).toEqual([])
+  expect(store.labels("8")["turn.at"]).toBe(at)
+  row = { ...row, state: "working", since: now() }
+  await look()
+  expect(store.labels("8")["turn.at"]).toBe(at)
+  row = { ...row, state: "done", since: now() }
+  await look()
+  expect(store.posted.map((p) => p.text)).toEqual(["The real answer."])
+  expect(store.labels("8")["turn.at"]).toBeUndefined()
+})
+
+test("an error that lasts still ends the turn, with its tab named for the details", async () => {
+  const store = new FakeStore([task("8", { status: "progress", agent: "pi", "rex.block": "block:p", "turn.at": at })])
+  const row: AgentRow = { block_id: "block:p", session_id: "s", agent: "pi", state: "error", since: after(1000) }
+  const r = new Runner(store, CONFIG, stateDir(), undefined, { listAgents: async () => [row], answer: async () => "", waits: [] })
+  await r.tick()
+  await Bun.sleep(5)
+  expect(store.posted.map((p) => p.text)).toEqual(["(the agent stopped with an error; its tab has the details)"])
   expect(store.labels("8")["turn.at"]).toBeUndefined()
 })
 

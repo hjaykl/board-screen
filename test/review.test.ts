@@ -424,6 +424,31 @@ test("the reviewer's approval waits for the worker's turn to end before landing"
   expect(store.posted.at(-1)!.text).toContain("**Approved by the reviewer (your review is off) and merged**")
 })
 
+// DEV-11777: a pi reviewer at an overloaded or rate-limited reply says error, then working for its
+// retry. Its review goes on, its tab stays open, and its verdict is the retry's.
+test("a pi reviewer that retries after an error keeps its review and its tab", async () => {
+  const { Runner } = await import("../src/runner")
+  const { dir, store, config } = setup()
+  const runner = new Runner(store, config, dir, undefined, rex)
+  const now = () => new Date().toISOString()
+  store.relabel("9", { status: "review", review: "agent", reviewer: "reviewer", "review.block": "block:rev1", "review.at": new Date(Date.now() - 5000).toISOString(), "review.round": "1" })
+  const worker = { block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }
+  rows = [worker, { block_id: "block:rev1", session_id: "s", state: "error", since: now(), agent: "pi" }]
+  await runner.tick()
+  await Bun.sleep(5)
+  expect(calls.closed).toEqual([])
+  expect(store.posted).toEqual([])
+  expect(store.dev9["review.block"]).toBe("block:rev1")
+  rows = [worker, { block_id: "block:rev1", session_id: "s", state: "working", since: now(), agent: "pi" }]
+  await runner.tick()
+  rows = [worker, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
+  answers["block:rev1"] = "VERDICT: changes\n- src/a.ts:1 wrong"
+  await runner.tick()
+  await until(() => calls.send.length > 0)
+  expect(store.posted.map((p) => p.labels?.verdict)).toEqual(["changes"])
+  expect(calls.closed).toEqual(["block:rev1"])
+})
+
 test("a hand-off waiting to land still lands when the worker's tab closes mid-turn", async () => {
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")

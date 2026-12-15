@@ -37,6 +37,7 @@ import { asKey, asStatus, parseNeeds, parseOptions } from "./issue-args"
 import { andList, hisReview, inOrder, milestoneKey, milestoneRank, milestoneText, needsYou, NO_MILESTONE, passes, projectOf, repoOf, subIssues, type Issue, type Milestone, type MilestoneRow, type NeedsYou, type Status } from "./model"
 import type { Store } from "./store"
 import { threadMarkdown } from "./thread"
+import { linearNotSetUp } from "./linear-import"
 import { sortTodos, todoWaiters, waitsOnYou } from "./todos"
 import { startOrder } from "./starting"
 import { MILESTONE, REPO, REX_BLOCK, STATUS } from "./labels"
@@ -531,8 +532,7 @@ const rowJson = (r: MilestoneRow) => ({ ...milestoneJson(r.milestone), done: r.d
 
 /** Why Linear can't be read from here: the config has no `linear`, or nothing reads it. */
 function linearUnset(c: Ctx): string | null {
-  if (!c.config.linear) return 'Linear isn\'t set up here: add "linear": { "teams": { "ENG": { "team": "DEV" } } } to the config, and its read-only key to the keychain (docs/linear.md)'
-  return c.linear ? null : "Linear can't be read from here"
+  return linearNotSetUp(c.config) ?? (c.linear ? null : "Linear can't be read from here")
 }
 
 /** What a Needs-you row waits for, as `list --waiting` says it. */

@@ -6,6 +6,7 @@ import { Store } from "./store"
 import { App } from "./ui/app"
 import { Actions } from "./actions"
 import { Watcher } from "./watch"
+import { Linear } from "./linear"
 
 const config = loadConfig()
 const store = new Store(config.teams)
@@ -18,4 +19,6 @@ try {
 }
 watcher.start()
 const renderer = await createCliRenderer({ exitOnCtrlC: false })
-createRoot(renderer).render(<App store={store} watcher={watcher} actions={new Actions(store, watcher)} config={config} />)
+// Linear is read (its key from the keychain) only when I first imports (DEV-13114).
+let linear: Linear | null = null
+createRoot(renderer).render(<App store={store} watcher={watcher} actions={new Actions(store, watcher)} config={config} linear={() => (linear ??= new Linear())} />)

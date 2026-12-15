@@ -16,6 +16,11 @@ import type { LinearComment, LinearIssue, LinearIssueRef } from "./linear"
 import { isBranchName, type Team } from "./model"
 import { labelFits, LINEAR, LINEAR_BRANCH, LINEAR_ID } from "./labels"
 
+/** Why an import can't start: the config has no `linear` (`issue linear`, the screen's I, DEV-13114). */
+export function linearNotSetUp(config: { linear?: LinearConfig }): string | null {
+  return config.linear ? null : 'Linear isn\'t set up here: add "linear": { "teams": { "ENG": { "team": "DEV" } } } to the config, and its read-only key to the keychain (docs/linear.md)'
+}
+
 /** What Linear is asked for, from what Jacob typed or pasted (`issue linear`, the screen's key): a
  *  Linear link, a UUID or a key (ENG-482) as it is; anything else with a key in it (a branch name,
  *  `jacob/eng-482-fix-checkout`, `eng-482/fix`, `jacob-eng-482-fix`) as the first key in it,

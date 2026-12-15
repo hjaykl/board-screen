@@ -20,7 +20,7 @@ import { askedNote } from "../review"
 import { stuckText } from "../stuck"
 import { verdictMark } from "../events"
 import type { Store } from "../store"
-import { noSubIssue, type Actions } from "../actions"
+import { noSubIssue, type Actions, type LinearReader } from "../actions"
 import type { Watcher } from "../watch"
 import { BOLD, fit, t, wrap } from "./theme"
 import { command, tooLong } from "../field"
@@ -29,12 +29,13 @@ import { useField } from "./field"
 import { HEAD, MSG, TITLE, copiedNote, copyText, selectionText } from "./copy"
 import { Board, ProjectHead, projectHeadLines, Tabs } from "./board"
 import { Home, noteLine, runnerMark, type Note, type ReviewRow } from "./home"
-import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, FinishTodo, Help, LOG_FIELD, LogField, MilestonePicker, NEW_ISSUE, NewIssue, NewTodo, Picker, SearchField } from "./overlays"
+import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, FinishTodo, Help, LinearImport, LOG_FIELD, LogField, MilestonePicker, NEW_ISSUE, NewIssue, NewTodo, Picker, SearchField } from "./overlays"
 import { hintLine, hints, lookup, press, type Action, type KeyEvent, type MapName, type ThreadAt } from "./keys"
 import { Thread } from "./thread"
 import { useBoard } from "./use-board"
 import { useFilter } from "./use-filter"
 import { useHomeSelection } from "./use-home"
+import { useLinearImport } from "./use-linear"
 import { useLog } from "./use-log"
 import { useMilestonePick } from "./use-milestone"
 import { useThreadFocus } from "./use-thread"
@@ -51,8 +52,8 @@ const THREAD_ROWS = 8
 const SPLIT_ROWS = BOARD_ROWS + 1 + THREAD_ROWS
 
 /** `clipboard` puts copied text on the clipboard, `openUrl` opens a link (tests pass their own); true
- *  if it took it. */
-export function App({ store, watcher, actions, config, history, clipboard, openUrl }: { store: Store; watcher: Watcher; actions: Actions; config: Config; history?: History; clipboard?: (text: string) => boolean; openUrl?: (url: string) => boolean }) {
+ *  if it took it. `linear` reads Linear for I (DEV-13114); without it, I says Linear can't be read. */
+export function App({ store, watcher, actions, config, history, clipboard, openUrl, linear }: { store: Store; watcher: Watcher; actions: Actions; config: Config; history?: History; clipboard?: (text: string) => boolean; openUrl?: (url: string) => boolean; linear?: () => LinearReader }) {
   useSyncExternalStore(store.subscribe, () => store.version)
   useSyncExternalStore(watcher.subscribe, () => watcher.version)
   const renderer = useRenderer()
@@ -141,6 +142,17 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   useEffect(sawAnswer, [reading])
   const logger = useLog({ store, log: config.log, field: logField, setNote, setMode })
   const mpick = useMilestonePick({ actions, byId, setNote, setMode })
+  const importer = useLinearImport({
+    actions,
+    config,
+    linear,
+    busy,
+    setNote,
+    setMode,
+    ask: (text, yes) => (setAsk({ text, yes }), setMode("confirm")),
+    open: (i) => go({ kind: "thread", id: i.id }),
+    clearErr: () => clearErr(),
+  })
   const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness, hide: threadIssue ? notFor(threadIssue) : [] }, history)
 
   const go = (v: View) => setStack((s) => [...s, v])
@@ -587,6 +599,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
       } else if (homeProject) go({ kind: "board", project: homeProject.project.slug, tab: "board" })
     },
     newIssue: () => startNew(),
+    importLinear: () => (field.current?.blur(), importer.start()),
     newTodo: () => (field.current?.blur(), todos.start()),
     finishTodo: () => todos.startFinish(homeTodo),
     allTodos: todos.toggleAll,
@@ -682,6 +695,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     logEditor: () => void editField(logField),
     closeLog: () => setMode("normal"),
     closeTodo: () => setMode("normal"),
+    closeLinear: importer.cancel,
     closeFinish: todos.cancelFinish,
     pickDown: () => setPick((p) => p && { ...p, at: Math.min(profiles.length - 1, p.at + 1) }),
     pickUp: () => setPick((p) => p && { ...p, at: Math.max(0, p.at - 1) }),
@@ -755,6 +769,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     if (mode === "new") newField.current?.focus()
     if (mode === "log") logField.current?.focus()
     if (mode === "todo") todos.newField.current?.focus()
+    if (mode === "linear") importer.field.current?.focus()
     if (mode === "finish") todos.finishField.current?.focus()
     if (mode === "blockers") blockField.current?.focus()
     if (mode === "search") {
@@ -840,7 +855,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // stays whole while they change it.
   const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, filt.values(filt.field).length) : 0
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
-  const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" ? NEW_ISSUE : mode === "log" ? LOG_FIELD : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : mode === "milestone" ? 1 + mpick.choices.length : 0
+  const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" || mode === "linear" ? NEW_ISSUE : mode === "log" ? LOG_FIELD : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : mode === "milestone" ? 1 + mpick.choices.length : 0
   const bodyH = height - 1 - footerH - (head ? projectHeadLines(headRows) : 0) - (row ? 1 : 0) - overlayH
   // An issue's milestone as its thread's header shows it (DEV-13974): its name, or its slug marked
   // unknown when its project doesn't define it; a sub-issue's comes from its parent.
@@ -934,6 +949,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
         {mode === "todo" ? (
           <NewTodo field={todos.newField} team={todos.place().team.key} project={todos.place().project} from={todos.place().from?.key ?? null} onSubmit={() => void todos.create()} />
         ) : null}
+        {mode === "linear" ? <LinearImport field={importer.field} onSubmit={() => void importer.submit()} /> : null}
         {mode === "finish" && todos.finishing ? (
           <FinishTodo field={todos.finishField} todo={todos.finishing} waiting={todos.waitingKeys(todos.finishing.id)} width={width} onSubmit={() => void todos.finish()} />
         ) : null}

@@ -24,6 +24,16 @@ link, a UUID, a key, or anything with a key in it (`jacob/eng-482-fix-checkout`,
 first key found (`linearKeyOf`). It reads the issue first, so a Linear that can't be read (no key, no
 such issue, a key that can't see its team) changes nothing.
 
+**In the screen**, `I` on the board or the backlog (`src/ui/use-linear.ts`, DEV-13114) opens a
+one-line field for the key or link, a paste being the usual case; enter imports it into Backlog
+(`issue linear`'s defaults: the team and project come from the config's map, not from the board on
+screen) and opens its thread, with what the import said on the bottom line. An issue imported already
+opens the same way. A closed import's question is asked on the bottom line, `y` making the follow-up.
+When Linear refuses, the bottom line says why and the field keeps what was typed. After esc, an answer
+still on its way is a note, and the screen stays where Jacob went. With no `linear` in the config, `I`
+says so and opens nothing. The screen reads Linear itself, with the keychain key, read on the first `I`
+(`src/main.tsx`). `--with-subs`, `--parent` and `--status todo` are the command's only.
+
 It makes a board issue (`src/linear-import.ts`):
 
 - **Where**: Backlog, unless `--status todo`. Its team: `--team`, else the config's map for the

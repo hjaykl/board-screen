@@ -103,6 +103,7 @@ export const KEYS = [
       { id: "split", label: "s", does: "the stacked split: board above, thread below", on: "boardview", hint: ({ split }) => (split ? "s zoom" : "s split"), keys: { s: "split" } },
       { id: "panes", label: "tab", does: "switch between the split's panes", on: "boardview", hint: ({ split }) => (split ? "tab thread" : null), keys: { tab: "panes" } },
       { id: "board.new", label: "c", does: "new issue (in the Backlog tab, a backlog issue)", hint: ({ split }) => (split ? null : "c new"), keys: { c: "newIssue" } },
+      { label: "I", does: "import a Linear issue from its key or link, into Backlog, and open its thread (one imported already opens)", keys: { I: "importLinear" } },
       { id: "fold", label: "zo zc za", does: "open, close, toggle a parent's sub-issues", hint: "za fold", keys: { zo: "foldOpen", zc: "foldClose", za: "foldToggle" } },
       { label: "zR zM", does: "open all, close all", keys: { zR: "foldAll", zM: "foldNone" } },
       { label: "u", does: "in a project's view: the keeper writes its update now", keys: { u: "keeper" } },
@@ -189,6 +190,14 @@ export const KEYS = [
     rows: [
       { id: "todo.create", label: "enter", does: "make it", hint: "enter makes it" },
       { id: "todo.cancel", label: "esc", does: "cancel", hint: "esc cancel", keys: { escape: "closeTodo" } },
+    ],
+  },
+  {
+    // I: a Linear issue's key or link (DEV-13114).
+    map: "linear",
+    rows: [
+      { id: "linear.import", label: "enter", does: "import it", hint: "enter imports it" },
+      { id: "linear.cancel", label: "esc", does: "cancel", hint: "esc cancel", keys: { escape: "closeLinear" } },
     ],
   },
   {
@@ -369,6 +378,7 @@ const LINES: Record<Line, readonly (string | { say: string })[]> = {
   log: ["log.post", "log.kind", "log.editor", "log.cancel"],
   todo: [{ say: "end with due 2026-12-20, today or tomorrow for a date" }, "todo.create", "todo.cancel"],
   finish: [{ say: "a note, if you like" }, "finish.done", "finish.cancel"],
+  linear: [{ say: "paste a link, or type ENG-482" }, "linear.import", "linear.cancel"],
   pick: ["pick.choose", "pick.assign", "pick.cancel"],
   blockers: [{ say: "type to search" }, "blockers.choose", "blockers.toggle", "blockers.done"],
   milestone: ["milestone.choose", "milestone.set", "milestone.cancel"],
@@ -409,7 +419,7 @@ export function hintLine(line: Line, split = false): string {
  *  selected row is a to-do. */
 export function hints(view: View, mode: Mode, split: boolean, focusThread: boolean, changes = false, at: ThreadAt = "other", todo = false): string {
   if (mode === "insert") return hintLine(changes ? "changes" : "insert")
-  if (mode === "new" || mode === "log" || mode === "pick" || mode === "blockers" || mode === "milestone" || mode === "search" || mode === "filter" || mode === "todo" || mode === "finish") return hintLine(mode)
+  if (mode === "new" || mode === "log" || mode === "pick" || mode === "blockers" || mode === "milestone" || mode === "search" || mode === "filter" || mode === "todo" || mode === "finish" || mode === "linear") return hintLine(mode)
   if (view.kind === "home") return hintLine(todo ? "home.todo" : "home")
   if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)

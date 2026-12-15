@@ -90,6 +90,7 @@ import { forGood, persist, WAITS, whyOf, WriteError } from "./writes"
 import { ASKED, asks, goneFrom, STUCK, STUCK_AT, STUCK_MSG, stuckLabels, stuckNow, workingLimit } from "./stuck"
 import { judge, openedAt, replyKey, TURN } from "./turns"
 import * as worktrees from "./worktrees"
+import { message, send, toAgent } from "./runner/messages"
 import { ASKED_TO, Ctx, defaultDeps, ISSUE_CLI, onceStarted, refusal, WAITING, waitsForYou, yourReview, type RunnerConfig, type RunnerDeps } from "./runner/context"
 
 export type { RunnerDeps }
@@ -422,7 +423,7 @@ export class Runner {
     if (v.verdict === "approve" && v.findings && worker && this.c.rows.has(worker)) {
       try {
         await this.c.label(issue.id, { [TURN]: now, [TURN_NOTE]: now })
-        await this.toAgent(worker, approvalNoteForWorker(reviewer, round, v.findings, ISSUE_CLI, this.filedIn(issue)))
+        await toAgent(this.c, worker, approvalNoteForWorker(reviewer, round, v.findings, ISSUE_CLI, this.filedIn(issue)))
         this.c.log(`sent ${issue.key}'s approval note to its agent`)
       } catch (err) {
         await this.c.label(issue.id, {}, [TURN, TURN_NOTE])
@@ -441,7 +442,7 @@ export class Runner {
     await this.c.label(issue.id, { status: "progress", "review.fix": "1", [TURN]: now }, ["review", "review.block", "review.at", ...WAITING])
     await close()
     try {
-      await this.toAgent(worker!, findingsForWorker(reviewer, round, v.findings, ISSUE_CLI))
+      await toAgent(this.c, worker!, findingsForWorker(reviewer, round, v.findings, ISSUE_CLI))
       this.c.log(`sent ${issue.key}'s findings to its agent`)
     } catch (err) {
       this.c.fail(`couldn't send ${issue.key}'s findings to its agent, so they're yours: ${(err as Error).message}`)
@@ -698,7 +699,7 @@ export class Runner {
     if (!running) return this.c.label(issue.id, { ...set, ...waitsForYou(now) }, unset)
     await this.c.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING])
     try {
-      await this.toAgent(worker!, notLandedForWorker(issue.key, branch, parentBranch(issue) ?? "main", e, ISSUE_CLI, stands))
+      await toAgent(this.c, worker!, notLandedForWorker(issue.key, branch, parentBranch(issue) ?? "main", e, ISSUE_CLI, stands))
       this.c.log(`sent ${issue.key}'s merge error to its agent`)
     } catch (err) {
       this.c.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)
@@ -726,55 +727,13 @@ export class Runner {
       if (back) return this.resurrect(issue, this.c.repoOf(issue))
       throw new Error(`${issue.key}'s agent isn't running`)
     }
-    // A /command is pasted unchecked: the agent's transcript keeps it in a form of its own.
     if (req.kind !== "send" && req.kind !== "command") throw new Error(`no request ${(req as { kind: string }).kind}`) // a newer version's: refused, not sent as a message
-    if (req.kind === "command") return void this.toAgent(block, req.text, { check: false }).catch((err) => this.c.fail(`couldn't send ${issue.key} ${req.text}: ${(err as Error).message}`))
-    // A message opens a turn first, so the turn's end is after it. Delivering waits while someone
-    // types in the agent's prompt: not something the runner's looks wait on.
-    // To a Done issue's agent (still there: not cleared up yet), its answer is Jacob's to read, and
-    // what kept it from being cleared up is judged afresh after it.
-    const after = issue.status === "done"
-    try {
-      await this.c.label(issue.id, { [TURN]: new Date().toISOString(), ...(after ? { [BACK]: "yes" } : {}) }, after ? [LEFTOVER, LEFTOVER_AT] : [])
-    } catch (err) {
-      return this.undelivered(issue, `the board couldn't be told its turn started (${whyOf(err)})`) // nobody would wait for the answer
-    }
-    void this.message(issue, block, req).catch((err) => this.c.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
-  }
-
-  /** Sends `text` to the agent in `block` and checks it arrived (src/deliver.ts): after every
-   *  message already queued for that pane, so two never go in together. */
-  private toAgent(block: string, text: string, o?: { check?: boolean }): Promise<void> {
-    const row = this.c.rows.get(block)
-    if (!row) return Promise.reject(new Error(`no agent runs in ${block}`))
-    const job = (this.c.sends.get(block) ?? Promise.resolve()).catch(() => {}).then(() => this.c.deps.deliver(row, text, o))
-    this.c.sends.set(block, job)
-    void job.catch(() => {}).finally(() => this.c.sends.get(block) === job && this.c.sends.delete(block))
-    return job
+    return send(this.c, issue, block, req)
   }
 
   /** Every message being delivered, done (for tests). */
   async delivered() {
     while (this.c.sends.size) await Promise.allSettled(this.c.sends.values())
-  }
-
-  /** Jacob's message to an issue's agent, its turn already open. One that doesn't arrive closes the
-   *  turn again, and the thread says why (DEV-832). */
-  private async message(issue: Issue, block: string, req: Extract<Request, { kind: "send" }>) {
-    try {
-      await this.toAgent(block, req.text)
-    } catch (err) {
-      await this.undelivered(issue, err instanceof Undelivered ? err.message : `the send failed (${(err as Error).message})`)
-      return this.c.label(issue.id, {}, [TURN])
-    }
-    this.c.log(`sent ${issue.key} a message`)
-    if (req.upto) await this.c.label(issue.id, { [SENT_UPTO]: req.upto }).catch((err) => this.c.fail(`sent ${issue.key} a message, but if its agent is brought back it's told it again: ${whyOf(err)}`))
-  }
-
-  /** Jacob's message didn't reach the agent: the runner's error and the thread say why. */
-  private async undelivered(issue: Issue, why: string) {
-    this.c.fail(`couldn't deliver ${issue.key} a message: ${why}`)
-    await this.c.note(issue, `Couldn't deliver your message: ${why}. Send it again.`, { author: "runner", kind: "undelivered" })
   }
 
   /** The issue an agent's request is about: the one whose agent runs in its pane (with `reviewer`,
@@ -1085,7 +1044,7 @@ export class Runner {
       this.c.catchUps.delete(id)
       if (!missed.length) continue
       const text = missed.map((m) => m.text.trim()).join("\n\n")
-      void this.message(issue, block, { kind: "send", issue: id, text, upto: missed.at(-1)!.id }).catch((err) => this.c.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
+      void message(this.c, issue, block, { kind: "send", issue: id, text, upto: missed.at(-1)!.id }).catch((err) => this.c.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
       this.c.log(`sent ${issue.key}'s agent ${missed.length} message${missed.length === 1 ? "" : "s"} written while it came back`)
     }
   }

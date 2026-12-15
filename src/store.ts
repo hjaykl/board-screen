@@ -66,35 +66,47 @@ export class Store {
     void this.follow()
   }
 
-  /** A project's milestones (DEV-13974): the replies in its thread labelled kind=milestone. The board
-   *  can't find replies by label, so the thread is read whole, a page at a time; the feed keeps them
-   *  current after. One that can't be read is said (readError), not fatal: the screen still opens,
-   *  its milestones missing until it's read again. */
+  /** A project's milestones (DEV-13974): the replies in its thread labelled kind=milestone, and its
+   *  update, the latest reply that isn't one and isn't deleted (the board's own `last` may be a
+   *  milestone). The board can't find replies by label, so the thread is read whole, a page at a time,
+   *  and taken only once it all came: one that can't be read is said (readError), not fatal, and leaves
+   *  what was held (the board's `last`, unless that is a milestone) rather than half a thread. */
   private async loadMilestones(root: MessageView, last: MessageView | null = this.lastReply.get(root.id) ?? null) {
+    const all: MessageView[] = []
     try {
-      this.lastReply.delete(root.id) // the thread's own latest that isn't a milestone, read below
       for (let after = root.id; ; ) {
         const page = (await this.team.thread(root.id, { after, limit: THREAD_PAGE })).replies
-        for (const m of page) this.keepReply(m)
+        all.push(...page)
         if (page.length < THREAD_PAGE) break
         after = page.at(-1)!.id
       }
     } catch (err) {
-      if (last && !this.lastReply.has(root.id)) this.lastReply.set(root.id, last)
+      if (last?.labels?.[KIND] === KINDS.milestone) this.lastReply.delete(root.id)
       this.readError = `couldn't read the milestones of ${root.labels?.[PROJECT] ?? `#${root.id}`}: ${(err as Error).message}`
+      return
     }
+    let update: MessageView | null = null
+    for (const m of all) {
+      if (m.labels?.[KIND] === KINDS.milestone || this.milestoneReplies.has(m.id)) newest(this.milestoneReplies, [m])
+      else if (!m.deleted && (!update || update.createdAt <= m.createdAt)) update = m
+    }
+    if (update) this.lastReply.set(root.id, update)
+    else this.lastReply.delete(root.id)
   }
 
   /** A reply the board gave, in a project's thread: a milestone (or a reply that was one: its labels
    *  may have changed) is kept; any other is the project's update when it's the latest. A milestone is
-   *  never the update: Home and the project's head would show its name as news. */
+   *  never the update: Home and the project's head would show its name as news. A deleted reply
+   *  replaces only itself (the update was deleted: none shows until the next load finds the one
+   *  before), never a live update. */
   private keepReply(m: MessageView) {
     if (m.re === null) return
     const root = this.roots.get(m.re)
     if (root?.labels?.[KIND] !== KINDS.project) return
     if (m.labels?.[KIND] === KINDS.milestone || this.milestoneReplies.has(m.id)) return void newest(this.milestoneReplies, [m])
     const had = this.lastReply.get(m.re)
-    if (!had || had.createdAt <= m.createdAt) this.lastReply.set(m.re, m)
+    if (m.deleted) return void (had?.id === m.id && this.lastReply.set(m.re, m))
+    if (!had || had.deleted || had.createdAt <= m.createdAt) this.lastReply.set(m.re, m)
   }
 
   private async follow() {
@@ -446,6 +458,17 @@ export class Store {
     const r = root ? this.roots.get(root) : undefined
     if (r) await this.loadMilestones(r)
     this.changed()
+  }
+
+  /** Posts a milestone's reply in a project's thread (`issue milestone new`, DEV-13974), once per
+   *  `key`. When the reply that key made was deleted (a milestone made, deleted by hand, made again),
+   *  the board hands that one back: a fresh one is posted then, keyed after the deleted one, as
+   *  startDay does for the log (DEV-12668). Throws a WriteError. */
+  async postMilestone(root: string, text: string, labels: Record<string, string>, key: string): Promise<MessageView> {
+    let m = await this.reply(root, text, labels, key)
+    for (let n = 0; m.deleted && n < DAY_RESTARTS; n++) m = await this.reply(root, text, labels, `${key}-after-${m.id}`)
+    if (m.deleted) throw new WriteError("couldn't make the milestone", new Error("its reply was deleted each time it was made"))
+    return m
   }
 
   /** A project's root, by its slug; null when there's no such project. */

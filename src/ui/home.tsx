@@ -240,7 +240,7 @@ export function Home({ needs, alerts = [], waited = [], todos = [], todoCount = 
         const mark = r.youCount ? { s: `● ${r.youCount} you`, c: t.you } : r.working ? { s: `${SPIN[frame % SPIN.length]} ${r.working}`, c: t.working } : { s: "", c: t.dim }
         // Its current milestone and how far it is (DEV-13974), after the marks, in what the line has left.
         const goalW = w - 1 - 30 - 8 - MARK_W
-        const goal = r.milestone && goalW >= 8 ? fit(milestoneText(r.milestone), goalW) : ""
+        const goal = r.milestone && goalW >= 8 ? milestoneText(r.milestone, { width: goalW }) : ""
         return (
           <box key={r.project.id} flexDirection="column" height={2} backgroundColor={on ? t.selBg : undefined}>
             <box flexDirection="row" height={1}>

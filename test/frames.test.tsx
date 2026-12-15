@@ -2108,3 +2108,37 @@ test("the filter row narrows by milestone: the project's in order, then no miles
   expect(picker).toContain("Show which milestone?")
   expect(picker).toMatch(/Setup[\s\S]*Work laptop[\s\S]*Release[\s\S]*typo ✕ unknown[\s\S]*no milestone/)
 })
+
+test("a long milestone name is cut, never its progress, on Home, the project's line and the picker (DEV-13974 review 1)", async () => {
+  const long = () => {
+    const made = withMilestones()
+    made.store.put(message("51", "1", "PR flow on the work laptop, end to end\nDone when: it runs", { kind: "milestone", milestone: "work-laptop", order: "2" }, { createdAt: ago(3 * HOUR) }))
+    return made
+  }
+  const home = await frame(80, 20, [], long())
+  console.log(home)
+  expect(home).toMatch(/◆ PR flow on the[^·\n]*… · 0\/2/)
+  const view = await frame(80, 20, ["j", "j", "return"], long())
+  console.log(view)
+  expect(view).toMatch(/✓ Setup · 1\/1 {3}◆ PR flow on the work laptop, end to end · 0\/2/)
+  const narrow = await frame(60, 20, ["j", "j", "return"], long())
+  console.log(narrow)
+  expect(narrow).toMatch(/◆ PR flow[^·\n]*… · 0\/2/)
+  expect(narrow).not.toContain("Release") // what comes after a cut one goes
+  const picker = await frame(40, 24, ["b", "M"], long())
+  console.log(picker)
+  expect(picker).toMatch(/◆ PR flow[^·\n]*… · 0\/2/)
+})
+
+test("at 80 columns, a milestone filter and a search keep the search's count whole (DEV-13974 review 1)", async () => {
+  // All issues, milestone Work laptop (f, l three times, j j), then / e.
+  const f = await frame(80, 24, ["b", "f", "l", "l", "l", "j", "j", "return", "/", "e", "return"], withMilestones())
+  console.log(f)
+  expect(f).toMatch(/milestone Work laptop \(Board…?[^\n]*\/ e {2}2 found/)
+  expect(f).toContain("Write the README")
+  expect(f).not.toContain("Empty states")
+  // In a project too, where the project is set as well.
+  const p = await frame(80, 24, ["j", "j", "return", "f", "l", "l", "l", "j", "j", "return", "/", "e", "return"], withMilestones())
+  console.log(p)
+  expect(p).toMatch(/project Board screen · milestone Work laptop[^\n]*\/ e {2}2 found/)
+})

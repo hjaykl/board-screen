@@ -99,7 +99,7 @@ export function MilestonePicker(p: { issue: Issue; project: string; choices: Mil
           <text key={c.slug ?? ""} bg={on ? t.selBg : undefined}>
             <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
             <span fg={t.accent}>{mine ? "● " : "  "}</span>
-            <span fg={c.row ? t.text : t.dim}>{fit(c.row ? milestoneText(c.row) : "no milestone", p.width - 6)}</span>
+            <span fg={c.row ? t.text : t.dim}>{c.row ? milestoneText(c.row, { width: p.width - 6 }) : "no milestone"}</span>
           </text>
         )
       })}
@@ -136,32 +136,42 @@ export function BlockerPicker(p: { field: React.RefObject<TextareaRenderable | n
   )
 }
 
-/** The board view's one header row: team, project and repo (each "all" unless set), and the search
- *  with how many it found. `focus`: the field f is changing. */
+/** The board view's one header row: team, project, repo and milestone (each "all" unless set), and
+ *  the search with how many it found. `focus`: the field f is changing. The count is what the search
+ *  is for, so it is made room for first (DEV-13974 review 1: a fourth field squeezed it to `1…` at 80
+ *  columns): fields left at all go (the one f is on stays), then the values shorten to 12, and only
+ *  then is the search's own text cut, never its count. */
 export function FilterRow(p: { filter: Filter; names: (f: FilterField) => string; focus: FilterField | null; searching: boolean; found: number; elsewhere: number; tab: Tab; width: number }) {
   const q = p.filter.query.trim()
   const other = p.tab === "backlog" ? "on the board" : "in the backlog"
-  const right = q || p.searching ? `/ ${q}${q ? `  ${p.found} found${p.elsewhere ? ` · ${p.elsewhere} ${other}` : ""}` : ""}` : ""
-  const leftW = FILTER_FIELDS.reduce((n, f, k) => n + (k ? 3 : 0) + f.length + 1 + Bun.stringWidth(fit(p.names(f), 24)), 0)
+  const count = q ? `  ${p.found} found${p.elsewhere ? ` · ${p.elsewhere} ${other}` : ""}` : ""
+  const want = q || p.searching ? Bun.stringWidth(`/ ${q}${count}`) : 0
+  const widthOf = (fields: readonly FilterField[], nameW: number) => fields.reduce((n, f, k) => n + (k ? 3 : 0) + f.length + 1 + Bun.stringWidth(fit(p.names(f), nameW)), 0)
+  const setOnly = FILTER_FIELDS.filter((f) => p.filter[f] || p.focus === f)
+  const fits = (fields: readonly FilterField[], nameW: number) => !want || widthOf(fields, nameW) + 2 + want <= p.width
+  const [fields, nameW] = fits(FILTER_FIELDS, 24) ? [FILTER_FIELDS, 24] : fits(setOnly, 24) ? [setOnly, 24] : [setOnly, 12]
+  const leftW = widthOf(fields, nameW)
+  const room = Math.max(0, p.width - leftW - 2)
+  const right = !want ? "" : want <= room ? `/ ${q}${count}` : Bun.stringWidth(count) + 4 <= room ? `/ ${fit(q, room - 2 - Bun.stringWidth(count))}${count}` : fit(`/ ${q}${count}`, room)
   return (
     <box height={1} flexDirection="row" flexShrink={0}>
       <text flexShrink={0} selectable={false}>
-        {FILTER_FIELDS.map((f, k) => {
-          const set = p.filter[f] !== null
+        {fields.map((f, k) => {
+          const set = !!p.filter[f]
           const on = p.focus === f
           return (
             <span key={f}>
               <span fg={t.faint}>{k ? " · " : ""}</span>
               <span fg={on ? t.accent : t.dim}>{`${f} `}</span>
               <span fg={on ? t.accent : set ? t.text : t.dim} bg={on ? t.selBg : undefined} attributes={set || on ? BOLD : 0}>
-                {fit(p.names(f), 24)}
+                {fit(p.names(f), nameW)}
               </span>
             </span>
           )
         })}
       </text>
       <box flexGrow={1} />
-      <text fg={p.searching ? t.accent : t.text} flexShrink={0} selectable={false}>{fit(right, Math.max(0, p.width - leftW - 2))}</text>
+      <text fg={p.searching ? t.accent : t.text} flexShrink={0} selectable={false}>{right}</text>
     </box>
   )
 }

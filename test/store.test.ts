@@ -304,6 +304,38 @@ for (const [name, world] of Object.entries(boards))
       expect(w.store.readError).toBeNull()
     })
 
+    test("a deleted reply never blanks a project's update on load, a deleted milestone included (DEV-13974 review 1)", async () => {
+      const w = world()
+      const del = async (re: string, id: string) => {
+        if (w.fake) w.fake.replies.set(re, w.fake.replies.get(re)!.map((r) => (r.id === id ? { ...r, deleted: true, labels: {}, text: "" } : r)))
+        else await w.team.delete(id)
+      }
+      const p = await w.team.post("dev", { text: "Board", labels: { kind: "project", project: "board" } })
+      await w.team.reply(p.id, "the update")
+      const ms = await w.team.reply(p.id, { text: "Gone", labels: { kind: "milestone", milestone: "gone", order: "1" } })
+      const later = await w.team.reply(p.id, "a later note")
+      await del(p.id, later.id)
+      await del(p.id, ms.id)
+      await w.store.load()
+      expect(w.store.projects()[0]!.update).toBe("the update")
+      expect(w.store.milestones()).toEqual([])
+    })
+
+    test("a milestone made again after its reply was deleted is made afresh, not reported made (DEV-13974 review 1)", async () => {
+      const w = world()
+      const p = await w.team.post("dev", { text: "Board", labels: { kind: "project", project: "board" } })
+      await w.store.load()
+      const first = await w.store.postMilestone(p.id, "First", { kind: "milestone", milestone: "first", order: "1" }, "milestone-board-first")
+      if (w.fake) w.fake.replies.set(p.id, w.fake.replies.get(p.id)!.map((r) => (r.id === first.id ? { ...r, deleted: true, labels: {}, text: "" } : r)))
+      else await w.team.delete(first.id)
+      const again = await w.store.postMilestone(p.id, "First", { kind: "milestone", milestone: "first", order: "1" }, "milestone-board-first")
+      expect(again.id).not.toBe(first.id)
+      expect(again.deleted).toBe(false)
+      const fresh = w.fake ? w.store : Object.assign(new Store([DEV, HOME]), { team: w.team })
+      if (!w.fake) await fresh.load()
+      expect(inOrder(fresh.milestones(), "board").map((m) => m.name)).toEqual(["First"])
+    })
+
     test("the log: a day's entries are read past one page", async () => {
       const w = world()
       for (let n = 0; n < 205; n++) await w.store.logEntry("log", "2026-12-15", `entry ${n}`, { entry: "note" })

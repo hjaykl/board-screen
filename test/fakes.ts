@@ -209,7 +209,7 @@ export class FakeBoard implements Client {
     const o = typeof input === "string" ? { text: input } : input
     checkLabels(o.labels)
     const had = o.id ? this.keys.get(`reply ${o.id}`) : undefined
-    if (had) return had
+    if (had) return this.replies.get(had.re!)?.find((r) => r.id === had.id) ?? had // as it is now: deleted since, the board gives its tombstone
     this.root(id)
     const m = message(String(this.nextId++), id, o.text, o.labels, { createdAt: new Date().toISOString() })
     this.replies.set(id, [...(this.replies.get(id) ?? []), m])

@@ -361,12 +361,13 @@ export class Actions {
     if ("refused" in moved) return moved
     const labels = { [KIND]: KINDS.milestone, [MILESTONE]: slug, [ORDER]: String(orders.get(slug)), ...(target ? { [TARGET]: target } : {}) }
     try {
-      await this.store.reply(root, milestoneText(title, draft.doneWhen), labels, `milestone-${project}-${slug}`)
+      await this.store.postMilestone(root, milestoneText(title, draft.doneWhen), labels, `milestone-${project}-${slug}`)
     } catch (err) {
       return { refused: `the milestone wasn't made: ${whyOf(err)}` }
     }
     const made = inOrder(this.store.milestones(), project).find((m) => m.slug === slug)
-    return { text: `made the milestone ${title} (${slug}) in ${project}${target ? `, aiming for ${target}` : ""}`, ...(made ? { milestone: made } : {}) }
+    if (!made) return { refused: `the milestone wasn't made: the board took the reply, but it isn't one of ${project}'s milestones` }
+    return { text: `made the milestone ${title} (${slug}) in ${project}${target ? `, aiming for ${target}` : ""}`, milestone: made }
   }
 
   /** Changes a milestone (`issue milestone edit`): its name or "done when" line (its reply's text), its

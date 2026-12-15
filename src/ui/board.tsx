@@ -43,7 +43,8 @@ export function ProjectHead({ project, width, milestones = [] }: { project: Proj
 
 /** A project's milestones on one line, in order: `✓ Setup · 5/5   ◆ Work laptop · 9/17   ◇ Release · 0/4`,
  *  the current one bold. Where they don't all fit, the finished ones before the current one become
- *  their count (`✓ 2`), then the line is cut. Each sign says what its colour does (milestoneText). */
+ *  their count (`✓ 2`), then the last one shown has its name cut, never its count, and those after it
+ *  go. Each sign says what its colour does (milestoneText). */
 function MilestoneLine({ rows, width }: { rows: MilestoneRow[]; width: number }) {
   const GAP = "   "
   const all = rows.map((r) => ({ s: milestoneText(r), r }))
@@ -56,9 +57,11 @@ function MilestoneLine({ rows, width }: { rows: MilestoneRow[]; width: number })
     <text selectable={false}>
       {shown.map((x, k) => {
         const gap = k ? GAP : ""
-        if (left - gap.length < 2) return null
-        const s = fit(x.s, left - gap.length)
-        left -= gap.length + Bun.stringWidth(s)
+        if (left - gap.length < (k ? 8 : 2)) return null
+        const s = x.r ? milestoneText(x.r, { width: left - gap.length }) : fit(x.s, left - gap.length)
+        if (Bun.stringWidth(s) > left - gap.length) return void (left = 0)
+        // One cut short ends the line: what comes after it would read as part of it.
+        left = s.includes("…") ? 0 : left - gap.length - Bun.stringWidth(s)
         const c = !x.r || x.r.finished ? t.dim : x.r.unknown ? t.bad : x.r.current ? t.accent : t.text
         return (
           <span key={k} fg={c} attributes={x.r?.current ? BOLD : 0}>

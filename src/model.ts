@@ -680,10 +680,20 @@ export const currentMilestone = (rows: MilestoneRow[]): MilestoneRow | null => r
 /** A milestone as one line shows it: its sign, name and progress, `◆ Work laptop · 9/17`. The sign
  *  says what colour would, so it reads under NO_COLOR: ◆ the current one, ✓ finished, ◇ one still to
  *  come, ✕ one its project doesn't define. */
-export function milestoneText(r: MilestoneRow, o: { count?: boolean } = {}): string {
+export function milestoneText(r: MilestoneRow, o: { count?: boolean; width?: number } = {}): string {
   const sign = r.unknown ? "✕" : r.current ? "◆" : r.finished ? "✓" : "◇"
   const name = r.unknown ? `${r.milestone.slug} (unknown)` : r.milestone.name
-  return o.count === false ? `${sign} ${name}` : `${sign} ${name} · ${r.done}/${r.total}`
+  const tail = o.count === false ? "" : ` · ${r.done}/${r.total}`
+  // In `width` cells the name is cut, never the count: the count is what the line is for (review 1).
+  const room = (o.width ?? Infinity) - 2 - Bun.stringWidth(tail)
+  if (Bun.stringWidth(name) <= room) return `${sign} ${name}${tail}`
+  if (room < 2) return `${sign}${tail}`
+  let cut = ""
+  for (const ch of name) {
+    if (Bun.stringWidth(cut + ch) > room - 1) break
+    cut += ch
+  }
+  return `${sign} ${cut.trimEnd()}…${tail}`
 }
 
 /** The runner's start order by milestone (DEV-13974): for each issue, its milestone's place among its

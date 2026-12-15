@@ -206,7 +206,9 @@ one, by its `milestone` label, and needs none. Jacob makes and changes them with
   so it reads under `NO_COLOR`: `◆` the current one (bold), `✓` finished, `◇` still to come. A
   milestone an issue names that the project doesn't define is shown last as `✕ typo (unknown) ·
   0/1`, not dropped. Too long for the line, the finished ones before the current one become their
-  count (`✓ 2`), then it is cut. A project with none has no such line.
+  count (`✓ 2`), then the last one shown has its name cut (never its count) and those after it go.
+  Home's row and the `M` picker likewise cut a long name, not its progress. A project with none has
+  no such line.
 - **Home's project row** shows the current one (above).
 - **The thread's header** shows the issue's after its project: `In Progress · board-screen · ◆ Work
   laptop · …` (its parent's for a sub-issue without one; `✕ typo (unknown)` for one the project
@@ -226,7 +228,9 @@ find replies by label, and the feed keeps them current.
 
 A board view (all issues, or a project's) has one header row under the top line: `team all ·
 project all · repo all · milestone all`, and the search when there is one, with how many it found (and how many the
-other tab has: `2 found · 1 in the backlog`).
+other tab has: `2 found · 1 in the backlog`). The count always shows whole: when the row is too
+narrow for it, fields left at all go first (the one `f` is on stays), then the values shorten, then
+the search's own text is cut (DEV-13974 review 1).
 
 - `/` searches, at the foot like vim's, filtering as it's typed: a number (`92`, `DEV-92`) matches
   keys from the start, and bare digits the title too (`404` finds `Fix 404 page`, DEV-10160); words

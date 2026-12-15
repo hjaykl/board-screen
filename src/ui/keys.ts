@@ -279,10 +279,11 @@ export function press(maps: readonly MapName[], key: KeyEvent, pending: string):
 
 // ---- the bottom line
 
-// Each line's hints, in order: a row's `id`, or words that name no key.
+// Each line's hints, in order: a row's `id`, or words that name no key. A line fits 80 columns and
+// ends in `? keys` where `?` works, since Help lists every key at any size (DEV-1255, DEV-10579).
 const LINES: Record<Line, readonly (string | { say: string })[]> = {
   home: ["home.move", "home.open", "approve", "diff", "board", "search", "home.new", "help", "quit"],
-  thread: ["write", "scroll", "messages", "copy", "step", "relations", "blockers", "sub", "approve", "changes", "diff", "assign", "review", "move", "tab", "back"],
+  thread: ["write", "approve", "changes", "diff", "back", "help"],
   board: ["board.move", "board.open", "fold", "search", "filter", "tabs", "panes", "split", "board.new", "sub", "assign", "move", "help"],
   backlog: ["board.move", "board.open", "fold", "search", "filter", "tabs", "panes", "split", "board.new", "sub", "assign", "move", "help"],
   insert: ["send", "history", "mention", "command", "editor", "stop"],

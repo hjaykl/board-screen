@@ -167,6 +167,14 @@ for (const [name, keys] of [["the board", ["b"]], ["a thread", ["b", "return"]],
       expect(end).toContain("j/k scroll · any other key closes")
     })
 
+test("a thread's bottom line fits 80 columns and ends in ? keys (DEV-10579)", async () => {
+  for (const keys of [["b", "return"], ["b", "l", "l", "return"]]) {
+    const f = await frame(80, 24, keys)
+    expect(f).toMatch(/i write · a approve · x request changes · gd diff · esc back · \? keys\s*$/)
+    expect(f).not.toContain("…\n")
+  }
+})
+
 test("closing ? gives the view back as it was: the thread's scroll and the board (DEV-1255)", async () => {
   const long = () => {
     const made = filled()

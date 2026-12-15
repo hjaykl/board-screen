@@ -25,7 +25,7 @@ test("the hints say what they said before the table", () => {
   expect(hints(home, "normal", false, false)).toBe("j/k move · enter open · a approve · gd diff · b board · / search · c new issue · ? keys · q quit")
   expect(hints(board, "normal", false, false)).toBe("h/j/k/l move · enter open · za fold · / search · f filter · [ ] tabs · s split · c new · C sub-issue · A assign · < > move · ? keys")
   expect(hints(backlog, "normal", true, false)).toBe("j/k move · enter open · za fold · / search · f filter · [ ] tabs · tab thread · s zoom · c new · C sub-issue · A assign · > to todo · ? keys")
-  expect(hints(board, "normal", true, true)).toBe("i write · j/k scroll · { } messages · y copy · [ ] prev/next · r sub-issues & blockers, enter opens · B blockers · C sub-issue · a approve · x request changes · gd diff · A assign · R review · < > move · gt agent's tab · esc back")
+  expect(hints(board, "normal", true, true)).toBe("i write · a approve · x request changes · gd diff · esc back · ? keys")
   expect(hints(board, "insert", false, false, true)).toBe("write what to change · enter sends it (back to In Progress) · ctrl+g editor · esc cancel")
   expect(hints(board, "insert", false, false)).toBe("enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing")
   expect(hints(board, "filter", false, false)).toBe("j/k choose · h/l team, project, repo · x all · enter done")

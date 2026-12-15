@@ -23,7 +23,13 @@ import {
   UNDELIVERED,
 } from "../labels"
 
-const WORDS: Record<What, string> = { findings: "findings", note: "approval note", "merge-error": "merge error", message: "message from you", "message-started": "message from you" }
+const WORDS: Record<What, string> = {
+  findings: "findings",
+  "merge-error": "merge error",
+  message: "message from you",
+  "message-started": "message from you",
+  note: "approval note",
+}
 
 /** The label a failed delivery of `what` adds to the failure's write. Pasted, it may still arrive:
  *  the mark says what, the turn its delivery opened (`at`), when it was called failed (now), and for

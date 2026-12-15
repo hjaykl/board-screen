@@ -74,6 +74,7 @@ import {
 import { Store } from "./store"
 import { Watcher } from "./watch"
 
+// What `issue help` prints, in this order, not name order: the agents' own, then Jacob's.
 const USAGE = [
   'usage: issue ready "what changed"   (or: issue ready - < summary.md)',
   "       issue thread [--since <id>]",

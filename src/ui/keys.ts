@@ -56,6 +56,8 @@ type Section = {
   rows: readonly Row[]
 }
 
+/** The table. Its order is what Help and docs/keys.md show, not name order: a new key goes beside what
+ *  it belongs with. */
 export const KEYS = [
   {
     map: "anywhere",
@@ -357,9 +359,9 @@ export function press(maps: readonly MapName[], key: KeyEvent, pending: string):
 
 // ---- the bottom line
 
-// Each line's hints, in order: a row's `id`, or words that name no key. A line fits 80 columns and
-// ends in `? keys` where `?` works, since Help lists every key at any size (DEV-1255, DEV-10579,
-// DEV-12017).
+// Each line's hints, in the order it shows them, not name order: a row's `id`, or words that name no
+// key. A line fits 80 columns and ends in `? keys` where `?` works, since Help lists every key at any
+// size (DEV-1255, DEV-10579, DEV-12017).
 const LINES: Record<Line, readonly (string | { say: string })[]> = {
   home: ["home.move", "home.open", "approve", "diff", "board", "home.new", "help"],
   // On a to-do's row (DEV-160): it has no issue keys, and x finishes it.

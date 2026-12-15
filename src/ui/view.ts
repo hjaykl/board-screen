@@ -10,8 +10,25 @@ export const TABS: { tab: Tab; name: string }[] = [
 
 export type BoardView = { kind: "board"; project: string | null; tab: Tab }
 export type View = { kind: "home" } | BoardView | { kind: "thread"; id: string }
-/** What the keys mean right now: moving (normal), typing a message (insert), or one of the overlays. */
-export type Mode = "normal" | "insert" | "new" | "log" | "pick" | "blockers" | "milestone" | "help" | "confirm" | "slash" | "stopped" | "search" | "filter" | "todo" | "finish" | "linear"
+/** What the keys mean right now: moving (normal, first), typing a message (insert), or one of the
+ *  overlays. One a line, in name order. */
+export type Mode =
+  | "normal"
+  | "blockers"
+  | "confirm"
+  | "filter"
+  | "finish"
+  | "help"
+  | "insert"
+  | "linear"
+  | "log"
+  | "milestone"
+  | "new"
+  | "pick"
+  | "search"
+  | "slash"
+  | "stopped"
+  | "todo"
 
 // A line under a thread's header: the issue it is a sub-issue of (parent), one of its own sub-issues
 // (sub), an issue it waits on (blocked by), or one that waits on it (blocks).

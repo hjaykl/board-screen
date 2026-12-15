@@ -252,7 +252,19 @@ export class Runner {
       this.c.fail(this.c.store.readError)
       this.c.store.clearReadError()
     }
-    writeStatus({ pid: process.pid, beat: Date.now(), error: this.c.error, errorAt: this.c.errorAt, since: this.since, okAt: this.okAt, block: this.c.deps.pane, missing: this.c.missing, github: githubProblems(this.c), linear: linearProblems(this.c) }, this.c.stateDir)
+    const status = {
+      beat: Date.now(),
+      block: this.c.deps.pane,
+      error: this.c.error,
+      errorAt: this.c.errorAt,
+      github: githubProblems(this.c),
+      linear: linearProblems(this.c),
+      missing: this.c.missing,
+      okAt: this.okAt,
+      pid: process.pid,
+      since: this.since,
+    }
+    writeStatus(status, this.c.stateDir)
   }
 
   /** One look with `rows` as the agents Rex lists, at `now` (each step's own time when not given): what

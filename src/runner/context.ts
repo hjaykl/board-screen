@@ -223,7 +223,8 @@ export class Ctx {
   /** The agents' panes the last look listed, by block. */
   rows = new Map<string, AgentRow>()
 
-  // ---- work in flight, and what this runner remembers until it restarts
+  // ---- work in flight, and what this runner remembers until it restarts: one a line, in name order
+  // (work that a move to a new version must wait for is a line of idle() too, src/runner.ts)
   // Issues whose agent was just resurrected: what Jacob wrote after its first message (while it
   // came back) is sent once its pane is listed, or dropped after CATCH_UP_FOR. By issue ID: since when.
   catchUps = new Map<string, number>()

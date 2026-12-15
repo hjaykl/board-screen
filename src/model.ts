@@ -110,9 +110,19 @@ export type Project = {
   updateAt: string | null
 }
 
-// handOff: the agent's hand-off to review (kind=summary); verdict: a reviewer's (approve, changes, unclear), round
-// which review it was; labels: all of them, which an event line reads (src/events.ts)
-export type Reply = { id: string; who: string; agent: boolean; kind: string | null; text: string; at: string; version: number; handOff?: boolean; verdict?: string; round?: number; labels?: Record<string, string> }
+export type Reply = {
+  agent: boolean
+  at: string
+  handOff?: boolean // the agent's hand-off to review (kind=summary)
+  id: string
+  kind: string | null
+  labels?: Record<string, string> // all of them, which an event line reads (src/events.ts)
+  round?: number // which review a verdict was
+  text: string
+  verdict?: string // a reviewer's: approve, changes, unclear
+  version: number
+  who: string
+}
 
 const asStatus = (s: string | undefined): Status => ((STATUSES as readonly string[]).includes(s ?? "") ? (s as Status) : "todo")
 
@@ -205,7 +215,20 @@ export function newest(known: Map<string, MessageView>, views: MessageView[]): b
  *  runner's one, which named the values that are his instead, this one. */
 export const hisReview = (i: Issue) => i.status === "review" && i.review !== "agent" && i.review !== "pr" && i.review !== "handoff" && !i.merging
 
-export type NeedsYou = { issue: Issue; kind: "reply" | "review" | "question" | "stuck" | "answer" | "leftover" | "linear" | "pr"; since: string; msg?: string }
+export type NeedsYou = {
+  issue: Issue
+  kind:
+    | "answer"
+    | "leftover"
+    | "linear"
+    | "pr"
+    | "question"
+    | "reply"
+    | "review"
+    | "stuck"
+  since: string
+  msg?: string
+}
 
 /** What a pull request's Needs-you row says, while its PR is his (DEV-12691): a draft (his until he
  *  marks it ready), or closed without merging (nothing moves until he says). Null while it's the

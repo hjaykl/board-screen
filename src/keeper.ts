@@ -98,7 +98,15 @@ export type KeeperFacts = {
 const LIST_MAX = 15
 
 const WHERE: Record<string, string> = { agent: "agent review", you: "your review", pr: "its pull request", handoff: "landing" }
-const WHY: Record<string, string> = { reply: "its agent asked you something", review: "your review", question: "a question in its tab", stuck: "its agent is stuck", answer: "an answer to read", leftover: "not cleared up", linear: "a change in Linear to answer" }
+const WHY: Record<string, string> = {
+  answer: "an answer to read",
+  leftover: "not cleared up",
+  linear: "a change in Linear to answer",
+  question: "a question in its tab",
+  reply: "its agent asked you something",
+  review: "your review",
+  stuck: "its agent is stuck",
+}
 
 /** Where an issue in flight is, for the keeper's brief. A review that waits for room in its project
  *  (review.due, DEV-13287) has no reviewer at work yet, as its card says (DEV-14988). */

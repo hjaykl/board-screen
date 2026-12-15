@@ -83,13 +83,35 @@ import {
 } from "./labels"
 
 /** Jacob's commands, beside the agents' own (ready, thread, follow-up, runner) and `new`, which is the
- *  agent's when it's run in an agent's worktree or pane (src/issue-main.ts). */
-export const JACOB_COMMANDS = ["list", "show", "next", "new", "edit", "move", "needs", "cancel", "reply", "send", "assign", "resurrect", "keeper", "milestone", "linear"] as const
+ *  agent's when it's run in an agent's worktree or pane (src/issue-main.ts). One a line, in name order. */
+export const JACOB_COMMANDS = [
+  "assign",
+  "cancel",
+  "edit",
+  "keeper",
+  "linear",
+  "list",
+  "milestone",
+  "move",
+  "needs",
+  "new",
+  "next",
+  "reply",
+  "resurrect",
+  "send",
+  "show",
+] as const
 export type JacobCommand = (typeof JACOB_COMMANDS)[number]
 export const isJacobCommand = (c: string | undefined): c is JacobCommand => (JACOB_COMMANDS as readonly string[]).includes(c ?? "")
 
 /** Commands that ask Rex whether an issue's agent runs before they act (Eyes, src/actions.ts). */
-export const NEEDS_PANES: readonly JacobCommand[] = ["move", "reply", "send", "assign", "resurrect"]
+export const NEEDS_PANES: readonly JacobCommand[] = [
+  "assign",
+  "move",
+  "reply",
+  "resurrect",
+  "send",
+]
 
 /** Whether this command lists the agents' panes first: NEEDS_PANES, and `list --waiting`, whose
  *  questions waiting in a tab only Rex knows. */
@@ -115,6 +137,8 @@ export type Ctx = {
 /** What to print, on stdout when `code` is 0, else on stderr. */
 export type Result = { out: string; code: number }
 
+/** `issue help`'s lines for them, in the order it shows them, not name order: reading first, and what
+ *  belongs together side by side. */
 export const USAGE_JACOB = [
   "       issue list [--status todo,review] [--project p] [--milestone slug|none] [--team DEV] [--waiting] [--all]",
   "       issue show DEV-n",
@@ -576,7 +600,16 @@ function linearUnset(c: Ctx): string | null {
 }
 
 /** What a Needs-you row waits for, as `list --waiting` says it. */
-const WAITING: Record<NeedsYou["kind"], string> = { reply: "your reply", review: "your review", question: "a question in its tab", stuck: "stuck", answer: "its answer, unread", leftover: "not cleared up", linear: "a question about Linear", pr: "its pull request" }
+const WAITING: Record<NeedsYou["kind"], string> = {
+  answer: "its answer, unread",
+  leftover: "not cleared up",
+  linear: "a question about Linear",
+  pr: "its pull request",
+  question: "a question in its tab",
+  reply: "your reply",
+  review: "your review",
+  stuck: "stuck",
+}
 
 const STATUS_NAME: Record<Status, string> = { backlog: "Backlog", todo: "Todo", progress: "In Progress", review: "In Review", done: "Done", canceled: "Canceled" }
 

@@ -337,12 +337,19 @@ export function unlock(dir = stateDir(), pid = process.pid) {
 
 // ---- the runner's heartbeat
 
-// `since`: when it started; `okAt`: its last look that could list the agents (null: none yet);
-// `block`: its own pane, when it runs in one; `missing`: what it calls in the dotfiles and they lacked
-// when it started (src/dotfiles.ts); `github`: what stops gh for the repos with pull requests on, each
-// with its fix (src/runner/github.ts); `linear`: what stops Linear (a key missing or refused, a rate
-// limit: src/linear.ts). A runner from before these were written has none.
-export type Status = { pid: number; beat: number; error: string | null; errorAt: number | null; since?: number; okAt?: number | null; block?: string | null; missing?: string[]; github?: string[]; linear?: string[] }
+// One a line, in name order. A runner from before an optional one was written has none.
+export type Status = {
+  beat: number
+  block?: string | null // its own pane, when it runs in one
+  error: string | null
+  errorAt: number | null
+  github?: string[] // what stops gh for the repos with pull requests on, each with its fix (src/runner/github.ts)
+  linear?: string[] // what stops Linear: a key missing or refused, a rate limit (src/linear.ts)
+  missing?: string[] // what it calls in the dotfiles and they lacked when it started (src/dotfiles.ts)
+  okAt?: number | null // its last look that could list the agents (null: none yet)
+  pid: number
+  since?: number // when it started
+}
 
 export const writeStatus = (s: Status, dir = stateDir()) => writeAtomic(join(dir, "runner.json"), JSON.stringify(s))
 

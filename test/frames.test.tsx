@@ -460,6 +460,16 @@ test("f sets the project from the row's values, and j/k apply as they move", asy
   expect(repo).not.toContain("Write the README")
 })
 
+test("the repo values mark one the config doesn't have (DEV-11316)", async () => {
+  const made = filled()
+  made.store.put(LAB()) // repo=lab, and this config has no repos
+  const f = await frame(100, 18, ["b", "f", "l", "l", "j"], made)
+  console.log(f)
+  expect(f).toContain("Show which repo?")
+  expect(f).toContain("lab ✕ not in config")
+  expect(f).toMatch(/repo lab ✕ not in config/)
+})
+
 // The board with an issue in another repo, to make issues on (c).
 function creating() {
   const made = filled()

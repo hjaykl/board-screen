@@ -303,9 +303,11 @@ export function passes(i: Issue, f: Filter, parent?: Issue | null): boolean {
 }
 
 /** What a filter field can be set to, after "all" (null): the config's teams; the projects (those
- *  with a thread first, by name, then slugs only issues name); the repos in the config and on
- *  issues. Each with the name the row shows. */
-export function filterValues(field: FilterField, issues: Issue[], projects: Project[], teams: Team[], repos: string[]): { value: string; name: string }[] {
+ *  with a thread first, by name, then slugs only issues name); the repos in the config, then those
+ *  only issues name. Each with the name the row shows. A repo the config doesn't have (a typo like
+ *  `repo=nope`) is still there to filter by, but marked `stray` and named so, since starts, reviews
+ *  and landings refuse its issues (DEV-9967, DEV-11316). */
+export function filterValues(field: FilterField, issues: Issue[], projects: Project[], teams: Team[], repos: string[]): { value: string; name: string; stray?: true }[] {
   if (field === "team") return teams.map((t) => ({ value: t.key, name: t.name }))
   if (field === "project") {
     const named = [...projects].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.slug, name: p.name }))
@@ -313,7 +315,9 @@ export function filterValues(field: FilterField, issues: Issue[], projects: Proj
     const loose = [...new Set(issues.map((i) => i.project).filter((p): p is string => !!p && !known.has(p)))].sort()
     return [...named, ...loose.map((p) => ({ value: p, name: p }))]
   }
-  return [...new Set([...repos, ...issues.map((i) => i.repo).filter((r): r is string => !!r)])].sort().map((r) => ({ value: r, name: r }))
+  const known = new Set(repos)
+  const stray = [...new Set(issues.map((i) => i.repo).filter((r): r is string => !!r && !known.has(r)))].sort()
+  return [...[...known].sort().map((r) => ({ value: r, name: r })), ...stray.map((r) => ({ value: r, name: `${r} ✕ not in config`, stray: true as const }))]
 }
 
 // ---- sub-issues and folds

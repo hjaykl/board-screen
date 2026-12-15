@@ -98,7 +98,7 @@ export function FilterRow(p: { filter: Filter; names: (f: FilterField) => string
 
 /** f: the values of one filter field, "all" first; j/k sets it as it moves. */
 export const FILTER_ROWS = 8
-export function FilterPicker(p: { field: FilterField; values: { value: string | null; name: string }[]; at: number; width: number }) {
+export function FilterPicker(p: { field: FilterField; values: { value: string | null; name: string; stray?: true }[]; at: number; width: number }) {
   const fits = FILTER_ROWS
   const from = Math.max(0, Math.min(p.at - fits + 1, p.values.length - fits))
   return (
@@ -109,7 +109,7 @@ export function FilterPicker(p: { field: FilterField; values: { value: string | 
         return (
           <text key={v.value ?? ""} bg={on ? t.selBg : undefined}>
             <span fg={on ? t.accent : t.faint}>{on ? "▌ " : "  "}</span>
-            <span fg={v.value === null ? t.dim : t.text}>{fit(v.name, p.width - 6)}</span>
+            <span fg={v.value === null ? t.dim : v.stray ? t.bad : t.text}>{fit(v.name, p.width - 6)}</span>
           </text>
         )
       })}

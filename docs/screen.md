@@ -83,7 +83,9 @@ other tab has: `2 found · 1 in the backlog`).
   moves), `x` sets it back to all, `enter` or `esc` done. The project is the view's own (setting it
   is the project's board); team and repo stay set across board views, so the row always says what's
   hidden.
-- An issue's repo is its `repo` label; a sub-issue without one takes its parent's. `c` on a
+- An issue's repo is its `repo` label; a sub-issue without one takes its parent's. The repo values
+  are the config's, then any only issues name, marked `nope ✕ not in config` (the runner refuses to
+  start, review or land those issues). `c` on a
   filtered board makes the issue in that team and repo, as it does the project (on Home, where
   the row isn't shown, it doesn't); a kept search the new title doesn't match is dropped, so the issue
   stays in sight.

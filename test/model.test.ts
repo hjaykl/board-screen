@@ -163,6 +163,16 @@ describe("the filter row", () => {
     expect(filterValues("project", issues, projects, teams, [])).toEqual([{ value: "screen", name: "Board screen" }, { value: "lab", name: "lab" }])
     expect(filterValues("repo", issues, projects, teams, ["dotfiles", "lab"]).map((v) => v.value)).toEqual(["dotfiles", "lab"])
   })
+
+  test("a repo only issues name, not the config, comes after the config's and says so (DEV-11316)", () => {
+    const issues = [issue("1", "a", { repo: "nope" }), issue("2", "b", { repo: "lab" }), issue("3", "c", { repo: "abc" })]
+    expect(filterValues("repo", issues, [], teams, ["lab", "dotfiles"])).toEqual([
+      { value: "dotfiles", name: "dotfiles" },
+      { value: "lab", name: "lab" },
+      { value: "abc", name: "abc ✕ not in config", stray: true },
+      { value: "nope", name: "nope ✕ not in config", stray: true },
+    ])
+  })
 })
 
 describe("sub-issues and folds", () => {

@@ -612,6 +612,16 @@ test("an In Review card says ● you alone: the reviewer's verdict is on Home an
   expect(await frame(60, 20, ["b"], withThread([HANDOFF, CHANGES, last]))).toMatch(/Empty states\s+● you\s*$/m)
   // In review with nothing else to say, the verdict is the one mark.
   expect(await frame(120, 16, ["b"], withThread([HANDOFF, last], { project: "screen", status: "review" }))).toMatch(/DEV-4\s+✕ pi 2\/2/)
+  // Handed off again since: the old verdict says nothing, so the card is there with no mark.
+  const stale = await frame(120, 16, ["b"], withThread([HANDOFF, CHANGES, ["42", "Fixed.", { author: "claude", kind: "summary" }]], { project: "screen", status: "review" }))
+  expect(stale).toMatch(/Empty states/)
+  expect(stale).toMatch(/DEV-4 +DEV-5/) // nothing between its key and the next column
+  expect(stale).not.toContain("✕ pi")
+  // Nothing on a card that isn't in review: the card is there with its own mark, and no verdict.
+  // (verdictOf in src/ui/app.tsx and oneMark in src/ui/board.tsx both hold this; it takes both gone to fail.)
+  const working = await frame(120, 16, ["b"], withThread([HANDOFF, APPROVE], { project: "screen", status: "progress", agent: "claude" }))
+  expect(working).toMatch(/DEV-4\s+◇ claude\s/)
+  expect(working).not.toContain("✓ pi")
 })
 
 test("an approval standing through a fix shows on the card and in the thread, until it's gone (DEV-10841)", async () => {

@@ -175,29 +175,31 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
     )
   }
   const colW = Math.floor((p.width - 2) / p.columns.length)
-  const fits = Math.max(1, Math.floor((p.height - 2) / 3))
   const tight = p.height < 4
   return (
     <box flexDirection="row">
       {p.columns.map((c) => {
+        const { fits, down } = columnRows(c.issues.length, p.height)
         const at = Math.max(0, c.issues.findIndex((i) => i.id === p.selected?.id))
         const from = Math.max(0, Math.min(at - fits + 1, c.issues.length - fits))
         const shown = c.issues.slice(from, from + fits)
+        const below = c.issues.length - from - fits
+        const up = from > 0 ? `  ↑ ${from}${down === "inline" && below > 0 ? ` ↓ ${below}` : ""} more` : down === "inline" && below > 0 ? `  ↓ ${below} more` : ""
         const keyW = keyWidth(c.issues.map((i) => i.key)) // of the whole column, so scrolling moves nothing
         return (
           <box key={c.status} width={colW} flexDirection="column" paddingRight={1}>
             <text fg={t.dim} selectable={false}>{`${c.icon} ${c.name}  ${c.count}`}</text>
             {/* At its fewest rows (the split's, 3) the head and a card's two lines take them all: the
                 line for ↑ and the gap under the card pushed the heads out (DEV-12262). */}
-            {tight ? null : <text fg={t.faint} selectable={false}>{from > 0 ? `  ↑ ${from} more` : ""}</text>}
-            {shown.map((i) => {
+            {tight ? null : <text fg={t.faint} selectable={false}>{up}</text>}
+            {shown.map((i, k) => {
               const on = p.selected?.id === i.id
               const { m, fold, ind, key } = cardOf(c, i)
               const w = colW - ind // a sub-issue's card is narrower by its indent
               const fw = Bun.stringWidth(fold)
               const kw = key === i.key ? keyW : keyW + 2
               return (
-                <box key={i.id} flexDirection="row" height={tight ? 2 : 3} paddingLeft={ind}>
+                <box key={i.id} flexDirection="row" height={k === shown.length - 1 ? 2 : 3} paddingLeft={ind}>
                   <box flexDirection="column" height={2} backgroundColor={on ? t.selBg : undefined}>
                     <text fg={on ? t.accent : t.faint} selectable={false}>{on ? "▌\n▌" : " \n "}</text>
                   </box>
@@ -211,12 +213,26 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
                 </box>
               )
             })}
-            {from + fits < c.issues.length ? <text fg={t.faint} selectable={false}>{`  ↓ ${c.issues.length - from - fits} more`}</text> : null}
+            {below > 0 && down === "line" ? <text fg={t.faint} selectable={false}>{`  ↓ ${below} more`}</text> : null}
           </box>
         )
       })}
     </box>
   )
+}
+
+/** How many of a column's `n` cards fit in `height` rows, and where `↓ N more` goes. A column is its
+ *  head, the line for `↑ N more` (none at 3 rows, the split's fewest), then cards of 2 lines with a gap
+ *  between them, then `↓ N more` when cards are hidden below. The budget counts that last line, and when
+ *  it has no row of its own it shares the `↑` line: the split's board, giving rows to the thread's
+ *  relation lines, lost its head or its `↑` at 80×24 (DEV-12262 review 1). */
+function columnRows(n: number, height: number): { fits: number; down: "line" | "inline" | "none" } {
+  if (height < 4) return { fits: 1, down: "none" }
+  const room = height - 2 // under the head and the ↑ line
+  const all = Math.floor((room + 1) / 3) // k cards take 3k - 1 rows
+  if (n <= all) return { fits: n, down: "none" }
+  const fits = Math.max(1, Math.floor(room / 3)) // and the ↓ line: 3k rows
+  return { fits, down: 3 * fits <= room ? "line" : "inline" }
 }
 
 /** Keys without the card's own team's prefix: for a DEV card `DEV-1103` → `1103`, `◐ DEV-12` →

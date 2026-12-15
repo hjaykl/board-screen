@@ -1873,3 +1873,24 @@ test("at the split's fewest rows the board keeps its column heads and a card (DE
   expect(f).toMatch(/○ Todo.*◐ In Progress.*◑ In Review.*✓ Done[^\n]*\n\s+Write the README/)
   expect(f).toContain("Message claude…  (i)")
 })
+
+test("the split's board keeps a long column's head, its ↑ and ↓ and its cards in line, however many rows the thread's relations take (DEV-12262 review 1)", async () => {
+  const long = (n: number) => {
+    const made = filled()
+    for (let k = 0; k < 4; k++) made.store.put(old(String(80 + k), `Todo ${k + 1}`, { project: "screen", status: "todo" }))
+    for (let k = 0; k < n; k++) made.store.put(old(String(60 + k), `Step ${k + 1}`, { parent: "81", status: "todo" }))
+    return made
+  }
+  // The selection is Todo 2, the second of 5: 1 above it, 2 or 3 below.
+  for (const [n, up, cards, down] of [[4, "↑ 1 more", "Todo 1", "↓ 2 more"], [7, "↑ 2 more", "Todo 2", "↓ 2 more"], [8, "↑ 2 ↓ 2 more", "Todo 2", null]] as const) {
+    const f = await frame(80, 24, ["b", "j", "j", "s"], long(n))
+    console.log(n, f)
+    const lines = f.split("\n")
+    expect(lines[2]).toMatch(/○ Todo {2}5 +◐ In Progress {2}1 +◑ In Review {2}1 +✓ Done {2}1/)
+    expect(lines[3]!.trim()).toBe(up)
+    expect(lines[4]).toMatch(new RegExp(`${cards} +Message field k… +Empty states +Board loads`)) // the cards in line
+    if (down) expect(f).toMatch(new RegExp(`DEV-81 0/${n}[^\\n]*\\n {3}${down}`))
+    expect(f).toContain("─ DEV-81  Todo 2")
+    expect(f).toMatch(/Message claude…  \(i\)|Write in the thread…  \(i\)/)
+  }
+})

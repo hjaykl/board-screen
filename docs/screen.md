@@ -69,7 +69,8 @@ not at all (DEV-10158): with room it says it all (`⚠ trust this folder`, `⊘ 
 in a narrow column it says its short form, made for the card (`⚠ prompt`, `⊘ 1103`, `◌ merge`,
 `⠹ review`, `⚠ idle`, `⚠ working`, `⚠ reviewer`, `✕ gone`), and the long text is one step in, in
 the thread. A blocker from another team keeps its prefix (`⊘ OPS-12`, DEV-11345). When even that
-doesn't fit beside the key, the key loses its team's prefix first (`1109 ✕ stopped`). In review the
+doesn't fit beside the key, the key loses its team's prefix first (`1109 ✕ stopped`), then an
+unfolded sub-issue's key its status icon (`1118 ⊘ OPS-1201`, DEV-11729). In review the
 reviewer's verdict is the mark only when nothing else is: beside `● you`, `◇ PR` or `◌ to merge` it
 was a second mark, so it is on the Home row and in the thread instead. The one exception is Jacob's
 approval standing through a fix (DEV-10841): a dim `✓ you` after the mark, since it says the issue

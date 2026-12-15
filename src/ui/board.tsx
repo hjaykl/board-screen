@@ -136,7 +136,8 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
     const depth = c.depth.get(i.id) ?? 0
     // A sub-issue under its parent may be in another column: its key says which (◐ DEV-91; a
     // sub-issue with sub-issues of its own, theirs).
-    return { m: f ? familyMark(own, f, p.frame) : own, fold: f ? (p.open.has(i.id) ? "▾ " : "▸ ") : "", ind: Math.min(depth, 3) * INDENT, key: depth ? `${statusIcon(f?.column ?? i.status)} ${i.key}` : i.key }
+    const icon = depth ? statusIcon(f?.column ?? i.status) : ""
+    return { m: f ? familyMark(own, f, p.frame) : own, fold: f ? (p.open.has(i.id) ? "▾ " : "▸ ") : "", ind: Math.min(depth, 3) * INDENT, key: icon ? `${icon} ${i.key}` : i.key, icon }
   }
   const total = p.columns.reduce((n, c) => n + c.issues.length, 0)
   const backlog = p.columns.length === 1 && p.columns[0]!.status === "backlog"
@@ -194,7 +195,7 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
             {tight ? null : <text fg={t.faint} selectable={false}>{up}</text>}
             {shown.map((i, k) => {
               const on = p.selected?.id === i.id
-              const { m, fold, ind, key } = cardOf(c, i)
+              const { m, fold, ind, key, icon } = cardOf(c, i)
               const w = colW - ind // a sub-issue's card is narrower by its indent
               const fw = Bun.stringWidth(fold)
               const kw = key === i.key ? keyW : keyW + 2
@@ -208,7 +209,7 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
                       {fold ? <text fg={t.dim} selectable={false}>{fold}</text> : null}
                       <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, w - 3 - fw), w - 2 - fw)}</text>
                     </box>
-                    <CardFoot m={m} k={key} team={i.team.key} kw={kw} w={w - 2} />
+                    <CardFoot m={m} k={i.key} icon={icon} team={i.team.key} kw={kw} w={w - 2} />
                   </box>
                 </box>
               )
@@ -253,12 +254,19 @@ function fitMark(m: Mark, w: number, cut = true): Fitted | null {
   return { s, c: m.c, ...(ok ? { ok } : {}) }
 }
 
-/** A card's second line in `w` cells: its key padded to the column's `kw`, then its mark. When the
- *  mark doesn't fit even short, the key loses its team's prefix before the mark loses its meaning
- *  (`1109 ✕ stopped`, DEV-10158); only past that is the short form cut. */
-function CardFoot({ m, k, team, kw, w }: { m: Mark; k: string; team: string; kw: number; w: number }) {
-  let key = pad(k, kw)
+/** A card's second line in `w` cells: its key (after a sub-issue's status `icon`) padded to the
+ *  column's `kw`, then its mark. When the mark doesn't fit even short, the key loses its team's
+ *  prefix before the mark loses its meaning (`1109 ✕ stopped`, DEV-10158), then a sub-issue its
+ *  status icon (`1118 ⊘ OPS-1201`, not `○ 1118 ⊘ OPS-1…`, DEV-11729); only past that is the short
+ *  form cut. */
+function CardFoot({ m, k, icon, team, kw, w }: { m: Mark; k: string; icon: string; team: string; kw: number; w: number }) {
+  const withIcon = (key: string) => (icon ? `${icon} ${key}` : key)
+  let key = pad(withIcon(k), kw)
   let f = fitMark(m, w - kw, false)
+  if (!f) {
+    key = withIcon(bareKey(k, team)) + " "
+    f = fitMark(m, w - Bun.stringWidth(key), !icon)
+  }
   if (!f) {
     key = bareKey(k, team) + " "
     f = fitMark(m, w - Bun.stringWidth(key))

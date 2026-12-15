@@ -82,7 +82,8 @@ import { andList, branchOf, firstLine, isOn, needsCompleting, parentBranch, repo
 import { pinnedLink } from "./checkout"
 import { done, pending, stateDir, writeAnswer, writeStatus, type Request } from "./requests"
 import { threadMarkdown } from "./thread"
-import { landedCommits, maxAgents, repoRefusedText, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
+import { passedEnv } from "./start"
+import { issueCommand, landedCommits, maxAgents, repoRefusedText, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
 import { catchUp, doneBrief, doneWhere, followUpText, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
 import { approvalNoteForWorker, cantReview, findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
@@ -96,14 +97,19 @@ const TURN_NOTE = "turn.note"
 const CATCH_UP_FOR = 120_000 // how long a brought-back agent's pane may take to be listed, for what Jacob wrote meanwhile
 
 // What agents are told to run to hand off: by the link to the runner's own checkout when it runs from
-// there (DEV-1071), so a brief stays right after the runner moves to a new version.
+// there (DEV-1071), so a brief stays right after the runner moves to a new version. A runner with a
+// state folder of its own ($BOARD_SCREEN_STATE) puts its overrides in the command: an agent's pane
+// doesn't have them, and its `issue ready` went to the default folder's runner instead (DEV-1258).
 const ISSUE_CLI = (() => {
   const here = new URL("..", import.meta.url).pathname
-  try {
-    const link = pinnedLink(stateDir())
-    if (realpathSync(here).startsWith(realpathSync(join(stateDir(), "runner")))) return join(link, "bin/issue")
-  } catch {}
-  return join(here, "bin/issue")
+  const cli = (() => {
+    try {
+      const link = pinnedLink(stateDir())
+      if (realpathSync(here).startsWith(realpathSync(join(stateDir(), "runner")))) return join(link, "bin/issue")
+    } catch {}
+    return join(here, "bin/issue")
+  })()
+  return issueCommand(cli, passedEnv())
 })()
 
 /** The labels that say an issue waits for Jacob, since `at`; WAITING names them, to unset. */

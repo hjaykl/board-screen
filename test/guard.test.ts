@@ -34,7 +34,8 @@ test("a test that loses its override throws instead of reaching the real folder"
     expect(() => enqueue({ kind: "approve", issue: "4", cwd: "/nowhere" })).toThrow("set $BOARD_SCREEN_STATE")
   })
   without(["BOARD_SCREEN_STATE", "XDG_STATE_HOME"], () => expect(() => stateDir()).toThrow(".local/state/board-screen"))
-  without(["BOARD_SCREEN_HISTORY"], () => expect(() => historyPath()).toThrow("set $BOARD_SCREEN_HISTORY"))
+  without(["BOARD_SCREEN_HISTORY"], () => expect(historyPath()).toBe(`${stateDir()}/history.json`)) // DEV-1258: the state folder's
+  without(["BOARD_SCREEN_HISTORY", "BOARD_SCREEN_STATE"], () => expect(() => historyPath()).toThrow("set $BOARD_SCREEN_STATE"))
   without(["BOARD_SCREEN_CONFIG"], () => expect(() => loadConfig()).toThrow("set $BOARD_SCREEN_CONFIG"))
 })
 

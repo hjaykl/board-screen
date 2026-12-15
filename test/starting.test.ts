@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { repoProblem } from "../src/config"
 import type { Issue } from "../src/model"
 import { Runner } from "../src/runner"
-import { blockersText, landedCommits, maxAgents, startNote, toStart, workerBrief, type StartFacts } from "../src/starting"
+import { blockersText, issueCommand, landedCommits, maxAgents, startNote, toStart, workerBrief, type StartFacts } from "../src/starting"
 import { commits } from "../src/worktrees"
 import { landedText } from "../src/notes"
 import { FakeStore, issue as make, message, task } from "./fakes"
@@ -281,4 +281,13 @@ test("R and a on an issue naming a repo that isn't there are refused with the re
   expect(store.posted[0]!.text).toContain(`**It didn't merge**: ${why}`)
   expect(store.labelled.map((l) => l.set)).toMatchObject([{ review: "you", waiting: "you" }])
   expect(store.labels("41").merge).toBeUndefined()
+})
+
+test("the command agents are told gives the runner's overrides when it has a state folder of its own, quoted for a shell (DEV-1258)", () => {
+  expect(issueCommand("/x/bin/issue")).toBe("/x/bin/issue")
+  expect(issueCommand("/x/bin/issue", { BOARD_RUNNER_SESSION: "qa" })).toBe("/x/bin/issue") // a state folder of its own is what needs them
+  expect(issueCommand("/x/bin/issue", { BOARD_SCREEN_CONFIG: "/qa/config.json", BOARD_SCREEN_STATE: "/qa/state", VB_SETTINGS: "/qa/settings" })).toBe(
+    "BOARD_SCREEN_CONFIG=/qa/config.json BOARD_SCREEN_STATE=/qa/state VB_SETTINGS=/qa/settings /x/bin/issue",
+  ) // all of them: `issue runner start` with the state folder alone started a runner on the default board in it
+  expect(issueCommand("/x/bin/issue", { BOARD_SCREEN_STATE: "/Users/j/Application Support/it's" })).toBe("BOARD_SCREEN_STATE='/Users/j/Application Support/it'\\''s' /x/bin/issue")
 })

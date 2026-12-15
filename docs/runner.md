@@ -26,6 +26,20 @@ through `issue runner start` (`ensureRunner`), which does nothing when one alrea
   until one runs, and the runner's errors show in the screen too. Home's header says
   `runner up 2h` while it runs.
 
+**A second board.** `$BOARD_SCREEN_CONFIG`, `$BOARD_SCREEN_STATE`, `$BOARD_RUNNER_SESSION`, `$WT_ROOT`,
+`$VB_SETTINGS` (the settings file naming the board's address and callers file) and `$BOARD_CALLER`
+move a screen and its runner off the defaults (a test board, a second
+machine's). Rex starts a tab's command in a login shell of its server's, without the caller's
+environment, so every starter passes the ones it has to the runner's tab by name (`env K=V …`,
+`runnerCommand`), and a runner with a state folder of its own puts them all in the command its
+agents are told (`BOARD_SCREEN_STATE=<dir> VB_SETTINGS=… …/bin/issue ready`), since their panes
+don't have them either: all, so an agent's `issue runner start` starts this board's runner, not one
+on the default board in this board's folder (DEV-1258). `$BOARD_CALLER` goes only with
+`$VB_SETTINGS`: a screen opened as another caller on the default board starts its runner as the
+settings' `me`. `$BOARD_URL` doesn't move either: `bin/board-screen` sets it from the settings, so the
+address and the caller's secret always come from the same place. `$BOARD_TOKEN` is never passed: a
+secret doesn't go on a command line.
+
 **Restarted after a crash.** The tab runs the runner under a small supervisor (`src/supervise.ts`),
 which starts it again when it exits with an error: after 2 s, then 10 s, then 60 s (the wait grows
 along a run of crashes each within 5 minutes of the last, so one that crashes every few minutes waits

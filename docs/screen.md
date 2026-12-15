@@ -100,7 +100,7 @@ of the issues with `status=backlog`; a thread opened from it walks the backlog w
 ## The message field
 
 The message field keeps every message sent from the screen, shared by all threads like a shell's
-history (`$XDG_STATE_HOME/board-screen/history.json`); `↑` at its top line brings back the one
+history (`history.json` in the state folder, so a second screen with its own keeps its own); `↑` at its top line brings back the one
 before, `↓` at its bottom line the next, then what was being written. `@DEV-12` mentions an issue:
 the board keeps the words as written, and the agent's copy gets a line saying what the issue is.
 

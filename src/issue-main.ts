@@ -23,7 +23,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, rmSync } from "node:fs"
 import { parseNew, parseThread } from "./issue-args"
 import { enqueue, readDown, runnerPid, takeAnswer, type Request } from "./requests"
-import { ensureRunner, restartRunner, waitForRex } from "./start"
+import { ensureRunner, restartRunner, RUNNER_SESSION, waitForRex } from "./start"
 
 const USAGE = [
   'usage: issue ready "what changed"   (or: issue ready - < summary.md)',
@@ -60,7 +60,7 @@ if (cmd === "runner") {
       const how = await ensureRunner()
       const pid = runnerPid()
       if (how === "down") die(`the runner crashed too often and its supervisor gave up (${readDown()?.error ?? "no error kept"}); \`issue runner restart\` starts it again`)
-      console.log(`issue: ${how === "running" ? `the runner is running (process ${pid})` : how === "starting" ? "a runner was started moments ago" : "started the runner in a background tab of the Rex session board"}`)
+      console.log(`issue: ${how === "running" ? `the runner is running (process ${pid})` : how === "starting" ? "a runner was started moments ago" : `started the runner in a background tab of the Rex session ${RUNNER_SESSION()}`}`)
       process.exit(0)
     } catch (err) {
       die(`couldn't start the runner: ${(err as Error).message}`)

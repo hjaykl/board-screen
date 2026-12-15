@@ -126,6 +126,18 @@ export function repoRefusedText(what: "start" | "merge", why: string): string {
   return what === "start" ? `**The agent didn't start**: ${why}. ${fix}, then assign it again (\`A\`) or move it to Todo.` : `**It didn't merge**: ${why}. ${fix}, then approve it again (\`a\`).`
 }
 
+/** The command agents are told to run (`cli`), with the runner's overrides `env` (src/start.ts
+ *  passedEnv) before it when it has a state folder of its own (DEV-1258): Rex gives an agent's pane
+ *  none of the runner's environment, so its `issue ready` would go to the default folder's queue,
+ *  another runner's. All of them, not the state folder alone: `issue runner start` with only that
+ *  started a runner on the default board and config that took its lock in the second board's folder,
+ *  beside the real one. Quoted for a shell. */
+export function issueCommand(cli: string, env: Record<string, string> = {}): string {
+  if (!env.BOARD_SCREEN_STATE) return cli
+  const q = (v: string) => (/^[\w@%+=:,./-]+$/.test(v) ? v : `'${v.replaceAll("'", `'\\''`)}'`)
+  return [...Object.entries(env).map(([k, v]) => `${k}=${q(v)}`), cli].join(" ")
+}
+
 /** An agent's brief: the issue, its thread so far, what its blockers did, where it works, and how
  *  it hands off. */
 export function workerBrief(p: { issue: Pick<Issue, "key" | "title" | "body">; replies: { who: string; text: string }[]; blockers: BlockerWork[]; worktree: { branch: string; base: string | null } | null; cli: string }): string {

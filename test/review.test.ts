@@ -202,6 +202,7 @@ test("a hand-off starts the review; changes go to the worker; its next hand-off 
   expect(calls.send.at(-1)).toMatchObject({ b: "block:w" })
   expect(calls.send.at(-1).text).toContain("src/a.ts:1 wrong")
   expect(calls.send.at(-1).text).toContain("bin/issue ready")
+  expect(calls.send.at(-1).text).toMatch(/BOARD_SCREEN_STATE=\S+ (\w+=\S+ )*\/\S+\/bin\/issue ready/) // the runner's own folder and overrides, which the agent's pane lacks (DEV-1258)
   expect(store.dev9).toMatchObject({ status: "progress", "review.fix": "1" })
   expect(store.dev9["review.block"]).toBeUndefined()
 

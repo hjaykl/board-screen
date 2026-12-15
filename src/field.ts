@@ -3,26 +3,25 @@
 // these; the web app later can too.
 //
 //   history    every message sent from the screen, newest last, shared by all threads like a shell's,
-//              kept in $XDG_STATE_HOME/board-screen/history.json (or $BOARD_SCREEN_HISTORY)
+//              kept in the state folder's history.json (or $BOARD_SCREEN_HISTORY)
 //   @          an issue (by key or title) or an agent profile
 //   /          the screen's own commands (/agent, /move, /edit, /review, /changes), then the issue's agent's own
 //              (/model, /compact…), which go to the agent's pane and never onto the board. A /word
 //              followed by words it doesn't take ("/tmp is full") is a message
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
 import { dirname, join } from "node:path"
-import { notUnderTest } from "./guard"
+import { stateDir } from "./requests"
 import type { Issue, Status } from "./model"
 
 // ---- history
 
 const MAX = 200
 
+/** In the state folder, so a second screen with its own ($BOARD_SCREEN_STATE) has its own history
+ *  rather than rewriting the first one's (DEV-1258). */
 export function historyPath(): string {
-  if (process.env.BOARD_SCREEN_HISTORY) return process.env.BOARD_SCREEN_HISTORY
-  const state = process.env.XDG_STATE_HOME || join(homedir(), ".local/state")
-  return notUnderTest(join(state, "board-screen/history.json"), "BOARD_SCREEN_HISTORY")
+  return process.env.BOARD_SCREEN_HISTORY || join(stateDir(), "history.json")
 }
 
 /** Up/down through what was sent. While browsing, the text being written is kept as the draft and

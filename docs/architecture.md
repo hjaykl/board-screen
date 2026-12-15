@@ -139,7 +139,7 @@ runner/setup-<a|b>.log    that checkout's setup
 start.log                 what `issue runner start --wait` said, started by Rex's config or a closed tab
 prompts/                  a resurrected agent's first message, as a file its resume line reads
 worktrees/<repo>/<branch>.log   a worktree's setup output (.unfinished beside it while it runs)
-history.json              the message field's history ($BOARD_SCREEN_HISTORY moves it; it ignores $BOARD_SCREEN_STATE)
+history.json              the message field's history ($BOARD_SCREEN_HISTORY moves it elsewhere)
 ```
 
 `src/requests.ts` owns the queue, the answers and the `runner.*` files: other modules go through

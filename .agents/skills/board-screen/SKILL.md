@@ -60,7 +60,8 @@ write to it, don't delete from it, don't run `bin/board-screen` or `src/runner-m
 to try something: a second runner would see the lock and exit, and a request you queue by hand is
 acted on for real. To try the runner, set `BOARD_SCREEN_STATE`, `BOARD_SCREEN_CONFIG` and
 `BOARD_RUNNER_SESSION` to scratch values, and know that it still talks to the real board unless
-`BOARD_URL` points elsewhere.
+`VB_SETTINGS` names a settings file for another one (`bin/board-screen` sets `BOARD_URL` from it,
+whatever `BOARD_URL` was).
 
 **The runner's lock.** One runner at a time is what keeps a reply from being posted twice.
 `src/requests.ts` owns `runner.lock` (`lock`, `takeLock`, `retakeLock`, `unlock`) and every other

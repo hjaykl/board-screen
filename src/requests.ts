@@ -29,8 +29,14 @@ import { homedir } from "node:os"
 import { basename, join } from "node:path"
 import { notUnderTest } from "./guard"
 
+const defaultStateDir = () => join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "board-screen")
+
 /** The state folder; a test that reaches the default throws (src/guard.ts). */
-export const stateDir = () => process.env.BOARD_SCREEN_STATE || notUnderTest(join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "board-screen"), "BOARD_SCREEN_STATE")
+export const stateDir = () => process.env.BOARD_SCREEN_STATE || notUnderTest(defaultStateDir(), "BOARD_SCREEN_STATE")
+
+/** Whether `dir` is this process's own state folder, without reaching it (so never throwing under
+ *  test): a starter passes a folder on by name only when it isn't (DEV-1258). */
+export const ownStateDir = (dir: string) => dir === (process.env.BOARD_SCREEN_STATE || defaultStateDir())
 
 export type Request =
   | { kind: "assign"; issue: string; profile: string; cwd: string }

@@ -191,7 +191,8 @@ the runner kept `asked` isn't judged `stopped`. The rules are `src/stuck.ts` (`t
 ## The `issue` command
 
 Finishing is said on purpose. The brief teaches the agent `bin/issue ready "what changed"` (by
-its full path, through the link to the runner's own checkout, `<state>/runner-checkout/bin/issue`): its summary is posted to the thread and the issue moves to
+its full path, through the link to the runner's own checkout, `<state>/runner-checkout/bin/issue`,
+after the runner's overrides, `BOARD_SCREEN_STATE=<dir> …`, when it has a state folder of its own): its summary is posted to the thread and the issue moves to
 In Review, where the reviewer takes it ([review.md](review.md)). A turn that ends without it is only a turn, and the
 issue stays In Progress. `issue` needs no board secret: it finds its issue from the pane it runs in
 (`$REX_BLOCK`, the issue's `rex.block`), else from its branch `issue-<n>`, and asks the runner

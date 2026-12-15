@@ -1,12 +1,14 @@
 // Starting the runner (DEV-620): every starter (Rex's config, the screen, a runner whose pane is gone)
 // goes through ensureRunner, and only one of them starts a tab at a time.
 import { afterEach, describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pin } from "../src/checkout"
 import { alive, claimStart, claimSupervisor, lock, processInfo, readDown, readSupervisor, readUpdate, runnerPid, START_GRACE, unlock, writeDown, writeStatus, writeUpdate } from "../src/requests"
-import { ensureRunner, handOver, openRunnerTab, restartRunner, runnerCommand, runnerSession, stopRunner, waitForRex } from "../src/start"
+import { ensureRunner, handOver, openRunnerTab, passedEnv, restartRunner, runnerCommand, runnerSession, stopRunner, waitForRex } from "../src/start"
+import { issueCommand } from "../src/starting"
 import { runnerMark } from "../src/ui/home"
 
 const fresh = () => mkdtempSync(join(tmpdir(), "board-start-"))
@@ -180,6 +182,14 @@ test("TERM and INT stop a runner without a starter: restart starts the next one 
 
 const SESSION = "board-screen-tests" // test/preload.ts
 
+/** What a runner's tab is given of this process's overrides (test/preload.ts sets them), by name,
+ *  since Rex doesn't hand it the caller's environment (DEV-1258); `state` when a test's own folder. */
+const passed = (state = process.env.BOARD_SCREEN_STATE) => {
+  const e = process.env
+  const board = e.VB_SETTINGS ? ` VB_SETTINGS=${e.VB_SETTINGS}${e.BOARD_CALLER ? ` BOARD_CALLER=${e.BOARD_CALLER}` : ""}` : ""
+  return `env BOARD_SCREEN_CONFIG=${e.BOARD_SCREEN_CONFIG} BOARD_SCREEN_STATE=${state} BOARD_RUNNER_SESSION=${SESSION} WT_ROOT=${e.WT_ROOT}${board}`
+}
+
 /** A fake `rex`: `sessions` and, by its ID, the `panes` it has open (each its tab). `calls`: what it
  *  was asked, one line a call; while `down`, it fails as Rex does with no server. */
 function fakeRex(o: { sessions?: { session_id: string; label?: string }[]; panes?: Record<string, { session: string; window?: string }>; opens?: string } = {}) {
@@ -309,7 +319,7 @@ describe("the runner's process and its tab", () => {
     claimStart(dir) // even straight after another start
     expect(await restartRunner(dir)).toBe(p.pid)
     const calls = rex.calls()
-    expect(shown(calls.at(-1)!)).toBe(`--autostart=false run --json -s s:2 --focus=false --cwd ${code} --label runner -- <kept open> ${code}/bin/board-screen ${code}/src/supervise.ts`)
+    expect(shown(calls.at(-1)!)).toBe(`--autostart=false run --json -s s:2 --focus=false --cwd ${code} --label runner -- ${passed(dir)} <kept open> ${code}/bin/board-screen ${code}/src/supervise.ts`)
     expect(calls.indexOf("window close w:9 -s s:2")).toBeLessThan(calls.length - 1) // the old tab first
     expect(claimStart(dir)).toBe(false) // claimed, so no other starter opens a second
   })
@@ -382,10 +392,57 @@ describe("the runner's process and its tab", () => {
   test("its tab goes in the runner's session, else a new one named for it, and its pane is what Rex says", async () => {
     const rex = fakeRex()
     expect(await openRunnerTab("/code", { BOARD_RUNNER_TRIAL: "abc" })).toBe("block:new")
-    expect(shown(rex.calls().at(-1)!)).toBe("--autostart=false run --json -s s:2 --focus=false --cwd /code --label runner -- env BOARD_RUNNER_TRIAL=abc <kept open> /code/bin/board-screen /code/src/supervise.ts")
+    expect(shown(rex.calls().at(-1)!)).toBe(`--autostart=false run --json -s s:2 --focus=false --cwd /code --label runner -- ${passed()} BOARD_RUNNER_TRIAL=abc <kept open> /code/bin/board-screen /code/src/supervise.ts`)
     const none = fakeRex({ sessions: [{ session_id: "s:1", label: "dev" }], opens: "opened a tab" })
     expect(await openRunnerTab("/code")).toBeNull() // it opened, but Rex didn't say where
-    expect(shown(none.calls().at(-1)!)).toBe(`--autostart=false session new ${SESSION} --window runner --cwd /code -- <kept open> /code/bin/board-screen /code/src/supervise.ts`)
+    expect(shown(none.calls().at(-1)!)).toBe(`--autostart=false session new ${SESSION} --window runner --cwd /code -- ${passed()} <kept open> /code/bin/board-screen /code/src/supervise.ts`)
+  })
+
+  test("a second board's overrides reach its runner's tab by name, and only the ones set (DEV-1258)", async () => {
+    const vars = ["BOARD_SCREEN_CONFIG", "BOARD_SCREEN_STATE", "BOARD_RUNNER_SESSION", "WT_ROOT", "VB_SETTINGS", "BOARD_URL", "BOARD_CALLER", "BOARD_TOKEN"]
+    const had = Object.fromEntries(vars.map((v) => [v, process.env[v]]))
+    try {
+      Object.assign(process.env, { BOARD_SCREEN_CONFIG: "/qa/config.json", BOARD_SCREEN_STATE: "/qa/state", BOARD_RUNNER_SESSION: "qa", WT_ROOT: "/qa/wt", VB_SETTINGS: "/qa/settings", BOARD_URL: "http://qa/api/board", BOARD_CALLER: "qa", BOARD_TOKEN: "secret" })
+      const rex = fakeRex({ sessions: [{ session_id: "s:5", label: "qa" }] })
+      await openRunnerTab("/code")
+      const line = shown(rex.calls().at(-1)!)
+      expect(line).toBe("--autostart=false run --json -s s:5 --focus=false --cwd /code --label runner -- env BOARD_SCREEN_CONFIG=/qa/config.json BOARD_SCREEN_STATE=/qa/state BOARD_RUNNER_SESSION=qa WT_ROOT=/qa/wt VB_SETTINGS=/qa/settings BOARD_CALLER=qa <kept open> /code/bin/board-screen /code/src/supervise.ts")
+      expect(line).not.toContain("secret") // a secret never goes on a command line
+      expect(line).not.toContain("BOARD_URL") // bin/board-screen sets it from VB_SETTINGS
+      // What its agents are told carries them all, so an `issue runner start` of theirs starts this board's runner.
+      expect(issueCommand("/x/bin/issue", passedEnv())).toBe("BOARD_SCREEN_CONFIG=/qa/config.json BOARD_SCREEN_STATE=/qa/state BOARD_RUNNER_SESSION=qa WT_ROOT=/qa/wt VB_SETTINGS=/qa/settings BOARD_CALLER=qa /x/bin/issue")
+      delete process.env.VB_SETTINGS // the default board: a screen opened as another caller doesn't start the runner as it
+      expect(passedEnv().BOARD_CALLER).toBeUndefined()
+      for (const v of ["BOARD_SCREEN_CONFIG", "WT_ROOT", "VB_SETTINGS", "BOARD_URL", "BOARD_CALLER"]) delete process.env[v]
+      process.env.BOARD_RUNNER_SESSION = SESSION // the state folder stays: a test can't reach the default
+      const plain = fakeRex()
+      await openRunnerTab("/code")
+      expect(shown(plain.calls().at(-1)!)).toEndWith(`-- env BOARD_SCREEN_STATE=/qa/state BOARD_RUNNER_SESSION=${SESSION} <kept open> /code/bin/board-screen /code/src/supervise.ts`) // only what is set
+    } finally {
+      for (const [v, x] of Object.entries(had)) x === undefined ? delete process.env[v] : (process.env[v] = x)
+    }
+  })
+
+  test("the runner a second board's screen starts, run as Rex runs it (none of the caller's environment), is on that board, with its secret (DEV-1258)", () => {
+    const home = fresh() // the default settings name another board, as Jacob's do
+    mkdirSync(join(home, ".config/vb"), { recursive: true })
+    writeFileSync(join(home, ".config/vb/settings"), "board_url=http://default.invalid/api\nme=jacob\n")
+    writeFileSync(join(home, ".config/vb/callers.env"), "jacob=default-secret\nqa=wrong-board-secret\n")
+    const qa = fresh()
+    writeFileSync(join(qa, "settings"), `board_url=http://qa.invalid/api\nme=jacob\ncallers_file=${qa}/callers.env\n`)
+    writeFileSync(join(qa, "callers.env"), "qa=qa-secret\n")
+    const show = join(qa, "show.ts")
+    writeFileSync(show, 'console.log([process.env.BOARD_URL, process.env.BOARD_TOKEN, process.env.BOARD_CALLER, process.env.BOARD_SCREEN_STATE].join(" "))')
+    const had = { VB_SETTINGS: process.env.VB_SETTINGS, BOARD_CALLER: process.env.BOARD_CALLER }
+    try {
+      Object.assign(process.env, { VB_SETTINGS: join(qa, "settings"), BOARD_CALLER: "qa" })
+      const code = join(import.meta.dir, "..")
+      const cmd = runnerCommand(code).slice(0, -1).concat(show) // the tab's command, printing what the runner would get
+      const out = execFileSync("env", ["-i", `HOME=${home}`, "PATH=/usr/bin:/bin", ...cmd], { encoding: "utf8" })
+      expect(out.trim()).toBe(`http://qa.invalid/api qa-secret qa ${process.env.BOARD_SCREEN_STATE}`)
+    } finally {
+      for (const [v, x] of Object.entries(had)) x === undefined ? delete process.env[v] : (process.env[v] = x)
+    }
   })
 
   test("waiting for Rex: at once when it answers, once it comes up, and not for ever; never starting it", async () => {

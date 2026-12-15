@@ -10,14 +10,17 @@ import { mkdirSync, openSync } from "node:fs"
 import { join } from "node:path"
 import { closeTab } from "./agents"
 import { ensurePinned } from "./checkout"
-import { alive, claimStart, clearDown, clearStart, clearUpdate, dropSupervisor, holds, lock, readDown, readStatus, readSupervisor, readUpdate, runnerPid, stateDir, takeLock, unlock, writeDownSh, writeUpdate } from "./requests"
+import { alive, claimStart, clearDown, clearStart, clearUpdate, dropSupervisor, holds, lock, ownStateDir, readDown, readStatus, readSupervisor, readUpdate, runnerPid, stateDir, takeLock, unlock, writeDownSh, writeUpdate } from "./requests"
 
 /** The Rex session the runner's tab goes in, made when there is none ($BOARD_RUNNER_SESSION moves it). */
 export const RUNNER_SESSION = () => process.env.BOARD_RUNNER_SESSION || "board"
 
 /** The runner's tab was closed (SIGHUP): Rex kills it within seconds, too soon to notice its pane is
  *  gone on a tick. So it releases the lock and starts `issue runner start --wait` detached (its own
- *  session, so the hangup doesn't reach it), which starts the replacement in a new tab of `board`.
+ *  session, so the hangup doesn't reach it), which starts the replacement in a new tab of `board`,
+ *  with this runner's overrides (runnerCommand: Rex's tab wouldn't have them otherwise). It inherits
+ *  them; `dir` is added only when it isn't this process's own (a test's), so a runner on the
+ *  defaults stays on them and its replacement's briefs don't name the default folder.
  *  Its output goes to <state>/start.log. Its supervisor (the hangup reaches it too) ends with it, so it
  *  stops naming itself first, or the starter would wait on it. `argv` replaces the starter in tests.
  *  Returns its pid. */
@@ -26,7 +29,7 @@ export function handOver(dir = stateDir(), argv = [join(new URL("..", import.met
   dropSupervisor(process.ppid, dir)
   mkdirSync(dir, { recursive: true })
   const log = openSync(join(dir, "start.log"), "a")
-  const child = spawn(argv[0]!, argv.slice(1), { detached: true, stdio: ["ignore", log, log], env: { ...process.env, BOARD_SCREEN_STATE: dir, REX_BLOCK: "", REX_SESSION: "" } })
+  const child = spawn(argv[0]!, argv.slice(1), { detached: true, stdio: ["ignore", log, log], env: { ...process.env, ...(ownStateDir(dir) ? {} : { BOARD_SCREEN_STATE: dir }), REX_BLOCK: "", REX_SESSION: "" } })
   child.unref()
   return child.pid
 }
@@ -110,9 +113,25 @@ const KEEP_OPEN = [
   `exec sleep 2147483647`,
 ].join("; ") // one line: it goes through rex's argv, and its log in the tests
 
+/** The variables that move the runner off its defaults (its config, state folder, Rex session,
+ *  worktrees, board), which its tab must be given by name: Rex starts a tab's command in a login
+ *  shell of its server's, not with the caller's environment, so a second board's runner (a test
+ *  board, the work laptop's) read the defaults and took the first one's lock, or its board (DEV-1258).
+ *  The board is VB_SETTINGS (its address and callers file) and BOARD_CALLER, which bin/board-screen
+ *  reads; BOARD_URL isn't one, since bin/board-screen sets it from the settings, with the secret that
+ *  goes with it. BOARD_TOKEN isn't either: a secret doesn't go on a command line, where `ps` shows it. */
+const PASSED = ["BOARD_SCREEN_CONFIG", "BOARD_SCREEN_STATE", "BOARD_RUNNER_SESSION", "WT_ROOT", "VB_SETTINGS", "BOARD_CALLER"] as const
+
+/** The ones of PASSED that this process has, to hand on to a runner it starts. BOARD_CALLER only with
+ *  VB_SETTINGS: bin/board-screen always sets it, and a screen opened as another caller on the default
+ *  board shouldn't start the board's runner as that caller rather than the settings' `me`. */
+export const passedEnv = (): Record<string, string> =>
+  Object.fromEntries(PASSED.flatMap((k) => (process.env[k] && (k !== "BOARD_CALLER" || process.env.VB_SETTINGS) ? [[k, process.env[k]!]] : [])))
+
 /** The command a runner's tab runs: its supervisor (src/supervise.ts), from the checkout `code`, with
- *  `env` set (a new version on trial), kept open on a failure (KEEP_OPEN) that it writes to `dir`. */
-export const runnerCommand = (code: string, env: Record<string, string> = {}, dir = stateDir()) => [
+ *  this process's overrides (passedEnv, and `dir` when it isn't this process's own) and `env` set (a
+ *  new version on trial), kept open on a failure (KEEP_OPEN) that it writes to `dir`. */
+export const runnerCommand = (code: string, extra: Record<string, string> = {}, dir = stateDir(), env = { ...passedEnv(), ...(ownStateDir(dir) ? {} : { BOARD_SCREEN_STATE: dir }), ...extra }) => [
   ...(Object.keys(env).length ? ["env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`)] : []),
   "sh",
   "-c",
@@ -124,9 +143,10 @@ export const runnerCommand = (code: string, env: Record<string, string> = {}, di
 ]
 
 /** Opens a runner's tab, labelled `runner`, in the Rex session `board` (made with this tab as its first
- *  when there is none), without moving Jacob's view. Its block, when Rex says. Not --keep-open: a tab
- *  whose supervisor ended cleanly closes; one that failed (it gave up, or never got going) is kept
- *  open by its command (runnerCommand). */
+ *  when there is none), without moving Jacob's view, with this process's overrides passed on
+ *  (runnerCommand). Its block, when Rex says. Not --keep-open: a tab whose supervisor ended cleanly
+ *  closes; one that failed (it gave up, or never got going) is kept open by its command
+ *  (runnerCommand). */
 export async function openRunnerTab(code: string, env: Record<string, string> = {}, dir = stateDir()): Promise<string | null> {
   const cmd = runnerCommand(code, env, dir)
   const { sessions } = JSON.parse(await rexRun(["ls", "--json"])) as { sessions: { session_id: string; label?: string }[] }

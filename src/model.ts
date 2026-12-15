@@ -1,7 +1,7 @@
 // The board's messages and tasks, turned into what the screen shows: issues, projects, and what
 // needs Jacob. Pure functions, no board calls, so they can be tested without a terminal.
 //
-// Conventions on the board (README.md has the full list):
+// Conventions on the board (docs/board.md has the full list):
 //   a team         a channel named in the config
 //   an issue       a task in a team's channel; labels: status, project, agent, parent, waiting
 //   a project      a thread labelled kind=project (and project=<slug>); first line its name

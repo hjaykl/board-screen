@@ -1,0 +1,157 @@
+# Agents
+
+When work starts, where an agent runs, what happens when it stops, is brought back or gets stuck,
+and the `issue` command it uses to reach the board.
+
+## Starting work
+
+Backlog is for discussing and refining: nothing in it starts or moves by itself. Todo is committed.
+
+- **`A` assigns, it doesn't start.** It sets the issue's profile (`agent=claude`, `opus`, `pi`). In
+  Backlog that's a plan; in Todo the runner starts the agent once nothing blocks it. Moving an
+  assigned issue into Todo does the same. (On an issue further on, In Progress or In Review, `A`
+  starts its agent at once, as before: for one whose tab is gone, or another harness.)
+- **The runner starts** an issue that is in Todo, assigned, has no agent yet (none whose pane is
+  open) and nothing open it waits on, on every look, so it starts as soon as its last blocker
+  completes. It moves it to In Progress.
+- **A few at a time:** at most `agents` (a project setting, default 3) agents at work per project
+  (In Progress with a live pane, or still starting: it stays in Todo until its worktree is set up
+  and its tab open; a sub-issue counts with its parent's project, an issue with none
+  with its team). The rest wait in Todo, oldest first, and start as others hand off.
+- **The status line says** what happens when an issue is moved or assigned: `→ Todo: claude starts
+  now`, `→ Todo: ⊘ waits for DEV-106; then claude starts`, `claude starts when one of
+  board-screen's 3 agents finishes`, or `claude is assigned; it starts once DEV-12 is in Todo`.
+- **A canceled blocker never completes**, so what waits on it never starts; the status line names
+  it (`B` removes it).
+- **A start that fails** (its worktree's setup, a missing profile) is marked `start=failed` and not
+  tried again by itself: `A` or moving it to Todo again clears that.
+- **The brief carries what its blockers did**, since the code changed after the issue was written:
+  each completed blocker's final summary (its hand-off, else its agent's last reply) and its
+  commits (what its landing put on main, else what its branch has that main hasn't).
+
+The rule, the status line's words and the brief are `src/starting.ts` (`test/starting.test.ts`).
+
+## Where an agent runs
+
+The runner starts one ([Starting work](#starting-work)) through the dotfiles' Rex tooling (`rex do agent_spawn`), briefed with
+the issue and its thread. It is a background tab named after the issue (`DEV-221`) in a Rex session named after
+the issue's project (`board-screen`; a sub-issue with no project of its own takes its parent's), or
+its team (`dev`) when it has none; the screen finds that session or makes it, and keeps its own.
+
+When the issue's folder is a git repo, the agent gets its own worktree on the branch `issue-<n>`
+(`src/worktrees.ts`, plain `git worktree`), so several agents can work on one repo at once. It goes
+in `~/Dev/.worktrees/<repo>/<branch>` (`$WT_ROOT` moves it), the dotfiles' `wt` layout, so `wt open`
+still opens one by hand; the screen never calls `wt`. A sub-issue's branch starts from its parent's
+when that exists, any other from the repo checkout's HEAD; starting again reuses the worktree, and
+so does a branch already checked out elsewhere.
+
+Moving an issue to done clears up after its agent: that one tab closes (never the session) and the
+worktree is removed; the branch stays. A worktree with uncommitted changes stays, with its tab, and
+the screen says so. The screen asks first when the issue still waits on others (`DEV-15 still
+waits on DEV-12: Done anyway?`) or its branch has commits that aren't on main (`issue-176 has 2
+commits not on main: Done anyway?`), so nothing is dropped silently and work isn't left on a branch
+nobody looks at. Only `y` moves it: it drops what the issue waits on, says which in its thread, and
+clears up. Merging is approval's ([review.md](review.md#your-review)).
+
+Messages written in the thread go to the board, and then to the agent, one at a time per agent
+along with the runner's own (review findings, a merge error, /commands): pasted into its prompt once
+nobody is typing there (the dotfiles' `cli.lua send`, up to 10 minutes), then looked for in its
+transcript (Claude Code) or its emptied prompt box (pi). One that doesn't arrive closes its turn
+again, and the thread says "Couldn't deliver your message: <why>"; nothing left in the prompt is
+pressed or cleared, since it may be Jacob's own typing (DEV-832).
+While an agent works, its steps show under the thread (read from its session file, never stored);
+when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob.
+`gt` brings the agent's tab into view: its full TUI is always there.
+
+## A stopped agent
+
+When an issue's agent isn't running (its tab closed, Rex restarted without it, its session
+closed), its card says `✕ stopped` and its thread `✕ claude stopped · write to bring it back · A
+re-assign`. Writing to it asks whether to resurrect it (`r`) or re-assign it (`A`); any other key
+leaves it, with the message on the board. The message goes to the one picked. `r` is only that
+answer, never a key of its own (in a thread it walks the relation lines).
+
+- **Resurrect (`r`, in the question)** resumes the same conversation. Rex forgets a pane's resume record when the
+  pane closes, so the runner keeps it on the issue (label `resume`) while the agent runs, keeping
+  only the conversation's ID and the model and effort flags. It opens that command as the issue's
+  tab, in the project's session and the issue's worktree (made again, and set up, when it's gone),
+  sets `rex.block` to the new pane, and passes what Jacob wrote while it was down (his replies after
+  `sent.upto`, else after the agent's last reply) as its first message, which opens a turn.
+  A pane its agent still runs in is only brought into view; one left at a shell (the agent exited,
+  or Rex restored the pane without it) gets the resume line typed in. Only a shell: anything else in
+  front there (an agent Rex's list missed, vim, a server), or Rex not saying, gets a new tab, and the
+  old pane is left as it is.
+- **Re-assign (`A`, in the question or on the issue)** starts a new conversation, briefed with the
+  issue and the thread so far, as `A` always does: for when the old one is lost, too long or went
+  wrong.
+
+With no conversation to resume (a pane that never reported one), only re-assign is offered.
+
+## Writing to a Done issue
+
+Done's clear-up closes the agent's tab and removes its worktree, but keeps its conversation
+(label `resume`). Writing in a Done issue's thread brings that agent back, with no question: its
+state line says so before Jacob writes (`✓ done · writing brings claude back (it stays Done)`), and
+so does the status line while he types. It comes back as a resurrect does, in a worktree on the
+issue's branch (made again; the branch stays after Done), or in the repo's main checkout when the
+branch is gone, and its first message says the issue is Done and merged (or how many commits never
+reached main), where it is, and what Jacob wrote. A Done issue with no conversation to resume only
+takes the reply. What he writes while it's coming back (its worktree's setup can take minutes) opens
+no second tab: the runner sends it to the agent once its pane is listed. The issue is labelled
+`back`, so when the agent answers, the issue comes to Home's Needs you, though it stays Done.
+
+The issue stays Done. When the agent's work needs another landing it runs `issue follow-up "what's
+left"`: the board can't reopen a completed task, so the runner opens a follow-up issue In Progress
+(label `follows=<id>`, its text saying which issue it follows), on the Done issue's branch while
+that's there, else its own in a new worktree, and moves the agent onto it (its `rex.block`, `resume`
+and open turn). The command tells the agent where to work; it hands off from there with `issue
+ready`, through review as usual. The Done issue's thread says `Follow-up: DEV-n`, and it's labelled
+`followed=<id>`, so writing to it again posts only (`claude carries on in DEV-n: write there`).
+
+The brought-back agent's tab (and a worktree made again for it) stays after it answers, since Jacob
+may write again; a follow-up's Done clears them up. Closing the tab by hand is fine: writing brings
+it back again.
+
+## Stuck agents
+
+An agent that stops making progress comes to Jacob by itself, with the reason, rather than him
+noticing by looking. The runner judges it on every look, so it happens with the screen closed, and
+keeps the reason on the issue (`stuck`, `stuck.at`), so it survives restarts:
+
+| Reason | When | Needs-you row · card |
+| --- | --- | --- |
+| `working` | its turn has run longer than the project's `working.limit` (default 60 min) | `working 75 min` · `⚠ working 75m` |
+| `blocked` | it has waited at a prompt in its tab (Rex's blocked state) for over 5 min | `waits in its tab: trust this folder` · `⚠ trust this folder` |
+| `stopped` | In Progress, its turn ended over 30 min ago without `issue ready` and without asking anything | `stopped without handing off` · `⚠ no hand-off` |
+| `gone` | In Progress and its tab has been gone for over 2 min | `tab gone · write to resurrect · A re-assign` · `✕ tab gone` |
+
+Each is a Needs-you row on Home (`enter` opens the thread), and the reason is the card's mark. It
+clears when the agent moves on: its turn ends, Jacob writes to it (a new turn), it's answered in
+its tab, it's resurrected, it hands off, or the issue leaves In Progress. A turn that ended before
+the runner kept `asked` isn't judged `stopped`. The rules are `src/stuck.ts` (`test/stuck.test.ts`).
+
+## The `issue` command
+
+Finishing is said on purpose. The brief teaches the agent `bin/issue ready "what changed"` (by
+its full path, through the link to the runner's own checkout, `<state>/runner-checkout/bin/issue`): its summary is posted to the thread and the issue moves to
+In Review, where the reviewer takes it ([review.md](review.md)). A turn that ends without it is only a turn, and the
+issue stays In Progress. `issue` needs no board secret: it finds its issue from the pane it runs in
+(`$REX_BLOCK`, the issue's `rex.block`), else from its branch `issue-<n>`, and asks the runner
+through the queue, then waits a few seconds to say whether the runner did it (or that it is queued,
+when no runner runs).
+
+That command is an agent's only way to the board (DEV-1280), and the brief teaches two more (a Done issue's agent brought back also learns `issue follow-up`, above):
+
+- **`issue thread [--since <id>]`** prints the issue's thread as Markdown: the issue, then each
+  message under who wrote it (with `hand-off` or `review: approve` where it is one), when, and its
+  ID; `--since` shows only what came after that message. So an agent reads Jacob's earlier messages
+  and the reviewer's verdicts, which it otherwise never sees whole.
+- **`issue new "title" [--body …|--body -] [--status backlog|todo] [--needs DEV-a]`** files an
+  issue in the agent's issue's team and project (and repo), labelled `from=DEV-n`, waiting on what
+  `--needs` names, and noted in the original thread (`filed DEV-x: title`, labelled `kind=filed`).
+  It goes to Backlog unless `--status todo`: agents propose, Jacob commits. Refused from an issue
+  that's done or canceled.
+
+Both work from the reviewer's pane too (as the reviewer). The runner answers each (and `follow-up`) in
+`<state>/answers/<id>.json`, which `issue` prints and deletes; it waits up to 30 s. With no runner,
+`thread` fails and `new` is queued (filed when it starts).

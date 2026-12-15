@@ -1,0 +1,91 @@
+# The runner
+
+Everything that should happen with the screen closed is the runner's (`src/runner.ts`; started and stopped by `src/start.ts`): noticing a
+turn ended, posting the reply, `waiting=you`, judging agents stuck, starting agents, sending them messages and commands,
+handing an issue to review when its agent runs `issue ready` (to the project's first stage that's on), running the reviewer, landing an
+approved issue, and, at done, completing the issue's task and clearing up. The screen is only the view: once a second it lists
+the agent panes for their live state and steps, and it writes its own board changes (Jacob's
+messages, moves). What it asks of agents goes in a queue the runner works through, so nothing is
+lost while the runner is busy or restarting.
+
+**Always running.** The runner is up whenever Rex is, screen open or not. It runs in a background tab labelled `runner`
+in the Rex session `board` (made when there is none; `$BOARD_RUNNER_SESSION` names another), which
+never takes focus and shows what it posted and anything that failed. Three things start it, all
+through `issue runner start` (`ensureRunner`), which does nothing when one already runs:
+
+- **Rex.** The dotfiles' Rex config (`~/.config/rex/init.lua`) runs `issue runner start --wait`,
+  detached, each time the server loads it: when Rex starts, and on `rex config reload`. It waits up
+  to a minute for the server to answer, then starts one unless one runs. What it says goes to
+  `<state>/start.log`.
+- **A runner whose tab is closed** gets SIGHUP, and Rex kills it within seconds, so it releases the
+  lock and leaves a detached `issue runner start --wait` behind, which starts its replacement in a
+  new tab of `board` (the session too, if that was closed). A runner that outlives its pane notices
+  on its next look (DEV-449) and starts the replacement itself. Closing the tab is a restart, not a
+  stop; `ctrl+c` in it (INT) and `issue runner restart` (TERM) stop it without one.
+- **The screen**, when it finds none, as before; the top line says `◌ runner starting` or `down`
+  until one runs, and the runner's errors show in the screen too. Home's header says
+  `runner up 2h` while it runs.
+
+**Restarted after a crash.** The tab runs the runner under a small supervisor (`src/supervise.ts`),
+which starts it again when it exits with an error: after 2 s, then 10 s, then 60 s (the wait grows
+along a run of crashes each within 5 minutes of the last, so one that crashes every few minutes waits
+60 s from its third; 5 quiet minutes start it at 2 s again). Three crashes within 5 minutes and it
+stops trying: the tab says why, Needs you says `runner failing: <error> · gr
+restarts`, and nothing starts it again by itself (not the screen, not Rex's config) until `gr` or
+`issue runner restart`, so a crash loop can't spam the board. A clean exit (stopped by hand, a
+restart, its tab closed, another runner holding the lock) ends the supervisor with it.
+
+**Its own checkout.** It runs from `<state>/runner-checkout`, a link to one of two detached git
+worktrees of the repo (`<state>/runner/a`, `<state>/runner/b`), pinned to the last version known
+good, never from the main checkout: a merge, or work in progress there, can't change what it runs.
+The first start makes it at `main`. Each gets its packages from the repo's `.board/worktree-setup`
+(the main checkout's `node_modules` linked when the lockfile is the same, else `npm ci`).
+
+**Onto new code after a merge.** Every 30 s it looks at `main`. When `main` has moved past what it
+runs and the change touches what the runner loads (`src/`, `bin/`, `rex/`, the package files; not
+the screen alone: `src/ui/`, `src/main.tsx`, `src/watch.ts`; `src/update.ts` has the rule, and a test
+walks the runner's imports to keep it true), it waits for an idle moment (no merge, start or reply in
+flight, nothing queued), checks the new commit out in its other worktree and starts it beside itself
+in a new tab, on trial:
+
+1. the old one pauses, and the new one takes the lock over from it in one step, so there's never a
+   moment with no runner for a starter to fill;
+2. once the new one has held the lock with a clean heartbeat (no error, the agents listed) for 30 s,
+   the link moves to its worktree, the old one exits, and the new one closes the old tab;
+3. if it doesn't take the lock within a minute, crashes (its supervisor doesn't restart it on
+   trial), reports an error, or its heartbeat stops, the old one takes the lock back, stops it,
+   closes its tab and carries on. The merged issue's thread says `The runner didn't move to 3d0a45f:
+   <why>` (the issue named by the newest commit's subject), so does Needs you, and that commit isn't
+   tried again: the next one on `main` is, and `issue runner restart` forgets the failure.
+
+A runner started by hand from another checkout (`bin/board-screen src/runner-main.ts`) doesn't move
+itself. `issue runner restart` (`gr`) restarts it from the pinned checkout, as it is.
+
+**The screen** doesn't restart itself: its top line says `new version: reopen to update` once
+`main` has commits past the code it started on that change what it loads.
+
+The lock decides: a second runner sees it and exits, so two never post the same reply; and a
+starter that just started one leaves a short claim (`runner.starting`, 20 s, dropped once the runner holds the lock), so Rex and the screen
+starting at once make one tab, not two. By hand: `bin/issue runner start`, or `bin/board-screen
+src/runner-main.ts` in a terminal of your own; `gr` or `issue runner restart` restarts it.
+
+Not launchd. Without Rex nothing the runner drives can happen: agents and reviewers are Rex tabs,
+the screen is a Rex popup, and a turn ending is something Rex reports. A runner started by launchd
+while Rex is down would only hold the lock, out of sight, and keep the visible one from starting
+when Rex comes up. Rex starting it is enough, and keeps it where Jacob can watch it.
+
+Done completes the issue's task (the board only completes a task someone holds, so the runner
+claims it first, as Jacob). It does this for every issue in Done whose task isn't completed, however
+it got there, so one moved while the runner was down is completed when it comes back. What stops a
+claim is taken down first: a held task is unblocked and a failed one reopened. One still waiting
+for another stays open, since only Jacob drops a need (by answering the screen's question): the
+runner says so once in its thread, and completes it when what it waits on completes. What needs it
+stays in its column: nothing leaves Backlog by itself, since moving an issue to Todo is what
+commits to it. One in Todo and assigned starts once nothing it waits on is open ([Starting work](agents.md#starting-work)).
+
+A turn lives on the board (label `turn.at`) and its reply is posted with the turn as idempotency
+key, so a restarted runner posts the replies of turns that ended while it was down, and never one
+twice. A turn the agent started and finished on its own (typed into its tab) while the runner was
+down is the one thing missed.
+
+The state folder's files are listed in [architecture.md](architecture.md#the-state-folder).

@@ -1,0 +1,97 @@
+# The screen
+
+The keys are in the [README](../README.md#keys). This is what the views do beyond them.
+
+## Sub-issues
+
+A sub-issue is an issue labelled `parent=<id>`. On the board its parent is one card, folded, whose
+mark counts them: `1/3` done (canceled ones aside), or `● you` when the parent or any sub-issue waits
+for Jacob (a question in the parent's own tab, or something live on it, merging, working, stopped,
+still says so). `▸` before its title says it's folded, `▾` open.
+
+- `zo` opens the fold in place, as in vim: the sub-issues sit under the parent, indented, in the
+  parent's column whatever their own status, which their key shows (`◐ DEV-12`). They are issues
+  like any other: `enter`, `A`, `<` `>` all work on them. `zc` closes it (on a sub-issue, its
+  parent's, and the selection goes back to the parent), `za` toggles, `zR` opens every parent and
+  `zM` closes them all. The column's count is its own cards, not what open folds add.
+- A sub-issue whose parent isn't on this view (in the other tab, or filtered out) is a card of its
+  own, so nothing goes missing.
+- A thread names its parent (`Part of DEV-10 …`) and lists its sub-issues with their status, above
+  its blockers; `r` walks them all and `enter` opens one.
+- `C` (on a card, a thread or a Needs-you row) makes a sub-issue: in the parent's team, labelled
+  `parent=` and with the parent's `repo=` (its project comes from the parent), in the backlog when
+  the parent is. The parent's fold opens to show it. A done or canceled issue takes none: more work is a
+  follow-up issue.
+- Folds are the screen's, not the board's: each starts folded.
+
+The counting and folding are `src/model.ts` (`subIssues`, `family`, `foldRows`).
+
+## Blockers
+
+An issue waits on others through its task's needs (the board's: it turns ready by itself once they
+all complete, and refuses a cycle). A card waiting on one says `⊘ DEV-12`, on several `⊘ 2`; it
+ranks below `● you` and an agent working. Under a thread's header, `⊘ Blocked by DEV-12 Message
+field · In Progress` for each it still waits on, and `Blocks DEV-15 …` for each unfinished issue
+waiting on it; `r` highlights them in turn and `enter` opens that issue's thread (`esc` back).
+
+`B` (on a card, a thread or a Needs-you row) opens the picker: its blockers first (`⊘`), then the
+issues that match what's typed (a number, `DEV-12`, or words of the title), newest first; never a
+canceled or done one. `enter` adds the highlighted issue or removes it, on the board at once;
+`esc` closes it. The board takes the change only while no one holds the issue's task and it isn't
+finished, so a done issue's can't change.
+
+## Search and the filter row
+
+A board view (all issues, or a project's) has one header row under the top line: `team all ·
+project all · repo all`, and the search when there is one, with how many it found (and how many the
+other tab has: `2 found · 1 in the backlog`).
+
+- `/` searches, at the foot like vim's, filtering as it's typed: a number (`92`, `DEV-92`) matches
+  keys from the start, words match the title, each somewhere. `enter` keeps it, `esc` drops it, and
+  `esc` on the board drops a kept one before it goes back. From Home it searches all issues; from a
+  thread, the board it was opened from. `[` `]` in a thread walk only what's shown.
+- `f` changes the row: `h/l` picks team, project or repo, `j/k` walks its values (applied as it
+  moves), `x` sets it back to all, `enter` or `esc` done. The project is the view's own (setting it
+  is the project's board); team and repo stay set across board views, so the row always says what's
+  hidden.
+- An issue's repo is its `repo` label; a sub-issue without one takes its parent's. `c` on a
+  filtered board makes the issue in that team and repo, as it does the project (on Home, where
+  the row isn't shown, it doesn't); a kept search the new title doesn't match is dropped, so the issue
+  stays in sight.
+
+The matching and the values are `src/model.ts` (`matchesQuery`, `passes`, `filterValues`; the B
+picker searches the same way).
+
+Below 80 columns the board is one list grouped by column. The Backlog tab is always a plain list
+of the issues with `status=backlog`; a thread opened from it walks the backlog with `[` `]`.
+
+## The message field
+
+The message field keeps every message sent from the screen, shared by all threads like a shell's
+history (`$XDG_STATE_HOME/board-screen/history.json`); `↑` at its top line brings back the one
+before, `↓` at its bottom line the next, then what was being written. `@DEV-12` mentions an issue:
+the board keeps the words as written, and the agent's copy gets a line saying what the issue is.
+`/agent [profile]`, `/move <status>`, `/edit`, `/review` and `/changes <what>` are the screen's; any other `/command` (`/model
+opus`, `/compact`) goes to the issue's agent as typed and is not put on the board.
+
+## Copying
+
+Drag over text with the mouse and it is copied when you let go, as in Claude Code: no key to press.
+The selection stays highlighted (until the next click or `esc`) and the bottom line says
+`copied 3 lines` for a moment. `y` does the same from the keyboard: the issue on a board or a
+Needs-you row (`DEV-12 Its title`), or in a thread the focused message (`{` `}`), else the newest.
+
+What is copied is the text, not the screen (`src/ui/copy.ts`, `test/copy.test.tsx`):
+
+- no padding to the pane's width, no trailing spaces, and none of the screen's chrome: gutters,
+  card marks, column heads, the filter row, the state line, the top line's counts, the bottom line. These are drawn
+  with `selectable={false}`, so a drag can't start on them either: it starts on text.
+- a message that wrapped comes out as its own lines; a title cut to fit (`histo…`) comes out whole
+  when all of it is selected.
+- thread messages that the selection covers whole come out as their Markdown source, each under who
+  wrote it, a blank line between them; part of a message copies the words as shown.
+- the pieces come in the screen's order of things, not of rows: across the board's columns, one
+  card after another.
+
+The text goes to the clipboard twice over: OSC 52 to the terminal, and `pbcopy` on macOS, since Rex
+doesn't pass OSC 52 on to the macOS clipboard.

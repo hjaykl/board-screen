@@ -1,0 +1,67 @@
+# On the board
+
+The board is the state: everything the screen shows and the runner needs after a restart is a
+label on an issue's task or a reply in its thread. This is the whole vocabulary.
+
+| Thing | Is |
+| --- | --- |
+| a team | a channel in the config |
+| an issue | a task in a team's channel; its first line is the title, the rest the description |
+| its column | label `status`: backlog, todo, progress, review, done (a canceled task is canceled, a completed one done) |
+| what it waits for | its task's needs (`vb tasks needs`): the card's `⊘ DEV-12` (or `⊘ 2`, how many) while any hasn't completed; `B` changes them |
+| done | its task completed, so what needs it turns ready. Final: the board can't reopen a completed task, so more work is a follow-up issue, and In Review is the last column an issue moves back out of |
+| a project | a thread labelled `kind=project` and `project=<slug>`; first line its name, the rest its description; its latest reply is the update Home and its view show; label `branch=<name>` its branch |
+| an issue's project | label `project=<slug>` |
+| a sub-issue | label `parent=<id>` (`DEV-90` works too); it takes its parent's project, repo (where its agent works, lands and is diffed) and Rex session when it has none of its own |
+| where its agent works | label `repo=<name>`, a folder from `repos`; else `cwd` |
+| its assignee | label `agent=<profile>` (`A`); its agent once started, `rex.block=<pane>`; `start=failed` when its last start failed |
+| its agent's conversation | label `resume`: the command that resumes it (`["claude","--resume","<id>"]`, plus the model and effort it ran with), copied from Rex's resume record while its pane is open; `sent.upto`: the board ID of the last of Jacob's replies it was sent |
+| its branch | label `branch=issue-<n>`, checked out in the agent's worktree |
+| Jacob's move | labels `waiting=you` and `waiting.at` (set when an agent's turn ends; cleared when he writes or moves it to done) |
+| its agent's open turn | label `turn.at`: when it started (a message, a start, or the agent working on its own); gone once its reply is posted |
+| whether that turn asked Jacob something | label `asked=yes\|no`, written when the turn ends (a question mark in the reply's last paragraph) |
+| its agent is stuck | labels `stuck=working\|blocked\|stopped\|gone`, `stuck.at` (when the runner judged it so), `stuck.msg` (a question waiting in its tab); gone once it moves on ([Stuck agents](agents.md#stuck-agents)) |
+| an agent's reply | a reply labelled `author=<profile>` (posted by the runner as Jacob: the `agent` caller may only post in `work`), with the turn as its idempotency key |
+| its agent's handoff | a reply labelled `author=<profile>` and `kind=summary` (`issue ready`), shown as the event `◑ claude: ready for review` (Events in the thread, below) |
+| its review | labels `review=agent\|you\|team` (who has it, the card's mark; `handoff` while it waits to land, every stage off), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.fix` while the worker answers findings; `review.asked` when Jacob asked for it (`R`) |
+| a review's verdict | a reply labelled `author=<reviewer profile>`, `kind=review`, `verdict=approve\|changes\|unclear`, `round`, `to=worker\|you` (where it sent the issue) |
+| its approval | Jacob's reply `Approved.` labelled `kind=approval`, `by=jacob`; while the runner lands it, labels `merge=running` and `merge.at`; then a reply labelled `author=runner`, `kind=merged`, `by=jacob\|<reviewer profile>\|none`, `into`, `commits`, `already=yes`, `pushed=yes` (or `kind=merge-failed`, `why=<the error>`) |
+| a project's settings | labels on its root: `review.agent`, `review.you`, `review.team`, `branch`, `push`, `test`, `agents`, `working.limit` (Project settings, below) |
+
+## Events in the thread
+
+Jacob's approval, a reviewer's verdict, a landing (or a failed one) and a hand-off (`issue ready`)
+are events, not messages: one line each in its own colour, rendered by the reply's `kind`, not by who
+posted it (`src/events.ts`). Their longer text is folded under the line (`▸ findings: …`); `{ }`
+focus one and `enter` opens or folds it.
+
+| Line | Kind | Colour |
+|---|---|---|
+| `✓ you approved · merged into main (3 commits) · 20:05` | an approval followed by its landing: one line | success |
+| `✓ you approved · 20:01` | an approval on its own (still landing, or it didn't) | success |
+| `✓ claude approved (review 2) · 20:01`, findings folded | `review`, `verdict=approve` | success |
+| `✕ claude asked for changes (review 1) · sent to the worker`, findings folded | `review`, `verdict=changes` | warning |
+| `◑ claude: ready for review`, the summary folded | `summary` | accent |
+| `✕ didn't merge: <why>`, the details folded | `merge-failed` | error |
+
+Replies from before the labels: an unlabelled `Approved.` stays a message; a landing without `into`
+shows its first line; a failed one without `why` takes it from its text.
+
+A card in In Review shows the reviewer's latest verdict beside its mark: `● you ✓ claude`, or on a
+later round `● you ✕ claude 2/2`. Not once the worker has handed off again (a new review is due), and
+never over something live (a question in a tab, merging, stuck, a review running).
+
+## Project settings
+
+Labels on a project's root (`vb label <root> review.team=pr` and so on):
+
+| Label | Means |
+| --- | --- |
+| `review.agent` | agent review (the reviewer after each hand-off): `off`/`false` turns it off (on when unset) |
+| `review.you` | Jacob's review: `off`/`false` turns it off (on when unset), so the reviewer's approval goes on without him |
+| `review.team` | the team stage: anything but `off`/`false` turns it on, so approving goes to the team rather than merging (off when unset) |
+| `branch=<name>` | the project's branch, shown in its view (unset: `main`). Only shown so far: issues still land on their repo's main branch |
+| `push=true` | a landing on main pushes it to `origin` first (so a refused push lands nothing); a sub-issue lands on its parent's branch, which stays local |
+| `agents=<n>` | how many agents may be at work in the project at once (default 3); the rest wait in Todo, oldest first |
+| `working.limit=<minutes>` | how long an agent's turn may run before it counts as stuck (default 60) |
+| `test=<command>` | the tests a landing runs (`sh -c`, in the worktree); `none` for none. Unset: the repo's `package.json` test script (installing its packages first in a fresh worktree), else `make test`, else no tests, which the thread says |

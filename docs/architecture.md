@@ -1,0 +1,181 @@
+# Architecture
+
+board-screen is two programs over one board: a screen Jacob looks at, and a runner that acts while
+he doesn't. They never call each other. Both read and write the board, and the screen leaves the
+runner requests as files.
+
+```
+                    ┌──────────────────────── the board (Vercel Board) ───────────────────────┐
+                    │   issues = tasks · state = labels · threads = replies · live feed       │
+                    └───────▲──────────────────────────────────────────────▲──────────────────┘
+                            │ Store (snapshot + feed, writes)              │ Store
+                    ┌───────┴────────┐                             ┌───────┴────────┐
+   Jacob ── keys ──▶│     screen     │                             │     runner     │
+                    │ App · Watcher  │── queue/*.json ────────────▶│  one look / s  │
+                    └───────┬────────┘                             └───┬───────▲────┘
+                            │ lists panes, focuses a tab               │ Rex   │ queue/, answers/
+                            ▼                                          ▼       │
+                    ┌─────────────────────────── Rex ─────────────────────────┴───┐
+                    │  a tab per agent, in its issue's worktree  ── bin/issue ──▶ │
+                    └─────────────────────────────────────────────────────────────┘
+```
+
+Three rules hold the design together, and most bugs so far were one of them bending:
+
+- **The board is the state.** Whatever must survive a restart is a label or a reply. A reply the
+  runner posts carries an idempotency key (the turn it answers), so a restarted runner posts what it
+  missed and never anything twice. No file in the state folder is a second copy of the truth.
+- **The screen is only a view.** It writes Jacob's own changes (a message, a move, a label) and
+  asks the runner for anything that touches an agent. Closing it stops nothing.
+- **One runner, one writer to each agent.** A lock keeps a second runner from starting, and
+  messages to an agent go through one queue per pane, each checked to have arrived.
+
+## The pieces
+
+| Piece | Code | What it does |
+| --- | --- | --- |
+| **Screen** | `src/main.tsx`, `src/ui/`, `src/watch.ts` | The App holds where Jacob is and what the keys do; `home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` draw the views. The Watcher lists agent panes once a second for their live state and steps, shows the runner's health, and turns Jacob's actions into board writes and requests. |
+| **Store** | `src/store.ts`, `src/model.ts` | The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `setNeeds`, `completeTask`). `model.ts` turns messages into issues, projects and Needs-you rows (pure). |
+| **Queue** | `src/requests.ts` | Files in the state folder: `queue/` (what the screen and agents ask), `answers/` (what the runner tells an agent's `issue`), the lock, the heartbeat. |
+| **Runner** | `src/runner.ts`, `src/runner-main.ts` | One class that looks once a second: lists the panes, ends turns and posts replies, judges agents stuck, completes Done issues, starts waiting agents, moves reviews on, then works through the queue. |
+| **Starting** | `src/starting.ts` | When an issue's agent may start (Todo, assigned, unblocked, under the project's limit), what the status line says, and the brief (pure). |
+| **Agents** | `src/agents.ts`, `src/deliver.ts`, `rex/*.lua` | Rex: list panes, open a tab, close it, focus it, read a pane's last reply and live steps. `deliver.ts` sends one message at a time per pane and checks it arrived. |
+| **Worktrees** | `src/worktrees.ts`, `src/git.ts` | An issue's git worktree on `issue-<n>`: made, reused, removed; its diff's size. |
+| **Hooks** | `src/hooks.ts`, `.board/worktree-setup` | A repo's own setup, run in a new worktree before the agent starts. |
+| **Review** | `src/review.ts` | The reviewer's brief, reading its verdict, the stages (agent, you, team) and where a verdict sends the issue (pure). |
+| **Landing** | `src/land.ts`, `src/notes.ts` | An approved branch: rebase, tests, fast-forward `main`, push. One at a time per repo. `notes.ts` is what the thread says about it. |
+| **Turns, stuck, resurrect** | `src/turns.ts`, `src/stuck.ts`, `src/resurrect.ts` | When a turn starts and ends; when an agent counts as stuck; how a stopped agent's conversation is resumed (all pure). |
+| **Events** | `src/events.ts`, `src/thread.ts` | A thread's event lines (approval, verdict, landing, hand-off) for the screen, and the thread as Markdown for `issue thread` (pure). |
+| **Supervisor** | `src/supervise.ts`, `src/start.ts` | `start.ts` opens the runner's tab, stops and restarts it; the tab runs the runner under `supervise.ts`, which starts it again after a crash, with back-off, and gives up after three. |
+| **Self-update** | `src/update.ts`, `src/checkout.ts` | The runner runs from its own pinned checkout and moves itself to new code after a merge, on trial. |
+| **`issue`** | `bin/issue`, `src/issue-main.ts`, `src/issue-args.ts` | The agents' only way to the board: `ready`, `thread`, `new`, `follow-up`; and `runner start|restart`. It holds no board secret: it queues a request and waits for the answer. |
+
+Pure modules decide and impure ones do: `model`, `starting`, `stuck`, `turns`, `review`, `events`,
+`resurrect`, `thread`, `notes` and `issue-args` take facts and return answers or text, and carry
+most of the tests. New rules belong there, with the runner only calling them.
+
+## A request's path
+
+An issue from Todo to Done, and which piece moves it:
+
+| Step | Who | What happens | On the board |
+| --- | --- | --- | --- |
+| 1 | Jacob, screen | `A` picks a profile, `>` moves it to Todo. | `agent=claude`, `status=todo` |
+| 2 | runner (`autostart`, `starting.ts`) | Sees it may start. Makes the worktree (`worktrees.ts`), runs the setup (`hooks.ts`), opens the tab (`agents.spawn`) with the brief. | `rex.block`, `branch`, `turn.at`, `status=progress` |
+| 3 | agent | Works. The screen shows its steps live, read from its session file; nothing is stored. | |
+| 4 | runner (`turns`) | The pane goes idle: the turn ended. Posts the agent's last reply, keyed by the turn. | a reply `author=claude`; `waiting=you`, `asked` |
+| 5 | Jacob, screen | Writes in the thread. The screen posts it and queues `send`. | a reply; `queue/…json` |
+| 6 | runner (`deliver.ts`) | Pastes it into the agent's prompt once nobody is typing, checks the transcript. | `turn.at`, `sent.upto` |
+| 7 | agent | Runs `bin/issue ready "what changed"`, which queues `ready`. | |
+| 8 | runner (`ready`, `review.ts`) | Posts the summary, moves it to In Review, starts the reviewer in the same worktree. | a reply `kind=summary`; `review=agent`, `review.block` |
+| 9 | runner (`reviews`) | The reviewer's turn ends: posts its verdict, closes its tab. Changes go back to the worker once; otherwise it is Jacob's. | a reply `kind=review`; `review=you`, `waiting=you` |
+| 10 | Jacob, screen | `gd` the diff, then `a`. The screen posts `Approved.` and queues `approve`. | a reply `kind=approval` |
+| 11 | runner (`land.ts`) | Rebases, runs the tests, fast-forwards `main`, pushes if asked. | `merge=running`, then a reply `kind=merged` |
+| 12 | runner (`settle`, `clearUp`) | Completes the task, closes the agent's tab, removes the worktree. The branch stays. | `status=done`, the task completed |
+
+Every label and reply kind is in [board.md](board.md). The branches off this path (a stopped
+agent, a failed landing, a stage turned off) are in [agents.md](agents.md) and [review.md](review.md).
+
+### The runner's look
+
+Once a second (`Runner.tick`), in this order, each step reading the board and the list of panes:
+
+1. `keepResume`: copy each agent's resume record onto its issue, since Rex forgets it when the pane closes.
+2. `turns`: start and end turns; post the replies of ended ones.
+3. `stuck`, `unstick`: judge agents stuck, and clear the mark when they move on.
+4. `settle`: complete the task of every issue in Done.
+5. `autostart`: start the agents that may start.
+6. `reviews`: read finished reviewers' verdicts and move their issues on.
+7. `catchUp`: send a brought-back agent what Jacob wrote while it came back.
+8. the queue: each request in order, deleted once handled.
+
+Then it writes its heartbeat (`runner.json`) with its latest error, which the screen shows. Slow
+work (a start, a landing, a delivery) runs in the background and is tracked in the runner's maps,
+so a look never waits for it.
+
+### Requests
+
+`queue/<time>-<n>-<id>.json`, one request each (`Request` in `src/requests.ts`):
+
+| From | Kinds |
+| --- | --- |
+| the screen | `assign` (start an agent now), `send` (a message), `command` (a `/command` for the agent), `resurrect`, `review` (`R`), `approve` (`a`), `clearUp` (Done) |
+| an agent's `issue` | `ready`, `thread`, `file` (`issue new`), `followUp` |
+
+`thread`, `file` and `followUp` are answered in `answers/<id>.json`, which `issue` prints and
+deletes. `ready` is not yet: `issue` learns of a failure from the runner's status (see the audit).
+
+## The state folder
+
+`$XDG_STATE_HOME/board-screen` (`$BOARD_SCREEN_STATE` moves it). Nothing here is the truth about an
+issue; all of it can be deleted with the runner stopped.
+
+```
+queue/*.json              requests, oldest first; deleted once handled
+answers/*.json            the runner's answer to `issue thread|new|follow-up`; `issue` prints and deletes it
+runner.lock               the running runner's process id: one runner at a time
+runner.json               its heartbeat and latest error
+runner.starting           when a starter last started one (a 20 s claim, so two starters make one tab)
+runner.down.json          its supervisor gave up after three crashes: the last error (Needs you; gr clears it)
+runner.update.json        its move to a new version: trying, passed, or failed and why (Needs you)
+runner.trial-error.json   why a new version on trial crashed, for the old one to report
+runner-checkout           a link to the runner's own checkout: one of runner/a, runner/b
+runner/setup-<a|b>.log    that checkout's setup
+start.log                 what `issue runner start --wait` said, started by Rex's config or a closed tab
+prompts/                  a resurrected agent's first message, as a file its resume line reads
+worktrees/<repo>/<branch>.log   a worktree's setup output (.unfinished beside it while it runs)
+history.json              the message field's history ($BOARD_SCREEN_HISTORY moves it; it ignores $BOARD_SCREEN_STATE)
+```
+
+`src/requests.ts` owns the queue, the answers and the `runner.*` files: other modules go through
+its readers and writers rather than naming the files.
+
+**The lock.** `lock()` takes `runner.lock` when no live process holds it; a second runner sees it
+and exits, so two never post the same reply. A new version takes it over from the old one in one
+step (`takeLock`), and the old one takes it back if the trial fails (`retakeLock`). The runner
+checks on every look that it still holds the lock, and stops if it doesn't.
+
+## What it needs from the dotfiles
+
+Rex is the only way to an agent, and the tooling around it lives in Jacob's dotfiles, not here.
+These are used by path or name, unversioned, so a rename there breaks the runner at run time:
+
+| What | Where | Used by |
+| --- | --- | --- |
+| `lib.agents`, `lib.session_of`, `lib.last_answer`, `lib.foreground`, `lib.spawn`, `lib.find_session`, `lib.spawn_command` | `~/.config/rex/agents/lib.lua` | `rex/*.lua` (`dofile`) |
+| `cmd=send`, `cmd=draft` | `~/.config/rex/agents/cli.lua` | `src/deliver.ts` |
+| the `agent_spawn` action | `~/.config/rex/agents/init.lua` | `src/agents.ts` |
+| `hunk-open`, honouring `HUNK_AGENT` | `~/.bin/hunk-open` | `src/watch.ts` (`gd`) |
+| the popup (`cmd+j`) and `issue runner start --wait` at Rex's start | `~/.config/rex/init.lua` | starts the screen and the runner |
+| `vb-as`'s settings and callers file | `~/.config/vb/` | `bin/board-screen` (the screen and the runner; `bin/issue` needs neither) |
+
+## What the runner loads, and why it matters
+
+The runner restarts itself onto new code only when a merge changes something it loads:
+`src/`, `bin/`, `rex/` and the package files, but not the screen's own (`src/ui/`, `src/main.tsx`,
+`src/watch.ts`). `touchesRunner` in `src/update.ts` has the rule and `test/update.test.ts` walks the
+runner's imports to keep it true. So:
+
+- a module the runner imports must not import from `src/ui/`, `src/main.tsx` or `src/watch.ts`;
+- a new top-level folder the runner loads must be added to the rule.
+
+## Tests
+
+`bun test` (23 files) runs with no network, no Rex and none of your folders: `test/preload.ts`
+(loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
+temporary folder and puts fake `rex` and `hunk-open` on the PATH that fail loudly. `src/guard.ts`
+makes a default path throw under test, so a test that forgets to pass a folder fails rather than
+writing to the live queue.
+
+| Tests | Cover |
+| --- | --- |
+| `model`, `field`, `events`, `stuck`, `starting`, `resurrect`, `markdown` | the pure modules, directly |
+| `runner.test.ts` | turns, the queue, the lock, picking a Rex session |
+| `review.test.ts`, `hooks.test.ts`, `done.test.ts`, `issue.test.ts` | the runner end to end over a fake store and fake Rex (`RunnerDeps`): reviews; worktree setup; Done and clear-up; `issue thread|new` |
+| `land.test.ts`, `worktrees.test.ts` | landing and worktrees, with real git in temporary repos |
+| `start.test.ts`, `supervise.test.ts`, `update.test.ts` | starting the runner, the supervisor, self-update (real processes from `test/fixtures/`) |
+| `frames.test.tsx`, `field-frames.test.tsx`, `copy.test.tsx` | what the screen draws, as text frames; copying |
+| `deliver.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery, the Watcher, the isolation itself |
+
+`test/seed.ts` and `test/peek.ts` are scripts, not tests: they fill and read the `test/screen`
+channel of a real board, by hand.

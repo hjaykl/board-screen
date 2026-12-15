@@ -1,0 +1,93 @@
+# Review and landing
+
+A hand-off goes to the reviewer, then to Jacob, then lands: the stages, and what each does.
+
+## Agent review
+
+When an agent hands off (`issue ready`), or on `R` on an issue (or `/review` in its thread) at any
+time, the `reviewer` profile starts in a background tab (`DEV-182 review`) in the issue's worktree,
+with a fresh context: the issue, what Jacob said in its thread (not the worker's replies or
+summary), the branch and its base for `git diff`, and an ask to run the tests. It gives findings
+only, never edits, and ends with `VERDICT: approve` or `VERDICT: changes` and its findings. The
+issue sits in In Review, marked `reviewing`, with the reviewer's steps live under the thread; the
+end of the worker's turn doesn't make it Jacob's while the reviewer has it.
+
+When its turn ends the runner posts the verdict (its steps aren't kept), closes the reviewer's tab,
+and then:
+
+- **changes, review 1:** the findings go to the worker and the issue goes back to In Progress; the
+  worker fixes them and hands off again with `issue ready`, which is review 2, told the last
+  findings and the worker's summary;
+- **approved, changes at review 2, or no clear verdict:** it comes to Jacob (`● you`, In Review,
+  `review=you`): his review, below.
+
+An approval with anything under its verdict line (what the reviewer checked, a non-blocking
+finding) also goes to the worker, as information: "approved, with a note", told not to commit and
+to file what deserves its own work with `issue new`. The runner opens the worker's turn for it, so
+its answer isn't taken for Jacob asking for changes, and a landing waits for that turn to end.
+
+Findings that can't reach the worker (its tab is gone), and a reviewer that can't start, leave it
+with Jacob too. Moving the issue to done closes a reviewer still at work.
+
+## Stages
+
+A hand-off goes through the project's review stages in order: **agent** (the reviewer, above),
+**you** (Jacob's review, below), **team** (the pull request, DEV-188). Each is on or off per project
+(labels on its root, [Project settings](board.md#project-settings); agent and you are on unless turned off, team is off unless turned on).
+A stage that's off is skipped, and the card's mark says who has the issue (`⠹ reviewing` or
+`◇ reviewer`, `● you`, `◇ team`):
+
+- agent review off: a hand-off is Jacob's review straight away;
+- your review off: the reviewer's approval goes on to the team, or, with no team stage, lands it
+  (the thread says `Approved by the reviewer (your review is off) and merged`);
+- all off: a hand-off lands and goes straight to Done (`Not reviewed … and merged`); with only the
+  team on, it goes straight to the team.
+
+Landing without Jacob waits while the worker is still in a turn (the one it handed off in), so its
+reply is posted before Done closes its tab and nothing is committed while the branch lands
+(`review=handoff`, `◌ to merge`); it lands when that turn ends, or when its tab closes.
+
+Only an approval moves past the reviewer: changes after its last round, no clear verdict, or a
+reviewer that can't start still come to Jacob, as does a landing that fails for reasons that aren't
+the worker's. So does a review he asked for with `R`, whatever its verdict, its fix round included (the
+worker's next hand-off goes back to the reviewer even where agent review is off). `R` works whether agent
+review is on or not.
+
+## Your review
+
+An issue in Jacob's review is a Needs-you row on Home: the reviewer's verdict (`✓ pi approved`,
+`✕ pi: changes`), the diff's size (`+120 −3 · 4 files`, `git diff --shortstat` from where its branch
+started) and, under it, the first line of the worker's summary. Then:
+
+- `gd` opens the diff in Hunk (`hunk-open diff <base>...<branch>`, the "hunk" tab of the screen's
+  Rex session). Its notes go to the issue's agent: the screen sets `HUNK_AGENT` to its pane, and the
+  dotfiles' `hunk-open` and agent-send send to it (with an older `hunk-open`, or no running agent, they go to the
+  session's listener and the screen says so). When the agent starts on them the runner moves the issue back to In Progress, as it does
+  for anything typed in the agent's tab while Jacob has the review.
+- Writing in the thread asks the worker something: the message goes to it (told it's a question, not
+  a request for changes) and its answer comes back to the thread, while the issue stays In Review,
+  waiting for Jacob (DEV-830).
+- `x` requests changes: it opens the message field for what to change (or `/changes <what>`), and
+  sending it moves the issue back to In Progress, the message to the same agent, its context intact.
+  Its next `issue ready` goes through agent review again. Hunk notes (`gd`) count as asking for
+  changes too.
+
+The thread's review line says so: `a approve · x request changes · gd diff · write to ask`.
+- `a` approves (the thread shows `✓ you approved`, and once it lands `✓ you approved · merged into
+  main (3 commits)`). Where the project has no team stage, approving is
+  the merge: the runner rebases the branch onto main (a sub-issue's onto its parent's branch, the base
+  its review and diff used, so the parent's unreviewed work never rides along) in the issue's worktree, runs the project's
+  tests there, fast-forwards main (and the main checkout with it), and pushes first when the project
+  says so. Then the issue goes to Done, which clears up as usual. It runs in the background, one at a
+  time per repo, with the issue marked `⠹ merging`. If anything fails, nothing lands:
+  - the rebase conflicts (undone), the tests fail (the branch stays rebased), or the worktree has
+    uncommitted changes: back to In Progress, the error and the output's tail to the same agent and
+    in the thread;
+  - anything else (main moved during the tests, the main checkout has changes to files that land, a
+    refused push): it stays in Jacob's review with the error in the thread; approve again once sorted.
+
+  Where the team stage is on, `a` hands it to the team instead (`review=team`, `◇ team`, out of
+  Needs you); the pull request is DEV-188's.
+
+`>` still moves an issue to Done without merging (asking first when its branch has unmerged
+commits).

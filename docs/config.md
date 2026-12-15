@@ -113,6 +113,8 @@ no slot: turbo looks first, and only a miss runs `bin/test-slot`. The landing st
 before it runs the tests, hit or miss (DEV-14324).
 
 `bin/test-slot --evidence <command…>` says the command is the project's tests: a pass is recorded in
-the state folder by the code's fingerprint, and a failure forgets any pass of that code (DEV-14206,
-[review.md](review.md#test-results-as-evidence)). board-screen's `npm test` passes it; `npm run check`
-doesn't, since a type check isn't the tests.
+the state folder by the code's fingerprint, as `npm test`, and a failure forgets any pass of that code
+(DEV-14206, [review.md](review.md#test-results-as-evidence)). It records only when npm runs it as
+package.json's test script, or a script that one names (board-screen's `test` is `bin/cached
+test:run`, whose `test:run` passes it); run by hand, on one test file say, it says so and records
+nothing. `npm run check` doesn't pass it, since a type check isn't the tests.

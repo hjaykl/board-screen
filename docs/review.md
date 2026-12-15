@@ -64,14 +64,20 @@ board's part is narrower, and works for any repo without changing it: a run the 
 counts as evidence (DEV-14206, `src/evidence.ts`).
 
 - **Where it comes from.** Only a run that went through something the board controls, never an
-  agent's word: `bin/test-slot --evidence` (board-screen's `npm test`, [config.md](config.md#test-slots)),
-  and the landing's own test run, in any repo. A pass is recorded by the code's **fingerprint**: the
+  agent's word: `bin/test-slot --evidence` run by npm as package.json's test script (board-screen's
+  `npm test`, [config.md](config.md#test-slots)), recorded as `npm test`. Run any other way (by hand,
+  on one test file) it records nothing and says so. A pass is recorded by the code's **fingerprint**: the
   tree git would write for the worktree as it is, untracked files included and ignored ones not,
   built with a temporary index (`GIT_INDEX_FILE`, `git add -A`, `git write-tree`), so the worktree's
-  own index is never touched. bin/test-slot takes it before and after the run, and records only when
+  own index is never touched. The copy keeps the index's own times, or git would trust a same-size
+  edit made in the second the index was written. bin/test-slot takes it before and after the run, and records only when
   the two agree. With it go the command, `NO_COLOR` and when. The records are in the state folder's
   `evidence/`, by repo (its git common folder, so every worktree of it shares them) and tree, and
   count for a day.
+- **The same tests.** A pass counts only for the tests that would otherwise run, with the same
+  `NO_COLOR`: the project's `test` label, else what the landing finds (`npm test`), the install the
+  landing puts first aside. A project whose tests are `npm test && npm run check`, or a pass made
+  under `NO_COLOR=1` (which skips a frame test), runs its tests as before.
 - **Never on a failure.** Only passes are recorded; a failure forgets any pass of that code. A run
   that is stopped records nothing either way.
 - **On the issue.** At hand-off and when its reviewer starts, the runner fingerprints the issue's
@@ -84,11 +90,13 @@ counts as evidence (DEV-14206, `src/evidence.ts`).
   rebase changed nothing), its tests aren't run again, and the merged reply says so: `tests.at` on it,
   the event line `✓ you approved · merged into main (3 commits) · tests: passed on this code at 16:42`,
   and the note `the tests had passed on exactly this code at 15 Dec 16:42 (run by the board), so they
-  weren't run again`. Otherwise they run as before, their pass or failure recorded for that code.
+  weren't run again`. Otherwise they run as before, and a failure forgets any pass of that code. A
+  landing's own pass isn't recorded: board-screen's `npm test` may only replay its cache's pass, which
+  would restart the day without a run (its real runs record themselves, through `bin/test-slot`).
 
 Only board-screen gets evidence as its agents work for now, since only its tests run through
-`bin/test-slot`. Elsewhere the only pass the board sees is its landing's, and the reviewer is briefed
-as before. The runner running a project's `test` label itself at hand-off was considered and left
+`bin/test-slot`. Elsewhere the board records none, and the reviewer and the landing run the tests as
+before. The runner running a project's `test` label itself at hand-off was considered and left
 out: it would only move the reviewer's run into the runner, holding up every review by a suite's
 length and needing a restart-safe step of its own, and what it saves is the landing's run where main
 didn't move. A pass replayed from board-screen's Turborepo cache isn't recorded either:

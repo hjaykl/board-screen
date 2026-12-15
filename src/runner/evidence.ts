@@ -4,19 +4,27 @@
 // tests.at), or takes those labels off when there is none. The reviewer's brief then says so
 // (src/review.ts testsPart), and isn't told to run the suite again.
 //
-// Only board-screen records passes as its agents work, since its `npm test` goes through
-// bin/test-slot --evidence. In any other repo the only pass the board sees is its landing's, so its
-// reviewers are briefed as before.
+// A pass counts only for the tests the landing would run: the project's `test` label, else what
+// testCommand finds (`npm test`), with NO_COLOR as the runner has it (review 1). Only board-screen
+// records passes as its agents work, since its `npm test` goes through bin/test-slot --evidence; in
+// any other repo its reviewers are briefed as before.
 
 import { evidenceIn, type Evidence } from "../evidence"
+import { testCommand } from "../land"
 import type { Issue } from "../model"
 import { stateDir } from "../requests"
 import * as worktrees from "../worktrees"
 import type { Ctx } from "./context"
-import { BRANCH, TESTS_AT, TESTS_LABELS, TESTS_PASSED } from "../labels"
+import { BRANCH, TEST, TESTS_AT, TESTS_LABELS, TESTS_PASSED } from "../labels"
 
-/** The pass recorded for the code in worktree `dir` as it is, or null. */
-export const evidenceAt = (c: Ctx, dir: string): Promise<Evidence | null> => evidenceIn(c.stateDir ?? stateDir(), dir)
+/** The pass recorded for the issue's code in worktree `dir` as it is, of the tests its landing would
+ *  run, or null: none, or the project has no tests. */
+export async function evidenceAt(c: Ctx, issue: Issue, dir: string): Promise<Evidence | null> {
+  const label = c.store.projectLabel(c.projectOf(issue), TEST)
+  const command = label === "none" ? null : (label ?? testCommand(dir))
+  if (!command) return null
+  return evidenceIn(c.stateDir ?? stateDir(), dir, { command, noColor: process.env.NO_COLOR ?? null })
+}
 
 /** The labels that say so: set (tests.passed, tests.at) when there's a pass, else unset. */
 export function testsLabels(e: Evidence | null): { set: Record<string, string>; unset: (typeof TESTS_LABELS)[number][] } {
@@ -32,5 +40,5 @@ export async function evidenceOf(c: Ctx, issue: Issue): Promise<Evidence | null>
     .list(c.repoOf(issue))
     .then((l) => l.find((w) => w.branch === branch))
     .catch(() => undefined)
-  return at ? evidenceAt(c, at.path) : null
+  return at ? evidenceAt(c, issue, at.path) : null
 }

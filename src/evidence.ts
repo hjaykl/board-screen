@@ -3,8 +3,11 @@
 // same code, and a landing whose rebase changed nothing (main didn't move) doesn't run it a third time.
 //
 // Only a run that went through something the board controls counts, never an agent's claim:
-// bin/test-slot with `--evidence` (board-screen's package.json `test`), and the landing's own run in
-// any repo (src/land.ts). Only passes are recorded; a failure forgets any pass of the same code.
+// bin/test-slot with `--evidence`, as package.json's test script (board-screen's `npm test`), recorded
+// as `npm test`. A pass counts only for the same tests with the same NO_COLOR (covers): a landing or
+// a review whose project's tests are something else runs them. Only passes are recorded; a failure,
+// a landing's included, forgets any pass of the same code. A landing's own pass isn't recorded: it
+// can't tell a real run from board-screen's cache replaying one.
 //
 // The fingerprint is the tree git would write for the worktree as it is: tracked files as they are
 // on disk and untracked ones that aren't ignored, through a temporary index (GIT_INDEX_FILE), so the
@@ -16,7 +19,7 @@
 // <repo> names the repo by its git common folder, so every worktree of it shares one set. A record
 // older than MAX_AGE is dropped by whoever next looks.
 
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -27,7 +30,7 @@ export type Evidence = {
   command: string // what ran
   env: { NO_COLOR: string | null } // what of its environment changes what the tests check
   at: string // when it passed (ISO)
-  by: "test-slot" | "landing" // what of the board's ran it
+  by: "test-slot" // what of the board's ran it
 }
 
 /** How long a pass counts: a day. Main, the tools and the machine move on. */
@@ -53,6 +56,10 @@ export async function fingerprint(dir: string): Promise<string> {
   try {
     try {
       copyFileSync(index, file)
+      // With the index's own times: git rehashes a file changed in the same second as the index was
+      // written (racy git), and a copy dated now would hide an edit made then that keeps its size.
+      const t = statSync(index)
+      utimesSync(file, t.atime, t.mtime)
       return await write()
     } catch {
       rmSync(file, { force: true })
@@ -73,6 +80,22 @@ export async function repoKey(dir: string): Promise<string> {
 const folder = (state: string, repo: string) => join(state, "evidence", repo)
 const path = (state: string, repo: string, tree: string) => join(folder(state, repo), `${tree}.json`)
 
+/** What a pass must have run to count for a landing or a review: the project's test command, and
+ *  NO_COLOR as it is there (a run without colour skips a test that needs it). */
+export type Want = { command: string; noColor: string | null }
+
+/** The tests a command runs, so the same tests are one key: the install a landing puts first
+ *  (testCommand's `[ -d node_modules ] || …;`) is dropped, and npm's names for its test script are
+ *  `npm test`, which is what bin/test-slot records for package.json's test script. */
+export function testsKey(command: string): string {
+  const c = command.replace(/^\[ -d node_modules \] \|\| [^;]+; /, "").trim()
+  return /^npm (test|t|run test|run-script test)$/.test(c) ? "npm test" : c
+}
+
+/** Whether a pass covers what `want` would run (DEV-14206 review 1): a pass of one test file, or of
+ *  `npm test` where the project's tests are `npm test && npm run check`, doesn't. */
+export const covers = (e: Evidence, want: Want) => testsKey(e.command) === testsKey(want.command) && (e.env.NO_COLOR || null) === (want.noColor || null)
+
 /** Records a pass, and drops the repo's records that have expired. */
 export function record(state: string, repo: string, e: Evidence, now = Date.now()) {
   if (!TREE.test(e.tree)) throw new Error(`not a tree: ${e.tree}`)
@@ -87,8 +110,9 @@ export function record(state: string, repo: string, e: Evidence, now = Date.now(
   }
 }
 
-/** The pass recorded for this code, if there is one younger than MAX_AGE. An older one is deleted. */
-export function lookup(state: string, repo: string, tree: string, now = Date.now()): Evidence | null {
+/** The pass recorded for this code, if there is one younger than MAX_AGE and, with `want`, it covers
+ *  that (covers). An older one is deleted. */
+export function lookup(state: string, repo: string, tree: string, now = Date.now(), want: Want | null = null): Evidence | null {
   if (!TREE.test(tree)) return null
   let e: Evidence
   try {
@@ -101,7 +125,7 @@ export function lookup(state: string, repo: string, tree: string, now = Date.now
     forget(state, repo, tree)
     return null
   }
-  return e
+  return want && !covers(e, want) ? null : e
 }
 
 /** A failure on this code: any pass recorded for it no longer counts. */
@@ -109,13 +133,14 @@ export function forget(state: string, repo: string, tree: string) {
   if (TREE.test(tree)) rmSync(path(state, repo, tree), { force: true })
 }
 
-/** The pass recorded for the code in worktree `dir` as it is now, or null: none, or git can't say.
- *  A repo with no records isn't fingerprinted: most repos never record one (only the landing does). */
-export async function evidenceIn(state: string, dir: string, now = Date.now()): Promise<Evidence | null> {
+/** The pass recorded for the code in worktree `dir` as it is now that covers `want`, or null: none,
+ *  or git can't say.
+ *  A repo with no records isn't fingerprinted: only board-screen records any. */
+export async function evidenceIn(state: string, dir: string, want: Want | null = null, now = Date.now()): Promise<Evidence | null> {
   try {
     const repo = await repoKey(dir)
     if (!readdirSync(folder(state, repo)).some((n) => n.endsWith(".json"))) return null
-    return lookup(state, repo, await fingerprint(dir), now)
+    return lookup(state, repo, await fingerprint(dir), now, want)
   } catch {
     return null
   }

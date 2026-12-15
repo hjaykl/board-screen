@@ -163,7 +163,7 @@ prompts/                  a resurrected agent's first message, as a file its res
 worktrees/<repo>/<branch>.log   a worktree's setup output (.unfinished beside it while it runs)
 history.json              the message field's history ($BOARD_SCREEN_HISTORY moves it elsewhere)
 test-slots/               the machine's test slots: held-*.json and wait-*.json, by every checkout's bin/test-slot and the landing (src/slots.ts)
-evidence/<repo>/<tree>.json   a pass of a repo's tests the board saw, by the code's fingerprint, for a day: by bin/test-slot --evidence and the landing (src/evidence.ts)
+evidence/<repo>/<tree>.json   a pass of a repo's tests the board saw, by the code's fingerprint, for a day: by bin/test-slot --evidence, as package.json's test script (src/evidence.ts)
 ```
 
 `src/requests.ts` owns the queue, the answers and the `runner.*` files: other modules go through

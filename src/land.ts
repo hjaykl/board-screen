@@ -7,7 +7,7 @@
 import { execFile } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { fingerprint, forget, lookup, record, repoKey } from "./evidence"
+import { fingerprint, forget, lookup, repoKey } from "./evidence"
 import { withoutBoard } from "./hooks"
 import { take } from "./slots"
 import { leakList, leakSummary, shownLeaks, type Leak, type LeakRules } from "./leak"
@@ -124,8 +124,10 @@ export function testCommand(dir: string): string | null {
  *  repo, DEV-12806), a push to main sends nothing that names the board: every commit it would send
  *  is checked first (pushLeaks), after the rebase and before the tests. With `evidence` (the state
  *  folder, src/evidence.ts, DEV-14206), a pass the board saw on exactly the rebased code (main didn't
- *  move since the worker's tested run) stands for the tests, which aren't run again; the tests' own
- *  result is recorded there, a pass for a later landing of the same code, a failure forgetting it. Throws a LandError
+ *  move since the worker's tested run), of the same tests with the same NO_COLOR, stands for them, and
+ *  they aren't run again. Their failure forgets any pass of that code; their pass isn't recorded here,
+ *  since board-screen's may be its cache replaying one (its real runs record themselves, through
+ *  bin/test-slot). Throws a LandError
  *  when anything stops it, with nothing landed. A rebase that conflicts is undone; one that
  *  worked stays on the branch when the tests then fail (they failed on top of main). */
 export async function land(o: { repo: string; branch: string; push: boolean; leaks?: LeakRules | null; test?: string | null; testTimeout?: number; slots?: { dir: string; n: number }; evidence?: string; remote?: string; root?: string; parent?: string | null; main?: boolean }): Promise<Landed> {
@@ -178,7 +180,7 @@ export async function land(o: { repo: string; branch: string; push: boolean; lea
   // means no evidence: the tests run.
   const command = o.test === "none" ? null : (o.test ?? testCommand(dir))
   const code = command && o.evidence ? await Promise.all([fingerprint(dir), repoKey(dir)]).catch(() => null) : null
-  const passed = code ? (lookup(o.evidence!, code[1], code[0])?.at ?? null) : null
+  const passed = code ? (lookup(o.evidence!, code[1], code[0], Date.now(), { command: command!, noColor: process.env.NO_COLOR ?? null })?.at ?? null) : null
   let test: string | null = command
   if (!passed) {
     try {
@@ -187,7 +189,6 @@ export async function land(o: { repo: string; branch: string; push: boolean; lea
       if (code && err instanceof LandError && err.step === "tests") forget(o.evidence!, code[1], code[0])
       throw err
     }
-    if (code && test) record(o.evidence!, code[1], { tree: code[0], command: test, env: { NO_COLOR: process.env.NO_COLOR ?? null }, at: new Date().toISOString(), by: "landing" })
   }
 
   // Main may have moved while the tests ran: then this isn't a fast-forward any more.

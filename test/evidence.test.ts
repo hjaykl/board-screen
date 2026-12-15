@@ -3,10 +3,10 @@
 // and the runner's side: the labels at hand-off and review start, the reviewer's brief, the merged event.
 import { afterAll, beforeEach, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { evidenceIn, fingerprint, forget, lookup, MAX_AGE, record, repoKey, type Evidence } from "../src/evidence"
+import { covers, evidenceIn, fingerprint, forget, lookup, MAX_AGE, record, repoKey, testsKey, type Evidence } from "../src/evidence"
 import { dated, toItem } from "../src/events"
 import { land } from "../src/land"
 import { landedText } from "../src/notes"
@@ -45,9 +45,11 @@ beforeEach(async () => {
   commit(wt, "b", "work\n")
 })
 
-/** A pass of the code in `dir` as it is now, recorded as bin/test-slot would. */
-async function passed(dir: string, at = new Date().toISOString()): Promise<Evidence> {
-  const e: Evidence = { tree: await fingerprint(dir), command: "npm test", env: { NO_COLOR: null }, at, by: "test-slot" }
+/** A pass of the code in `dir` as it is now, recorded as bin/test-slot would (`npm test`), or of
+ *  `command`: the landings and runner tests below name their project's tests `exit 1`, which fail if
+ *  they run, so a landing that lands shows the pass stood for them. */
+async function passed(dir: string, at = new Date().toISOString(), command = "npm test", noColor: string | null = null): Promise<Evidence> {
+  const e: Evidence = { tree: await fingerprint(dir), command, env: { NO_COLOR: noColor }, at, by: "test-slot" }
   record(state, await repoKey(dir), e)
   return e
 }
@@ -76,6 +78,24 @@ test("an untracked file changes the fingerprint, an ignored one doesn't, and the
   expect(git(wt, "status", "--porcelain")).toBe("M b\n?? new.ts") // " M b", trimmed
 })
 
+// Review 1: git rehashes a file whose mtime isn't older than the index's (racy git). A copy of the
+// index dated now hid a same-size edit made in the second the index was written: here the file keeps
+// the mtime the index recorded, and the index has that mtime too (ctime off, as a same-second edit's
+// would match).
+test("an edit git can only see by rehashing (same size, same second as the index) changes the fingerprint", async () => {
+  git(wt, "config", "core.trustctime", "false")
+  const at = new Date("2026-01-01T00:00:00Z")
+  utimesSync(join(wt, "b"), at, at)
+  git(wt, "update-index", "--refresh") // the index records b at that mtime
+  const index = git(wt, "rev-parse", "--path-format=absolute", "--git-path", "index")
+  writeFileSync(join(wt, "b"), "WORK\n") // the same size
+  utimesSync(join(wt, "b"), at, at)
+  utimesSync(index, at, at)
+  const tree = await fingerprint(wt)
+  expect(tree).not.toBe(git(wt, "rev-parse", "HEAD^{tree}"))
+  expect(git(wt, "status", "--porcelain")).toBe("M b") // after: git status rewrites the index
+})
+
 test("every worktree of a repo shares one set of records", async () => {
   expect(await repoKey(wt)).toBe(await repoKey(repo))
   const other = join(tmp, `other-${n}`)
@@ -98,7 +118,7 @@ test("a pass is found by its code, and only while it is younger than a day", asy
 
 test("a record drops the repo's expired ones", async () => {
   const key = await repoKey(wt)
-  const old: Evidence = { tree: "a".repeat(40), command: "npm test", env: { NO_COLOR: null }, at: "2026-12-01T10:00:00Z", by: "landing" }
+  const old: Evidence = { tree: "a".repeat(40), command: "npm test", env: { NO_COLOR: null }, at: "2026-12-01T10:00:00Z", by: "test-slot" }
   record(state, key, old, Date.parse("2026-12-01T10:00:00Z"))
   const path = join(state, "evidence", key, `${old.tree}.json`)
   expect(existsSync(path)).toBe(true)
@@ -112,6 +132,17 @@ test("a failure forgets the pass of that code", async () => {
   expect(await evidenceIn(state, wt)).toBeNull()
 })
 
+test("a pass counts only for the same tests with the same NO_COLOR", async () => {
+  const e = await passed(wt)
+  expect(testsKey("[ -d node_modules ] || npm ci --no-audit --no-fund; npm test")).toBe("npm test")
+  expect(covers(e, { command: "[ -d node_modules ] || npm ci --no-audit --no-fund; npm test", noColor: null })).toBe(true)
+  expect(covers(e, { command: "npm run test", noColor: "" })).toBe(true)
+  expect(covers(e, { command: "npm test && npm run check", noColor: null })).toBe(false)
+  expect(covers(e, { command: "npm test", noColor: "1" })).toBe(false)
+  expect(await evidenceIn(state, wt, { command: "make test", noColor: null })).toBeNull()
+  expect(await evidenceIn(state, wt, { command: "npm test", noColor: null })).toEqual(e)
+})
+
 test("evidenceIn reads the worktree as it is now: a change since the pass means none", async () => {
   const e = await passed(wt)
   expect((await evidenceIn(state, wt))?.tree).toBe(e.tree)
@@ -123,20 +154,44 @@ test("evidenceIn reads the worktree as it is now: a change since the pass means 
 // ---- bin/test-slot --evidence
 
 const script = join(import.meta.dir, "../bin/test-slot")
-async function slotRun(cmd: string[], cwd = wt) {
-  const p = Bun.spawn([script, "--label", "issue-9", "--evidence", ...cmd], { cwd, env: { ...env, BOARD_SCREEN_STATE: state, TEST_SLOT_HELD: "1" }, stdout: "pipe", stderr: "pipe" })
+/** bin/test-slot --evidence <cmd> in the worktree. `asScript`: as npm runs package.json's test:run,
+ *  which its test script names (the worktree is given that package.json, committed), so it counts as
+ *  the project's tests. */
+async function slotRun(cmd: string[], asScript = true) {
+  const scriptText = `bin/test-slot --evidence ${cmd.join(" ")}`
+  if (asScript && !existsSync(join(wt, "package.json"))) {
+    writeFileSync(join(wt, "package.json"), JSON.stringify({ scripts: { test: "bin/cached test:run", "test:run": scriptText } }))
+    git(wt, "add", "package.json")
+    git(wt, "commit", "-qm", "package.json")
+  }
+  const npm = asScript ? { npm_lifecycle_event: "test:run", npm_lifecycle_script: scriptText } : { npm_lifecycle_event: "", npm_lifecycle_script: "" }
+  const p = Bun.spawn([script, "--label", "issue-9", "--evidence", ...cmd], { cwd: wt, env: { ...env, BOARD_SCREEN_STATE: state, TEST_SLOT_HELD: "1", ...npm }, stdout: "pipe", stderr: "pipe" })
   const code = await p.exited
   return { code, err: await new Response(p.stderr).text() }
 }
 
-test("bin/test-slot --evidence records a pass by the code's fingerprint, with its command", async () => {
+test("bin/test-slot --evidence records a pass of the project's tests by the code's fingerprint, as npm test", async () => {
   const r = await slotRun(["sh", "-c", "exit 0"])
   expect(r).toEqual({ code: 0, err: "" })
   const e = await evidenceIn(state, wt)
-  expect(e).toMatchObject({ tree: await fingerprint(wt), command: "sh -c exit 0", by: "test-slot", env: { NO_COLOR: null } })
+  expect(e).toMatchObject({ tree: await fingerprint(wt), command: "npm test", by: "test-slot", env: { NO_COLOR: null } })
+})
+
+// Review 1: by hand, on one test file, it would have stood for the whole suite at review and landing.
+test("bin/test-slot --evidence run by hand, not as package.json's test script, records nothing, saying so", async () => {
+  const r = await slotRun(["sh", "-c", "exit 0"], false)
+  expect(r.code).toBe(0)
+  expect(r.err).toContain("--evidence records only the project's tests")
+  expect(existsSync(join(state, "evidence"))).toBe(false)
+  // Nor with npm's variables naming a script package.json doesn't have.
+  writeFileSync(join(wt, "package.json"), JSON.stringify({ scripts: { test: "bun test" } }))
+  const p = Bun.spawn([script, "--evidence", "sh", "-c", "exit 0"], { cwd: wt, env: { ...env, BOARD_SCREEN_STATE: state, TEST_SLOT_HELD: "1", npm_lifecycle_event: "one", npm_lifecycle_script: "bin/test-slot --evidence sh -c exit 0" }, stderr: "pipe" })
+  expect(await p.exited).toBe(0)
+  expect(existsSync(join(state, "evidence"))).toBe(false)
 })
 
 test("bin/test-slot --evidence: a failure forgets the pass, and code that changed while it ran isn't recorded", async () => {
+  expect((await slotRun(["sh", "-c", "exit 3"])).code).toBe(3)
   await passed(wt)
   expect((await slotRun(["sh", "-c", "exit 3"])).code).toBe(3)
   expect(await evidenceIn(state, wt)).toBeNull()
@@ -156,7 +211,7 @@ test("bin/test-slot without --evidence records nothing", async () => {
 // ---- the landing
 
 test("a landing on code that passed (main didn't move) doesn't run the tests again", async () => {
-  const e = await passed(wt)
+  const e = await passed(wt, undefined, "exit 1")
   // Tests that would fail if they ran: the landing lands, so they didn't.
   const r = await land({ repo, branch: "issue-9", push: false, test: "exit 1", root, evidence: state })
   expect(r.passed).toBe(e.at)
@@ -166,22 +221,32 @@ test("a landing on code that passed (main didn't move) doesn't run the tests aga
   expect(text).toContain("fast-forwarded to") // still a format starting.ts reads
 }, GIT_TIMEOUT)
 
-test("a landing whose rebase changed the code (main moved) runs the tests, and a failure forgets", async () => {
-  await passed(wt)
+// Review 1: a pass of other tests, or without colour, doesn't stand for the project's.
+test("a landing runs its tests when the pass was of other tests, or with NO_COLOR other than its own", async () => {
+  await passed(wt, undefined, "true")
+  await expect(land({ repo, branch: "issue-9", push: false, test: "exit 1", root, evidence: state })).rejects.toThrow("the tests failed")
+  await passed(wt, undefined, "exit 1", "1")
+  await expect(land({ repo, branch: "issue-9", push: false, test: "exit 1", root, evidence: state })).rejects.toThrow("the tests failed")
+  expect(await evidenceIn(state, wt)).toBeNull() // and their failure forgot the pass
+}, GIT_TIMEOUT)
+
+test("a landing whose rebase changed the code (main moved) runs the tests", async () => {
+  await passed(wt, undefined, "exit 1")
   commit(repo, "m", "main moved\n")
   await expect(land({ repo, branch: "issue-9", push: false, test: "exit 1", root, evidence: state })).rejects.toThrow("the tests failed")
   expect(await evidenceIn(state, wt)).toBeNull() // the rebased code's: it failed
 }, GIT_TIMEOUT)
 
-test("a landing's own pass is recorded for the rebased code", async () => {
+// Review 3: board-screen's landing may only replay its cache's pass; its real runs record themselves.
+test("a landing's own pass isn't recorded", async () => {
   commit(repo, "m", "main moved\n")
   const r = await land({ repo, branch: "issue-9", push: false, test: "exit 0", root, evidence: state })
   expect(r.passed).toBeNull()
-  expect(await evidenceIn(state, wt)).toMatchObject({ tree: git(wt, "rev-parse", "HEAD^{tree}"), command: "exit 0", by: "landing" })
+  expect(await evidenceIn(state, wt)).toBeNull()
 }, GIT_TIMEOUT)
 
 test("without a state folder for evidence, a landing runs its tests as before", async () => {
-  await passed(wt)
+  await passed(wt, undefined, "exit 1")
   await expect(land({ repo, branch: "issue-9", push: false, test: "exit 1", root })).rejects.toThrow("the tests failed")
 }, GIT_TIMEOUT)
 
@@ -236,7 +301,7 @@ function board() {
 }
 
 test("a hand-off on code that passed labels the issue, and the reviewer isn't told to run the suite", async () => {
-  const e = await passed(wt)
+  const e = await passed(wt, undefined, "exit 1")
   const b = board()
   await b.handOff()
   expect(b.store.labels("9")).toMatchObject({ status: "review", review: "agent", "tests.passed": e.tree, "tests.at": e.at })
@@ -244,7 +309,7 @@ test("a hand-off on code that passed labels the issue, and the reviewer isn't to
 }, GIT_TIMEOUT)
 
 test("a hand-off with no pass on its code, or one since changed, has no such label and the brief as before", async () => {
-  await passed(wt)
+  await passed(wt, undefined, "exit 1")
   writeFileSync(join(wt, "b"), "changed after the run\n")
   const b = board()
   b.store.relabel("9", { "tests.passed": "f".repeat(40), "tests.at": "2026-12-14T10:00:00Z" }) // from an earlier hand-off
@@ -255,8 +320,18 @@ test("a hand-off with no pass on its code, or one since changed, has no such lab
   expect(b.briefs[0]).toContain("Run the project's tests and checks")
 }, GIT_TIMEOUT)
 
+// Review 1: the project's tests are `exit 1` here; a pass of `npm test` isn't theirs.
+test("a pass of tests other than the project's doesn't label the issue or change the brief", async () => {
+  await passed(wt)
+  const b = board()
+  await b.handOff()
+  expect(b.store.labels("9")["review.block"]).toBeTruthy()
+  expect(b.store.labels("9")["tests.passed"]).toBeUndefined()
+  expect(b.briefs[0]).toContain("Run the project's tests and checks")
+}, GIT_TIMEOUT)
+
 test("Jacob's approval of code that passed lands without running its tests, and the merged reply says so", async () => {
-  const e = await passed(wt)
+  const e = await passed(wt, undefined, "exit 1")
   const b = board()
   b.store.relabel("9", { status: "review", review: "you", "turn.at": undefined })
   await b.runner.tick()

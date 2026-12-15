@@ -246,7 +246,7 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
   const rebase = check && check.scope !== "full" ? rebaseBriefPart({ approved: check.approved, base: check.base, onto: check.onto, failed, range: check.range, files: check.files }) : null
   // A pass of the project's tests the board saw on exactly this code: the reviewer isn't told to run
   // the suite again (DEV-14206), and the issue says so.
-  const passed = await evidenceAt(c, wt.path)
+  const passed = await evidenceAt(c, issue, wt.path)
   const tests = testsLabels(passed)
   const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, last, fixOf, rebase, private: c.privateFor(issue), tests: passed })
   const at = new Date().toISOString()

@@ -6,16 +6,19 @@
 //
 //   --label <name>   who it is in that line for others (default: the folder's branch, else its name)
 //   --evidence       the command is the project's tests: a pass is recorded by the code's fingerprint
-//                    (src/evidence.ts, DEV-14206), so the reviewer isn't told to run them again and a
-//                    landing on the same code skips them; a failure forgets any pass of that code. The
-//                    fingerprint is taken before and after the run, and only a pass of code that didn't
-//                    change while it ran is recorded. A run that is stopped records nothing.
+//                    (src/evidence.ts, DEV-14206), as `npm test`, so the reviewer isn't told to run them
+//                    again and a landing on the same code skips them; a failure forgets any pass of
+//                    that code. Recorded only when npm runs it as package.json's test script, or one
+//                    that script names (projectTests). The fingerprint is taken before and after the
+//                    run, and only a pass of code that didn't change while it ran is recorded. A run
+//                    that is stopped records nothing.
 //
 // A run inside one that holds a slot (TEST_SLOT_HELD, set for the command: the landing's `npm test`
 // in board-screen, a `check` from a test) runs at once, or it would wait for a second slot.
 
 import { spawn, spawnSync } from "node:child_process"
 import { constants } from "node:os"
+import { readFileSync } from "node:fs"
 import { basename } from "node:path"
 import { testSlots } from "./config"
 import { fingerprint, forget, record, repoKey } from "./evidence"
@@ -83,14 +86,37 @@ const where = async () => {
 }
 const before = evidence ? await where() : null
 
-/** A pass of code that didn't change while it ran is recorded; a failure forgets that code's pass. */
+/** Whether this run is the project's tests: package.json's test script, or a script it runs by name
+ *  (board-screen's `test` is `bin/cached test:run`), as npm started it, with the script as the file
+ *  has it. Only such a run is recorded, as `npm test` (DEV-14206 review 1): `bin/test-slot --evidence
+ *  bun test one.test.ts` by hand would otherwise stand for the whole suite at review and landing. */
+function projectTests(): boolean {
+  const event = process.env.npm_lifecycle_event
+  const script = process.env.npm_lifecycle_script
+  if (!event || !script) return false
+  let scripts: Record<string, string> = {}
+  try {
+    scripts = (JSON.parse(readFileSync("package.json", "utf8")) as { scripts?: Record<string, string> }).scripts ?? {}
+  } catch {
+    return false
+  }
+  if (scripts[event] !== script) return false
+  const named = (text: string) => text.split(/[\s'"]+/).includes(event)
+  return event === "test" || named(scripts.test ?? "")
+}
+const ours = evidence && projectTests()
+if (evidence && !ours) console.error("test-slot: --evidence records only the project's tests (package.json's test script, as `npm test` runs it): this run's pass isn't recorded")
+
+/** A pass of the project's tests, on code that didn't change while they ran, is recorded as `npm
+ *  test`; a failure forgets that code's pass. */
 async function remember(code: number) {
   if (!before || stopped) return
   try {
     if (code !== 0) return forget(stateDir(), before.repo, before.tree)
     const after = await where()
     if (after?.tree !== before.tree) return
-    record(stateDir(), before.repo, { tree: before.tree, command: args.join(" "), env: { NO_COLOR: process.env.NO_COLOR ?? null }, at: new Date().toISOString(), by: "test-slot" })
+    if (!ours) return
+    record(stateDir(), before.repo, { tree: before.tree, command: "npm test", env: { NO_COLOR: process.env.NO_COLOR ?? null }, at: new Date().toISOString(), by: "test-slot" })
   } catch (err) {
     console.error(`test-slot: couldn't record the result as evidence: ${(err as Error).message}`)
   }

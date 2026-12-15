@@ -196,7 +196,8 @@ test runs were a third of agents' time, much of it on code that hadn't changed.
 
 A pass the board saw is also evidence for the reviewer (DEV-14206, [review.md](review.md#test-results-as-evidence)):
 board-screen's `npm test` goes through `bin/test-slot --evidence`, which records a real run's pass by
-the code's fingerprint (a replay records nothing). When the worker hands off with its worktree exactly
+the code's fingerprint (a replay records nothing, nor does `bin/test-slot --evidence` run by hand on
+part of the suite). When the worker hands off with its worktree exactly
 as it was when the tests passed, uncommitted and untracked files included, the issue is labelled
 `tests.passed` and the reviewer isn't told to run the suite again. So the last `npm test` is best run
 on the code as it is handed off: a change after it, even to a doc the tests don't read, is code the

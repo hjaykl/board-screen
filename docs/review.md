@@ -238,10 +238,17 @@ issue is.
    the board's keys or links, to `board-pr.md` in its worktree's git folder (`git rev-parse
    --absolute-git-dir`: never committed). That turn is marked (`pr.text`, its `turn.at`), so its
    answer is posted but isn't a hand-off, more work, or a reply waiting for Jacob; the issue is
-   `review=pr` meanwhile. A worker mid-turn (the turn it handed off in, a reviewer's approval note)
-   is asked once that turn ends (`review=handoff`). With no worker running nobody can write it: it's
-   Jacob's review, saying so. A second `a` meanwhile is the same approval; a message from him
-   meanwhile opens a turn of its own, and the PR isn't opened: it's his review again.
+   `review=pr` meanwhile. `issue ready` in that turn is refused (it isn't a hand-off: no review
+   starts). A worker mid-turn (the turn it handed off in, a reviewer's approval note) is waited for
+   first (`review=handoff`), a sub-issue's landing too, so its tab isn't closed mid-turn. His own `a`
+   given then keeps its `approved` label until the turn ends, even with `approval=each-time`, so a
+   message or `x` meanwhile, which take it off, make it his review again rather than opening a PR
+   with work nobody reviewed. The turn closes in the same write as what follows it, so a runner
+   stopped in between finds the turn still open and starts again. With no worker running nobody can
+   write the description: it's Jacob's review, saying so. A second `a` meanwhile is the same
+   approval; a message from him meanwhile opens a turn of its own, and the PR isn't opened: it's his
+   review again. With its PR open already, his `a` is refused and anyone else's approval (a fix the
+   reviewer passed) is his review with a note: pushing to that PR is DEV-12697's.
 3. **As a landing, up to the fast-forward, against the remote**, once that turn ends, under
    `merge=running` (one at a time per repo): fetch origin, rebase the branch onto `origin/main` in its
    worktree, the project's tests, then the leak check again (the rebased commits) and of the PR's

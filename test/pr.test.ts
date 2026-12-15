@@ -10,6 +10,7 @@ import { join } from "node:path"
 import { GitHub, type GhRun } from "../src/github"
 import { pushBranch } from "../src/land"
 import { prBody, prTextForWorker, prTitle } from "../src/notes"
+import { enqueue, takeAnswer } from "../src/requests"
 import { Runner } from "../src/runner"
 import { ensure } from "../src/worktrees"
 import { toItem } from "../src/events"
@@ -93,12 +94,14 @@ function board(extra: Labels = {}, gh = fakeGh(), store?: FakeStore) {
   ])
   const sent: string[] = []
   let rows: any[] = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  let spawned = 0
+  let closed = 0
   const answers: Record<string, string> = {}
   const runner = new Runner(store, { profiles: { claude: { agent: "claude" }, reviewer: { agent: "pi" } }, reviewer: "reviewer", repos: {}, cwd: repo }, state, root, {
     listAgents: async () => rows,
     answer: async (b) => answers[b] ?? "",
-    spawn: async () => ({ block_id: "block:rev", session_id: "s" }),
-    closeTab: async () => true,
+    spawn: async () => (spawned++, { block_id: "block:rev", session_id: "s" }),
+    closeTab: async () => (closed++, true),
     paneExists: async () => true,
     deliver: async (_row, text) => void sent.push(text),
     github: new GitHub(gh.run),
@@ -107,6 +110,13 @@ function board(extra: Labels = {}, gh = fakeGh(), store?: FakeStore) {
   const s = store
   return {
     store: s, sent, runner, gh,
+    spawned: () => spawned,
+    closed: () => closed,
+    /** Its worker mid-turn: working, a turn open since a moment ago. */
+    working() {
+      rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
+      s.relabel("9", { "turn.at": new Date(Date.now() - 1000).toISOString() })
+    },
     get labels() {
       return s.labels("9")
     },
@@ -308,6 +318,103 @@ test("an issue Jacob moves out of review while the description is written opens 
   expect(b.gh.prCalls()).toHaveLength(0)
   expect(git(origin, "branch", "--list", BRANCH)).toBe("")
   for (const k of ["pr.text", "review.by", "merge"] as const) expect(b.labels[k]).toBeUndefined()
+}, GIT_TIMEOUT)
+
+// ---- review 1: Jacob's approval mid-turn, sub-issues mid-turn, restarts, `issue ready` meanwhile
+
+test("Jacob's a mid-turn waits for the turn; a message or x meanwhile takes it back, whatever the approval setting", async () => {
+  for (const approval of [undefined, "each-time"]) {
+    const b = board()
+    b.store.relabel("1", { approval })
+    b.working()
+    await b.approve()
+    expect(b.labels).toMatchObject({ review: "handoff", "review.by": "you", approved: "jacob" }) // kept even with each-time, to be seen taken back
+    b.store.relabel("9", { approved: undefined, "approved.at": undefined }) // his message (or x) takes it off
+    commit(wt, "rename", `renamed ${approval}\n`, "Rename it") // what the worker does about it: unreviewed
+    await b.writes(null)
+    expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+    for (const k of ["pr.text", "review.by"] as const) expect(b.labels[k]).toBeUndefined()
+    expect(b.sent.some((t) => t.includes("write the pull request's description"))).toBe(false)
+    expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+  }
+}, GIT_TIMEOUT)
+
+test("Jacob's a mid-turn, left alone, asks for the description once the turn ends; each-time keeps no approval after", async () => {
+  const b = board()
+  b.store.relabel("1", { approval: "each-time" })
+  b.working()
+  await b.approve()
+  expect(b.sent).toHaveLength(0)
+  await b.writes(null) // the turn it was in ends
+  expect(b.labels).toMatchObject({ review: "pr", "review.by": "you" })
+  expect(b.labels["pr.text"]).toBe(b.labels["turn.at"]!)
+  expect(b.labels.approved).toBeUndefined()
+  expect(b.sent.at(-1)).toContain("write the pull request's description")
+}, GIT_TIMEOUT)
+
+test("a sub-issue approved mid-turn lands on its parent's branch only once the turn ends, its reply posted first", async () => {
+  const store = new FakeStore([
+    project("1", "p", { test: "none", prs: "on" }),
+    task("8", { project: "p", status: "progress", branch: BRANCH }, { text: "Parent" }),
+    task("9", { status: "review", review: "you", waiting: "you", agent: "claude", "rex.block": "block:w", branch: "sub", parent: "8" }, { text: "Sub" }),
+  ])
+  git(repo, "branch", "sub", BRANCH)
+  const sub = (await ensure(repo, "sub", null, root))!.path
+  commit(sub, "s", "sub\n", "Sub's work")
+  const b = board({}, fakeGh(), store)
+  b.working()
+  await b.approve()
+  await b.runner.landed()
+  expect(b.labels).toMatchObject({ status: "review", review: "handoff" })
+  expect(b.closed()).toBe(0)
+  expect(git(repo, "log", "--format=%s", "-1", BRANCH)).toBe("Retry the fetch")
+  await b.writes(null)
+  expect(b.store.posted.some((p) => p.text === "Written.")).toBe(true)
+  expect(b.labels.status).toBe("done")
+  expect(git(repo, "log", "--format=%s", "-1", BRANCH)).toBe("Sub's work")
+}, GIT_TIMEOUT)
+
+test("a runner stopped between the turn's end and asking for the description leaves the turn open: the next look asks", async () => {
+  const b = board({ review: "handoff", "review.by": "agent", waiting: undefined })
+  b.working()
+  // The runner stops just before it asks: the write that marks the description's turn never happens.
+  const label = b.store.label.bind(b.store)
+  let stopped = false
+  b.store.label = (id, set, unset) => (set["pr.text"] && !stopped ? ((stopped = true), Promise.reject(new Error("stopped"))) : label(id, set, unset))
+  await b.writes(null)
+  expect(stopped).toBe(true)
+  expect(b.labels["turn.at"]).toBeDefined() // still open, so the next look does it all again
+  expect(b.labels.review).toBe("handoff")
+  expect(b.sent).toHaveLength(0)
+  await b.writes(null)
+  expect(b.labels).toMatchObject({ review: "pr", "review.by": "agent" })
+  expect(b.labels["pr.text"]).toBe(b.labels["turn.at"]!)
+  expect(b.sent.at(-1)).toContain("write the pull request's description")
+}, GIT_TIMEOUT)
+
+test("issue ready during the description turn isn't a hand-off: no review, the description still awaited", async () => {
+  const b = board()
+  await b.approve()
+  const before = { ...b.labels }
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Wrote it.", id: "r1" }, state)
+  await b.runner.tick()
+  await until(() => b.runner.idle())
+  expect(takeAnswer("r1", state)).toMatchObject({ ok: false, error: expect.stringContaining("isn't handed off") })
+  expect(b.spawned()).toBe(0)
+  expect(b.labels).toEqual(before)
+  expect(b.store.posted.some((p) => p.labels?.kind === "summary")).toBe(false)
+  await b.writes(TEXT)
+  expect(b.labels.pr).toBe("14")
+}, GIT_TIMEOUT)
+
+test("approved with its PR open already, by anyone but Jacob, is his review with a note, not stuck", async () => {
+  const b = board({ review: "handoff", "review.by": "agent", waiting: undefined, pr: "14", "pr.state": "draft" })
+  b.working()
+  await b.writes(null)
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(b.labels["turn.at"]).toBeUndefined()
+  expect(b.store.posted.at(-1)!.text).toContain("PR #14 is open already")
+  await expect(b.runner.approve(b.store.issue("9"), repo)).rejects.toThrow("its PR #14 is open already")
 }, GIT_TIMEOUT)
 
 // ---- the pieces

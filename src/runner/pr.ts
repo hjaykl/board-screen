@@ -34,7 +34,7 @@ import { yourReview, type Ctx } from "./context"
 import { originRepo } from "./github"
 import { notLanded, startLanding } from "./landing"
 import { toAgent } from "./messages"
-import { APPROVED_LABELS, AUTHOR, BRANCH, LINEAR, MERGE, MERGE_AT, PR, PR_HEAD, PR_STATE, PR_TEXT, PR_TRIES, REVIEW, REVIEW_ASKED, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_REBASE, REVIEW_SKIP, STATUS, TEST, TURN, TURN_NOTE, WAITING_LABELS } from "../labels"
+import { APPROVED_LABELS, AUTHOR, BRANCH, LINEAR, MERGE, MERGE_AT, PR, PR_HEAD, PR_STATE, PR_TEXT, PR_TRIES, REVIEW, REVIEW_ASKED, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_REBASE, REVIEW_SKIP, STATUS, TEST, TURN, TURN_NOTE, WAITING_LABELS, type Label } from "../labels"
 
 /** Where the worker writes the PR's description: in its worktree's git folder (a worktree's `.git` is
  *  a file), so nothing it writes there is committed. */
@@ -45,24 +45,39 @@ export const PR_FILE = "board-pr.md"
 const byLabel = (by: Approver) => (typeof by === "object" ? "jacob" : by)
 
 /** Approved work, in a project with pull requests on, on its way to a draft pull request. Refused,
- *  as a landing is, when its repo isn't there. A sub-issue whose parent has a branch lands on it
- *  locally (startLanding), as with pull requests off. Otherwise its commits are checked for the
- *  board first (a leak there is the worker's, before it is asked for anything), then its worker
- *  writes the PR's description. With no worker running, nobody can write it: it's Jacob's. */
-export async function toPr(c: Ctx, issue: Issue, why: string, by: Approver, drop: string[] = []) {
+ *  as a landing is, when its repo isn't there. A worker mid-turn (the turn it handed off in, a
+ *  reviewer's approval note's) is waited for first (review=handoff, then landWaiting), so a sub-issue's
+ *  landing doesn't close its tab and the description gets a turn of its own. A sub-issue whose parent
+ *  has a branch then lands on it locally (startLanding), as with pull requests off. Otherwise its
+ *  commits are checked for the board (a leak there is the worker's, before it is asked for
+ *  anything), then its worker writes the PR's description. With no worker running, nobody can write
+ *  it, and with its PR open already, pushing to it isn't built (DEV-12697): both are Jacob's.
+ *  `off`: labels closed in the same write as whatever comes next (landWaiting's ended turn: then it
+ *  isn't mid-turn), so a runner stopped before that write finds the turn still open and does it all
+ *  again. */
+export async function toPr(c: Ctx, issue: Issue, why: string, by: Approver, drop: string[] = [], off: readonly Label[] = []) {
   // Approved again while its description is written (a second screen's `a`): the same approval.
   if (c.store.labelOf(issue.id, PR_TEXT) !== null) return c.log(`${issue.key} was approved again while its pull request's description is written: nothing more to do`)
+  const his = (note: string) => c.note(issue, note, { [AUTHOR]: "runner" }).then(() => c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, ...off, ...APPROVED_LABELS]))
   const open = c.store.labelOf(issue.id, PR)
-  if (open && (c.store.labelOf(issue.id, PR_STATE) === "draft" || c.store.labelOf(issue.id, PR_STATE) === "ready")) throw new Error(`its PR #${open} is open already`)
+  if (open && (c.store.labelOf(issue.id, PR_STATE) === "draft" || c.store.labelOf(issue.id, PR_STATE) === "ready")) {
+    if (by === "you") throw new Error(`its PR #${open} is open already`)
+    return his(`${why ? `${why}, but its` : "Its"} PR #${open} is open already, and pushing a fix to it isn't built yet. It's in your review.`)
+  }
   const branch = c.store.labelOf(issue.id, BRANCH)
   const repo = c.repoOf(issue)
-  await c.refuseNoRepo(issue, "merge", yourReview())
-  const parent = c.store.parentBranchOf(issue)
-  if (parent && (await worktrees.hasBranch(repo, parent))) return startLanding(c, issue, repo, by, drop)
-  if (!branch) {
-    await c.note(issue, `${why ? `${why}. ` : ""}It has no branch, so there's no pull request to open. It's in your review.`, { [AUTHOR]: "runner" })
-    return c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, ...APPROVED_LABELS])
+  await c.refuseNoRepo(issue, "merge", yourReview(), off)
+  const worker = c.blockOf(issue)
+  const running = !!worker && c.rows.has(worker)
+  // Mid-turn: asked once that turn is over (finished, landWaiting). Jacob's own `a` keeps its
+  // approved label until then whatever the project's approval setting, so landWaiting sees it taken back.
+  if (running && !off.includes(TURN) && c.store.labelOf(issue.id, TURN) !== null) {
+    const approval = by === "you" ? approvedLabels(new Date().toISOString(), drop) : {}
+    return c.label(issue.id, { [REVIEW]: "handoff", [REVIEW_BY]: byLabel(by), [STATUS]: "review", ...approval }, [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...WAITING_LABELS, ...(typeof by === "object" ? [] : APPROVED_LABELS.filter((k) => !(k in approval)))])
   }
+  const parent = c.store.parentBranchOf(issue)
+  if (parent && (await worktrees.hasBranch(repo, parent))) return startLanding(c, issue, repo, by, drop, off.length ? [REVIEW, REVIEW_DUE, ...off] : [])
+  if (!branch) return his(`${why ? `${why}. ` : ""}It has no branch, so there's no pull request to open. It's in your review.`)
   c.merging.add(issue.id) // a second `a` while it's checked is the same approval
   try {
     try {
@@ -74,20 +89,10 @@ export async function toPr(c: Ctx, issue: Issue, why: string, by: Approver, drop
         const set = approvedLabels(new Date().toISOString(), drop)
         await c.label(issue.id, set, APPROVED_LABELS.filter((k) => !(k in set)))
       }
-      return await notLanded(c, issue, branch, e, by)
+      return await notLanded(c, issue, branch, e, by, off)
     }
-    const worker = c.blockOf(issue)
-    if (!worker || !c.rows.has(worker)) {
-      await c.note(issue, `**${approvedBy(by)}, but it can't go to a pull request yet**: its agent isn't running, and it writes the pull request's description. It's in your review: start its agent (A), then approve again.`, { [AUTHOR]: "runner" })
-      return await c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, ...APPROVED_LABELS])
-    }
-    // Mid-turn (the turn it handed off in, or the reviewer's approval note's): asked once that turn
-    // is over (finished, landWaiting), so the turn it writes in is a turn of its own.
-    if (c.store.labelOf(issue.id, TURN) !== null) {
-      const approval = by === "you" && c.keeps(issue) ? approvedLabels(new Date().toISOString(), drop) : {}
-      return await c.label(issue.id, { [REVIEW]: "handoff", [REVIEW_BY]: byLabel(by), [STATUS]: "review", ...approval }, [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...WAITING_LABELS, ...(typeof by === "object" ? [] : APPROVED_LABELS.filter((k) => !(k in approval)))])
-    }
-    await askText(c, issue, repo, branch, worker, by, drop)
+    if (!running) return await his(`**${approvedBy(by)}, but it can't go to a pull request yet**: its agent isn't running, and it writes the pull request's description. It's in your review: start its agent (A), then approve again.`)
+    await askText(c, issue, repo, branch, worker!, by, drop, { off })
   } finally {
     c.merging.delete(issue.id)
   }
@@ -117,15 +122,21 @@ async function textFile(c: Ctx, repo: string, branch: string): Promise<{ file: s
  *  end opens the PR (opening). Who approved goes in review.by, and Jacob's `a` is kept on the issue,
  *  so it stands if the opening then fails at a step that's the worker's. `leaked`: what named the
  *  board in the description it wrote last time. A message that doesn't reach it leaves it Jacob's. */
-async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worker: string, by: Approver, drop: string[], leaked: string | null = null) {
+async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worker: string, by: Approver, drop: string[], o: { leaked?: string; set?: Record<string, string>; off?: readonly Label[] } = {}) {
+  const leaked = o.leaked ?? null
   const { file, dir } = await textFile(c, repo, branch)
   rmSync(file, { force: true }) // an old one isn't taken for the new
   const now = new Date().toISOString()
-  // His new approval replaces any before it (asked again, it's the same approval); one standing
-  // through a fix stays as it is; anyone else's carries none.
-  const approval = by === "you" && c.keeps(issue) && !leaked ? approvedLabels(now, drop) : {}
-  const unapprove = typeof by === "object" || (by === "you" && leaked) ? [] : APPROVED_LABELS.filter((k) => !(k in approval))
-  await c.label(issue.id, { [REVIEW]: "pr", [STATUS]: "review", [REVIEW_BY]: byLabel(by), [PR_TEXT]: now, [TURN]: now, ...approval }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, TURN_NOTE, ...(leaked ? [] : [PR_TRIES]), ...unapprove])
+  // His new approval replaces any before it; asked again, or after waiting for a turn (whose
+  // approved labels toPr wrote then), it's the same approval, kept as it is, but only where the
+  // project keeps approvals. One standing through a fix stays as it is; anyone else's carries none.
+  const fresh = by === "you" && !leaked && !o.off?.includes(TURN)
+  const keeps = c.keeps(issue)
+  const approval = fresh && keeps ? approvedLabels(now, drop) : {}
+  const unapprove = typeof by === "object" || (by === "you" && keeps && !fresh) ? [] : APPROVED_LABELS.filter((k) => !(k in approval))
+  const set = { [REVIEW]: "pr", [STATUS]: "review", [REVIEW_BY]: byLabel(by), [PR_TEXT]: now, [TURN]: now, ...approval, ...o.set }
+  const off = [...WAITING_LABELS, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, TURN_NOTE, ...(leaked ? [] : [PR_TRIES]), ...unapprove, ...(o.off ?? [])]
+  await c.label(issue.id, set, off.filter((k) => !(k in set)))
   const title = prTitle(issue.title, c.store.labelOf(issue.id, LINEAR))
   try {
     await toAgent(c, worker, prTextForWorker({ file, title, template: templateIn(dir), closes: closesOf(c, issue), priv: c.privateFor(issue)!, leaked }))
@@ -229,6 +240,6 @@ async function textLeaked(c: Ctx, issue: Issue, repo: string, branch: string, by
     return notLanded(c, issue, branch, new LandError("github", why, list, onto), by)
   }
   await c.note(issue, `**${approvedBy(by)}, but its pull request's description ${summary.replace(/^it /, "")}**. Nothing was pushed. Its agent is asked to write it again.\n\n\`\`\`\n${list}\n\`\`\``, { [AUTHOR]: "runner" })
-  await c.label(issue.id, { [PR_TRIES]: String(tries + 1) }, [MERGE, MERGE_AT])
-  await askText(c, issue, repo, branch, worker, by, [], list)
+  // One write: the opening's labels go as the new turn's come, so nothing is left with neither.
+  await askText(c, issue, repo, branch, worker, by, [], { leaked: list, set: { [PR_TRIES]: String(tries + 1) }, off: [MERGE, MERGE_AT] })
 }

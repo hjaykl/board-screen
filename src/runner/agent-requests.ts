@@ -18,7 +18,7 @@ import { checkText } from "../rebase"
 import { logEntryFor, logHandOff } from "./log-entries"
 import { AGENT_ENTRIES, AGENT_ENTRY_MAX, agentEntry } from "../log"
 import { branchFor, checkout } from "./worktree"
-import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SCOPE, SENT_UPTO, STATUS, TURN, WAITING_LABELS, WHY, REBASE_LABELS, labelText } from "../labels"
+import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SCOPE, SENT_UPTO, STATUS, TURN, WAITING_LABELS, WHY, REBASE_LABELS, PR_TEXT, labelText } from "../labels"
 
 /** An agent's request, answered (answer). */
 export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" | "log" }>) {
@@ -120,6 +120,9 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   const his = issue.status === "review" && c.store.labelOf(issue.id, REVIEW) === "you" && c.store.labelOf(issue.id, REVIEW_FIX) === null
   if (issue.status === "done") throw new Error(`${issue.key} is already done: work that needs another landing goes on a follow-up issue (\`issue follow-up "what's left"\`), handed off from there`)
   if (issue.status === "canceled") throw new Error(`${issue.key} is already canceled`)
+  // Its turn of writing its pull request's description (DEV-12682): approved and reviewed already, so
+  // not a hand-off; taken as one, a new review would start and the description be dropped.
+  if (c.store.labelOf(issue.id, PR_TEXT) !== null) throw new Error(`${issue.key} isn't handed off: it's approved, and its pull request opens once you've written the description to the file you were told and replied in a line. Don't change or commit anything else`)
   const text = req.text.trim()
   if (!text) throw new Error("ready needs a summary of what changed")
   const turn = c.store.labelOf(issue.id, TURN)

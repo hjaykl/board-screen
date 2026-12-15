@@ -22,22 +22,23 @@ import { clearUp } from "./clear-up"
 import { marked, watchLate } from "./late"
 import { toAgent } from "./messages"
 import { toPr } from "./pr"
-import { APPROVED_BASE, APPROVED_DROP, APPROVED_FAILS, APPROVED_HEAD, APPROVED_LABELS, AUTHOR, REBASE_LABELS, REVIEW_REBASE, REVIEW_SKIP, SCOPE, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PR, PR_TEXT, PR_TRIES, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, TURN_NOTE, UNDELIVERED_LABELS, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
+import { APPROVED, APPROVED_BASE, APPROVED_DROP, APPROVED_FAILS, APPROVED_HEAD, APPROVED_LABELS, AUTHOR, REBASE_LABELS, REVIEW_REBASE, REVIEW_SKIP, SCOPE, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PR, PR_TEXT, PR_TRIES, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, TURN_NOTE, UNDELIVERED_LABELS, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
 
 /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
  *  over, its reply posted or its tab gone; with pull requests on, its worker is then asked for its
- *  pull request's description (src/runner/pr.ts). One cleared by Jacob's standing approval is his
- *  again when he took that back meanwhile. The turn closes in the same write, so one the board doesn't
- *  take leaves the turn open and the next look does all of it again. */
+ *  pull request's description (src/runner/pr.ts). One cleared by Jacob's approval is his again when
+ *  he took that back meanwhile: one standing through a fix (`jacob`), or his `a` given mid-turn
+ *  (`you`, whose approved label is kept until then even where approval=each-time, so a message or
+ *  `x` meanwhile, which take it off, are seen). The turn closes in the same write as what comes
+ *  next, so a runner stopped between them, or a write the board doesn't take, leaves the turn open
+ *  and the next look does all of it again. */
 export async function landWaiting(c: Ctx, issue: Issue) {
   const who = c.store.labelOf(issue.id, REVIEW_BY)
   const stands = c.standing(issue)
-  if (who === "jacob" && !stands) return c.store.label(issue.id, yourReview(), [REVIEW_BY, TURN, TURN_NOTE, REVIEW_SKIP, ...APPROVED_LABELS])
+  const takenBack = (who === "jacob" && !stands) || (who === "you" && c.store.labelOf(issue.id, APPROVED) !== "jacob")
+  if (takenBack) return c.store.label(issue.id, yourReview(), [REVIEW_BY, TURN, TURN_NOTE, REVIEW_SKIP, ...APPROVED_LABELS])
   const by: Approver = who === "jacob" ? { stands: stands! } : who === "you" ? "you" : who === "agent" ? "agent" : "none"
-  if (c.stagesFor(issue).prs) {
-    await c.store.label(issue.id, {}, [TURN, TURN_NOTE])
-    return toPr(c, c.store.find(issue.id) ?? issue, "", by)
-  }
+  if (c.stagesFor(issue).prs) return toPr(c, issue, "", by, [], [TURN, TURN_NOTE, REVIEW_BY])
   await startLanding(c, issue, c.repoOf(issue), by, [], [REVIEW, REVIEW_BY, REVIEW_DUE, TURN])
 }
 
@@ -166,7 +167,7 @@ async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[]) {
  *  until landing has failed too often: then it's his. A rebase that conflicted keeps what was
  *  approved (approved.head, approved.base), so the worker's rebase gets a lighter review (DEV-14231,
  *  lighterAfter). */
-export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by: Approver) {
+export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by: Approver, off: readonly Label[] = []) {
   const out = e.output ? `\n\n\`\`\`\n${tail(e.output).replace(/```/g, "ˋˋˋ")}\n\`\`\`` : ""
   const worker = c.blockOf(issue)
   const running = !!worker && c.rows.has(worker)
@@ -184,13 +185,14 @@ export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandErr
   c.log(`${issue.key} didn't land: ${e.message}`)
   const now = new Date().toISOString()
   // His to sort out even where his review is off: there's no one else.
-  const pending = [REVIEW_BY, PR_TEXT, PR_TRIES] // a pull request's opening (src/runner/pr.ts), over
-  if (!workers || then === "too-often") return c.label(issue.id, yourReview(now), [MERGE, MERGE_AT, REVIEW_DUE, REVIEW_SKIP, ...pending, ...APPROVED_LABELS])
+  // A pull request's opening (src/runner/pr.ts), over, and what its caller closes in the same write.
+  const pending = [REVIEW_BY, PR_TEXT, PR_TRIES, ...off.filter((k) => k !== TURN)]
+  if (!workers || then === "too-often") return c.label(issue.id, yourReview(now), [MERGE, MERGE_AT, REVIEW_DUE, REVIEW_SKIP, ...pending, ...(off.includes(TURN) ? [TURN] : []), ...APPROVED_LABELS])
   const stands = then === "stands"
   const light = !!e.approved && lighterAfter({ step: e.step, then, reviewer: by === "agent" && c.stagesFor(issue).agent, fails })
   const set: Record<string, string> = { [STATUS]: "progress", ...(stands || light ? { [APPROVED_FAILS]: String(fails) } : {}), ...(light ? { [APPROVED_HEAD]: e.approved!.head, [APPROVED_BASE]: e.approved!.base } : {}) }
   const unset = [REVIEW, REVIEW_FIX, REVIEW_ROUND, REVIEW_DUE, REVIEW_SKIP, REVIEW_REBASE, MERGE, MERGE_AT, ...pending, ...(stands ? (light ? [] : REBASE_LABELS) : APPROVED_LABELS.filter((k) => !(k in set)))]
-  if (!running) return c.label(issue.id, { ...set, ...waitsForYou(now) }, unset)
+  if (!running) return c.label(issue.id, { ...set, ...waitsForYou(now) }, [...unset, ...(off.includes(TURN) ? [TURN] : [])])
   await c.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING_LABELS, ...UNDELIVERED_LABELS])
   try {
     await toAgent(c, worker!, notLandedForWorker(issue.key, branch, e.base ?? c.store.parentBranchOf(issue) ?? "main", e, ISSUE_CLI, stands, c.privateFor(issue), pr, light))

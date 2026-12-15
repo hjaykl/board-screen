@@ -4,23 +4,7 @@
 // matter. Their longer text (findings, the summary, a landing's details) is folded under the line.
 // Pure, so it can be tested without a terminal.
 //
-// The labels, by kind:
-//   approval       by=jacob                                   Jacob's `a` (actions.ts)
-//   review         author=<reviewer>, verdict, round, to=worker|you
-//   summary        author=<worker>                            `issue ready` (runner.ts); rebased=<sha>|no,
-//                  rebased.onto and (when not) why: its rebase onto its base before review (DEV-15260)
-//   merged         by=jacob|<reviewer>|none, into, commits, already, pushed; stands=<when> when
-//                  Jacob's approval was from before a fix (src/approval.ts); tests.at=<when> when its
-//                  tests weren't run again, having passed on exactly this code then (DEV-14206)
-//   merge-failed   why
-//   rebase-check   scope=identical|rebase|full, why: which review a hand-off after a failed rebase
-//                  gets (DEV-14231); scope=rebase on a review is a rebase review's verdict, and
-//                  scope=identical on a landing one that had no review
-//   linear         what happened in Linear (DEV-13111: the comments before import): its first line
-//                  the line, the rest folded
-//   pr             event=opened, pr, url, commits                a pull request opened (DEV-12682)
-//                  event=ready|draft|closed|reopened, pr, url, by   one the poll saw move (DEV-12691)
-//   merged         …with pr and url: its pull request merged on GitHub, by=who merged it (DEV-12691)
+// Each kind's line is an entry of LINES, which says the labels it reads.
 // Replies from before these labels: an unlabelled "Approved." stays a message; a landing without
 // `into` shows its first line; a failed one without `why` takes it from its text.
 
@@ -55,12 +39,6 @@ export type ThreadItem =
   | { type: "message"; reply: Reply }
   | { type: "event"; reply: Reply; icon: string; line: string; tone: Tone; fold: { label: string; text: string } | null }
 
-const EVENTS = new Set<string>([KINDS.approval, KINDS.review, KINDS.handOff, KINDS.merged, KINDS.mergedOld, KINDS.mergeFailed, KINDS.rebaseCheck, KINDS.linear, KINDS.pr])
-
-/** Whether a reply shows as an event line. An approval needs its label: old "Approved." messages
- *  have none and stay messages. */
-export const isEvent = (r: Reply) => r.kind !== null && EVENTS.has(r.kind)
-
 /** Who approved, as a line says it: Jacob is "you". */
 const approver = (by: string | undefined) => (by === undefined || by === "jacob" || by === "you" ? "you" : by)
 
@@ -70,74 +48,109 @@ function rest(text: string): string {
   return lines.slice(1).join("\n").trim()
 }
 
+/** What a reply's line says: its icon, its words, its colour, and the text folded under it. */
+type Line = Pick<Extract<ThreadItem, { type: "event" }>, "icon" | "line" | "tone" | "fold">
+/** A line; its fold is left out when there's no text for it. */
+const ev = (icon: string, line: string, tone: Tone, fold: Line["fold"] = null): Line => ({ icon, line, tone, fold: fold?.text ? fold : null })
+
+/** A landing's line. The labels it reads: by=jacob|<reviewer>|none, into, commits, already, pushed;
+ *  stands=<when> when Jacob's approval was from before a fix (src/approval.ts); tests.at=<when> when its
+ *  tests weren't run again, having passed on exactly this code then (DEV-14206); scope=identical when it
+ *  had no review, only rebased (DEV-14231). With pr (and url), its pull request merged on GitHub, by=who
+ *  merged it (DEV-12691). */
+function landed(r: Reply, l: Record<string, string>): Line {
+  if (!l[INTO]) return ev("✓", firstLine(r.text), "good", { label: "details", text: rest(r.text) })
+  if (l[PR]) {
+    const n = Number(l[COMMITS]) || 0
+    return ev("✓", `PR #${l[PR]} merged by ${l[BY] ?? "someone"} into ${l[INTO]}${l[COMMITS] ? ` · ${n} commit${n === 1 ? "" : "s"}` : ""}`, "good", { label: "pull request", text: r.text.trim() })
+  }
+  const who = l[SCOPE] === "identical" ? "rebase only, identical patches: landed without review" : l[STANDS] ? `your approval (${clock(l[STANDS])}) stands` : l[BY] === "none" ? "not reviewed" : `${approver(l[BY])} approved`
+  const n = Number(l[COMMITS]) || 0
+  const what = l[ALREADY] === "yes" ? `already on ${l[INTO]}` : `merged into ${l[INTO]} (${n} commit${n === 1 ? "" : "s"})`
+  // Its tests had passed on exactly this code, so they weren't run again (DEV-14206).
+  const tests = l[TESTS_AT] ? ` · tests: passed on this code at ${clock(l[TESTS_AT])}` : ""
+  return ev("✓", `${who} · ${what}${l[PUSHED] === "yes" ? " · pushed" : ""}${tests}`, "good", { label: "details", text: r.text.trim() })
+}
+
+/** The line of each kind of reply that is an event, from the reply and its labels: one entry a kind, in
+ *  name order, saying the labels it reads. A kind that isn't here stays a message. */
+const LINES: Record<string, (r: Reply, l: Record<string, string>) => Line> = {
+  /** by=jacob: Jacob's `a` (src/actions.ts). */
+  [KINDS.approval]: (_r, l) => ev("✓", `${approver(l[BY])} approved`, "good"),
+
+  /** author=<worker>: `issue ready`. Its rebase onto its base before review, or why not (DEV-15260):
+   *  rebased=<sha>|no, rebased.onto and (when not) why. */
+  [KINDS.handOff]: (r, l) => ev("◑", `${r.who}: ready for review${rebasedTail(l[REBASED], l[REBASED_ONTO], l[WHY])}`, "handOff", { label: "summary", text: r.text.trim() }),
+
+  /** No labels: what happened in Linear (DEV-13111: the comments before import), its first line the
+   *  line, the rest folded. */
+  [KINDS.linear]: (r) => ev("◇", firstLine(r.text), "info", { label: "in Linear", text: rest(r.text) }),
+
+  [KINDS.merged]: landed,
+
+  /** A landing from before it was called merged. */
+  [KINDS.mergedOld]: landed,
+
+  /** why: what stopped the landing. */
+  [KINDS.mergeFailed]: (r, l) => {
+    const why = l[WHY] ?? r.text.match(/didn't merge\**:\s*(.*?)\. Nothing landed/s)?.[1] ?? firstLine(r.text)
+    return ev("✕", `didn't merge: ${why}`, "bad", { label: "details", text: r.text.trim() })
+  },
+
+  /** event=opened, pr, url, commits: a pull request opened (DEV-12682).
+   *  event=ready|draft|closed|reopened, pr, url, by: one the poll saw move (DEV-12691). */
+  [KINDS.pr]: (r, l) => {
+    const pr = `PR #${l[PR] ?? "?"}`
+    const by = l[BY] ? ` by ${l[BY]}` : ""
+    const fold = { label: "pull request", text: r.text.trim() }
+    if (l[PR_EVENT] === "ready") return ev("◇", `${pr} marked ready for review${by}: the team's`, "info", fold)
+    if (l[PR_EVENT] === "draft") return ev("●", `${pr} is a draft again${l[BY] ? ` (${l[BY]})` : ""}: yours`, "warn", fold)
+    if (l[PR_EVENT] === "closed") return ev("✕", `${pr} closed without merging${by}`, "bad", fold)
+    if (l[PR_EVENT] === "reopened") return ev("◇", `${pr} reopened${by}`, "info", fold)
+    const n = Number(l[COMMITS]) || 0
+    return ev("◇", `draft PR #${l[PR] ?? "?"} opened · ${n} commit${n === 1 ? "" : "s"}`, "handOff", fold)
+  },
+
+  /** scope=identical|rebase|full, why: which review a hand-off after a failed rebase gets (DEV-14231). */
+  [KINDS.rebaseCheck]: (r, l) => {
+    const why = l[WHY] ?? firstLine(r.text)
+    if (l[SCOPE] === "identical") return ev("↻", "rebase only, identical patches: no review", "handOff")
+    // With edits beyond the conflicts (DEV-15075), the note lists them by file, folded under it.
+    if (l[SCOPE] === "rebase") return ev("↻", `a rebase review: ${why.replace(/^rebase only: /, "")}`, "handOff", /\n- `/.test(r.text) ? { label: "edits", text: r.text.trim() } : null)
+    return ev("↻", `a full review: ${why}`, "handOff")
+  },
+
+  /** author=<reviewer>, verdict, round, number, to=worker|you; scope=rebase on a rebase review's
+   *  (DEV-14231). */
+  [KINDS.review]: (r, l) => {
+    const n = r.round ?? (Number(l[ROUND]) || null)
+    const number = Number(l[NUMBER]) || n // through the issue's life (DEV-10160); older verdicts have only round
+    const round = number ? ` (review ${number})` : ""
+    const findings = rest(r.text)
+    const rebase = l[SCOPE] === "rebase" // a rebase review (DEV-14231), told apart from a full one
+    if (r.verdict === "approve") return ev("✓", rebase ? `${r.who}: the rebase keeps both sides (rebase review${number ? ` ${number}` : ""})` : `${r.who} approved${round}`, "good", { label: "findings", text: findings })
+    if (r.verdict === "changes") {
+      const to = l[TO] ?? (/sent to the worker/.test(firstLine(r.text)) ? "worker" : "you")
+      // Its rounds were the project's then (DEV-15154), so its own text says whether it was the last.
+      const after = firstLine(r.text).match(/no agreement after (\d+) reviews/)?.[1]
+      const where = to === "worker" ? " · sent to the worker" : after ? ` · no agreement after ${after} reviews: yours` : " · yours"
+      const what = rebase ? ` to the rebase (rebase review${number ? ` ${number}` : ""})` : round
+      return ev("✕", `${r.who} asked for changes${what}${where}`, "warn", { label: "findings", text: findings })
+    }
+    return ev("?", `${r.who} gave no clear verdict${rebase ? " on the rebase" : ""}${round}`, "warn", { label: "its reply", text: findings })
+  },
+}
+/** The kinds that are events. */
+const EVENTS = new Set(Object.keys(LINES))
+
+/** Whether a reply shows as an event line. An approval needs its label: old "Approved." messages
+ *  have none and stay messages. */
+export const isEvent = (r: Reply) => r.kind !== null && EVENTS.has(r.kind)
+
 /** One reply as the thread shows it. */
 export function toItem(r: Reply): ThreadItem {
-  const l = r.labels ?? {}
-  const ev = (icon: string, line: string, tone: Tone, fold: { label: string; text: string } | null = null): ThreadItem => ({ type: "event", reply: r, icon, line, tone, fold: fold?.text ? fold : null })
-  switch (isEvent(r) ? r.kind : null) {
-    case KINDS.approval:
-      return ev("✓", `${approver(l[BY])} approved`, "good")
-    case KINDS.review: {
-      const n = r.round ?? (Number(l[ROUND]) || null)
-      const number = Number(l[NUMBER]) || n // through the issue's life (DEV-10160); older verdicts have only round
-      const round = number ? ` (review ${number})` : ""
-      const findings = rest(r.text)
-      const rebase = l[SCOPE] === "rebase" // a rebase review (DEV-14231), told apart from a full one
-      if (r.verdict === "approve") return ev("✓", rebase ? `${r.who}: the rebase keeps both sides (rebase review${number ? ` ${number}` : ""})` : `${r.who} approved${round}`, "good", { label: "findings", text: findings })
-      if (r.verdict === "changes") {
-        const to = l[TO] ?? (/sent to the worker/.test(firstLine(r.text)) ? "worker" : "you")
-        // Its rounds were the project's then (DEV-15154), so its own text says whether it was the last.
-        const after = firstLine(r.text).match(/no agreement after (\d+) reviews/)?.[1]
-        const where = to === "worker" ? " · sent to the worker" : after ? ` · no agreement after ${after} reviews: yours` : " · yours"
-        const what = rebase ? ` to the rebase (rebase review${number ? ` ${number}` : ""})` : round
-        return ev("✕", `${r.who} asked for changes${what}${where}`, "warn", { label: "findings", text: findings })
-      }
-      return ev("?", `${r.who} gave no clear verdict${rebase ? " on the rebase" : ""}${round}`, "warn", { label: "its reply", text: findings })
-    }
-    case KINDS.handOff:
-      // Rebased onto its base at hand-off, or why not (DEV-15260).
-      return ev("◑", `${r.who}: ready for review${rebasedTail(l[REBASED], l[REBASED_ONTO], l[WHY])}`, "handOff", { label: "summary", text: r.text.trim() })
-    case KINDS.merged:
-    case KINDS.mergedOld: {
-      if (!l[INTO]) return ev("✓", firstLine(r.text), "good", { label: "details", text: rest(r.text) })
-      if (l[PR]) {
-        const n = Number(l[COMMITS]) || 0
-        return ev("✓", `PR #${l[PR]} merged by ${l[BY] ?? "someone"} into ${l[INTO]}${l[COMMITS] ? ` · ${n} commit${n === 1 ? "" : "s"}` : ""}`, "good", { label: "pull request", text: r.text.trim() })
-      }
-      const who = l[SCOPE] === "identical" ? "rebase only, identical patches: landed without review" : l[STANDS] ? `your approval (${clock(l[STANDS])}) stands` : l[BY] === "none" ? "not reviewed" : `${approver(l[BY])} approved`
-      const n = Number(l[COMMITS]) || 0
-      const what = l[ALREADY] === "yes" ? `already on ${l[INTO]}` : `merged into ${l[INTO]} (${n} commit${n === 1 ? "" : "s"})`
-      // Its tests had passed on exactly this code, so they weren't run again (DEV-14206).
-      const tests = l[TESTS_AT] ? ` · tests: passed on this code at ${clock(l[TESTS_AT])}` : ""
-      return ev("✓", `${who} · ${what}${l[PUSHED] === "yes" ? " · pushed" : ""}${tests}`, "good", { label: "details", text: r.text.trim() })
-    }
-    case KINDS.rebaseCheck: {
-      const why = l[WHY] ?? firstLine(r.text)
-      if (l[SCOPE] === "identical") return ev("↻", "rebase only, identical patches: no review", "handOff")
-      // With edits beyond the conflicts (DEV-15075), the note lists them by file, folded under it.
-      if (l[SCOPE] === "rebase") return ev("↻", `a rebase review: ${why.replace(/^rebase only: /, "")}`, "handOff", /\n- `/.test(r.text) ? { label: "edits", text: r.text.trim() } : null)
-      return ev("↻", `a full review: ${why}`, "handOff")
-    }
-    case KINDS.mergeFailed: {
-      const why = l[WHY] ?? r.text.match(/didn't merge\**:\s*(.*?)\. Nothing landed/s)?.[1] ?? firstLine(r.text)
-      return ev("✕", `didn't merge: ${why}`, "bad", { label: "details", text: r.text.trim() })
-    }
-    case KINDS.linear:
-      return ev("◇", firstLine(r.text), "info", { label: "in Linear", text: rest(r.text) })
-    case KINDS.pr: {
-      const pr = `PR #${l[PR] ?? "?"}`
-      const by = l[BY] ? ` by ${l[BY]}` : ""
-      const fold = { label: "pull request", text: r.text.trim() }
-      if (l[PR_EVENT] === "ready") return ev("◇", `${pr} marked ready for review${by}: the team's`, "info", fold)
-      if (l[PR_EVENT] === "draft") return ev("●", `${pr} is a draft again${l[BY] ? ` (${l[BY]})` : ""}: yours`, "warn", fold)
-      if (l[PR_EVENT] === "closed") return ev("✕", `${pr} closed without merging${by}`, "bad", fold)
-      if (l[PR_EVENT] === "reopened") return ev("◇", `${pr} reopened${by}`, "info", fold)
-      const n = Number(l[COMMITS]) || 0
-      return ev("◇", `draft PR #${l[PR] ?? "?"} opened · ${n} commit${n === 1 ? "" : "s"}`, "handOff", fold)
-    }
-    default:
-      return { type: "message", reply: r }
-  }
+  if (!isEvent(r)) return { type: "message", reply: r }
+  return { type: "event", reply: r, ...LINES[r.kind!]!(r, r.labels ?? {}) }
 }
 
 /** A thread's replies as it shows them, oldest first. Jacob's approval and the landing it led to

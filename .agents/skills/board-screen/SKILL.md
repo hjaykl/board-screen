@@ -1,0 +1,126 @@
+---
+name: board-screen
+description: How to work on the board-screen repo (Jacob's terminal screen over Vercel Board, and the runner that starts, reviews and lands coding agents' work). Its conventions, how to test and check a change, where each kind of code lives, how to hand work off, and what must not break (the tests' isolation, the state folder, the runner's lock, the live runner). Read it before changing anything in this repo. For what the screen should look like and do, read the board-design skill as well.
+---
+
+# Working on board-screen
+
+You are probably an agent the board itself started: your issue is on Jacob's board, this folder is
+your own git worktree on the branch `issue-<n>`, and the runner that started you is running code
+from this repo right now. That last part is why this repo needs more care than most.
+
+Read first, in this order: `README.md` (what it is), `docs/architecture.md` (the pieces and a
+request's path), then the doc for the area you touch (`docs/agents.md`, `review.md`, `runner.md`,
+`screen.md`, `board.md`, `config.md`). `docs/audit-2026-12.md` lists the known weak spots and the
+refactors already filed, so you don't start one by accident.
+
+## The loop
+
+```sh
+node_modules/.bin/bun test     # every test, about 20 s, no network (plain `bun test` with a global Bun)
+npm run check                  # tsc --noEmit
+node_modules/.bin/bun test test/land.test.ts   # one file
+```
+
+- Both must pass before every commit, not only the last one.
+- Commit to your branch as you go. Messages are `DEV-<n>: what is true now` (for a review round,
+  `DEV-<n>: review 1: …`), with a body that says why. Don't push and don't merge: landing is the
+  runner's, when Jacob approves.
+- When the work is committed and tested, hand off with the command your brief names
+  (`…/bin/issue ready "what changed"`). `issue thread` prints your issue's thread; `issue new
+  "title" --body "…"` files a follow-up in Backlog. `issue` is your only way to the board: you have
+  no board secret, and you don't need one.
+- A reviewer agent then reads your diff with a fresh context. Its findings come back to you once;
+  fix them and run `issue ready` again.
+
+## What must not break
+
+**The tests' isolation.** `test/preload.ts` points state, config, history, worktrees and the
+board's address at a temporary folder and fakes `rex` and `hunk-open`; `src/guard.ts` makes a
+default path throw under test. A test once queued an `approve` into the real queue and the live
+runner landed it.
+
+- Any new path under `$HOME` or `$XDG_*` goes through `notUnderTest(…)` and has an environment
+  variable that `test/preload.ts` sets.
+- Never call `rex`, `git push`, the board or a real agent from a test. The runner takes its Rex
+  calls as `RunnerDeps`: pass fakes there. Don't use `mock.module` on `src/agents.ts` or any other
+  shared module: it replaces the module for every test file that runs after yours.
+- Tests that need git make their own repo in a temporary folder (see `test/land.test.ts`).
+- No test may depend on the time of day or on how long something took. Two frame tests failed
+  only in the hour after midnight.
+
+**The live state folder** (`~/.local/state/board-screen`). The running runner owns it. Don't
+write to it, don't delete from it, don't run `bin/board-screen` or `src/runner-main.ts` against it
+to try something: a second runner would see the lock and exit, and a request you queue by hand is
+acted on for real. To try the runner, set `BOARD_SCREEN_STATE`, `BOARD_SCREEN_CONFIG` and
+`BOARD_RUNNER_SESSION` to scratch values, and know that it still talks to the real board unless
+`BOARD_URL` points elsewhere.
+
+**The runner's lock.** One runner at a time is what keeps a reply from being posted twice.
+`src/requests.ts` owns `runner.lock` (`lock`, `takeLock`, `retakeLock`, `unlock`) and every other
+`runner.*` file: go through its functions, never write those files by path. The start claim
+(`runner.starting`) is what makes Rex and the screen starting at once produce one tab.
+
+**Restart safety.** The runner can be stopped between any two lines. Anything it must remember is
+a label or a reply on the board, written before the step that depends on it, and every reply it
+posts has an idempotency key so posting it again is harmless. Don't add a file or an in-memory map
+that is the only record of something.
+
+**The self-update rule.** After your change lands, the runner moves itself onto it if it touches
+what the runner loads (`src/`, `bin/`, `rex/`, the package files; not `src/ui/`, `src/main.tsx`,
+`src/watch.ts`). A module the runner imports must not import from the screen's side;
+`test/update.test.ts` walks the imports and fails if one does. A runner that crashes on your code
+fails its trial and the old one carries on, but a runner that runs and misbehaves does not, so
+changes to `src/runner.ts`, `src/start.ts`, `src/update.ts` and `src/supervise.ts` deserve a test
+for the failure path, not only the happy one.
+
+**The `work` channel.** Never read, write or name it in config, tests or scripts: another
+dispatcher acts on its tasks. Only the channels the config names as teams are touched.
+
+**The dotfiles' side.** `rex/*.lua`, `src/deliver.ts` and `src/agents.ts` call into
+`~/.config/rex/agents/` by name (the table is in `docs/architecture.md`). That is Jacob's dotfiles
+repo, public, with its own rules (the `dotfiles` skill): don't edit it from here. If your change
+needs something there, say so in your hand-off.
+
+## Where things go
+
+| You are changing | It belongs in | Tested by |
+| --- | --- | --- |
+| a rule (when something starts, ends, counts as stuck; where a verdict goes) | a pure module: `starting`, `turns`, `stuck`, `review`, `resurrect`, `model` | that module's own test, with plain values |
+| words the runner posts or tells an agent | `notes.ts`, `review.ts`, `starting.ts`, `resurrect.ts`, `stuck.ts` (pure) | the same |
+| how the runner acts on a rule | `src/runner.ts`, calling the pure module | a runner test over a fake store and `RunnerDeps` |
+| a new request from the screen or `issue` | `Request` in `src/requests.ts`, `Runner.handle`, then `src/watch.ts` or `src/issue-main.ts` | `test/runner.test.ts`, `test/issue.test.ts` |
+| a new label or reply kind | where it is written, and the table in `docs/board.md` | |
+| a state file | `src/requests.ts` (a reader and a writer), and the list in `docs/architecture.md` | `test/start.test.ts` |
+| git | `src/git.ts` (`git()`), `src/worktrees.ts`, `src/land.ts` | real git in a temporary repo |
+| what a view draws | `src/ui/home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` | `test/frames.test.tsx` (text frames) |
+| a key | the key handler in `src/ui/app.tsx`, then `Help` (`overlays.tsx`), `hints` (`app.tsx`) and the README's Keys table: all three | a frame test that presses it |
+| a colour or a mark | `src/ui/theme.ts`; every mark also has a shape or a word, since `NO_COLOR` turns colour off | |
+
+## Conventions
+
+- **Comments say why, and which issue asked.** A function's doc comment gives the reason and the
+  case it exists for (`DEV-96`), not a restatement of the code. When you change behaviour, change
+  the comment and the doc in the same commit; the audit found most drift there.
+- **Plain words, Jacob's.** The code and the screen say "hand-off", "resurrect", "landing",
+  "Needs you", "your review". Use the word the area already uses; don't add a synonym.
+- **Text the screen or a thread shows is written for Jacob**: short, says what happened and what he
+  can do (`✕ didn't merge: the rebase onto main conflicts`), never a stack trace or a field name.
+- **An error is said once, where he will see it.** The runner's `fail()` puts it in the heartbeat
+  (the screen's top line) and its tab; a failure about one issue also goes in that issue's thread.
+  Don't swallow one, and don't retry for ever something that can't succeed.
+- **Small files with one job.** `runner.ts` and `ui/app.tsx` are already too large (filed): add a
+  module beside them rather than another method or another piece of state.
+- **TypeScript, strict.** `any` only where someone else's JSON is parsed (a transcript line), never
+  for the repo's own types. Exports are for other modules: don't export what only its own file uses.
+- **No new dependencies** without saying why in the hand-off. The repo runs on its own Bun
+  (`node_modules/.bin/bun`); nothing is installed globally.
+- **No behaviour change rides along with a refactor.** If a cleanup changes what the screen shows
+  or what the runner does, it is a separate issue.
+
+## When the screen is the change
+
+Read the `board-design` skill (the brief: what is decided, Jacob's preferences), with `tui-design`
+for craft and `opentui` for the framework. Check a view at 80 and 120 columns and with `NO_COLOR=1`.
+Frame tests render the App to text (`test/frames.test.tsx`): add one for what you drew, asserting
+the lines that matter rather than a whole frame.

@@ -1,0 +1,18 @@
+# board-screen: for agents
+
+Read `.agents/skills/board-screen/SKILL.md` before changing anything here: how to test, where
+things live, how to hand off, and what must not break. The short version:
+
+- **Check every commit:** `node_modules/.bin/bun test` and `npm run check`.
+- **You are in your own worktree** on `issue-<n>`. Commit there; don't push, don't merge. Hand off
+  with the `issue ready "what changed"` command your brief names.
+- **Never touch the live state folder** (`~/.local/state/board-screen`) or start a second runner or
+  screen against it. The runner that started you is running from this repo.
+- **Tests stay isolated:** no real Rex, board, git remote or home folder; new default paths go
+  through `notUnderTest` and get a variable in `test/preload.ts`. No `mock.module` on shared modules.
+- **The board is the state:** what the runner must remember is a label or a keyed reply, not a file.
+- **Never name the `work` channel.**
+- **No behaviour change inside a refactor**, and keep comments and `docs/` true in the same commit.
+
+Docs: `README.md`, `docs/architecture.md`, then the doc for your area. The design brief is the
+`board-design` skill.

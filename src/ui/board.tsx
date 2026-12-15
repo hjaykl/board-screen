@@ -4,7 +4,7 @@
 import { COLUMNS, ago, blockedMark, firstLine, type Issue, type Project, type Status } from "../model"
 import { stuckMark } from "../stuck"
 import type { Live, Watcher } from "../watch"
-import { BOLD, SPIN, fit, pad, t } from "./theme"
+import { BOLD, SPIN, fit, keyWidth, pad, t } from "./theme"
 import { TITLE } from "./copy"
 import { TABS, type Tab } from "./view"
 
@@ -129,7 +129,7 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
     const at = Math.max(0, lines.findIndex((l) => "issue" in l && l.issue.id === p.selected?.id))
     const fits = Math.max(1, p.height)
     const from = Math.max(0, Math.min(at - fits + 1, lines.length - fits))
-    const keyW = p.width >= 60 ? 9 : 0
+    const keyW = p.width >= 60 ? keyWidth(p.columns.flatMap((c) => c.issues.map((i) => i.key))) : 0
     return (
       <box flexDirection="column">
         {lines.slice(from, from + fits).map((l) => {
@@ -160,6 +160,7 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
         const at = Math.max(0, c.issues.findIndex((i) => i.id === p.selected?.id))
         const from = Math.max(0, Math.min(at - fits + 1, c.issues.length - fits))
         const shown = c.issues.slice(from, from + fits)
+        const keyW = keyWidth(c.issues.map((i) => i.key)) // of the whole column, so scrolling moves nothing
         return (
           <box key={c.status} width={colW} flexDirection="column" paddingRight={1}>
             <text fg={t.dim} selectable={false}>{`${c.icon} ${c.name}  ${c.count}`}</text>
@@ -169,7 +170,7 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
               const { m, fold, ind, key } = cardOf(c, i)
               const w = colW - ind // a sub-issue's card is narrower by its indent
               const fw = Bun.stringWidth(fold)
-              const kw = key === i.key ? 9 : 11
+              const kw = key === i.key ? keyW : keyW + 2
               return (
                 <box key={i.id} flexDirection="row" height={3} paddingLeft={ind}>
                   <box flexDirection="column" height={2} backgroundColor={on ? t.selBg : undefined}>
@@ -196,11 +197,13 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
   )
 }
 
-/** A card's mark and, after it, the verdict it carries: `● you ✓ claude`, cut to `w` cells. */
+/** A card's mark and, after it, the verdict it carries: `● you ✓ claude`, cut to `w` cells. With
+ *  room for one cell of the verdict, that is its ✓ or ✕, not an ellipsis. */
 function MarkText({ m, w }: { m: ReturnType<typeof mark>; w: number }) {
   const s = fit(m.s, w)
   const gap = m.s && m.v ? " " : ""
-  const v = m.v ? fit(m.v.s, w - Bun.stringWidth(s) - gap.length) : ""
+  const room = w - Bun.stringWidth(s) - gap.length
+  const v = m.v ? (room === 1 ? m.v.s.slice(0, 1) : fit(m.v.s, room)) : ""
   return (
     <text selectable={false}>
       <span fg={m.c}>{s}</span>

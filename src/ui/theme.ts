@@ -33,6 +33,10 @@ export function fit(s: string, w: number): string {
 
 export const pad = (s: string, w: number) => s + " ".repeat(Math.max(0, w - Bun.stringWidth(s)))
 
+/** How wide a column of issue keys is: the longest key in it and a space. A fixed width ran the key
+ *  into what follows once the board's numbers grew (`DEV-1103Message…`, DEV-1253). */
+export const keyWidth = (keys: string[]) => Math.max(0, ...keys.map((k) => Bun.stringWidth(k))) + 1
+
 export const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 
 export const BOLD = TextAttributes.BOLD

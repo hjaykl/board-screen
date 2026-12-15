@@ -3,7 +3,7 @@
 
 import { ago, projectRows, type NeedsYou } from "../model"
 import type { RunnerAlert } from "../watch"
-import { BOLD, SPIN, fit, pad, t } from "./theme"
+import { BOLD, SPIN, fit, keyWidth, pad, t } from "./theme"
 import { TITLE } from "./copy"
 
 /** The runner's state on the top line: on every view when it's down, starting or failing; on Home
@@ -33,7 +33,9 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, fram
   const rowFacts = needs.map(facts)
   // A review's "what" is longer (verdict, diff size): with one in the list, every row gives it room.
   const whatW = rowFacts.some(Boolean) ? Math.min(46, Math.max(24, Math.floor(w / 2) - 10)) : 24
-  const titleW = w - 20 - whatW
+  const keyW = keyWidth(needs.map((n) => n.issue.key))
+  const titleW = w - 12 - keyW - whatW
+  const besideAge = keyW + titleW + whatW + 1 // a row between its mark and its age
   return (
     <box flexDirection="column">
       <box height={1} />
@@ -45,7 +47,7 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, fram
       {alerts.map((a) => (
         <box key={a.text} flexDirection="row" height={1}>
           <text fg={t.bad} selectable={false}>{" ✕ "}</text>
-          <text fg={t.bad}>{pad(fit(a.text, 8 + titleW + whatW - 1), 8 + titleW + whatW + 1)}</text>
+          <text fg={t.bad}>{pad(fit(a.text, besideAge - 2), besideAge)}</text>
           <text fg={t.dim} selectable={false}>{ago(a.since)}</text>
         </box>
       ))}
@@ -60,7 +62,7 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, fram
               <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
               <span fg={t.you}>● </span>
             </text>
-            <text fg={t.dim}>{pad(n.issue.key, 8)}</text>
+            <text fg={t.dim}>{pad(n.issue.key, keyW)}</text>
             <text id={TITLE + n.issue.id} fg={t.text}>{pad(fit(n.issue.title, titleW - 2), titleW)}</text>
             <text fg={whatC}>{pad(fit(what, whatW), whatW + 1)}</text>
             <text fg={t.dim} selectable={false}>{ago(n.since)}</text>
@@ -70,7 +72,7 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, fram
         return (
           <box key={n.issue.id} flexDirection="column" backgroundColor={on ? t.selBg : undefined}>
             {line}
-            <text fg={t.dim}>{"           " + fit(f.summary ?? "(no summary: it reached review without issue ready)", w - 12)}</text>
+            <text fg={t.dim}>{" ".repeat(3 + keyW) + fit(f.summary ?? "(no summary: it reached review without issue ready)", w - 4 - keyW)}</text>
           </box>
         )
       })}

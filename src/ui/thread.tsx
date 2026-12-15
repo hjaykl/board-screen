@@ -7,7 +7,7 @@ import { clock, threadItems, type ThreadItem, type Tone } from "../events"
 import type { Store } from "../store"
 import type { Live } from "../watch"
 import { statusName } from "./board"
-import { BOLD, SPIN, fit, pad, t } from "./theme"
+import { BOLD, SPIN, fit, keyWidth, pad, t } from "./theme"
 import { Suggestions, type Popup } from "./field"
 import { Markdown } from "./markdown"
 import { MSG, MSG_HEAD } from "./copy"
@@ -137,6 +137,8 @@ const RELATION: Record<Relation["kind"], string> = { parent: "  Part of", sub: "
  *  line each; r highlights one, enter opens it. Nothing when there are none. */
 function Relations(p: { relations: Relation[]; at: number | null; byId: Map<string, Issue>; store: Store; width: number }) {
   if (!p.relations.length) return null
+  const keyOf = (r: Relation) => p.byId.get(r.id)?.key ?? p.store.keyOf(r.id)
+  const keyW = keyWidth(p.relations.map(keyOf))
   return (
     <box flexDirection="column" flexShrink={0}>
       {p.relations.map((r, k) => {
@@ -151,7 +153,7 @@ function Relations(p: { relations: Relation[]; at: number | null; byId: Map<stri
               <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
               <span fg={r.kind === "blocks" ? t.dim : t.text}>{pad(label, 14)}</span>
             </text>
-            <text fg={t.dim}>{pad(i?.key ?? p.store.keyOf(r.id), 9) + fit(what, p.width - 28)}</text>
+            <text fg={t.dim}>{pad(keyOf(r), keyW) + fit(what, p.width - 19 - keyW)}</text>
           </box>
         )
       })}

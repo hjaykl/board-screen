@@ -777,3 +777,55 @@ test("Home's selection stays on its issue when a row above it goes; an approved 
   expect(await s.relabel("4", { merge: "true" })).toMatch(/▌Board screen/)
   s.end()
 })
+
+// DEV-1253: the board's numbers passed 999, then 9999. DEV-10221 waits on DEV-1103; DEV-10219 is in
+// Jacob's review, approved by claude.
+function longKeys() {
+  const made = filled()
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  const two = roots.get("2")!
+  const add = (id: string, text: string, labels: Record<string, string>, task: object = { state: "ready" }) =>
+    roots.set(id, { ...two, id, text, labels: { project: "screen", ...labels }, task, version: 300 + Number(id) } as unknown as MessageView)
+  for (const id of ["2", "3", "4", "5", "6"]) roots.delete(id)
+  add("1103", "Message field keeps history", { status: "progress", agent: "claude", waiting: "you" })
+  add("10219", "Add a sq function", { status: "review", review: "you" })
+  add("10221", "Document sq in the README", { status: "todo" }, { state: "waiting", needs: ["1103"] })
+  const reply = (id: string, text: string, labels: Record<string, string>) => [id, { ...two, id, text, labels, task: undefined, re: "10219", version: 400 + Number(id) }] as unknown as [string, MessageView]
+  ;(made.store as any).threads.set("1103", new Map())
+  ;(made.store as any).threads.set("10219", new Map([reply("40", "sq squares a number", { author: "claude", kind: "summary" }), reply("41", "**Approved** (review 1)", { author: "claude", kind: "review", verdict: "approve" })]))
+  return made
+}
+
+test("home's keys keep a space before the title at four and five digits, and the titles line up (DEV-1253)", async () => {
+  for (const width of [80, 120]) {
+    const f = await frame(width, 24, [], longKeys())
+    console.log(f)
+    expect(f).toMatch(/● DEV-1103  Message/)
+    expect(f).toMatch(/● DEV-10219 Add a sq/)
+    // A review's summary starts under its title.
+    const lines = f.split("\n")
+    expect(lines.find((l) => l.includes("sq squares"))!.indexOf("sq squares")).toBe(lines.find((l) => l.includes("DEV-10219"))!.indexOf("Add a sq"))
+  }
+})
+
+test("a card's key keeps a space before its mark, and a tight mark still shows the verdict (DEV-1253)", async () => {
+  const f = await frame(80, 24, ["b"], longKeys())
+  console.log(f)
+  expect(f).toMatch(/DEV-1103 ● you/)
+  expect(f).toMatch(/DEV-10219 ● you ✓/)
+  expect(f).toMatch(/DEV-10221 ⊘/)
+})
+
+test("the grouped list, the relation lines and the blocker picker keep a space after a long key (DEV-1253)", async () => {
+  const list = await frame(60, 24, ["b"], longKeys())
+  console.log(list)
+  expect(list).toMatch(/DEV-1103  Message/)
+  expect(list).toMatch(/DEV-10221 Document/)
+  const thread = await frame(80, 24, ["b", "l", "return"], longKeys())
+  console.log(thread)
+  expect(thread).toMatch(/Blocks\s+DEV-10221 Document sq in the README · Todo/)
+  const picker = await frame(80, 24, ["b", "return", "B"], longKeys())
+  console.log(picker)
+  expect(picker).toMatch(/⊘ DEV-1103  Message/)
+  expect(picker).toMatch(/DEV-10219 Add a sq/)
+})

@@ -1398,14 +1398,14 @@ test("the thread and the card of a Done issue that isn't cleared up say so", asy
 
 // ---- DEV-10158: a mark that always fits and always reads
 
-// One issue per kind of mark, with four-digit keys as on the real board, one issue of another
-// team's (OPS-1201) that DEV-1101 waits on, and a parent (DEV-1117) whose sub-issues have the
-// longest short forms.
+// One issue per kind of mark, with four-digit keys, one issue of another team's (OPS-1201) that
+// DEV-1101 waits on, and a parent (DEV-1117) whose sub-issues have the longest short forms: with
+// four- and five-digit keys (most of the real board's), and one level deeper.
 const OPS = { channel: "ops", key: "OPS", name: "Ops" }
 const twoTeams: Config = { ...config, teams: [...config.teams, OPS] }
 function everyMark(msg = "Do you want to allow this very long command to run in this folder?") {
   const at = ago(5 * 60e3)
-  const ids = ["1099", "1100", "1101", "1103", "1107", "1109", "1115", "1116", "1105", "1111", "1112", "1113", "1114", "1404", "1201", "1117", "1118", "1119", "1120"]
+  const ids = ["1099", "1100", "1101", "1103", "1107", "1109", "1115", "1116", "1105", "1111", "1112", "1113", "1114", "1404", "1201", "1117", "1118", "1119", "1120", "11180", "11200", "1123", "1121", "1122"]
   const store = new FakeStore(
     [
       project("1", "screen", {}, { text: "Board screen\nThe TUI" }),
@@ -1429,6 +1429,11 @@ function everyMark(msg = "Do you want to allow this very long command to run in 
       old("1118", "Sub blocked by ops", { project: "screen", status: "todo", parent: "1117" }, { task: { needs: ["1201"] } }),
       old("1119", "Sub works long", { project: "screen", status: "progress", parent: "1117", agent: "claude", stuck: "working", "stuck.at": at, "turn.at": ago(75 * 60e3) }),
       old("1120", "Sub reviewer asks", { project: "screen", status: "review", parent: "1117", review: "agent", "review.block": "block:rev", "review.at": at }),
+      old("11180", "Five-digit blocked", { project: "screen", status: "todo", parent: "1117" }, { task: { needs: ["1201"] } }),
+      old("11200", "Five-digit reviewer", { project: "screen", status: "review", parent: "1117", review: "agent", "review.block": "block:rev", "review.at": at }),
+      old("1123", "Middle step", { project: "screen", status: "progress", parent: "1117" }),
+      old("1121", "Deeper works long", { project: "screen", status: "progress", parent: "1123", agent: "claude", stuck: "working", "stuck.at": at, "turn.at": ago(75 * 60e3) }),
+      old("1122", "Deeper reviewer", { project: "screen", status: "review", parent: "1123", review: "agent", "review.block": "block:rev", "review.at": at }),
       old("1404", "Left something behind", { project: "screen", status: "done", agent: "claude", leftover: "its worktree has uncommitted changes", "leftover.at": at }, { task: { state: "completed" } }),
       message("40", "1105", "Done", { author: "claude", kind: "summary" }, { createdAt: ago(HOUR) }),
       message("41", "1105", "**Approved** (review 1)", { author: "pi", kind: "review", verdict: "approve" }, { createdAt: ago(HOUR) }),
@@ -1461,13 +1466,27 @@ test("at 80 columns every card's mark reads whole: its short form, one mark, the
   // Titles may be cut, but no second line is.
   const lines = f.split("\n")
   for (const [k, l] of lines.entries()) if (/\d{4} /.test(l)) expect(l, lines[k - 1]).not.toContain("…")
-  // An unfolded sub-issue's card is four cells narrower: its status icon goes before its mark is
-  // cut (DEV-11729).
-  const subs = await frame(80, 40, ["b", "z", "R"], everyMark(), twoTeams)
+  // An unfolded sub-issue's card is narrower by its indent and status icon: the icon goes before
+  // its mark is cut, then the column hangs its sub-issues one cell a level, not two (DEV-11729).
+  const subs = await frame(80, 60, ["b", "z", "R"], everyMark(), twoTeams)
   console.log(subs)
   expect(subs).toMatch(/ 1118 ⊘ OPS-1201/)
   expect(subs).toMatch(/ 1119 ⚠ working/)
   expect(subs).toMatch(/ 1120 ⚠ reviewer/)
+  expect(subs).toMatch(/ 11180 ⊘ OPS-1201/)
+  expect(subs).toMatch(/ 11200 ⚠ reviewer/)
+  expect(subs).toMatch(/ 1121 ⚠ working/) // a sub-issue's sub-issue
+  expect(subs).toMatch(/ 1122 ⚠ reviewer/)
+  const at = (title: string) => subs.split("\n").find((l) => l.includes(title))!.search(/\S/)
+  expect(at("Sub blocked")).toBe(at("Parent of") + 1) // one cell a level
+  expect(at("Deeper works")).toBe(at("Parent of") + 2)
+  // With room, two cells a level and the icons stay.
+  const roomy = await frame(120, 60, ["b", "z", "R"], everyMark(), twoTeams)
+  const atR = (title: string) => roomy.split("\n").find((l) => l.includes(title))!.search(/\S/)
+  expect(atR("Sub blocked")).toBe(atR("Parent of") + 2)
+  expect(atR("Deeper works")).toBe(atR("Parent of") + 4)
+  expect(roomy).toMatch(/○ DEV-11180 ⊘ OPS-1201/)
+  expect(roomy).toMatch(/◑ DEV-1122 +⚠ reviewer/) // padded to the column's widest key
   const subLines = subs.split("\n")
   for (const [k, l] of subLines.entries()) if (/\d{4} /.test(l)) expect(l, subLines[k - 1]).not.toContain("…")
   // With room, a card says it all.

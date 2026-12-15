@@ -1,4 +1,4 @@
-# Proposal: the pull-request stage, on GitHub (DEV-12564)
+# Proposal: pull requests on GitHub (DEV-12564)
 
 Status: **proposed**, not built. It replaces the sketch in DEV-188, which waits on it. What Jacob
 still has to choose is in [Decide](#decide); the build is filed as Backlog issues once he has.
@@ -7,7 +7,10 @@ Jacob, 2026-12-15: "'In review' also means in PR review, waiting for my team; th
 approval. I approve the code changes → triggers a draft PR → I look at the draft and mark it as
 ready → the ticket stays in review, but is now linked to a PR."
 
-**In one paragraph.** With a project's team stage on (`review.team=pr`), Jacob's `a` no longer lands
+Jacob, later the same day: "instead of 'team stage' let's leave it as Pull Requests on / off as a
+setting - it's more general".
+
+**In one paragraph.** With a project's pull requests on (`prs=on`), Jacob's `a` no longer lands
 on local main: the runner rebases the branch onto the remote's main, runs the tests, pushes the
 branch and opens a **draft** PR. The draft is his (`● PR #14`, a Needs-you row) until he marks it
 ready, from GitHub or with `a` again; then it is the team's (`◇ PR #14`). The runner polls GitHub
@@ -15,7 +18,33 @@ once a minute with `gh`: failing checks, conflicts and requested changes go to t
 failed landing does today, and its fix, once the reviewer passes it, is pushed to the same PR;
 merged is Done, with the usual clear-up; closed without merging comes to Jacob. GitHub merges,
 never the runner. A PRs tab beside Board and Backlog lists the open PRs, read by the screen from
-`gh` while it is open.
+`gh` while it is open. Everything here was tried on `hjaykl/board-pr-sandbox` (see
+[What the sandbox showed](#what-the-sandbox-showed)), except reviews by someone else.
+
+## The setting: pull requests on or off
+
+Today the PR is a third review stage, `team`, after the reviewer and Jacob (`review.team` on the
+project's root, `review=team` on the issue, the mark `◇ team`). Jacob wants it as one setting
+instead: **pull requests on or off**. That is also what it is: not another reviewer in the chain,
+but **where approved work goes**. Off, it lands on local main (and is pushed with `push=true`), as
+today. On, it goes to a pull request, and GitHub merges.
+
+| Today | Proposed |
+| --- | --- |
+| `review.team=<anything but off>` on the project's root | **`prs=on`** on the root (off when unset; `off`/`false` turn it off, as the other settings) |
+| stages agent, you, team | stages **agent, you**; past the last stage that's on, the issue **lands**, and landing is local main or a PR, by `prs` |
+| `review=team` on the issue (who has it) | **`review=pr`**: the PR has it. `pr.state` says whose move it is (draft: Jacob's; ready: the team's) |
+| mark `◇ team` | `● PR #14` while it's a draft (his), `◇ PR #14` once ready |
+| `toTeam` and its note "Its pull request is DEV-188's, not built yet" | `openPr` (the build); the note goes |
+
+**Old labels.** Nothing opens a PR yet, so `review.team` is only a waiting room today. The rename
+comes first and changes nothing else: the code reads `prs` and, for one release, `review.team` as
+the same setting (and `review=team` as `review=pr`), the docs and the screen say "pull requests",
+and the note says the issue waits for the PR flow. Once the PR flow lands, the fallback goes; a
+project that still has `review.team` then gets one line in its thread asking for `prs=on`.
+
+**With Jacob's review off.** `prs=on` and `review.you=off`: the reviewer's approval opens the PR. As
+a draft, so he still sees it first (`● PR #14`), or ready, straight to the team? See Decide.
 
 ## 1. How Linear does it
 
@@ -46,10 +75,10 @@ PR's state is a mark and a stage, not a column (the brief: "Linear sees only the
 ## 2. The flow on the board
 
 Today `toTeam` (`src/runner/reviews.ts`) labels the issue `review=team` and says the PR "waits here".
-This fills that in.
+This replaces it.
 
 ```
- a (team stage on) ─▶ rebase on origin/main, tests ─▶ push issue-<n> ─▶ draft PR ─▶ ● PR #14 (Jacob's)
+ a (PRs on) ────────▶ rebase on origin/main, tests ─▶ push issue-<n> ─▶ draft PR ─▶ ● PR #14 (Jacob's)
                           │ fails: as a failed landing today                          │ ready (GitHub, or a)
                           ▼                                                           ▼
                     worker, In Progress ◀── checks fail · conflicts · changes ── ◇ PR #14 (the team's)
@@ -76,7 +105,7 @@ This fills that in.
 - **Branch**: `issue-<n>` today, which holds the number and not the key. At work the team's own
   branch convention, and Linear's link from branch names, argue for a configurable format
   (`{key}-{slug}`, lower case: `dev-31-add-a-retry`). A code change; the default stays `issue-<n>`.
-- It labels the issue `review=team`, `pr=14`, `pr.state=draft`, `pr.head=<sha pushed>`, and posts
+- It labels the issue `review=pr`, `pr=14`, `pr.state=draft`, `pr.head=<sha pushed>`, and posts
   the event `◇ draft PR #14 opened · 3 commits · 10:02` (`kind=pr`, key `pr:<issue>:14`), the URL
   folded under it, so `gx` opens it.
 
@@ -93,9 +122,9 @@ ready`), and the thread's review line `a ready for review · gx open PR · gd di
 
 | GitHub says | The board does |
 | --- | --- |
-| a required check fails (on the PR's head) | to the worker, In Progress, as a failed landing: the failing check's name and the tail of its log (`gh run view --log-failed`), approval standing. Once per head commit (key `ci:<issue>:<sha>`), so a re-run that fails again isn't sent twice. A check that isn't required: shown, not sent (see Decide). |
+| a required check fails (on the PR's head, its latest run) | to the worker, In Progress, as a failed landing: the failing check's name and the tail of its log (`gh run view --log-failed`), approval standing. Once per head commit (key `ci:<issue>:<sha>`), so a re-run that fails again isn't sent twice. A check that isn't required: shown, not sent; a repo with no required checks counts them all (see Decide). |
 | conflicts with main (`mergeable: CONFLICTING`) | the runner rebases onto `origin/<base>` in the worktree: clean, it re-runs the tests and pushes with the lease; conflicting, it goes to the worker as today's conflict. Not on "behind but clean": a push re-runs CI and may dismiss approvals, so only when GitHub can't merge it. |
-| a review **requesting changes** | to the worker, In Progress: the review's text and its line comments (`gh api …/pulls/14/reviews/<id>/comments`), told to fix and hand off, not to push or reply on GitHub. Keyed by the review's ID, so a restart doesn't send it twice. |
+| a review **requesting changes** (from `latestReviews`) | to the worker, In Progress: the review's text and its line comments (`gh api …/pulls/14/reviews/<id>/comments`), told to fix and hand off, not to push or reply on GitHub. Keyed by the review's ID, so a restart doesn't send it twice. |
 | a review that only comments, or comments on the PR | a Needs-you row (`PR #14: 2 comments from sam`), not sent by itself; `enter` shows them, and a key sends them to the worker (see Decide). |
 | approved | shown (`◇ PR #14 ✓`); nothing to do: the team merges. |
 | merged | Done: completes the task, posts `✓ PR #14 merged by sam into main · 3 commits` (`kind=merged`, `into`, `by`, `pr`), clears up as Done does (the tab, the worktree, the local branch). Main checkout: `git fetch`, and fast-forward main when it is clean and on main; never forced. |
@@ -113,7 +142,7 @@ a fourth failure, he wrote meanwhile), it waits in his review, and his `a` pushe
 or pushes main. What it keeps of landing is the first half (rebase, tests), now against the remote.
 Sub-issues still land locally on their parent's branch, reviewed one by one, as today; it is the
 parent's branch that gets the PR, when Jacob approves the parent. So one PR per parent is what the
-model makes already, and `push=true` means nothing for a team-stage project.
+model makes already, and `push=true` means nothing for a project with PRs on.
 
 **Who finishes the issue.** Merged on GitHub → Done on the board. `>` on an issue with an open PR
 asks first (`PR #14 is still open: Done anyway? it stays open on GitHub`).
@@ -142,7 +171,7 @@ time, they are GitHub's, and only the PR view shows them.
 | **Several PRs, one issue: a follow-up** | The board's way is a follow-up issue, with its own branch and PR (Done is final). | Nothing new. |
 | **…a split** | Split the issue into sub-issues before the PR, not the PR after. A human who splits a PR anyway: both PRs close it (`pr=14,17`); **Done when the last closing PR merges** (Linear's rule); a closed-unmerged one drops out of the list. | `◇ 2 PRs`; the thread lists both. |
 | **…stacked PRs** | Not made by the runner (see Decide). A human's stack links like any human PR. | — |
-| **A PR opened by a human that names an issue key** | The runner's poll reads every open PR's title, branch and body in the project's repos for keys of the config's teams, with Linear's words: closing (or key in title/branch) → `pr=`, `ref`/`part of`/`relates to` → `pr.ref=`, `skip DEV-31` → none. It posts `◇ PR #21 by sam names this issue` once. **It doesn't move the issue** unless the issue is already at the team stage; merged → a Needs-you row `PR #21 merged and closes DEV-31: Done?` (`y`), since a stranger's PR finishing an issue an agent is still working on would surprise him. | The PR view lists it under "Not from the board" if no key matched. |
+| **A PR opened by a human that names an issue key** | The runner's poll reads every open PR's title, branch and body in the project's repos for keys of the config's teams, with Linear's words: closing (or key in title/branch) → `pr=`, `ref`/`part of`/`relates to` → `pr.ref=`, `skip DEV-31` → none. It posts `◇ PR #21 by sam names this issue` once. **It doesn't move the issue** unless the issue is already at `review=pr`; merged → a Needs-you row `PR #21 merged and closes DEV-31: Done?` (`y`), since a stranger's PR finishing an issue an agent is still working on would surprise him. | The PR view lists it under "Not from the board" if no key matched. |
 | **A force-push by someone else** | `pr.head` ≠ the PR's head: the runner stops pushing to it (its lease would fail anyway), fetches the branch into the worktree when the worker is idle, and tells the worker on its next turn. A failed lease is a Needs-you row, never a forced push. | `● you`: "someone pushed to issue-31: the worker has it now" |
 | **Rebase onto a moved main** | Only when GitHub reports a conflict (above), or before the first push. Never merges main into the branch (history stays linear, as the board's landing). | |
 | **Merge conflicts on GitHub** | As a conflicted landing: to the worker, approval standing. | `◇ claude ✓ you`, as today |
@@ -158,7 +187,7 @@ Linear team key. And the PR probably should name the work Linear issue the board
 ## 4. The PR view
 
 **Where.** A third tab, **PRs**, beside Board and Backlog (`[ ]` switch them, as now), shown only
-when a project in view has its team stage on. Not a new top-level view: it is the same "one key from
+when a project in view has `prs=on`. Not a new top-level view: it is the same "one key from
 the board" place, and the filter row (team, project, repo) narrows it as it narrows the board.
 
 **What a row shows: Jacob's rule 1.** The ask lists nine columns; a row shows four and **one mark**,
@@ -237,7 +266,7 @@ No merge key: GitHub merges (Jacob: the team reviews after him). See Decide if h
 **How it updates: polling, not webhooks.** A webhook needs an address GitHub can reach; the work
 machine has none, and a relay (smee.io, a tunnel) sends work events through a third party, which a
 work machine shouldn't. So:
-- **The runner** polls for what it acts on: one GraphQL query per repo with a team-stage project, every
+- **The runner** polls for what it acts on: one GraphQL query per repo with a `prs=on` project, every
   60 s, for PRs updated since its last look (`pullRequests(first: 30, orderBy: UPDATED_AT DESC,
   states: [OPEN, MERGED, CLOSED])` with `isDraft`, `headRefName`, `headRefOid`, `mergeable`,
   `reviewDecision`, the latest reviews, `statusCheckRollup`, title and body for keys). One point a
@@ -246,6 +275,11 @@ work machine shouldn't. So:
   once on opening), in the background (`gh` is a process, so `Bun.spawn`, never blocking a frame).
   Closed tab, no polling. It reads; actions go to the runner (`a` on a PR is a request, like `a`
   today), except `gx`, which is the browser.
+- **`gh event listen`** (new in `gh`, a preview) gets a PR's events within seconds with no public
+  address, through GitHub's own stream (tried: [What the sandbox showed](#what-the-sandbox-showed)).
+  Its subscriptions are per PR, last 24 hours, are limited in number and miss what happens while
+  disconnected, and it is github.com only. So it can only make the runner look sooner, never replace
+  the poll: later, and optional.
 - The screen and runner don't share a cache: the screen is only a view, and two queries a minute
   are nothing against the limit. A cache file would be a second copy of the truth.
 
@@ -271,7 +305,7 @@ test: `test/preload.ts` puts a `gh` that fails on the PATH, as it does `rex`, so
   in a loop.
 - Scopes: `repo` (and `workflow` only if the runner ever pushes changes to `.github/workflows`, which
   agents' branches might: then a push without it is refused, and the thread says why).
-- At start the runner checks `gh auth status` for each team-stage repo's host, as it checks the
+- At start the runner checks `gh auth status` for each `prs=on` repo's host, as it checks the
   dotfiles (DEV-10490), and the top line says what's missing.
 
 **Rate limits.** A user has 5,000 REST requests and 5,000 GraphQL points an hour, **shared with every
@@ -290,14 +324,27 @@ changed (a new review, a new state), and ETags for REST reads. A restart loses i
 full poll: what it must not redo (a review sent, a merge acted on) is on the board as `pr.seen`,
 `pr.state` and keyed replies. The screen keeps its rows while the tab is open. Nothing on disk.
 
-**The sandbox.** `board-pr-sandbox` (not there yet: `gh` isn't logged in). Things to try there before
-building: a draft PR from `gh pr create --draft`, `gh pr ready` and `--undo`, a failing required
-check and `gh run rerun --failed`, a review requesting changes and what `reviewDecision` and the
-reviews list return, `mergeable` after main moves, the GraphQL query's cost (`rateLimit { cost }`),
-and how a push with `--force-with-lease` behaves after someone else pushed. **Note**: `gh pr ready
---help` says converting to draft is "if supported by your plan", and GitHub gates drafts and branch
-protection on private repos by plan. A private repo on a free personal account may refuse a draft;
-check first, and make the sandbox public (it holds nothing) if so.
+## What the sandbox showed
+
+Tried on `hjaykl/board-pr-sandbox` (private, a free account) on 2026-12-15 with `gh` 2.107, from a
+scratch clone; PRs #1–3 are the probes, closed, and their branches deleted. Main wasn't touched:
+the conflict and merge were made against a probe base branch.
+
+| Tried | Found | So the design |
+| --- | --- | --- |
+| `gh pr create --draft`, `gh pr ready`, `gh pr ready --undo` | All work on a private repo on the free plan. `isDraft` follows at once. | as proposed |
+| Branch protection | Refused: "Upgrade to GitHub Pro or make this repository public". So the sandbox has **no required checks and no required reviews**. | "Required" can't be the only test: a repo with no required checks counts every check (Decide 4). |
+| CI on a draft | Runs on drafts (the workflow's triggers decide, not GitHub). Marking ready and adding a label each started **another run on the same commit**: `statusCheckRollup` then held four `test`, four `lint`… with old passes and new failures mixed, and the rollup said `FAILURE`. | Read checks per name, **latest run only**; the rollup's own state isn't enough. |
+| `fail-on-purpose` via the `ci-fail` label, then `gh run view --log-failed` | The log's tail names the cause ("the PR has the ci-fail label"): enough for the worker. | as proposed |
+| `gh run rerun <id> --failed` after removing the label | **Failed again**: a re-run replays the original event, label and all. Removing the label had started a new run of its own. | `gc` re-runs a flaky check; it can't fix a failure that a label or the PR's state caused. Its hint says so. |
+| `gh pr review --approve` / `--request-changes` on his own PR | Refused by GitHub: "Can not approve your own pull request". Comments work. | The runner opens PRs as Jacob, so **his own feedback can't be a GitHub review**: it goes through the board (`x`, writing), and his own PR comments are his messages (Decide 3). Approvals and requested changes need a second account to try; untried. |
+| `reviewDecision` | `null` without required reviews; `latestReviews` lists submitted reviews (not comments). | Read `latestReviews` per reviewer, not `reviewDecision` alone. |
+| A conflict with the base | `mergeable` was `UNKNOWN` for a few seconds after the base moved, then `CONFLICTING` / `DIRTY`. `gh pr update-branch --rebase` refused: "Cannot update PR branch due to conflicts". | Treat `UNKNOWN` as "ask again"; a conflict goes to the local rebase, then the worker. `update-branch --rebase` could rebase a clean PR without the worktree; not needed. |
+| Someone else pushes to the branch, then `git push --force-with-lease=<branch>:<sha>` | Refused (`stale info`). A plain `--force-with-lease` would have passed had a fetch moved the remote-tracking ref first. | The lease names `pr.head` explicitly, always. |
+| `gh pr close` (unmerged), `gh pr merge --rebase` | `state` `CLOSED` / `MERGED`, `mergedBy`. A rebase merge **writes new commits**: the branch's commits aren't ancestors of the base afterwards (`git cherry` sees one as equivalent; a squash of several wouldn't). | "Merged" comes from the PR's state, never from git: today's `worktrees.unmerged` (`base..branch`) would call a merged issue's work unmerged, and the clear-up, `>` and resurrect's "never reached main" read it. A build issue. |
+| The poll query (above) | Cost **1 point**. `isRequired` on a check needs the PR's number, so it can't be asked in a list of PRs. | One query a repo a minute, as proposed; required checks read once from the branch's rules and kept in memory. |
+| `gh event listen --resource <pr> --follow` (new in `gh`, a preview) | Delivered ready, back to draft, a review and each check suite's end **within seconds**, with no public address: a thin event (`data.api_url`, a check suite's `conclusion`), read the PR after it. One subscription per PR, for 24 hours, a limited number per account, github.com only (not Enterprise Server or GHE.com), events missed while disconnected. | **Polling stays the truth**; a listener per open runner PR, where available, only makes the runner look sooner. Optional, and not first. |
+| `gh`'s hints | Printed to stderr; `--json` output stays clean on stdout. | Parse stdout only. |
 
 ## 6. The work machine
 
@@ -306,12 +353,12 @@ check first, and make the sandbox public (it holds nothing) if so.
 | **The board server.** vb-api.hjaykl.dev may be unreachable from work, and work content shouldn't sit on the lab's server (DEV-143). The brief already says "a local one on the work laptop". | Run a Vercel Board server on the work machine; `~/.config/vb/settings` and `callers.env` point at it. The code reads the address from there already (nothing in `src/` names the lab). | setup |
 | **Its own config.** Teams, repos, profiles, `cwd` all differ. | A `~/.config/board-screen/config.json` per machine. Teams with their own keys (not a work Linear key, above). | setup |
 | **Repos.** Work repos on GitHub, maybe several per project, PR templates, branch rules, required checks. | `repos` in that config; a repo's `.board/worktree-setup` or `worktreeSetup` for installs; the branch format and PR body template per repo (`branchFormat`, `prTemplate`). | code (format, template) + config |
-| **The team stage is the norm there.** | `review.team=pr` on each work project's root; the stage itself is the build below. | code + config |
+| **Pull requests are the norm there.** | `prs=on` on each work project's root; the PR flow itself is the build below. | code + config |
 | **Agent profiles.** Which harnesses and models the employer allows; API keys or SSO for Claude Code there. | Profiles in that config; `reviewer` set to an allowed model. | config |
 | **No lab Gitea, no lab CI.** Landing pushes to `origin` only when `push=true`; nothing assumes Gitea. | Nothing in code. Lab-only services (ntfy, Pocket ID) aren't used by board-screen. | none |
 | **Rex and the dotfiles' agent library.** Assumed present (the runner checks them at start). | Install the dotfiles there (stow, `install.sh`), Rex, `hunk`, `gh`. The dotfiles are public, so nothing work-specific goes in them. | setup |
 | **Worktrees.** `~/Dev/.worktrees/<repo>/<branch>`, the dotfiles' `wt` layout. | Fine if work repos live under `~/Dev`; check with the work repos' location. | setup |
-| **Push.** At home `push=true` pushes main; at work main is protected and only GitHub merges. | Team-stage projects never push main (above). `gh` logged in with SSO. | code (in the build) + setup |
+| **Push.** At home `push=true` pushes main; at work main is protected and only GitHub merges. | Projects with PRs on never push main (above). `gh` logged in with SSO. | code (in the build) + setup |
 | **The dispatcher's channel** ([config.md](../config.md): never named). | On a separate work board it may not exist. Still never named in the work config; the team channels are the config's own. | config |
 | **Agents posting as Jacob.** The runner posts agents' replies as him with `author=`. On a work board he owns, fine; PRs are opened as him too. | Nothing; say in the PR body that an agent wrote it (see Decide). | none |
 
@@ -319,6 +366,8 @@ check first, and make the sandbox public (it holds nothing) if so.
 
 Jacob's to choose; each has a recommendation.
 
+0. **The setting's name.** `prs=on` (recommended: short, and reads as "pull requests: on"), or
+   `pr=on`, or `pull-requests=on`. The issue's `review=pr` follows whichever.
 1. **Where the draft sits.** (a) Jacob's: `● PR #14`, a Needs-you row, until he marks it ready
    (recommended: he said he looks at the draft first). (b) The team's from the start (`◇`), and he
    marks it ready from GitHub when he gets round to it.
@@ -326,8 +375,11 @@ Jacob's to choose; each has a recommendation.
    key for "move it on"). (b) Only in GitHub. (c) A new key.
 3. **Comments that don't request changes.** (a) To Jacob, a Needs-you row and a key to send them
    to the worker (recommended: teammates comment for many reasons, and an agent acting on every one
-   is noisy). (b) Straight to the worker, like requested changes.
-4. **Non-required checks that fail.** (a) Shown, not sent (recommended). (b) Sent like required ones.
+   is noisy). (b) Straight to the worker, like requested changes. His own comments on a PR (GitHub
+   won't let him approve or request changes on a PR the runner opened as him): (a) sent to the
+   worker as his messages (recommended), (b) treated like anyone's.
+4. **Non-required checks that fail.** (a) Shown, not sent, and where a repo requires none (as on a
+   free private repo), every check counts (recommended). (b) Every failing check is sent.
 5. **A PR closed unmerged.** (a) A Needs-you row, nothing moves (recommended; Linear does nothing
    either). (b) Back to In Progress. (c) Canceled.
 6. **A human's PR that names an issue.** (a) Linked and shown; merging it asks before Done
@@ -343,31 +395,41 @@ Jacob's to choose; each has a recommendation.
 10. **Stacked PRs.** Out of scope for now (recommended); revisit once the plain flow is in use.
 11. **A merge key.** None (recommended: the team merges). Or `M` in the PR view, for repos where he
     may merge his own approved PRs.
-12. **The work board.** A Vercel Board server on the work laptop (recommended, per the brief), or a
+12. **PRs on with his review off.** The reviewer's approval opens (a) a draft, so he still sees it
+    first (recommended while it's new), or (b) a ready PR, straight to the team.
+13. **The work board.** A Vercel Board server on the work laptop (recommended, per the brief), or a
     hosted one the employer allows. DEV-143 has the history.
 
 ## The build (filed once Decide is answered)
 
 Each small enough for one agent; `needs` in brackets.
 
-1. **`src/github.ts`**: `gh` behind deps (`pr list/create/ready/view`, the GraphQL poll, `run rerun`),
-   a failing fake `gh` in `test/preload.ts`, `gh auth status` in the runner's start check. []
-2. **Open the draft PR at the team stage**: rebase onto the remote, tests, push with the lease, find or
-   create the PR, labels and the `kind=pr` event; `toTeam` calls it; team-stage projects never land on
-   main. [1]
-3. **The runner's PR poll and its outcomes**: draft/ready, merged → Done and clear-up, closed → Needs
-   you, back to draft; restart-safe through `pr.state` and keyed replies. [2]
-4. **Back to the worker**: failed checks, conflicts (rebase or the worker), requested changes; the fix
-   pushed to the same PR when the reviewer passes it and the approval stands. [3]
-5. **The card and thread**: `● PR #14` / `◇ PR #14`, the Needs-you rows, the thread's review line, `a`
-   marks ready. [3]
-6. **Linking PRs that name an issue**: keys and words from title, branch and body; `pr=`, `pr.ref=`;
-   several PRs per issue (Done on the last merge); the sub-issues of a parent's PR. [3]
-7. **The PRs tab**: the grouped rows, the detail pane at 120, `enter`, `gx`, `a`, `gc`, the screen's
-   own poll while it's open; frame tests at 80 and 120 and `NO_COLOR`. [1, 5]
-8. **Per-repo PR settings**: branch format, PR body template, `pr.repo`. [2]
-9. **The work machine's setup**: a checklist in `docs/` (board server, config, `gh` and SSO, dotfiles,
-   profiles), tried on the machine. [2]
+1. **Pull requests as a setting (the rename)**: `prs` on the project's root replaces `review.team`,
+   `review=pr` replaces `review=team`, stages are agent and you; the old labels read as the new for one
+   release; the screen, notes and docs say "pull requests". No PR behaviour. []
+2. **`src/github.ts`**: `gh` behind deps (`pr list/create/ready/view`, the GraphQL poll, `run rerun`,
+   `run view --log-failed`), stdout only; checks per name, latest run; reviews from `latestReviews`; a
+   failing fake `gh` in `test/preload.ts`; `gh auth status` in the runner's start check. []
+3. **Open the draft PR on approval**: rebase onto the remote, tests, push with the lease (`pr.head`),
+   find or create the PR, labels and the `kind=pr` event; projects with PRs on never land on main. [1, 2]
+4. **The runner's PR poll and its outcomes**: draft/ready, merged → Done and clear-up, closed → Needs
+   you, back to draft; restart-safe through `pr.state` and keyed replies. [3]
+5. **"Merged" from the PR, not from git**: `worktrees.unmerged` and what reads it (the clear-up, `>`,
+   resurrect's "never reached main") take a merged PR as merged, since a rebase or squash merge on
+   GitHub writes new commits. [4]
+6. **Back to the worker**: failed checks, conflicts (rebase or the worker), requested changes; the fix
+   pushed to the same PR when the reviewer passes it and the approval stands. [4]
+7. **The card and thread**: `● PR #14` / `◇ PR #14`, the Needs-you rows, the thread's review line, `a`
+   marks ready. [4]
+8. **Linking PRs that name an issue**: keys and words from title, branch and body; `pr=`, `pr.ref=`;
+   several PRs per issue (Done on the last merge); the sub-issues of a parent's PR. [4]
+9. **The PRs tab**: the grouped rows, the detail pane at 120, `enter`, `gx`, `a`, `gc`, the screen's
+   own poll while it's open; frame tests at 80 and 120 and `NO_COLOR`. [2, 7]
+10. **Per-repo PR settings**: branch format, PR body template, `pr.repo`. [3]
+11. **The work machine's setup**: a checklist in `docs/` (board server, config, `gh` and SSO, dotfiles,
+    profiles), tried on the machine. [3]
+
+Later, not filed: a `gh event listen` per open runner PR to look sooner (a preview; github.com only).
 
 `docs/review.md`, `docs/board.md` (the new labels and kinds) and the brief change with the issues
 that change them.

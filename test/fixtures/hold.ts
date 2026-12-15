@@ -3,7 +3,9 @@
 import { holdLock } from "../../src/start"
 
 const [dir, mark] = process.argv.slice(2) as [string, string]
-const starter = ["/bin/sh", "-c", 'sleep 0.3; [ -e "$1/runner.lock" ] && echo held > "$2" || echo free > "$2"', "sh", dir, mark]
+// The mark appears whole (written aside, then moved): `> "$2"` makes the file before echo fills it, and
+// the test, polling for it, once read it empty.
+const starter = ["/bin/sh", "-c", 'sleep 0.3; { [ -e "$1/runner.lock" ] && echo held || echo free; } > "$2.tmp"; mv "$2.tmp" "$2"', "sh", dir, mark]
 if (!holdLock(dir, starter)) process.exit(3)
 console.log("holding")
 setInterval(() => {}, 1000)

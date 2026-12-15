@@ -76,8 +76,10 @@ function checkOf(n: any): Check {
   const url: string | null = n.detailsUrl ?? null
   const run = n.checkSuite?.workflowRun
   const runId = typeof run?.databaseId === "number" ? run.databaseId : Number(url?.match(/\/actions\/runs\/(\d+)/)?.[1]) || null
+  // Its conclusion, once it has one: the sandbox's PR #3 holds a run IN_PROGRESS with conclusion
+  // SUCCESS and a completedAt, long after it ended.
   const c = String(n.conclusion ?? "")
-  const state = n.status !== "COMPLETED" ? "pending" : c === "SUCCESS" ? "pass" : c === "NEUTRAL" || c === "SKIPPED" ? "skipped" : "fail"
+  const state = !c ? "pending" : c === "SUCCESS" ? "pass" : c === "NEUTRAL" || c === "SKIPPED" ? "skipped" : "fail"
   return { name: String(n.name), workflow: n.workflowName ?? run?.workflow?.name ?? null, state, at: n.startedAt ?? null, url, runId }
 }
 

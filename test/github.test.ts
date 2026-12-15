@@ -51,6 +51,8 @@ test("checks are read per name, the latest run only, whatever order the rollup g
   ])
   // A new run queued after a failure hasn't started: it's the newest, and pending.
   expect(latestChecks([run("test", "2026-12-15T10:05:00Z", "FAILURE"), run("test", null, null, "QUEUED")])[0]!.state).toBe("pending")
+  // A conclusion wins over a status that didn't catch up (the sandbox's PR #3: IN_PROGRESS, SUCCESS).
+  expect(latestChecks([run("lint", "2026-12-15T10:00:00Z", "SUCCESS", "IN_PROGRESS")])[0]!.state).toBe("pass")
   // Skipped and neutral are not failures; a cancelled or timed-out run is.
   expect(latestChecks([run("a", null, "SKIPPED"), run("b", null, "NEUTRAL"), run("c", null, "CANCELLED"), run("d", null, "TIMED_OUT")]).map((c) => c.state)).toEqual(["skipped", "skipped", "fail", "fail"])
   // Commit statuses (StatusContext), as gh --json and GraphQL each give them.

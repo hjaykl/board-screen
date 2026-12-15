@@ -115,6 +115,7 @@ issue; all of it can be deleted with the runner stopped.
 queue/*.json              requests, oldest first; deleted once handled
 answers/*.json            the runner's answer to `issue thread|new|follow-up`; `issue` prints and deletes it
 runner.lock               the running runner's process id: one runner at a time
+runner.lock.break         held for a moment while a starter takes over a stale lock
 runner.json               its heartbeat and latest error
 runner.starting           when a starter last started one (a 20 s claim, so two starters make one tab)
 runner.down.json          its supervisor gave up after three crashes: the last error (Needs you; gr clears it)
@@ -132,7 +133,10 @@ history.json              the message field's history ($BOARD_SCREEN_HISTORY mov
 its readers and writers rather than naming the files.
 
 **The lock.** `lock()` takes `runner.lock` when no live process holds it; a second runner sees it
-and exits, so two never post the same reply. A new version takes it over from the old one in one
+and exits, so two never post the same reply. A process holds it only while it is Bun and started before
+the file was written: a runner killed without releasing it leaves its pid behind, and that pid may
+later name any process, which is then neither shown as the runner nor signalled by `gr` (DEV-1359). A
+stale lock is taken over under `runner.lock.break`, made atomically, so two starters can't both win. A new version takes it over from the old one in one
 step (`takeLock`), and the old one takes it back if the trial fails (`retakeLock`). The runner
 checks on every look that it still holds the lock, and stops if it doesn't.
 

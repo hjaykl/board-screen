@@ -6,7 +6,9 @@
 //                           runner is busy or restarting
 //   answers/<id>.json       the runner's answer to an agent's `issue thread`, `issue new` or
 //                           `issue follow-up`, which its `issue` prints and deletes
-//   runner.lock             the running runner's process id: one runner at a time
+//   runner.lock             the running runner's process id: one runner at a time; it counts only while
+//                           that process is Bun and started before the file was written (a pid is reused)
+//   runner.lock.break       held for a moment by a starter taking over a stale lock
 //   runner.json             the runner's heartbeat and its latest error, which the screen shows
 //   runner.starting         when a starter last started one (a short claim, so two don't race)
 //   runner.down.json        the runner crashed too often and its supervisor gave up (src/supervise.ts)
@@ -19,9 +21,10 @@
 //
 // Starting, stopping and restarting the runner is src/start.ts.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { notUnderTest } from "./guard"
 
 /** The state folder; a test that reaches the default throws (src/guard.ts). */
@@ -136,30 +139,102 @@ export const alive = (pid: number) => {
   }
 }
 
-/** The running runner's process id, or null. */
-export function runnerPid(dir = stateDir()): number | null {
+/** Process `pid` as `ps` sees it: when it started (ms since the epoch, to within a second) and its
+ *  program's name. Null when there's no such process, undefined when it can't be told (no `ps`, or
+ *  one that answers otherwise). This process knows itself. */
+export function processInfo(pid: number, now = Date.now()): { start: number; program: string } | null | undefined {
+  if (pid === process.pid) return { start: performance.timeOrigin, program: basename(process.execPath) }
+  const ps = spawnSync("ps", ["-o", "etime=,comm=", "-p", String(pid)], { encoding: "utf8", timeout: 5000 })
+  if (ps.error) return undefined
+  if (ps.status !== 0) return null
+  const m = /^\s*(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(.+?)\s*$/.exec(ps.stdout ?? "")
+  if (!m) return undefined
+  const [d, h, min, sec] = m.slice(1, 5).map((x) => Number(x ?? 0)) as [number, number, number, number]
+  return { start: now - (((d * 24 + h) * 60 + min) * 60 + sec) * 1000, program: basename(m[5]!) }
+}
+
+/** How much later than the lock's file a holder's start may seem: `ps` gives whole seconds. */
+const START_SLACK = 2000
+
+/** Whether `pid` is the live runner that wrote a lock (or another record of itself, such as
+ *  runner.update.json) written at `writtenAt`. A runner that died without releasing its lock (KILL,
+ *  a crash, a reboot) leaves its pid behind, and the system may give that pid to any process later
+ *  (DEV-1359). That process isn't the runner: it started after the lock was written (every lock is
+ *  written by the process it names, once it runs), or it isn't Bun, which the runner always is. */
+export function holds(pid: number, writtenAt: number): boolean {
+  if (!alive(pid)) return false
+  const p = processInfo(pid)
+  if (p === undefined) return true // can't tell: as before, a live pid holds it
+  return p !== null && p.start <= writtenAt + START_SLACK && /^bun(\.exe)?$/.test(p.program)
+}
+
+/** The lock's process id and when its file was written, or null when there's none. */
+function readLock(path: string): { pid: number; at: number } | null {
   try {
-    const pid = Number(readFileSync(join(dir, "runner.lock"), "utf8").trim())
-    return pid > 0 && alive(pid) ? pid : null
+    const at = statSync(path).mtimeMs
+    return { pid: Number(readFileSync(path, "utf8").trim()), at }
   } catch {
     return null
   }
 }
 
-/** Takes the lock for this process: false when another live runner has it. A stale lock (its
- *  process gone) is taken over. */
+/** The running runner's process id, or null: the lock's process, while it is the one that wrote it
+ *  (a reused pid is not a runner: holds). */
+export function runnerPid(dir = stateDir()): number | null {
+  const l = readLock(join(dir, "runner.lock"))
+  return l && l.pid > 0 && holds(l.pid, l.at) ? l.pid : null
+}
+
+/** A breaker that's been held this long belongs to a starter that died holding it. */
+const BREAK_STALE = 10000
+
+/** Takes the lock for this process: false when another live runner has it. The lock is written
+ *  whole (a temp file linked into place), so nobody reads it half-written. A stale lock (its process
+ *  gone, or its pid now another process's) is taken over under `runner.lock.break`, made atomically,
+ *  so two starters that find it stale at once can't both remove it and both hold the lock (DEV-1359):
+ *  one breaks it, the other gives way. */
 export function lock(dir = stateDir(), pid = process.pid): boolean {
   mkdirSync(dir, { recursive: true })
   const path = join(dir, "runner.lock")
-  for (let i = 0; i < 2; i++) {
+  const create = () => {
+    const tmp = `${path}.${pid}.${process.pid}.tmp`
+    writeFileSync(tmp, String(pid))
     try {
-      writeFileSync(path, String(pid), { flag: "wx" })
+      linkSync(tmp, path)
       return true
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err
-      const other = runnerPid(dir)
-      if (other !== null && other !== pid) return false
+      return false
+    } finally {
+      rmSync(tmp, { force: true })
+    }
+  }
+  for (let i = 0; i < 2; i++) {
+    if (create()) return true
+    const other = runnerPid(dir)
+    if (other === pid) return true
+    if (other !== null) return false
+    const seen = readLock(path)
+    if (!seen) continue // released meanwhile
+    const breaker = `${path}.break`
+    try {
+      mkdirSync(breaker)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err
+      try {
+        if (Date.now() - statSync(breaker).mtimeMs > BREAK_STALE) rmSync(breaker, { recursive: true, force: true })
+      } catch {}
+      if (i === 0) continue
+      return false // another starter is taking it over
+    }
+    try {
+      // Only the stale lock we saw is removed: another starter may have taken it before the breaker.
+      const cur = readLock(path)
+      if (cur && (cur.pid !== seen.pid || cur.at !== seen.at)) return false
       rmSync(path, { force: true })
+      return create()
+    } finally {
+      rmSync(breaker, { recursive: true, force: true })
     }
   }
   return false

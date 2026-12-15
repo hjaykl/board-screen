@@ -1,11 +1,11 @@
 // Starting the runner (DEV-620): every starter (Rex's config, the screen, a runner whose pane is gone)
 // goes through ensureRunner, and only one of them starts a tab at a time.
 import { afterEach, describe, expect, test } from "bun:test"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pin } from "../src/checkout"
-import { alive, claimStart, lock, readDown, readUpdate, runnerPid, START_GRACE, unlock, writeDown, writeStatus, writeUpdate } from "../src/requests"
+import { alive, claimStart, lock, processInfo, readDown, readUpdate, runnerPid, START_GRACE, unlock, writeDown, writeStatus, writeUpdate } from "../src/requests"
 import { ensureRunner, handOver, openRunnerTab, restartRunner, runnerSession, stopRunner, waitForRex } from "../src/start"
 import { runnerMark } from "../src/ui/home"
 
@@ -165,9 +165,10 @@ describe("the runner's process and its tab", () => {
     writeStatus({ pid: p.pid, beat: Date.now(), error: null, errorAt: null, block }, dir)
     return p
   }
-  /** One that runs until it's killed; with `stubborn`, only KILL does it. */
+  /** One that runs until it's killed; with `stubborn`, only KILL does it. Bun, as a runner is: a
+   *  lock naming any other program isn't a runner's (DEV-1359). */
   async function running(stubborn = false) {
-    const p = Bun.spawn(["/bin/sh", "-c", `${stubborn ? 'trap "" TERM; ' : ""}echo up; while :; do sleep 0.1; done`], { stdout: "pipe" })
+    const p = Bun.spawn([process.execPath, "-e", `${stubborn ? 'process.on("SIGTERM", () => {}); ' : ""}console.log("up"); setInterval(() => {}, 100)`], { stdout: "pipe" })
     started.push(p)
     await p.stdout.getReader().read()
     return p
@@ -220,7 +221,7 @@ describe("the runner's process and its tab", () => {
     const dir = fresh()
     const old = await running()
     const p = await holding(dir, "block:new")
-    writeUpdate({ to: "b", from: "a", phase: "trying", at: 1, old: old.pid, oldBlock: "block:old" }, dir)
+    writeUpdate({ to: "b", from: "a", phase: "trying", at: Date.now(), old: old.pid, oldBlock: "block:old" }, dir) // the old runner wrote it
     expect(await stopRunner(dir)).toBe(p.pid)
     await old.exited
     expect(alive(old.pid)).toBe(false)
@@ -293,8 +294,75 @@ describe("the runner's process and its tab", () => {
     for (let i = 0; i < 100 && !readFileSync(log, "utf8").includes("stderr"); i++) await Bun.sleep(20)
     expect(readFileSync(log, "utf8")).toBe(`state=${dir} block=[]\nsaid on stderr\n`)
     // Another runner's lock stays.
-    lock(dir, process.ppid)
+    const other = await running()
+    lock(dir, other.pid)
     handOver(dir, ["/usr/bin/true"])
-    expect(runnerPid(dir)).toBe(process.ppid)
+    expect(runnerPid(dir)).toBe(other.pid)
   })
+})
+
+// A runner killed without releasing its lock (KILL, a crash, a reboot) leaves its pid behind, and the
+// system may later give that pid to any process (DEV-1359). That process started after the lock was
+// written, so it isn't the runner: not shown as up, not signalled by gr, and its lock is taken over.
+const leftover = (dir: string, pid: number) => {
+  const path = join(dir, "runner.lock")
+  writeFileSync(path, String(pid))
+  const past = new Date(Date.now() - 60_000)
+  utimesSync(path, past, past) // written a minute ago, before the process now holding the pid
+}
+
+test("a lock whose pid now names another process isn't a runner's: never signalled, taken over", async () => {
+  const dir = fresh()
+  const other = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)"]) // even another Bun process
+  try {
+    leftover(dir, other.pid)
+    expect(runnerPid(dir)).toBeNull()
+    let started = 0
+    expect(await ensureRunner(dir, async () => void started++)).toBe("started") // not "running"
+    expect(await stopRunner(dir)).toBeNull() // gr, `issue runner restart`
+    await Bun.sleep(200)
+    expect(alive(other.pid)).toBe(true)
+    expect(lock(dir)).toBe(true)
+    expect(runnerPid(dir)).toBe(process.pid)
+    unlock(dir)
+  } finally {
+    other.kill("SIGKILL")
+  }
+})
+
+test("a lock written by its live process holds, however old the file; one naming a process that isn't Bun doesn't", () => {
+  const dir = fresh()
+  const runner = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)"]) // a runner is Bun
+  const other = Bun.spawn(["sleep", "30"])
+  try {
+    writeFileSync(join(dir, "runner.lock"), String(runner.pid)) // as that runner wrote it
+    expect(runnerPid(dir)).toBe(runner.pid)
+    expect(lock(dir)).toBe(false)
+    const info = processInfo(runner.pid)!
+    expect(Math.abs(info.start - Date.now())).toBeLessThan(3000)
+    expect(info.program).toMatch(/^bun/)
+    expect(processInfo(process.pid)!.start).toBe(performance.timeOrigin)
+    // The issue's reproduction: a `sleep` started, then its pid written as the lock.
+    writeFileSync(join(dir, "runner.lock"), String(other.pid))
+    expect(runnerPid(dir)).toBeNull()
+  } finally {
+    runner.kill("SIGKILL")
+    other.kill("SIGKILL")
+  }
+})
+
+// Two starters finding the same stale lock: only the one that makes runner.lock.break replaces it, so
+// they can't both remove it and both believe they hold the lock (DEV-1359).
+test("a stale lock is taken over only by the starter holding the breaker; a dead starter's breaker expires", () => {
+  const dir = fresh()
+  writeFileSync(join(dir, "runner.lock"), "999999") // no such process
+  mkdirSync(join(dir, "runner.lock.break")) // another starter is taking it over
+  expect(lock(dir)).toBe(false)
+  expect(readFileSync(join(dir, "runner.lock"), "utf8")).toBe("999999")
+  const past = new Date(Date.now() - 60_000)
+  utimesSync(join(dir, "runner.lock.break"), past, past) // that starter died holding it
+  expect(lock(dir)).toBe(true)
+  expect(runnerPid(dir)).toBe(process.pid)
+  expect(existsSync(join(dir, "runner.lock.break"))).toBe(false)
+  unlock(dir)
 })

@@ -10,7 +10,7 @@ import { mkdirSync, openSync } from "node:fs"
 import { join } from "node:path"
 import { closeTab } from "./agents"
 import { ensurePinned } from "./checkout"
-import { alive, claimStart, clearDown, clearStart, clearUpdate, lock, readDown, readStatus, readUpdate, runnerPid, stateDir, takeLock, unlock, writeUpdate } from "./requests"
+import { alive, claimStart, clearDown, clearStart, clearUpdate, holds, lock, readDown, readStatus, readUpdate, runnerPid, stateDir, takeLock, unlock, writeUpdate } from "./requests"
 
 /** The Rex session the runner's tab goes in, made when there is none ($BOARD_RUNNER_SESSION moves it). */
 export const RUNNER_SESSION = () => process.env.BOARD_RUNNER_SESSION || "board"
@@ -127,7 +127,9 @@ export async function startRunner(dir = stateDir()): Promise<void> {
 }
 
 /** Stops the running runner (TERM, then KILL after 5 s) and closes its tab, which --keep-open
- *  would leave behind. Its process id, or null when none ran. */
+ *  would leave behind. Its process id, or null when none ran. Only a process that holds the lock is
+ *  signalled: a leftover lock whose pid now names another process isn't a runner (DEV-1359), and the
+ *  next runner takes that lock over. */
 export async function stopRunner(dir = stateDir()): Promise<number | null> {
   const pid = runnerPid(dir)
   if (pid === null) return null
@@ -142,7 +144,7 @@ export async function stopRunner(dir = stateDir()): Promise<number | null> {
   if (block) await closeTab(block).catch(() => false)
   // A new version on trial: the old runner waits, paused, behind it. It goes too.
   const u = readUpdate(dir)
-  if (u?.phase === "trying" && u.old !== pid && alive(u.old)) {
+  if (u?.phase === "trying" && u.old !== pid && holds(u.old, u.at)) {
     writeUpdate({ ...u, phase: "failed", error: "stopped by `issue runner restart`" }, dir)
     process.kill(u.old, "SIGTERM")
     if (u.oldBlock) await closeTab(u.oldBlock).catch(() => false)

@@ -5,15 +5,17 @@
 // without agreement, or at an approval, it comes to Jacob. Pure, so it can be tested; the runner
 // (src/runner.ts) does the work.
 //
-// Stages (DEV-180): agent, you (Jacob's review), team (the pull request, DEV-188), in that order. A
-// project turns each on or off with labels on its root: review.agent, review.you, review.team (agent
-// and you on unless off, team off unless on). A stage that's off is skipped; past the last one that's
-// on, with the team stage off, the branch lands (src/land.ts) and the issue goes to Done, so with all
-// off a hand-off goes straight there. Only an approval moves past the agent stage: changes after the
-// last round, no clear verdict or a reviewer that can't start bring it to Jacob whatever the settings.
+// Stages (DEV-180): agent, then you (Jacob's review). A project turns each on or off with labels on
+// its root, review.agent and review.you (both on unless off). A stage that's off is skipped; past the
+// last one that's on, the issue lands, so with both off a hand-off goes straight there. Where it
+// lands is the project's `prs` setting (DEV-12608, pull requests on or off; off unless on): off, the
+// branch lands on main (src/land.ts) and the issue goes to Done; on, it waits for its pull request
+// (review=pr), which isn't built yet (DEV-188). Only an approval moves past the agent stage: changes
+// after the last round, no clear verdict or a reviewer that can't start bring it to Jacob whatever
+// the settings.
 //
 // On the issue, while it lasts:
-//   review         the stage, who has it: agent (a reviewer), you (Jacob), team;
+//   review         who has it: agent (a reviewer), you (Jacob), pr (its pull request, prs on);
 //                  handoff: cleared to land, once the worker's turn (its reply) ends; review.by
 //                  who cleared it (agent: the reviewer approved, your review off; none: no stage on;
 //                  jacob: his approval from before a fix the reviewer passed, src/approval.ts)
@@ -30,27 +32,31 @@
 import type { Profile } from "./agents"
 import { isOn, profileText, type Issue, type Reply } from "./model"
 import type { Work } from "./worktrees"
-import { KINDS, REVIEW_AGENT, REVIEW_TEAM, REVIEW_YOU, STAGES } from "./labels"
+import { KINDS, PRS, PRS_OLD, REVIEW_AGENT, REVIEW_YOU, STAGES } from "./labels"
 
 export const ROUNDS = 2
 
 export type Stage = (typeof STAGES)[number]
-export type Stages = Record<Stage, boolean>
-const ON_BY_DEFAULT: Stages = { agent: true, you: true, team: false }
-/** The label on a project's root that turns each stage on or off. */
-const SETTING: Record<Stage, string> = { agent: REVIEW_AGENT, you: REVIEW_YOU, team: REVIEW_TEAM }
+/** A project's stages, each on or off, and whether it has pull requests on (`prs`): where an issue
+ *  goes past the last stage that's on. */
+export type Stages = Record<Stage, boolean> & { prs: boolean }
+const ON_BY_DEFAULT: Stages = { agent: true, you: true, prs: false }
+/** The label on a project's root that turns each on or off. */
+const SETTING: Record<keyof Stages, string> = { agent: REVIEW_AGENT, you: REVIEW_YOU, prs: PRS }
 
-/** A project's stages, from its root's labels (`get(REVIEW_AGENT)` and so on). */
+/** A project's stages and `prs`, from its root's labels (`get(REVIEW_AGENT)` and so on). For one
+ *  release `review.team`, the team stage `prs` replaced (DEV-12608), reads as `prs` when `prs` isn't
+ *  set, so a project that had it keeps its pull requests. */
 export function stagesOf(get: (key: string) => string | null): Stages {
-  const on = (s: Stage) => {
-    const v = get(SETTING[s])
-    return v === null || v.trim() === "" ? ON_BY_DEFAULT[s] : isOn(v)
+  const on = (k: keyof Stages) => {
+    const v = get(SETTING[k]) ?? (k === "prs" ? get(PRS_OLD) : null)
+    return v === null || v.trim() === "" ? ON_BY_DEFAULT[k] : isOn(v)
   }
-  return { agent: on("agent"), you: on("you"), team: on("team") }
+  return { agent: on("agent"), you: on("you"), prs: on("prs") }
 }
 
 /** Where an issue goes once past `from` (null: just handed off): the next stage that's on, or
- *  land (merge, then Done) when none is left. Past the team stage is the team's (its PR). */
+ *  land when none is left. Landing is on main, then Done; with `prs` on, its pull request instead. */
 export function stageAfter(from: Stage | null, s: Stages): Stage | "land" {
   const rest = from === null ? STAGES : STAGES.slice(STAGES.indexOf(from) + 1)
   return rest.find((x) => s[x]) ?? "land"

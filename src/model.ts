@@ -11,7 +11,7 @@ import type { MessageView } from "@vercel/board"
 import type { Profile } from "./agents"
 import { answered } from "./leftover"
 import { asKind, type Stuck } from "./stuck"
-import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, MERGE, PARENT, PROJECT, REPO, REVIEW, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TURN, VERDICT, WAITING, WAITING_AT } from "./labels"
+import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, MERGE, PARENT, PROJECT, REPO, REVIEW, REVIEWS_OLD, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TURN, VERDICT, WAITING, WAITING_AT } from "./labels"
 
 export type Status = (typeof STATUSES)[number]
 // The board columns, in order. Backlog and canceled are out of sight on the board.
@@ -39,7 +39,7 @@ export type Issue = {
   waitingSince: string | null
   back: boolean // Done, and its agent was resurrected by Jacob writing to it (label back, DEV-828): its answers are his to read
   leftover: { why: string; at: string } | null // Done, but its clear-up was refused, and why (labels leftover, leftover.at; src/leftover.ts)
-  review: string | null // its review stage (label review): agent (a reviewer has it), you, or team; handoff: cleared to land, once its agent's turn ends
+  review: string | null // who has its review (label review): agent (a reviewer), you, pr (approved, with pull requests on: its PR has it; `team` read as pr), handoff: cleared to land, once its agent's turn ends
   merging: boolean // approved, and the runner is landing it (label merge)
   approved: string | null // when Jacob approved it, while that stands (labels approved, approved.at; src/approval.ts)
   stuck: Stuck | null // its agent stopped making progress, and why (labels stuck, stuck.at, stuck.msg; src/stuck.ts)
@@ -96,7 +96,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     waitingSince: l[WAITING_AT] ?? null,
     back: !!l[BACK],
     leftover: l[LEFTOVER] ? { why: l[LEFTOVER], at: l[LEFTOVER_AT] ?? m.createdAt } : null,
-    review: l[REVIEW] ?? null,
+    review: l[REVIEW] ? (REVIEWS_OLD[l[REVIEW]] ?? l[REVIEW]) : null,
     merging: !!l[MERGE],
     approved: l[APPROVED] ? (l[APPROVED_AT] ?? m.createdAt) : null,
     stuck: asKind(l[STUCK] ?? null) ? { kind: asKind(l[STUCK]!)!, at: l[STUCK_AT] ?? m.createdAt, msg: l[STUCK_MSG] ?? null } : null,
@@ -141,11 +141,11 @@ export function newest(known: Map<string, MessageView>, views: MessageView[]): b
 }
 
 /** Whether the issue waits on Jacob's own review: In Review, and nobody else has it (a reviewer
- *  agent, the team) nor is it landing (cleared to land, or merging). Any other review label, or
+ *  agent, its pull request) nor is it landing (cleared to land, or merging). Any other review label, or
  *  none, is his, as Needs you shows it. The screen asks this of his message (a question, or changes)
  *  and the runner of a worker that starts on its own (back to In Progress); DEV-10480 made the
  *  runner's one, which named the values that are his instead, this one. */
-export const hisReview = (i: Issue) => i.status === "review" && i.review !== "agent" && i.review !== "team" && i.review !== "handoff" && !i.merging
+export const hisReview = (i: Issue) => i.status === "review" && i.review !== "agent" && i.review !== "pr" && i.review !== "handoff" && !i.merging
 
 export type NeedsYou = { issue: Issue; kind: "reply" | "review" | "question" | "stuck" | "answer" | "leftover"; since: string; msg?: string }
 
@@ -165,7 +165,7 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
     else if ((i.status === "done" || i.status === "canceled") && i.leftover && !i.turnAt) out.push({ issue: i, kind: "leftover", since: i.leftover.at })
     else if (i.status === "done" || i.status === "canceled" || i.status === "backlog" || i.merging) continue
     else if (i.stuck) out.push({ issue: i, kind: "stuck", since: i.stuck.at })
-    else if (i.status === "review" && i.review === "team") continue // a teammate has it (the PR), not Jacob
+    else if (i.status === "review" && i.review === "pr") continue // its pull request has it, not Jacob
     else if (i.status === "review" && i.review === "handoff") continue // lands once its agent's turn ends
     else if (i.waitingYou) out.push({ issue: i, kind: i.status === "review" ? "review" : "reply", since: i.waitingSince ?? i.createdAt })
     else if (i.status === "review" && i.review !== "agent") out.push({ issue: i, kind: "review", since: i.createdAt })

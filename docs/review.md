@@ -46,16 +46,24 @@ answer at once, and the runner again before it starts the reviewer.
 ## Stages
 
 A hand-off goes through the project's review stages in order: **agent** (the reviewer, above),
-**you** (Jacob's review, below), **team** (the pull request, DEV-188). Each is on or off per project
-(labels on its root, [Project settings](board.md#project-settings); agent and you are on unless turned off, team is off unless turned on).
-A stage that's off is skipped, and the card's mark says who has the issue (`⠹ reviewing` or
-`◇ reviewer`, `● you`, `◇ team`):
+then **you** (Jacob's review, below). Each is on or off per project (labels on its root,
+[Project settings](board.md#project-settings); both on unless turned off). A stage that's off is
+skipped, and past the last one that's on the issue lands. The card's mark says who has the issue
+(`⠹ reviewing` or `◇ reviewer`, `● you`, `◇ PR`).
+
+Where it lands is the project's other setting, **pull requests** on or off (`prs=on` on its root;
+off when unset, DEV-12608). Off, it lands on main, below. On, approved work goes to a pull request
+instead (`review=pr`, the mark `◇ PR`, out of Needs you); nothing opens the pull request yet
+(DEV-188), so the issue waits there and its thread says so.
 
 - agent review off: a hand-off is Jacob's review straight away;
-- your review off: the reviewer's approval goes on to the team, or, with no team stage, lands it
-  (the thread says `Approved by the reviewer (your review is off) and merged`);
-- all off: a hand-off lands and goes straight to Done (`Not reviewed … and merged`); with only the
-  team on, it goes straight to the team.
+- your review off: the reviewer's approval lands it (the thread says `Approved by the reviewer
+  (your review is off) and merged`), or, with pull requests on, goes to its pull request;
+- both off: a hand-off lands and goes straight to Done (`Not reviewed … and merged`), or, with pull
+  requests on, straight to its pull request.
+
+Until the PR flow is built, the names from before DEV-12608 read as the new: `review.team` on a
+project's root as `prs`, and `review=team` on an issue as `review=pr`. Nothing in flight changes.
 
 Landing without Jacob waits while the worker is still in a turn (the one it handed off in), so its
 reply is posted before Done closes its tab and nothing is committed while the branch lands
@@ -95,7 +103,7 @@ started) and, under it, the first line of the worker's summary. Then:
 
 The thread's review line says so: `a approve · x request changes · gd diff · write to ask`.
 - `a` approves (the thread shows `✓ you approved`, and once it lands `✓ you approved · merged into
-  main (3 commits)`). Where the project has no team stage, approving is
+  main (3 commits)`). Where the project has pull requests off, approving is
   the merge: the runner rebases the branch onto main (a sub-issue's onto its parent's branch when that branch exists, the base
   its review and diff used, so the parent's unreviewed work never rides along) in the issue's worktree, runs the project's
   tests there, fast-forwards main (and the main checkout with it), and pushes first when the project
@@ -114,8 +122,8 @@ The thread's review line says so: `a approve · x request changes · gd diff · 
   anyway?`), since Done can't be taken back. Work already on main that no reviewer objected to goes
   to Done without asking.
 
-  Where the team stage is on, `a` hands it to the team instead (`review=team`, `◇ team`, out of
-  Needs you); the pull request is DEV-188's.
+  Where pull requests are on, `a` gives it to its pull request instead (`review=pr`, `◇ PR`, out
+  of Needs you); opening the pull request is DEV-188's.
 
 ### An approval stands through a fix
 
@@ -124,8 +132,8 @@ worker's to fix (conflicts, failing tests, uncommitted work), his approval stays
 (`approved=jacob`, `approved.at`) while the worker fixes it. The fix is handed off and reviewed as
 any hand-off is, from review 1, the reviewer told what failed and to check the fix above all. When it
 approves, the branch lands straight away, never waiting in Jacob's review: `Your approval from 15 Dec
-10:02 stands and the reviewer passed the fix: merged`. With the team stage on by then, it goes to
-the team instead. The needs he said to drop when he approved are dropped when it lands.
+10:02 stands and the reviewer passed the fix: merged`. With pull requests on by then, it goes to
+its pull request instead. The needs he said to drop when he approved are dropped when it lands.
 
 The thread's state line says `✓ your approval stands (10:02)` and the card carries a dim `✓ you`
 for as long as it does. It ends, and the issue waits in his review for another `a`, when:

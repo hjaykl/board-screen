@@ -662,14 +662,15 @@ test("a worker that starts working on its own in Jacob's review goes back to In 
   const store = new FakeStore([
     inReview("1", {}),
     inReview("2", { review: "you" }),
-    inReview("3", { review: "pr" }), // a stage this runner doesn't know: Needs you shows it as his, and so is it here
+    inReview("3", { review: "later" }), // a stage this runner doesn't know: Needs you shows it as his, and so is it here
     inReview("4", { review: "agent" }),
-    inReview("5", { review: "team" }),
+    inReview("5", { review: "pr" }),
+    inReview("8", { review: "team" }), // pr before DEV-12608, read as pr
     inReview("6", { review: "handoff" }),
     inReview("7", { review: "you", merge: "running" }),
   ])
   const r = new Runner(store, CONFIG, stateDir())
-  await r.look(["1", "2", "3", "4", "5", "6", "7"].map((id) => ({ block_id: `block:${id}`, session_id: "s", state: "working", agent: "claude" })))
+  await r.look(["1", "2", "3", "4", "5", "6", "7", "8"].map((id) => ({ block_id: `block:${id}`, session_id: "s", state: "working", agent: "claude" })))
   await Bun.sleep(0)
   expect(store.issues().map((i) => [i.key, i.status])).toEqual([
     ["DEV-1", "progress"],
@@ -679,6 +680,7 @@ test("a worker that starts working on its own in Jacob's review goes back to In 
     ["DEV-5", "review"],
     ["DEV-6", "review"],
     ["DEV-7", "review"],
+    ["DEV-8", "review"],
   ])
   expect(store.issues().every((i) => store.labelOf(i.id, "turn.at"))).toBe(true)
 })

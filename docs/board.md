@@ -32,7 +32,7 @@ be re-assigned (DEV-11367).
 | its agent is stuck | labels `stuck=working\|blocked\|stopped\|gone`, `stuck.at` (when the runner judged it so), `stuck.msg` (a question waiting in its tab); gone once it moves on ([Stuck agents](agents.md#stuck-agents)) |
 | an agent's reply | a reply labelled `author=<profile>` (posted by the runner as Jacob: the `agent` caller may only post in `work`), with the turn as its idempotency key |
 | its agent's hand-off | a reply labelled `author=<profile>` and `kind=summary` (`issue ready`), keyed by the request, and labelled `turn=<turn.at>` when a turn is open: the same request replayed, or the same text handed off again in that turn, isn't posted twice; shown as the event `◑ claude: ready for review` (Events in the thread, below) |
-| its review | labels `review=agent\|you\|team` (who has it, the card's mark; `handoff` while it waits to land, `review.by=agent\|none\|jacob` saying who cleared it), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.head`, the branch's commit it read (`+dirty` with uncommitted changes), so a second hand-off of the same work stays in Jacob's review; `review.fix` while the worker answers findings; `review.asked` when Jacob asked for it (`R`) |
+| its review | labels `review=agent\|you\|pr` (who has it, the card's mark; `pr`: approved, with pull requests on, `team` before DEV-12608; `handoff` while it waits to land, `review.by=agent\|none\|jacob` saying who cleared it), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.head`, the branch's commit it read (`+dirty` with uncommitted changes), so a second hand-off of the same work stays in Jacob's review; `review.fix` while the worker answers findings; `review.asked` when Jacob asked for it (`R`) |
 | a review's verdict | a reply labelled `author=<reviewer profile>`, `kind=review`, `verdict=approve\|changes\|unclear`, `round` (its place in the run of fix rounds), `number` (its place among the issue's reviews, which the thread shows: rounds start again after `x` or a failed landing), `to=worker\|you` (where it sent the issue) |
 | what the board refused | a reply labelled `author=runner`, `kind=refused`: a write of the runner's for this issue that will never work, and why; said once |
 | the runner's other notes | replies labelled `author=runner` and `kind=setup-failed` (the repo's worktree setup hook failed), `kind=update-failed` (the runner didn't move onto what this issue's merge brought), `kind=undelivered` (Jacob's message didn't reach its agent) |
@@ -41,7 +41,7 @@ be re-assigned (DEV-11367).
 | a follow-up | label `follows=<id>`, the Done issue it follows, and `follows.req`, the request that made it (`issue follow-up`); on the Done issue, `followed=<id>` and a reply labelled `author=runner`, `kind=follow-up` |
 | its approval | Jacob's reply `Approved.` labelled `kind=approval`, `by=jacob`; while the runner lands it, labels `merge=running` and `merge.at`; then a reply labelled `author=runner`, `kind=merged`, `by=jacob\|<reviewer profile>\|none`, `into`, `commits`, `already=yes`, `pushed=yes` (or `kind=merge-failed`, `why=<the error>`); `stands=<when he approved>` on a landing his approval from before a fix let through |
 | his approval, while it stands | labels `approved=jacob` and `approved.at` from his `a` until it lands or stops standing ([Review](review.md#an-approval-stands-through-a-fix)); `approved.fails`, how many landings failed since; `approved.drop`, the needs he said to drop |
-| a project's settings | labels on its root: `review.agent`, `review.you`, `review.team`, `approval`, `branch`, `push`, `test`, `agents`, `working.limit` (Project settings, below) |
+| a project's settings | labels on its root: `review.agent`, `review.you`, `prs`, `approval`, `branch`, `push`, `test`, `agents`, `working.limit` (Project settings, below) |
 | a day of the log | a thread in the log channel (the config's `log.channel`, `log` unless it says), labelled `kind=log` and `day=<YYYY-MM-DD>`, posted with the idempotency key `log-<day>` by whoever logs the day's first entry ([The daily log](log.md)) |
 | an entry in the log | a reply in its day's thread labelled `entry=note\|meeting\|decision\|done\|summary`, and `project=<slug>` when it belongs to one; `author=<profile>` when an agent wrote it, none when Jacob did |
 
@@ -74,13 +74,13 @@ approval stands through a fix, a dim `✓ you` comes last, when it fits (`◇ cl
 
 ## Project settings
 
-Labels on a project's root (`vb label <root> review.team=pr` and so on):
+Labels on a project's root (`vb label <root> prs=on` and so on):
 
 | Label | Means |
 | --- | --- |
 | `review.agent` | agent review (the reviewer after each hand-off): `off`/`false` turns it off (on when unset) |
 | `review.you` | Jacob's review: `off`/`false` turns it off (on when unset), so the reviewer's approval goes on without him |
-| `review.team` | the team stage: anything but `off`/`false` turns it on, so approving goes to the team rather than merging (off when unset) |
+| `prs` | pull requests: `on` (anything but `off`/`false`) sends approved work to a pull request rather than landing it on main (off when unset). Nothing opens the pull request yet (DEV-188): the issue waits, `review=pr`. Until that's built, `review.team`, its name before DEV-12608, reads as `prs` |
 | `branch=<name>` | the project's branch, shown in its view (unset: `main`). Only shown so far: issues still land on their repo's main branch |
 | `approval` | `each-time`: every landing needs Jacob's `a`. Unset, his approval stands through a fix the reviewer passes ([Review](review.md#an-approval-stands-through-a-fix)) |
 | `push=true` | a landing on main pushes it to `origin` first (so a refused push lands nothing); a sub-issue lands on its parent's branch when the parent has one (only an agent that worked on the parent itself makes it), which stays local; else on main like any other |

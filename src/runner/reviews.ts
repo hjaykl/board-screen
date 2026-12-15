@@ -3,10 +3,10 @@
 // hands it off (`issue ready`) or Jacob asks (R). Its turn is kept as a worker's (labels
 // review.block, review.at); when it ends its verdict is posted, its tab closes, and the findings go
 // to the worker (back to In Progress; label review.fix, so its next hand-off is the next round) or
-// the issue comes to Jacob. The project's root turns agent review, Jacob's review and the team stage
-// on or off (labels review.agent, review.you, review.team): a hand-off goes to the first stage
-// that's on, an approval to the next; past the last, with the team stage off, it lands
-// (src/runner/landing.ts). src/review.ts has the rules and the words.
+// the issue comes to Jacob. The project's root turns agent review and Jacob's review on or off
+// (labels review.agent, review.you): a hand-off goes to the first stage that's on, an approval to
+// the next; past the last it lands (src/runner/landing.ts), or, with pull requests on (prs), waits
+// for its pull request (toPr). src/review.ts has the rules and the words.
 
 import { branchOf, parentBranch, sessionName, type Issue } from "../model"
 import type { Approver } from "../notes"
@@ -160,7 +160,8 @@ export async function reviewerDidntStart(c: Ctx, issue: Issue, err: unknown) {
 }
 
 /** Past stage `from` (null: just handed off), to the project's next stage that's on: the reviewer,
- *  Jacob, the team, or, when none is left, landing (then Done). The thread says what was skipped.
+ *  Jacob, or, when none is left, landing (then Done), or with pull requests on (prs) its pull
+ *  request. The thread says what was skipped.
  *  Past the reviewer with Jacob's approval standing, his stage is passed too; with no reviewer
  *  nobody checked the fix, so it doesn't stand. */
 export async function onward(c: Ctx, issue: Issue, from: Stage | null) {
@@ -171,7 +172,7 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null) {
   if (to === "agent") return review(c, issue, 1, c.repoOf(issue)).catch((err) => reviewerDidntStart(c, issue, err))
   if (to === "you") return c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, ...APPROVED_LABELS])
   const why = stands ? "The reviewer passed the fix, and your approval stands" : from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
-  if (to === "team") return toTeam(c, issue, why)
+  if (s.prs) return toPr(c, issue, why)
   const by: Approver = stands ? { stands } : from === "agent" ? "agent" : "none"
   // Landing clears up at Done, closing the worker's tab: while the worker is still in a turn (the
   // one it handed off in), it waits for that turn to end (finished, landWaiting).
@@ -181,9 +182,11 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null) {
   return startLanding(c, issue, c.repoOf(issue), by)
 }
 
-/** Over to the team stage (review=team), out of Jacob's hands. */
-export async function toTeam(c: Ctx, issue: Issue, why: string) {
-  await c.label(issue.id, { [REVIEW]: "team", [STATUS]: "review" }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_ASKED, ...APPROVED_LABELS])
-  await c.note(issue, `${why}: over to the team stage. Its pull request is DEV-188's, not built yet, so it waits here.`, { [AUTHOR]: "runner" }, `team:${issue.id}:${issue.version}`)
-  c.log(`${issue.key}: over to the team`)
+/** Approved, in a project with pull requests on (prs): its pull request has it (review=pr), out of
+ *  Jacob's hands. Nothing opens the pull request yet (DEV-188), so it waits here. The note's key
+ *  is the one it had as the team stage (DEV-12608), so a note already posted isn't posted again. */
+export async function toPr(c: Ctx, issue: Issue, why: string) {
+  await c.label(issue.id, { [REVIEW]: "pr", [STATUS]: "review" }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_ASKED, ...APPROVED_LABELS])
+  await c.note(issue, `${why}: pull requests are on for this project, so it goes to a pull request rather than main. Opening one isn't built yet, so it waits here.`, { [AUTHOR]: "runner" }, `team:${issue.id}:${issue.version}`)
+  c.log(`${issue.key}: waits for its pull request`)
 }

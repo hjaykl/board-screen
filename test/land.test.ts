@@ -271,15 +271,24 @@ test("main's checkout in the way is Jacob's to sort out: it stays in his review"
   expect(b.labels("1").merge).toBeUndefined()
 })
 
-test("with the team stage on, approving hands it to the team instead", async () => {
-  const b = board({}, { "review.team": "pr" })
-  const r = new Runner(b, CONFIG(repo))
-  const main = git(repo, "rev-parse", "main")
-  await r.approve(b.issue("1"), repo)
-  await r.landed()
-  expect(b.labels("1")).toMatchObject({ status: "review", review: "team" })
-  expect(git(repo, "rev-parse", "main")).toBe(main)
-  expect(needsYou([b.issue("1")])).toEqual([]) // a teammate has it now
+test("with pull requests on, approving gives it to its pull request instead of main", async () => {
+  // review.team is prs's name before DEV-12608, read as prs for one release.
+  for (const settings of [{ prs: "on" }, { "review.team": "pr" }]) {
+    const b = board({}, settings)
+    const r = new Runner(b, CONFIG(repo))
+    const main = git(repo, "rev-parse", "main")
+    await r.approve(b.issue("1"), repo)
+    await r.landed()
+    expect(b.labels("1")).toMatchObject({ status: "review", review: "pr" })
+    expect(git(repo, "rev-parse", "main")).toBe(main)
+    expect(needsYou([b.issue("1")])).toEqual([]) // its pull request has it now
+  }
+})
+
+test("an issue labelled review=team (before DEV-12608) reads as review=pr", () => {
+  const b = board({ status: "review", review: "team" })
+  expect(b.issue("1").review).toBe("pr")
+  expect(needsYou([b.issue("1")])).toEqual([])
 })
 
 test("only an issue in review is approved, and not twice", async () => {

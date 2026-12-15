@@ -343,14 +343,14 @@ test("the needs he said to drop when he approved go when the fix lands", async (
   expect(b.store.openNeeds("9")).toEqual([])
 })
 
-test("with the team stage turned on meanwhile, the passed fix goes to the team, not back to Jacob", async () => {
+test("with pull requests turned on meanwhile, the passed fix goes to its pull request, not back to Jacob", async () => {
   const b = board()
   await b.approve()
-  b.set({ "review.team": "pr" })
+  b.set({ prs: "on" })
   resolve()
   await b.handOff()
   await b.verdict("VERDICT: approve")
-  expect(b.labels).toMatchObject({ status: "review", review: "team" })
+  expect(b.labels).toMatchObject({ status: "review", review: "pr" })
   expect(b.labels.waiting).toBeUndefined()
   expect(b.approvals()).toEqual([])
 })

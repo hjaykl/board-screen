@@ -88,7 +88,11 @@ export const FOLLOWED = "followed" as const
 export const KIND = "kind" as const
 export const REVIEW_AGENT = "review.agent" as const
 export const REVIEW_YOU = "review.you" as const
-export const REVIEW_TEAM = "review.team" as const
+/** Pull requests on or off (DEV-12608): where approved work goes, local main or a pull request. */
+export const PRS = "prs" as const
+/** `prs`'s name before DEV-12608 (the team stage), read as `prs` for one release so nothing in flight
+ *  changes; goes once the PR flow lands. */
+export const PRS_OLD = "review.team" as const
 export const APPROVAL = "approval" as const
 export const PUSH = "push" as const
 export const TEST = "test" as const
@@ -132,9 +136,13 @@ export const ENTRY = "entry" as const
 /** STATUS's values; `canceled` is the task's state, never the label's. */
 export const STATUSES = ["backlog", "todo", "progress", "review", "done", "canceled"] as const
 /** The review stages, in order (src/review.ts). */
-export const STAGES = ["agent", "you", "team"] as const
-/** REVIEW's values: a stage, or `handoff`, cleared to land once the worker's turn ends. */
-export const REVIEWS = [...STAGES, "handoff"] as const
+export const STAGES = ["agent", "you"] as const
+/** REVIEW's values: a stage; `pr`, approved in a project with pull requests on, so its pull request
+ *  has it (DEV-12608; `team` before, read as `pr` for one release); or `handoff`, cleared to land
+ *  once the worker's turn ends. */
+export const REVIEWS = [...STAGES, "pr", "handoff"] as const
+/** REVIEW's old values, read as the new for one release (DEV-12608: `team` is `pr`). */
+export const REVIEWS_OLD: Readonly<Record<string, (typeof REVIEWS)[number]>> = { team: "pr" }
 /** REVIEW_BY's values: the reviewer approved with Jacob's review off, no stage was on, or his
  *  approval from before a fix stood. */
 export const REVIEW_BYS = ["agent", "none", "jacob"] as const

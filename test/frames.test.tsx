@@ -717,6 +717,16 @@ test("an In Review card says ● you alone: the reviewer's verdict is on Home an
   expect(working).not.toContain("✓ pi")
 })
 
+test("approved with pull requests on, the card says ◇ PR and the thread that it waits for one (DEV-12608)", async () => {
+  // review=team is review=pr before DEV-12608, read as it for one release.
+  for (const review of ["pr", "team"]) {
+    const labels = { project: "screen", status: "review", review }
+    expect(await frame(120, 16, ["b"], withThread([HANDOFF, APPROVE], labels))).toMatch(/DEV-4\s+◇ PR\s/)
+    expect(await frame(60, 20, ["b"], withThread([HANDOFF, APPROVE], labels))).toMatch(/DEV-4 Empty states\s+◇ PR/)
+    expect(await frame(80, 30, ["b", "l", "l", "return"], withThread([HANDOFF, APPROVE], labels))).toContain("◇ approved: waits for its pull request")
+  }
+})
+
 test("an approval standing through a fix shows on the card and in the thread, until it's gone (DEV-10841)", async () => {
   const at = new Date().toISOString()
   const fixing = { project: "screen", status: "progress", agent: "claude", approved: "jacob", "approved.at": at }

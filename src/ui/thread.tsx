@@ -71,8 +71,8 @@ export function Thread(p: {
       ? { s: `${SPIN[p.frame % SPIN.length]} ${reviewer} reviewing (review ${number}) · ${ago(new Date(reviewing.since).toISOString())}`, c: t.working }
       : live?.state === "working"
       ? { s: `${SPIN[p.frame % SPIN.length]} ${issue.agent} working · ${ago(new Date(live.since).toISOString())}`, c: t.working }
-      : issue.status === "review" && issue.review === "team"
-        ? { s: "◇ approved: the team has it", c: t.dim }
+      : issue.status === "review" && issue.review === "pr"
+        ? { s: "◇ approved: waits for its pull request", c: t.dim }
       : issue.status === "review" && issue.review === "handoff"
         ? { s: `◌ cleared to merge: merges when ${issue.agent ?? "its agent"}'s turn ends`, c: t.dim }
       : answered(issue)

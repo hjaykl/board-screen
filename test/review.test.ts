@@ -26,16 +26,27 @@ test("changes go to the worker for one more round, then to Jacob; approval goes 
   expect(verdictText(changes, 2, "you")).toContain("no agreement after 2 reviews")
 })
 
-test("a project's stages: agent and you on unless off, team off unless on; off ones are skipped", () => {
+test("a project's stages: agent and you on unless off, prs off unless on; off ones are skipped", () => {
   const s = (labels: Record<string, string>) => stagesOf((k) => labels[k] ?? null)
-  expect(s({})).toEqual({ agent: true, you: true, team: false })
-  expect(s({ "review.agent": "off", "review.you": "false", "review.team": "pr" })).toEqual({ agent: false, you: false, team: true })
+  expect(s({})).toEqual({ agent: true, you: true, prs: false })
+  expect(s({ "review.agent": "off", "review.you": "false", prs: "on" })).toEqual({ agent: false, you: false, prs: true })
+  expect(s({ prs: "off" }).prs).toBe(false)
+  expect(s({ prs: "false" }).prs).toBe(false)
+  expect(s({ prs: " " }).prs).toBe(false)
   expect(stageAfter(null, s({}))).toBe("agent")
   expect(stageAfter("agent", s({}))).toBe("you")
   expect(stageAfter("you", s({}))).toBe("land")
   expect(stageAfter(null, s({ "review.agent": "off" }))).toBe("you")
-  expect(stageAfter("agent", s({ "review.you": "off", "review.team": "on" }))).toBe("team")
+  expect(stageAfter("agent", s({ "review.you": "off", prs: "on" }))).toBe("land") // past the last stage: lands, to a PR by prs
   expect(stageAfter(null, s({ "review.agent": "off", "review.you": "off" }))).toBe("land") // all off: straight to Done
+})
+
+test("for one release review.team reads as prs (DEV-12608); prs, when set, wins", () => {
+  const s = (labels: Record<string, string>) => stagesOf((k) => labels[k] ?? null)
+  expect(s({ "review.team": "pr" }).prs).toBe(true)
+  expect(s({ "review.team": "off" }).prs).toBe(false)
+  expect(s({ "review.team": "pr", prs: "off" }).prs).toBe(false)
+  expect(s({ "review.team": "off", prs: "on" }).prs).toBe(true)
 })
 
 const issue = (extra: Partial<Issue> = {}) => make("9", { title: "Do the thing", body: "Details", status: "progress", agent: "claude", ...extra })
@@ -284,11 +295,11 @@ test("a reviewer that doesn't start for another reason is Jacob's, with no repo-
   expect(store.posted.filter((p) => p.labels?.kind === "repo-missing")).toEqual([])
 })
 
-test("with your review off, the reviewer's approval goes on to the team stage", async () => {
+test("with your review off and pull requests on, the reviewer's approval goes to its pull request", async () => {
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, config } = setup()
-  store.settings({ "review.you": "off", "review.team": "pr" })
+  store.settings({ "review.you": "off", prs: "on" })
   const runner = new Runner(store, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "s2" }, dir)
@@ -297,8 +308,8 @@ test("with your review off, the reviewer's approval goes on to the team stage", 
   rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
   answers["block:rev1"] = "VERDICT: approve\nLooks right."
   await runner.tick()
-  await until(() => store.dev9.review === "team")
-  expect(store.dev9).toMatchObject({ status: "review", review: "team" })
+  await until(() => store.dev9.review === "pr")
+  expect(store.dev9).toMatchObject({ status: "review", review: "pr" })
   expect(store.dev9.waiting).toBeUndefined()
   expect(store.dev9["review.block"]).toBeUndefined()
   expect(store.posted.at(-1)!.text).toContain("your review is off")

@@ -132,7 +132,7 @@ export class Store {
     return this.roots.get(id)?.labels?.[key] ?? null
   }
 
-  /** A label on a project's root (its settings: review.team, push, test), by its slug; null when
+  /** A label on a project's root (its settings: prs, push, test), by its slug; null when
    *  there's no such project or label. */
   projectLabel(slug: string | null, key: string): string | null {
     if (!slug) return null

@@ -1,4 +1,4 @@
-// Landing an approved issue (DEV-184): where a project has no team stage, Jacob's approval is the
+// Landing an approved issue (DEV-184): where a project has pull requests off, Jacob's approval is the
 // merge. The issue's branch is rebased onto the repo's main branch in its worktree, the project's
 // tests run there, and main is fast-forwarded to it (pushed first when the project says so). If any
 // step fails nothing lands: main and origin stay as they were, and the error says which step and why.

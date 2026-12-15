@@ -1,5 +1,5 @@
-// Landing an approved issue (DEV-10480, out of src/runner.ts). Where the project has no team stage,
-// Jacob's approval (`a`) is the merge: the issue's branch is rebased onto main (a sub-issue's onto its
+// Landing an approved issue (DEV-10480, out of src/runner.ts). Where the project has pull requests
+// off (prs, DEV-12608), Jacob's approval (`a`) is the merge: the issue's branch is rebased onto main (a sub-issue's onto its
 // parent's branch, the base its review diffed against) in its worktree, the project's tests run, main
 // is fast-forwarded (pushed first when the root says push=true), and the issue goes to Done, which
 // clears up as usual. A rebase or tests that fail land nothing: the issue goes back to In Progress,
@@ -12,12 +12,11 @@ import { afterFailure, approvedLabels, dropsOf } from "../approval"
 import { land, LandError, tail, type Landed } from "../land"
 import { andList, isOn, parentBranch, type Issue } from "../model"
 import { afterNotLanded, approvedBy, landedLabels, landedText, notLandedForWorker, type Approver } from "../notes"
-import { stageAfter } from "../review"
 import { persist } from "../writes"
 import { ISSUE_CLI, waitsForYou, yourReview, type Ctx } from "./context"
 import { clearUp } from "./clear-up"
 import { toAgent } from "./messages"
-import { toTeam } from "./reviews"
+import { toPr } from "./reviews"
 import { APPROVED_DROP, APPROVED_FAILS, APPROVED_LABELS, AUTHOR, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
 
 /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
@@ -51,13 +50,13 @@ export function unstick(c: Ctx) {
  *  profile, or none. */
 const approverName = (c: Ctx, issue: Issue, by: Approver) => (by === "you" || typeof by === "object" ? "jacob" : by === "agent" ? (c.store.labelOf(issue.id, REVIEWER) ?? c.config.reviewer) : "none")
 
-/** Jacob approved. With the team stage on, it goes to the team; else it lands on main in the
+/** Jacob approved. With pull requests on, it waits for its pull request; else it lands on main in the
  *  background (one at a time per repo), then Done. `repo` is the issue's repo folder. */
 export async function approve(c: Ctx, issue: Issue, repo: string, drop: string[] = []) {
   // Approved again while it lands (a second screen's `a`, DEV-10160): the same approval, not a failure.
   if (c.merging.has(issue.id) || issue.merging) return c.log(`${issue.key} was approved again while it lands: nothing more to do`)
   if (issue.status !== "review") throw new Error(`${issue.key} isn't in review`)
-  if (stageAfter("you", c.stagesFor(issue)) === "team") return toTeam(c, issue, "Approved")
+  if (c.stagesFor(issue).prs) return toPr(c, issue, "Approved")
   return startLanding(c, issue, repo, "you", drop)
 }
 

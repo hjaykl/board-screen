@@ -176,9 +176,9 @@ test("a message, a move or R takes back an approval that stands through a fix", 
 })
 
 // DEV-10450: approving with nothing to land, against the reviewer's verdict, asks before Done.
-function approving(o: { verdict?: string; branch?: string; team?: string; handedOff?: boolean; needs?: string[] }) {
+function approving(o: { verdict?: string; branch?: string; prs?: string; handedOff?: boolean; needs?: string[] }) {
   const store = new FakeStore([
-    project("1", "screen", o.team ? { "review.team": o.team } : {}),
+    project("1", "screen", o.prs ? { prs: o.prs } : {}),
     task("12"),
     task("15", { ...IN_REVIEW, project: "screen", ...(o.branch ? { branch: o.branch } : {}) }, { task: { needs: o.needs ?? [] } }),
     ...(o.verdict ? [message("20", "15", "", { author: "pi", kind: "review", verdict: o.verdict })] : []),
@@ -195,7 +195,7 @@ test("approving nothing after the reviewer asked for changes asks first; real wo
   expect(await approving({ verdict: "approve", branch: "empty" })).toBeNull() // already on main (DEV-510)
   expect(await approving({ branch: "empty" })).toBeNull()
   expect(await approving({ verdict: "changes", branch: "empty", handedOff: true })).toBeNull() // an old verdict
-  expect(await approving({ verdict: "changes", branch: "empty", team: "on" })).toBeNull() // to the team, not Done
+  expect(await approving({ verdict: "changes", branch: "empty", prs: "on" })).toBeNull() // to a pull request, not Done
   expect(await approving({ verdict: "changes", branch: "empty", needs: ["12"] })).toEqual({ question: "DEV-15 still waits on DEV-12, there's nothing to land, and the reviewer asked for changes: Done anyway?", drop: ["12"] })
   expect(await approving({ branch: "worked", needs: ["12"] })).toEqual({ question: "DEV-15 still waits on DEV-12: approve and merge anyway?", drop: ["12"] })
 })

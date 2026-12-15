@@ -17,7 +17,7 @@ import { answered } from "./leftover"
 import { andList, branchOf, cantMove, hisReview, inLoop, parentBranch, parentCantMove, repoOf, subIssues, type Issue, type Status, type Team } from "./model"
 import { enqueue } from "./requests"
 import { onWrite, parseResume, type Choice } from "./resurrect"
-import { cantReview, stageAfter, stagesOf } from "./review"
+import { cantReview, stagesOf } from "./review"
 import type { Store } from "./store"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
@@ -93,7 +93,7 @@ export class Actions {
     else if (warn) say(warn)
   }
 
-  /** Jacob approves an issue in review. The runner lands it (or hands it to the team stage), and
+  /** Jacob approves an issue in review. The runner lands it (or, with pull requests on, gives it to its pull request), and
    *  the thread keeps his approval: one the board doesn't take isn't acted on. False, with the screen
    *  saying why, when it isn't approved. `drop`: needs he said to drop. `repo` is the issue's repo folder. */
   async approve(issue: Issue, repo: string, drop: string[] = []): Promise<boolean> {
@@ -126,11 +126,11 @@ export class Actions {
 
   /** Why approving an issue with nothing to land needs a yes: the reviewer asked for changes and
    *  nothing was handed off since (or its thread can't be read to tell). Null when it has commits to
-   *  land, when approving hands it to the team rather than to Done, and when the reviewer had no
+   *  land, when approving gives it to a pull request rather than to Done, and when the reviewer had no
    *  objection: work that's already on main is simply Done (DEV-510). */
   private async nothingToLand(issue: Issue, repo: string): Promise<string | null> {
     const project = issue.project ?? this.store.issues().find((i) => i.id === issue.parent)?.project ?? null
-    if (stageAfter("you", stagesOf((k) => this.store.projectLabel(project, k))) === "team") return null
+    if (stagesOf((k) => this.store.projectLabel(project, k)).prs) return null
     const branch = this.store.labelOf(issue.id, BRANCH)
     if (branch) {
       // A branch that can't be compared doesn't land either: the landing says why.

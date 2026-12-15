@@ -269,7 +269,7 @@ for (const [name, world] of Object.entries(boards))
 
 test("a load has every team's issues, and the projects by name with their latest reply and settings", async () => {
   const w = boards["the board's own code"]!()
-  const p = await w.team.post("dev", { text: "Zebra\nStripes", labels: { kind: "project", project: "zebra", "review.team": "pr" } })
+  const p = await w.team.post("dev", { text: "Zebra\nStripes", labels: { kind: "project", project: "zebra", prs: "on" } })
   await w.team.post("home", { text: "Aardvark", labels: { kind: "project", project: "aardvark" } })
   await w.team.reply(p.id, "started")
   await w.team.reply(p.id, "halfway")
@@ -279,7 +279,7 @@ test("a load has every team's issues, and the projects by name with their latest
   await w.store.load()
   expect(w.store.issues().map((i) => i.key)).toEqual([`DEV-${a}`, `HOME-${b}`])
   expect(w.store.projects().map((x) => [x.name, x.about, x.update])).toEqual([["Aardvark", "", null], ["Zebra", "Stripes", "halfway"]])
-  expect(w.store.projectLabel("zebra", "review.team")).toBe("pr")
+  expect(w.store.projectLabel("zebra", "prs")).toBe("on")
 
   // Then the feed keeps it: an issue, a project's update, a reply in an open thread.
   await until(() => w.store.feed === "live")

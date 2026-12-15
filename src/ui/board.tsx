@@ -109,7 +109,8 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   if (i.stuck && i.status !== "done" && i.status !== "canceled") return { ...stuckMark(i.stuck, { turnAt: i.turnAt }), c: i.stuck.kind === "gone" ? t.bad : t.you, live: true }
   if (i.status === "done" && i.leftover && !i.turnAt && !i.waitingYou) return { s: "⚠ not cleared up", short: "⚠ cleanup", c: t.you, live: true }
   if (i.waitingYou) return { s: "● you", c: t.you, live: true }
-  if (i.status === "review" && i.review === "team") return { s: "◇ team", c: t.dim }
+  // Its pull request has it (prs on, DEV-12608); `◇ PR #14` once the PR flow gives it a number.
+  if (i.status === "review" && i.review === "pr") return { s: "◇ PR", c: t.dim }
   if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", short: "◌ merge", c: t.dim }
   if (reviewing) return { s: `${spin} reviewing`, short: `${spin} review`, c: t.working, live: true }
   // Who has its review, when nothing live says more.

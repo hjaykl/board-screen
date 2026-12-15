@@ -67,7 +67,7 @@ export function task(id: string, labels: Labels = {}, { task: t, ...o }: Partial
   return view(id, { labels, ...o, task: { owner: ME, by: ME, for: null, needs: [], epoch: 0, claim: null, blocked: null, result: null, reason: null, ...t, state } })
 }
 
-/** A project's root: its name and description, and its settings (review.team, push, test…). */
+/** A project's root: its name and description, and its settings (prs, push, test…). */
 export const project = (id: string, slug: string, settings: Labels = {}, o: Partial<MessageView> = {}): MessageView => view(id, { text: slug, labels: { kind: "project", project: slug, ...settings }, ...o })
 
 /** A reply in the thread rooted at `re`: Jacob's, unless its labels name an author. */

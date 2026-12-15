@@ -1,0 +1,159 @@
+// Landing an approved issue (DEV-10480, out of src/runner.ts). Where the project has no team stage,
+// Jacob's approval (`a`) is the merge: the issue's branch is rebased onto main (a sub-issue's onto its
+// parent's branch, the base its review diffed against) in its worktree, the project's tests run, main
+// is fast-forwarded (pushed first when the root says push=true), and the issue goes to Done, which
+// clears up as usual. A rebase or tests that fail land nothing: the issue goes back to In Progress,
+// to the same agent, with the error in the thread. One landing at a time per repo, in the background,
+// so turns are still watched while tests run (label merge). His approval stands through such a fix
+// (DEV-10841, src/approval.ts; labels approved, approved.at): when the reviewer passes it, it lands
+// without a second `a`. src/land.ts does the git; src/notes.ts has the words.
+
+import { afterFailure, APPROVED, approvedLabels, dropsOf } from "../approval"
+import { land, LandError, tail, type Landed } from "../land"
+import { andList, isOn, parentBranch, type Issue } from "../model"
+import { afterNotLanded, approvedBy, landedLabels, landedText, notLandedForWorker, type Approver } from "../notes"
+import { stageAfter } from "../review"
+import { TURN } from "../turns"
+import { persist } from "../writes"
+import { ISSUE_CLI, WAITING, waitsForYou, yourReview, type Ctx } from "./context"
+import { clearUp } from "./clear-up"
+import { toAgent } from "./messages"
+import { toTeam } from "./reviews"
+
+/** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
+ *  over, its reply posted or its tab gone. One cleared by Jacob's standing approval is his again
+ *  when he took that back meanwhile. The turn closes in the same write, so one the board doesn't
+ *  take leaves the turn open and the next look does all of it again. */
+export async function landWaiting(c: Ctx, issue: Issue) {
+  const who = c.store.labelOf(issue.id, "review.by")
+  const stands = c.standing(issue)
+  if (who === "jacob" && !stands) return c.store.label(issue.id, yourReview(), ["review.by", TURN, ...APPROVED])
+  const by: Approver = who === "jacob" ? { stands: stands! } : who === "agent" ? "agent" : "none"
+  await startLanding(c, issue, c.repoOf(issue), by, [], ["review", "review.by", TURN])
+}
+
+/** A landing interrupted by a restart leaves its label behind: it goes, and the issue is Jacob's
+ *  again (approve again). */
+export function unstick(c: Ctx) {
+  for (const issue of c.store.issues()) {
+    const key = `cut-off:${issue.id}:${c.store.labelOf(issue.id, "merge.at")}`
+    if (!issue.merging || c.merging.has(issue.id) || c.refused.has(key)) continue
+    c.merging.add(issue.id) // until the labels are written, so it's done once
+    void c.store
+      .label(issue.id, waitsForYou(), ["merge", "merge.at", ...APPROVED])
+      .then(() => c.fail(`${issue.key}'s merge was cut off (the runner stopped): approve it again`))
+      .catch((err) => c.notTaken(issue, key, `give ${issue.key} back to you after its merge was cut off`, err))
+      .finally(() => c.merging.delete(issue.id))
+  }
+}
+
+/** Who let it land, as a landing's `by` label says it (src/events.ts): jacob, the reviewer's
+ *  profile, or none. */
+const approverName = (c: Ctx, issue: Issue, by: Approver) => (by === "you" || typeof by === "object" ? "jacob" : by === "agent" ? (c.store.labelOf(issue.id, "reviewer") ?? c.config.reviewer) : "none")
+
+/** Jacob approved. With the team stage on, it goes to the team; else it lands on main in the
+ *  background (one at a time per repo), then Done. `cwd` is the issue's repo. */
+export async function approve(c: Ctx, issue: Issue, cwd: string, drop: string[] = []) {
+  if (issue.status !== "review") throw new Error(`${issue.key} isn't in review`)
+  if (c.merging.has(issue.id) || issue.merging) throw new Error(`${issue.key} is already being merged`)
+  if (stageAfter("you", c.stagesFor(issue)) === "team") return toTeam(c, issue, "Approved")
+  return startLanding(c, issue, cwd, "you", drop)
+}
+
+/** Lands it in the background (one at a time per repo), then Done. `by`: who approved it (Jacob,
+ *  the reviewer, or nobody when no stage is on), which the thread says. Jacob's `a` is kept on the
+ *  issue from here, so it can stand if this landing fails (src/approval.ts). `off`: labels that go
+ *  in the same write. Throws, landing nothing, when the board doesn't take that. */
+export async function startLanding(c: Ctx, issue: Issue, cwd: string, by: Approver, drop: string[] = [], off: string[] = []) {
+  const his = yourReview()
+  await c.refuseNoRepo(issue, "merge", his, off.filter((k) => !(k in his)))
+  c.merging.add(issue.id)
+  const now = new Date().toISOString()
+  const set: Record<string, string> = { merge: "running", "merge.at": now, ...(by === "you" && c.keeps(issue) ? approvedLabels(now, drop) : {}) }
+  if (typeof by === "object") drop = dropsOf(c.store.labelOf(issue.id, "approved.drop"), c.store.openNeeds(issue.id))
+  try {
+    await c.label(issue.id, set, [...WAITING, ...off, ...(typeof by === "object" ? [] : APPROVED.filter((k) => !(k in set)))])
+  } catch (err) {
+    c.merging.delete(issue.id)
+    throw err
+  }
+  const job = (c.landings.get(cwd) ?? Promise.resolve())
+    .then(() => landIt(c, issue.id, cwd, by, drop))
+    .catch((err) => c.fail(`couldn't merge ${issue.key}: ${(err as Error).message}`))
+    .finally(() => c.merging.delete(issue.id))
+  c.landings.set(cwd, job)
+}
+
+async function landIt(c: Ctx, id: string, cwd: string, by: Approver, drop: string[]) {
+  const issue = c.store.find(id)
+  if (!issue) return
+  // He took his standing approval back while this waited for another landing in the repo.
+  if (typeof by === "object" && !c.standing(issue)) return c.label(id, yourReview(), ["merge", "merge.at", ...APPROVED])
+  const branch = c.store.labelOf(id, "branch")
+  if (!branch) {
+    await c.note(issue, `${approvedBy(by)}. It has no branch, so there's nothing to merge.`, { author: "runner" })
+    return toDone(c, issue, cwd, drop)
+  }
+  const project = c.projectOf(issue)
+  let r: Landed
+  try {
+    c.log(`landing ${issue.key} (${branch})`)
+    const parent = parentBranch(issue) // a sub-issue lands on its parent's branch
+    r = await land({ repo: cwd, branch, parent, push: isOn(c.store.projectLabel(project, "push")), test: c.store.projectLabel(project, "test") })
+  } catch (err) {
+    const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
+    return notLanded(c, issue, branch, e, by)
+  }
+  await c.note(issue, landedText(branch, r, by), landedLabels(r, approverName(c, issue, by), typeof by === "object" ? by.stands : null), `merged:${id}:${r.to}`)
+  c.log(r.already ? `${issue.key} was already on ${r.base}` : `landed ${issue.key} on ${r.base} (${r.to.slice(0, 7)})`)
+  // It has landed whatever the board says now; an issue left in review is his to approve again, which
+  // finds nothing more to merge (unstick).
+  await toDone(c, issue, cwd, drop).catch((err) => c.fail(`${issue.key} landed, but not everything after it worked: ${(err as Error).message}`))
+}
+
+/** Into Done after landing: what Jacob said to drop goes first, then it clears up as a move to
+ *  Done does. The task completes on the next look (settle). */
+async function toDone(c: Ctx, issue: Issue, cwd: string, drop: string[]) {
+  if (drop.length) {
+    try {
+      await persist(() => c.store.dropNeeds(issue.id), c.deps.waits)
+      const them = andList(drop.map((n) => c.store.keyOf(n)))
+      await c.note(issue, `Approved while it still waited on ${them}: ${drop.length === 1 ? "that need was" : "those needs were"} dropped, so its task completes.`, { author: "runner" })
+    } catch (err) {
+      c.fail(`${issue.key} landed, but what it waits on couldn't be dropped, so its task waits: ${(err as Error).message}`)
+    }
+  }
+  await c.label(issue.id, { status: "done" }, [...WAITING, "review", "review.fix", "merge", "merge.at", ...APPROVED])
+  await clearUp(c, issue, cwd)
+}
+
+/** It didn't land. A rebase that conflicts, tests that fail, or uncommitted work are the worker's
+ *  to fix: back to In Progress, the error to the same agent. Anything else (main moved, a push
+ *  refused) is Jacob's: it stays in his review, with the error in the thread. His approval stands
+ *  through the worker's fix (src/approval.ts), until landing has failed too often: then it's his. */
+async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by: Approver) {
+  const out = e.output ? `\n\n\`\`\`\n${tail(e.output).replace(/```/g, "ˋˋˋ")}\n\`\`\`` : ""
+  const worker = c.blockOf(issue)
+  const running = !!worker && c.rows.has(worker)
+  const workers = e.step === "rebase" || e.step === "tests" || e.step === "dirty"
+  const fails = (Number(c.store.labelOf(issue.id, "approved.fails")) || 0) + 1
+  const then = afterFailure({ approved: !!c.standing(issue), agentReview: c.stagesFor(issue).agent, fails })
+  const where = !workers ? "It stays in your review: approve again once that's sorted." : afterNotLanded(then, running ? (issue.agent ?? "its agent") : null)
+  await c.note(issue, `**${approvedBy(by)}, but it didn't merge**: ${e.message}. Nothing landed. ${where}${out}`, { author: "runner", kind: "merge-failed", why: e.message.slice(0, 200) })
+  c.log(`${issue.key} didn't land: ${e.message}`)
+  const now = new Date().toISOString()
+  // His to sort out even where his review is off: there's no one else.
+  if (!workers || then === "too-often") return c.label(issue.id, yourReview(now), ["merge", "merge.at", ...APPROVED])
+  const stands = then === "stands"
+  const set = { status: "progress", ...(stands ? { "approved.fails": String(fails) } : {}) }
+  const unset = ["review", "review.fix", "review.round", "merge", "merge.at", ...(stands ? [] : APPROVED)]
+  if (!running) return c.label(issue.id, { ...set, ...waitsForYou(now) }, unset)
+  await c.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING])
+  try {
+    await toAgent(c, worker!, notLandedForWorker(issue.key, branch, parentBranch(issue) ?? "main", e, ISSUE_CLI, stands))
+    c.log(`sent ${issue.key}'s merge error to its agent`)
+  } catch (err) {
+    c.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)
+    await c.label(issue.id, waitsForYou(), [TURN])
+  }
+}

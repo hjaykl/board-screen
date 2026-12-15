@@ -632,14 +632,14 @@ export class Actions {
   }
 }
 
-/** Why `of` can't take a sub-issue, or null when it can: a done or canceled issue's work is over,
- *  so more is a follow-up issue (C, `issue new --parent`). */
 /** A milestone's reply text: its name, then what makes it finished. */
 const milestoneText = (name: string, doneWhen: string) => (doneWhen ? `${name}\nDone when: ${doneWhen}` : name)
 
 /** Whether `s` is a date as a target takes it, 2026-12-20, and a real one. */
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s)
 
+/** Why `of` can't take a sub-issue, or null when it can: a done or canceled issue's work is over,
+ *  so more is a follow-up issue (C, `issue new --parent`). */
 export const noSubIssue = (of: Issue): string | null => (of.status === "done" || of.status === "canceled" ? `${of.key} is ${of.status === "done" ? "done" : "canceled"}: more work is a follow-up issue, not a sub-issue` : null)
 
 /** What became of telling a waiting issue its to-do is done: sent to its running agent; posted, for

@@ -265,7 +265,7 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
 - **What it's told:** the project as the runner counts it from the issues: progress as Home counts
   it, what landed since the last run that posted an update (or the project's last reply, before one
   ever did), what's in flight and with whom, what waits on Jacob (agents at a question in their tab
-  included, as Home counts them) and his open to-dos in the project, what starts next, the backlog's
+  included, as Home counts them) and his open to-dos in the project, what starts next (in the runner's [start order](#start-order)), the backlog's
   size; the thread's last update and its recent replies. It may read more (`issue show`, `issue list`, `git log`); the counts are the
   runner's, and it's told never to make up its own.
 - **What it writes:** its final message, which the runner posts in the project's thread, labelled

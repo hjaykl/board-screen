@@ -6,7 +6,9 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { keeperBrief, keeperDue, keeperFacts, KEEPER_EVERY, KEEPER_LIMIT, KEEPER_QUIET } from "../src/keeper"
+import { milestoneRank, type Milestone } from "../src/model"
 import { pending } from "../src/requests"
+import { startOrder } from "../src/starting"
 import { Runner } from "../src/runner"
 import { FakeStore, issue, message, project, task } from "./fakes"
 
@@ -38,6 +40,20 @@ test("the keeper is due once a burst of landings has gone quiet, and at most onc
 })
 
 // ---- what it's told
+
+test("the keeper's next is in the runner's start order: the current milestone's first, then oldest (DEV-13974 review)", () => {
+  const loose = Array.from({ length: 16 }, (_, k) => issue(String(k + 1), { status: "todo", project: "p", createdAt: iso(T - (100 - k) * MIN) }))
+  const goal = [17, 18].map((n) => issue(String(n), { status: "todo", project: "p", milestone: "laptop", createdAt: iso(T - (20 - n) * MIN) }))
+  const issues = [...loose, ...goal]
+  const laptop: Milestone = { id: "m1", project: "p", slug: "laptop", name: "Work laptop", doneWhen: "", order: 1, target: null, createdAt: iso(T - 200 * MIN) }
+  const f = keeperFacts("p", issues, null, new Map(), [], [laptop])
+  expect(f.next.map((x) => x.key).slice(0, 4)).toEqual(["DEV-17", "DEV-18", "DEV-1", "DEV-2"])
+  expect(f.next.map((x) => x.key)).toEqual([...issues].sort(startOrder(milestoneRank([laptop], issues, []))).map((i) => i.key))
+  // With no milestones, oldest first.
+  expect(keeperFacts("p", issues, null).next.map((x) => x.key).slice(0, 3)).toEqual(["DEV-1", "DEV-2", "DEV-3"])
+  const brief = keeperBrief({ project: { slug: "p", id: "100", name: "P", about: "", branch: null, update: null, updateAt: null }, facts: f, replies: [], cli: "issue" })
+  expect(brief).toMatch(/next to start, in the order the runner starts them[^\n]*\n {2}- DEV-17/)
+})
 
 test("the keeper's brief counts from the issues: progress, landed since, in flight, waiting on Jacob, next", () => {
   const since = iso(T - 300 * MIN)

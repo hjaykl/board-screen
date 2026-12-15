@@ -17,7 +17,8 @@
 // (when the last run whose update was posted started: a run that posted nothing covers nothing).
 // Pure: the rule, the facts and the brief; the runner acts on them.
 
-import { columnOf, needsYou, projectOf, subIssues, type Issue, type Project, type Reply } from "./model"
+import { columnOf, milestoneRank, needsYou, projectOf, subIssues, type Issue, type Milestone, type Project, type Reply } from "./model"
+import { startOrder } from "./starting"
 import type { Todo } from "./todos"
 import { TURN_ENDS_AFTER_GONE } from "./turns"
 import { KINDS } from "./labels"
@@ -86,7 +87,7 @@ const WHY: Record<string, string> = { reply: "its agent asked you something", re
 /** The facts for project `slug` from every issue on the board. `since`: what its last update covered
  *  (keeperSince). `blocked`: the issues whose agent waits at a question in its tab (live, from Rex), so
  *  Waiting on you counts what Home counts; `todos`: Jacob's to-dos, of which the project's open ones go in. */
-export function keeperFacts(slug: string, issues: Issue[], since: string | null, blocked: Map<string, { msg: string; since: string }> = new Map(), todos: Todo[] = []): KeeperFacts {
+export function keeperFacts(slug: string, issues: Issue[], since: string | null, blocked: Map<string, { msg: string; since: string }> = new Map(), todos: Todo[] = [], milestones: Milestone[] = []): KeeperFacts {
   const byId = new Map(issues.map((i) => [i.id, i]))
   const kids = subIssues(issues)
   const isKid = new Set([...kids.values()].flat().map((k) => k.id))
@@ -106,7 +107,8 @@ export function keeperFacts(slug: string, issues: Issue[], since: string | null,
     inFlight: all.filter((i) => i.status === "progress" || i.status === "review").map((i) => ({ ...line(i), where: i.status === "progress" ? "In Progress" : `In Review, ${WHERE[i.review ?? "you"] ?? "your review"}` })),
     waiting: needsYou(all, blocked).map((n) => ({ ...line(n.issue), why: WHY[n.kind] ?? n.kind })),
     todos: todos.filter((t) => !t.done && t.project === slug).map((t) => ({ key: t.key, title: t.title })),
-    next: todo.filter((i) => !i.blockedBy.length).map(line),
+    // In the order the runner starts them (DEV-13974): the current milestone's first, then oldest.
+    next: todo.filter((i) => !i.blockedBy.length).sort(startOrder(milestoneRank(milestones, issues, todos))).map(line),
     todo: todo.length,
     backlog: all.filter((i) => i.status === "backlog").length,
   }
@@ -131,7 +133,7 @@ export function keeperBrief(o: { project: Project; facts: KeeperFacts; replies: 
       `- In flight:\n${list(f.inFlight, (x) => `${x.key} ${x.title} · ${x.where}`)}`,
       `- Waiting on Jacob:\n${list(f.waiting, (x) => `${x.key} ${x.title} · ${x.why}`)}`,
       `- Jacob's open to-dos in this project:\n${list(f.todos, (x) => `${x.key} ${x.title}`)}`,
-      `- Todo: ${f.todo}; next to start, oldest first:\n${list(f.next, (x) => `${x.key} ${x.title}`)}`,
+      `- Todo: ${f.todo}; next to start, in the order the runner starts them (the current milestone's first, then oldest first):\n${list(f.next, (x) => `${x.key} ${x.title}`)}`,
       `- Backlog: ${f.backlog}`,
     ].join("\n"),
     last ? `The last update in the project's thread (${last.at.slice(0, 10)}, by ${last.who}):\n\n${last.text}` : "The project has no update yet.",

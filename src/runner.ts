@@ -98,6 +98,7 @@ import { stuck } from "./runner/stuck"
 import { askedReview, onward, review, reviews } from "./runner/reviews"
 import { approve, unstick } from "./runner/landing"
 import { keepResume, turns } from "./runner/turns"
+import { autostart, blockerWork, start, startFacts } from "./runner/starts"
 import { ASKED_TO, Ctx, defaultDeps, ISSUE_CLI, onceStarted, refusal, TURN_NOTE, WAITING, waitsForYou, yourReview, type RunnerConfig, type RunnerDeps } from "./runner/context"
 
 export type { RunnerDeps }
@@ -223,7 +224,7 @@ export class Runner {
     await this.step("tell which agents are stuck", () => stuck(this.c, now))
     await this.step("free merges that were cut off", () => unstick(this.c))
     await this.step("complete Done issues", () => settle(this.c, now))
-    await this.step("start waiting agents", () => this.autostart())
+    await this.step("start waiting agents", () => autostart(this.c))
     await this.step("follow the reviews", () => reviews(this.c, now))
     await this.step("catch up agents brought back", () => this.catchUp(now))
     await this.step("work through the queue", () => this.queue())
@@ -268,7 +269,7 @@ export class Runner {
     if (req.kind === "followUp") return this.answer(req, () => this.followUp(req))
     const issue = this.c.store.find(req.issue)
     if (!issue) throw new Error("no such issue on the board")
-    if (req.kind === "assign") return this.start(issue, req.profile, req.cwd)
+    if (req.kind === "assign") return start(this.c, issue, req.profile, req.cwd)
     if (req.kind === "clearUp") return clearUp(this.c, issue, req.cwd)
     if (req.kind === "review") return askedReview(this.c, issue, req.cwd)
     if (req.kind === "approve") return approve(this.c, issue, req.cwd, req.drop)
@@ -455,107 +456,8 @@ export class Runner {
     return `opened ${follow.key}, a follow-up linked to ${done.key}, and moved you onto it. Work on branch ${branch}${wt ? ` in ${wt.path}` : ""}, commit there, and hand off with \`issue ready "what changed"\`: it goes through review.`
   }
 
-  /** What the start rule (src/starting.ts) reads of the board and Rex. */
-  startFacts = (): StartFacts => ({
-    hasAgent: (i) => {
-      const block = this.c.blockOf(i)
-      return (!!block && this.c.rows.has(block)) || this.c.starts.has(i.id)
-    },
-    started: (i) => !!this.c.blockOf(i),
-    openNeeds: (i) => this.c.store.openNeeds(i.id),
-    failed: (i) => this.c.store.labelOf(i.id, "start") === "failed" || this.c.unmarked.get(i.id) === i.version,
-    group: (i) => sessionName(i, this.c.parentOf(i)),
-    max: (g) => maxAgents(this.c.store.projectLabel(g, "agents")),
-  })
-
-  /** Starts the agents of assigned issues in Todo that nothing blocks, as many as their projects
-   *  have room for (DEV-366). On every look, so one starts as soon as its last blocker completes or
-   *  another agent hands off. A start that fails is marked (start=failed) and not tried again until
-   *  Jacob assigns it or moves it to Todo again. */
-  private autostart() {
-    for (const issue of toStart(this.c.store.issues(), this.startFacts())) {
-      const profile = issue.agent!
-      try {
-        this.start(issue, profile, this.c.repoOf(issue))
-        this.c.log(`starting ${profile} on ${issue.key}: it's in Todo, assigned, and nothing blocks it`)
-      } catch (err) {
-        this.c.fail(`couldn't start ${profile} on ${issue.key}: ${(err as Error).message}`)
-        void this.startFailed(issue)
-      }
-    }
-  }
-
-  /** Starts an agent on an issue in the background, since a new worktree's setup can take minutes
-   *  (npm ci) and the runner keeps looking meanwhile. One start per issue at a time. One that fails
-   *  is marked start=failed, so the start rule doesn't try it again by itself. */
-  private start(issue: Issue, profileName: string, cwd: string) {
-    if (this.c.starts.has(issue.id)) throw new Error(`${issue.key}'s agent is already starting`)
-    if (!this.c.config.profiles[profileName]) throw new Error(`no agent profile named ${profileName}`)
-    const job = this.assign(issue, profileName, cwd)
-      .catch((err) => {
-        this.c.fail(`couldn't start ${profileName} on ${issue.key}: ${(err as Error).message}`)
-        return this.startFailed(issue)
-      })
-      .finally(() => this.c.starts.delete(issue.id))
-    this.c.starts.set(issue.id, job)
-  }
-
-  /** Marks an issue whose agent didn't start, so the start rule leaves it until Jacob does something.
-   *  Told only here when the board doesn't take the mark: otherwise every look would start it again,
-   *  worktree, setup, tab and all. It's tried again once anything about the issue changes. */
-  private async startFailed(issue: Issue) {
-    this.c.unmarked.set(issue.id, this.c.store.find(issue.id)?.version ?? issue.version)
-    try {
-      await this.c.label(issue.id, { start: "failed" })
-      this.c.unmarked.delete(issue.id)
-    } catch (err) {
-      this.c.fail(`couldn't mark that ${issue.key}'s agent didn't start: ${whyOf(err)}`)
-    }
-  }
-
   /** The starts in flight, for tests and for a clean stop. */
   started = () => Promise.all(this.c.starts.values()).then(() => undefined)
-
-  /** Starts an agent on an issue, briefed with the issue and its thread so far. */
-  private async assign(issue: Issue, profileName: string, cwd: string) {
-    const profile = this.c.config.profiles[profileName]
-    if (!profile) throw new Error(`no agent profile named ${profileName}`)
-    await this.c.refuseNoRepo(issue, "start", waitsForYou())
-    // Its own worktree on its own branch (a sub-issue's starts from its parent's), set up.
-    const wt = await checkout(this.c, issue, cwd, branchOf(issue.id), parentBranch(issue), "the agent")
-    const replies = await this.c.store.thread(issue.id)
-    const brief = workerBrief({ issue, replies, blockers: await this.blockerWork(issue), worktree: wt, cli: ISSUE_CLI })
-    const started = new Date().toISOString()
-    const r = await this.c.openTab(() => this.c.deps.spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: sessionName(issue, this.c.parentOf(issue)) }))
-    const status = onceStarted(issue.status)
-    const upto = replies.at(-1)?.id
-    await this.c.attach(issue, r, { agent: profileName, "rex.block": r.block_id, [TURN]: started, ...(wt ? { branch: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), status }, [...WAITING, "start", RESUME, ...(upto ? [] : [SENT_UPTO])])
-    this.c.log(`started ${profileName} on ${issue.key}`)
-  }
-
-  /** What the issue's finished blockers did, for its brief: each one's final summary (its hand-off,
-   *  else its agent's last reply) and its commits (what its landing put on main, else what its
-   *  branch has that main hasn't). One that can't be read is left out rather than stop the start. */
-  async blockerWork(issue: Issue): Promise<BlockerWork[]> {
-    const out: BlockerWork[] = []
-    for (const id of issue.needs) {
-      if (this.c.store.taskState(id) !== "completed") continue
-      const b = this.c.store.find(id)
-      try {
-        const replies = await this.c.store.thread(id)
-        const summary = replies.findLast((r) => r.summary) ?? replies.findLast((r) => r.agent && r.kind === null && r.who !== "runner")
-        const landed = replies.findLast((r) => r.kind === "merged")
-        const at = landed ? landedCommits(landed.text) : null
-        const branch = this.c.store.labelOf(id, "branch")
-        const repo = b ? this.c.repoOf(b) : this.c.config.cwd
-        const commits = at ? await worktrees.commits(repo, { to: at.to, n: at.commits }) : branch ? await worktrees.commits(repo, { branch }) : []
-        out.push({ key: b?.key ?? this.c.store.keyOf(id), title: b?.title ?? "", summary: summary?.text ?? null, commits })
-      } catch (err) {
-        this.c.fail(`couldn't read what ${this.c.store.keyOf(id)} did for ${issue.key}'s brief: ${(err as Error).message}`)
-      }
-    }
-    return out
-  }
 
   /** Brings back the issue's agent whose tab closed, in the same conversation: its resume command
    *  (label resume) in a new tab named after the issue, in the project's session and the issue's
@@ -664,5 +566,15 @@ export class Runner {
   /** Jacob approved (src/runner/landing.ts), as a queued `approve` does. */
   approve(issue: Issue, repo: string, drop: string[] = []) {
     return approve(this.c, issue, repo, drop)
+  }
+
+  /** What the start rule reads of the board and Rex (src/runner/starts.ts). */
+  startFacts() {
+    return startFacts(this.c)
+  }
+
+  /** What the issue's finished blockers did, for its brief (src/runner/starts.ts). */
+  blockerWork(issue: Issue) {
+    return blockerWork(this.c, issue)
   }
 }

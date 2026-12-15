@@ -1,6 +1,6 @@
 // A new agent's branch, named by its project's rule and kept in its `branch` label (DEV-12673): the
 // label is the only source of the name afterwards, a sub-issue's parent branch included. Rex and the
-// board faked; git real, in a temporary repo with no remote.
+// board faked; git real, in a temporary repo whose origin is a bare repo beside it.
 import { expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -28,6 +28,11 @@ function world(settings: Record<string, string>, labels: Record<string, string> 
   const git = (...args: string[]) => new TextDecoder().decode(Bun.spawnSync(["git", ...args], { cwd: repo, env }).stdout).trim()
   git("init", "-q", "-b", "main")
   git("commit", "-q", "--allow-empty", "-m", "first")
+  // A team's repo has an origin: with pull requests on, a new worktree starts from origin/main (DEV-12755).
+  const origin = join(tmp, "origin.git")
+  Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "main", origin], { env })
+  git("remote", "add", "origin", origin)
+  git("push", "-q", "origin", "main")
   const state = join(tmp, "st")
   mkdirSync(state)
   spawned.length = 0
@@ -102,9 +107,6 @@ test("two issues starting in one look whose titles make the same name get one ea
 
 test("a name taken only on the remote is taken; with pull requests off the remote isn't asked", async () => {
   const w = world({ prs: "on" })
-  const origin = join(w.tmp, "origin.git")
-  Bun.spawnSync(["git", "init", "-q", "--bare", origin], { env })
-  w.git("remote", "add", "origin", origin)
   w.git("push", "-q", "origin", "main:add-a-retry-to-the-poll")
   w.git("update-ref", "-d", "refs/remotes/origin/add-a-retry-to-the-poll") // on origin only, as if pushed by someone else
   expect(w.git("branch", "-a")).not.toContain("add-a-retry")

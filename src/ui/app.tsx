@@ -20,7 +20,8 @@ import { askedNote } from "../review"
 import { stuckText } from "../stuck"
 import { verdictMark } from "../events"
 import type { Store } from "../store"
-import { noSubIssue, type Actions, type LinearReader } from "../actions"
+import { noSubIssue, type Actions, type LinearReader, type Outcome } from "../actions"
+import { linearQuestion } from "../linear-look"
 import type { Watcher } from "../watch"
 import { BOLD, fit, t, wrap } from "./theme"
 import { command, tooLong } from "../field"
@@ -41,7 +42,7 @@ import { useMilestonePick } from "./use-milestone"
 import { useThreadFocus } from "./use-thread"
 import { useTodos } from "./use-todos"
 import { TABS, type BoardView, type Mode, type Tab, type View } from "./view"
-import { MILESTONE, PROJECT, REPO, STATUS } from "../labels"
+import { LINEAR, MILESTONE, PROJECT, REPO, STATUS } from "../labels"
 
 /** The split's panes, in rows of the body (what the project's head, the filter row, search and the
  *  filter picker leave): the board's column heads and a card, and the thread's state line, a message
@@ -66,7 +67,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const [focusThread, setFocusThread] = useState(false)
   const [pick, setPick] = useState<{ id: string; at: number } | null>(null) // the A picker: whose agent, the highlighted profile
   const [note, setNote] = useState<Note | null>(null)
-  const [ask, setAsk] = useState<{ text: string; yes: () => void } | null>(null) // a yes/no question, in confirm mode
+  const [ask, setAsk] = useState<{ text: string; yes: () => void; no?: () => void } | null>(null) // a yes/no question, in confirm mode
   const [slash, setSlash] = useState<{ raw: string; text: string; name: string } | null>(null) // an unlisted /command with words: command or post? in slash mode
   const [stoppedAsk, setStoppedAsk] = useState<{ id: string; text: string; resurrect: boolean } | null>(null) // resurrect or re-assign a stopped agent, in stopped mode
   const [frame, setFrame] = useState(0)
@@ -245,6 +246,21 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     })
     field.current?.blur()
     setAsk({ text: q.question, yes: () => void actions.move(i, s, cwdFor(i), q.drop) })
+    setMode("confirm")
+  }
+  // enter on a question about Linear (DEV-13125): its yes/no, rather than the thread (a key further).
+  // A yes to Done may ask what a move to Done asks first.
+  const answerLinear = (i: Issue) => {
+    if (!i.linearAsk) return
+    const said = (r: Outcome | { question: string; drop: string[] }) => {
+      if ("question" in r) {
+        setAsk({ text: r.question, yes: () => void actions.answerLinear(i, true, cwdFor(i), r.drop).then(said) })
+        return setMode("confirm")
+      }
+      setNote("refused" in r ? { text: r.refused, bad: true } : { text: r.text })
+    }
+    field.current?.blur()
+    setAsk({ text: linearQuestion(i.linearAsk.kind, store.labelOf(i.id, LINEAR) ?? "its Linear issue", i.key), yes: () => void actions.answerLinear(i, true, cwdFor(i)).then(said), no: () => void actions.answerLinear(i, false, cwdFor(i)).then(said) })
     setMode("confirm")
   }
   const repoName = (i: Issue) => store.labelOf(i.id, REPO) ?? repoOf(i, byId) // a sub-issue's, its parent's
@@ -592,7 +608,8 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     homeFirst: () => home.moveTo(() => 0),
     homeLast: () => home.moveTo(() => home.rows - 1),
     homeOpen: () => {
-      if (home.row < needs.length) go({ kind: "thread", id: needs[home.row]!.issue.id })
+      if (home.row < needs.length && needs[home.row]!.kind === "linear") answerLinear(needs[home.row]!.issue)
+      else if (home.row < needs.length) go({ kind: "thread", id: needs[home.row]!.issue.id })
       else if (home.row < needs.length + waited.length) go({ kind: "thread", id: waited[home.row - needs.length]!.issues[0]!.id })
       else if (homeTodo) {
         // A to-do has no thread of its own here: enter opens the issue it came from, else says what it is.
@@ -728,7 +745,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     helpPageUp: () => helpScroll.current?.scrollBy(-0.5, "viewport"),
     closeHelp: () => setMode("normal"),
     yes: () => (endConfirm(), ask?.yes()),
-    no: endConfirm,
+    no: () => (endConfirm(), ask?.no?.()),
     slashCommand: () => endSlash((s, i) => toAgent(i, s.raw, s.text)),
     slashPost: () => endSlash((s, i) => void post(i, s.raw, s.text, changes)),
     slashKeep: () => endSlash(() => {}),

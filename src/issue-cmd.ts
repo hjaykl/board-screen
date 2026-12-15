@@ -536,7 +536,7 @@ function linearUnset(c: Ctx): string | null {
 }
 
 /** What a Needs-you row waits for, as `list --waiting` says it. */
-const WAITING: Record<NeedsYou["kind"], string> = { reply: "your reply", review: "your review", question: "a question in its tab", stuck: "stuck", answer: "its answer, unread", leftover: "not cleared up" }
+const WAITING: Record<NeedsYou["kind"], string> = { reply: "your reply", review: "your review", question: "a question in its tab", stuck: "stuck", answer: "its answer, unread", leftover: "not cleared up", linear: "a question about Linear" }
 
 const STATUS_NAME: Record<Status, string> = { backlog: "Backlog", todo: "Todo", progress: "In Progress", review: "In Review", done: "Done", canceled: "Canceled" }
 

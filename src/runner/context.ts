@@ -128,6 +128,9 @@ export class Ctx {
   logExport: Promise<void> | null = null // the daily log's export under way (src/runner/log-export.ts)
   logExported: string | null = null // the day whose nightly export ran
   logExportAt: number | null = null // no export before then (ms): set by the first look, and after a failed one
+  linearLook: Promise<void> | null = null // the look in Linear under way (src/runner/linear.ts)
+  linearNext: number | null = null // no look in Linear before then (ms)
+  linearDown: string | null = null // why the last look couldn't reach Linear, said once until one works
 
   // ---- what went wrong, for the heartbeat
   error: string | null = null

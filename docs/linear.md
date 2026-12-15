@@ -128,8 +128,76 @@ prefix, so the config's `branchPrefix` isn't added), with `-2` when taken; else 
 from `linear=`; else the slug. A sub-issue keeps the rule: its own branch, started from its parent's,
 landing there. With pull requests off it is `issue-<n>` whatever the labels say.
 
+## The look
+
+While an imported issue is open (any column but Done and canceled, Backlog included), the runner looks
+at it in Linear every 5 minutes (DEV-13125, `src/runner/linear.ts`; the rule is `src/linear-look.ts`,
+pure). Every issue with `linear.id` and no `linear.gone` is in one look; it starts at the runner's
+first look and runs beside the others, so a slow Linear holds nothing up.
+
+1. **A stopped import first**: an issue with no `linear.at` gets what the import would have given it
+   (`src/linear-finish.ts`, the same code: the comments' event, keyed, then `linear.at`).
+2. **One look** (`Linear.look`, from the oldest `linear.at`): every page read, or nothing moves. For
+   each issue, what is newer than its own `linear.at` (a history entry's `updatedAt`, a comment's
+   `createdAt`) is new, and each change is an event in its thread (`◇ …`, `kind=linear`), in order.
+3. **Then one label write** per issue: its `linear.at` moves to the newest time read, with any
+   question (below) and a new `linear=` in the same write, after every event it covers is posted. A
+   runner stopped between the two reads the same again: the events' keys stop a second post, and the
+   question is asked then.
+
+| Linear says | The thread says | And |
+| --- | --- | --- |
+| a comment, not Jacob's | `◇ sam commented in Linear`, the comment folded | not sent to the agent, not a Needs-you row. His own comments aren't brought (he wrote them) |
+| a move to a canceled state (or a duplicate) | `◇ ENG-482 was canceled in Linear (by sam): cancel DEV-31?` | a question |
+| a move to a completed state | `◇ ENG-482 is done in Linear (by sam): Done here?` | a question |
+| the assignee from Jacob to someone else | `◇ ENG-482 is now sam's in Linear (by sam): carry on?` | a question |
+| another state, or another assignee | `◇ ENG-482 moved to In Review in Linear`, `◇ ENG-482 is unassigned in Linear` | |
+| a new title | `◇ ENG-482 was renamed in Linear`, the new title folded | the title here stays as it is: he may have renamed it |
+| `updatedDescription` | `◇ ENG-482's description changed in Linear`, the description now folded | |
+| a move to another team | `◇ WEB-77 moved to the team Web in Linear` | `linear=` takes the new key (`linear.id` doesn't change, and the look asks by it) |
+| the issue missing from a complete answer (deleted, archived, out of the key's teams) | `◇ ENG-482 can't be read in Linear any more` | `linear.gone=yes`: the look skips it until `issue edit --linear` takes the label off |
+
+**Each event is keyed** under the board issue (`linear:<board issue ID>:…`), by Linear's ID and what it
+says: `comment:<id>`, `history:<entry id>:<field>:<new value>`, the new value the `to` state's or
+assignee's ID, or a short hash of the new title, the new team, or the current description (an entry
+only flags that the description changed; it is keyed by its text and not by the entry's `updatedAt`,
+which a title change in the same entry moves). Linear groups nearby changes into one history entry
+that grows, so the look reads a grown entry again: a change new to it has a key of its own and posts;
+one already posted keeps its key and doesn't. `missing`, and `withdrawn:<kind>:<asked at>`, are
+the rest. A follow-up's keys name the follow-up, so they never meet its closed issue's.
+
+**The questions** are labels: `linear.ask=canceled|done|reassigned` and `linear.ask.at`, the time of
+the change. Needs you shows a row for one in any open column, Backlog included (`◇ canceled in Linear
+· enter`), and `enter` on that row opens the screen's yes/no rather than the thread (`y` is taken:
+it copies the key and title):
+
+- **yes** does what it asks: canceled cancels the issue, the reason `canceled in Linear (ENG-482)`;
+  done moves it to Done, which asks first what a move to Done asks (what it still waits on, work not
+  on main); reassigned keeps its agent going. Then the question goes. Refused (a parent with open
+  sub-issues can't be canceled), it stays.
+- **no** (any other key) clears it, and nothing else.
+
+A question is asked once. The key of each one asked is remembered, a short hash each, in
+`linear.asked` (the newest that fit 256 characters), written with `linear.ask`: an answered entry that
+grows (a title change in the same entry) is read again, and isn't asked about again. Nor is a change
+Linear no longer says by the time the look reads it (canceled, then reopened, in one look).
+
+**A question that's no longer true goes**: each look checks the open one against the issue's state
+and assignee now. No longer canceled, no longer completed, or assigned back to Jacob: the label goes,
+with an event (`◇ ENG-482 isn't canceled in Linear any more (In Progress): question withdrawn`, `◇
+ENG-482 is yours again in Linear: question withdrawn`). Canceled again after that is a new change, and
+asks anew. A board issue that is Done or canceled has none: a move to Done takes it off, and so does
+clear-up.
+
+**Nothing moves by itself**, nothing reaches an agent (the events are Linear's words, `kind=linear`,
+never Jacob's), and nothing is written to Linear. A Linear that can't be reached is said once, as the
+runner's error (`Linear unreachable: …`), until a look works again; the next try is the next look, 5
+minutes on, never a loop. A key missing or refused, or the rate limit, is the heartbeat's `linear`
+line already ([architecture.md](architecture.md#what-it-needs-from-linear)), and not said again.
+
+The look needs whose key it is (`viewer`, read once): Jacob's comments and his assignment are told
+apart by it.
+
 ## Not yet
 
-The look, which follows each open import in Linear every 5 minutes and brings comments and changes in
-as events (canceled, done and reassigned as questions in Needs you), is DEV-13125. The screen's `I`
-is DEV-13114.
+The screen's `I` is DEV-13114.

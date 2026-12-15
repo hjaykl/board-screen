@@ -82,7 +82,7 @@ export type KeeperFacts = {
 const LIST_MAX = 15
 
 const WHERE: Record<string, string> = { agent: "agent review", you: "your review", pr: "its pull request", handoff: "landing" }
-const WHY: Record<string, string> = { reply: "its agent asked you something", review: "your review", question: "a question in its tab", stuck: "its agent is stuck", answer: "an answer to read", leftover: "not cleared up" }
+const WHY: Record<string, string> = { reply: "its agent asked you something", review: "your review", question: "a question in its tab", stuck: "its agent is stuck", answer: "an answer to read", leftover: "not cleared up", linear: "a change in Linear to answer" }
 
 /** The facts for project `slug` from every issue on the board. `since`: what its last update covered
  *  (keeperSince). `blocked`: the issues whose agent waits at a question in its tab (live, from Rex), so

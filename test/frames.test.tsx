@@ -2321,3 +2321,18 @@ test("y to a follow-up, staying put while Linear is read: its thread opens (DEV-
   expect(f).toMatch(new RegExp(`${next.key} +Fix checkout`))
   s.end()
 })
+
+test("a question about Linear is a Needs-you row from Backlog, and enter on it is its yes/no (DEV-13125)", async () => {
+  const made = filled()
+  made.store.put(old("9", "Imported from Linear", { project: "screen", status: "backlog", linear: "ENG-1", "linear.ask": "canceled", "linear.ask.at": ago(2 * HOUR) }))
+  const answered: string[] = []
+  made.actions.answerLinear = async (i, yes) => (answered.push(`${i.key} ${yes}`), { text: yes ? `canceled ${i.key}` : `${i.key} stays as it is` })
+  const s = await acting(made)
+  const home = await s.press()
+  expect(home).toMatch(/DEV-9 +Imported from Linear +◇ canceled in Linear · enter/)
+  expect(await s.press("return")).toContain("? ENG-1 was canceled in Linear: cancel DEV-9?")
+  expect(await s.press("n")).toContain("› DEV-9 stays as it is")
+  expect(await s.press("return", "y")).toContain("› canceled DEV-9")
+  expect(answered).toEqual(["DEV-9 false", "DEV-9 true"])
+  s.end()
+})

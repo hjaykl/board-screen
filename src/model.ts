@@ -12,9 +12,10 @@ import type { MessageView } from "@vercel/board"
 import type { Profile } from "./agents"
 import { answered } from "./leftover"
 import { asKind, type Stuck } from "./stuck"
-import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, DONE_AT, KIND, KINDS, LEFTOVER, LEFTOVER_AT, MERGE, MILESTONE, ORDER, PARENT, PROJECT, REPO, REVIEW, REVIEW_DUE, REVIEWS_OLD, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TARGET, TURN, VERDICT, WAITING, WAITING_AT } from "./labels"
+import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, DONE_AT, KIND, KINDS, LEFTOVER, LEFTOVER_AT, LINEAR_ASK, LINEAR_ASK_AT, LINEAR_ASKS, MERGE, MILESTONE, ORDER, PARENT, PROJECT, REPO, REVIEW, REVIEW_DUE, REVIEWS_OLD, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TARGET, TURN, VERDICT, WAITING, WAITING_AT } from "./labels"
 
 export type Status = (typeof STATUSES)[number]
+export type LinearAsk = (typeof LINEAR_ASKS)[number]
 // The board columns, in order. Backlog and canceled are out of sight on the board.
 export const COLUMNS: { status: Status; name: string; icon: string }[] = [
   { status: "todo", name: "Todo", icon: "○" },
@@ -47,6 +48,7 @@ export type Issue = {
   approved: string | null // when Jacob approved it, while that stands (labels approved, approved.at; src/approval.ts)
   stuck: Stuck | null // its agent stopped making progress, and why (labels stuck, stuck.at, stuck.msg; src/stuck.ts)
   turnAt: string | null // when its agent's open turn started (label turn.at)
+  linearAsk: { kind: LinearAsk; at: string } | null // a question about a change in Linear, and since when (labels linear.ask, linear.ask.at; DEV-13125)
   doneAt: string | null // when the runner completed its task, Done (label done.at, DEV-100): none before that label
   needs: string[] // the task IDs its task waits for (blocked by), done or not
   blockedBy: string[] // those that haven't completed: none unless the board says it's waiting (the store refines it)
@@ -109,6 +111,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     approved: l[APPROVED] ? (l[APPROVED_AT] ?? m.createdAt) : null,
     stuck: asKind(l[STUCK] ?? null) ? { kind: asKind(l[STUCK]!)!, at: l[STUCK_AT] ?? m.createdAt, msg: l[STUCK_MSG] ?? null } : null,
     turnAt: l[TURN] ?? null,
+    linearAsk: (LINEAR_ASKS as readonly string[]).includes(l[LINEAR_ASK] ?? "") ? { kind: l[LINEAR_ASK] as LinearAsk, at: l[LINEAR_ASK_AT] ?? m.createdAt } : null,
     doneAt: l[DONE_AT] ?? null,
     needs: m.task.needs ?? [],
     blockedBy: m.task.state === "waiting" ? (m.task.needs ?? []) : [],
@@ -156,10 +159,15 @@ export function newest(known: Map<string, MessageView>, views: MessageView[]): b
  *  runner's one, which named the values that are his instead, this one. */
 export const hisReview = (i: Issue) => i.status === "review" && i.review !== "agent" && i.review !== "pr" && i.review !== "handoff" && !i.merging
 
-export type NeedsYou = { issue: Issue; kind: "reply" | "review" | "question" | "stuck" | "answer" | "leftover"; since: string; msg?: string }
+export type NeedsYou = { issue: Issue; kind: "reply" | "review" | "question" | "stuck" | "answer" | "leftover" | "linear"; since: string; msg?: string }
 
-/** What waits for Jacob: an agent stopped at a question in its tab, a stuck agent (the runner's
- *  label, src/stuck.ts), an agent's turn that ended, or a review (not while a reviewer agent has it).
+/** What a Linear question's row says (DEV-13125). */
+export const LINEAR_ASK_WHAT: Record<LinearAsk, string> = { canceled: "canceled in Linear", done: "done in Linear", reassigned: "reassigned in Linear" }
+
+/** What waits for Jacob: an agent stopped at a question in its tab, a question about a change in
+ *  Linear (DEV-13125: in any open column, Backlog included, since Backlog is where imports wait), a
+ *  stuck agent (the runner's label, src/stuck.ts), an agent's turn that ended, or a review (not while
+ *  a reviewer agent has it).
  *  Of a Done issue, only its resurrected agent's answer until he has seen it, and a clear-up that
  *  was refused until it goes (src/leftover.ts); of a canceled one, only that clear-up (DEV-10407).
  *  Oldest first. `blocked` is live (from Rex), never on the board. */
@@ -172,6 +180,7 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
     else if (answered(i)) out.push({ issue: i, kind: "answer", since: i.waitingSince ?? i.createdAt })
     // Not while its agent is at it: he may have asked it to sort that out.
     else if ((i.status === "done" || i.status === "canceled") && i.leftover && !i.turnAt) out.push({ issue: i, kind: "leftover", since: i.leftover.at })
+    else if (i.linearAsk && i.status !== "done" && i.status !== "canceled") out.push({ issue: i, kind: "linear", since: i.linearAsk.at, msg: LINEAR_ASK_WHAT[i.linearAsk.kind] })
     else if (i.status === "done" || i.status === "canceled" || i.status === "backlog" || i.merging) continue
     else if (i.stuck) out.push({ issue: i, kind: "stuck", since: i.stuck.at })
     else if (i.status === "review" && i.review === "pr") continue // its pull request has it, not Jacob

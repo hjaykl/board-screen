@@ -77,7 +77,7 @@ export const KEYS = [
     rows: [
       { id: "home.move", label: "j k", does: "move", hint: "j/k move", keys: { j: "homeDown", down: "homeDown", k: "homeUp", up: "homeUp" } },
       { label: "gg G", does: "first, last row", keys: { gg: "homeFirst", G: "homeLast" } },
-      { id: "home.open", label: "enter", does: "open the issue or project (on a to-do, the issue it waits for or came from)", hint: "enter open", keys: { return: "homeOpen" } },
+      { id: "home.open", label: "enter", does: "open the issue or project (on a to-do, the issue it waits for or came from; on a question about Linear, its yes/no)", hint: "enter open", keys: { return: "homeOpen" } },
       { id: "home.new", label: "c", does: "new issue", hint: "c new issue", keys: { c: "newIssue" } },
       { id: "todo.done", label: "x", does: "on a to-do: finish it, with a note if you like (an issue waiting on it is told)", hint: "x done", keys: { x: "finishTodo" } },
       { id: "todo.all", label: "T", does: "all your to-dos, or only the first 5", hint: "T all to-dos", keys: { T: "allTodos" } },

@@ -48,6 +48,15 @@ export const LINEAR_AT = "linear.at" as const
 /** `yes`: Linear can't be read for it any more, so the look stops asking (DEV-12679); `issue edit
  *  --linear` takes it off. */
 export const LINEAR_GONE = "linear.gone" as const
+/** A question the look asks Jacob about a change in Linear (DEV-13125): `canceled`, `done` or
+ *  `reassigned` (LINEAR_ASKS), and since when. A Needs-you row in any open column, Backlog included;
+ *  cleared by his answer, by the look once Linear no longer says it, or at clear-up. */
+export const LINEAR_ASK = "linear.ask" as const
+export const LINEAR_ASK_AT = "linear.ask.at" as const
+/** The questions the look has asked, a short hash of each one's event key, space-separated, newest
+ *  last (DEV-13125 review 1 of DEV-12679): a history entry that grows after Jacob answered gets a newer
+ *  updatedAt, so the look reads it again, and this stops it asking again. */
+export const LINEAR_ASKED = "linear.asked" as const
 /** `you` while it waits for Jacob's move; WAITING_AT since when. */
 export const WAITING = "waiting" as const
 export const WAITING_AT = "waiting.at" as const
@@ -218,6 +227,8 @@ export const VERDICTS = ["approve", "changes", "unclear"] as const
 /** SCOPE's values on a rebase check (DEV-14231): no review (the same patches), a rebase review, or a
  *  full one. */
 export const CHECKS = ["identical", "rebase", "full"] as const
+/** LINEAR_ASK's values: what Linear says that may change the work (DEV-13125). */
+export const LINEAR_ASKS = ["canceled", "done", "reassigned"] as const
 /** ENTRY's values: Jacob's note, meeting and decision; done, what got done; the day's summary. */
 export const ENTRIES = ["note", "meeting", "decision", "done", "summary"] as const
 
@@ -260,6 +271,8 @@ export const REBASE_LABELS = [APPROVED_HEAD, APPROVED_BASE] as const
 export const AFTER_DONE = [BACK, SEEN, LEFTOVER, LEFTOVER_AT] as const
 /** What ties an issue to a Linear issue, as an import or `issue edit --linear` writes it at once. */
 export const LINEAR_LABELS = [LINEAR, LINEAR_ID, LINEAR_BRANCH] as const
+/** A question about Linear waiting for Jacob: gone once answered, withdrawn or cleared up. */
+export const LINEAR_ASK_LABELS = [LINEAR_ASK, LINEAR_ASK_AT] as const
 
 /** A label's name, as the store's writes take it to unset. */
 export type Label = typeof import("./labels") extends infer M ? Extract<M[keyof M], string> : never

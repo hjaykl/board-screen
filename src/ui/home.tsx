@@ -121,8 +121,8 @@ export function Home({ needs, alerts = [], waited = [], todos = [], todoCount = 
       section: "Needs you",
       draw: () => {
         const on = row === k
-        const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : n.kind === "stuck" ? reason(n) : n.kind === "answer" ? "answered" : n.kind === "leftover" ? (n.issue.leftover?.why ?? "").replace(/^its /, "") : f ? reviewWhat(f) : "your turn"
-        const whatC = n.kind === "question" || n.kind === "stuck" || n.kind === "leftover" ? (n.issue.stuck?.kind === "gone" ? t.bad : t.you) : t.dim
+        const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : n.kind === "stuck" ? reason(n) : n.kind === "answer" ? "answered" : n.kind === "leftover" ? (n.issue.leftover?.why ?? "").replace(/^its /, "") : n.kind === "linear" ? `◇ ${n.msg} · enter` : f ? reviewWhat(f) : "your turn"
+        const whatC = n.kind === "question" || n.kind === "stuck" || n.kind === "leftover" || n.kind === "linear" ? (n.issue.stuck?.kind === "gone" ? t.bad : t.you) : t.dim
         return (
           <box key={n.issue.id} flexDirection="column" height={f ? 2 : 1} backgroundColor={on ? t.selBg : undefined}>
             <box flexDirection="row" height={1}>

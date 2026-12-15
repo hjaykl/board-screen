@@ -30,6 +30,12 @@ for what a key opens (a picker, a new issue's title), so the row it acts on stay
 selection stays on its issue or project when rows above it come or go; when its own row goes (an
 approved review), the next one takes its place.
 
+A question about a change in Linear (an imported issue canceled, done or reassigned there, DEV-13125)
+is a Needs-you row in any open column, Backlog included: `◇ canceled in Linear · enter`. `enter` on
+it opens the yes/no in place of the thread: `? ENG-482 was canceled in Linear: cancel DEV-31?`, `y`
+does it (cancels it, moves it to Done, or keeps its agent going), any other key leaves it as it is;
+either way the question goes ([linear.md](linear.md#the-look)).
+
 ## To-dos
 
 A to-do is something only Jacob can do ("ask Sam for the API key"), a task labelled `kind=todo`

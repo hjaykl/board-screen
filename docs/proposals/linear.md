@@ -1,7 +1,7 @@
 # Proposal: Linear onto the board (DEV-12679)
 
-Status: **proposed** (2026-12-15). Built so far: the reads (DEV-13108) and importing one issue
-(DEV-13111, [linear.md](../linear.md)). An exploration Jacob asked for: "how issues get from
+Status: **proposed** (2026-12-15). Built so far: the reads (DEV-13108), importing one issue
+(DEV-13111) and the look (DEV-13125), in [linear.md](../linear.md). An exploration Jacob asked for: "how issues get from
 Linear onto the board hasn't been discussed; explore it, don't build it". It answers
 [Open: Linear onto the board](pr-stage.md#open-linear-onto-the-board) in the PR proposal, and the
 board-design brief's "Linear sync" and its Open 4 ("what flows to and from Linear, and when"). The
@@ -156,7 +156,8 @@ new. Each change is reported once, as an event in the thread (`kind=linear`), ke
 ID and what it says, under the board issue's: `linear:<issue>:comment:<id>`, and for history
 `linear:<issue>:history:<entry id>:<field>:<new value>`, the new value being the `to` state's or
 assignee's ID, a short hash of the new title or team, or, for the description (whose text the entry
-doesn't hold), the entry's `updatedAt`. History groups nearby changes into one entry and the entry
+doesn't hold), the entry's `updatedAt` (as built: a short hash of the current description, which
+the look reads, since a title change in the same entry moves its `updatedAt`; review 4). History groups nearby changes into one entry and the entry
 grows, so a second title, state or description change in the same entry has a key of its own and
 posts, while a field already posted keeps its key and doesn't post again. Then `linear.at` moves to
 the newest time read.
@@ -225,6 +226,7 @@ the work laptop, pr-stage section 6).
 | `linear.branch=<name>` | Linear's suggested branch name at import, which branch naming takes ahead of its own (DEV-13111); never refreshed (the branch is named once, when the agent starts) |
 | `linear.at=<time>` | the newest history entry or comment the board has: what's newer is new. Set last at import (none: an import to finish); moved after the events it covers, every page read |
 | `linear.ask=canceled\|done\|reassigned`, `linear.ask.at` | a question waiting for Jacob (a Needs-you row, in any open column, Backlog included); cleared by his answer, or by the look once Linear no longer says it |
+| `linear.asked=<hashes>` | as built (review 4): the questions the look has asked, a short hash of each one's event key, so an answered entry that grows isn't asked about again |
 | `linear.gone=yes` | the look couldn't find it; it stops asking until the label goes |
 | reply `kind=linear` | an event: the comments before import, a comment, a state, assignee, title, description or team change, missing; keyed under the board issue's ID by Linear's ID, the field and its new value (`linear:<issue>:history:<id>:state:<state id>`), so a restart posts nothing twice and a follow-up's keys don't collide with its old issue's |
 

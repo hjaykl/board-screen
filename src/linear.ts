@@ -88,8 +88,9 @@ export type LinearHistory = {
   updatedDescription: boolean
 }
 
-/** An issue as the look reads it: where it is now, and its history newer than `since`, newest first. */
-export type LinearLooked = { id: string; identifier: string; state: LinearState; assignee: LinearPerson | null; history: LinearHistory[] }
+/** An issue as the look reads it: where it is now (its description too, whose change a history entry
+ *  only flags), and its history newer than `since`, newest first. */
+export type LinearLooked = { id: string; identifier: string; title: string; description: string; state: LinearState; assignee: LinearPerson | null; history: LinearHistory[] }
 /** What a look found: the issues by UUID, the UUIDs asked for that weren't in the answer, and the
  *  comments since, oldest first. */
 export type LinearLook = { issues: Map<string, LinearLooked>; missing: string[]; comments: LinearComment[] }
@@ -136,7 +137,8 @@ const QUERIES = {
   LinearIssueChildren: `query LinearIssueChildren($id: String!, $after: String) { issue(id: $id) { children(first: 50, after: $after) { nodes { ${REF} } ${PAGE} } } }`,
   LinearIssueRelations: `query LinearIssueRelations($id: String!, $after: String) { issue(id: $id) { relations(first: 50, after: $after) { nodes { ${RELATION} } ${PAGE} } } }`,
   LinearIssueInverseRelations: `query LinearIssueInverseRelations($id: String!, $after: String) { issue(id: $id) { inverseRelations(first: 50, after: $after) { nodes { ${RELATION} } ${PAGE} } } }`,
-  LinearLook: `query LinearLook($ids: [ID!], $after: String) { issues(filter: { id: { in: $ids } }, first: 50, after: $after) { nodes { id identifier state { ${STATE} } assignee { ${PERSON} } history(first: 10, orderBy: updatedAt) { nodes { ${HISTORY} } ${PAGE} } } ${PAGE} } }`,
+  LinearLook: `query LinearLook($ids: [ID!], $after: String) { issues(filter: { id: { in: $ids } }, first: 50, after: $after) { nodes { id identifier title description state { ${STATE} } assignee { ${PERSON} } history(first: 10, orderBy: updatedAt) { nodes { ${HISTORY} } ${PAGE} } } ${PAGE} } }`,
+  LinearViewer: `query LinearViewer { viewer { ${PERSON} } }`,
   LinearHistory: `query LinearHistory($id: String!, $after: String) { issue(id: $id) { history(first: 10, orderBy: updatedAt, after: $after) { nodes { ${HISTORY} } ${PAGE} } } }`,
   LinearComments: `query LinearComments($ids: [ID!], $since: DateTimeOrDuration, $after: String) { comments(filter: { issue: { id: { in: $ids } }, createdAt: { gt: $since } }, first: 50, after: $after) { nodes { ${COMMENT} issue { id } } ${PAGE} } }`,
 } as const
@@ -208,6 +210,7 @@ export class Linear {
   private deps: LinearDeps
   private block: Block | null = null
   private key: string | null = null
+  private me: LinearPerson | null = null
 
   constructor(deps: Partial<LinearDeps> = {}) {
     this.deps = { fetch: (url, init) => fetch(url, init), readKey: keychainKey, url: apiUrl, now: Date.now, ...deps }
@@ -280,10 +283,19 @@ export class Linear {
         page = (await this.query("LinearHistory", { id, after: page.pageInfo.endCursor })).issue?.history
         history.push(...nodes(page).map(historyOf))
       }
-      issues.set(id, { id, identifier: str(n.identifier), state: stateOf(n.state) ?? { id: "", name: "", type: "" }, assignee: person(n.assignee), history: history.filter(newer) })
+      issues.set(id, { id, identifier: str(n.identifier), title: str(n.title), description: str(n.description), state: stateOf(n.state) ?? { id: "", name: "", type: "" }, assignee: person(n.assignee), history: history.filter(newer) })
     }
     const comments = (await this.pages("LinearComments", { ids: wanted, since }, (d) => d.comments)).map((c) => commentOf(c, "")).sort(oldestFirst)
     return { issues, missing: wanted.filter((id) => !issues.has(id)), comments }
+  }
+
+  /** Whom the key belongs to (Jacob: a personal key), read once and kept: the look tells his own
+   *  comments and his assignment from the team's by it (DEV-13125). */
+  async viewer(): Promise<LinearPerson> {
+    if (this.me) return this.me
+    const me = person((await this.query("LinearViewer", {})).viewer)
+    if (!me?.id) throw new LinearError("failed", "Linear didn't say whose key it is")
+    return (this.me = me)
   }
 
   /** Every node of a list, `at` finding it in each answer, paged to the end. */

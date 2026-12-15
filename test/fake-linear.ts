@@ -8,7 +8,8 @@ import { Linear } from "../src/linear"
 
 export type FakeUser = { id: string; name: string; displayName: string }
 export type FakeState = { id: string; name: string; type: string }
-export type FakeHistory = { id: string; createdAt: string; updatedAt: string; actor?: FakeUser | null; fromState?: FakeState | null; toState?: FakeState | null; fromTitle?: string | null; toTitle?: string | null; updatedDescription?: boolean | null }
+export type FakeTeam = { id: string; key: string; name: string }
+export type FakeHistory = { id: string; createdAt: string; updatedAt: string; actor?: FakeUser | null; fromState?: FakeState | null; toState?: FakeState | null; fromAssignee?: FakeUser | null; toAssignee?: FakeUser | null; fromTitle?: string | null; toTitle?: string | null; fromTeam?: FakeTeam | null; toTeam?: FakeTeam | null; updatedDescription?: boolean | null }
 export type FakeIssue = {
   id: string
   identifier: string
@@ -31,7 +32,10 @@ export type Call = { name: string; variables: Record<string, any>; auth: string 
 const TEAM = { id: "team-eng", key: "ENG", name: "Engineering" }
 export const STARTED: FakeState = { id: "st-started", name: "In Progress", type: "started" }
 export const CANCELED: FakeState = { id: "st-canceled", name: "Canceled", type: "canceled" }
+export const DONE: FakeState = { id: "st-done", name: "Done", type: "completed" }
 export const SAM: FakeUser = { id: "u-sam", name: "Sam Smith", displayName: "sam" }
+/** The key's owner: Jacob. */
+export const JACOB: FakeUser = { id: "u-jacob", name: "Jacob", displayName: "jacob" }
 
 /** An ISO time `n` minutes after a fixed start: tests never read the clock for Linear's times. */
 export const at = (n: number) => new Date(Date.UTC(2026, 11, 1, 9, 0) + n * 60_000).toISOString()
@@ -45,6 +49,8 @@ export class FakeLinearApi {
   issues: FakeIssue[] = []
   comments: FakeComment[] = []
   calls: Call[] = []
+  /** Whose key it is (`viewer`). */
+  viewer: FakeUser = JACOB
   /** Answers a call instead of the fake (a Response, or an Error the fetch throws), when it returns one. */
   fail: (call: Call, n: number) => Response | Error | undefined = () => undefined
 
@@ -82,12 +88,14 @@ export class FakeLinearApi {
         return one(v.id, (i) => ({ relations: this.relationsOf(i.id, v.after) }))
       case "LinearIssueInverseRelations":
         return one(v.id, (i) => ({ inverseRelations: this.inverseOf(i.id, v.after) }))
+      case "LinearViewer":
+        return { viewer: this.viewer }
       case "LinearHistory":
         return one(v.id, (i) => ({ history: page(newest(i.history ?? [], "updatedAt"), v.after, 10) }))
       case "LinearLook": {
         const ids = new Set<string>(v.ids)
         const hits = newest(this.issues.filter((i) => ids.has(i.id)), "createdAt")
-        return { issues: page(hits, v.after, 50, (i) => ({ ...this.node(i), history: page(newest(i.history ?? [], "updatedAt"), null, 10) })) }
+        return { issues: page(hits, v.after, 50, (i) => ({ ...this.node(i), description: i.description ?? null, history: page(newest(i.history ?? [], "updatedAt"), null, 10) })) }
       }
       case "LinearComments": {
         const ids = new Set<string>(v.ids)

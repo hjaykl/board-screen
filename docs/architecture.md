@@ -45,7 +45,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **GitHub** | `src/github.ts`, `src/runner/github.ts` | Pull requests through the `gh` CLI (DEV-12611): list by branch, open a draft, ready and back, view, the tracked PRs by number (one GraphQL query for up to 100), the open PRs paged and the recently merged (to find new ones), re-run failed checks, a run's failed log; the required checks, read once a repo; the back-off from an SSO 403 (per org) or a rate limit (per host). Taken through `RunnerDeps.github`. Nothing calls it yet but the start check of `gh`'s login (below); the pull-request flow (DEV-12564) builds on it. |
 | **Hooks** | `src/hooks.ts`, `.board/worktree-setup` | A repo's own setup, run in a new worktree before the agent starts. |
 | **Review** | `src/review.ts` | The reviewer's brief, reading its verdict, the stages (agent, you), the `prs` setting (pull requests on or off: where approved work goes) and where a verdict sends the issue (pure). |
-| **Linear** | `src/linear.ts` | Linear's GraphQL API, read only, with `fetch` (DEV-13108): one issue by key, link or UUID with every comment, child and blocking relation, and the look (the issues asked for as one filtered list, each with its history since a time, and the comments since); every list paged to the end, a missing issue as missing; the key from the keychain; the back-off from a missing or refused key and a rate limit. Taken through `RunnerDeps.linear`, and only when the config has a `linear` entry ([What it needs from Linear](#what-it-needs-from-linear)). `src/linear-import.ts` makes a Linear issue a board issue's text, labels and place, and the event of its comments so far (pure); `Actions.importLinear` does the import, which `issue linear` calls ([linear.md](linear.md)). The look (DEV-13125) is still to come. |
+| **Linear** | `src/linear.ts` | Linear's GraphQL API, read only, with `fetch` (DEV-13108): one issue by key, link or UUID with every comment, child and blocking relation, and the look (the issues asked for as one filtered list, each with its history since a time, and the comments since); every list paged to the end, a missing issue as missing; the key from the keychain; the back-off from a missing or refused key and a rate limit. Taken through `RunnerDeps.linear`, and only when the config has a `linear` entry ([What it needs from Linear](#what-it-needs-from-linear)). `src/linear-import.ts` makes a Linear issue a board issue's text, labels and place, and the event of its comments so far (pure); `Actions.importLinear` does the import, which `issue linear` calls ([linear.md](linear.md)), finishing it in `src/linear-finish.ts`. The look (DEV-13125): `src/runner/linear.ts` every 5 minutes, by the rule in `src/linear-look.ts` (pure): changes as keyed events, canceled, done and reassigned as `linear.ask` questions, which `Actions.answerLinear` answers ([linear.md](linear.md#the-look)). |
 | **Landing** | `src/land.ts`, `src/notes.ts`, `src/approval.ts`, `src/leak.ts`, `src/rebase.ts`, `src/runner/rebase.ts` | An approved branch: rebase, tests, fast-forward `main`, push. One at a time per repo. `notes.ts` is what the thread says about it; `approval.ts` is when Jacob's approval stands through a fix (pure). After its rebase conflicted, `rebase.ts` says which review the worker's rebase gets: none, a rebase review or a full one (pure; `rebaseFacts` in `land.ts` reads git for it, DEV-14231). In a team's repo (pull requests on, or `private` in the config), `leak.ts` is the leak check before the work goes to its pull request, or before `push=true` pushes main: nothing that names the board (pure). |
 | **Turns, stuck, resurrect, leftover** | `src/turns.ts`, `src/stuck.ts`, `src/resurrect.ts`, `src/leftover.ts` | When a turn starts and ends; when an agent counts as stuck; how a stopped agent's conversation is resumed; when what a Done issue left behind may go (all pure). |
 | **Events** | `src/events.ts`, `src/thread.ts` | A thread's event lines (approval, verdict, landing, hand-off) for the screen, and the thread as Markdown for `issue thread` (pure). |
@@ -57,7 +57,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **`issue`** | `bin/issue`, `src/issue-main.ts`, `src/issue-args.ts`, `src/issue-cmd.ts` | The board from a shell. An agent's own commands about its issue (`ready`, `thread`, `new`, `follow-up`, `log`; `runner start\|restart`) hold no board secret: they queue a request and wait for the answer. Jacob's (`list`, `show`, `next`, `new`, `edit`, `move`, `needs`, `cancel`, `reply`, `send`, `assign`, `resurrect`, `keeper`, `linear`, `src/issue-cmd.ts`, DEV-334) read and write the board with the screen's credentials, through the screen's `Actions`, so each is the same change as its key ([agents.md](agents.md#jacobs-commands-on-any-issue)). |
 
 Pure modules decide and impure ones do: `model`, `todos`, `starting`, `keeper`, `stuck`, `turns`, `review`, `events`,
-`resurrect`, `leftover`, `thread`, `notes`, `approval`, `log`, `linear-import` and `issue-args` take facts and return answers or text, and carry
+`resurrect`, `leftover`, `thread`, `notes`, `approval`, `log`, `linear-import`, `linear-look` and `issue-args` take facts and return answers or text, and carry
 most of the tests. New rules belong there, with the runner only calling them.
 
 ## A request's path
@@ -101,6 +101,7 @@ step is a function of `src/runner/<module>`, named here):
 10. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
 11. `exportLog` (`log-export.ts`): on the first look of a day, export the last week of the daily log to Markdown, in the background ([log.md](log.md#the-export)).
 12. `checkGitHub` (`github.ts`): look, in the background, at `gh`'s login for each repo with pull requests on not looked at yet ([What it needs from GitHub](#what-it-needs-from-github)).
+13. `lookInLinear` (`linear.ts`): every 5 minutes, with Linear on, look in the background at each open imported issue in Linear and bring its comments and changes in as events, and canceled, done and reassigned as questions ([linear.md](linear.md#the-look)).
 
 Then it writes its heartbeat (`runner.json`) with its latest error, which the screen shows. Slow
 work (a start, a landing, a delivery) runs in the background and is tracked in the runner's maps,
@@ -260,7 +261,7 @@ imports of the runner and of `issue` to keep it true. So:
 
 ## Tests
 
-`npm test` runs `bun test` (59 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
+`npm test` runs `bun test` (61 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
 process of its own because `src/ui/theme.ts` reads the variable once, on load. Both run with no
 network, no Rex and none of your folders: `test/preload.ts` (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex`, `hunk-open` and `gh` on the PATH that fail loudly. `src/guard.ts`
@@ -335,7 +336,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `server.test.ts`, `setup.test.ts` | the local board: its callers file and settings, the server's auth and grants, that it listens on 127.0.0.1 only, `bin/board-server` start and stop as processes; setup on a new machine, run twice (the real server in the test's process, on a free port) |
 | `dotfiles.test.ts` | the runner's check of the dotfiles at start: what is missing, its tab and heartbeat (not its error), and that this doc's table and `rex/*.lua`'s calls match what is checked |
 | `github.test.ts` | what is read from `gh` (checks, reviews, mergeable, the poll), the required checks, the back-off, and the runner's start check of `gh`'s login, over a fake `gh` |
-| `linear.test.ts`, `linear-import.test.ts` | what is read from Linear, paged, and the back-off, over a fake API (`test/fake-linear.ts`); an import's text, labels and place, branch naming by `linear.branch`, and `issue linear` and `issue edit --linear` over the fake board: twice, a stop between the issue and its comments, a follow-up of a closed import, sub-issues, needs |
+| `linear.test.ts`, `linear-import.test.ts`, `linear-look.test.ts`, `linear-runner.test.ts` | what is read from Linear, paged, and the back-off, over a fake API (`test/fake-linear.ts`); an import's text, labels and place, branch naming by `linear.branch`, and `issue linear` and `issue edit --linear` over the fake board: twice, a stop between the issue and its comments, a follow-up of a closed import, sub-issues, needs; the look's rule with plain values, and the look end to end over the fake board: a restart between an event and `linear.at`, a no not asked again, a withdrawn question, a grouped entry that grows, more than 50 imports, a missing one, a follow-up's own keys, Linear unreachable |
 | `deliver.test.ts`, `undelivered.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery and a late arrival taken back, the Watcher and Jacob's actions (`Actions`), the isolation itself. The Watcher takes its listing of panes as `WatcherDeps`: its tests drive `look()` with a fake one, or take the panes with `see(rows)` (the look's second half) |
 
 `test/seed.ts` and `test/peek.ts` are scripts, not tests: they fill and read the `test/screen`
@@ -353,11 +354,11 @@ Linear (`linearOn`, `src/runner/context.ts`).
 first), children and relations (the `blocks` ones, each way), the later pages by its UUID. `look(ids, since)` asks for the issues as one
 filtered list, `issues(filter: { id: { in } }, first: 50)`, never as aliased `issue(id:)` calls:
 `issue` is non-null in Linear's schema, so one issue that can't be read would null the whole answer.
-Each comes with its state, assignee and history, newest first by `updatedAt` (an entry grows),
+Each comes with its state, assignee, title, description and history, newest first by `updatedAt` (an entry grows),
 paged on while a whole page of 10 is newer than `since`; the comments since are their own list,
 filtered by issue and `createdAt`. Every list pages on `pageInfo.hasNextPage` to the end, and an
 answer is returned only once every page is read: a page that fails fails the call. An issue missing
-from a complete answer is in `missing`.
+from a complete answer is in `missing`. `viewer()` says whose key it is (Jacob's), read once and kept.
 
 A key that's missing or refused (401, `AUTHENTICATION_ERROR`) backs Linear off for 5 minutes,
 doubling to an hour, and a rate limit (429, `RATELIMITED`) until its `Retry-After` or the window's

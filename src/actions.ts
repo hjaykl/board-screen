@@ -27,7 +27,7 @@ import type { Store } from "./store"
 import { todoDoneText, todoWaiters, type Todo } from "./todos"
 import * as worktrees from "./worktrees"
 import { usedKey, whyOf } from "./writes"
-import { AGENT, APPROVED_HEAD, APPROVED_LABELS, BRANCH, BY, FOLLOWED, FOLLOWS, LINEAR, LINEAR_AT, LINEAR_BRANCH, LINEAR_GONE, LINEAR_ID, KEEPER_AT, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, MILESTONE, ORDER, PARENT, TARGET, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+import { AGENT, APPROVED_HEAD, APPROVED_LABELS, BRANCH, BY, FOLLOWED, FOLLOWS, LINEAR, LINEAR_AT, LINEAR_ASK_LABELS, LINEAR_BRANCH, LINEAR_GONE, LINEAR_ID, KEEPER_AT, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, MILESTONE, ORDER, PARENT, TARGET, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
 
 /** What Actions asks of whoever watches the agents' panes, and where it says what went wrong: the
  *  screen's Watcher (src/watch.ts), or `issue`'s one look (src/issue-main.ts), which prints it. */
@@ -453,6 +453,38 @@ export class Actions {
     return out
   }
 
+  /** Jacob's answer to a question about a change in Linear (DEV-13125, `linear.ask`, enter on its row in
+   *  Needs you): yes does what it asks (canceled: cancels the issue with the reason; done: moves it to
+   *  Done; reassigned: nothing, its agent carries on), no does nothing; either way the question goes.
+   *  A yes the board doesn't take leaves the question, to be answered again. The look doesn't ask it
+   *  again (`linear.asked`), even when the entry it came from grows. `repo`: the issue's repo folder.
+   *  A yes to Done is a move to Done like any other: what stands before it (beforeMove) is refused or
+   *  asked first, and `drop`, the needs a yes to that drops, answers it. */
+  async answerLinear(issue: Issue, yes: boolean, repo: string, drop?: string[]): Promise<Outcome | { question: string; drop: string[] }> {
+    const ask = issue.linearAsk
+    if (!ask) return { refused: `${issue.key} has no question about Linear` }
+    const linear = this.store.labelOf(issue.id, LINEAR) ?? "its Linear issue"
+    let did = `${issue.key} stays as it is`
+    if (yes && ask.kind === "canceled") {
+      const r = await this.cancel(issue, `canceled in Linear (${linear})`)
+      if ("refused" in r) return r
+      did = r.text
+    } else if (yes && ask.kind === "done") {
+      if (!drop) {
+        const q = await this.beforeMove(issue, "done", repo)
+        if (q) return q
+      }
+      if (!(await this.move(issue, "done", repo, drop ?? []))) return { refused: `${issue.key} isn't Done: the question stays` } // the watcher said why
+      did = `${issue.key} is Done`
+    } else if (yes) did = `${issue.key} carries on`
+    try {
+      await this.store.label(issue.id, {}, [...LINEAR_ASK_LABELS])
+    } catch (err) {
+      return { refused: `${did}, but the question stays: ${whyOf(err)}` }
+    }
+    return { text: did }
+  }
+
   /** Changes an issue (`issue edit`): its title or description (its task's text, the first line the
  *  title), and its project, repo and parent labels (null takes one off). A parent that is the issue
  *  or under it is refused, since it would loop (inLoop). */
@@ -671,7 +703,7 @@ export class Actions {
     // turns would be taken as the reviewer's (no waiting=you), and back in review nothing would start.
     const waited = status !== "review" && this.store.labelOf(issue.id, REVIEW_DUE) !== null
     const due = waited ? [REVIEW_DUE, ...(this.store.labelOf(issue.id, REVIEW) === "agent" && this.store.labelOf(issue.id, REVIEW_BLOCK) === null ? [REVIEW, REVIEW_ASKED] : [])] : []
-    const unset = [...(status === "done" ? [...WAITING_LABELS, REVIEW, REVIEW_FIX] : status === "todo" ? [START] : []), ...due]
+    const unset = [...(status === "done" ? [...WAITING_LABELS, REVIEW, REVIEW_FIX, ...LINEAR_ASK_LABELS] : status === "todo" ? [START] : []), ...due]
     try {
       await this.store.label(issue.id, { [STATUS]: status }, [...unset, ...(this.approvalKept(issue) ? APPROVED_LABELS : [])])
     } catch (err) {

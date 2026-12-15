@@ -23,6 +23,7 @@
 //   log-export.ts      the daily log's nightly export to Markdown (DEV-133)
 //   log-entries.ts     the daily log's `done` entries, from an issue done or handed off (DEV-12637)
 //   keeper.ts          the project keeper: a project's update after its issues land, or on `u` (DEV-100)
+//   linear.ts          the look in Linear: imported issues' comments and changes as events, questions (DEV-13125)
 //
 // It runs in a Rex tab, and stops (lock released) when that tab is gone (DEV-449): a runner whose
 // pane closed is no use to anyone looking for it, and runner-main starts its replacement in a new tab. Its rex calls
@@ -66,6 +67,7 @@ import { keepResume, turns } from "./runner/turns"
 import { exportLog } from "./runner/log-export"
 import { askedKeeper, keepers } from "./runner/keeper"
 import { checkGitHub, githubProblems } from "./runner/github"
+import { lookInLinear } from "./runner/linear"
 import { AUTHOR, FOLLOWED, KIND, KINDS, RESUME } from "./labels"
 
 export type { RunnerDeps }
@@ -120,10 +122,10 @@ export class Runner {
   }
 
   /** Nothing of its own in flight (a landing, an agent or reviewer starting, a reply being posted, a
-   *  message being delivered, a task completing, the log's export) and nothing queued: a moment it can hand over to a new version without cutting
+   *  message being delivered, a task completing, the log's export, a look in Linear) and nothing queued: a moment it can hand over to a new version without cutting
    *  anything off. */
   idle(): boolean {
-    return !this.c.merging.size && !this.landingsBusy && !this.c.starts.size && !this.c.reviewStarts.size && !this.c.keeperStarts.size && !this.c.posting.size && !this.c.completing.size && !this.c.sends.size && !this.c.logExport && pending(this.c.stateDir).length === 0
+    return !this.c.merging.size && !this.landingsBusy && !this.c.starts.size && !this.c.reviewStarts.size && !this.c.keeperStarts.size && !this.c.posting.size && !this.c.completing.size && !this.c.sends.size && !this.c.logExport && !this.c.linearLook && pending(this.c.stateDir).length === 0
   }
   private get landingsBusy() {
     return this.c.store.issues().some((i) => i.merging)
@@ -218,6 +220,7 @@ export class Runner {
     await this.step("clear up after Done issues", () => clearLeftover(this.c, now))
     await this.step("export the log", () => exportLog(this.c, now))
     await this.step("check gh for pull requests", () => checkGitHub(this.c, now))
+    await this.step("look in Linear", () => lookInLinear(this.c, now))
   }
 
   /** One step of a look. What it throws is its own failure, by its name, and the steps after it still
@@ -272,6 +275,9 @@ export class Runner {
     if (req.kind !== "send" && req.kind !== "command") throw new Error(`no request ${(req as { kind: string }).kind}`) // a newer version's: refused, not sent as a message
     return send(this.c, issue, block, req)
   }
+
+  /** The look in Linear under way, done (for tests). */
+  linearLooked = () => this.c.linearLook ?? Promise.resolve()
 
   /** The log's export under way, done (for tests). */
   exported = () => this.c.logExport ?? Promise.resolve()

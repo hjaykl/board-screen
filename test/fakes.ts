@@ -102,13 +102,15 @@ export type Write =
   | { kind: "unblock"; id: string }
   | { kind: "claim"; id: string }
   | { kind: "complete"; id: string }
+  | { kind: "cancel"; id: string; reason: string }
+  | { kind: "edit"; id: string; text: string }
 type Kind = Write["kind"]
 type Of<K extends Kind> = Omit<Extract<Write, { kind: K }>, "kind">
 
 // What Store calls of the client, by the client's own types, so one whose shape changes there doesn't
 // compile here (`create` and `claim` have several shapes: only the one Store uses is here).
-type Tasks = Pick<Board["tasks"], "list" | "needs" | "reopen" | "unblock" | "assign">
-type Client = Pick<Board, "thread" | "threads" | "label" | "reply" | "post" | "events">
+type Tasks = Pick<Board["tasks"], "list" | "needs" | "reopen" | "unblock" | "assign" | "cancel">
+type Client = Pick<Board, "thread" | "threads" | "label" | "reply" | "post" | "events" | "edit">
 
 export class FakeBoard implements Client {
   roots = new Map<string, MessageView>()
@@ -227,6 +229,16 @@ export class FakeBoard implements Client {
     return m
   }
 
+  async edit(id: string, text: string) {
+    this.check("edit")
+    const m = this.roots.get(id) ? this.root(id) : [...this.replies.values()].flat().find((r) => r.id === id)
+    if (!m || m.deleted) throw refusal("message_not_found", `message not found: #${id}`, 404)
+    if (m.re === null) this.set(id, { text, editedAt: new Date().toISOString(), revision: m.revision + 1 })
+    else this.replies.set(m.re, this.replies.get(m.re)!.map((r) => (r.id === id ? { ...r, text, version: version++, revision: r.revision + 1 } : r)))
+    this.writes.push({ kind: "edit", id, text })
+    return { ok: true as const }
+  }
+
   /** No live feed: a test says what arrives (FakeStore.put). */
   async *events() {}
 
@@ -278,6 +290,13 @@ export class FakeBoard implements Client {
       this.unfinished(id)
       this.writes.push({ kind: "assign", id, to })
       return this.move(id, { for: to })
+    },
+
+    cancel: async (id: string, reason: string) => {
+      this.check("cancel")
+      const t = this.unfinished(id)
+      this.writes.push({ kind: "cancel", id, reason })
+      return this.set(id, { task: { ...t, state: "canceled", claim: null, reason } })
     },
 
     claim: async (id: string): Promise<Pick<ClaimedTask, "complete">> => {

@@ -323,6 +323,19 @@ export class Store {
     this.take(await claim.complete("moved to Done"))
   }
 
+  /** Cancels the task rooted at `id` (`issue cancel`): it never completes, and what waits on it keeps
+   *  waiting. The board refuses a finished one. */
+  async cancel(id: string, reason: string): Promise<void> {
+    this.take(await this.write(`couldn't cancel #${id}`, () => this.team.tasks.cancel(id, reason)))
+  }
+
+  /** Replaces the text of the message `id` (an issue's title and description, `issue edit`). The board
+   *  answers no message, so it's read again for the change to show here. */
+  async edit(id: string, text: string): Promise<void> {
+    await this.write(`couldn't edit #${id}`, () => this.team.edit(id, text))
+    this.take((await this.team.thread(id, { limit: 1 })).message)
+  }
+
   /** `key` makes it idempotent: the same key never posts twice (the board's idempotency key). */
   async reply(id: string, text: string, labels?: Record<string, string>, key: string = crypto.randomUUID()): Promise<MessageView> {
     const m = await this.write(`couldn't reply on #${id}`, () => this.team.reply(id, { text, ...(labels ? { labels } : {}), id: key }))

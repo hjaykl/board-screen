@@ -13,13 +13,13 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, repoProblem, type Config } from "../config"
 import type { History } from "../field"
-import { columnOf, family, parentCantMove, hisReview, projectOf, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
+import { columnOf, family, hisReview, projectOf, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
 import { stoppedQuestion } from "../resurrect"
 import { askedNote } from "../review"
 import { stuckText } from "../stuck"
 import { verdictMark } from "../events"
 import type { Store } from "../store"
-import type { Actions } from "../actions"
+import { noSubIssue, type Actions } from "../actions"
 import type { Watcher } from "../watch"
 import { BOLD, fit, t, wrap } from "./theme"
 import { command, forAgent, tooLong } from "../field"
@@ -37,7 +37,7 @@ import { useHomeSelection } from "./use-home"
 import { useLog } from "./use-log"
 import { useThreadFocus } from "./use-thread"
 import { TABS, type BoardView, type Mode, type Tab, type View } from "./view"
-import { PARENT, PROJECT, REPO, STATUS } from "../labels"
+import { PROJECT, REPO, STATUS } from "../labels"
 
 /** The split's panes, in rows of the body (what the project's head, the filter row, search and the
  *  filter picker leave): the board's column heads and a card, and the thread's state line, a message
@@ -199,12 +199,12 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     const s = from === "done" ? (dir > 0 ? "done" : "review") : nextStatus(from, dir)
     if (s !== from || from === "done") void moveTo(i, s)
   }
-  // Into Done asks first when the issue still waits on others, or its branch has work that isn't
-  // on main. Only a yes moves it (and drops what it waits on).
+  // What stops a move, or asks first, is Actions' (beforeMove), as `issue move` asks it: into Done asks
+  // when the issue still waits on others, or its branch has work that isn't on main. Only a yes moves
+  // it (and drops what it waits on).
   const moveTo = async (i: Issue, s: Status) => {
-    const parent = parentCantMove(i, s, kids)
-    if (parent) return setNote({ text: `${i.key} ${parent}`, bad: true })
-    const q = s === "done" && i.status !== "done" ? await actions.beforeDone(i, cwdFor(i), repoProblem(config, repoName(i))) : null
+    const q = await actions.beforeMove(i, s, cwdFor(i), repoProblem(config, repoName(i)))
+    if (q && "refused" in q) return setNote({ text: q.refused, bad: true })
     if (!q) return void actions.move(i, s, cwdFor(i)).then((moved) => {
       if (!moved) return // the watcher's error says why
       if (s === "todo" || s === "backlog") setNote({ text: watcher.startNote({ ...i, status: s }, true) })
@@ -289,7 +289,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   }
   // B: the picker for an issue's blockers. Each enter adds or removes one on the board at once.
   const startBlockers = (i: Issue) => {
-    if (i.status === "done" || i.status === "canceled") return setNote({ text: `${i.key} is ${i.status}: what it waits on can't change`, bad: true })
+    if (i.status === "done" || i.status === "canceled") return setNote({ text: `${i.key} is ${i.status}: what it waits on can't change`, bad: true }) // as changeNeeds says
     field.current?.blur()
     setBlocking({ id: i.id, query: "", at: 0 })
     setMode("blockers")
@@ -299,9 +299,9 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     const b = choices[blocking?.at ?? 0]
     if (!i || !b) return
     const has = i.needs.includes(b.id)
-    const why = await store.setNeeds(i.id, has ? i.needs.filter((n) => n !== b.id) : [...i.needs, b.id])
-    if (why) return setNote({ text: `${i.key} can't wait on ${b.key}: ${why}`, bad: true })
-    setNote({ text: has ? `${i.key} no longer waits on ${b.key}` : `${i.key} waits on ${b.key}` })
+    const r = await (has ? actions.changeNeeds(i, [], [b.id]) : actions.changeNeeds(i, [b.id]))
+    if ("refused" in r) return setNote({ text: r.refused, bad: true })
+    setNote({ text: r.text })
     blockField.current?.setText("")
     setBlocking((x) => x && { ...x, query: "", at: 0 })
   }
@@ -403,7 +403,8 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // c: a new issue; C: a sub-issue of `of`, which a done or canceled issue can't take (its work is
   // over: more is a follow-up issue). The form stays open, with the title, until the issue is made.
   const startNew = (of: Issue | null = null) => {
-    if (of && (of.status === "done" || of.status === "canceled")) return setNote({ text: `${of.key} is ${of.status === "done" ? "done" : "canceled"}: more work is a follow-up issue, not a sub-issue`, bad: true })
+    const no = of && noSubIssue(of)
+    if (no) return setNote({ text: no, bad: true })
     field.current?.blur()
     setSubOf(of?.id ?? null)
     setMode("new")
@@ -416,12 +417,12 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     clearErr() // the last try's
     const long = tooLong(title, "an issue's text")
     if (long) return setNote({ text: `not created: ${long}`, bad: true })
-    const make = async (team: Team, labels: Record<string, string>) => {
+    const make = async (team: Team, labels: Record<string, string>, parent: Issue | null = null) => {
       busy.current = true
       setNote({ text: "creating" })
       let made: Issue
       try {
-        made = await store.createIssue(team, title, labels)
+        made = await actions.create(title, { team, labels, parent })
       } catch (err) {
         return void setNote({ text: `not created: ${whyOf(err)}`, bad: true })
       } finally {
@@ -434,12 +435,9 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     }
     const parent = subOf ? (byId.get(subOf) ?? null) : null
     if (subOf) {
-      // A sub-issue: in its parent's team, labelled parent=<id> and with its parent's repo (so its
-      // agent works where the parent's branch is); its project comes from the parent. It waits in
-      // the backlog with a backlog parent.
+      // A sub-issue: Actions.create gives it its parent's team, repo and project.
       if (!parent) return setNote({ text: "its parent is gone from the board", bad: true })
-      const repo = repoOf(parent, byId)
-      const made = await make(parent.team, { [PARENT]: parent.id, ...(repo ? { [REPO]: repo } : {}), ...(parent.status === "backlog" ? { [STATUS]: "backlog" } : {}) })
+      const made = await make(parent.team, {}, parent)
       if (!made) return
       board.unfold(parent.id)
       board.select(made.id)

@@ -1,29 +1,50 @@
-// Jacob's actions on the screen (DEV-10480, out of src/watch.ts): assign, move, approve, message,
-// ask for changes, ask for a review, resurrect, a /command, go to an agent's tab, open the diff. Each
-// writes his own change to the board and, for anything that touches an agent, queues a request the
-// runner does (src/requests.ts). What the screen observes (agents' live state, the runner's health)
-// is the Watcher's, which these ask whether an agent runs and through which they say what went wrong.
+// Jacob's actions (DEV-10480, out of src/watch.ts): assign, move, what an issue waits on, a new
+// issue, edit, cancel, approve, message, ask for changes, ask for a review, resurrect, a /command, go
+// to an agent's tab, open the diff. Each writes his own change to the board and, for anything that
+// touches an agent, queues a request the runner does (src/requests.ts). The screen's keys call them,
+// and so does `issue` (src/issue-cmd.ts, DEV-334), so a change made from a shell is the same change
+// as the key's: a move to Done completes the task and clears up, as `>` does. What they need to know
+// of the agents (whether one runs) and where they say what went wrong is `Eyes`: the screen's Watcher,
+// or `issue`'s one look at the panes.
 
 import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { focus, mySession, hasTab } from "./agents"
+import { focus, mySession, hasTab, type AgentRow } from "./agents"
 import { verdictMark } from "./events"
 import { answered } from "./leftover"
-import { andList, branchOf, cantMove, hisReview, parentBranch, type Issue, type Status } from "./model"
+import { andList, branchOf, cantMove, hisReview, parentBranch, parentCantMove, repoOf, subIssues, type Issue, type Status, type Team } from "./model"
 import { enqueue } from "./requests"
-import { onWrite, parseResume } from "./resurrect"
+import { onWrite, parseResume, type Choice } from "./resurrect"
 import { cantReview, stageAfter, stagesOf } from "./review"
 import type { Store } from "./store"
-import type { Watcher } from "./watch"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
-import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KIND, KINDS, RESUME, REVIEW, REVIEW_BLOCK, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KIND, KINDS, PARENT, REPO, RESUME, REVIEW, REVIEW_BLOCK, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+
+/** What Actions asks of whoever watches the agents' panes, and where it says what went wrong: the
+ *  screen's Watcher (src/watch.ts), or `issue`'s one look (src/issue-main.ts), which prints it. */
+export type Eyes = {
+  say(why: string): void
+  /** Whether Rex listed the pane `block` on the last look. */
+  listed(block: string): boolean
+  /** Whether the issue's agent's pane is open. */
+  running(issue: Issue): boolean
+  agentRow(issue: Issue): AgentRow | null
+  /** What resurrecting the issue's agent offers (src/resurrect.ts). */
+  choice(issue: Issue): Choice
+  /** What to say of an issue just moved or assigned: whether its agent starts now (src/starting.ts). */
+  startNote(issue: Issue, moved?: boolean): string
+}
+
+/** What came of one of the actions that say it rather than through Eyes: the line to show, or why
+ *  nothing changed. */
+export type Outcome = { text: string } | { refused: string }
 
 export class Actions {
   constructor(
     private store: Store,
-    private watcher: Watcher,
+    private watcher: Eyes,
     private rex: HunkDeps = { mySession, hasTab, hunkOpen: "hunk-open" },
   ) {}
 
@@ -165,6 +186,70 @@ export class Actions {
     return true
   }
 
+  /** What stands before moving an issue to `status` (the screen's < > and /move, `issue move`): why
+ *  it can't (a done or canceled issue; a parent, whose column its sub-issues decide, DEV-10063), or a
+ *  question a yes answers (into Done: beforeDone), or null when it moves now. `repo` and `noRepo`
+ *  are beforeDone's. */
+  async beforeMove(issue: Issue, status: Status, repo: string, noRepo: string | null = null): Promise<{ refused: string } | { question: string; drop: string[] } | null> {
+    if (issue.status === "canceled") return { refused: `${issue.key} is canceled: it moves no further` }
+    const why = cantMove(issue.status, status) ?? parentCantMove(issue, status, subIssues(this.store.issues()))
+    if (why) return { refused: `${issue.key} ${why}` }
+    return status === "done" && issue.status !== "done" ? this.beforeDone(issue, repo, noRepo) : null
+  }
+
+  /** Changes what an issue waits on (B, `issue needs`): adds `add` and takes off `remove`, task IDs.
+   *  A done or canceled issue's can't change; the board refuses a cycle and a task someone holds. */
+  async changeNeeds(issue: Issue, add: string[], remove: string[] = []): Promise<Outcome> {
+    if (issue.status === "done" || issue.status === "canceled") return { refused: `${issue.key} is ${issue.status}: what it waits on can't change` }
+    const keys = (ids: string[]) => andList(ids.map((n) => this.store.keyOf(n)))
+    const needs = [...issue.needs.filter((n) => !remove.includes(n)), ...add.filter((n) => !issue.needs.includes(n))]
+    const why = await this.store.setNeeds(issue.id, needs)
+    if (why) return { refused: add.length + remove.length === 1 ? `${issue.key} can't wait on ${keys([...add, ...remove])}: ${why}` : `what ${issue.key} waits on didn't change: ${why}` }
+    const said = [...(add.length ? [`waits on ${keys(add)}`] : []), ...(remove.length ? [`no longer waits on ${keys(remove)}`] : [])]
+    return { text: `${issue.key} ${said.join(", and ")}` }
+  }
+
+  /** Makes an issue (c, C, `issue new`), in Todo unless `labels` say. `parent`: a sub-issue of it,
+   *  in its team, labelled parent=<id> and with its repo (so its agent works where the parent's
+   *  branch is), its project coming from the parent, waiting in Backlog with a Backlog parent. A done
+   *  or canceled parent takes none (noSubIssue). `needs`: task IDs it waits on. Throws a WriteError
+   *  when the board doesn't take it. */
+  async create(title: string, o: { team: Team; labels?: Record<string, string>; parent?: Issue | null; needs?: string[] }): Promise<Issue> {
+    const p = o.parent
+    const why = p ? noSubIssue(p) : null
+    if (why) throw new Error(why)
+    const repo = p ? repoOf(p, new Map(this.store.issues().map((i) => [i.id, i]))) : null
+    const labels = p ? { ...o.labels, [PARENT]: p.id, ...(repo ? { [REPO]: repo } : {}), ...(p.status === "backlog" ? { [STATUS]: "backlog" } : {}) } : (o.labels ?? {})
+    return this.store.createIssue(p ? p.team : o.team, title, labels, o.needs?.length ? { needs: o.needs } : {})
+  }
+
+  /** Changes an issue's title or description (`issue edit`): its task's text, first line the title. */
+  async edit(issue: Issue, o: { title?: string; body?: string }): Promise<Outcome> {
+    const title = (o.title ?? issue.title).trim()
+    const body = (o.body ?? issue.body).trim()
+    if (!title) return { refused: `${issue.key} needs a title` }
+    try {
+      await this.store.edit(issue.id, body ? `${title}\n\n${body}` : title)
+    } catch (err) {
+      return { refused: `${issue.key} didn't change: ${whyOf(err)}` }
+    }
+    return { text: `${issue.key} is now: ${title}` }
+  }
+
+  /** Cancels an issue (`issue cancel`): its task is canceled, so it never completes, and what waits on
+   *  it keeps waiting (the board's rule) until Jacob drops that need. Its agent's tab is closed by the
+   *  runner's clear-up of canceled issues (src/runner/clear-up.ts, DEV-10407); its branch stays. */
+  async cancel(issue: Issue, reason = "canceled"): Promise<Outcome> {
+    if (issue.status === "done" || issue.status === "canceled") return { refused: `${issue.key} is ${issue.status}: there's nothing to cancel` }
+    try {
+      await this.store.cancel(issue.id, reason)
+    } catch (err) {
+      return { refused: `${issue.key} isn't canceled: ${whyOf(err)}` }
+    }
+    const waiting = this.store.dependents(issue.id)
+    return { text: `canceled ${issue.key}${waiting.length ? `; ${andList(waiting.map((n) => this.store.keyOf(n)))} still wait${waiting.length === 1 ? "s" : ""} on it` : ""}` }
+  }
+
   /** What stands in the way of moving an issue to Done, as a question for Jacob, and the needs a
    *  yes drops: its task still waits on others (DEV-15 still waits on DEV-12), or its branch has
    *  commits that aren't on main, so its work would be left on a branch nobody looks at. Null when
@@ -301,6 +386,10 @@ export class Actions {
     await focus(row).catch((err) => this.watcher.say((err as Error).message))
   }
 }
+
+/** Why `of` can't take a sub-issue, or null when it can: a done or canceled issue's work is over,
+ *  so more is a follow-up issue (C, `issue new --parent`). */
+export const noSubIssue = (of: Issue): string | null => (of.status === "done" || of.status === "canceled" ? `${of.key} is ${of.status === "done" ? "done" : "canceled"}: more work is a follow-up issue, not a sub-issue` : null)
 
 /** What became of a message to an issue's agent: sent; its tab closed (the screen asks what to do);
  *  a Done issue's agent being resurrected (DEV-828); the board didn't take it, and why, so nothing

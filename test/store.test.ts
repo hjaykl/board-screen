@@ -89,6 +89,27 @@ for (const [name, world] of Object.entries(boards))
       expect(await w.store.setNeeds("404", [])).toContain("not found")
     })
 
+    test("canceling a task: canceled at once, what waits on it keeps waiting, and a finished one is refused (DEV-334)", async () => {
+      const w = world()
+      const a = await make(w, "a")
+      const b = await make(w, "b", {}, [a])
+      await w.store.cancel(a, "not needed")
+      expect(w.store.find(a)?.status).toBe("canceled")
+      expect(w.store.taskState(b)).toBe("waiting")
+      expect(w.store.openNeeds(b)).toEqual([a])
+      const again = await w.store.cancel(a, "twice").catch((e) => e)
+      expect(again.message).toStartWith(`couldn't cancel #${a}: `)
+    })
+
+    test("editing an issue's text changes its title and description here and on the board (DEV-334)", async () => {
+      const w = world()
+      const a = await make(w, "Old\n\nOld text", { status: "todo" })
+      await w.store.edit(a, "New\n\nNew text")
+      expect(w.store.find(a)).toMatchObject({ title: "New", body: "New text", status: "todo" })
+      expect((await w.team.thread(a)).message.text).toBe("New\n\nNew text")
+      expect((await w.store.edit("404", "x").catch((e) => e)).message).toStartWith("couldn't edit #404: ")
+    })
+
     test("a label shows at once, before the board answers, and is on the board after", async () => {
       const w = world()
       const a = await make(w, "a", { waiting: "you", agent: "claude" })

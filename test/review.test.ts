@@ -426,6 +426,27 @@ test("with every stage off, a hand-off lands it and it goes to Done", async () =
   expect(head("main")).toBe(head("issue-9"))
 })
 
+test("with both stages off and pull requests on, a turn that handed off ends with its pull request, not Jacob", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, config } = setup()
+  store.settings({ "review.agent": "off", "review.you": "off", prs: "on" })
+  const runner = new Runner(store, config, dir, undefined, rex)
+  store.relabel("9", { "turn.at": new Date().toISOString() })
+  rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "s4" }, dir)
+  await runner.tick()
+  expect(store.dev9).toMatchObject({ status: "review", review: "pr" })
+  rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
+  answers["block:w"] = "Handed off."
+  await runner.tick()
+  await until(() => !store.dev9["turn.at"])
+  expect(store.posted.some((p) => p.text === "Handed off.")).toBe(true)
+  expect(store.dev9).toMatchObject({ status: "review", review: "pr" })
+  expect(store.dev9.waiting).toBeUndefined() // the card shows ◇ PR, not ● you
+  expect(calls.spawn).toHaveLength(0)
+})
+
 test("an R review that asks for changes stays Jacob's through its fix round, even with every stage off", async () => {
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")

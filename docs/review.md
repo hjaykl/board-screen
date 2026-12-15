@@ -76,6 +76,9 @@ project's root as `prs`, and `review=team` on an issue as `review=pr`. Nothing i
 Landing without Jacob waits while the worker is still in a turn (the one it handed off in), so its
 reply is posted before Done closes its tab and nothing is committed while the branch lands
 (`review=handoff`, `◌ to merge`); it lands when that turn ends, or when its tab closes.
+Going to a pull request doesn't wait: a worker that handed off mid-turn is at `review=pr` at
+once, and when that turn ends its reply is posted and it stays there, not waiting for Jacob
+(DEV-12775).
 
 Only an approval moves past the reviewer: changes after its last round, no clear verdict, or a
 reviewer that can't start still come to Jacob, as does a landing that fails for reasons that aren't

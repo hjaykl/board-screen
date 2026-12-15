@@ -101,9 +101,10 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
     }
   }
   if (moved()) return
-  // Handed off during the turn, and a reviewer has it now: not Jacob's move yet.
+  // Handed off during the turn, and a reviewer or its pull request has it now (review=pr, with
+  // pull requests on and both review stages off: DEV-12775): not Jacob's move yet.
   const stage = c.store.labelOf(issue.id, REVIEW)
-  if (stage === "agent") return c.store.label(issue.id, {}, [TURN])
+  if (stage === "agent" || stage === "pr") return c.store.label(issue.id, {}, [TURN])
   if (stage === "handoff") return landWaiting(c, issue)
   // The answer to a reviewer's approval note (DEV-10407): in the thread, but nothing new for
   // Jacob. The issue waits for him as it did (his review), not as for a reply.

@@ -26,6 +26,21 @@ test("the repo's .board/worktree-setup runs in the worktree, with BOARD_REPO and
   expect(readFileSync(log, "utf8")).toBe(r!.output)
 })
 
+test("a hook never sees the runner's board secret, address or state folder, only its own BOARD_*", async () => {
+  const dir = temp("hook")
+  const set = { BOARD_TOKEN: "secret", BOARD_URL: "https://board", BOARD_CALLER: "jacob", BOARD_SCREEN_STATE: "/state", BOARD_RUNNER_SESSION: "s" }
+  const was = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]))
+  Object.assign(process.env, set)
+  try {
+    const r = await runHook("worktree created", { cwd: dir, repo: "/main", env: { BOARD_BRANCH: "b" }, configured: { worktreeSetup: "env | grep '^BOARD_' | sort" }, log: join(dir, "l.log") })
+    expect(r!.code).toBe(0)
+    expect(r!.output.split("\n").slice(1).filter(Boolean)).toEqual(["BOARD_BRANCH=b", "BOARD_EVENT=worktree created", "BOARD_REPO=/main"])
+  } finally {
+    for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]
+    else process.env[k] = v
+  }
+})
+
 test("a script that isn't executable still runs, with sh", async () => {
   const dir = temp("hook")
   mkdirSync(join(dir, ".board"))

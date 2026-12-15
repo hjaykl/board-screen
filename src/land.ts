@@ -7,6 +7,7 @@
 import { execFile } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { withoutBoard } from "./hooks"
 import * as worktrees from "./worktrees"
 
 export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push"
@@ -137,8 +138,7 @@ export async function land(o: { repo: string; branch: string; push: boolean; tes
   // and without the runner's board address and secret: a test never reaches the real board.
   const test = o.test === "none" ? null : (o.test ?? testCommand(dir))
   if (test) {
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, CI: "1" }
-    for (const k of Object.keys(env)) if (k.startsWith("BOARD_")) delete env[k]
+    const env = withoutBoard({ ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, CI: "1" })
     const r = await run("sh", ["-c", test], dir, { timeout: o.testTimeout ?? 15 * 60000, env })
     if (r.code !== 0) throw new LandError("tests", `the tests failed on ${branch} rebased onto ${base} (\`${test}\`)`, r.out)
   }

@@ -4,7 +4,9 @@
 //
 // A hook is a script in the repo, .board/<file> (committed, so it travels with the repo), run in the
 // folder the event is about with BOARD_REPO (the repo's main checkout), BOARD_EVENT and the event's
-// own variables set. Failing that, a shell command on the repo's entry in the config (repos: { name:
+// own variables set, and none of the runner's other BOARD_* (its board address and secret, its state
+// folder): what runs there is the repo's, from the branch, and its dependencies' install scripts
+// (DEV-10156). Failing that, a shell command on the repo's entry in the config (repos: { name:
 // { path, <key> } }) for repos that can't carry the file. Neither: nothing runs. Its output goes to a
 // log in the state folder. More events (ready, approved, done, merged: DEV-190) are more rows in
 // HOOKS, run the same way.
@@ -40,9 +42,19 @@ function executable(path: string) {
   }
 }
 
+/** `env` without any BOARD_* variable: the runner's board address and secret (BOARD_URL, BOARD_TOKEN,
+ *  BOARD_CALLER) and the screen's own (BOARD_SCREEN_*, BOARD_RUNNER_*), which nothing the runner
+ *  starts for a repo (its hooks, its tests) may see. */
+export function withoutBoard(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out = { ...env }
+  for (const k of Object.keys(out)) if (k.startsWith("BOARD_")) delete out[k]
+  return out
+}
+
 export type HookRun = { source: string; code: number; log: string; output: string }
 
-/** Runs a hook, if the repo has one, in `cwd` with `env` added, its output (both streams) to the
+/** Runs a hook, if the repo has one, in `cwd` with `env` added to the runner's environment less its
+ *  BOARD_* (`withoutBoard`), its output (both streams) to the
  *  file `log`. Null when there's nothing to run. `code` is non-zero when it failed or ran past
  *  `timeout` (then `output`, the log, says so at its end). */
 export async function runHook(
@@ -58,7 +70,7 @@ export async function runHook(
   const code = await new Promise<number>((resolve) => {
     const child = spawn(found.cmd[0]!, found.cmd.slice(1), {
       cwd: o.cwd,
-      env: { ...process.env, ...o.env, BOARD_REPO: o.repo, BOARD_EVENT: hook },
+      env: { ...withoutBoard(process.env), ...o.env, BOARD_REPO: o.repo, BOARD_EVENT: hook },
       stdio: ["ignore", fd, fd],
     })
     let late = false

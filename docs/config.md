@@ -31,7 +31,8 @@ its tasks.
 
 Each issue's agent works in its own worktree, and a new worktree has no packages. A repo says how
 to set one up in `.board/worktree-setup` (committed, so it travels with the repo): it runs in the
-new worktree, with `BOARD_REPO` (the main checkout) and `BOARD_BRANCH` set, after the worktree is
+new worktree, with `BOARD_REPO` (the main checkout) and `BOARD_BRANCH` set and none of the runner's other
+`BOARD_*` (its board secret and address, its state folder: an install script never sees them), after the worktree is
 made and before the agent (or reviewer) starts. A repo without one can name a shell command as
 `worktreeSetup` on its entry in `repos`; with neither, nothing runs. Its output goes to
 `<state>/worktrees/<repo>/<branch>.log`. If it fails, the agent doesn't start and the issue's

@@ -186,6 +186,21 @@ test("a thread's bottom line fits 80 columns and ends in ? keys (DEV-10579)", as
   }
 })
 
+test("Home's and the board's bottom lines fit 80 columns and end in ? keys (DEV-12017)", async () => {
+  const lines: [string[], RegExp][] = [
+    [[], /j\/k move · enter open · a approve · gd diff · b board · c new issue · \? keys\s*$/],
+    [["b"], /h\/j\/k\/l move · enter open · s split · c new · A assign · < > move · \? keys\s*$/],
+    [["b", "s"], /h\/j\/k\/l move · enter open · tab thread · s zoom · A assign · < > move · \? keys\s*$/],
+    [["b", "]"], /j\/k move · enter open · s split · c new · A assign · > to todo · \? keys\s*$/],
+    [["b", "]", "s"], /j\/k move · enter open · tab thread · s zoom · A assign · > to todo · \? keys\s*$/],
+  ]
+  for (const [keys, line] of lines) {
+    const f = await frame(80, 24, keys)
+    expect(f).toMatch(line)
+    expect(f).not.toContain("…\n")
+  }
+})
+
 // ? at 40 and 60 columns: the / row's commands were one sentence, and word wrap broke a name after
 // its slash (`/review /` then `changes`). Each is a row of its own now, its name whole.
 for (const w of [40, 60])

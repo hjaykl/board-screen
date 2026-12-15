@@ -101,7 +101,7 @@ export const KEYS = [
       { id: "filter", label: "f", does: "filter by team, project, repo", hint: "f filter", keys: { f: "filter" } },
       { id: "split", label: "s", does: "the stacked split: board above, thread below", on: "boardview", hint: ({ split }) => (split ? "s zoom" : "s split"), keys: { s: "split" } },
       { id: "panes", label: "tab", does: "switch between the split's panes", on: "boardview", hint: ({ split }) => (split ? "tab thread" : null), keys: { tab: "panes" } },
-      { id: "board.new", label: "c", does: "new issue (in the Backlog tab, a backlog issue)", hint: "c new", keys: { c: "newIssue" } },
+      { id: "board.new", label: "c", does: "new issue (in the Backlog tab, a backlog issue)", hint: ({ split }) => (split ? null : "c new"), keys: { c: "newIssue" } },
       { id: "fold", label: "zo zc za", does: "open, close, toggle a parent's sub-issues", hint: "za fold", keys: { zo: "foldOpen", zc: "foldClose", za: "foldToggle" } },
       { label: "zR zM", does: "open all, close all", keys: { zR: "foldAll", zM: "foldNone" } },
     ],
@@ -333,9 +333,10 @@ export function press(maps: readonly MapName[], key: KeyEvent, pending: string):
 // ---- the bottom line
 
 // Each line's hints, in order: a row's `id`, or words that name no key. A line fits 80 columns and
-// ends in `? keys` where `?` works, since Help lists every key at any size (DEV-1255, DEV-10579).
+// ends in `? keys` where `?` works, since Help lists every key at any size (DEV-1255, DEV-10579,
+// DEV-12017).
 const LINES: Record<Line, readonly (string | { say: string })[]> = {
-  home: ["home.move", "home.open", "approve", "diff", "board", "search", "home.new", "todo.new", "help", "quit"],
+  home: ["home.move", "home.open", "approve", "diff", "board", "home.new", "help"],
   // On a to-do's row (DEV-160): it has no issue keys, and x finishes it.
   "home.todo": ["home.move", "todo.done", "home.open", "todo.new", "todo.all", "help", "quit"],
   // A thread's: the few keys its issue's state calls for, ? keys for the rest (DEV-10160).
@@ -345,8 +346,10 @@ const LINES: Record<Line, readonly (string | { say: string })[]> = {
   "thread.done": ["write", "copy", "scroll", "step", "help"],
   "thread.relation": ["relations", "thread.enter", "back"],
   "thread.other": ["write", "assign", "scroll", "relations", "step", "help"],
-  board: ["board.move", "board.open", "fold", "search", "filter", "tabs", "panes", "split", "board.new", "sub", "assign", "move", "help"],
-  backlog: ["board.move", "board.open", "fold", "search", "filter", "tabs", "panes", "split", "board.new", "sub", "assign", "move", "help"],
+  // A board's: moving, the split, and what a card is for; search, filter, tabs and folds are in Help
+  // (DEV-12017). In the split, tab thread and s zoom take c new's room.
+  board: ["board.move", "board.open", "panes", "split", "board.new", "assign", "move", "help"],
+  backlog: ["board.move", "board.open", "panes", "split", "board.new", "assign", "move", "help"],
   insert: ["send", "history", "mention", "command", "editor", "stop"],
   changes: [{ say: "write what to change" }, "send", "editor", "stop"],
   new: ["new.create", "new.cancel"],

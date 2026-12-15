@@ -22,9 +22,9 @@ test("the hints say what they said before the table", () => {
   const home = { kind: "home" } as const
   const board = { kind: "board", project: null, tab: "board" } as const
   const backlog = { kind: "board", project: null, tab: "backlog" } as const
-  expect(hints(home, "normal", false, false)).toBe("j/k move · enter open · a approve · gd diff · b board · / search · c new issue · t to-do · ? keys · q quit")
-  expect(hints(board, "normal", false, false)).toBe("h/j/k/l move · enter open · za fold · / search · f filter · [ ] tabs · s split · c new · C sub-issue · A assign · < > move · ? keys")
-  expect(hints(backlog, "normal", true, false)).toBe("j/k move · enter open · za fold · / search · f filter · [ ] tabs · tab thread · s zoom · c new · C sub-issue · A assign · > to todo · ? keys")
+  expect(hints(home, "normal", false, false)).toBe("j/k move · enter open · a approve · gd diff · b board · c new issue · ? keys")
+  expect(hints(board, "normal", false, false)).toBe("h/j/k/l move · enter open · s split · c new · A assign · < > move · ? keys")
+  expect(hints(backlog, "normal", true, false)).toBe("j/k move · enter open · tab thread · s zoom · A assign · > to todo · ? keys")
   expect(hints(board, "normal", true, true)).toBe("i write · A assign · j/k scroll · r relations · ? keys")
   expect(hints(board, "insert", false, false, true)).toBe("write what to change · enter sends it (back to In Progress) · ctrl+g editor · esc cancel")
   expect(hints(board, "insert", false, false)).toBe("enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing")

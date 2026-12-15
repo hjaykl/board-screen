@@ -97,6 +97,11 @@ export class Watcher {
 
   private blockOf = (issue: Issue) => this.store.labelOf(issue.id, "rex.block")
 
+  /** Takes `rows` as the panes Rex lists, as a look does first, without asking Rex: for tests. */
+  see(rows: AgentRow[]) {
+    this.rows = new Map(rows.map((r) => [r.block_id, r]))
+  }
+
   /** Whether Rex listed a pane `block` on the last look. */
   listed = (block: string) => this.rows.has(block)
   /** Whether the issue's agent's pane is open: the screen asks whether an unlisted /command with

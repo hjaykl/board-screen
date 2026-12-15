@@ -46,7 +46,7 @@ function talking(labels: Labels) {
   const state = mkdtempSync(join(tmpdir(), "board-screen-test-"))
   process.env.BOARD_SCREEN_STATE = state
   const w = world({ "rex.block": "b1", ...labels })
-  ;(w.watcher as unknown as { rows: Map<string, unknown> }).rows.set("b1", { block_id: "b1" })
+  w.watcher.see([{ block_id: "b1", session_id: "s", state: "idle", agent: "claude" }])
   const sent = () => {
     const q = join(state, "queue")
     if (!existsSync(q)) return []
@@ -221,7 +221,7 @@ test("a turn that ends leaves the issue not working", async () => {
     answer: async () => "Done: the fix is in.",
   })
   const watcher = new Watcher(store)
-  const see = () => ((watcher as unknown as { rows: Map<string, AgentRow> }).rows = new Map(rows.map((r) => [r.block_id, r])))
+  const see = () => watcher.see(rows)
   await runner.tick()
   see()
   expect(watcher.working().has("9")).toBe(true)

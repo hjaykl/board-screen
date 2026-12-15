@@ -78,7 +78,7 @@ what the runner loads (`src/`, `bin/`, `rex/`, the package files; not `src/ui/`,
 `src/watch.ts`, `src/actions.ts`). A module the runner imports must not import from the screen's side;
 `test/update.test.ts` walks the imports and fails if one does. A runner that crashes on your code
 fails its trial and the old one carries on, but a runner that runs and misbehaves does not, so
-changes to `src/runner.ts`, `src/start.ts`, `src/update.ts` and `src/supervise.ts` deserve a test
+changes to `src/runner.ts`, `src/runner/`, `src/start.ts`, `src/update.ts` and `src/supervise.ts` deserve a test
 for the failure path, not only the happy one.
 
 **The `work` channel.** Never read, write or name it in config, tests or scripts: another
@@ -95,8 +95,8 @@ needs something there, say so in your hand-off.
 | --- | --- | --- |
 | a rule (when something starts, ends, counts as stuck; where a verdict goes) | a pure module: `starting`, `turns`, `stuck`, `review`, `approval`, `resurrect`, `leftover`, `model` | that module's own test, with plain values |
 | words the runner posts or tells an agent | `notes.ts`, `review.ts`, `starting.ts`, `resurrect.ts`, `stuck.ts` (pure) | the same |
-| how the runner acts on a rule | `src/runner.ts`, calling the pure module | a runner test over `FakeStore` (`test/fakes.ts`) and `RunnerDeps` |
-| a new request from the screen or `issue` | `Request` in `src/requests.ts`, `Runner.handle`, then `src/actions.ts` or `src/issue-main.ts` | `test/runner.test.ts`, `test/issue.test.ts` |
+| how the runner acts on a rule | the concern's module in `src/runner/` (`turns`, `reviews`, `landing`, `starts`, …), calling the pure module; `src/runner.ts` only for the look and the queue | a runner test over `FakeStore` (`test/fakes.ts`) and `RunnerDeps`, driven by `runner.look(rows)` |
+| a new request from the screen or `issue` | `Request` in `src/requests.ts`, `Runner.handle` (an agent's: `src/runner/agent-requests.ts`), then `src/actions.ts` or `src/issue-main.ts` | `test/runner.test.ts`, `test/issue.test.ts` |
 | a new label or reply kind | where it is written, and the table in `docs/board.md` | |
 | a state file | `src/requests.ts` (a reader and a writer), and the list in `docs/architecture.md` | `test/start.test.ts` |
 | git | `src/git.ts` (`git()`), `src/worktrees.ts`, `src/land.ts` | real git in a temporary repo |
@@ -116,8 +116,10 @@ needs something there, say so in your hand-off.
 - **An error is said once, where he will see it.** The runner's `fail()` puts it in the heartbeat
   (the screen's top line) and its tab; a failure about one issue also goes in that issue's thread.
   Don't swallow one, and don't retry for ever something that can't succeed.
-- **Small files with one job.** `runner.ts` and `ui/app.tsx` are already too large (filed): add a
-  module beside them rather than another method or another piece of state.
+- **Small files with one job.** `ui/app.tsx` is already too large (filed): add a module beside it
+  rather than another piece of state. The runner is a core and a module per concern (`src/runner/`,
+  DEV-10480): a new concern is a new module of functions of the context, not a method on `Runner`;
+  work in flight it must track goes on the context, beside the other maps.
 - **TypeScript, strict.** `any` only where someone else's JSON is parsed (a transcript line), never
   for the repo's own types. Exports are for other modules: don't export what only its own file uses.
 - **No new dependencies** without saying why in the hand-off. The repo runs on its own Bun

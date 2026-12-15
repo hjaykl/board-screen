@@ -37,7 +37,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **Screen** | `src/main.tsx`, `src/ui/`, `src/watch.ts`, `src/actions.ts` | The App holds where Jacob is and what each key does; which key does what, where, is the table in `keys.ts`, which Help, the hints and the README's Keys table come from; `home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` draw the views. The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version. `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests. |
 | **Store** | `src/store.ts`, `src/model.ts` | The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `setNeeds`, `completeTask`). `model.ts` turns messages into issues, projects and Needs-you rows (pure). |
 | **Queue** | `src/requests.ts` | Files in the state folder: `queue/` (what the screen and agents ask), `answers/` (what the runner tells an agent's `issue`), the lock, the heartbeat. |
-| **Runner** | `src/runner.ts`, `src/runner-main.ts` | One class that looks once a second: lists the panes, ends turns and posts replies, judges agents stuck, completes Done issues, starts waiting agents, moves reviews on, then works through the queue. |
+| **Runner** | `src/runner.ts`, `src/runner/`, `src/runner-main.ts` | Looks once a second: lists the panes, ends turns and posts replies, judges agents stuck, completes Done issues, starts waiting agents, moves reviews on, then works through the queue. `runner.ts` is the core (the look, the queue); each concern is a module of `src/runner/` (`turns`, `stuck`, `done`, `starts`, `reviews`, `landing`, `resurrect`, `agent-requests`, `messages`, `worktree`, `clear-up`), functions of the context they share (`context.ts`: the store, Rex, the agents listed, the work in flight). |
 | **Starting** | `src/starting.ts` | When an issue's agent may start (Todo, assigned, unblocked, under the project's limit), what the status line says, and the brief (pure). |
 | **Agents** | `src/agents.ts`, `src/deliver.ts`, `rex/*.lua` | Rex: list panes, open a tab, close it, focus it, read a pane's last reply and live steps. `deliver.ts` sends one message at a time per pane and checks it arrived. |
 | **Worktrees** | `src/worktrees.ts`, `src/git.ts` | An issue's git worktree on `issue-<n>`: made, reused, removed; its diff's size. |
@@ -78,17 +78,18 @@ agent, a failed landing, a stage turned off) are in [agents.md](agents.md) and [
 
 ### The runner's look
 
-Once a second (`Runner.tick`), in this order, each step reading the board and the list of panes:
+Once a second (`Runner.tick`), in this order, each step reading the board and the list of panes (each
+step is a function of `src/runner/<module>`, named here):
 
-1. `keepResume`: copy each agent's resume record onto its issue, since Rex forgets it when the pane closes.
-2. `turns`: start and end turns; post the replies of ended ones.
-3. `stuck`, `unstick`: judge agents stuck, and clear the mark when they move on.
-4. `settle`: complete the task of every issue in Done.
-5. `autostart`: start the agents that may start.
-6. `reviews`: read finished reviewers' verdicts and move their issues on.
-7. `catchUp`: send a brought-back agent what Jacob wrote while it came back.
-8. the queue: each request in order, deleted once handled.
-9. `clearLeftover`: clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
+1. `keepResume` (`turns.ts`): copy each agent's resume record onto its issue, since Rex forgets it when the pane closes.
+2. `turns` (`turns.ts`): start and end turns; post the replies of ended ones.
+3. `stuck` (`stuck.ts`): judge agents stuck, and clear the mark when they move on; `unstick` (`landing.ts`): free a landing a restart cut off.
+4. `settle` (`done.ts`): complete the task of every issue in Done.
+5. `autostart` (`starts.ts`): start the agents that may start.
+6. `reviews` (`reviews.ts`): read finished reviewers' verdicts and move their issues on.
+7. `catchUp` (`resurrect.ts`): send a brought-back agent what Jacob wrote while it came back.
+8. the queue: each request in order (`Runner.handle`), deleted once handled.
+9. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
 
 Then it writes its heartbeat (`runner.json`) with its latest error, which the screen shows. Slow
 work (a start, a landing, a delivery) runs in the background and is tracked in the runner's maps,
@@ -200,7 +201,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `agents.test.ts` | an agent's session file and live steps, from transcripts as Claude Code and pi write them |
 | `issue-cli.test.ts` | `bin/issue` as a process, against a runner over the fake board |
 | `writes.test.ts` | a write the board doesn't take: which are for good, trying again, taking a label back, and what the runner does |
-| `runner.test.ts` | turns, the queue, the lock, picking a Rex session |
+| `runner.test.ts` | turns, the queue, the lock, picking a Rex session. Runner tests drive a look with `look(rows, now)` (or take the agents with `see(rows)` and call one step), never the runner's privates |
 | `review.test.ts`, `hooks.test.ts`, `done.test.ts`, `issue.test.ts` | the runner end to end over the fake board and fake Rex (`RunnerDeps`): reviews; worktree setup; Done and clear-up; `issue thread|new` |
 | `approval.test.ts` | an approval standing through a fix, the runner end to end with real git |
 | `land.test.ts`, `worktrees.test.ts` | landing and worktrees, with real git in temporary repos |

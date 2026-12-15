@@ -1,6 +1,6 @@
 # The runner
 
-Everything that should happen with the screen closed is the runner's (`src/runner.ts`; started and stopped by `src/start.ts`): noticing a
+Everything that should happen with the screen closed is the runner's (`src/runner.ts` and a module per concern in `src/runner/`; started and stopped by `src/start.ts`): noticing a
 turn ended, posting the reply, `waiting=you`, judging agents stuck, starting agents, sending them messages and commands,
 handing an issue to review when its agent runs `issue ready` (to the project's first stage that's on), running the reviewer, landing an
 approved issue, and, at done, completing the issue's task and clearing up (again later, when something couldn't go: [agents.md](agents.md#a-clear-up-thats-refused)). The screen is only the view: once a second it lists

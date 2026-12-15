@@ -31,7 +31,7 @@ async function screen(o: { running?: boolean; width?: number } = {}) {
   const refuse = (why: string | null) => (store.board.refuse("create", why), store.board.refuse("reply", why))
   refuse("no answer")
   const watcher = new Watcher(store)
-  if (o.running) (watcher as any).rows = new Map(["b3", "b4"].map((b) => [b, { block_id: b, session_id: "s", agent: "claude", state: "idle" }]))
+  if (o.running) watcher.see(["b3", "b4"].map((b) => ({ block_id: b, session_id: "s", agent: "claude", state: "idle" })))
   const history = new History(null)
   const s = await testRender(<App store={store} watcher={watcher} actions={new Actions(store, watcher)} config={config} history={history} />, { width: o.width ?? 120, height: 20 })
   const settle = async () => {

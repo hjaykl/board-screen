@@ -23,7 +23,7 @@ import type { Store } from "./store"
 import { todoDoneText, todoWaiters, type Todo } from "./todos"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
-import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KEEPER_AT, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, MILESTONE, ORDER, PARENT, TARGET, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+import { AGENT, APPROVED_HEAD, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KEEPER_AT, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, MILESTONE, ORDER, PARENT, TARGET, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
 
 /** What Actions asks of whoever watches the agents' panes, and where it says what went wrong: the
  *  screen's Watcher (src/watch.ts), or `issue`'s one look (src/issue-main.ts), which prints it. */
@@ -185,7 +185,7 @@ export class Actions {
   async review(issue: Issue, repo: string): Promise<boolean> {
     const no = (why: string) => (this.watcher.say(why), false)
     const block = this.store.labelOf(issue.id, REVIEW_BLOCK)
-    if (issue.approved) {
+    if (this.approvalKept(issue)) {
       try {
         await this.store.label(issue.id, {}, APPROVED_LABELS)
       } catch (err) {
@@ -466,13 +466,20 @@ export class Actions {
     const due = waited ? [REVIEW_DUE, ...(this.store.labelOf(issue.id, REVIEW) === "agent" && this.store.labelOf(issue.id, REVIEW_BLOCK) === null ? [REVIEW, REVIEW_ASKED] : [])] : []
     const unset = [...(status === "done" ? [...WAITING_LABELS, REVIEW, REVIEW_FIX] : status === "todo" ? [START] : []), ...due]
     try {
-      await this.store.label(issue.id, { [STATUS]: status }, [...unset, ...(issue.approved ? APPROVED_LABELS : [])])
+      await this.store.label(issue.id, { [STATUS]: status }, [...unset, ...(this.approvalKept(issue) ? APPROVED_LABELS : [])])
     } catch (err) {
       return no(`${issue.key} stays where it is: ${whyOf(err)}`)
     }
     const leftover = this.blockOf(issue) || this.store.labelOf(issue.id, BRANCH) || this.store.labelOf(issue.id, REVIEW_BLOCK)
     if (status === "done" && leftover) enqueue({ kind: "clearUp", issue: issue.id, repo })
     return true
+  }
+
+  /** Whether the issue keeps an approval that what Jacob does takes back: his own standing through a
+   *  fix (src/approval.ts), or what a failed rebase kept of the reviewer's for a lighter review of
+   *  the worker's rebase (approved.head, DEV-14231). */
+  private approvalKept(issue: Issue): boolean {
+    return !!issue.approved || this.store.labelOf(issue.id, APPROVED_HEAD) !== null
   }
 
   /** Jacob's message: onto the board, then (by the runner) to the issue's agent if it has one, as
@@ -505,14 +512,15 @@ export class Actions {
       return { refused: whyOf(err) }
     }
     const block = this.blockOf(issue)
-    const back = issue.approved ? APPROVED_LABELS : []
+    const kept = this.approvalKept(issue)
+    const back = kept ? APPROVED_LABELS : []
     // His words are on the board, so the agent gets them whether or not the labels follow.
     const label = (set: Record<string, string>, unset: readonly Label[]) => this.store.label(issue.id, set, unset).catch((err) => this.watcher.say(`your message is on the board, but ${issue.key}'s labels didn't change: ${whyOf(err)}`))
     const due = this.store.labelOf(issue.id, REVIEW_DUE) !== null ? [REVIEW_DUE] : [] // a review waiting for room no longer does (DEV-13287)
     if (changes) await label({ [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, ...due, ...WAITING_LABELS, ...back])
     // Writing to a Done issue's agent is being there too: its tab doesn't go for being quiet now.
     else if (issue.status === "done" && block) await label({ [SEEN]: new Date().toISOString() }, [...WAITING_LABELS, ...back])
-    else if (issue.waitingYou || issue.approved) await label({}, [...(issue.waitingYou ? WAITING_LABELS : []), ...back])
+    else if (issue.waitingYou || kept) await label({}, [...(issue.waitingYou ? WAITING_LABELS : []), ...back])
     const resume = this.watcher.choice(issue).resurrect && !(issue.status === "done" && this.store.labelOf(issue.id, FOLLOWED))
     const what = onWrite({ status: issue.status, block, running: !!block && this.watcher.listed(block), resume })
     if (what === "send") {

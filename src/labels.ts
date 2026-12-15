@@ -87,6 +87,17 @@ export const APPROVED = "approved" as const
 export const APPROVED_AT = "approved.at" as const
 export const APPROVED_FAILS = "approved.fails" as const
 export const APPROVED_DROP = "approved.drop" as const
+/** What was approved, kept when its landing's rebase onto main conflicted (DEV-14231, src/rebase.ts):
+ *  the branch's commit then, and the commit of main it was cut from. The worker's next hand-off is
+ *  compared with them, so a rebase alone gets a rebase review, or none. Kept for Jacob's standing
+ *  approval and for the reviewer's with his review off. */
+export const APPROVED_HEAD = "approved.head" as const
+export const APPROVED_BASE = "approved.base" as const
+/** Cleared to land without a review because the hand-off only rebased the approved commits, with
+ *  identical patches (DEV-14231): `identical`, until it lands or doesn't. */
+export const REVIEW_SKIP = "review.skip" as const
+/** The review under way is a rebase review: it reads what the rebase changed (DEV-14231). */
+export const REVIEW_REBASE = "review.rebase" as const
 /** Filed by an agent (`issue new`): the key of the issue it was filed from. */
 export const FROM = "from" as const
 /** A follow-up (`issue follow-up`): the Done issue it follows, and the request that made it. */
@@ -152,6 +163,9 @@ export const ALREADY = "already" as const
 export const PUSHED = "pushed" as const
 export const STANDS = "stands" as const
 export const WHY = "why" as const
+/** On a verdict, `rebase` for a rebase review; on a landing, `identical` when it landed without one
+ *  (DEV-14231). On a rebase check (KINDS.rebaseCheck), which review the hand-off got (CHECKS). */
+export const SCOPE = "scope" as const
 /** The issue an agent filed (`issue new`). */
 export const FILED = "filed" as const
 /** On the reply telling an issue a to-do it waited on is done: the to-do's ID (DEV-160). */
@@ -190,6 +204,9 @@ export const REVIEW_BYS = ["agent", "none", "jacob"] as const
 export const UNDELIVEREDS = ["findings", "note", "merge-error", "message", "message-started"] as const
 export const STUCK_KINDS = ["working", "blocked", "stopped", "gone"] as const
 export const VERDICTS = ["approve", "changes", "unclear"] as const
+/** SCOPE's values on a rebase check (DEV-14231): no review (the same patches), a rebase review, or a
+ *  full one. */
+export const CHECKS = ["identical", "rebase", "full"] as const
 /** ENTRY's values: Jacob's note, meeting and decision; done, what got done; the day's summary. */
 export const ENTRIES = ["note", "meeting", "decision", "done", "summary"] as const
 
@@ -212,6 +229,7 @@ export const KINDS = {
   undelivered: "undelivered",
   filed: "filed",
   followUp: "follow-up",
+  rebaseCheck: "rebase-check", // which review a hand-off after a rebase gets (DEV-14231)
   update: "update", // a project's update, in its thread: the keeper's (author=keeper), or one written by hand
   log: "log", // a day's root in the log channel (DEV-133)
   milestone: "milestone", // a goal inside a project: a reply in its thread (DEV-13974)
@@ -223,7 +241,9 @@ export const WAITING_LABELS = [WAITING, WAITING_AT] as const
 export const UNDELIVERED_LABELS = [UNDELIVERED, UNDELIVERED_KEPT] as const
 export const STUCK_LABELS = [STUCK, STUCK_AT, STUCK_MSG] as const
 export const REVIEW_LABELS = [REVIEW, REVIEW_BLOCK, REVIEW_AT, REVIEW_ROUND, REVIEW_FIX, REVIEW_ASKED, REVIEW_BY, REVIEW_HEAD, REVIEWER, REVIEW_DUE] as const
-export const APPROVED_LABELS = [APPROVED, APPROVED_AT, APPROVED_FAILS, APPROVED_DROP] as const
+export const APPROVED_LABELS = [APPROVED, APPROVED_AT, APPROVED_FAILS, APPROVED_DROP, APPROVED_HEAD, APPROVED_BASE] as const
+/** What a failed rebase keeps of the approval, for the hand-off after it (DEV-14231). */
+export const REBASE_LABELS = [APPROVED_HEAD, APPROVED_BASE] as const
 /** A Done issue's afterlife, gone once it's cleared up (src/leftover.ts). */
 export const AFTER_DONE = [BACK, SEEN, LEFTOVER, LEFTOVER_AT] as const
 

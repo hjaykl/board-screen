@@ -27,7 +27,9 @@ import { marked, watchLate } from "./late"
 import { toAgent } from "./messages"
 import { startFacts } from "./starts"
 import { checkout } from "./worktree"
-import { AGENTS, APPROVED_LABELS, AUTHOR, BRANCH, FROM, KIND, KINDS, NUMBER, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_AT, REVIEW_BLOCK, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, ROUND, STATUS, TO, TURN, TURN_NOTE, UNDELIVERED, UNDELIVERED_LABELS, VERDICT, WAITING_LABELS, WHY } from "../labels"
+import { rebaseCheck } from "./rebase"
+import { rebaseBriefPart } from "../rebase"
+import { AGENTS, APPROVED_LABELS, AUTHOR, BRANCH, FROM, KIND, KINDS, NUMBER, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_AT, REVIEW_BLOCK, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_REBASE, REVIEW_ROUND, REVIEW_SKIP, ROUND, SCOPE, STATUS, TO, TURN, TURN_NOTE, UNDELIVERED, UNDELIVERED_LABELS, VERDICT, WAITING_LABELS, WHY } from "../labels"
 
 /** Watches each reviewer's turn as turns() does a worker's: when it ends, its verdict is acted on. */
 export function reviews(c: Ctx, now = Date.now()) {
@@ -58,9 +60,10 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
   const to = next(v, round, !!worker && c.rows.has(worker))
   const key = `review:${block}:${at}`.slice(0, 200)
   const now = new Date().toISOString()
-  const toYou = () => c.label(issue.id, yourReview(now), [REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...APPROVED_LABELS])
+  const rebase = c.store.labelOf(issue.id, REVIEW_REBASE) !== null // a rebase review (DEV-14231)
+  const toYou = () => c.label(issue.id, yourReview(now), [REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_REBASE, ...APPROVED_LABELS])
   try {
-    await c.reply(issue.id, verdictText(v, round, to, number), { [AUTHOR]: reviewer, [KIND]: KINDS.review, [VERDICT]: v.verdict, [ROUND]: String(round), [NUMBER]: String(number), [TO]: to }, key)
+    await c.reply(issue.id, verdictText(v, round, to, number, rebase), { [AUTHOR]: reviewer, [KIND]: KINDS.review, [VERDICT]: v.verdict, [ROUND]: String(round), [NUMBER]: String(number), [TO]: to, ...(rebase ? { [SCOPE]: "rebase" } : {}) }, key)
   } catch (err) {
     if (!forGood(err)) throw err // the review stays open, so the next look tries again
     // Never going on the board, so nobody acts on it but Jacob, who can read it in its tab.
@@ -94,7 +97,7 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
     }
   }
   if (to === "you" && v.verdict === "approve" && !asked) {
-    await c.label(issue.id, {}, [REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX])
+    await c.label(issue.id, {}, [REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX, REVIEW_REBASE])
     await close()
     return onward(c, issue, "agent")
   }
@@ -102,7 +105,7 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
     await toYou()
     return close()
   }
-  await c.label(issue.id, { [STATUS]: "progress", [REVIEW_FIX]: "1", [TURN]: now }, [REVIEW, REVIEW_BLOCK, REVIEW_AT, REVIEW_DUE, ...UNDELIVERED_LABELS, ...WAITING_LABELS])
+  await c.label(issue.id, { [STATUS]: "progress", [REVIEW_FIX]: "1", [TURN]: now }, [REVIEW, REVIEW_BLOCK, REVIEW_AT, REVIEW_DUE, REVIEW_REBASE, ...UNDELIVERED_LABELS, ...WAITING_LABELS])
   await close()
   try {
     await toAgent(c, worker!, findingsForWorker(reviewer, round, v.findings, ISSUE_CLI, c.privateFor(issue)))
@@ -231,8 +234,13 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
   if (!wt) throw new Error(`${repo} isn't a git repo, so there's no diff to review`)
   const base = await worktrees.baseOf(repo, parent, c.stagesFor(issue).prs)
   const replies = await c.store.thread(issue.id)
-  const fixOf = !asked && c.standing(issue) ? (replies.findLast((r) => r.kind === KINDS.mergeFailed)?.labels?.[WHY] ?? "landing it failed") : null
-  const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, last, fixOf, private: c.privateFor(issue) })
+  const failed = replies.findLast((r) => r.kind === KINDS.mergeFailed)?.labels?.[WHY] ?? null
+  const fixOf = !asked && c.standing(issue) ? (failed ?? "landing it failed") : null
+  // After a failed rebase, a rebase of the approved commits gets a rebase review (DEV-14231): the
+  // hand-off checked it (toItsReview), and it is checked again as it is now, after any wait for room.
+  const check = asked ? null : await rebaseCheck(c, issue)
+  const rebase = check && check.scope !== "full" ? rebaseBriefPart({ approved: check.approved, base: check.base, onto: check.onto, failed, range: check.range, files: check.files }) : null
+  const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, last, fixOf, rebase, private: c.privateFor(issue) })
   const at = new Date().toISOString()
   // What it reads, so a second hand-off of the same work doesn't start another (ready).
   const head = await worktrees.tip(repo, wt.branch).catch(() => null)
@@ -244,8 +252,8 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
     await c.deps.closeTab(r.block_id, r.session_id).catch((e) => c.fail(`couldn't close the reviewer tab just opened for ${issue.key}: ${(e as Error).message}`))
     return c.log(`${issue.key} moved on while its reviewer started: its tab closed`)
   }
-  await c.attach(issue, r, { [REVIEW]: "agent", [REVIEW_BLOCK]: r.block_id, [REVIEW_AT]: at, [REVIEW_ROUND]: String(round), [REVIEWER]: name, [STATUS]: "review", [BRANCH]: wt.branch, ...(asked ? { [REVIEW_ASKED]: "1" } : {}), ...(head ? { [REVIEW_HEAD]: head } : {}) }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_DUE, ...UNDELIVERED_LABELS, ...(asked ? APPROVED_LABELS : [REVIEW_ASKED]), ...(head ? [] : [REVIEW_HEAD])])
-  c.log(`started ${name} reviewing ${issue.key} (review ${round})`)
+  await c.attach(issue, r, { [REVIEW]: "agent", [REVIEW_BLOCK]: r.block_id, [REVIEW_AT]: at, [REVIEW_ROUND]: String(round), [REVIEWER]: name, [STATUS]: "review", [BRANCH]: wt.branch, ...(asked ? { [REVIEW_ASKED]: "1" } : {}), ...(head ? { [REVIEW_HEAD]: head } : {}), ...(rebase ? { [REVIEW_REBASE]: "1" } : {}) }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_DUE, ...UNDELIVERED_LABELS, ...(asked ? APPROVED_LABELS : [REVIEW_ASKED]), ...(head ? [] : [REVIEW_HEAD]), ...(rebase ? [] : [REVIEW_REBASE])])
+  c.log(`started ${name} reviewing ${issue.key} (review ${round}${rebase ? ", a rebase review" : ""})`)
 }
 
 /** A handed-off issue whose reviewer didn't start is Jacob's. When its repo is why (gone from the
@@ -264,15 +272,18 @@ export async function reviewerDidntStart(c: Ctx, issue: Issue, err: unknown) {
  *  Jacob, or, when none is left, landing (then Done), or with pull requests on (prs) its pull
  *  request, once the leak check passes (toPrChecked). The thread says what was skipped.
  *  Past the reviewer with Jacob's approval standing, his stage is passed too; with no reviewer
- *  nobody checked the fix, so it doesn't stand. */
-export async function onward(c: Ctx, issue: Issue, from: Stage | null) {
+ *  nobody checked the fix, so it doesn't stand. `skipped`: past the reviewer without one, since the
+ *  hand-off only rebased the approved commits, with identical patches (DEV-14231, label
+ *  review.skip until it lands, so the landing says so). */
+export async function onward(c: Ctx, issue: Issue, from: Stage | null, skipped = false) {
   const s = c.stagesFor(issue)
   const stands = from === "agent" ? c.standing(issue) : null
   if (stands && c.merging.has(issue.id)) return // he approved it again while the reviewer read it: it's landing
   const to = stageAfter(stands ? "you" : from, s)
+  if (skipped && to === "land") await c.label(issue.id, { [REVIEW_SKIP]: "identical" })
   if (to === "agent") return (hasRoom(c, issue) ? review(c, issue, 1, c.repoOf(issue)) : waitForRoom(c, issue, "first")).catch((err) => reviewerDidntStart(c, issue, err))
-  if (to === "you") return c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...APPROVED_LABELS])
-  const why = stands ? "The reviewer passed the fix, and your approval stands" : from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
+  if (to === "you") return c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, ...APPROVED_LABELS])
+  const why = skipped ? `Rebase only, identical patches, so no review: ${stands ? "your approval stands" : "the reviewer approved, and your review is off"}` : stands ? "The reviewer passed the fix, and your approval stands" : from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
   const by: Approver = stands ? { stands } : from === "agent" ? "agent" : "none"
   if (s.prs) return toPrChecked(c, issue, why, by)
   // Landing clears up at Done, closing the worker's tab: while the worker is still in a turn (the
@@ -287,7 +298,7 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null) {
  *  Jacob's hands. Nothing opens the pull request yet (DEV-188), so it waits here. The note's key
  *  is the one it had as the team stage (DEV-12608), so a note already posted isn't posted again. */
 export async function toPr(c: Ctx, issue: Issue, why: string) {
-  await c.label(issue.id, { [REVIEW]: "pr", [STATUS]: "review" }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...APPROVED_LABELS])
+  await c.label(issue.id, { [REVIEW]: "pr", [STATUS]: "review" }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, ...APPROVED_LABELS])
   await c.note(issue, `${why}: pull requests are on for this project, so it goes to a pull request rather than main. Opening one isn't built yet, so it waits here.`, { [AUTHOR]: "runner" }, `team:${issue.id}:${issue.version}`)
   c.log(`${issue.key}: waits for its pull request`)
 }

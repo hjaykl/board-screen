@@ -180,7 +180,7 @@ function repoWith(branch: string): string {
 
 // DEV-10841: whatever Jacob does takes back an approval standing through a fix.
 test("a message, a move or R takes back an approval that stands through a fix", async () => {
-  const gone = "approved,approved.at,approved.fails,approved.drop"
+  const gone = "approved,approved.at,approved.fails,approved.drop,approved.head,approved.base"
   const fixing = { status: "progress", approved: "jacob", "approved.at": "2026-12-15T10:00:00.000Z" }
   const said = talking(fixing)
   await said.actions.message(said.issue, "also rename it")
@@ -199,6 +199,18 @@ test("a message, a move or R takes back an approval that stands through a fix", 
   expect(await nothing.actions.review(nothing.issue, repoWith("worked"))).toBe(false)
   expect(nothing.did()).toEqual([`label: {} -${gone}`])
   expect(nothing.watcher.error).toBe("DEV-15 has nothing to review yet (no commits on issue-15); your approval no longer stands")
+})
+
+// DEV-14231: what a failed rebase kept of the reviewer's approval, for a lighter review, goes the same way.
+test("a message or a move takes back what a failed rebase kept for a lighter review", async () => {
+  const gone = "approved,approved.at,approved.fails,approved.drop,approved.head,approved.base"
+  const rebasing = { status: "progress", "approved.head": "abc", "approved.base": "def", "approved.fails": "1" }
+  const said = talking(rebasing)
+  await said.actions.message(said.issue, "also rename it")
+  expect(said.did()).toEqual(["reply: also rename it", `label: {} -${gone}`])
+  const moved = talking(rebasing)
+  await moved.actions.move(moved.issue, "todo", "/nowhere")
+  expect(moved.did()).toEqual([`label: {"status":"todo"} -start,${gone}`])
 })
 
 // DEV-10450: approving with nothing to land, against the reviewer's verdict, asks before Done.

@@ -154,7 +154,9 @@ The thread's review line says so: `a approve · x request changes · gd diff · 
 Jacob approves once (DEV-10841, `src/approval.ts`). When landing fails at a step that is the
 worker's to fix (conflicts, failing tests, uncommitted work, a leak), his approval stays on the issue
 (`approved=jacob`, `approved.at`) while the worker fixes it. The fix is handed off and reviewed as
-any hand-off is, from review 1, the reviewer told what failed and to check the fix above all. When it
+any hand-off is, from review 1, the reviewer told what failed and to check the fix above all. A fix
+that only rebases the approved commits after a conflict gets a lighter review, or none
+([below](#after-a-rebase)). When it
 approves, the branch lands straight away, never waiting in Jacob's review: `Your approval from 15 Dec
 10:02 stands and the reviewer passed the fix: merged`. With pull requests on by then, it goes to
 its pull request instead. The needs he said to drop when he approved are dropped when it lands.
@@ -173,6 +175,45 @@ Assigning its agent again (`A`) doesn't end it, nor does what he types in the ag
 runner can't tell that from the agent carrying on by itself.
 
 `approval=each-time` on the project's root turns this off: every landing needs his `a`.
+
+### After a rebase
+
+Most failed landings are a rebase onto main that conflicts, and most of those conflicts are
+trivial: both sides added an import, a table row, a test (64 of 100 issues measured on 15 Dec 2026).
+The approved change hasn't changed, only where it sits, so the worker's fix is reviewed for what the
+rebase changed, not the whole diff again (DEV-14231, `src/rebase.ts`).
+
+It applies when the work was approved, by Jacob with his approval standing ([above](#an-approval-stands-through-a-fix))
+or by the reviewer with his review off, and the landing failed at the rebase. The runner keeps what
+was approved: `approved.head`, the branch's commit, and `approved.base`, the commit of main it was
+cut from. The worker is told to hand off only the rebase, with no new work. At its next hand-off the
+runner compares the branch with the approved commits, commit by commit (each one's patch-id, the files
+it changes, and the lines it adds and removes in each, leaving out the context a rebase moves):
+
+- **Identical patches** (a rebase the runner could have done itself): no review. It lands as the
+  reviewer's approval would land it, the approval standing, and the thread says so: `↻ rebase only,
+  identical patches: no review`, then `✓ rebase only, identical patches: landed without review ·
+  merged into main (2 commits)`. Landing still runs the tests on the rebased code.
+- **The same commits, differing only in files main also changed** (the conflicts and their
+  resolutions, or the same lines in new context there, where a duplicated row hides): a **rebase
+  review**. The same reviewer profile, with a brief that hands it `git range-diff` of the approved
+  commits against the new ones, and the files the rebase changed. It checks that each conflict was
+  resolved keeping both sides' intent, that nothing from the approved commits or from main was lost
+  or added twice, and that the tests pass on the merged code; it doesn't review the original change.
+  A change the range-diff shows that isn't a resolution is new work, and a finding. Its verdicts are
+  a full review's: approve lands it (the approval standing), changes go to the worker. The thread
+  says `↻ a rebase review: …`, then `✓ claude: the rebase keeps both sides (rebase review 3)`.
+- **Anything else** (a commit added, dropped or squashed, a merge, a commit that changes other files
+  or a file main didn't touch, uncommitted changes, or git can't tell): a full review, as any
+  hand-off, and `approved.head` goes. The thread says why: `↻ a full review: a commit was added since
+  the approval, 1a2b3c4 Retry the fetch`.
+
+A rebase review is the round it falls on, as any review after a failed landing is (round 1; its fix
+round 2), so it never brings an issue to Jacob sooner. Its fix is compared again. `RETRIES` still caps
+the landings: the fourth failure since his `a` is his, and for the reviewer's approval the fourth gets
+a full review instead (`approved.fails` counts both). What ends his standing approval ends this too
+(a message, a move, `R`); a landing that fails at another step (the tests) drops `approved.head`, so
+its fix is reviewed in full.
 
 `>` still moves an issue to Done without merging (asking first when its branch has unmerged
 commits).

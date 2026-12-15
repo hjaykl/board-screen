@@ -10,18 +10,22 @@ import { dirname, join } from "node:path"
 import { withoutBoard } from "./hooks"
 import { take } from "./slots"
 import { leakList, leakSummary, shownLeaks, type Leak, type LeakRules } from "./leak"
+import { changesOf, type Commit, type RebaseFacts } from "./rebase"
 import * as worktrees from "./worktrees"
 
 export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push" | "leak" | "inherited"
 
 /** Why an issue didn't land: which step, in a sentence, and the output that says more (the test
- *  run's, a rebase's conflicts). `base`: for a leak, where the branch's own commits start. */
+ *  run's, a rebase's conflicts). `base`: for a leak, where the branch's own commits start.
+ *  `approved`: for a rebase that conflicted, the branch's commit and the commit of its base it was
+ *  cut from, so the worker's rebase can be compared with what was approved (DEV-14231). */
 export class LandError extends Error {
   constructor(
     readonly step: Step,
     message: string,
     readonly output = "",
     readonly base: string | null = null,
+    readonly approved: { head: string; base: string } | null = null,
   ) {
     super(message)
   }
@@ -142,7 +146,8 @@ export async function land(o: { repo: string; branch: string; push: boolean; lea
   if (rb.code !== 0) {
     const conflicts = (await git(dir, "diff", "--name-only", "--diff-filter=U")).out
     await git(dir, "rebase", "--abort")
-    throw new LandError("rebase", `${branch} doesn't rebase cleanly onto ${base}${conflicts ? `: conflicts in ${conflicts.split("\n").join(", ")}` : ""}`, rb.out)
+    const fork = (await git(repo, "merge-base", from, was)).out
+    throw new LandError("rebase", `${branch} doesn't rebase cleanly onto ${base}${conflicts ? `: conflicts in ${conflicts.split("\n").join(", ")}` : ""}`, rb.out, null, fork ? { head: from, base: fork } : null)
   }
   const to = await must("repo", `couldn't read ${branch}`, git(dir, "rev-parse", "HEAD"))
   const commits = Number(await must("repo", "couldn't count commits", git(repo, "rev-list", "--count", `${was}..${to}`)))
@@ -259,4 +264,33 @@ async function readLeaks(repo: string, rules: LeakRules, ...range: string[]): Pr
     out.push(...shownLeaks(sha, r.out, rules))
   }
   return out
+}
+
+/** How the worker's branch now compares with what was approved before its landing's rebase failed
+ *  (DEV-14231, src/rebase.ts decides what it means): the approved commits (`approved.base..head`)
+ *  and the branch's now, from where it meets `onto` (the branch it lands on), each commit's
+ *  patch-id and the lines it adds and removes in each file; the files `onto` changed in between; and
+ *  `git range-diff` of the two, for a rebase review's brief. Throws when git can't say (an
+ *  approved commit gone, say): the caller gives the work a full review then. */
+export async function rebaseFacts(o: { repo: string; branch: string; onto: string; approved: { head: string; base: string } }): Promise<RebaseFacts & { range: string; base: string; head: string }> {
+  const { repo } = o
+  const head = await must("repo", `there's no branch ${o.branch}`, git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${o.branch}`))
+  const base = await must("repo", `${o.branch} and ${o.onto} have no commit in common`, git(repo, "merge-base", head, o.onto))
+  const commits = async (from: string, to: string): Promise<Commit[]> => {
+    const lines = (await must("repo", "couldn't list its commits", git(repo, "rev-list", "--reverse", "--parents", `${from}..${to}`))).split("\n").filter(Boolean)
+    const out: Commit[] = []
+    for (const line of lines) {
+      const [sha, ...parents] = line.split(" ")
+      const show = await must("repo", `couldn't read commit ${sha!.slice(0, 7)}`, git(repo, "-c", "core.quotePath=false", "show", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--format=%s", "-p", sha!))
+      const id = await must("repo", `couldn't read commit ${sha!.slice(0, 7)}`, run("sh", ["-c", `git show --no-color --no-ext-diff --no-textconv --no-renames ${sha} | git patch-id --stable`], repo))
+      const nl = show.indexOf("\n")
+      out.push({ sha: sha!, subject: nl < 0 ? show : show.slice(0, nl), merge: parents.length > 1, patch: id.split(" ")[0] ?? "", changes: changesOf(nl < 0 ? "" : show.slice(nl + 1)) })
+    }
+    return out
+  }
+  const at = (await worktrees.list(repo)).find((c) => c.branch === o.branch)
+  const dirty = !!at && existsSync(at.path) && !!(await git(at.path, "status", "--porcelain")).out
+  const mainFiles = (await must("repo", `couldn't diff ${o.onto}`, git(repo, "diff", "--name-only", "-z", o.approved.base, base))).split("\0").filter(Boolean)
+  const range = await git(repo, "range-diff", "--no-color", "--creation-factor=100", `${o.approved.base}..${o.approved.head}`, `${base}..${head}`)
+  return { approved: await commits(o.approved.base, o.approved.head), now: await commits(base, head), mainFiles, dirty, range: range.code === 0 ? range.out : "", base, head }
 }

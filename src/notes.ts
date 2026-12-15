@@ -23,11 +23,21 @@ export function landedLabels(r: Landed, by: string, stands: string | null = null
   return { [AUTHOR]: "runner", [KIND]: KINDS.merged, [BY]: by, ...(stands ? { [STANDS]: stands } : {}), [INTO]: r.base, [COMMITS]: String(r.commits), ...(r.already ? { [ALREADY]: "yes" } : {}), ...(r.pushed ? { [PUSHED]: "yes" } : {}) }
 }
 
-/** The thread's note of a landing. */
-export function landedText(branch: string, r: Landed, by: Approver = "you"): string {
+/** The thread's note of a landing. `skipped`: it landed without a review, its hand-off only
+ *  rebasing the approved commits with identical patches (DEV-14231). */
+export function landedText(branch: string, r: Landed, by: Approver = "you", skipped = false): string {
+  if (skipped) {
+    const who = typeof by === "object" ? `Your approval from ${dated(by.stands)} stands` : approvedBy(by)
+    const how = `${who}, and the fix only rebased the approved commits (identical patches), so there was no review`
+    if (r.already) return `**${how}**: ${branch} is already on ${r.base} (${r.to.slice(0, 7)}), so there was nothing to merge${r.pushed ? ` (${r.base} pushed to origin)` : ""}.`
+    return `**${how}: merged**: ${landedWhat(branch, r)}`
+  }
   if (r.already) return `**${approvedBy(by)}**: ${branch} is already on ${r.base} (${r.to.slice(0, 7)}), so there was nothing to merge${r.pushed ? ` (${r.base} pushed to origin)` : ""}.`
+  return `**${andMerged(by)}**: ${landedWhat(branch, r)}`
+}
+function landedWhat(branch: string, r: Landed): string {
   const tests = r.test ? `the tests passed (\`${r.test.replace(/^\[ -d node_modules \] \|\| [^;]+; /, "")}\`)` : "no tests to run (the project has none: label test=<command> on its root names some)"
-  return `**${andMerged(by)}**: ${branch} rebased onto ${r.base}, ${tests}, and ${r.base} fast-forwarded to ${r.to.slice(0, 7)} (${r.commits} commit${r.commits === 1 ? "" : "s"})${r.pushed ? ", pushed to origin" : ""}.`
+  return `${branch} rebased onto ${r.base}, ${tests}, and ${r.base} fast-forwarded to ${r.to.slice(0, 7)} (${r.commits} commit${r.commits === 1 ? "" : "s"})${r.pushed ? ", pushed to origin" : ""}.`
 }
 
 /** The thread's note of a new worktree's setup that failed, so `who` didn't start. */
@@ -51,11 +61,12 @@ export function afterNotLanded(then: "stands" | "too-often" | "none", agent: str
 
 /** What the worker is told when Jacob's approval didn't land because of its branch. `onto`: the
  *  branch it was landing on (main, or a sub-issue's parent's); `stands`: whether his approval stands
- *  through the fix, so the reviewer's is all it needs. A leak (DEV-12676) stops it before its pull
+ *  through the fix, so the reviewer's is all it needs. `light`: a rebase alone gets a lighter review
+ *  (DEV-14231), so it is told to hand off only the rebase. A leak (DEV-12676) stops it before its pull
  *  request (`pr`), or before push=true's push of main (DEV-12806): nothing was pushed, and the note
  *  names what to change. Where the repo is a team's (`priv`), the rule again, since it asks for
  *  commits. */
-export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string, stands = false, priv: Private | null = null, pr = true): string {
+export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string, stands = false, priv: Private | null = null, pr = true, light = false): string {
   const leak = e.step === "leak"
   const fix =
     e.step === "rebase"
@@ -70,7 +81,10 @@ export function notLandedForWorker(key: string, branch: string, onto: string, e:
     e.output ? `${leak ? "What names it:" : "The output:"}\n\n${tail(e.output)}` : "",
     fix,
     priv ? privateRule(priv.keys, priv.linear) : "",
-    `Then commit and hand off again with \`${cli} ready "what you changed"\`: ${stands ? `the reviewer reads the fix, and when it passes it ${leak && pr ? "goes on to its pull request" : "merges"} (Jacob's approval stands). Change only what the fix needs.` : "it goes through review again."}`,
+    light
+      ? `Hand off only the rebase, with no new work: keep the approved commits as they are apart from resolving the conflicts (no commit added, dropped or squashed, nothing else changed). Then the reviewer reads only what the rebase changed, and when the patches come out the same as approved it lands with no review at all; anything more gets a full review again.`
+      : "",
+    `Then commit and hand off again with \`${cli} ready "what you changed"\`: ${light ? `the reviewer reads what the rebase changed, and when it passes it merges${stands ? " (Jacob's approval stands)" : ""}.` : stands ? `the reviewer reads the fix, and when it passes it ${leak && pr ? "goes on to its pull request" : "merges"} (Jacob's approval stands). Change only what the fix needs.` : "it goes through review again."}`,
   ]
     .filter(Boolean)
     .join("\n\n")

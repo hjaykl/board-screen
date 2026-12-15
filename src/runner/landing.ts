@@ -9,7 +9,7 @@
 // (DEV-10841, src/approval.ts; labels approved, approved.at): when the reviewer passes it, it lands
 // without a second `a`. src/land.ts does the git; src/notes.ts has the words.
 
-import { afterFailure, approvedLabels, dropsOf } from "../approval"
+import { afterFailure, approvedLabels, dropsOf, lighterAfter } from "../approval"
 import { land, leakCheck, LandError, tail, type Landed } from "../land"
 import { andList, isOn, type Issue } from "../model"
 import { afterNotLanded, approvedBy, landedLabels, landedText, notLandedForWorker, type Approver } from "../notes"
@@ -21,7 +21,7 @@ import { clearUp } from "./clear-up"
 import { marked, watchLate } from "./late"
 import { toAgent } from "./messages"
 import { toPr } from "./reviews"
-import { APPROVED_DROP, APPROVED_FAILS, APPROVED_LABELS, AUTHOR, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, UNDELIVERED_LABELS, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
+import { APPROVED_BASE, APPROVED_DROP, APPROVED_FAILS, APPROVED_HEAD, APPROVED_LABELS, AUTHOR, REBASE_LABELS, REVIEW_REBASE, REVIEW_SKIP, SCOPE, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, UNDELIVERED_LABELS, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
 
 /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
  *  over, its reply posted or its tab gone. One cleared by Jacob's standing approval is his again
@@ -30,7 +30,7 @@ import { APPROVED_DROP, APPROVED_FAILS, APPROVED_LABELS, AUTHOR, BRANCH, KIND, K
 export async function landWaiting(c: Ctx, issue: Issue) {
   const who = c.store.labelOf(issue.id, REVIEW_BY)
   const stands = c.standing(issue)
-  if (who === "jacob" && !stands) return c.store.label(issue.id, yourReview(), [REVIEW_BY, TURN, ...APPROVED_LABELS])
+  if (who === "jacob" && !stands) return c.store.label(issue.id, yourReview(), [REVIEW_BY, TURN, REVIEW_SKIP, ...APPROVED_LABELS])
   const by: Approver = who === "jacob" ? { stands: stands! } : who === "agent" ? "agent" : "none"
   await startLanding(c, issue, c.repoOf(issue), by, [], [REVIEW, REVIEW_BY, REVIEW_DUE, TURN])
 }
@@ -43,7 +43,7 @@ export function unstick(c: Ctx) {
     if (!issue.merging || c.merging.has(issue.id) || c.refused.has(key)) continue
     c.merging.add(issue.id) // until the labels are written, so it's done once
     void c.store
-      .label(issue.id, waitsForYou(), [MERGE, MERGE_AT, ...APPROVED_LABELS])
+      .label(issue.id, waitsForYou(), [MERGE, MERGE_AT, REVIEW_SKIP, ...APPROVED_LABELS])
       .then(() => c.fail(`${issue.key}'s merge was cut off (the runner stopped): approve it again`))
       .catch((err) => c.notTaken(issue, key, `give ${issue.key} back to you after its merge was cut off`, err))
       .finally(() => c.merging.delete(issue.id))
@@ -105,8 +105,10 @@ export async function toPrChecked(c: Ctx, issue: Issue, why: string, by: Approve
 
 /** Lands it in the background (one at a time per repo), then Done. `by`: who approved it (Jacob,
  *  the reviewer, or nobody when no stage is on), which the thread says. Jacob's `a` is kept on the
- *  issue from here, so it can stand if this landing fails (src/approval.ts). `off`: labels that go
- *  in the same write. Throws, landing nothing, when the board doesn't take that. */
+ *  issue from here, so it can stand if this landing fails (src/approval.ts); the reviewer's keeps
+ *  the count of landings failed since (approved.fails), which caps its lighter reviews after a rebase
+ *  (DEV-14231). `off`: labels that go in the same write. Throws, landing nothing, when the board
+ *  doesn't take that. */
 export async function startLanding(c: Ctx, issue: Issue, repo: string, by: Approver, drop: string[] = [], given: readonly Label[] = []) {
   // A review that waited for room (DEV-13287) doesn't any more, whichever way this landing ends.
   const off = c.store.labelOf(issue.id, REVIEW_DUE) !== null ? [...given, REVIEW_DUE] : given
@@ -117,7 +119,8 @@ export async function startLanding(c: Ctx, issue: Issue, repo: string, by: Appro
   const set: Record<string, string> = { [MERGE]: "running", [MERGE_AT]: now, ...(by === "you" && c.keeps(issue) ? approvedLabels(now, drop) : {}) }
   if (typeof by === "object") drop = dropsOf(c.store.labelOf(issue.id, APPROVED_DROP), c.store.openNeeds(issue.id))
   try {
-    await c.label(issue.id, set, [...WAITING_LABELS, ...off, ...(typeof by === "object" ? [] : APPROVED_LABELS.filter((k) => !(k in set)))])
+    const kept: readonly string[] = by === "agent" ? [APPROVED_FAILS] : []
+    await c.label(issue.id, set, [...WAITING_LABELS, ...off, ...(typeof by === "object" ? [] : APPROVED_LABELS.filter((k) => !(k in set) && !kept.includes(k)))])
   } catch (err) {
     c.merging.delete(issue.id)
     throw err
@@ -133,7 +136,7 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
   const issue = c.store.find(id)
   if (!issue) return
   // He took his standing approval back while this waited for another landing in the repo.
-  if (typeof by === "object" && !c.standing(issue)) return c.label(id, yourReview(), [MERGE, MERGE_AT, REVIEW_DUE, ...APPROVED_LABELS])
+  if (typeof by === "object" && !c.standing(issue)) return c.label(id, yourReview(), [MERGE, MERGE_AT, REVIEW_DUE, REVIEW_SKIP, ...APPROVED_LABELS])
   const branch = c.store.labelOf(id, BRANCH)
   if (!branch) {
     await c.note(issue, `${approvedBy(by)}. It has no branch, so there's nothing to merge.`, { [AUTHOR]: "runner" })
@@ -150,7 +153,9 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
     const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
     return notLanded(c, issue, branch, e, by)
   }
-  await c.note(issue, landedText(branch, r, by), landedLabels(r, approverName(c, issue, by), typeof by === "object" ? by.stands : null), `merged:${id}:${r.to}`)
+  // Cleared without a review: the hand-off only rebased the approved commits (DEV-14231).
+  const skipped = c.store.labelOf(id, REVIEW_SKIP) === "identical"
+  await c.note(issue, landedText(branch, r, by, skipped), { ...landedLabels(r, approverName(c, issue, by), typeof by === "object" ? by.stands : null), ...(skipped ? { [SCOPE]: "identical" } : {}) }, `merged:${id}:${r.to}`)
   c.log(r.already ? `${issue.key} was already on ${r.base}` : `landed ${issue.key} on ${r.base} (${r.to.slice(0, 7)})`)
   // It has landed whatever the board says now; an issue left in review is his to approve again, which
   // finds nothing more to merge (unstick).
@@ -169,7 +174,7 @@ async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[]) {
       c.fail(`${issue.key} landed, but what it waits on couldn't be dropped, so its task waits: ${(err as Error).message}`)
     }
   }
-  await c.label(issue.id, { [STATUS]: "done" }, [...WAITING_LABELS, REVIEW, REVIEW_FIX, REVIEW_DUE, MERGE, MERGE_AT, ...APPROVED_LABELS])
+  await c.label(issue.id, { [STATUS]: "done" }, [...WAITING_LABELS, REVIEW, REVIEW_FIX, REVIEW_DUE, REVIEW_SKIP, REVIEW_REBASE, MERGE, MERGE_AT, ...APPROVED_LABELS])
   await clearUp(c, issue, repo)
 }
 
@@ -177,7 +182,8 @@ async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[]) {
  *  before its pull request or push=true's push) a leak are the worker's to fix: back to In Progress, the error to the same agent. Anything
  *  else (main moved, a push refused) is Jacob's: it stays in his review, with the error in the
  *  thread. His approval stands through the worker's fix (src/approval.ts), until landing has failed
- *  too often: then it's his. */
+ *  too often: then it's his. A rebase that conflicted keeps what was approved (approved.head,
+ *  approved.base), so the worker's rebase gets a lighter review (DEV-14231, lighterAfter). */
 async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by: Approver) {
   const out = e.output ? `\n\n\`\`\`\n${tail(e.output).replace(/```/g, "ˋˋˋ")}\n\`\`\`` : ""
   const worker = c.blockOf(issue)
@@ -193,14 +199,15 @@ async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by:
   c.log(`${issue.key} didn't land: ${e.message}`)
   const now = new Date().toISOString()
   // His to sort out even where his review is off: there's no one else.
-  if (!workers || then === "too-often") return c.label(issue.id, yourReview(now), [MERGE, MERGE_AT, REVIEW_DUE, ...APPROVED_LABELS])
+  if (!workers || then === "too-often") return c.label(issue.id, yourReview(now), [MERGE, MERGE_AT, REVIEW_DUE, REVIEW_SKIP, ...APPROVED_LABELS])
   const stands = then === "stands"
-  const set = { [STATUS]: "progress", ...(stands ? { [APPROVED_FAILS]: String(fails) } : {}) }
-  const unset = [REVIEW, REVIEW_FIX, REVIEW_ROUND, REVIEW_DUE, MERGE, MERGE_AT, ...(stands ? [] : APPROVED_LABELS)]
+  const light = !!e.approved && lighterAfter({ step: e.step, then, reviewer: by === "agent" && c.stagesFor(issue).agent, fails })
+  const set: Record<string, string> = { [STATUS]: "progress", ...(stands || light ? { [APPROVED_FAILS]: String(fails) } : {}), ...(light ? { [APPROVED_HEAD]: e.approved!.head, [APPROVED_BASE]: e.approved!.base } : {}) }
+  const unset = [REVIEW, REVIEW_FIX, REVIEW_ROUND, REVIEW_DUE, REVIEW_SKIP, REVIEW_REBASE, MERGE, MERGE_AT, ...(stands ? (light ? [] : REBASE_LABELS) : APPROVED_LABELS.filter((k) => !(k in set)))]
   if (!running) return c.label(issue.id, { ...set, ...waitsForYou(now) }, unset)
   await c.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING_LABELS, ...UNDELIVERED_LABELS])
   try {
-    await toAgent(c, worker!, notLandedForWorker(issue.key, branch, e.base ?? c.store.parentBranchOf(issue) ?? "main", e, ISSUE_CLI, stands, c.privateFor(issue), pr))
+    await toAgent(c, worker!, notLandedForWorker(issue.key, branch, e.base ?? c.store.parentBranchOf(issue) ?? "main", e, ISSUE_CLI, stands, c.privateFor(issue), pr, light))
     c.log(`sent ${issue.key}'s merge error to its agent`)
   } catch (err) {
     c.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)

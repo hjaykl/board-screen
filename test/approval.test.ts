@@ -166,7 +166,9 @@ test("a conflict fix the reviewer passes merges on Jacob's first approval, witho
   b.watch()
   await b.handOff()
   expect(b.labels).toMatchObject({ review: "agent", "review.round": "1", approved: "jacob", "approved.at": at })
-  expect(b.briefs[0]).toContain("Jacob already approved this work, but it didn't merge: ")
+  // The fix only rebased the approved commit, so a rebase review (DEV-14231) reads what it changed.
+  expect(b.briefs[0]).toContain("This is a rebase review. The work was approved as commit ")
+  expect(b.briefs[0]).toContain("but it didn't merge: issue-9 doesn't rebase cleanly onto main: conflicts in a.")
   await b.verdict("VERDICT: approve")
 
   expect(b.labels.status).toBe("done")
@@ -266,7 +268,9 @@ test("changes the worker then fixes keep the approval; changes after the last ro
   // Numbered through the issue's life, though its rounds started again after the failed merge (DEV-10160).
   const reviews = b.posted.filter((p) => p.labels?.kind === "review")
   expect(reviews.map((p) => [p.labels!.number, p.labels!.round])).toEqual([["1", "1"], ["2", "2"], ["3", "1"], ["4", "2"]])
-  expect(reviews.at(-1)!.text).toStartWith("**Approved** (review 4)")
+  // The fixes only rebased the approved commit, so each was a rebase review (DEV-14231), its rounds counted as before.
+  expect(reviews.map((p) => p.labels!.scope)).toEqual(["rebase", "rebase", "rebase", "rebase"])
+  expect(reviews.at(-1)!.text).toStartWith("**Approved** (rebase review 4): the rebase keeps both sides")
 }, GIT_TIMEOUT)
 
 test("no clear verdict on the fix is Jacob's, and his approval no longer stands", async () => {
@@ -432,4 +436,92 @@ test("the worker's answer to an approval note goes in the thread but doesn't wai
   expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you", "waiting.at": since! })
   expect(b.labels.asked).toBeUndefined()
   expect(b.labels["turn.note"]).toBeUndefined()
+}, GIT_TIMEOUT)
+
+// ---- DEV-14231: a lighter review after a rebase
+
+test("a rebase with identical patches lands without a review, the approval standing, and says so", async () => {
+  const b = board()
+  await b.approve()
+  expect(b.labels["approved.head"]).toBe(git(repo, "rev-parse", "issue-9"))
+  expect(b.labels["approved.base"]).toBe(git(repo, "rev-parse", "main~1"))
+  expect(b.sent.at(-1)).toContain("Hand off only the rebase, with no new work")
+  commit(repo, "a", "1\n") // main takes its change back, so the approved commit rebases as it was
+  git(wt, "rebase", "-q", "main")
+  await b.handOff()
+  await b.runner.landed()
+  expect(b.briefs).toEqual([]) // no reviewer
+  expect(b.labels.status).toBe("done")
+  expect(git(repo, "show", "main:a")).toBe("theirs")
+  const check = b.posted.find((p) => p.labels?.kind === "rebase-check")!
+  expect(check.labels).toMatchObject({ scope: "identical", why: "rebase only, identical patches" })
+  const merged = b.posted.find((p) => p.labels?.kind === "merged")!
+  expect(merged.labels).toMatchObject({ by: "jacob", scope: "identical" })
+  expect(merged.text).toMatch(/^\*\*Your approval from .* stands, and the fix only rebased the approved commits \(identical patches\), so there was no review: merged\*\*/)
+  expect(b.approvals()).toEqual([])
+}, GIT_TIMEOUT)
+
+test("a conflict resolved in a rebase gets a rebase review with the range-diff, its round counted as before", async () => {
+  const b = board()
+  await b.approve()
+  resolve()
+  await b.handOff()
+  expect(b.labels).toMatchObject({ review: "agent", "review.round": "1", "review.rebase": "1", approved: "jacob" })
+  expect(b.posted.find((p) => p.labels?.kind === "rebase-check")!.labels).toMatchObject({ scope: "rebase" })
+  const brief = b.briefs[0]!
+  expect(brief).toContain("This is a rebase review.")
+  expect(brief).toContain("Don't review the original change again")
+  expect(brief).toContain("The files the rebase changed the approved patches in: a.")
+  expect(brief).toMatch(/`git range-diff --creation-factor=100 [0-9a-f]{12}\.\.[0-9a-f]{12} [0-9a-f]{12}\.\.HEAD`:\n\n```\n1: +[0-9a-f]+ ! 1: +[0-9a-f]+ a\n[^`]*\+\+both\n```/)
+  expect(brief).not.toContain("Check it against the issue")
+  await b.verdict("VERDICT: approve")
+  expect(b.labels.status).toBe("done")
+  const verdict = b.posted.find((p) => p.labels?.kind === "review")!
+  expect(verdict.labels).toMatchObject({ scope: "rebase", round: "1", verdict: "approve" })
+  expect(verdict.text).toStartWith("**Approved** (rebase review 1): the rebase keeps both sides")
+  expect(b.posted.find((p) => p.labels?.kind === "merged")!.labels).toMatchObject({ by: "jacob" })
+}, GIT_TIMEOUT)
+
+test("a commit added during the fix gets a full review, saying why", async () => {
+  const b = board()
+  await b.approve()
+  resolve()
+  commit(wt, "c", "more work\n")
+  await b.handOff()
+  expect(b.labels).toMatchObject({ review: "agent", "review.round": "1", approved: "jacob" })
+  expect(b.labels["review.rebase"]).toBeUndefined()
+  expect(b.labels["approved.head"]).toBeUndefined() // reviewed as any work from here
+  const check = b.posted.find((p) => p.labels?.kind === "rebase-check")!
+  expect(check.labels).toMatchObject({ scope: "full" })
+  expect(check.labels!.why).toMatch(/^a commit was added since the approval, [0-9a-f]{7} c$/)
+  expect(b.briefs[0]).not.toContain("rebase review")
+  expect(b.briefs[0]).toContain("Jacob already approved this work, but it didn't merge: ")
+}, GIT_TIMEOUT)
+
+test("the reviewer's approval, with Jacob's review off, also gets a rebase review after a conflict", async () => {
+  const b = board({ "review.you": "off" })
+  b.store.relabel("9", { status: "progress", review: undefined, waiting: undefined }) // its worker at work
+  await b.runner.tick()
+  await b.handOff()
+  expect(b.labels).toMatchObject({ review: "agent", "review.round": "1" })
+  await b.verdict("VERDICT: approve") // its landing conflicts
+  expect(b.labels).toMatchObject({ status: "progress", "approved.fails": "1" })
+  expect(b.labels.approved).toBeUndefined() // not Jacob's
+  expect(b.labels["approved.head"]).toBeTruthy()
+  resolve()
+  await b.handOff()
+  expect(b.labels).toMatchObject({ review: "agent", "review.round": "1", "review.rebase": "1" })
+  expect(b.briefs[1]).toContain("This is a rebase review.")
+  await b.verdict("VERDICT: approve")
+  expect(b.labels.status).toBe("done")
+  expect(git(repo, "show", "main:a")).toBe("both")
+}, GIT_TIMEOUT)
+
+test("a landing that fails at the tests keeps no approved head: its fix is reviewed in full", async () => {
+  const b = board({ test: "exit 1" }, { "approved.head": "abc", "approved.base": "def" })
+  resolve() // no conflict now
+  await b.approve()
+  expect(b.labels).toMatchObject({ status: "progress", approved: "jacob" })
+  expect(b.labels["approved.head"]).toBeUndefined()
+  expect(b.labels["approved.base"]).toBeUndefined()
 }, GIT_TIMEOUT)

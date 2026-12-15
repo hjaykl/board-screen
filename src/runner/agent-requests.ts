@@ -13,10 +13,12 @@ import { persist, WriteError } from "../writes"
 import * as worktrees from "../worktrees"
 import { type Ctx } from "./context"
 import { hasRoom, onward, review, reviewerDidntStart, waitForRoom } from "./reviews"
+import { rebaseCheck } from "./rebase"
+import { checkText } from "../rebase"
 import { logEntryFor, logHandOff } from "./log-entries"
 import { AGENT_ENTRIES, AGENT_ENTRY_MAX, agentEntry } from "../log"
 import { branchFor, checkout } from "./worktree"
-import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SENT_UPTO, STATUS, TURN, WAITING_LABELS } from "../labels"
+import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SCOPE, SENT_UPTO, STATUS, TURN, WAITING_LABELS, WHY, REBASE_LABELS, labelText } from "../labels"
 
 /** An agent's request, answered (answer). */
 export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" | "log" }>) {
@@ -131,7 +133,7 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   const handedOff = "handed off; it is In Review with your summary on its thread"
   c.log(`${issue.key} is ready for review`)
   try {
-    await toItsReview(c, issue, text)
+    await toItsReview(c, issue, text, req.id)
     return handedOff
   } catch (err) {
     const why = (err as Error).message
@@ -152,8 +154,12 @@ async function summaryPosted(c: Ctx, issue: Issue, turn: string | null, text: st
 /** Where a handed-off issue goes from In Review. A hand-off that answers a review's findings is its
  *  next round, told what was asked and the worker's summary, even where the project's agent review is
  *  off (the review was Jacob's R), and still his when he asked for it. Otherwise, with agent review
- *  off, it goes on to the next stage. A reviewer with no room in its project waits for it (DEV-13287). */
-async function toItsReview(c: Ctx, issue: Issue, text: string) {
+ *  off, it goes on to the next stage. A reviewer with no room in its project waits for it (DEV-13287).
+ *  After an approved landing's rebase failed (labels approved.head, approved.base), the hand-off is
+ *  compared with what was approved first (DEV-14231): the same patches land without a review, a
+ *  rebase that changed them only where main changed too gets a rebase review (openReview tells it),
+ *  and anything else a full one, the thread saying which and why. Neither starts a new round. */
+async function toItsReview(c: Ctx, issue: Issue, text: string, id: string) {
   const reviewer = c.store.labelOf(issue.id, REVIEW_BLOCK)
   if ((reviewer && c.rows.has(reviewer)) || c.reviewStarts.has(issue.id)) return
   // A review waiting for room stands (DEV-13287): it reads the latest hand-off when it starts, and
@@ -163,6 +169,14 @@ async function toItsReview(c: Ctx, issue: Issue, text: string) {
   if (!fixing && !c.stagesFor(issue).agent) return onward(c, issue, null)
   const round = fixing ? (Number(c.store.labelOf(issue.id, REVIEW_ROUND)) || 1) + 1 : 1
   const asked = fixing && c.store.labelOf(issue.id, REVIEW_ASKED) !== null
+  const check = asked ? null : await rebaseCheck(c, issue)
+  if (check) {
+    await c.note(issue, checkText(check), { [AUTHOR]: "runner", [KIND]: KINDS.rebaseCheck, [SCOPE]: check.scope, [WHY]: labelText(check.why, 200) }, `rebase-check:${id}`)
+    c.log(`${issue.key}'s hand-off after a rebase: ${check.scope === "identical" ? "identical patches, no review" : `a ${check.scope} review`} (${check.why})`)
+    if (check.scope === "identical") return onward(c, issue, "agent", true)
+    // Not a rebase of what was approved: from here it is reviewed as any work is.
+    if (check.scope === "full") await c.label(issue.id, {}, REBASE_LABELS)
+  }
   try {
     if (!hasRoom(c, issue)) return await waitForRoom(c, issue, fixing ? "fix" : "first")
     const last = fixing ? { findings: lastVerdict(await c.store.thread(issue.id))?.text ?? "", answer: text } : null

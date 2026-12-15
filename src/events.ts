@@ -11,12 +11,15 @@
 //   merged         by=jacob|<reviewer>|none, into, commits, already, pushed; stands=<when> when
 //                  Jacob's approval was from before a fix (src/approval.ts)
 //   merge-failed   why
+//   rebase-check   scope=identical|rebase|full, why: which review a hand-off after a failed rebase
+//                  gets (DEV-14231); scope=rebase on a review is a rebase review's verdict, and
+//                  scope=identical on a landing one that had no review
 // Replies from before these labels: an unlabelled "Approved." stays a message; a landing without
 // `into` shows its first line; a failed one without `why` takes it from its text.
 
 import { firstLine, type Reply } from "./model"
 import { ROUNDS } from "./review"
-import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PUSHED, ROUND, STANDS, TO, WHY } from "./labels"
+import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PUSHED, ROUND, SCOPE, STANDS, TO, WHY } from "./labels"
 
 export type Tone = "good" | "bad" | "warn" | "handOff"
 
@@ -24,7 +27,7 @@ export type ThreadItem =
   | { type: "message"; reply: Reply }
   | { type: "event"; reply: Reply; icon: string; line: string; tone: Tone; fold: { label: string; text: string } | null }
 
-const EVENTS = new Set<string>([KINDS.approval, KINDS.review, KINDS.handOff, KINDS.merged, KINDS.mergedOld, KINDS.mergeFailed])
+const EVENTS = new Set<string>([KINDS.approval, KINDS.review, KINDS.handOff, KINDS.merged, KINDS.mergedOld, KINDS.mergeFailed, KINDS.rebaseCheck])
 
 /** Whether a reply shows as an event line. An approval needs its label: old "Approved." messages
  *  have none and stay messages. */
@@ -51,23 +54,31 @@ export function toItem(r: Reply): ThreadItem {
       const number = Number(l[NUMBER]) || n // through the issue's life (DEV-10160); older verdicts have only round
       const round = number ? ` (review ${number})` : ""
       const findings = rest(r.text)
-      if (r.verdict === "approve") return ev("✓", `${r.who} approved${round}`, "good", { label: "findings", text: findings })
+      const rebase = l[SCOPE] === "rebase" // a rebase review (DEV-14231), told apart from a full one
+      if (r.verdict === "approve") return ev("✓", rebase ? `${r.who}: the rebase keeps both sides (rebase review${number ? ` ${number}` : ""})` : `${r.who} approved${round}`, "good", { label: "findings", text: findings })
       if (r.verdict === "changes") {
         const to = l[TO] ?? (/sent to the worker/.test(firstLine(r.text)) ? "worker" : "you")
         const where = to === "worker" ? " · sent to the worker" : n !== null && n >= ROUNDS ? ` · no agreement after ${ROUNDS} reviews: yours` : " · yours"
-        return ev("✕", `${r.who} asked for changes${round}${where}`, "warn", { label: "findings", text: findings })
+        const what = rebase ? ` to the rebase (rebase review${number ? ` ${number}` : ""})` : round
+        return ev("✕", `${r.who} asked for changes${what}${where}`, "warn", { label: "findings", text: findings })
       }
-      return ev("?", `${r.who} gave no clear verdict${round}`, "warn", { label: "its reply", text: findings })
+      return ev("?", `${r.who} gave no clear verdict${rebase ? " on the rebase" : ""}${round}`, "warn", { label: "its reply", text: findings })
     }
     case KINDS.handOff:
       return ev("◑", `${r.who}: ready for review`, "handOff", { label: "summary", text: r.text.trim() })
     case KINDS.merged:
     case KINDS.mergedOld: {
       if (!l[INTO]) return ev("✓", firstLine(r.text), "good", { label: "details", text: rest(r.text) })
-      const who = l[STANDS] ? `your approval (${clock(l[STANDS])}) stands` : l[BY] === "none" ? "not reviewed" : `${approver(l[BY])} approved`
+      const who = l[SCOPE] === "identical" ? "rebase only, identical patches: landed without review" : l[STANDS] ? `your approval (${clock(l[STANDS])}) stands` : l[BY] === "none" ? "not reviewed" : `${approver(l[BY])} approved`
       const n = Number(l[COMMITS]) || 0
       const what = l[ALREADY] === "yes" ? `already on ${l[INTO]}` : `merged into ${l[INTO]} (${n} commit${n === 1 ? "" : "s"})`
       return ev("✓", `${who} · ${what}${l[PUSHED] === "yes" ? " · pushed" : ""}`, "good", { label: "details", text: r.text.trim() })
+    }
+    case KINDS.rebaseCheck: {
+      const why = l[WHY] ?? firstLine(r.text)
+      if (l[SCOPE] === "identical") return ev("↻", "rebase only, identical patches: no review", "handOff")
+      if (l[SCOPE] === "rebase") return ev("↻", `a rebase review: ${why.replace(/^rebase only: /, "")}`, "handOff")
+      return ev("↻", `a full review: ${why}`, "handOff")
     }
     case KINDS.mergeFailed: {
       const why = l[WHY] ?? r.text.match(/didn't merge\**:\s*(.*?)\. Nothing landed/s)?.[1] ?? firstLine(r.text)

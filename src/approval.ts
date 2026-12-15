@@ -9,6 +9,9 @@ import { APPROVED, APPROVED_AT, APPROVED_DROP } from "./labels"
 //   approved.at     when he approved
 //   approved.fails  how many landings have failed since
 //   approved.drop   the needs he said to drop when it lands (a JSON list of task IDs)
+//   approved.head   when the landing's rebase conflicted: the branch's commit then, and
+//   approved.base   the commit of main it was cut from, so the worker's rebase gets a lighter review
+//                   (DEV-14231, src/rebase.ts); kept for the reviewer's approval too (lighterAfter)
 //
 // It stops standing, and the issue is his again, when the reviewer doesn't approve the fix, when
 // nobody would check it (the project's agent review is off), when landing keeps failing (RETRIES), and
@@ -47,4 +50,13 @@ export function afterFailure(o: { approved: boolean; agentReview: boolean; fails
   if (!o.approved) return "none"
   if (o.fails > 1 + RETRIES) return "too-often"
   return o.agentReview ? "stands" : "none"
+}
+
+/** Whether the worker's next hand-off may get a lighter review (DEV-14231, src/rebase.ts): when the
+ *  landing failed at its rebase, and his approval stands through the fix, or the reviewer approved it
+ *  with his review off (`reviewer`), until landing has failed too often (`fails`, this one
+ *  included; RETRIES). The runner keeps what was approved for it (approved.head, approved.base). */
+export function lighterAfter(o: { step: string; then: "stands" | "too-often" | "none"; reviewer: boolean; fails: number }): boolean {
+  if (o.step !== "rebase") return false
+  return o.then === "stands" || (o.reviewer && o.fails <= 1 + RETRIES)
 }

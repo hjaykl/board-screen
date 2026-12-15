@@ -25,9 +25,12 @@
 //   reviewer       the reviewer's profile
 //   review.asked   Jacob asked for this review (R): its verdict comes to him, whatever the stages,
 //                  through its fix round too
+//   review.rebase  this review is a rebase review: after an approved landing's rebase failed, it
+//                  reads what the worker's rebase changed (DEV-14231, src/rebase.ts)
+//   review.skip    identical: cleared to land without a review, the rebase's patches the same
 // Its verdict: a reply labelled author=<reviewer profile>, kind=review, verdict=approve|changes,
 // round=<n>, to=worker|you (where it sent the issue), and number=<n>: which review of the issue's
-// life it is, which the thread shows (DEV-10160).
+// life it is, which the thread shows (DEV-10160); scope=rebase on a rebase review's.
 
 import type { Profile } from "./agents"
 import { privateRule, type Private } from "./leak"
@@ -114,14 +117,16 @@ export function reviewNumber(replies: Reply[], at: string | null = null): number
 }
 
 /** The verdict as the thread shows it. `round` is its place in the run of fix rounds (it decides
- *  whether it goes back to the worker), `number` its place in the issue's life. */
-export function verdictText(v: Verdict, round: number, to: "worker" | "you", number = round): string {
+ *  whether it goes back to the worker), `number` its place in the issue's life. `rebase`: a rebase
+ *  review (DEV-14231), which read only what the rebase changed. */
+export function verdictText(v: Verdict, round: number, to: "worker" | "you", number = round, rebase = false): string {
+  const which = rebase ? `rebase review ${number}` : `review ${number}`
   const head =
     v.verdict === "approve"
-      ? `**Approved** (review ${number})`
+      ? `**Approved** (${which})${rebase ? ": the rebase keeps both sides" : ""}`
       : v.verdict === "changes"
-        ? `**Changes requested** (review ${number})${to === "worker" ? ": sent to the worker" : round >= ROUNDS ? ": no agreement after " + ROUNDS + " reviews, so it's yours" : ""}`
-        : `**No clear verdict** (review ${number}): its reply as it is`
+        ? `**Changes requested** (${which})${to === "worker" ? ": sent to the worker" : round >= ROUNDS ? ": no agreement after " + ROUNDS + " reviews, so it's yours" : ""}`
+        : `**No clear verdict** (${which}): its reply as it is`
   return v.findings ? `${head}\n\n${v.findings}` : head
 }
 
@@ -158,7 +163,8 @@ export function approvalNoteForWorker(reviewer: string, round: number, note: str
 
 /** The reviewer's brief: the issue and what Jacob said about it (not the worker's replies: a fresh
  *  context), where the work is, and how to answer. On a later round, the last findings and the
- *  worker's answer, so it checks those rather than starting over. Where the repo is a team's (pull
+ *  worker's answer, so it checks those rather than starting over. A rebase review (DEV-14231) checks
+ *  what the rebase changed (`rebase`), not the approved change again. Where the repo is a team's (pull
  *  requests on, or `private: true`: DEV-12806), it doesn't open with the board's key, and it tells
  *  the rule and makes a break of it a finding (DEV-12676). */
 export function reviewBrief(o: {
@@ -169,6 +175,7 @@ export function reviewBrief(o: {
   round: number
   last?: { findings: string; answer: string } | null
   fixOf?: string | null // Jacob approved it, but it didn't merge, for this reason: this is the fix (src/approval.ts)
+  rebase?: string | null // a rebase review (DEV-14231): what to read and check instead (src/rebase.ts rebaseBriefPart)
   private?: Private | null // the repo is a team's: the board stays private (DEV-12676, DEV-12806)
 }): string {
   const said = o.replies.filter((r) => !r.agent && r.kind !== KINDS.review && r.kind !== KINDS.approval)
@@ -182,10 +189,13 @@ export function reviewBrief(o: {
     o.issue.body ? `The issue:\n\n${o.issue.body}` : "",
     said.length ? "What Jacob said about it in its thread:\n\n" + said.map((r) => r.text).join("\n\n") : "",
     `The work is on branch ${o.branch}, checked out in this folder. Its changes: \`git diff ${o.base}...HEAD\` (${o.base} is where it started), plus anything uncommitted (\`git status\`).`,
-    o.fixOf
+    o.rebase ?? "",
+    o.fixOf && !o.rebase
       ? `Jacob already approved this work, but it didn't merge: ${o.fixOf}. The worker has fixed that, and your approval merges it without Jacob looking again. So check the fix above all: that it solved the problem, and that resolving it lost or changed nothing of what was approved, or of what is on ${o.base}.`
       : "",
-    "Check it against the issue: does it do what was asked, is it correct, does it break anything, is it tested? Run the project's tests and checks (its README or package scripts say how): a run that prints `waiting for a test slot (…)` is queued behind others on this machine, so let it wait.",
+    o.rebase
+      ? "Run the project's tests and checks (its README or package scripts say how): a run that prints `waiting for a test slot (…)` is queued behind others on this machine, so let it wait."
+      : "Check it against the issue: does it do what was asked, is it correct, does it break anything, is it tested? Run the project's tests and checks (its README or package scripts say how): a run that prints `waiting for a test slot (…)` is queued behind others on this machine, so let it wait.",
     o.last
       ? `This is review ${o.round} of ${ROUNDS}. The last review asked for:\n\n${o.last.findings}\n\nThe worker answered:\n\n${o.last.answer}\n\nCheck those were fixed, or soundly declined; raise anything new only if it matters.`
       : "",

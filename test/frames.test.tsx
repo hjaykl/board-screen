@@ -1405,7 +1405,7 @@ const OPS = { channel: "ops", key: "OPS", name: "Ops" }
 const twoTeams: Config = { ...config, teams: [...config.teams, OPS] }
 function everyMark(msg = "Do you want to allow this very long command to run in this folder?") {
   const at = ago(5 * 60e3)
-  const ids = ["1099", "1100", "1101", "1103", "1107", "1109", "1115", "1116", "1105", "1111", "1112", "1113", "1114", "1404", "1201", "1117", "1118", "1119", "1120", "11180", "11200", "1123", "1121", "1122"]
+  const ids = ["1099", "1100", "1101", "1103", "1107", "1109", "1115", "1116", "1105", "1111", "1112", "1113", "1114", "1404", "1201", "1117", "1118", "1119", "1120", "11180", "11200", "1123", "1121", "1122", "12011", "12172", "21122"]
   const store = new FakeStore(
     [
       project("1", "screen", {}, { text: "Board screen\nThe TUI" }),
@@ -1433,6 +1433,9 @@ function everyMark(msg = "Do you want to allow this very long command to run in 
       old("11200", "Five-digit reviewer", { project: "screen", status: "review", parent: "1117", review: "agent", "review.block": "block:rev", "review.at": at }),
       old("1123", "Middle step", { project: "screen", status: "progress", parent: "1117" }),
       old("1121", "Deeper works long", { project: "screen", status: "progress", parent: "1123", agent: "claude", stuck: "working", "stuck.at": at, "turn.at": ago(75 * 60e3) }),
+      old("12011", "Open the other port", { status: "backlog" }, { channel: "ops" }), // off the Board tab: its key would widen a column
+      old("12172", "Five-digit ops blocked", { project: "screen", status: "todo", parent: "1117" }, { task: { needs: ["12011"] } }),
+      old("21122", "Deeper five-digit", { project: "screen", status: "review", parent: "1123", review: "agent", "review.block": "block:rev", "review.at": at }),
       old("1122", "Deeper reviewer", { project: "screen", status: "review", parent: "1123", review: "agent", "review.block": "block:rev", "review.at": at }),
       old("1404", "Left something behind", { project: "screen", status: "done", agent: "claude", leftover: "its worktree has uncommitted changes", "leftover.at": at }, { task: { state: "completed" } }),
       message("40", "1105", "Done", { author: "claude", kind: "summary" }, { createdAt: ago(HOUR) }),
@@ -1477,6 +1480,9 @@ test("at 80 columns every card's mark reads whole: its short form, one mark, the
   expect(subs).toMatch(/ 11200 ⚠ reviewer/)
   expect(subs).toMatch(/ 1121 ⚠ working/) // a sub-issue's sub-issue
   expect(subs).toMatch(/ 1122 ⚠ reviewer/)
+  // Past that, the mark is its sign alone, whole: never ⊘ OPS-120… (DEV-11729 review).
+  expect(subs).toMatch(/ 12172 ⊘ +\n/) // ⊘ OPS-12011 needs 17 cells: a sub-issue has 16
+  expect(subs).toMatch(/ 21122 ⚠ +\n/)
   const at = (title: string) => subs.split("\n").find((l) => l.includes(title))!.search(/\S/)
   expect(at("Sub blocked")).toBe(at("Parent of") + 1) // one cell a level
   expect(at("Deeper works")).toBe(at("Parent of") + 2)
@@ -1486,6 +1492,8 @@ test("at 80 columns every card's mark reads whole: its short form, one mark, the
   expect(atR("Sub blocked")).toBe(atR("Parent of") + 2)
   expect(atR("Deeper works")).toBe(atR("Parent of") + 4)
   expect(roomy).toMatch(/○ DEV-11180 ⊘ OPS-1201/)
+  expect(roomy).toMatch(/○ DEV-12172 ⊘ OPS-12011/)
+  expect(roomy).toMatch(/◑ DEV-21122 ⚠ reviewer/)
   expect(roomy).toMatch(/◑ DEV-1122 +⚠ reviewer/) // padded to the column's widest key
   const subLines = subs.split("\n")
   for (const [k, l] of subLines.entries()) if (/\d{4} /.test(l)) expect(l, subLines[k - 1]).not.toContain("…")

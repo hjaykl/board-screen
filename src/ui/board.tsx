@@ -267,8 +267,8 @@ function fitMark(m: Mark, w: number, cut = true): Fitted | null {
 /** A card's second line in `w` cells: its key (after a sub-issue's status `icon`) padded to the
  *  column's `kw`, then its mark. When the mark doesn't fit even short, the key loses its team's
  *  prefix before the mark loses its meaning (`1109 ✕ stopped`, DEV-10158), then a sub-issue its
- *  status icon (`1118 ⊘ OPS-1201`, not `○ 1118 ⊘ OPS-1…`, DEV-11729); only past that is the short
- *  form cut, and `cut` says so (the column then narrows its indent, DEV-11729). */
+ *  status icon (`1118 ⊘ OPS-1201`, not `○ 1118 ⊘ OPS-1…`, DEV-11729); only past that does the
+ *  mark shrink to its sign, and `cut` says so (the column then narrows its indent, DEV-11729). */
 function footOf(m: Mark, k: string, icon: string, team: string, kw: number, w: number): { key: string; f: Fitted | null; cut: boolean } {
   const withIcon = (key: string) => (icon ? `${icon} ${key}` : key)
   const bare = bareKey(k, team) + " "
@@ -276,7 +276,10 @@ function footOf(m: Mark, k: string, icon: string, team: string, kw: number, w: n
     const f = fitMark(m, w - Bun.stringWidth(key), false)
     if (f) return { key, f, cut: false }
   }
-  return { key: bare, f: fitMark(m, w - Bun.stringWidth(bare)), cut: true }
+  // Past all that, the mark's sign alone (`⊘`, `⚠`), whole: never part of a key (`⊘ OPS-120…`).
+  // The thread says the rest. A mark without one (`1/4`) is whole or not there.
+  const sign = (m.short ?? m.s).split(" ")[0]!
+  return { key: bare, f: sign && Bun.stringWidth(sign) <= w - Bun.stringWidth(bare) ? { s: sign, c: m.c } : null, cut: true }
 }
 
 function CardFoot({ f: { key, f } }: { f: ReturnType<typeof footOf> }) {

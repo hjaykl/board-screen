@@ -72,9 +72,10 @@ the thread. A blocker from another team keeps its prefix (`⊘ OPS-12`, DEV-1134
 doesn't fit beside the key, the key loses its team's prefix first (`1109 ✕ stopped`), then an
 unfolded sub-issue's key its status icon (`1118 ⊘ OPS-1201`, DEV-11729). If a sub-issue's mark is
 still too long, every sub-issue in that column hangs one cell a level instead of two, so five-digit
-keys fit too (`11180 ⊘ OPS-1201`). Only past that is a short form cut: at 80 columns, a sub-issue's
-sub-issue with a five-digit key and one of the longest marks, since its card keeps one cell a level
-to show where it hangs. In review the
+keys fit too (`11180 ⊘ OPS-1201`). Past that the mark is its sign alone (`12172 ⊘`, `21122 ⚠`),
+never part of a key or a word: at 80 columns, a sub-issue blocked by another team's five-digit key,
+or a sub-issue's sub-issue with a five-digit key and one of the longest marks. The card keeps its
+key and one cell a level to show where it hangs, and the thread says the rest. In review the
 reviewer's verdict is the mark only when nothing else is: beside `● you`, `◇ PR` or `◌ to merge` it
 was a second mark, so it is on the Home row and in the thread instead. The one exception is Jacob's
 approval standing through a fix (DEV-10841): a dim `✓ you` after the mark, since it says the issue

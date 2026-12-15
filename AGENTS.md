@@ -3,7 +3,8 @@
 Read `.agents/skills/board-screen/SKILL.md` before changing anything here: how to test, where
 things live, how to hand off, and what must not break. The short version:
 
-- **Check every commit:** `npm test` and `npm run check`.
+- **Check every commit:** `npm test` and `npm run check`. Both are cached: on code that already
+  passed they replay that pass (`FULL TURBO`) rather than run; `npm test -- --force` for a real run.
 - **You are in your own worktree** on `issue-<n>`. Commit there; don't push, don't merge. Hand off
   with the `issue ready "what changed"` command your brief names.
 - **Never touch the live state folder** (`~/.local/state/board-screen`) or start a second runner or

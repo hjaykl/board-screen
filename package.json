@@ -5,8 +5,10 @@
   "description": "A terminal screen for Jacob's Vercel Board: projects, issues, threads, and the coding agents working on them.",
   "scripts": {
     "start": "bun src/main.tsx",
-    "test": "bin/test-slot sh -c 'bun test --timeout 30000 && NO_COLOR=1 bun test --timeout 30000 test/frames.test.tsx'",
-    "check": "bin/test-slot tsc --noEmit"
+    "test": "bin/cached test:run",
+    "test:run": "bin/test-slot sh -c 'bun test --timeout 30000 && NO_COLOR=1 bun test --timeout 30000 test/frames.test.tsx'",
+    "check": "bin/cached check:run",
+    "check:run": "bin/test-slot tsc --noEmit"
   },
   "dependencies": {
     "@opentui/core": "0.9.17",
@@ -18,6 +20,8 @@
   "devDependencies": {
     "@types/bun": "^1.4.5",
     "@types/react": "^19.3.3",
+    "turbo": "2.11.13",
     "typescript": "^5.9.3"
-  }
+  },
+  "packageManager": "npm@11.13.0"
 }

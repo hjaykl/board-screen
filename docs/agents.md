@@ -184,6 +184,14 @@ and starts when one of them ends. The brief says so, and not to pass `--timeout`
 queue the machine isn't loaded past what `npm test`'s own timeout (30 s a test, DEV-12225) allows for, and a test that still
 times out is worth knowing about. Running one file with `bun test test/x.test.ts` doesn't queue.
 
+Both are cached (DEV-14204, [architecture.md](architecture.md#tests)): a run on code that already
+passed, a worker's last run again, its reviewer's of the same commit, or a landing where main hasn't
+moved, prints that pass's output again at once (`cache hit, replaying logs`, then `FULL TURBO`), without
+waiting for a slot. That is the same code passing, not a skipped run. Any change to `src/`, `test/`,
+`bin/`, `rex/`, the package files, the README or the docs a test reads runs them for real; a failure is
+never kept. `npm test -- --force` (or `TURBO_FORCE=1`) runs them for real anyway. Measured in December,
+test runs were a third of agents' time, much of it on code that hadn't changed.
+
 ## A stopped agent
 
 When an issue's agent isn't running (its tab closed, Rex restarted without it, its session

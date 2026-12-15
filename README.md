@@ -34,6 +34,12 @@ the project's own Bun (`node_modules/.bin/bun`), so nothing is installed globall
 `bin/issue`'s commands for Jacob find the board the same way; each is the same change as the
 screen's key ([the `issue` command](docs/agents.md#jacobs-commands-on-any-issue)).
 
+`npm test` and `npm run check` are cached (Turborepo, `turbo.json`, DEV-14204): a repeat run on code
+that hasn't changed (the same `src/`, `test/`, `bin/`, `rex/`, package files and the docs the tests
+read, under the same `NO_COLOR` and terminal) prints the passing run's output again at once, ending
+`FULL TURBO`, instead of running it. Only passes are kept, in `~/.cache/board-screen/turbo`, which every
+worktree shares. For a real run whatever the cache holds: `npm test -- --force` (or `TURBO_FORCE=1`).
+
 `bun test` never reaches your own state, config, history, worktrees, board or Rex: `test/preload.ts`
 points them all at a temporary folder (and fakes `rex` and `hunk-open` so a stray call fails), and
 under test a default folder throws (`src/guard.ts`) rather than reaching the runner's queue.

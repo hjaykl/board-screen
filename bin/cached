@@ -1,0 +1,24 @@
+#!/bin/sh
+# `cached <task> [turbo flags…]`: run one of package.json's tasks through Turborepo (DEV-14204), so a
+# repeat run on code that hasn't changed is replayed from the cache instead of run again. `npm test`
+# is `cached test:run` and `npm run check` is `cached check:run`; turbo.json says what each one's
+# result depends on (its files and environment variables). Only passes are cached.
+#
+# The cache is one folder outside the repo, shared by every worktree and the runner's checkouts:
+# $BOARD_TURBO_CACHE, else $XDG_CACHE_HOME/board-screen/turbo (~/.cache/…). No telemetry, no
+# remote cache (turbo.json), and turbo doesn't run a daemon for `turbo run`.
+#
+# A real run whatever the cache holds: `npm test -- --force`, or TURBO_FORCE=1.
+here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
+[ $# -ge 1 ] || { echo "usage: cached <task> [turbo flags…]" >&2; exit 2; }
+task=$1
+shift
+# A checkout whose node_modules predates turbo (one linked to a main checkout not yet installed
+# again) still runs its tests, without the cache, rather than failing on a missing command.
+if [ ! -x "$here/node_modules/.bin/turbo" ]; then
+  echo "cached: no turbo in node_modules (npm ci installs it): running $task without the cache" >&2
+  cd "$here" && exec npm run --silent "$task"
+fi
+export TURBO_CACHE_DIR="${BOARD_TURBO_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/board-screen/turbo}"
+export TURBO_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1 TURBO_NO_UPDATE_NOTIFIER=1
+cd "$here" && exec "$here/node_modules/.bin/turbo" run "$task" --output-logs=full --log-order=stream --log-prefix=none "$@"

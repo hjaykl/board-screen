@@ -160,7 +160,8 @@ export async function land(o: { repo: string; branch: string; push: boolean; lea
   const test = o.test === "none" ? null : (o.test ?? testCommand(dir))
   if (test) {
     // TEST_SLOT_HELD: a test script that goes through bin/test-slot itself (board-screen's) runs in
-    // this slot, not waiting for a second.
+    // this slot, not waiting for a second. Board-screen's is cached too (bin/cached, DEV-14204): on
+    // code that already passed, a landing where main hasn't moved, it replays that pass.
     const env = withoutBoard({ ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, CI: "1", ...(o.slots ? { TEST_SLOT_HELD: "1" } : {}) })
     const release = o.slots ? await take({ ...o.slots, label: "landing", first: true, poll: 200 }) : () => {}
     const r = await run("sh", ["-c", test], dir, { timeout: o.testTimeout ?? 15 * 60000, env }).finally(release)

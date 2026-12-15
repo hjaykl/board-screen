@@ -275,6 +275,19 @@ Both `npm test` and `npm run check` run in one of the machine's test slots (`bin
 [config.md](config.md#test-slots)), waiting for one when `testSlots` runs are going already, so a busy
 machine queues runs rather than slowing every one of them past that 30 s (DEV-13285).
 
+Both are cached by Turborepo (DEV-14204). `npm test` is `bin/cached test:run` and `npm run check` is
+`bin/cached check:run`; `test:run` and `check:run` are the commands above, through `bin/test-slot`, so a
+hit is replayed without waiting for a slot and a miss queues as before. `turbo.json` lists what each
+result depends on: `src/`, `test/`, `bin/`, `rex/`, the package files, `tsconfig.json`, and for the tests
+`bunfig.toml`, the README, the docs a test reads (`docs/board.md`, `docs/architecture.md`) and `.board/`, with
+`NO_COLOR`, `TERM` and the locale in the key. A test that reads a new repo file by name must add it
+there: `test/turbo.test.ts` fails until it does, and checks with turbo's own dry run that a change to
+code or tests is a miss, one to another doc a hit, that `NO_COLOR` counts, and that the key doesn't
+include the folder. Only passes are kept, with their output, in one folder outside the repo
+(`$BOARD_TURBO_CACHE`, else `~/.cache/board-screen/turbo`) that every worktree, the runner's checkouts
+and the landing share. No daemon, telemetry or remote cache. `npm test -- --force` or `TURBO_FORCE=1`
+runs for real. A checkout without turbo in its `node_modules` runs the command uncached, saying so.
+
 A test that needs the board uses `test/fakes.ts`: `FakeStore` is the real `Store` over a board kept in
 memory (`FakeBoard`), so `toIssue` and every read and write run for real; it records the writes and can
 refuse one. The store keeps its own copy of the messages, apart from the board's, so a write whose

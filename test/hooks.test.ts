@@ -197,3 +197,27 @@ test("an assigned issue in Todo starts by itself, briefed with what its finished
   expect(spawned[0].brief).toContain("Laid the groundwork.")
   expect(w.store.labels("7")).toMatchObject({ agent: "claude", status: "progress", "rex.block": "block:1" })
 })
+
+// board-screen's own hook links the main checkout's node_modules only when it has what this branch's
+// lockfile asks for (DEV-14204): a landing that adds a package moves the main checkout's lockfile
+// without installing it there. npm is faked: it says it ran.
+test("board-screen's worktree-setup links main's node_modules only when it is installed to the lockfile", () => {
+  const lock = (pkgs: Record<string, object>) => JSON.stringify({ packages: { "": {}, ...pkgs } })
+  const want = lock({ "node_modules/turbo": { version: "2.0.0" }, "node_modules/@turbo/linux-64": { version: "2.0.0", optional: true } })
+  const bin = temp("npm-bin")
+  writeFileSync(join(bin, "npm"), `#!/bin/sh\necho "npm $*"\n`)
+  chmodSync(join(bin, "npm"), 0o755)
+  const run = (installed: string) => {
+    const main = temp("main")
+    const wt = temp("wt")
+    mkdirSync(join(main, "node_modules"))
+    writeFileSync(join(main, "package-lock.json"), want)
+    writeFileSync(join(main, "node_modules/.package-lock.json"), installed)
+    writeFileSync(join(wt, "package-lock.json"), want)
+    const r = Bun.spawnSync(["sh", join(import.meta.dir, "../.board/worktree-setup")], { cwd: wt, env: { ...process.env, BOARD_REPO: main, PATH: `${bin}:${process.env.PATH}` } })
+    return r.stdout.toString().trim().replace(main, "<main>")
+  }
+  expect(run(lock({ "node_modules/turbo": { version: "2.0.0" } }))).toBe("linked <main>/node_modules") // the optional one can be absent
+  expect(run(lock({}))).toBe("npm ci")
+  expect(run(lock({ "node_modules/turbo": { version: "1.0.0" } }))).toBe("npm ci")
+})

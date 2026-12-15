@@ -106,3 +106,6 @@ approval doesn't wait behind agents' runs; its tests run in one slot whatever th
 label, or what it finds), so a landing in another repo counts against the machine too. A test command
 run inside a slot (`TEST_SLOT_HELD` is set for it, as board-screen's own `npm test` is in its landing)
 doesn't wait for a second one.
+
+A run replayed from the test cache (DEV-14204, [architecture.md](architecture.md#tests)) takes no slot:
+turbo looks first, and only a miss runs `bin/test-slot`.

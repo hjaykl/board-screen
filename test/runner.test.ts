@@ -116,6 +116,44 @@ test("ready posts the summary and moves the agent's issue to In Review", async (
   expect(store.issues().map((i) => i.status)).toEqual(["progress", "review"])
 })
 
+// DEV-11390: a retry is a new request, so the summary is keyed by the issue, its turn and its text.
+test("a hand-off the board didn't take, tried again, posts its summary once", async () => {
+  const store = new FakeStore([task("8", { status: "progress", agent: "pi", "rex.block": "block:b", "turn.at": at })])
+  const dir = stateDir()
+  const r = new Runner(store, CONFIG, dir)
+  const ready = async (id: string, text: string) => (await r.handle({ kind: "ready", issue: "", block: "block:b", text, id }), takeAnswer(id, dir))
+  store.board.refuse("label", "no labels today")
+  expect(await ready("r1", "Added X.")).toMatchObject({ ok: false, error: expect.stringContaining("no labels today") })
+  expect(store.issue("8").status).toBe("progress")
+  store.board.refuse("label", null)
+  expect(await ready("r2", "Added X.")).toMatchObject({ ok: true })
+  expect(store.issue("8").status).toBe("review")
+  expect(store.posted.map((p) => p.text)).toEqual(["Added X."])
+  // another summary, or the same one in a later turn, is posted
+  await ready("r3", "Added X and Y.")
+  store.relabel("8", { "turn.at": after(60_000) })
+  await ready("r4", "Added X.")
+  expect(store.posted.map((p) => p.text)).toEqual(["Added X.", "Added X and Y.", "Added X."])
+})
+
+test("a hand-off whose landing is refused is still handed off, and the agent is told not to hand off again", async () => {
+  const store = new FakeStore([
+    project("1", "screen", { "review.agent": "off", "review.you": "off" }),
+    task("8", { status: "progress", agent: "pi", project: "screen", repo: "nope", "rex.block": "block:b" }),
+  ])
+  const dir = stateDir()
+  const r = new Runner(store, { ...CONFIG, repos: { alpha: tmpdir() } }, dir)
+  await r.handle({ kind: "ready", issue: "", block: "block:b", text: "Added X.", id: "r1" })
+  const answer = takeAnswer("r1", dir)
+  const said = answer?.ok ? answer.text : ""
+  expect(said).toStartWith("handed off; it is In Review")
+  expect(said).toContain("don't hand off again")
+  expect(said).toContain("the config has no repo `nope`")
+  expect(store.labels("8")).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(store.posted.map((p) => p.labels?.kind)).toEqual(["summary", "repo-missing"])
+  expect(r.lastError).toContain("DEV-8 is In Review, but what comes after its hand-off didn't work")
+})
+
 test("ready finds the issue by its branch when not in an agent's pane, and refuses a done one", async () => {
   const store = new FakeStore([task("7", { status: "progress" })])
   const dir = stateDir()

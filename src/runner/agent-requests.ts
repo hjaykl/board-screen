@@ -3,6 +3,7 @@
 // new issue (`issue new`), `followUp` moves a Done issue's agent onto a follow-up issue (DEV-828).
 // Each is answered in answers/<id>.json, which its `issue` prints.
 
+import { createHash } from "node:crypto"
 import { AFTER_DONE } from "../leftover"
 import { branchOf, parentBranch, splitText, type Issue } from "../model"
 import { writeAnswer, type Request } from "../requests"
@@ -86,11 +87,12 @@ async function file(c: Ctx, req: Extract<Request, { kind: "file" }>): Promise<st
   return `filed ${made.key}: ${title} (${where}${project ? `, project ${project}` : ""})${noted ? "" : `; couldn't note it in ${from.key}'s thread`}`
 }
 
-/** The agent says its work is finished: its summary goes on the thread (labelled kind=summary,
- *  posted once however often the request is tried) and the issue moves to In Review. Handed off
- *  again while in Jacob's review with nothing changed since the reviewer read it (agents run it
- *  again after answering a question, DEV-10407), the summary is all: it stays his. Its answer says
- *  so, or why it couldn't. */
+/** The agent says its work is finished: its summary goes on the thread (labelled kind=summary) and
+ *  the issue moves to In Review. Handed off again while in Jacob's review with nothing changed since
+ *  the reviewer read it (agents run it again after answering a question, DEV-10407), the summary is
+ *  all: it stays his. Its answer says so, or why it couldn't. Once it is In Review it is handed off,
+ *  and the answer says so even when what comes next fails (DEV-11390): told it failed, the agent
+ *  would hand off again. */
 async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<string> {
   const issue = agentIssue(c, req)
   const his = issue.status === "review" && c.store.labelOf(issue.id, "review") === "you" && c.store.labelOf(issue.id, "review.fix") === null
@@ -98,7 +100,7 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   if (issue.status === "canceled") throw new Error(`${issue.key} is already canceled`)
   const text = req.text.trim()
   if (!text) throw new Error("ready needs a summary of what changed")
-  await c.reply(issue.id, text, { author: issue.agent ?? "agent", kind: "summary" }, `ready:${req.id}`)
+  await c.reply(issue.id, text, { author: issue.agent ?? "agent", kind: "summary" }, summaryKey(issue.id, c.store.labelOf(issue.id, TURN), text, req.id))
   if (his && (await reviewedAlready(c, issue))) {
     c.log(`${issue.key} was handed off again with nothing new since its review: it stays in your review`)
     return "nothing changed since its review, so it stays in Jacob's review, with your summary on its thread"
@@ -106,16 +108,35 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   await c.label(issue.id, { status: "review" })
   const handedOff = "handed off; it is In Review with your summary on its thread"
   c.log(`${issue.key} is ready for review`)
-  // A hand-off that answers a review's findings is its next round, told what was asked and the
-  // worker's summary, even where the project's agent review is off (the review was Jacob's R), and
-  // still his when he asked for it. Otherwise, with agent review off, it goes on to the next stage.
-  const reviewer = c.store.labelOf(issue.id, "review.block")
-  if (reviewer && c.rows.has(reviewer)) return handedOff
-  const fixing = c.store.labelOf(issue.id, "review.fix") !== null
-  if (!fixing && !c.stagesFor(issue).agent) {
-    await onward(c, issue, null)
+  try {
+    await toItsReview(c, issue, text)
     return handedOff
+  } catch (err) {
+    const why = (err as Error).message
+    c.fail(`${issue.key} is In Review, but what comes after its hand-off didn't work: ${why}`)
+    return `${handedOff}, so don't hand off again. What comes next didn't work, and Jacob has been told: ${why}`
   }
+}
+
+/** The idempotency key of a hand-off's summary (DEV-11390): its issue, turn and text, not the
+ *  request. An agent told its hand-off failed tries again with a new request, and its summary was on
+ *  the thread already; the same summary in the same turn is posted once. With no turn open, a retry
+ *  can't be told from a later hand-off in the same words, so the key is the request's, as before. */
+function summaryKey(issue: string, turnAt: string | null, text: string, request: string): string {
+  if (turnAt === null) return `ready:${request}`
+  const hash = createHash("sha256").update(text).digest("hex").slice(0, 16)
+  return `ready:${issue}:${turnAt}:${hash}`.slice(0, 200)
+}
+
+/** Where a handed-off issue goes from In Review. A hand-off that answers a review's findings is its
+ *  next round, told what was asked and the worker's summary, even where the project's agent review is
+ *  off (the review was Jacob's R), and still his when he asked for it. Otherwise, with agent review
+ *  off, it goes on to the next stage. */
+async function toItsReview(c: Ctx, issue: Issue, text: string) {
+  const reviewer = c.store.labelOf(issue.id, "review.block")
+  if (reviewer && c.rows.has(reviewer)) return
+  const fixing = c.store.labelOf(issue.id, "review.fix") !== null
+  if (!fixing && !c.stagesFor(issue).agent) return onward(c, issue, null)
   const round = fixing ? (Number(c.store.labelOf(issue.id, "review.round")) || 1) + 1 : 1
   const asked = fixing && c.store.labelOf(issue.id, "review.asked") !== null
   try {
@@ -124,7 +145,6 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   } catch (err) {
     await reviewerDidntStart(c, issue, err)
   }
-  return handedOff
 }
 
 /** Whether the issue's branch is as its last reviewer read it (label review.head): the same

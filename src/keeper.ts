@@ -8,7 +8,9 @@
 // kind=update, keyed by the run) and closes its tab. In this step it writes the update and nothing else:
 // it starts no work, moves nothing and edits no issue (agreed 2026-12-14). It runs:
 //   - after issues of the project land or move to Done (their done.at), once a burst has gone quiet
-//     (KEEPER_QUIET without another), and at most once every KEEPER_EVERY;
+//     (KEEPER_QUIET without another), or once the oldest landing it hasn't covered is KEEPER_MAX_WAIT
+//     old, so a busy stretch that never goes quiet still gets one (DEV-14988), and at most once every
+//     KEEPER_EVERY;
 //   - when Jacob asks (`u` on a project, `issue keeper <project>`), whenever no keeper is writing.
 // It isn't an issue's agent, so it doesn't count against the project's `agents` limit.
 //
@@ -25,6 +27,9 @@ import { KINDS } from "./labels"
 
 /** How long after the last landing of a burst the keeper waits, so a burst gets one run. */
 export const KEEPER_QUIET = 10 * 60_000
+/** How old the oldest landing not yet covered may get before the keeper runs anyway, quiet or not:
+ *  during a busy stretch (a landing every few minutes) it waited for quiet and never ran (DEV-14988). */
+export const KEEPER_MAX_WAIT = 3600_000
 /** The least time between two of a project's runs that weren't asked for. */
 export const KEEPER_EVERY = 3600_000
 /** How long a run may take before the runner gives up on it and closes its tab: a short turn. */
@@ -40,7 +45,8 @@ export const keeperSince = (posted: string | null, updateAt: string | null) => p
 const after = (doneAt: string | null, since: string | null): doneAt is string => doneAt !== null && (since === null || doneAt >= since)
 
 /** Whether a project's keeper should run now, unasked: an issue of the project landed since its last
- *  update was posted, the last landing was KEEPER_QUIET ago (so a burst of landings gets one run), its
+ *  update was posted, the last landing was KEEPER_QUIET ago (so a burst of landings gets one run) or
+ *  the first one not yet covered KEEPER_MAX_WAIT ago (so a burst that never goes quiet gets one), its
  *  last run (or start that failed) was KEEPER_EVERY ago, and none is writing now. `doneAts`: its
  *  issues' done.at labels; `lastRun`: keeper.at; `posted`: keeper.posted. */
 export function keeperDue(o: { lastRun: string | null; posted: string | null; updateAt: string | null; doneAts: (string | null)[]; running: boolean; now: number }): boolean {
@@ -48,8 +54,8 @@ export function keeperDue(o: { lastRun: string | null; posted: string | null; up
   const since = keeperSince(o.posted, o.updateAt)
   const landed = o.doneAts.filter((d) => after(d, since))
   if (!landed.length) return false
-  const last = Math.max(...landed.map((d) => Date.parse(d)))
-  if (o.now - last < KEEPER_QUIET) return false
+  const times = landed.map((d) => Date.parse(d))
+  if (o.now - Math.max(...times) < KEEPER_QUIET && o.now - Math.min(...times) < KEEPER_MAX_WAIT) return false
   return o.lastRun === null || o.now - Date.parse(o.lastRun) >= KEEPER_EVERY
 }
 
@@ -84,6 +90,14 @@ const LIST_MAX = 15
 const WHERE: Record<string, string> = { agent: "agent review", you: "your review", pr: "its pull request", handoff: "landing" }
 const WHY: Record<string, string> = { reply: "its agent asked you something", review: "your review", question: "a question in its tab", stuck: "its agent is stuck", answer: "an answer to read", leftover: "not cleared up", linear: "a change in Linear to answer" }
 
+/** Where an issue in flight is, for the keeper's brief. A review that waits for room in its project
+ *  (review.due, DEV-13287) has no reviewer at work yet, as its card says (DEV-14988). */
+function whereOf(i: Issue): string {
+  if (i.status === "progress") return "In Progress"
+  if (i.review === "agent" && i.reviewDue) return "In Review, its reviewer waits for room"
+  return `In Review, ${WHERE[i.review ?? "you"] ?? "your review"}`
+}
+
 /** The facts for project `slug` from every issue on the board. `since`: what its last update covered
  *  (keeperSince). `blocked`: the issues whose agent waits at a question in its tab (live, from Rex), so
  *  Waiting on you counts what Home counts; `todos`: Jacob's to-dos, of which the project's open ones go in. */
@@ -104,7 +118,7 @@ export function keeperFacts(slug: string, issues: Issue[], since: string | null,
     total: top.length,
     since,
     landed,
-    inFlight: all.filter((i) => i.status === "progress" || i.status === "review").map((i) => ({ ...line(i), where: i.status === "progress" ? "In Progress" : `In Review, ${WHERE[i.review ?? "you"] ?? "your review"}` })),
+    inFlight: all.filter((i) => i.status === "progress" || i.status === "review").map((i) => ({ ...line(i), where: whereOf(i) })),
     waiting: needsYou(all, blocked).map((n) => ({ ...line(n.issue), why: WHY[n.kind] ?? n.kind })),
     todos: todos.filter((t) => !t.done && t.project === slug).map((t) => ({ key: t.key, title: t.title })),
     // In the order the runner starts them (DEV-13974): the current milestone's first, then oldest.

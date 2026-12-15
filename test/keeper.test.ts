@@ -5,7 +5,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { keeperBrief, keeperDue, keeperFacts, KEEPER_EVERY, KEEPER_LIMIT, KEEPER_QUIET } from "../src/keeper"
+import { keeperBrief, keeperDue, keeperFacts, KEEPER_EVERY, KEEPER_LIMIT, KEEPER_MAX_WAIT, KEEPER_QUIET } from "../src/keeper"
 import { milestoneRank, type Milestone } from "../src/model"
 import { pending } from "../src/requests"
 import { startOrder } from "../src/starting"
@@ -37,6 +37,26 @@ test("the keeper is due once a burst of landings has gone quiet, and at most onc
   expect(due({ lastRun: iso(T - 2 * KEEPER_EVERY), posted: iso(T - 2 * KEEPER_EVERY), doneAts: [iso(T - 2 * KEEPER_EVERY)] })).toBe(true)
   // With no update and no run yet, any landing counts.
   expect(due({ updateAt: null, doneAts: [iso(T - 30 * MIN)] })).toBe(true)
+})
+
+test("a busy stretch that never goes quiet still gets a run once its oldest uncovered landing is an hour old (DEV-14988)", () => {
+  const due = (o: Partial<Parameters<typeof keeperDue>[0]>) => keeperDue({ lastRun: null, posted: null, updateAt: iso(T - 300 * MIN), doneAts: [], running: false, now: T, ...o })
+  // A landing every few minutes: never 10 quiet minutes.
+  const busy = (oldest: number) => Array.from({ length: Math.floor(oldest / 5) + 1 }, (_, k) => iso(T - k * 5 * MIN)).concat(iso(T - oldest * MIN))
+  expect(due({ doneAts: busy(50) })).toBe(false)
+  expect(due({ doneAts: busy(KEEPER_MAX_WAIT / MIN) })).toBe(true)
+  // Still at most once an hour.
+  expect(due({ lastRun: iso(T - 30 * MIN), posted: null, doneAts: busy(KEEPER_MAX_WAIT / MIN) })).toBe(false)
+  // What the last run covered doesn't count toward the hour.
+  expect(due({ lastRun: iso(T - KEEPER_EVERY), posted: iso(T - 50 * MIN), doneAts: busy(90) })).toBe(false)
+})
+
+test("a review waiting for room is said as such, not as an agent review (DEV-14988)", () => {
+  const issues = [
+    issue("1", { title: "Waits", status: "review", project: "p", review: "agent", reviewDue: iso(T - 5 * MIN) }),
+    issue("2", { title: "Read", status: "review", project: "p", review: "agent" }),
+  ]
+  expect(keeperFacts("p", issues, null).inFlight.map((x) => x.where)).toEqual(["In Review, its reviewer waits for room", "In Review, agent review"])
 })
 
 // ---- what it's told

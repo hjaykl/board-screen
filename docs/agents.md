@@ -310,12 +310,14 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
 - **Who:** the config's `keeper` profile, chosen as the reviewer's is: a profile named `keeper`, else
   the reviewer's ([config.md](config.md)).
 - **When:** after issues of a project land or move to Done (the runner labels each `done.at` as it
-  completes its task), once that burst has gone quiet for 10 minutes, and at most once an hour: one
-  run after a burst, not one per landing. And whenever Jacob asks: `u` on the project's row on Home
+  completes its task), once that burst has gone quiet for 10 minutes (or, in a busy stretch that
+  never goes quiet, once the oldest landing it hasn't covered is an hour old: DEV-14988), and at most
+  once an hour: one run after a burst, not one per landing. And whenever Jacob asks: `u` on the project's row on Home
   or in its view, or `issue keeper <project>` (refused while one is writing it).
 - **What it's told:** the project as the runner counts it from the issues: progress as Home counts
   it, what landed since the last run that posted an update (or the project's last reply, before one
-  ever did), what's in flight and with whom, what waits on Jacob (agents at a question in their tab
+  ever did), what's in flight and with whom (a review waiting for room is "its reviewer waits for
+  room", not an agent review), what waits on Jacob (agents at a question in their tab
   included, as Home counts them) and his open to-dos in the project, what starts next (in the runner's [start order](#start-order)), the backlog's
   size; the thread's last update and its recent replies. It may read more (`issue show`, `issue list`, `git log`); the counts are the
   runner's, and it's told never to make up its own.

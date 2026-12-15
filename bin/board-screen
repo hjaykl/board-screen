@@ -3,7 +3,8 @@
 # `me`). The board's address comes from ~/.config/vb/settings and the caller's secret from the
 # callers file, exactly as vb-as finds them. Nothing here prints a secret.
 #   board-screen            the screen
-#   board-screen <file>     run another script of this repo the same way (e.g. a check)
+#   board-screen <file> [args…]  run another script of this repo the same way, with its arguments
+#                                (bin/log; a check)
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 settings="${VB_SETTINGS:-$HOME/.config/vb/settings}"
@@ -17,4 +18,6 @@ export BOARD_URL="$url" BOARD_TOKEN="$secret" BOARD_CALLER="$me"
 # by then, and every rex call would fail with "client target not found". Its rex calls name
 # their session or block instead.
 unset REX_CLIENT
-exec "$here/node_modules/.bin/bun" "${1:-$here/src/main.tsx}"
+script=${1:-$here/src/main.tsx}
+[ $# -gt 0 ] && shift
+exec "$here/node_modules/.bin/bun" "$script" "$@"

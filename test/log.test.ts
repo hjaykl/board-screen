@@ -58,12 +58,12 @@ test("a day's Markdown: a line per entry, oldest first, grep-able; a long one's 
 })
 
 test("log's arguments", () => {
-  expect(parseLogArgs(["shipped", "it"])).toEqual({ kind: "post", entry: "note", project: null, text: "shipped it", stdin: false })
+  expect(parseLogArgs(["shipped", "it"])).toEqual({ kind: "post", entry: null, project: null, text: "shipped it", stdin: false })
   expect(parseLogArgs(["--meeting", "-p", "screen", "with Sam"])).toEqual({ kind: "post", entry: "meeting", project: "screen", text: "with Sam", stdin: false })
   expect(parseLogArgs(["--kind", "decision", "--project", "lab", "drop X"])).toMatchObject({ entry: "decision", project: "lab" })
   expect(parseLogArgs(["--done", "--", "--not-a-flag"])).toMatchObject({ entry: "done", text: "--not-a-flag" })
   expect(parseLogArgs(["--decision", "-"])).toEqual({ kind: "post", entry: "decision", project: null, text: null, stdin: true })
-  expect(parseLogArgs([])).toEqual({ kind: "post", entry: "note", project: null, text: null, stdin: false }) // $EDITOR
+  expect(parseLogArgs([])).toEqual({ kind: "post", entry: null, project: null, text: null, stdin: false }) // $EDITOR
   expect(parseLogArgs(["--show"])).toEqual({ kind: "show", day: null })
   expect(parseLogArgs(["--export", "2026-12-14"])).toEqual({ kind: "export", day: "2026-12-14" })
   expect(parseLogArgs(["--show", "yesterday"])).toBe("--show: yesterday isn't a day (YYYY-MM-DD)")

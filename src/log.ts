@@ -116,10 +116,12 @@ export const LOG_USAGE = [
 ].join("\n")
 
 export type LogArgs =
-  | { kind: "post"; entry: EntryKind; project: string | null; text: string | null; stdin: boolean }
-  | { kind: "show" | "export"; day: string | null }
+  | { kind: "post"; entry: EntryKind | null; project: string | null; text: string | null; stdin: boolean }
+  | { kind: "show"; day: string | null }
+  | { kind: "export"; day: string | null }
 
-/** `log`'s arguments, or why they're wrong. `text` null with `stdin` false: write it in $EDITOR. */
+/** `log`'s arguments, or why they're wrong. `text` null with `stdin` false: write it in $EDITOR.
+ *  `entry` null: no option said its kind, so the text's first word may (parseEntry). */
 export function parseLogArgs(argv: string[]): LogArgs | string {
   let entry: EntryKind | null = null
   let project: string | null = null
@@ -150,8 +152,8 @@ export function parseLogArgs(argv: string[]): LogArgs | string {
     }
     words.push(a)
   }
-  if (words.length === 1 && words[0] === "-") return { kind: "post", entry: entry ?? "note", project, text: null, stdin: true }
+  if (words.length === 1 && words[0] === "-") return { kind: "post", entry, project, text: null, stdin: true }
   const text = words.join(" ").trim()
   if (words.length && !text) return "the entry is empty"
-  return { kind: "post", entry: entry ?? "note", project, text: text || null, stdin: false }
+  return { kind: "post", entry, project, text: text || null, stdin: false }
 }

@@ -20,6 +20,45 @@ rewritten: nothing edits an entry.
 The screen and the runner hold only the teams' channels, so the log is asked of the board when it is
 needed (`Store.logDay`, `logEntry`, `logEntries`), never followed by the live feed.
 
+## `log`, from any shell
+
+```sh
+log "started on the export"                 # a note in today's log
+log --decision -p board-screen "drop the peek line"
+log "/meeting with Sam: he needs it Friday"  # a first word /meeting, /decision, /done… says the kind
+log --done - < summary.md                    # from stdin
+log                                          # write it in $EDITOR (left empty, nothing is logged)
+log --show [2026-12-14]                      # a day's log as Markdown
+log --export [2026-12-14]                    # write a day's Markdown to the export folder now
+```
+
+`bin/log` (`src/log-main.ts`) posts as Jacob, straight to the board: it runs through `bin/board-screen`,
+which finds the board and his secret as `vb-as` does, so it needs no runner. It is Jacob's command,
+not the agents' (they have no board secret; `issue` is theirs). To have it in every shell, link it
+onto the PATH (`ln -s ~/Dev/board-screen/bin/log ~/.bin/log`, in the dotfiles).
+
+## The export
+
+A day of the log as Markdown, one file a day in the config's `log.export` folder (e.g.
+`~/Notes/log/2026-12-15.md`), committed in its git repo: the board has no text search and a message
+holds 10,000 characters, so the export gives `grep` and a copy off the board.
+
+```markdown
+# Tuesday 15 December 2026
+
+- 09:12 note: started on the export
+- 11:40 meeting: with Sam: he needs it Friday
+- 14:05 decision (board-screen): drop the peek line
+```
+
+One line per entry, so `grep decision ~/Notes/log/*` finds it with its day in the file's name; a long
+entry's further lines are indented under it. Deleted entries are left out, and a day with nothing
+logged has no file.
+
+It is one way: the file is written again from the board whenever its day changed there, so an edit
+to the file is overwritten. The folder is made, and made a git repo (`git init`) when it isn't in one;
+only the day's own file is committed (`log: 2026-12-15`), whatever else is staged there.
+
 ## Config
 
 ```json

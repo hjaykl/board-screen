@@ -1,0 +1,9 @@
+#!/bin/sh
+# Jacob's daily log from any shell (src/log-main.ts):
+#   log "what happened"            a note in today's log (/meeting, /decision, /done first: that kind)
+#   log --meeting|--decision|--done "…"   log --project <slug> "…"
+#   log -                          the entry from stdin;  log  alone writes it in $EDITOR
+#   log --show [YYYY-MM-DD]        print a day's log;  log --export [YYYY-MM-DD]  write its Markdown now
+# It posts to the board as Jacob, found as bin/board-screen finds him: no runner needed.
+here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
+exec "$here/bin/board-screen" "$here/src/log-main.ts" "$@"

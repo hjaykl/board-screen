@@ -331,8 +331,8 @@ its full path, through the link to the runner's own checkout, `<state>/runner-ch
 after the runner's overrides, `BOARD_SCREEN_STATE=<dir> …`, when it has a state folder of its own): its summary is posted to the thread and the issue moves to
 In Review, where the reviewer takes it ([review.md](review.md)). After an approved landing's rebase
 conflicted, the worker is told to hand off only the rebase: a hand-off with the approved commits'
-patches unchanged lands without a review, one that changed them only where main changed too gets a
-rebase review of what the rebase changed, and anything more a full review ([After a
+commits exactly as git would rebase them lands without a review, one that differs only inside the
+conflicts gets a rebase review of what the rebase changed, and anything more a full review ([After a
 rebase](review.md#after-a-rebase), DEV-14231). Once it is In Review it is handed off: when
 what comes next fails (a landing is refused, the board doesn't take its next stage), the answer says so and that it
 needn't hand off again, and Jacob is told (DEV-11390). A turn that ends without it is only a turn, and the

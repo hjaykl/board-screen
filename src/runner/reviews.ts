@@ -61,7 +61,7 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
   const key = `review:${block}:${at}`.slice(0, 200)
   const now = new Date().toISOString()
   const rebase = c.store.labelOf(issue.id, REVIEW_REBASE) !== null // a rebase review (DEV-14231)
-  const toYou = () => c.label(issue.id, yourReview(now), [REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_REBASE, ...APPROVED_LABELS])
+  const toYou = () => c.label(issue.id, yourReview(now), [REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_REBASE, REVIEW_SKIP, ...APPROVED_LABELS])
   try {
     await c.reply(issue.id, verdictText(v, round, to, number, rebase), { [AUTHOR]: reviewer, [KIND]: KINDS.review, [VERDICT]: v.verdict, [ROUND]: String(round), [NUMBER]: String(number), [TO]: to, ...(rebase ? { [SCOPE]: "rebase" } : {}) }, key)
   } catch (err) {
@@ -236,6 +236,7 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
   const replies = await c.store.thread(issue.id)
   const failed = replies.findLast((r) => r.kind === KINDS.mergeFailed)?.labels?.[WHY] ?? null
   const fixOf = !asked && c.standing(issue) ? (failed ?? "landing it failed") : null
+  // A review clears any skip a hand-off left (review.skip): this landing will have been reviewed.
   // After a failed rebase, a rebase of the approved commits gets a rebase review (DEV-14231): the
   // hand-off checked it (toItsReview), and it is checked again as it is now, after any wait for room.
   const check = asked ? null : await rebaseCheck(c, issue)
@@ -252,7 +253,7 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
     await c.deps.closeTab(r.block_id, r.session_id).catch((e) => c.fail(`couldn't close the reviewer tab just opened for ${issue.key}: ${(e as Error).message}`))
     return c.log(`${issue.key} moved on while its reviewer started: its tab closed`)
   }
-  await c.attach(issue, r, { [REVIEW]: "agent", [REVIEW_BLOCK]: r.block_id, [REVIEW_AT]: at, [REVIEW_ROUND]: String(round), [REVIEWER]: name, [STATUS]: "review", [BRANCH]: wt.branch, ...(asked ? { [REVIEW_ASKED]: "1" } : {}), ...(head ? { [REVIEW_HEAD]: head } : {}), ...(rebase ? { [REVIEW_REBASE]: "1" } : {}) }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_DUE, ...UNDELIVERED_LABELS, ...(asked ? APPROVED_LABELS : [REVIEW_ASKED]), ...(head ? [] : [REVIEW_HEAD]), ...(rebase ? [] : [REVIEW_REBASE])])
+  await c.attach(issue, r, { [REVIEW]: "agent", [REVIEW_BLOCK]: r.block_id, [REVIEW_AT]: at, [REVIEW_ROUND]: String(round), [REVIEWER]: name, [STATUS]: "review", [BRANCH]: wt.branch, ...(asked ? { [REVIEW_ASKED]: "1" } : {}), ...(head ? { [REVIEW_HEAD]: head } : {}), ...(rebase ? { [REVIEW_REBASE]: "1" } : {}) }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_DUE, REVIEW_SKIP, ...UNDELIVERED_LABELS, ...(asked ? APPROVED_LABELS : [REVIEW_ASKED]), ...(head ? [] : [REVIEW_HEAD]), ...(rebase ? [] : [REVIEW_REBASE])])
   c.log(`started ${name} reviewing ${issue.key} (review ${round}${rebase ? ", a rebase review" : ""})`)
 }
 
@@ -265,7 +266,7 @@ export async function reviewerDidntStart(c: Ctx, issue: Issue, err: unknown) {
   // review=agent (a review that waited for room, DEV-13287) would keep it out of his review: x and
   // a worker's own turn treat it as the reviewer's.
   const his: Record<string, string> = c.store.labelOf(issue.id, REVIEW) === "agent" ? { [REVIEW]: "you" } : {}
-  await c.label(issue.id, { ...waitsForYou(), ...his }, [REVIEW_FIX, REVIEW_DUE, ...APPROVED_LABELS])
+  await c.label(issue.id, { ...waitsForYou(), ...his }, [REVIEW_FIX, REVIEW_DUE, REVIEW_SKIP, ...APPROVED_LABELS])
 }
 
 /** Past stage `from` (null: just handed off), to the project's next stage that's on: the reviewer,

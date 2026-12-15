@@ -111,7 +111,9 @@ export async function toPrChecked(c: Ctx, issue: Issue, why: string, by: Approve
  *  doesn't take that. */
 export async function startLanding(c: Ctx, issue: Issue, repo: string, by: Approver, drop: string[] = [], given: readonly Label[] = []) {
   // A review that waited for room (DEV-13287) doesn't any more, whichever way this landing ends.
-  const off = c.store.labelOf(issue.id, REVIEW_DUE) !== null ? [...given, REVIEW_DUE] : given
+  const due = c.store.labelOf(issue.id, REVIEW_DUE) !== null ? [...given, REVIEW_DUE] : given
+  // Jacob's own `a` is his review: a skip a hand-off left (review.skip, DEV-14231) isn't this landing's.
+  const off = by === "you" && c.store.labelOf(issue.id, REVIEW_SKIP) !== null ? [...due, REVIEW_SKIP] : due
   const his = yourReview()
   await c.refuseNoRepo(issue, "merge", his, off.filter((k) => !(k in his)))
   c.merging.add(issue.id)

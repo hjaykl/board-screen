@@ -71,7 +71,7 @@ long findings read from the start (DEV-10407).
 | `✕ claude asked for changes (review 1) · sent to the worker`, findings folded | `review`, `verdict=changes` | warning |
 | `◑ claude: ready for review`, the summary folded | `summary` | accent |
 | `✕ didn't merge: <why>`, the details folded | `merge-failed` | error |
-| `↻ a rebase review: the same commits, changed only in a file main changed too (src/a.ts)` (or `↻ a full review: <why>`, `↻ rebase only, identical patches: no review`) | `rebase-check`, `scope=identical\|rebase\|full`, `why` (DEV-14231) | accent |
+| `↻ a rebase review: the same commits, changed only in their conflicts (src/a.ts)` (or `↻ a full review: <why>`, `↻ rebase only, identical patches: no review`) | `rebase-check`, `scope=identical\|rebase\|full`, `why` (DEV-14231) | accent |
 | `✓ claude: the rebase keeps both sides (rebase review 3)`; `✕ claude asked for changes to the rebase (rebase review 3)` | `review` with `scope=rebase` | success, warning |
 | `✓ rebase only, identical patches: landed without review · merged into main (2 commits)` | `merged` with `scope=identical` | success |
 

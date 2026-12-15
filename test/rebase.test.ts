@@ -9,64 +9,56 @@ import { join } from "node:path"
 import { lighterAfter, RETRIES } from "../src/approval"
 import { toItem } from "../src/events"
 import { rebaseFacts } from "../src/land"
-import { changesOf, checkText, classify, type Commit, type RebaseFacts } from "../src/rebase"
+import { checkText, classify, keptOutside, type Commit, type Pair, type RebaseFacts } from "../src/rebase"
 import { verdictText } from "../src/review"
 import { ensure } from "../src/worktrees"
 import { reply } from "./fakes"
 
-const c = (sha: string, patch: string, changes: Record<string, string[]>, o: Partial<Commit> = {}): Commit => ({ sha: sha.padEnd(40, "0"), subject: `commit ${sha.slice(1)}`, merge: false, patch, changes, ...o })
-const facts = (approved: Commit[], now: Commit[], mainFiles: string[] = [], dirty = false): RebaseFacts => ({ approved, now, mainFiles, dirty })
+const c = (sha: string, o: Partial<Commit> = {}): Commit => ({ sha: sha.padEnd(40, "0"), subject: `commit ${sha.slice(1)}`, merge: false, ...o })
+const pair = (now: Commit, o: Partial<Pair> = {}): Pair => ({ now, conflicts: [], differs: [], kept: {}, ...o })
+const facts = (approved: Commit[], now: Commit[], pairs: Pair[] = [], dirty = false): RebaseFacts => ({ approved, now, pairs, dirty })
 
-test("the same patches are a rebase that needs no review", () => {
-  const was = [c("a1", "p1", { "x.ts": ["+one"] }), c("a2", "p2", { "y.ts": ["+two"] })]
-  const now = [c("b1", "p1", { "x.ts": ["+one"] }), c("b2", "p2", { "y.ts": ["+two"] })]
-  expect(classify(facts(was, now, ["x.ts"]))).toEqual({ scope: "identical", why: "rebase only, identical patches", files: [] })
+test("each commit exactly as git replays the approved one is a rebase that needs no review", () => {
+  const now = [c("b1"), c("b2")]
+  expect(classify(facts([c("a1"), c("a2")], now, now.map((x) => pair(x))))).toEqual({ scope: "identical", why: "rebase only, identical patches", files: [] })
 })
 
-test("lines changed only in files main changed too are a rebase review, naming those files", () => {
-  const was = [c("a1", "p1", { "x.ts": ["+import a"], "z.ts": ["+z"] })]
-  const now = [c("b1", "q1", { "x.ts": ["+import a", "-import b", "+import b"], "z.ts": ["+z"] })]
-  expect(classify(facts(was, now, ["x.ts"]))).toEqual({ scope: "rebase", why: "rebase only: the same commits, changed only in a file main changed too (x.ts)", files: ["x.ts"] })
-})
-
-test("the same lines in new context, where main changed the file, are a rebase review: a duplicate row hides there", () => {
-  const was = [c("a1", "p1", { "table.md": ["+| row |"] })]
-  const now = [c("b1", "q1", { "table.md": ["+| row |"] })]
-  expect(classify(facts(was, now, ["table.md"])).scope).toBe("rebase")
+test("differences only inside the conflicts are a rebase review, naming the files", () => {
+  const now = [c("b1")]
+  const p = pair(now[0]!, { conflicts: ["x.ts", "y.ts"], differs: ["x.ts", "y.ts"], kept: { "x.ts": true, "y.ts": true } })
+  expect(classify(facts([c("a1")], now, [p]))).toEqual({ scope: "rebase", why: "rebase only: the same commits, changed only in their conflicts (x.ts, y.ts)", files: ["x.ts", "y.ts"] })
 })
 
 test("anything else is a full review, and says why", () => {
-  const was = [c("a1", "p1", { "x.ts": ["+one"] })]
+  const was = [c("a1")]
   const why = (f: RebaseFacts) => [classify(f).scope, classify(f).why]
-  expect(why(facts(was, [c("b1", "p1", { "x.ts": ["+one"] }), c("b2", "p2", { "y.ts": ["+new"] }, { subject: "More" })]))).toEqual(["full", "a commit was added since the approval, b200000 More"])
-  expect(why(facts([...was, c("a2", "p2", { "y.ts": ["+two"] }, { subject: "Two" })], [c("b1", "p1", { "x.ts": ["+one"] })]))).toEqual(["full", "an approved commit was dropped, a200000 Two"])
-  expect(why(facts(was, [c("b1", "q1", { "x.ts": ["+one"], "w.ts": ["+sneaked"] })], ["x.ts"]))).toEqual(["full", "b100000 commit 1 changes other files than the approved commit did"])
-  expect(why(facts(was, [c("b1", "q1", { "x.ts": ["+one", "+more"] })], ["y.ts"]))).toEqual(["full", "b100000 commit 1 changes x.ts differently, and main didn't change that file"])
-  expect(why(facts(was, [c("b1", "p1", { "x.ts": ["+one"] }, { merge: true })]))).toEqual(["full", "it has a merge, b100000 commit 1"])
-  expect(why(facts(was, [c("b1", "p1", { "x.ts": ["+one"] })], [], true))).toEqual(["full", "it has uncommitted changes"])
+  const b1 = c("b1")
+  expect(why(facts(was, [b1, c("b2", { subject: "More" })]))).toEqual(["full", "a commit was added since the approval, b200000 More"])
+  expect(why(facts([...was, c("a2", { subject: "Two" })], [b1]))).toEqual(["full", "an approved commit was dropped, a200000 Two"])
+  // a change in a file that didn't conflict (main may have changed it: it merged cleanly)
+  expect(why(facts(was, [b1], [pair(b1, { conflicts: ["x.ts"], differs: ["x.ts", "big.ts"], kept: { "x.ts": true } })]))).toEqual(["full", "b100000 commit 1 changes big.ts, which didn't conflict, differently from the approved commit"])
+  // a change in a conflicted file, but outside its conflicts
+  expect(why(facts(was, [b1], [pair(b1, { conflicts: ["x.ts"], differs: ["x.ts"], kept: { "x.ts": false } })]))).toEqual(["full", "b100000 commit 1 changes x.ts outside its conflicts"])
+  expect(why(facts(was, [b1], [pair(b1, { conflicts: ["x.ts"] })]))).toEqual(["full", "b100000 commit 1 keeps git's conflict markers"])
+  expect(why(facts(was, [c("b1", { merge: true })]))).toEqual(["full", "it has a merge, b100000 commit 1"])
+  expect(why(facts(was, [b1], [pair(b1)], true))).toEqual(["full", "it has uncommitted changes"])
   expect(why(facts([], []))).toEqual(["full", "it has no commits of its own"])
 })
 
-test("a patch's lines are read per file, without context or headers", () => {
-  const patch = [
-    "diff --git a/x.ts b/x.ts",
-    "index 1..2 100644",
-    "--- a/x.ts",
-    "+++ b/x.ts",
-    "@@ -1,3 +1,3 @@",
-    " keep",
-    "--- a removed line that looks like a header",
-    "+++ an added one",
-    "diff --git a/gone.ts b/gone.ts",
-    "deleted file mode 100644",
-    "--- a/gone.ts",
-    "+++ /dev/null",
-    "@@ -1 +0,0 @@",
-    "-bye",
-    "diff --git a/img.png b/img.png",
-    "Binary files a/img.png and b/img.png differ",
-  ].join("\n")
-  expect(changesOf(patch)).toEqual({ "x.ts": ["--- a removed line that looks like a header", "+++ an added one"], "gone.ts": ["-bye"], "img.png": [] })
+test("a resolution keeps every line git merged outside the conflicts, exactly, whitespace included", () => {
+  const merged = ["a", "<<<<<<< ours", "M", "||||||| base", "b", "=======", "X", ">>>>>>> theirs", "c", "d", ""].join("\n")
+  expect(keptOutside(merged, "a\nM\nX\nc\nd\n")).toBe(true)
+  expect(keptOutside(merged, "a\nc\nd\n")).toBe(true) // the hunk resolved to nothing
+  expect(keptOutside(merged, "a\nM\nX\nc\nd\nnew\n")).toBe(false) // a line added after the conflict
+  expect(keptOutside(merged, "a\nM\nc\nnew\nd\n")).toBe(false)
+  expect(keptOutside(merged, "a\nM\n  c\nd\n")).toBe(false) // re-indented outside it
+  expect(keptOutside(merged, "a\nM\nc\n")).toBe(false) // a merged line lost
+  expect(keptOutside("a\nb\n", "a\nb\n")).toBe(true)
+  expect(keptOutside("a\nb\n", "a\n b\n")).toBe(false)
+  const two = ["<<<<<<< o", "1", "=======", "2", ">>>>>>> t", "mid", "<<<<<<< o", "3", "=======", "4", ">>>>>>> t"].join("\n")
+  expect(keptOutside(two, "1\n2\nmid\n3\n4")).toBe(true)
+  expect(keptOutside(two, "1\nmid\nmid\n4")).toBe(true) // what a resolution holds is the reviewer's to judge
+  expect(keptOutside(two, "1\n4")).toBe(false)
 })
 
 test("a lighter review follows only a failed rebase, of an approval that stands or the reviewer's, until landing fails too often", () => {
@@ -88,7 +80,7 @@ test("the thread tells a rebase review from a full one, and says why a review wa
   expect(line(toItem(reply("1", "**Approved** (review 3)", { author: "pi", kind: "review", verdict: "approve", number: "3" })))).toBe("✓ pi approved (review 3)")
   const check = (scope: string, why: string) => line(toItem(reply("1", checkText({ scope: scope as "full", why, files: [] }), { author: "runner", kind: "rebase-check", scope, why })))
   expect(check("identical", "rebase only, identical patches")).toBe("↻ rebase only, identical patches: no review")
-  expect(check("rebase", "rebase only: the same commits, changed only in a file main changed too (a.ts)")).toBe("↻ a rebase review: the same commits, changed only in a file main changed too (a.ts)")
+  expect(check("rebase", "rebase only: the same commits, changed only in their conflicts (a.ts)")).toBe("↻ a rebase review: the same commits, changed only in their conflicts (a.ts)")
   expect(check("full", "a commit was added since the approval, 1a2b3c4 More")).toBe("↻ a full review: a commit was added since the approval, 1a2b3c4 More")
   const merged = toItem(reply("1", "x", { author: "runner", kind: "merged", by: "jacob", stands: "2026-12-15T10:02:00Z", into: "main", commits: "2", scope: "identical" }))
   expect(line(merged)).toBe("✓ rebase only, identical patches: landed without review · merged into main (2 commits)")
@@ -110,31 +102,38 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }))
 let n = 0
 let repo: string, wt: string, approved: { head: string; base: string }
 
-// main and issue-1 both added a row at the end of `table`, so a rebase conflicts there. The approved
-// branch: a row in `table` and a line in `other`, in one commit.
+// main and issue-1 both added a row at the end of `table`, so a rebase conflicts there; main also
+// changed the first line of `big`, which merges cleanly. The approved branch: a row in `table`, a line
+// in `other`, and the last line of `big`, in one commit.
+const BIG = Array.from({ length: 40 }, (_, i) => `line ${i}`)
+const big = (edit: (l: string[]) => void) => {
+  const l = [...BIG]
+  edit(l)
+  return l.join("\n") + "\n"
+}
 beforeEach(async () => {
   const dir = join(tmp, String(n++))
   repo = join(dir, "proj")
   mkdirSync(repo, { recursive: true })
   git(repo, "init", "-q", "-b", "main")
-  commit(repo, { table: "| a |\n", other: "1\n" }, "first")
+  commit(repo, { table: "| a |\n", other: "1\n", big: big(() => {}) }, "first")
   wt = (await ensure(repo, "issue-1", null, join(dir, "wt")))!.path
-  commit(wt, { table: "| a |\n| ours |\n", other: "1\n2\n" }, "Add our row")
+  commit(wt, { table: "| a |\n| ours |\n", other: "1\n2\n", big: big((l) => (l[39] = "ours")) }, "Add our row")
   approved = { head: git(wt, "rev-parse", "HEAD"), base: git(repo, "rev-parse", "main") }
-  commit(repo, { table: "| a |\n| theirs |\n" }, "Add their row")
+  commit(repo, { table: "| a |\n| theirs |\n", big: big((l) => (l[0] = "main's")) }, "Add their row")
 })
 const facts$ = () => rebaseFacts({ repo, branch: "issue-1", onto: "main", approved })
-/** The worker's rebase onto main, `table` resolved as given and `other` as approved, unless given. */
+/** The worker's rebase onto main: `table` resolved as given, the rest as git merges it, unless given. */
 const rebased = (table: string, more: Record<string, string> = {}) => {
   git(wt, "reset", "-q", "--hard", "main")
-  commit(wt, { table, other: "1\n2\n", ...more }, "Add our row")
+  commit(wt, { table, other: "1\n2\n", big: big((l) => ((l[0] = "main's"), (l[39] = "ours"))), ...more }, "Add our row")
 }
 
 test("a conflict resolved keeping both rows is a rebase review, with the range-diff", async () => {
   rebased("| a |\n| theirs |\n| ours |\n")
   const f = await facts$()
   expect(f.base).toBe(git(repo, "rev-parse", "main"))
-  expect(f.mainFiles).toEqual(["table"])
+  expect(f.pairs[0]).toMatchObject({ conflicts: ["table"], differs: ["table"], kept: { table: true } })
   expect(classify(f)).toMatchObject({ scope: "rebase", files: ["table"] })
   expect(f.range).toContain("1:  ")
   expect(f.range).toContain("Add our row")
@@ -142,7 +141,17 @@ test("a conflict resolved keeping both rows is a rebase review, with the range-d
 
 test("work slipped into a file main didn't touch is a full review", async () => {
   rebased("| a |\n| theirs |\n| ours |\n", { other: "1\n2\n3\n" })
-  expect(classify(await facts$())).toMatchObject({ scope: "full", why: expect.stringContaining("changes other differently, and main didn't change that file") })
+  expect(classify(await facts$())).toMatchObject({ scope: "full", why: expect.stringContaining("changes other, which didn't conflict") })
+})
+
+test("work slipped into a file main changed too, where it didn't conflict, is a full review", async () => {
+  rebased("| a |\n| theirs |\n| ours |\n", { big: big((l) => ((l[0] = "main's"), (l[10] = "new work"), (l[39] = "ours"))) })
+  expect(classify(await facts$())).toMatchObject({ scope: "full", why: expect.stringContaining("changes big, which didn't conflict") })
+})
+
+test("a line added to a conflicted file outside its conflict is a full review", async () => {
+  rebased("new work\n| a |\n| theirs |\n| ours |\n")
+  expect(classify(await facts$())).toMatchObject({ scope: "full", why: expect.stringContaining("changes table outside its conflicts") })
 })
 
 test("the approved commit rebased as it was, main having taken its change back, is identical", async () => {
@@ -151,6 +160,24 @@ test("the approved commit rebased as it was, main having taken its change back, 
   const f = await facts$()
   expect(classify(f).scope).toBe("identical")
   expect(f.now.map((x) => x.subject)).toEqual(["Add our row"])
+})
+
+test("a conflict resolved with other whitespace is a rebase review, never identical", async () => {
+  // main re-indents the block; the approved commit added a line inside it; the worker puts that
+  // line one level out, so it always runs. patch-id --stable would call the patches the same.
+  const dir = join(tmp, String(n++))
+  const r = join(dir, "py")
+  mkdirSync(r, { recursive: true })
+  git(r, "init", "-q", "-b", "main")
+  commit(r, { "u.py": "def f(u):\n  if u.old:\n    log(u)\n" }, "first")
+  const w = (await ensure(r, "issue-2", null, join(dir, "wt")))!.path
+  commit(w, { "u.py": "def f(u):\n  if u.old:\n    log(u)\n    delete(u)\n" }, "Delete old ones")
+  const ok = { head: git(w, "rev-parse", "HEAD"), base: git(r, "rev-parse", "main") }
+  commit(r, { "u.py": "def f(u):\n    if u.old:\n        log(u)\n" }, "Indent by four")
+  git(w, "reset", "-q", "--hard", "main")
+  commit(w, { "u.py": "def f(u):\n    if u.old:\n        log(u)\n    delete(u)\n" }, "Delete old ones")
+  const f = await rebaseFacts({ repo: r, branch: "issue-2", onto: "main", approved: ok })
+  expect(classify(f).scope).not.toBe("identical")
 })
 
 test("uncommitted changes in the worktree are a full review", async () => {

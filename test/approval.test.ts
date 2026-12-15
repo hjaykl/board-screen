@@ -471,7 +471,7 @@ test("a conflict resolved in a rebase gets a rebase review with the range-diff, 
   const brief = b.briefs[0]!
   expect(brief).toContain("This is a rebase review.")
   expect(brief).toContain("Don't review the original change again")
-  expect(brief).toContain("The files the rebase changed the approved patches in: a.")
+  expect(brief).toContain("The conflicted files the worker resolved: a.")
   expect(brief).toMatch(/`git range-diff --creation-factor=100 [0-9a-f]{12}\.\.[0-9a-f]{12} [0-9a-f]{12}\.\.HEAD`:\n\n```\n1: +[0-9a-f]+ ! 1: +[0-9a-f]+ a\n[^`]*\+\+both\n```/)
   expect(brief).not.toContain("Check it against the issue")
   await b.verdict("VERDICT: approve")
@@ -524,4 +524,27 @@ test("a landing that fails at the tests keeps no approved head: its fix is revie
   expect(b.labels).toMatchObject({ status: "progress", approved: "jacob" })
   expect(b.labels["approved.head"]).toBeUndefined()
   expect(b.labels["approved.base"]).toBeUndefined()
+}, GIT_TIMEOUT)
+
+test("a review asked for after a skip clears it: the landing says it was reviewed", async () => {
+  const b = board()
+  await b.approve()
+  commit(repo, "a", "1\n")
+  git(wt, "rebase", "-q", "main")
+  // The identical hand-off, cleared to land once the worker's turn ends.
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Rebased.", id: "skip1" }, state)
+  await b.runner.tick()
+  expect(b.labels).toMatchObject({ review: "handoff", "review.skip": "identical" })
+  enqueue({ kind: "review", issue: "9", repo: repo }, state) // Jacob's R
+  await b.runner.tick()
+  expect(b.labels["review.skip"]).toBeUndefined()
+  expect(b.labels["review.asked"]).toBe("1")
+  b.worker("done", "Rebased.")
+  await b.verdict("VERDICT: approve")
+  expect(b.labels).toMatchObject({ status: "review", review: "you" })
+  await b.approve()
+  expect(b.labels.status).toBe("done")
+  const merged = b.posted.find((p) => p.labels?.kind === "merged")!
+  expect(merged.labels!.scope).toBeUndefined()
+  expect(merged.text).not.toContain("no review")
 }, GIT_TIMEOUT)

@@ -10,7 +10,7 @@ import { dirname, join } from "node:path"
 import { withoutBoard } from "./hooks"
 import { take } from "./slots"
 import { leakList, leakSummary, shownLeaks, type Leak, type LeakRules } from "./leak"
-import { changesOf, type Commit, type RebaseFacts } from "./rebase"
+import { keptOutside, type Commit, type Pair, type RebaseFacts } from "./rebase"
 import * as worktrees from "./worktrees"
 
 export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push" | "leak" | "inherited"
@@ -268,29 +268,52 @@ async function readLeaks(repo: string, rules: LeakRules, ...range: string[]): Pr
 
 /** How the worker's branch now compares with what was approved before its landing's rebase failed
  *  (DEV-14231, src/rebase.ts decides what it means): the approved commits (`approved.base..head`)
- *  and the branch's now, from where it meets `onto` (the branch it lands on), each commit's
- *  patch-id and the lines it adds and removes in each file; the files `onto` changed in between; and
- *  `git range-diff` of the two, for a rebase review's brief. Throws when git can't say (an
- *  approved commit gone, say): the caller gives the work a full review then. */
+ *  and the branch's now, from where it meets `onto` (the branch it lands on). With as many of each
+ *  and no merge, each approved commit is replayed by git onto the commit before the worker's in its
+ *  place (`git merge-tree`, as a rebase would), and the worker's compared with that, exactly: the
+ *  files that conflicted, the files that differ, and whether a conflicted one keeps every line git
+ *  merged outside its conflicts. Also `git range-diff` of the two, for a rebase review's brief.
+ *  Throws when git can't say (an approved commit gone, say): the caller gives it a full review then. */
 export async function rebaseFacts(o: { repo: string; branch: string; onto: string; approved: { head: string; base: string } }): Promise<RebaseFacts & { range: string; base: string; head: string }> {
   const { repo } = o
   const head = await must("repo", `there's no branch ${o.branch}`, git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${o.branch}`))
   const base = await must("repo", `${o.branch} and ${o.onto} have no commit in common`, git(repo, "merge-base", head, o.onto))
   const commits = async (from: string, to: string): Promise<Commit[]> => {
-    const lines = (await must("repo", "couldn't list its commits", git(repo, "rev-list", "--reverse", "--parents", `${from}..${to}`))).split("\n").filter(Boolean)
-    const out: Commit[] = []
-    for (const line of lines) {
-      const [sha, ...parents] = line.split(" ")
-      const show = await must("repo", `couldn't read commit ${sha!.slice(0, 7)}`, git(repo, "-c", "core.quotePath=false", "show", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--format=%s", "-p", sha!))
-      const id = await must("repo", `couldn't read commit ${sha!.slice(0, 7)}`, run("sh", ["-c", `git show --no-color --no-ext-diff --no-textconv --no-renames ${sha} | git patch-id --stable`], repo))
-      const nl = show.indexOf("\n")
-      out.push({ sha: sha!, subject: nl < 0 ? show : show.slice(0, nl), merge: parents.length > 1, patch: id.split(" ")[0] ?? "", changes: changesOf(nl < 0 ? "" : show.slice(nl + 1)) })
-    }
-    return out
+    const lines = (await must("repo", "couldn't list its commits", git(repo, "log", "--reverse", "--format=%H %P%x00%s", `${from}..${to}`))).split("\n").filter(Boolean)
+    return lines.map((line) => {
+      const [shas, subject] = line.split("\0")
+      const [sha, ...parents] = shas!.trim().split(" ")
+      return { sha: sha!, subject: subject ?? "", merge: parents.length > 1 }
+    })
   }
+  const approved = await commits(o.approved.base, o.approved.head)
+  const now = await commits(base, head)
   const at = (await worktrees.list(repo)).find((c) => c.branch === o.branch)
   const dirty = !!at && existsSync(at.path) && !!(await git(at.path, "status", "--porcelain")).out
-  const mainFiles = (await must("repo", `couldn't diff ${o.onto}`, git(repo, "diff", "--name-only", "-z", o.approved.base, base))).split("\0").filter(Boolean)
+  const pairs: Pair[] = []
+  if (approved.length === now.length && !now.some((c) => c.merge) && !approved.some((c) => c.merge)) {
+    for (const [i, c] of now.entries()) {
+      const was = approved[i]!.sha
+      const parent = i === 0 ? base : now[i - 1]!.sha
+      const m = await run("git", ["-c", "core.quotePath=false", "merge-tree", "--write-tree", "--name-only", "--no-messages", `--merge-base=${was}^`, parent, was], repo)
+      if (m.code !== 0 && m.code !== 1) throw new LandError("repo", `couldn't replay commit ${was.slice(0, 7)}: ${lastLine(m.out)}`)
+      const [tree, ...conflicts] = m.out.split("\n").filter(Boolean)
+      const differs = (await must("repo", `couldn't compare commit ${c.sha.slice(0, 7)}`, git(repo, "diff", "--name-only", "-z", "--no-renames", tree!, c.sha))).split("\0").filter(Boolean)
+      const kept: Record<string, boolean> = {}
+      for (const file of differs.filter((x) => conflicts.includes(x))) {
+        const merged = await blob(repo, `${tree}:${file}`)
+        const resolved = await blob(repo, `${c.sha}:${file}`)
+        // Gone on one side (a modify/delete conflict): nothing to hold it to, the reviewer reads it.
+        kept[file] = merged === null || resolved === null || keptOutside(merged, resolved)
+      }
+      pairs.push({ now: c, conflicts: [...new Set(conflicts)], differs, kept })
+    }
+  }
   const range = await git(repo, "range-diff", "--no-color", "--creation-factor=100", `${o.approved.base}..${o.approved.head}`, `${base}..${head}`)
-  return { approved: await commits(o.approved.base, o.approved.head), now: await commits(base, head), mainFiles, dirty, range: range.code === 0 ? range.out : "", base, head }
+  return { approved, now, pairs, dirty, range: range.code === 0 ? range.out : "", base, head }
+}
+
+/** A file at a commit (`<rev>:<path>`), exactly as it is (run() trims), or null when there's none. */
+function blob(repo: string, spec: string): Promise<string | null> {
+  return new Promise((resolve) => execFile("git", ["cat-file", "blob", spec], { cwd: repo, maxBuffer: MAX_OUTPUT, encoding: "utf8" }, (err, out) => resolve(err ? null : out)))
 }

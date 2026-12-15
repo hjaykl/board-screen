@@ -6,6 +6,7 @@ import { loadConfig } from "../src/config"
 import { historyPath } from "../src/field"
 import { enqueue, stateDir } from "../src/requests"
 import { RUNNER_SESSION } from "../src/start"
+import { withoutBoard } from "../src/hooks"
 
 /** Runs `fn` with `vars` unset, as a test that forgot them (or cleared them) would. */
 function without<T>(vars: string[], fn: () => T): T {
@@ -56,6 +57,17 @@ test("a test's git works only on repos under the temporary folder", () => {
   const dir = mkdtempSync(tmpdir() + "/guard-git-")
   execFileSync("git", ["init", "-q", dir], { stdio: "pipe" })
   expect(execFileSync("git", ["-C", dir, "rev-parse", "--is-bare-repository"], { encoding: "utf8" }).trim()).toBe("false")
+})
+
+// DEV-14206: a test run inside a test run is how turbo.test.ts's copies became a fork bomb. The
+// nested run inherits TESTS_RUNNING_BOARD_SCREEN from this one and stops in the preload, before any
+// test, through withoutBoard's environment too (a landing's tests, git's hooks).
+test("a test run started inside one refuses to start", () => {
+  expect(withoutBoard(process.env).TESTS_RUNNING_BOARD_SCREEN).toBe("1")
+  expect(process.env.TESTS_RUNNING_BOARD_SCREEN).toBe("1")
+  const r = Bun.spawnSync([process.execPath, "test", "test/guard.test.ts", "-t", "rex and hunk-open"], { cwd: import.meta.dir + "/..", timeout: 20000 })
+  expect(r.exitCode).not.toBe(0)
+  expect(r.stderr.toString()).toContain("a test run started inside another test run")
 })
 
 test("the tests refuse to start with GIT_DIR set", () => {

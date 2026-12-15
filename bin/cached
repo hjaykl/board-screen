@@ -15,9 +15,27 @@ here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
 [ $# -ge 1 ] || { echo "usage: cached <task> [turbo flags…]" >&2; exit 2; }
 task=$1
 shift
+# node_modules must have what this checkout's lockfile asks for (DEV-14206): one linked to the main
+# checkout before a landing added a package, then rebased onto it, kept the stale link. The repo's
+# worktree-setup checks (one node run when it's right) and links or installs again when it isn't,
+# linking the main checkout's only when that has what the lockfile asks for. Not under the tests
+# (TESTS_RUNNING_BOARD_SCREEN, test/preload.ts): test/turbo.test.ts's copies share the real
+# node_modules and must never install; test/hooks.test.ts tests worktree-setup with a fake npm.
+if [ -z "${TESTS_RUNNING_BOARD_SCREEN:-}" ] && [ -f "$here/.board/worktree-setup" ] && [ -f "$here/package-lock.json" ]; then
+  main=${BOARD_REPO:-$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')}
+  (cd "$here" && BOARD_REPO="$main" sh .board/worktree-setup) >&2 || { echo "cached: couldn't set up node_modules (.board/worktree-setup failed)" >&2; exit 1; }
+fi
 # A checkout whose node_modules predates turbo (one linked to a main checkout not yet installed
-# again) still runs its tests, without the cache, rather than failing on a missing command.
+# again) still runs its tests, without the cache, rather than failing on a missing command. Only a
+# plain `cached <task>`: one given turbo flags is refused, never run without them. test/turbo.test.ts
+# asks `cached test:run check:run --dry=json`, which runs nothing; this fallback once dropped the
+# --dry and ran the whole suite in the test's copy of the repo, whose own turbo test did the same,
+# each run orphaned by the test's timeout, until the machine ran out of processes (DEV-14206).
 if [ ! -x "$here/node_modules/.bin/turbo" ]; then
+  if [ $# -gt 0 ]; then
+    echo "cached: no turbo in node_modules (npm ci installs it), so $task $* can't run: refused rather than run without the cache's flags" >&2
+    exit 2
+  fi
   echo "cached: no turbo in node_modules (npm ci installs it): running $task without the cache" >&2
   cd "$here" && exec npm run --silent "$task"
 fi

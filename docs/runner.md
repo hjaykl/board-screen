@@ -79,7 +79,8 @@ writes nothing: the old runner reports it and closes its tab.
 worktrees of the repo (`<state>/runner/a`, `<state>/runner/b`), pinned to the last version known
 good, never from the main checkout: a merge, or work in progress there, can't change what it runs.
 The first start makes it at `main`. Each gets its packages from the repo's `.board/worktree-setup`
-(the main checkout's `node_modules` linked when the lockfile is the same, else `npm ci`).
+(the main checkout's `node_modules` linked when the lockfile is the same and that `node_modules` has
+what it asks for, else `npm ci`).
 
 **Onto new code after a merge.** Every 30 s it looks at `main`. When `main` has moved past what it
 runs and the change touches what the runner loads (`src/`, `bin/`, `rex/`, the package files; not

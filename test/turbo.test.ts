@@ -4,7 +4,7 @@
 // cache) for each task's key on a copy of the repo, change one thing, and ask again.
 
 import { expect, test } from "bun:test"
-import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { spawn } from "node:child_process"
@@ -30,15 +30,37 @@ type Keys = { test: string; check: string }
  *  bin/cached), under `env` on top of a plain one. */
 function keys(dir: string, env: Record<string, string> = {}): Keys {
   const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(NO_COLOR|FORCE_COLOR|CI|TURBO_)/.test(k)))
+  // A timeout, so a run that should have been dry can never outlive this test (DEV-14206).
   const r = Bun.spawnSync(["sh", join(dir, "bin/cached"), "test:run", "check:run", "--dry=json"], {
     cwd: dir,
     env: { ...base, BOARD_TURBO_CACHE: join(dir, ".cache"), ...env },
+    timeout: 25000,
   })
   if (r.exitCode !== 0) throw new Error(`turbo --dry failed: ${r.stderr.toString()}`)
   const tasks: { taskId: string; hash: string }[] = JSON.parse(r.stdout.toString()).tasks
   const of = (id: string) => tasks.find((t) => t.taskId === id)!.hash
   return { test: of("test:run"), check: of("check:run") }
 }
+
+// DEV-14206: in a checkout without turbo (its node_modules linked to a main checkout not installed
+// since turbo came), bin/cached's fallback ran `npm run test:run` and dropped --dry=json, so each
+// key above ran the whole suite in its copy, which did the same, until the machine had no processes
+// left. Given turbo flags it refuses now; a plain `cached <task>` still runs the task.
+test("without turbo, bin/cached refuses a run given turbo flags, and runs a plain one", () => {
+  const dir = copy()
+  rmSync(join(dir, "node_modules"))
+  mkdirSync(join(dir, "node_modules/.bin"), { recursive: true }) // no turbo in it
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))
+  pkg.scripts["test:run"] = "touch ran"
+  writeFileSync(join(dir, "package.json"), JSON.stringify(pkg))
+  const run = (...args: string[]) => Bun.spawnSync(["sh", join(dir, "bin/cached"), "test:run", ...args], { cwd: dir, timeout: 20000 })
+  const dry = run("check:run", "--dry=json")
+  expect(dry.exitCode).toBe(2)
+  expect(dry.stderr.toString()).toContain("refused rather than run without the cache's flags")
+  expect(existsSync(join(dir, "ran"))).toBe(false)
+  expect(run().exitCode).toBe(0)
+  expect(existsSync(join(dir, "ran"))).toBe(true)
+})
 
 const edit = (dir: string, file: string) => writeFileSync(join(dir, file), readFileSync(join(dir, file), "utf8") + "\n// changed\n")
 

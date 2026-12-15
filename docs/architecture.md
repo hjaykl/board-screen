@@ -265,7 +265,11 @@ process of its own because `src/ui/theme.ts` reads the variable once, on load. B
 network, no Rex and none of your folders: `test/preload.ts` (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex`, `hunk-open` and `gh` on the PATH that fail loudly. `src/guard.ts`
 makes a default path throw under test, so a test that forgets to pass a folder fails rather than
-writing to the live queue.
+writing to the live queue. No test run can start another (DEV-14824): the preload sets
+`TESTS_RUNNING_BOARD_SCREEN` for every process a test starts (not a `BOARD_*` name, which
+`withoutBoard` strips from git's, hooks' and a landing's environment), and refuses to start when it
+is set already. Two fork bombs on 2026-12-15 were `test/turbo.test.ts`'s dry runs turned into real
+suite runs inside its copies of the repo, each starting the next.
 
 Both give each test 30 s (`--timeout 30000`), not bun's 5 s default: the heavy ones (69 frame renders, a
 landing in real git) took past 5 s when other agents loaded the machine, and failed only for that
@@ -290,7 +294,13 @@ code or tests is a miss, one to another doc a hit, that `NO_COLOR` counts, and t
 include the folder. Only passes are kept, with their output, in one folder outside the repo
 (`$BOARD_TURBO_CACHE`, else `~/.cache/board-screen/turbo`) that every worktree, the runner's checkouts
 and the landing share. No daemon, telemetry or remote cache. `npm test -- --force` or `TURBO_FORCE=1`
-runs for real. A checkout without turbo in its `node_modules` runs the command uncached, saying so. Turbo
+runs for real. Before each run, `bin/cached` runs `.board/worktree-setup`, which keeps `node_modules`
+only while it has what this checkout's lockfile asks for, and otherwise links the main checkout's
+(when that has it) or installs: a landing that changes the lockfile doesn't install in the main
+checkout, so a worktree still linked there, or the landing's own rebased worktree, sets itself right
+(DEV-14824; not under the tests, whose copies of the repo share the real `node_modules`). A checkout
+still without turbo runs a plain `bin/cached <task>` uncached, saying so, but refuses one given turbo
+flags (exit 2): the fallback once dropped `--dry=json` and ran the whole suite. Turbo
 exits 0 when it is stopped, so `bin/cached` runs it through `src/stopped-main.ts`, which passes the
 signal on and exits 128+n: an interrupted `npm test` fails, and `npm test && …` stops. The landing
 counts tests stopped at their timeout as failed whatever they exit with (`src/land.ts`).

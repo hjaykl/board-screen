@@ -2,7 +2,7 @@
 // the right variables, the config's command when the repo has no script, and a failing setup
 // stopping the agent's start (Rex and the board faked; git real).
 import { expect, test } from "bun:test"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readRepos } from "../src/config"
@@ -220,4 +220,52 @@ test("board-screen's worktree-setup links main's node_modules only when it is in
   expect(run(lock({ "node_modules/turbo": { version: "2.0.0" } }))).toBe("linked <main>/node_modules") // the optional one can be absent
   expect(run(lock({}))).toBe("npm ci")
   expect(run(lock({ "node_modules/turbo": { version: "1.0.0" } }))).toBe("npm ci")
+})
+
+// A node_modules already in the worktree is kept only while it has what the lockfile asks for
+// (DEV-14824, from DEV-14206): a worktree linked to main's before a landing added turbo, then rebased
+// onto it, kept the stale link, and its tests ran without turbo. bin/cached runs this before every
+// run, so the landing's tests and a rebased worktree's get the new packages. npm is faked.
+test("board-screen's worktree-setup replaces a stale node_modules and keeps a current one", () => {
+  const lock = (pkgs: Record<string, object>) => JSON.stringify({ packages: { "": {}, ...pkgs } })
+  const want = lock({ "node_modules/turbo": { version: "2.0.0" } })
+  const bin = temp("npm-bin")
+  writeFileSync(join(bin, "npm"), `#!/bin/sh\necho "npm $*"\n`)
+  chmodSync(join(bin, "npm"), 0o755)
+  const setup = (wt: string, main: string) => {
+    const r = Bun.spawnSync(["sh", join(import.meta.dir, "../.board/worktree-setup")], { cwd: wt, env: { ...process.env, BOARD_REPO: main, PATH: `${bin}:${process.env.PATH}` } })
+    expect(r.exitCode).toBe(0)
+    return main ? r.stdout.toString().trim().replaceAll(main, "<main>") : r.stdout.toString().trim()
+  }
+  const checkout = (installed: string | null) => {
+    const dir = temp("co")
+    writeFileSync(join(dir, "package-lock.json"), want)
+    if (installed !== null) {
+      mkdirSync(join(dir, "node_modules"))
+      writeFileSync(join(dir, "node_modules/.package-lock.json"), installed)
+    }
+    return dir
+  }
+  const old = lock({}), current = want
+
+  // linked to a main checkout installed before the lockfile changed: the link goes, never main's packages
+  const stale = checkout(old)
+  const wt = checkout(null)
+  symlinkSync(join(stale, "node_modules"), join(wt, "node_modules"))
+  expect(setup(wt, stale)).toBe("node_modules links to <main>/node_modules, which doesn't have what package-lock.json asks for: replacing the link\nnpm ci")
+  expect(existsSync(join(wt, "node_modules"))).toBe(false) // the fake npm installed nothing
+  expect(existsSync(join(stale, "node_modules/.package-lock.json"))).toBe(true)
+
+  // ... and linked again to a main checkout that has them
+  const good = checkout(current)
+  symlinkSync(join(stale, "node_modules"), join(wt, "node_modules"))
+  expect(setup(wt, good)).toBe(`node_modules links to ${stale}/node_modules, which doesn't have what package-lock.json asks for: replacing the link\nlinked <main>/node_modules`)
+
+  // a current one, linked or its own, is left alone without a word
+  expect(setup(wt, good)).toBe("")
+  expect(setup(checkout(current), good)).toBe("")
+  // its own, stale: installed again
+  expect(setup(checkout(old), good)).toBe("node_modules doesn't have what package-lock.json asks for: installing again\nnpm ci")
+  // the main checkout itself never links to itself
+  expect(setup(checkout(null), "")).toBe("npm ci")
 })

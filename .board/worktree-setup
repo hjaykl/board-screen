@@ -5,8 +5,14 @@
 # lockfile asks for; else a clean install. The second test is DEV-14204's: a landing that adds a
 # package (turbo) moves the main checkout's lockfile but doesn't install it there, and a link to
 # that node_modules would lack it.
+#
+# A node_modules already here is kept only while it has what this branch's lockfile asks for
+# (DEV-14206): a worktree linked before a landing added turbo, then rebased onto it, kept the stale
+# link, and its tests ran without turbo (bin/cached's fallback, which then ran the whole suite inside
+# test/turbo.test.ts's copies until the machine ran out of processes). A stale link is removed (the
+# link only, never what it points to) and a stale install of its own replaced, so running this again
+# after a rebase that changed the lockfile, as the landing does, sets it right.
 set -e
-[ -e node_modules ] && exit 0
 installed() { # whether $1/node_modules has every package package-lock.json names (optional ones aside)
   [ -f "$1/node_modules/.package-lock.json" ] || return 1
   node -e '
@@ -14,9 +20,20 @@ installed() { # whether $1/node_modules has every package package-lock.json name
     const missing = Object.keys(want).filter((k) => k && !want[k].optional && have[k]?.version !== want[k].version)
     process.exit(missing.length ? 1 : 0)' "$PWD/package-lock.json" "$1/node_modules/.package-lock.json"
 }
-if [ -d "$BOARD_REPO/node_modules" ] && cmp -s "$BOARD_REPO/package-lock.json" package-lock.json && installed "$BOARD_REPO"; then
-  ln -s "$BOARD_REPO/node_modules" node_modules
-  echo "linked $BOARD_REPO/node_modules"
+if [ -e node_modules ] || [ -L node_modules ]; then
+  installed "$PWD" && exit 0
+  if [ -L node_modules ]; then
+    echo "node_modules links to $(readlink node_modules), which doesn't have what package-lock.json asks for: replacing the link"
+    rm node_modules
+  else
+    echo "node_modules doesn't have what package-lock.json asks for: installing again"
+    exec npm ci # it replaces the folder; a link can't go where it is
+  fi
+fi
+repo=${BOARD_REPO:-}
+if [ -n "$repo" ] && [ "$repo" != "$PWD" ] && [ -d "$repo/node_modules" ] && cmp -s "$repo/package-lock.json" package-lock.json && installed "$repo"; then
+  ln -s "$repo/node_modules" node_modules
+  echo "linked $repo/node_modules"
 else
   npm ci
 fi

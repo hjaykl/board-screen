@@ -48,6 +48,14 @@ for (const cmd of ["rex", "hunk-open", "gh"]) {
 const located = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"].filter((k) => process.env[k] !== undefined)
 if (located.length) throw new Error(`test/preload.ts: ${located.join(", ")} would point the tests' git at a real repo (set by git rebase -x or a hook): run them without, e.g. \`env -u ${located.join(" -u ")} npm test\``)
 for (const k of ["GIT_PREFIX", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"]) delete process.env[k]
+// No test run inside a test run (DEV-14206): every process a test starts inherits this, and a `bun
+// test` under one refuses to start. test/turbo.test.ts's dry runs once became real suite runs in its
+// copies of the repo (bin/cached's fallback without turbo), each starting the next, orphaned by the
+// test's timeout, until the machine ran out of processes. Checked after GIT_DIR, which guard.test.ts
+// checks under a run of its own. Not named BOARD_*, which withoutBoard strips from git's, hooks' and
+// a landing's environment: the marker must reach every process a test starts.
+if (process.env.TESTS_RUNNING_BOARD_SCREEN) throw new Error("test/preload.ts: a test run started inside another test run (TESTS_RUNNING_BOARD_SCREEN is set): a test must never run the suite")
+process.env.TESTS_RUNNING_BOARD_SCREEN = "1"
 const git = Bun.which("git")
 if (!git) throw new Error("test/preload.ts: no git on PATH")
 const tmp = realpathSync(tmpdir())

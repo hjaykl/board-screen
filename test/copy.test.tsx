@@ -4,6 +4,7 @@ import type { Selection } from "@opentui/core"
 import { testRender } from "@opentui/react/test-utils"
 import { act } from "react"
 import { App } from "../src/ui/app"
+import { Actions } from "../src/actions"
 import { Watcher } from "../src/watch"
 import type { Config } from "../src/config"
 import { copiedNote, MSG, MSG_HEAD, selectionText, tidy, TITLE } from "../src/ui/copy"
@@ -22,15 +23,16 @@ function filled() {
     message("40", "4", `${LONG}\n\n- one \`code\`\n- two`, { author: "claude" }),
   ])
   store.open("3")
-  return { store, watcher: new Watcher(store) }
+  const watcher = new Watcher(store)
+  return { store, watcher, actions: new Actions(store, watcher) }
 }
 
 /** Renders the screen, presses keys, then drags (if given); returns what reached the clipboard,
  *  the frame, and whether a selection is still highlighted. */
 async function run(width: number, height: number, keys: string[], drag?: [number, number, number, number]) {
-  const { store, watcher } = filled()
+  const { store, watcher, actions } = filled()
   const copied: string[] = []
-  const s = await testRender(<App store={store} watcher={watcher} config={config} clipboard={(t) => (copied.push(t), true)} />, { width, height })
+  const s = await testRender(<App store={store} watcher={watcher} actions={actions} config={config} clipboard={(t) => (copied.push(t), true)} />, { width, height })
   for (const k of keys) {
     await act(async () => (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
     await s.renderOnce()

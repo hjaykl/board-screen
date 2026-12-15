@@ -31,7 +31,7 @@ import { alive, clearTrialError, clearUpdate, readStatus, holds, readTrialError,
 import { openRunnerTab } from "./start"
 
 /** What only the screen loads: a change to nothing else leaves the runner where it is. */
-export const SCREEN_ONLY = [/^src\/ui\//, /^src\/main\.tsx$/, /^src\/watch\.ts$/]
+export const SCREEN_ONLY = [/^src\/ui\//, /^src\/main\.tsx$/, /^src\/watch\.ts$/, /^src\/actions\.ts$/]
 
 /** Whether a change to these files (repo-relative) touches what the runner loads: its code (src/, but
  *  not the screen's alone), its scripts (bin/, rex/), its packages and settings. Tests, docs and the

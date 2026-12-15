@@ -12,7 +12,7 @@
 // It stops standing, and the issue is his again, when the reviewer doesn't approve the fix, when
 // nobody would check it (the project's agent review is off), when landing keeps failing (RETRIES), and
 // when a landing fails for a reason that isn't the worker's. Whatever Jacob does meanwhile (a
-// message, a move, R) takes it back too: src/watch.ts unsets APPROVED. A project's label
+// message, a move, R) takes it back too: src/actions.ts unsets APPROVED. A project's label
 // approval=each-time turns it all off: every landing needs his `a`.
 
 export const APPROVED = ["approved", "approved.at", "approved.fails", "approved.drop"]

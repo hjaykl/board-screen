@@ -3,6 +3,7 @@ import { expect, test } from "bun:test"
 import { testRender } from "@opentui/react/test-utils"
 import { act } from "react"
 import { App } from "../src/ui/app"
+import { Actions } from "../src/actions"
 import { Watcher } from "../src/watch"
 import { History } from "../src/field"
 import type { Config } from "../src/config"
@@ -17,13 +18,14 @@ function filled() {
     task("14", { status: "done" }, { text: "Board loads" }),
   ])
   store.open("3")
-  return { store, watcher: new Watcher(store) }
+  const watcher = new Watcher(store)
+  return { store, watcher, actions: new Actions(store, watcher) }
 }
 
 // Opens DEV-3's thread from the board and starts writing, then runs the steps.
 async function writing(steps: (string | { type: string })[], history = new History(null)) {
-  const { store, watcher } = filled()
-  const s = await testRender(<App store={store} watcher={watcher} config={config} history={history} />, { width: 90, height: 20 })
+  const { store, watcher, actions } = filled()
+  const s = await testRender(<App store={store} watcher={watcher} actions={actions} config={config} history={history} />, { width: 90, height: 20 })
   const press = async (k: string | { type: string }) => {
     await act(async () => {
       if (typeof k !== "string") await s.mockInput.typeText(k.type)

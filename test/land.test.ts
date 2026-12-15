@@ -9,7 +9,7 @@ import { land, LandError, tail, testCommand } from "../src/land"
 import { isOn, needsYou, reviewFacts } from "../src/model"
 import { landedText, notLandedForWorker } from "../src/notes"
 import { Runner } from "../src/runner"
-import { notesWarning } from "../src/watch"
+import { notesWarning } from "../src/actions"
 import { diffStat, diffText, ensure, parseShortstat } from "../src/worktrees"
 import { FakeStore, issue, project, reply, task, type Labels } from "./fakes"
 

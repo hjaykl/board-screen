@@ -3,6 +3,7 @@ import { expect, test } from "bun:test"
 import { testRender } from "@opentui/react/test-utils"
 import { act } from "react"
 import { App } from "../src/ui/app"
+import { Actions } from "../src/actions"
 import { Watcher } from "../src/watch"
 import type { Config } from "../src/config"
 import type { TaskState } from "../src/model"
@@ -34,12 +35,13 @@ function filled() {
     { nextId: 8 },
   )
   store.open("3")
-  return { store, watcher: new Watcher(store) }
+  const watcher = new Watcher(store)
+  return { store, watcher, actions: new Actions(store, watcher) }
 }
 
 async function frame(width: number, height: number, keys: string[] = [], made = filled(), conf = config) {
-  const { store, watcher } = made
-  const s = await testRender(<App store={store} watcher={watcher} config={conf} />, { width, height })
+  const { store, watcher, actions } = made
+  const s = await testRender(<App store={store} watcher={watcher} actions={actions} config={conf} />, { width, height })
   for (const k of keys) {
     await act(async () => {
       if (k === "return") s.mockInput.pressEnter()
@@ -223,9 +225,9 @@ test("a thread opened from the backlog keeps the backlog under it", async () => 
 
 // It asserts colours, which NO_COLOR turns off; the rest of this file runs with NO_COLOR too.
 test.skipIf(!!process.env.NO_COLOR)("a progress note on the bottom line is neutral; only a failure gets ✕ in red", async () => {
-  const { store, watcher } = filled()
-  watcher.approve = async () => true // no board, no runner
-  const s = await testRender(<App store={store} watcher={watcher} config={config} />, { width: 100, height: 16 })
+  const { store, watcher, actions } = filled()
+  actions.approve = async () => true // no board, no runner
+  const s = await testRender(<App store={store} watcher={watcher} actions={actions} config={config} />, { width: 100, height: 16 })
   const bottom = async (keys: string[]) => {
     for (const k of keys) {
       await act(async () => (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
@@ -251,11 +253,11 @@ test.skipIf(!!process.env.NO_COLOR)("a progress note on the bottom line is neutr
 })
 
 test("a on an issue with nothing to land, after the reviewer asked for changes, asks before Done (DEV-10450)", async () => {
-  const { store, watcher } = filled()
+  const { store, watcher, actions } = filled()
   store.put(message("41", "4", "**Changes requested** (review 1)", { author: "pi", kind: "review", verdict: "changes" }, { createdAt: ago(HOUR) }))
   const approved: string[] = []
-  watcher.approve = async (i) => approved.push(i.key) > 0
-  const s = await testRender(<App store={store} watcher={watcher} config={config} />, { width: 80, height: 16 })
+  actions.approve = async (i) => approved.push(i.key) > 0
+  const s = await testRender(<App store={store} watcher={watcher} actions={actions} config={config} />, { width: 80, height: 16 })
   const press = async (k: string) => {
     await act(async () => {
       if (k === "return") s.mockInput.pressEnter()
@@ -301,7 +303,7 @@ test("a thread says what blocks it and what it blocks; r and enter open one", as
 test("B opens the blocker picker: its blockers first, then the rest; enter removes or adds one", async () => {
   const made = blocked()
   const set = () => made.store.board.wrote("needs")
-  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 100, height: 24 })
+  const s = await testRender(<App store={made.store} watcher={made.watcher} actions={made.actions} config={config} />, { width: 100, height: 24 })
   const press = async (k: string) => {
     await act(async () => (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
     await s.renderOnce()
@@ -375,7 +377,7 @@ test("writing to a stopped agent asks r or A, even with its turn still open; r r
   const dir = mkdtempSync(join(tmpdir(), "frames-state-"))
   const had = process.env.BOARD_SCREEN_STATE
   process.env.BOARD_SCREEN_STATE = dir
-  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 140, height: 18 })
+  const s = await testRender(<App store={made.store} watcher={made.watcher} actions={made.actions} config={config} />, { width: 140, height: 18 })
   const press = async (k: string | { type: string }) => {
     await act(async () => {
       if (typeof k !== "string") await s.mockInput.typeText(k.type)
@@ -415,7 +417,7 @@ async function slashed(then: string[], running = true) {
   const dir = mkdtempSync(join(tmpdir(), "frames-state-"))
   const had = process.env.BOARD_SCREEN_STATE
   process.env.BOARD_SCREEN_STATE = dir
-  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 140, height: 18 })
+  const s = await testRender(<App store={made.store} watcher={made.watcher} actions={made.actions} config={config} />, { width: 140, height: 18 })
   const press = async (k: string | { type: string }) => {
     await act(async () => {
       if (typeof k !== "string") await s.mockInput.typeText(k.type)
@@ -843,12 +845,12 @@ test("C on a Home Needs-you row makes a sub-issue of its issue", async () => {
 /** The App over `made`, with what it would do recorded instead of done. */
 async function acting(made = filled(), width = 100, height = 24) {
   const did: string[] = []
-  made.watcher.approve = async (i) => did.push(`approve ${i.key}`) > 0
-  made.watcher.assign = async (i, profile) => (did.push(`assign ${profile} ${i.key}`), `starting ${profile} on ${i.key}`)
-  made.watcher.review = async (i) => (did.push(`review ${i.key}`), true)
-  made.watcher.openDiff = async (i) => void did.push(`diff ${i.key}`)
+  made.actions.approve = async (i) => did.push(`approve ${i.key}`) > 0
+  made.actions.assign = async (i, profile) => (did.push(`assign ${profile} ${i.key}`), `starting ${profile} on ${i.key}`)
+  made.actions.review = async (i) => (did.push(`review ${i.key}`), true)
+  made.actions.openDiff = async (i) => void did.push(`diff ${i.key}`)
   made.store.setNeeds = async (id, needs) => (did.push(`needs ${id}: ${needs}`), null)
-  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width, height })
+  const s = await testRender(<App store={made.store} watcher={made.watcher} actions={made.actions} config={config} />, { width, height })
   const settle = async () => {
     await act(async () => new Promise((r) => setTimeout(r, 10)))
     await s.renderOnce()
@@ -962,7 +964,8 @@ function longKeys() {
     message("41", "10219", "**Approved** (review 1)", { author: "claude", kind: "review", verdict: "approve" }, { createdAt: ago(HOUR) }),
   ])
   store.open("1103")
-  return { store, watcher: new Watcher(store) }
+  const watcher = new Watcher(store)
+  return { store, watcher, actions: new Actions(store, watcher) }
 }
 
 test("home's keys keep a space before the title at four and five digits, and the titles line up (DEV-1253)", async () => {
@@ -1013,7 +1016,8 @@ function busy(reviews: number, turns: number, projects: number) {
     ...each(projects).flatMap((k) => [project(`${300 + k}`, `p${k}`, {}, o(`Project P${k}.\nAbout A${k}.`)), task(`${400 + k}`, { status: "todo", project: `p${k}` }, o(`Work ${k}`))]),
   ])
   store.open(...each(reviews).map((k) => `${100 + k}`)) // read already, with no summary
-  return { store, watcher: new Watcher(store) }
+  const watcher = new Watcher(store)
+  return { store, watcher, actions: new Actions(store, watcher) }
 }
 
 /** What a Home frame shows: its rows by name, the selected one, and how many it says are hidden. */
@@ -1093,7 +1097,7 @@ test("Home scrolled to start on the Projects heading fills the lines it frees be
 
 test("Home's selection stays on a row when rows go away (DEV-2384)", async () => {
   const made = busy(0, 3, 1)
-  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 80, height: 14 })
+  const s = await testRender(<App store={made.store} watcher={made.watcher} actions={made.actions} config={config} />, { width: 80, height: 14 })
   await act(async () => void s.mockInput.pressKey("G"))
   await s.renderOnce()
   expect(homeRows(s.captureCharFrame()).on).toBe("P0")
@@ -1141,7 +1145,7 @@ test("a Done issue's answer says answered, and one not cleared up says why; open
 test("an answer that comes while its thread is open is seen at the next key, not before", async () => {
   const made = answeredDone()
   made.store.relabel("7", { waiting: undefined, "waiting.at": undefined, "turn.at": new Date().toISOString() })
-  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 100, height: 18 })
+  const s = await testRender(<App store={made.store} watcher={made.watcher} actions={made.actions} config={config} />, { width: 100, height: 18 })
   const press = (k: string) => act(async () => void (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
   for (const k of ["b", "l", "l", "l", "j", "return"]) (await press(k), await s.renderOnce())
   expect(s.captureCharFrame()).toContain("One line in .gitignore.")
@@ -1156,7 +1160,7 @@ test("an answer that comes while its thread is open is seen at the next key, not
 
 test("an answer that comes while help covers its thread is seen once help closes, not at a key that scrolls it", async () => {
   const made = answeredDone()
-  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 100, height: 18 })
+  const s = await testRender(<App store={made.store} watcher={made.watcher} actions={made.actions} config={config} />, { width: 100, height: 18 })
   const press = async (k: string) => {
     await act(async () => void (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
     await s.renderOnce()
@@ -1214,7 +1218,7 @@ function everyMark(msg = "Do you want to allow this very long command to run in 
   store.open(...ids)
   const watcher = new Watcher(store)
   watcher["rows"] = new Map([["block:rev", { block_id: "block:rev", session_id: "s", agent: "claude", state: "blocked", msg }]]) // the reviewer's pane, at a prompt
-  return { store, watcher }
+  return { store, watcher, actions: new Actions(store, watcher) }
 }
 
 test("at 80 columns every card's mark reads whole: its short form, one mark, the key's prefix cut before the mark (DEV-10158)", async () => {

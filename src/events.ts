@@ -5,7 +5,7 @@
 // Pure, so it can be tested without a terminal.
 //
 // The labels, by kind:
-//   approval       by=jacob                                   Jacob's `a` (watch.ts)
+//   approval       by=jacob                                   Jacob's `a` (actions.ts)
 //   review         author=<reviewer>, verdict, round, to=worker|you
 //   summary        author=<worker>                            `issue ready` (runner.ts)
 //   merged         by=jacob|<reviewer>|none, into, commits, already, pushed; stands=<when> when

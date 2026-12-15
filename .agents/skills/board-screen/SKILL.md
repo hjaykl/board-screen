@@ -75,7 +75,7 @@ that is the only record of something.
 
 **The self-update rule.** After your change lands, the runner moves itself onto it if it touches
 what the runner loads (`src/`, `bin/`, `rex/`, the package files; not `src/ui/`, `src/main.tsx`,
-`src/watch.ts`). A module the runner imports must not import from the screen's side;
+`src/watch.ts`, `src/actions.ts`). A module the runner imports must not import from the screen's side;
 `test/update.test.ts` walks the imports and fails if one does. A runner that crashes on your code
 fails its trial and the old one carries on, but a runner that runs and misbehaves does not, so
 changes to `src/runner.ts`, `src/start.ts`, `src/update.ts` and `src/supervise.ts` deserve a test
@@ -96,7 +96,7 @@ needs something there, say so in your hand-off.
 | a rule (when something starts, ends, counts as stuck; where a verdict goes) | a pure module: `starting`, `turns`, `stuck`, `review`, `approval`, `resurrect`, `leftover`, `model` | that module's own test, with plain values |
 | words the runner posts or tells an agent | `notes.ts`, `review.ts`, `starting.ts`, `resurrect.ts`, `stuck.ts` (pure) | the same |
 | how the runner acts on a rule | `src/runner.ts`, calling the pure module | a runner test over `FakeStore` (`test/fakes.ts`) and `RunnerDeps` |
-| a new request from the screen or `issue` | `Request` in `src/requests.ts`, `Runner.handle`, then `src/watch.ts` or `src/issue-main.ts` | `test/runner.test.ts`, `test/issue.test.ts` |
+| a new request from the screen or `issue` | `Request` in `src/requests.ts`, `Runner.handle`, then `src/actions.ts` or `src/issue-main.ts` | `test/runner.test.ts`, `test/issue.test.ts` |
 | a new label or reply kind | where it is written, and the table in `docs/board.md` | |
 | a state file | `src/requests.ts` (a reader and a writer), and the list in `docs/architecture.md` | `test/start.test.ts` |
 | git | `src/git.ts` (`git()`), `src/worktrees.ts`, `src/land.ts` | real git in a temporary repo |

@@ -4,6 +4,7 @@ import { createRoot } from "@opentui/react"
 import { loadConfig } from "./config"
 import { Store } from "./store"
 import { App } from "./ui/app"
+import { Actions } from "./actions"
 import { Watcher } from "./watch"
 
 const config = loadConfig()
@@ -17,4 +18,4 @@ try {
 }
 watcher.start()
 const renderer = await createCliRenderer({ exitOnCtrlC: false })
-createRoot(renderer).render(<App store={store} watcher={watcher} config={config} />)
+createRoot(renderer).render(<App store={store} watcher={watcher} actions={new Actions(store, watcher)} config={config} />)

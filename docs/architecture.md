@@ -34,7 +34,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 
 | Piece | Code | What it does |
 | --- | --- | --- |
-| **Screen** | `src/main.tsx`, `src/ui/`, `src/watch.ts` | The App holds where Jacob is and what each key does; which key does what, where, is the table in `keys.ts`, which Help, the hints and the README's Keys table come from; `home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` draw the views. The Watcher lists agent panes once a second for their live state and steps, shows the runner's health, and turns Jacob's actions into board writes and requests. |
+| **Screen** | `src/main.tsx`, `src/ui/`, `src/watch.ts`, `src/actions.ts` | The App holds where Jacob is and what each key does; which key does what, where, is the table in `keys.ts`, which Help, the hints and the README's Keys table come from; `home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` draw the views. The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version. `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests. |
 | **Store** | `src/store.ts`, `src/model.ts` | The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `setNeeds`, `completeTask`). `model.ts` turns messages into issues, projects and Needs-you rows (pure). |
 | **Queue** | `src/requests.ts` | Files in the state folder: `queue/` (what the screen and agents ask), `answers/` (what the runner tells an agent's `issue`), the lock, the heartbeat. |
 | **Runner** | `src/runner.ts`, `src/runner-main.ts` | One class that looks once a second: lists the panes, ends turns and posts replies, judges agents stuck, completes Done issues, starts waiting agents, moves reviews on, then works through the queue. |
@@ -163,7 +163,7 @@ These are used by path or name, unversioned, so a rename there breaks the runner
 | `lib.agents`, `lib.session_of`, `lib.last_answer`, `lib.foreground`, `lib.spawn`, `lib.find_session`, `lib.spawn_command` | `~/.config/rex/agents/lib.lua` | `rex/*.lua` (`dofile`) |
 | `cmd=send`, `cmd=draft` | `~/.config/rex/agents/cli.lua` | `src/deliver.ts` |
 | the `agent_spawn` action | `~/.config/rex/agents/init.lua` | `src/agents.ts` |
-| `hunk-open`, honouring `HUNK_AGENT` and `REX_SESSION` | `~/.bin/hunk-open` | `src/watch.ts` (`gd`) |
+| `hunk-open`, honouring `HUNK_AGENT` and `REX_SESSION` | `~/.bin/hunk-open` | `src/actions.ts` (`gd`) |
 | the popup (`cmd+j`) and `issue runner start --wait` at Rex's start | `~/.config/rex/init.lua` | starts the screen and the runner |
 | `vb-as`'s settings and callers file | `~/.config/vb/` | `bin/board-screen` (the screen and the runner; `bin/issue` needs neither) |
 
@@ -171,10 +171,10 @@ These are used by path or name, unversioned, so a rename there breaks the runner
 
 The runner restarts itself onto new code only when a merge changes something it loads:
 `src/`, `bin/`, `rex/` and the package files, but not the screen's own (`src/ui/`, `src/main.tsx`,
-`src/watch.ts`). `touchesRunner` in `src/update.ts` has the rule and `test/update.test.ts` walks the
+`src/watch.ts`, `src/actions.ts`). `touchesRunner` in `src/update.ts` has the rule and `test/update.test.ts` walks the
 runner's imports to keep it true. So:
 
-- a module the runner imports must not import from `src/ui/`, `src/main.tsx` or `src/watch.ts`;
+- a module the runner imports must not import from `src/ui/`, `src/main.tsx`, `src/watch.ts` or `src/actions.ts`;
 - a new top-level folder the runner loads must be added to the rule.
 
 ## Tests
@@ -206,7 +206,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `land.test.ts`, `worktrees.test.ts` | landing and worktrees, with real git in temporary repos |
 | `start.test.ts`, `supervise.test.ts`, `update.test.ts` | starting, stopping and restarting the runner and its tab, the supervisor, self-update (real processes from `test/fixtures/`, a fake `rex` that keeps what it was asked) |
 | `frames.test.tsx`, `field-frames.test.tsx`, `refused-frames.test.tsx`, `copy.test.tsx` | what the screen draws, as text frames; what it keeps when the board refuses a write; copying |
-| `deliver.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery, the Watcher, the isolation itself |
+| `deliver.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery, the Watcher and Jacob's actions (`Actions`), the isolation itself |
 
 `test/seed.ts` and `test/peek.ts` are scripts, not tests: they fill and read the `test/screen`
 channel of a real board, by hand.

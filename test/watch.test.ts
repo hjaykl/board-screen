@@ -4,7 +4,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AgentRow } from "../src/agents"
 import { Runner } from "../src/runner"
-import { changesForWorker, questionForWorker, Watcher } from "../src/watch"
+import { Actions, changesForWorker, questionForWorker } from "../src/actions"
+import { Watcher } from "../src/watch"
 import { FakeStore, message, project, task, type Labels } from "./fakes"
 
 /** DEV-15, waiting on DEV-12, with a watcher; `did`: what the watcher wrote on the board, in order. */
@@ -16,25 +17,26 @@ function world(labels: Labels) {
       if (w.kind === "label") return `label: ${JSON.stringify(w.set)} -${w.unset.join(",")}`
       return w.kind === "needs" ? `needs: ${w.needs.join(",") || "none"}` : w.kind
     })
-  return { store, watcher: new Watcher(store), issue: store.issue("15"), did }
+  const watcher = new Watcher(store)
+  return { store, watcher, actions: new Actions(store, watcher), issue: store.issue("15"), did }
 }
 
 test("Done asks first while the issue still waits on others", async () => {
-  const { watcher, issue } = world({ status: "review" })
-  expect(await watcher.beforeDone(issue, "/nowhere")).toEqual({ question: "DEV-15 still waits on DEV-12: Done anyway?", drop: ["12"] })
+  const { watcher, actions, issue } = world({ status: "review" })
+  expect(await actions.beforeDone(issue, "/nowhere")).toEqual({ question: "DEV-15 still waits on DEV-12: Done anyway?", drop: ["12"] })
 })
 
 test("Done on an issue whose repo isn't there says its branch can't be checked, not nothing (DEV-9967)", async () => {
-  const { watcher, issue } = world({ status: "review", branch: "issue-15" })
-  expect(await watcher.beforeDone(issue, "/nowhere", "the config has no repo `nope`: it has alpha")).toEqual({
+  const { watcher, actions, issue } = world({ status: "review", branch: "issue-15" })
+  expect(await actions.beforeDone(issue, "/nowhere", "the config has no repo `nope`: it has alpha")).toEqual({
     question: "DEV-15 still waits on DEV-12, and couldn't tell whether issue-15 is on main (the config has no repo `nope`: it has alpha): Done anyway?",
     drop: ["12"],
   })
 })
 
 test("a yes drops the needs, says which in the thread, then moves it", async () => {
-  const { watcher, issue, did } = world({ status: "review" })
-  await watcher.move(issue, "done", "/nowhere", ["12"])
+  const { watcher, actions, issue, did } = world({ status: "review" })
+  await actions.move(issue, "done", "/nowhere", ["12"])
   expect(did().slice(0, 2)).toEqual(["needs: none", "reply: Moved to Done while it still waited on DEV-12: that need was dropped, so its task completes."])
   expect(did()[2]).toStartWith('label: {"status":"done"}')
 })
@@ -55,8 +57,8 @@ function talking(labels: Labels) {
 const IN_REVIEW = { status: "review", review: "you", waiting: "you" }
 
 test("a question during Jacob's review reaches the worker and leaves the issue in review", async () => {
-  const { watcher, issue, did, sent } = talking(IN_REVIEW)
-  expect(await watcher.message(issue, "what needs to happen in dotfiles?")).toBe("sent")
+  const { watcher, actions, issue, did, sent } = talking(IN_REVIEW)
+  expect(await actions.message(issue, "what needs to happen in dotfiles?")).toBe("sent")
   expect(did()).toEqual(["reply: what needs to happen in dotfiles?", "label: {} -waiting,waiting.at"])
   expect(did().join()).not.toContain("progress")
   expect(sent()).toEqual([questionForWorker("what needs to happen in dotfiles?")])
@@ -64,28 +66,28 @@ test("a question during Jacob's review reaches the worker and leaves the issue i
 })
 
 test("asking for changes during Jacob's review sends it back to In Progress, to the same agent", async () => {
-  const { watcher, issue, did, sent } = talking(IN_REVIEW)
-  expect(await watcher.requestChanges(issue, "keep the old flag too")).toBe("sent")
+  const { watcher, actions, issue, did, sent } = talking(IN_REVIEW)
+  expect(await actions.requestChanges(issue, "keep the old flag too")).toBe("sent")
   expect(did()).toEqual(['reply (changes): keep the old flag too', 'label: {"status":"progress"} -review,review.fix,waiting,waiting.at'])
   expect(sent()).toEqual([changesForWorker("keep the old flag too")])
 })
 
 test("outside Jacob's review, writing and asking for changes are both plain messages", async () => {
   const working = talking({ status: "progress" })
-  await working.watcher.message(working.issue, "how's it going?")
+  await working.actions.message(working.issue, "how's it going?")
   expect(working.did()).toEqual(["reply: how's it going?"])
   expect(working.sent()).toEqual(["how's it going?"])
   const reviewed = talking({ status: "review", review: "agent" })
-  await reviewed.watcher.requestChanges(reviewed.issue, "also this")
+  await reviewed.actions.requestChanges(reviewed.issue, "also this")
   expect(reviewed.did()).toEqual(["reply: also this"])
   expect(reviewed.sent()).toEqual(["also this"])
 })
 
 test("a message the board refuses changes nothing: no label, nothing to the agent (DEV-10164)", async () => {
   for (const ask of ["message", "requestChanges"] as const) {
-    const { store, watcher, issue, did, sent } = talking(IN_REVIEW)
+    const { store, watcher, actions, issue, did, sent } = talking(IN_REVIEW)
     store.board.refuse("reply", "not now")
-    expect(await watcher[ask](issue, "keep the old flag too")).toEqual({ refused: "not now" }) // why, for the screen to say
+    expect(await actions[ask](issue, "keep the old flag too")).toEqual({ refused: "not now" }) // why, for the screen to say
     expect(did()).toEqual([])
     expect(sent()).toEqual([])
   }
@@ -108,16 +110,16 @@ function doneWorld(labels: Labels) {
 const resume = JSON.stringify(["claude", "--resume", "c1"])
 
 test("writing to a Done issue (cleared up: no rex.block) queues its agent's resurrect", async () => {
-  const { watcher, issue: done, queued } = doneWorld({ resume })
+  const { watcher, actions, issue: done, queued } = doneWorld({ resume })
   expect(watcher.afterDone(done)?.line).toBe("✓ done · writing brings claude back (it stays Done)")
-  expect(await watcher.message(done, "merged now do the follow up dotfiles steps", undefined, "/repo")).toBe("revived")
+  expect(await actions.message(done, "merged now do the follow up dotfiles steps", undefined, "/repo")).toBe("revived")
   expect(queued()).toEqual([{ kind: "resurrect", issue: "15", cwd: "/repo" }])
 })
 
 test("a Done issue with no conversation, or whose agent moved to a follow-up, only takes the reply", async () => {
   for (const labels of [{}, { resume, followed: "901" }] as Labels[]) {
-    const { watcher, issue: done, queued } = doneWorld(labels)
-    expect(await watcher.message(done, "thanks", undefined, "/repo")).toBeNull()
+    const { watcher, actions, issue: done, queued } = doneWorld(labels)
+    expect(await actions.message(done, "thanks", undefined, "/repo")).toBeNull()
     expect(queued()).toEqual([])
   }
   const moved = doneWorld({ resume, followed: "901" })
@@ -143,20 +145,20 @@ test("a message, a move or R takes back an approval that stands through a fix", 
   const gone = "approved,approved.at,approved.fails,approved.drop"
   const fixing = { status: "progress", approved: "jacob", "approved.at": "2026-12-15T10:00:00.000Z" }
   const said = talking(fixing)
-  await said.watcher.message(said.issue, "also rename it")
+  await said.actions.message(said.issue, "also rename it")
   expect(said.did()).toEqual(["reply: also rename it", `label: {} -${gone}`])
   const refused = talking(fixing) // not on the board, so nothing changed
   refused.store.board.refuse("reply", "not now")
-  await refused.watcher.message(refused.issue, "also rename it")
+  await refused.actions.message(refused.issue, "also rename it")
   expect(refused.did()).toEqual([])
   const moved = talking(fixing)
-  await moved.watcher.move(moved.issue, "todo", "/nowhere")
+  await moved.actions.move(moved.issue, "todo", "/nowhere")
   expect(moved.did()).toEqual([`label: {"status":"todo"} -start,${gone}`])
   const asked = talking(fixing)
-  expect(await asked.watcher.review(asked.issue, repoWith("issue-15"))).toBe(true)
+  expect(await asked.actions.review(asked.issue, repoWith("issue-15"))).toBe(true)
   expect(asked.did()).toEqual([`label: {} -${gone}`])
   const nothing = talking(fixing) // refused: still taken back, and it says so (DEV-10450)
-  expect(await nothing.watcher.review(nothing.issue, repoWith("worked"))).toBe(false)
+  expect(await nothing.actions.review(nothing.issue, repoWith("worked"))).toBe(false)
   expect(nothing.did()).toEqual([`label: {} -${gone}`])
   expect(nothing.watcher.error).toBe("DEV-15 has nothing to review yet (no commits on issue-15); your approval no longer stands")
 })
@@ -170,7 +172,7 @@ function approving(o: { verdict?: string; branch?: string; team?: string; handed
     ...(o.verdict ? [message("20", "15", "", { author: "pi", kind: "review", verdict: o.verdict })] : []),
     ...(o.handedOff ? [message("21", "15", "", { author: "claude", kind: "summary" })] : []),
   ])
-  return new Watcher(store).beforeApprove(store.issue("15"), repoWith("worked"))
+  return new Actions(store, new Watcher(store)).beforeApprove(store.issue("15"), repoWith("worked"))
 }
 
 test("approving nothing after the reviewer asked for changes asks first; real work, or no objection, doesn't", async () => {
@@ -189,19 +191,19 @@ test("approving nothing after the reviewer asked for changes asks first; real wo
 // DEV-10120: a Done issue's answer is something to read: seeing it takes it out of Needs you.
 test("seeing a Done issue's answer clears waiting and says when; any other issue's turn stays his", async () => {
   const answered = talking({ status: "done", back: "yes", waiting: "you" })
-  await answered.watcher.seen(answered.issue)
+  await answered.actions.seen(answered.issue)
   expect(answered.did().length).toBe(1)
   expect(answered.did()[0]).toMatch(/^label: {"seen\.at":"\d{4}-[^"]+"} -waiting,waiting\.at$/)
   for (const labels of [{ status: "progress", waiting: "you" }, { status: "done", back: "yes" }] as Labels[]) {
     const other = talking(labels)
-    await other.watcher.seen(other.issue)
+    await other.actions.seen(other.issue)
     expect(other.did()).toEqual([])
   }
 })
 
 test("writing again to a Done issue's agent counts as being there, so its tab doesn't go meanwhile", async () => {
-  const { watcher, issue, did, sent } = talking({ status: "done", back: "yes" })
-  expect(await watcher.message(issue, "and the tests?")).toBe("sent")
+  const { watcher, actions, issue, did, sent } = talking({ status: "done", back: "yes" })
+  expect(await actions.message(issue, "and the tests?")).toBe("sent")
   expect(did()[1]).toMatch(/^label: {"seen\.at":/)
   expect(sent()).toEqual(["and the tests?"])
 })
@@ -237,17 +239,17 @@ test("a turn that ends leaves the issue not working", async () => {
 test("an approval, a move or an assignment the board refuses changes nothing, and the screen says why", async () => {
   const review = doneWorld({ status: "review", review: "you" })
   review.store.board.refuse("reply", "not now")
-  expect(await review.watcher.approve(review.issue, "/repo")).toBe(false)
+  expect(await review.actions.approve(review.issue, "/repo")).toBe(false)
   expect(review.watcher.error).toBe("DEV-15 isn't approved: not now")
   review.store.board.refuse("label", "not now")
-  expect(await review.watcher.move(review.issue, "done", "/repo")).toBe(false)
+  expect(await review.actions.move(review.issue, "done", "/repo")).toBe(false)
   expect(review.watcher.error).toBe("DEV-15 stays where it is: not now")
   expect(review.store.labels("15")).toMatchObject({ status: "review", review: "you" })
   expect(review.queued()).toEqual([])
 
   const todo = doneWorld({ status: "todo" })
   todo.store.board.refuse("label", "not now")
-  expect(await todo.watcher.assign(todo.issue, "pi", "/repo")).toBeNull()
+  expect(await todo.actions.assign(todo.issue, "pi", "/repo")).toBeNull()
   expect(todo.watcher.error).toBe("pi isn't assigned to DEV-15: not now")
   expect(todo.store.labels("15").agent).toBe("claude")
 })
@@ -255,15 +257,15 @@ test("an approval, a move or an assignment the board refuses changes nothing, an
 test("R that can't take back a standing approval asks for no review", async () => {
   const w = doneWorld({ status: "progress", approved: "jacob", "approved.at": "2026-12-15T10:00:00.000Z" })
   w.store.board.refuse("label", "not now")
-  expect(await w.watcher.review(w.issue, "/repo")).toBe(false)
+  expect(await w.actions.review(w.issue, "/repo")).toBe(false)
   expect(w.watcher.error).toBe("couldn't take back your approval of DEV-15, so no review was asked for: not now")
   expect(w.queued()).toEqual([])
 })
 
 test("a message whose labels are refused still reaches the agent, and the screen says what didn't change", async () => {
-  const { store, watcher, issue, sent } = talking(IN_REVIEW)
+  const { store, watcher, actions, issue, sent } = talking(IN_REVIEW)
   store.board.refuse("label", "not now")
-  expect(await watcher.requestChanges(issue, "keep the flag")).toBe("sent")
+  expect(await actions.requestChanges(issue, "keep the flag")).toBe("sent")
   expect(sent()).toHaveLength(1)
   expect(store.labels("15").status).toBe("review")
   expect(watcher.error).toBe("your message is on the board, but DEV-15's labels didn't change: not now")

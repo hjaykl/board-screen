@@ -8,6 +8,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { act } from "react"
 import { App } from "../src/ui/app"
+import { Actions } from "../src/actions"
 import { Watcher } from "../src/watch"
 import { History } from "../src/field"
 import type { Config } from "../src/config"
@@ -32,7 +33,7 @@ async function screen(o: { running?: boolean; width?: number } = {}) {
   const watcher = new Watcher(store)
   if (o.running) (watcher as any).rows = new Map(["b3", "b4"].map((b) => [b, { block_id: b, session_id: "s", agent: "claude", state: "idle" }]))
   const history = new History(null)
-  const s = await testRender(<App store={store} watcher={watcher} config={config} history={history} />, { width: o.width ?? 120, height: 20 })
+  const s = await testRender(<App store={store} watcher={watcher} actions={new Actions(store, watcher)} config={config} history={history} />, { width: o.width ?? 120, height: 20 })
   const settle = async () => {
     await act(async () => new Promise((r) => setTimeout(r, 5)))
     await s.renderOnce()

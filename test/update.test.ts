@@ -20,7 +20,7 @@ test("what touches the runner: its code, scripts and packages; not the screen al
   expect(touchesRunner(["rex/agents.lua"])).toBe(true)
   expect(touchesRunner(["package.json"])).toBe(true)
   expect(touchesRunner(["package-lock.json"])).toBe(true)
-  expect(touchesRunner(["src/ui/app.tsx", "src/main.tsx", "src/watch.ts"])).toBe(false)
+  expect(touchesRunner(["src/ui/app.tsx", "src/main.tsx", "src/watch.ts", "src/actions.ts"])).toBe(false)
   expect(touchesRunner(["README.md", "test/runner.test.ts", ".board/worktree-setup"])).toBe(false)
   expect(touchesRunner(["src/ui/app.tsx", "src/land.ts"])).toBe(true)
   expect(touchesRunner([])).toBe(false)
@@ -51,6 +51,7 @@ test("nothing the runner loads is in the screen-only list", () => {
   const loaded = [...seen].map((f) => relative(root, f))
   expect(loaded).toContain("src/runner.ts")
   expect(loaded).toContain("src/runner/context.ts")
+  expect(loaded).toContain("src/runner/landing.ts")
   expect(loaded.filter((f) => SCREEN_ONLY.some((r) => r.test(f)))).toEqual([])
 })
 

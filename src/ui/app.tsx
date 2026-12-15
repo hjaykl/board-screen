@@ -2,7 +2,7 @@
 // stacked split as the other layout. One App holds where Jacob is (src/ui/view.ts), what each key
 // does (which key, where, is src/ui/keys.ts) and how the views are laid out; the views themselves are home.tsx, board.tsx, thread.tsx and
 // overlays.tsx. The board and the agents come from the Store and the Watcher, which tell it when
-// they change.
+// they change; what Jacob does goes through Actions (src/actions.ts).
 
 import type { ScrollBoxRenderable, Selection, TextareaRenderable } from "@opentui/core"
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
@@ -19,6 +19,7 @@ import { askedNote } from "../review"
 import { stuckText } from "../stuck"
 import { verdictMark } from "../events"
 import type { Store } from "../store"
+import type { Actions } from "../actions"
 import type { Watcher } from "../watch"
 import { BOLD, fit, t } from "./theme"
 import { command, forAgent, tooLong } from "../field"
@@ -37,7 +38,7 @@ import { useThreadFocus } from "./use-thread"
 import { TABS, type BoardView, type Mode, type Tab, type View } from "./view"
 
 /** `clipboard` puts copied text on the clipboard (tests pass their own); true if it took it. */
-export function App({ store, watcher, config, history, clipboard }: { store: Store; watcher: Watcher; config: Config; history?: History; clipboard?: (text: string) => boolean }) {
+export function App({ store, watcher, actions, config, history, clipboard }: { store: Store; watcher: Watcher; actions: Actions; config: Config; history?: History; clipboard?: (text: string) => boolean }) {
   useSyncExternalStore(store.subscribe, () => store.version)
   useSyncExternalStore(watcher.subscribe, () => watcher.version)
   const renderer = useRenderer()
@@ -107,7 +108,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   // open is seen at the next key, so a screen left open with nobody at it doesn't take it for read.
   // Help covers the thread: what comes behind it is seen once help closes.
   const reading = threadIssue && mode !== "help" && (view.kind === "thread" || focusThread) && (store.replies(threadIssue.id) ?? []).some((r) => r.agent) ? threadIssue.id : null
-  const sawAnswer = () => void (reading && threadIssue && watcher.seen(threadIssue))
+  const sawAnswer = () => void (reading && threadIssue && actions.seen(threadIssue))
   useEffect(sawAnswer, [reading])
   const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness }, history)
 
@@ -173,13 +174,13 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   // Into Done asks first when the issue still waits on others, or its branch has work that isn't
   // on main. Only a yes moves it (and drops what it waits on).
   const moveTo = async (i: Issue, s: Status) => {
-    const q = s === "done" && i.status !== "done" ? await watcher.beforeDone(i, cwdFor(i), repoProblem(config, repoName(i))) : null
-    if (!q) return void watcher.move(i, s, cwdFor(i)).then((moved) => {
+    const q = s === "done" && i.status !== "done" ? await actions.beforeDone(i, cwdFor(i), repoProblem(config, repoName(i))) : null
+    if (!q) return void actions.move(i, s, cwdFor(i)).then((moved) => {
       if (!moved) return // the watcher's error says why
       if (s === "todo" || s === "backlog") setNote({ text: watcher.startNote({ ...i, status: s }, true) })
     })
     field.current?.blur()
-    setAsk({ text: q.question, yes: () => void watcher.move(i, s, cwdFor(i), q.drop) })
+    setAsk({ text: q.question, yes: () => void actions.move(i, s, cwdFor(i), q.drop) })
     setMode("confirm")
   }
   const repoName = (i: Issue) => store.labelOf(i.id, "repo") ?? repoOf(i, byId) // a sub-issue's, its parent's
@@ -188,7 +189,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   // the runner won't start it (DEV-9967), so the status line says why now rather than later.
   const assign = (i: Issue, profile: string) => {
     const why = repoProblem(config, repoName(i))
-    void watcher.assign(i, profile, cwdFor(i)).then((text) => {
+    void actions.assign(i, profile, cwdFor(i)).then((text) => {
       if (text === null) return setNote(null) // not assigned: the watcher's error says why
       setNote(why && i.status !== "done" && i.status !== "canceled" ? { text: `${i.key} won't start: ${why}`, bad: true } : { text })
     })
@@ -207,10 +208,10 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     if (i.merging) return setNote({ text: `${i.key} is already being merged`, bad: true })
     if (noRepo(i, "merge")) return
     const approved = (ok: boolean) => void (ok && setNote({ text: `approved ${i.key}: merging` })) // else the watcher's error says why
-    const q = await watcher.beforeApprove(i, cwdFor(i))
-    if (!q) return void watcher.approve(i, cwdFor(i)).then(approved)
+    const q = await actions.beforeApprove(i, cwdFor(i))
+    if (!q) return void actions.approve(i, cwdFor(i)).then(approved)
     field.current?.blur()
-    setAsk({ text: q.question, yes: () => void watcher.approve(i, cwdFor(i), q.drop).then(approved) })
+    setAsk({ text: q.question, yes: () => void actions.approve(i, cwdFor(i), q.drop).then(approved) })
     setMode("confirm")
   }
   // Restarts the runner: straight away when it's failing or down, after a yes when it looks fine.
@@ -233,12 +234,12 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const reason = (n: NeedsYou) => (n.issue.stuck ? stuckText(n.issue.stuck, { turnAt: n.issue.turnAt, resurrect: watcher.choice(n.issue).resurrect }) : "")
   const review = async (i: Issue) => {
     if (noRepo(i, "be reviewed")) return
-    if (await watcher.review(i, cwdFor(i))) setNote({ text: askedNote(i.key, { name: config.reviewer, profile: config.profiles[config.reviewer]! }, i.agent ? (config.profiles[i.agent] ?? null) : null) })
+    if (await actions.review(i, cwdFor(i))) setNote({ text: askedNote(i.key, { name: config.reviewer, profile: config.profiles[config.reviewer]! }, i.agent ? (config.profiles[i.agent] ?? null) : null) })
   }
   // A stopped agent (its tab closed) is brought back by writing to it: the question's r resurrects
   // the same conversation, A starts a new one. r is never a key of its own (it walks relation lines).
   const resurrect = (i: Issue) => {
-    if (watcher.resurrect(i, cwdFor(i)) === "queued") setNote({ text: `resurrecting ${i.key}'s ${i.agent ?? "agent"}` })
+    if (actions.resurrect(i, cwdFor(i)) === "queued") setNote({ text: `resurrecting ${i.key}'s ${i.agent ?? "agent"}` })
   }
   // Writing to a Done issue brought its agent back (DEV-828): the state line said it would.
   const revived = (i: Issue) => setNote({ text: `bringing back ${i.agent ?? "its agent"} on ${i.key} with your message (it stays Done)` })
@@ -298,7 +299,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   }
   // One of the agent's own commands, typed into its pane; it leaves the field once the runner has it.
   const toAgent = (i: Issue, raw: string, text: string) =>
-    void watcher.command(i, text).then((ok) => {
+    void actions.command(i, text).then((ok) => {
       if (!ok) return // it has no running agent: the watcher's error says so
       taken(raw)
       leaveField()
@@ -317,7 +318,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     // "/review-pr 123" or "/tmp is full"? Only Jacob knows: asked while an agent runs to take it,
     // else posted as before (DEV-10740).
     if (cmd.kind === "unlisted") {
-      if (!watcher.hasAgent(threadIssue)) return void post(threadIssue, raw, text, changes)
+      if (!watcher.running(threadIssue)) return void post(threadIssue, raw, text, changes)
       field.current?.blur()
       setSlash({ raw, text: cmd.text, name: cmd.name })
       return setMode("slash")
@@ -340,7 +341,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     const was = hisReview(i)
     busy.current = true
     setNote({ text: "sending" })
-    const r = await (asked ? watcher.requestChanges(i, text, forAgent(text, issues), cwdFor(i)) : watcher.message(i, text, forAgent(text, issues), cwdFor(i))).finally(() => (busy.current = false))
+    const r = await (asked ? actions.requestChanges(i, text, forAgent(text, issues), cwdFor(i)) : actions.message(i, text, forAgent(text, issues), cwdFor(i))).finally(() => (busy.current = false))
     if (r !== null && typeof r === "object") {
       const kept = field.current?.plainText.startsWith(raw)
       return setNote({ text: `not sent to ${i.key}: ${r.refused}${kept ? "" : " · ↑ in the field brings it back"}`, bad: true })
@@ -571,8 +572,8 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     moveBack: () => move(target!, -1),
     moveOn: () => move(target!, 1),
     approve: () => (target!.status === "review" ? void approve(target!) : setNote({ text: `${target!.key} isn't in review: a approves one that is` })),
-    diff: () => void (!noRepo(target!, "show a diff") && watcher.openDiff(target!, cwdFor(target!))),
-    agentTab: () => void watcher.goTo(target!),
+    diff: () => void (!noRepo(target!, "show a diff") && actions.openDiff(target!, cwdFor(target!))),
+    agentTab: () => void actions.goTo(target!),
     // writing
     editor: () => void editField(),
     stopTyping: () => {

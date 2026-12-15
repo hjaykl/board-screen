@@ -13,7 +13,7 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, repoProblem, type Config } from "../config"
 import type { History } from "../field"
-import { columnOf, family, hisReview, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
+import { columnOf, family, parentCantMove, hisReview, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
 import { stoppedQuestion } from "../resurrect"
 import { askedNote } from "../review"
 import { stuckText } from "../stuck"
@@ -183,9 +183,11 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
 
   // ---- actions on an issue
 
+  // A parent steps from the column it is shown in, which its sub-issues decide (columnOf, DEV-10063).
   const move = (i: Issue, dir: 1 | -1) => {
-    const s = nextStatus(i.status, dir)
-    if (s !== i.status) return void moveTo(i, s)
+    const from = i.status === "done" || i.status === "canceled" ? i.status : columnOf(i, kids)
+    const s = nextStatus(from, dir)
+    if (s !== from) return void moveTo(i, s)
     // < > on a Done card did nothing and said nothing (DEV-10160).
     if (i.status === "done") setNote({ text: `${i.key} is done and can't reopen: write in its thread, or make a follow-up issue`, bad: true })
     else if (i.status === "canceled") setNote({ text: `${i.key} is canceled: it moves no further`, bad: true })
@@ -193,6 +195,8 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // Into Done asks first when the issue still waits on others, or its branch has work that isn't
   // on main. Only a yes moves it (and drops what it waits on).
   const moveTo = async (i: Issue, s: Status) => {
+    const parent = parentCantMove(i, s, kids)
+    if (parent) return setNote({ text: `${i.key} ${parent}`, bad: true })
     const q = s === "done" && i.status !== "done" ? await actions.beforeDone(i, cwdFor(i), repoProblem(config, repoName(i))) : null
     if (!q) return void actions.move(i, s, cwdFor(i)).then((moved) => {
       if (!moved) return // the watcher's error says why
@@ -778,7 +782,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const thread = (i: Issue) => (
     <Thread
       issue={i}
-      column={columnOf(i, kids)}
+      column={(x) => columnOf(x, kids)}
       diff={i.status === "review" ? watcher.diffSize(i, cwdFor(i)) : null}
       store={store}
       live={watcher.live(i)}

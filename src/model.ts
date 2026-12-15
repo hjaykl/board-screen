@@ -368,20 +368,32 @@ export function subIssues(issues: Issue[]): Map<string, Issue[]> {
   return out
 }
 
-/** The column a parent is in: it follows its sub-issues (the brief; DEV-10063), done when all are
- *  done, in review when all are done or in review, in progress once any has started. Until one
- *  has, its own status, but no further on than Todo, so a parent never sits in Done (or Review)
- *  over open work. Counted here, never written to the board. An issue with no sub-issues, or a
- *  canceled one, is in its own column. */
+/** The column a parent is in (DEV-10063). The brief: a parent follows its sub-issues, done when
+ *  all are done, in review when all are done or in review, in progress once any has started. A
+ *  parent with work of its own in flight (In Progress or In Review: its own agent, review or
+ *  landing) stays in its own column, so pressing C on an issue being worked on moves nothing and
+ *  nothing it does hides in Todo or Done. A Done parent with open sub-issues goes where they put
+ *  it (Todo when none has started), so it never hides open work in Done. Counted here, never
+ *  written to the board. An issue with no sub-issues, or a canceled one, is in its own column. */
 export function columnOf(i: Issue, kids: Map<string, Issue[]>, seen = new Set<string>()): Status {
   const mine = kids.get(i.id)
-  if (!mine?.length || i.status === "canceled" || seen.has(i.id)) return i.status
+  const own = i.status
+  if (!mine?.length || own === "canceled" || own === "progress" || own === "review" || seen.has(i.id)) return own
   seen.add(i.id)
   const cols = mine.map((k) => columnOf(k, kids, seen))
-  if (cols.every((s) => s === "done")) return "done"
-  if (cols.every((s) => s === "done" || s === "review")) return "review"
-  if (cols.some((s) => s === "progress" || s === "review" || s === "done")) return "progress"
-  return i.status === "backlog" ? "backlog" : "todo"
+  const theirs: Status | null = cols.every((s) => s === "done") ? "done" : cols.every((s) => s === "done" || s === "review") ? "review" : cols.some((s) => s === "progress" || s === "review" || s === "done") ? "progress" : null
+  return theirs ?? (own === "done" ? "todo" : own)
+}
+
+/** Why a parent can't move to `to` (`<` `>`, /move), or null when it can (DEV-10063): into Done
+ *  while a sub-issue is open (it's done when they are), or any move its card wouldn't show, since
+ *  its column follows its sub-issues and a press with nothing moving gets pressed again. */
+export function parentCantMove(i: Issue, to: Status, kids: Map<string, Issue[]>): string | null {
+  const mine = kids.get(i.id)
+  if (!mine?.length || to === "canceled") return null
+  if (to === "done") return mine.every((k) => columnOf(k, kids) === "done") ? null : "has open sub-issues: it's done when they are"
+  if (columnOf({ ...i, status: to }, kids) === columnOf(i, kids)) return "follows its sub-issues, so it stays in the column they put it in"
+  return null
 }
 
 /** What a parent's card counts: its sub-issues done of all of them (canceled ones aside), whether

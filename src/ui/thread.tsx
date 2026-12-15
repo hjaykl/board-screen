@@ -33,7 +33,7 @@ function Steps(p: { live: Live; frame: number; width: number; what: string }) {
 
 export function Thread(p: {
   issue: Issue
-  column?: Status // its column: a parent's follows its sub-issues (columnOf, DEV-10063)
+  column: (i: Issue) => Status // an issue's column: a parent's follows its sub-issues (columnOf, DEV-10063)
   diff: string | null
   store: Store
   live: Live | null
@@ -98,7 +98,7 @@ export function Thread(p: {
   // since they are read here. The diff's size goes first, then the project; the state and the
   // approval are cut only when the status alone leaves them no room.
   const lines = ("long" in state && state.long) || approved ? 2 : 1
-  const status = `${statusName(p.column ?? issue.status)} · `
+  const status = `${statusName(p.column(issue))} · `
   const project = `${issue.project ?? (issue.parent ? p.byId.get(issue.parent)?.project : null) ?? "no project"} · `
   const room = p.width - 2
   // Two lines are cut short of two whole lines: words wrap, and leave a line's end empty.
@@ -118,7 +118,7 @@ export function Thread(p: {
         <span fg={state.c}>{stateS}</span>
         {approvedS ? <span fg={t.dim}>{approvedS}</span> : null}
       </text>
-      <Relations relations={p.relations} at={p.relAt} byId={p.byId} store={p.store} width={p.width} />
+      <Relations relations={p.relations} at={p.relAt} byId={p.byId} store={p.store} width={p.width} column={p.column} />
       <box height={1} flexShrink={0} />
       <scrollbox ref={p.scroll} flexGrow={1} stickyScroll stickyStart="bottom">
         <Message id={issue.id} who="jacob" agent={false} at={issue.createdAt} text={issue.body || issue.title} on={p.msgAt === 0} />
@@ -165,7 +165,7 @@ const RELATION: Record<Relation["kind"], string> = { parent: "  Part of", sub: "
 
 /** Under a thread's header: the issue it is part of, its sub-issues, what it waits on ("Blocked by") and what waits on it ("Blocks"), one
  *  line each; r highlights one, enter opens it. Nothing when there are none. */
-function Relations(p: { relations: Relation[]; at: number | null; byId: Map<string, Issue>; store: Store; width: number }) {
+function Relations(p: { relations: Relation[]; at: number | null; byId: Map<string, Issue>; store: Store; width: number; column: (i: Issue) => Status }) {
   if (!p.relations.length) return null
   const keyOf = (r: Relation) => p.byId.get(r.id)?.key ?? p.store.keyOf(r.id)
   const keyW = keyWidth(p.relations.map(keyOf))
@@ -176,7 +176,7 @@ function Relations(p: { relations: Relation[]; at: number | null; byId: Map<stri
         const first = k === 0 || p.relations[k - 1]!.kind !== r.kind
         const label = first ? RELATION[r.kind] : ""
         const i = p.byId.get(r.id)
-        const what = i ? `${i.title} · ${statusName(i.status)}` : "not on this board"
+        const what = i ? `${i.title} · ${statusName(p.column(i))}` : "not on this board"
         return (
           <box key={`${r.kind}-${r.id}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
             <text selectable={false}>

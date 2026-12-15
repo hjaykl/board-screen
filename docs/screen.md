@@ -77,11 +77,15 @@ spinner comes before the count (`⠹ 1/3`), so a folded parent never hides work 
 before its title says it's folded, `▾` open.
 
 A parent follows its sub-issues (DEV-10063): it is in Done when all of them are done, In Review
-when all are done or in review, In Progress once any has started; until then in its own column,
-but never further on than Todo, so a Done parent with an open sub-issue shows in Todo. This is
+when all are done or in review, In Progress once any has started; until then in its own column. A
+parent with work of its own in flight (its own status In Progress or In Review: its agent, its
+review, its landing) stays in its own column whatever its sub-issues say, and a Done parent with an
+open sub-issue goes where they put it (Todo when none has started), so neither hides work. This is
 counted by the screen (`columnOf`), never written to the board: the parent's own status label, and
-its board task, stay as they were, and its thread's header says the column it is shown in. `<` `>`
-still move its own status, which shows only while none of its sub-issues has started.
+its board task, stay as they were. Its thread's header and the relation lines (`Part of`,
+`Sub-issues`, `Blocked by`, `Blocks`) say the column it is shown in. `<` `>` step a parent from that
+column, and refuse, saying why, a move its card wouldn't show, or Done while a sub-issue is open
+(`parentCantMove`).
 
 A parent label that names no issue, or whose chain leads back to the issue (`parent=111` on DEV-110
 and `parent=110` on DEV-111), counts as none: each is a card of its own.

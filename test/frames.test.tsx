@@ -783,7 +783,7 @@ test("a parent follows its sub-issues: In Progress while one is, a spinner befor
   console.log(f)
   expect(f).toMatch(/In Progress\s+2/) // DEV-3 and the parent
   expect(f).toMatch(/Todo\s+1/) // DEV-2 only
-  expect(f).toMatch(/DEV-50\s+⠋ 0\/1/)
+  expect(f).toMatch(/DEV-50\s+[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] 0\/1/) // whichever frame the spinner is on
   expect(f).not.toContain("DEV-51")
   // Its thread says the column it is in.
   const thread = await frame(120, 20, ["b", "l", "j", "return"], workingKid())
@@ -801,6 +801,71 @@ test("a parent whose sub-issues are all done is in Done; one with an open sub-is
   console.log(open)
   expect(open).toMatch(/Todo\s+2/)
   expect(open).toMatch(/Done\s+1/)
+})
+
+test("a parent with work of its own stays in its own column: its agent mid-turn, its review (DEV-10063)", async () => {
+  const made = filled()
+  made.store.put(old("50", "Parent at work", { project: "screen", status: "progress", agent: "claude", "rex.block": "block:p" }))
+  made.store.put(old("51", "Kid not started", { parent: "50", status: "todo" }))
+  made.watcher.see([{ block_id: "block:p", session_id: "s", agent: "claude", state: "working" }])
+  const f = await frame(120, 20, ["b"], made)
+  console.log(f)
+  expect(f).toMatch(/In Progress\s+2/)
+  expect(f).toMatch(/Todo\s+1/)
+  // In Jacob's review with its one sub-issue done: In Review, and its project stays on Home.
+  const quiet = new FakeStore([project("1", "screen", {}, { text: "Board screen\nThe TUI" })], { nextId: 8 })
+  quiet.put(old("50", "Parent in review", { project: "screen", status: "review", review: "you" }))
+  quiet.put(old("51", "Kid done", { parent: "50", status: "done" }, { task: { state: "completed" } }))
+  const w = new Watcher(quiet)
+  const mk = () => ({ store: quiet, watcher: w, actions: new Actions(quiet, w) })
+  const board = await frame(120, 16, ["b"], mk())
+  console.log(board)
+  expect(board).toMatch(/In Review\s+1/)
+  expect(board).toMatch(/Done\s+0/)
+  const home = await frame(120, 16, [], mk())
+  console.log(home)
+  expect(home).toMatch(/Board screen\s+0\/1\s+● 1 you/)
+})
+
+test("< > move a parent visibly, refuse a move that wouldn't show, and Done while a sub-issue is open (DEV-10063)", async () => {
+  const both = () => {
+    const made = filled()
+    made.store.relabel("2", { status: "backlog" }) // DEV-50 is Todo's first card
+    made.store.put(old("50", "Parent", { project: "screen", status: "todo" }))
+    made.store.put(old("51", "Kid", { parent: "50", status: "todo" }))
+    return made
+  }
+  let made = both()
+  const one = await frame(120, 20, ["b", ">"], made)
+  console.log(one)
+  expect(made.store.find("50")!.status).toBe("progress")
+  expect(one).toMatch(/Todo\s+0/)
+  made = both()
+  made.store.relabel("50", { status: "progress" }) // In Progress: DEV-3, DEV-50
+  await frame(120, 20, ["b", "j", ">"], made) // Todo is empty: DEV-3 is selected first
+  expect(made.store.find("50")!.status).toBe("review")
+  made.store.relabel("4", { status: "progress" }) // In Review: DEV-50 alone
+  const done = await frame(120, 20, ["b", "l", ">"], made)
+  console.log(done)
+  expect(made.store.find("50")!.status).toBe("review")
+  expect(done).toContain("DEV-50 has open sub-issues: it's done when they are")
+  // Its sub-issue started, it shows In Progress: < back to Todo would show nothing.
+  made = both()
+  made.store.relabel("51", { status: "progress" })
+  const back = await frame(120, 20, ["b", "j", "<"], made)
+  console.log(back)
+  expect(made.store.find("50")!.status).toBe("todo")
+  expect(back).toContain("DEV-50 follows its sub-issues")
+})
+
+test("a sub-issue's thread says the column its parent is shown in (DEV-10063)", async () => {
+  const made = filled()
+  made.store.put(old("50", "Parent", { project: "screen", status: "todo" }))
+  made.store.put(old("51", "Kid", { parent: "50", status: "done" }, { task: { state: "completed" } }))
+  made.store.put(old("52", "Other kid", { parent: "50", status: "done" }, { task: { state: "completed" } }))
+  const f = await frame(120, 20, ["/", "5", "1", "return", "return"], made)
+  console.log(f)
+  expect(f).toMatch(/Part of\s+DEV-50\s+Parent · Done/)
 })
 
 test("two issues that name each other as parent are both cards, in both the board and the search (DEV-10063)", async () => {

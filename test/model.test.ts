@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { MessageView } from "@vercel/board"
-import { ancestorIs, andList, blockedMark, columnOf, family, inLoop, foldRows, parentId, repoOf, subIssues, blockerChoices, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, toProject, type Issue, type Status, type TaskState } from "../src/model"
+import { ancestorIs, andList, blockedMark, columnOf, family, inLoop, parentCantMove, foldRows, parentId, repoOf, subIssues, blockerChoices, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, toProject, type Issue, type Status, type TaskState } from "../src/model"
 import { DEV as team, issue as make, message, project, task, type Labels } from "./fakes"
 
 test("a task root in a team's channel is an issue; others are not", () => {
@@ -265,12 +265,36 @@ describe("sub-issues and folds", () => {
     expect(col("todo", "todo", "backlog")).toBe("todo")
     expect(col("backlog", "todo")).toBe("backlog")
     expect(col("done", "todo")).toBe("todo")
-    expect(col("review", "backlog")).toBe("todo")
+    expect(col("done", "progress")).toBe("progress")
+    expect(col("done", "done")).toBe("done")
+    // Work of its own in flight (its agent, its review, its landing): its own column, whatever theirs.
+    expect(col("progress", "todo")).toBe("progress")
+    expect(col("review", "backlog")).toBe("review")
+    expect(col("review", "done")).toBe("review")
+    expect(col("progress", "done", "done")).toBe("progress")
     expect(col("canceled", "progress")).toBe("canceled")
     expect(col("progress")).toBe("progress") // no sub-issues: its own
     // A sub-issue with sub-issues counts by its own column.
     const g = [issue("1", { status: "todo" }), issue("2", { parent: "1", status: "todo" }), issue("3", { parent: "2", status: "progress" })]
     expect(columnOf(g[0]!, subIssues(g))).toBe("progress")
+  })
+
+  test("a parent moves only where its card would show it, and into Done only when its sub-issues are (DEV-10063)", () => {
+    const fam = (own: Status, kid: Status) => {
+      const p = issue("1", { status: own })
+      return { p, kids: subIssues([p, issue("2", { parent: "1", status: kid })]) }
+    }
+    let f = fam("todo", "todo")
+    expect(parentCantMove(f.p, "progress", f.kids)).toBe(null)
+    expect(parentCantMove(f.p, "backlog", f.kids)).toBe(null)
+    expect(parentCantMove(f.p, "done", f.kids)).toMatch(/open sub-issues/)
+    f = fam("todo", "progress") // shown In Progress: back to Todo would show nothing
+    expect(parentCantMove(f.p, "todo", f.kids)).toMatch(/follows its sub-issues/) // its own already: nothing would move
+    expect(parentCantMove(f.p, "backlog", f.kids)).toMatch(/follows its sub-issues/)
+    expect(parentCantMove(f.p, "review", f.kids)).toBe(null)
+    f = fam("review", "done")
+    expect(parentCantMove(f.p, "done", f.kids)).toBe(null)
+    expect(parentCantMove(issue("9"), "done", f.kids)).toBe(null) // no sub-issues: any move
   })
 
   test("two issues that name each other as parent are both top-level, with no sub-issues (DEV-10063)", () => {

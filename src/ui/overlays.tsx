@@ -10,7 +10,7 @@ import type { Tab } from "./view"
 
 export function NewIssue({ field, team, project, parent, onSubmit }: { field: React.RefObject<TextareaRenderable | null>; team: string; project: string | null; parent?: Issue | null; onSubmit: () => void }) {
   return (
-    <box flexDirection="column" height={2} paddingLeft={1} backgroundColor={t.field}>
+    <box flexDirection="column" height={2} paddingLeft={1} backgroundColor={t.field} flexShrink={0}>
       <text fg={t.dim}>{parent ? `New sub-issue of ${parent.key} ${parent.title}: its title` : `New issue in ${team}${project ? ` · ${project}` : ""}: its title (the description can follow in the thread)`}</text>
       <textarea ref={field} height={1} textColor={t.text} focusedBackgroundColor={t.field} keyBindings={[{ name: "return", action: "submit" }]} onSubmit={onSubmit} />
     </box>
@@ -19,8 +19,8 @@ export function NewIssue({ field, team, project, parent, onSubmit }: { field: Re
 
 export function Picker({ profiles, config, at }: { profiles: string[]; config: Config; at: number }) {
   return (
-    <box flexDirection="column" paddingLeft={1} backgroundColor={t.field}>
-      <text fg={t.dim}>Start which agent?</text>
+    <box flexDirection="column" paddingLeft={1} backgroundColor={t.field} flexShrink={0}>
+      <text fg={t.dim}>Assign to which agent?</text>
       {profiles.map((name, k) => {
         const about = profileText(config.profiles[name]!)
         return (

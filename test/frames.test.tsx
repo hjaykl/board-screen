@@ -42,9 +42,9 @@ function filled() {
   return { store, watcher: new Watcher(store) }
 }
 
-async function frame(width: number, height: number, keys: string[] = [], made = filled()) {
+async function frame(width: number, height: number, keys: string[] = [], made = filled(), conf = config) {
   const { store, watcher } = made
-  const s = await testRender(<App store={store} watcher={watcher} config={config} />, { width, height })
+  const s = await testRender(<App store={store} watcher={watcher} config={conf} />, { width, height })
   for (const k of keys) {
     await act(async () => {
       if (k === "return") s.mockInput.pressEnter()
@@ -128,6 +128,34 @@ test("an issue's thread has its status line and the message field", async () => 
   console.log(f)
   expect(f).toContain("your turn")
   expect(f).toContain("Message claude")
+})
+
+const four: Config = { ...config, profiles: { claude: { agent: "claude" }, opus: { agent: "claude", model: "opus" }, pi: { agent: "pi" }, reviewer: { agent: "claude", model: "opus" } } }
+
+test("A in a thread shows every profile and the highlighted one, as on the board (DEV-1251)", async () => {
+  // A full thread: its body and message field want all the room there is.
+  const long = () => {
+    const made = filled()
+    const roots = (made.store as any).roots as Map<string, MessageView>
+    roots.set("2", { ...roots.get("2")!, text: `Write the README\n${Array.from({ length: 40 }, (_, k) => `- line ${k}`).join("\n")}` } as MessageView)
+    return made
+  }
+  for (const [w, h] of [[60, 20], [80, 24], [100, 24], [120, 30]] as const) {
+    for (const keys of [["b", "return"], ["b", "s", "tab"], ["b", "s"], ["b"]]) {
+      const f = await frame(w, h, [...keys, "A"], long(), four)
+      if (w === 80) console.log(f)
+      const lines = f.trimEnd().split("\n")
+      const at = lines.findIndex((l) => l.includes("Assign to which agent?"))
+      expect(at).toBeGreaterThan(0)
+      expect(lines[at + 1]).toMatch(/▌ claude .*\(default\)/)
+      expect(lines[at + 2]).toMatch(/^ +opus /)
+      expect(lines[at + 3]).toMatch(/^ +pi /)
+      expect(lines[at + 4]).toMatch(/^ +reviewer /)
+      expect(lines).toHaveLength(at + 6) // then the bottom line, still there
+      expect(lines[at + 5]).toMatch(/\S/)
+      expect(lines[0]).toMatch(/DEV-2|All issues/) // and the top one
+    }
+  }
 })
 
 test("[ and ] switch the board's tabs: the backlog is a plain list of backlog issues", async () => {

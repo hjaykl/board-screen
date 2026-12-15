@@ -784,7 +784,9 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   return (
     <box flexDirection="column" width={width} height={height}>
       {header}
-      <box flexGrow={1} flexDirection="column" paddingLeft={1} paddingRight={1}>
+      {/* Clipped: what doesn't fit above a picker must not run on under it, where NO_COLOR's picker,
+          having no background, lets the message field's ▌ through as a second highlight (DEV-1251). */}
+      <box flexGrow={1} flexDirection="column" paddingLeft={1} paddingRight={1} overflow="hidden">
         {head}
         {row}
         {body}

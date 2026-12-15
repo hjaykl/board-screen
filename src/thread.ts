@@ -2,6 +2,7 @@
 // who wrote it, when, and its ID (for `--since`).
 
 import type { Issue, Reply } from "./model"
+import { KINDS } from "./labels"
 
 /** What a reply is, besides its text: the agent's hand-off, a reviewer's verdict, a merge. */
 function what(r: Reply): string {
@@ -22,7 +23,9 @@ export function threadMarkdown(issue: Pick<Issue, "key" | "title" | "body" | "st
   const shown = since ? replies.filter((r) => after(r.id, since)) : replies
   const msgs = shown.map((r) => {
     const tag = what(r)
-    return `## ${r.who}${tag ? ` (${tag})` : ""} · ${when(r.at)} · #${r.id}\n\n${r.text.trim()}`
+    // What came from Linear is the team's words, whoever posted it (DEV-13111): never headed as Jacob's.
+    const who = r.kind === KINDS.linear ? "Linear (the team's words, not Jacob's)" : r.who
+    return `## ${who}${tag ? ` (${tag})` : ""} · ${when(r.at)} · #${r.id}\n\n${r.text.trim()}`
   })
   if (since) return msgs.length ? msgs.join("\n\n") : `(nothing in ${issue.key}'s thread after #${since})`
   const head = `# ${issue.key}: ${issue.title}\n\n${facts?.length ? facts.join("\n") : `Status: ${issue.status}`}${issue.body ? `\n\n${issue.body.trim()}` : ""}`

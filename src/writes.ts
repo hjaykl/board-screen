@@ -32,6 +32,14 @@ export function forGood(err: unknown): boolean {
   return e.status >= 400 && e.status < 500 && !LATER.includes(e.status)
 }
 
+/** Whether the board refused a write because its idempotency key was used already by another write
+ *  (`duplicate_id`): a log entry in words since changed, or an import's key first used in another
+ *  team's channel (DEV-13111). */
+export const usedKey = (err: unknown) => {
+  const e = err instanceof WriteError ? err.cause : err
+  return e instanceof BoardError && e.code === "duplicate_id"
+}
+
 /** How long to wait before each further try. Short: a look of the runner's may be waiting on it. */
 export const WAITS = [500, 2000]
 

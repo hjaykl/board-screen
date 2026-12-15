@@ -252,6 +252,9 @@ export class FakeBoard implements Client {
       this.check("create")
       checkLabels(o.labels)
       const had = o.id ? this.keys.get(`create ${o.id}`) : undefined
+      // The board keeps a key for good, and only for the write that first used it: in another channel
+      // it is a different write.
+      if (had && had.channel !== channel) throw refusal("duplicate_id", "that id was already used for a different write", 409)
       if (had) return { task: this.root(had.id) }
       const id = String(this.nextId++)
       const needs = o.needs ?? []

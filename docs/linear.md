@@ -39,13 +39,16 @@ It makes a board issue (`src/linear-import.ts`):
 - **One write**: a single `createIssue` with the idempotency key `linear:<uuid>`, so a crash between
   reading Linear and the board can't make two. The board hands back what a key first made for good:
   an issue deleted since is made afresh under `linear:<uuid>-after-<its ID>`, and one tied to another
-  Linear issue since (`issue edit --linear`) under `linear:<uuid>:after:<its ID>`.
+  Linear issue since (`issue edit --linear`) under `linear:<uuid>:after:<its ID>`. A key first used in
+  another team's channel is refused there for good (`duplicate_id`), so an import brought into
+  another team (`--team`, or a changed map) takes `<key>:in:<channel>`.
 - **What it blocks**: then the issues it blocks on the board wait on it (below).
 - **The discussion so far**: then the issue's comments, as one event in its thread, `◇ 4 comments in
   Linear before import`, each comment (oldest first, who and when) folded under it, cut to fit with
   `…` and the link; keyed `linear:<board issue ID>:<uuid>:before`. None with no comments. They are
   the team's words, not Jacob's: a resurrected agent's catch-up leaves them out, and a worker's or
-  reviewer's brief says them as Linear's, so nothing from Linear reaches an agent as his.
+  reviewer's brief and `issue thread` say them as Linear's, so nothing from Linear reaches an agent as
+  his.
 - **Then `linear.at`**, last: the newest time the import read (the issue's `updatedAt`, or its newest
   comment's `createdAt`). The look (DEV-13125) takes what's newer as new.
 
@@ -58,7 +61,10 @@ thread about the same Linear issue.
 - **An open board issue labelled `linear.id=<uuid>`** is shown, not made again: `ENG-482 is DEV-40
   already`. If it has no `linear.at` (an import that stopped before its comments), the import finishes
   it first: what it blocks waits on it, the comments' event, keyed, then `linear.at` (each harmless
-  twice). When that key hands back an event posted
+  twice). Its text is Linear's as it was when the issue was made, so it is finished as of then: the
+  comments up to then, and `linear.at` then, so an edit, a state change or a comment since is the
+  look's to bring rather than passed over. `--with-subs` again does the same for a sub-issue whose
+  import stopped, and names one on the board already that isn't under this issue. When that key hands back an event posted
   before the stop, `linear.at` is that event's time at most, so comments made since come with the look.
 - **A Done or canceled one** is a question: `ENG-482 was imported as DEV-40, which is done: make a
   follow-up of it?`; `--yes` answers yes. A board issue can't reopen, so it is a new issue labelled
@@ -91,7 +97,16 @@ A Linear project, or an issue that is really a project here, is Jacob's to make 
 does, sets `linear`, `linear.id` and `linear.branch`, takes off `linear.gone`, and brings the
 comments so far as an import's do (then `linear.at`). Tied to another Linear issue before, its
 `linear.at` goes first, and the new one's comments come in under their own key (it names the Linear
-UUID), not the first one's event. Refused when another open issue has that Linear issue already.
+UUID), not the first one's event. Refused when another open issue has that Linear issue already, and
+when Linear says there's no such issue.
+
+It is also the floor where Linear can't be read: no `linear` in the config, no key in the keychain (a
+work laptop whose workspace doesn't let members make keys), one Linear refuses, its rate limit, or
+Linear not answering. Then it sets `linear=ENG-482` alone, from the key, a link or a branch name (not
+a UUID, which holds no key), takes off `linear.gone`, and says nothing else was read: no
+`linear.id`, so nothing watches it in Linear, and its branch is named from the key and title
+(`eng-482-<slug>`). That is all the PR flow needs. Tied to another Linear issue before, what was read
+of that one goes. Run it again once Linear can be read, for the rest.
 
 ## The branch
 

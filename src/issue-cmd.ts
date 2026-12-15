@@ -259,10 +259,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
       parent = p
     }
     const linear = o.opts.linear?.trim()
-    if (linear !== undefined) {
-      const why = !linear ? "--linear needs a Linear issue's key or link" : linearUnset(c)
-      if (why) return no(why)
-    }
+    if (linear !== undefined && !linear) return no("--linear needs a Linear issue's key or link")
     const body = o.opts.body === "-" ? await c.stdin() : o.opts.body
     if (o.opts.title !== undefined || body !== undefined) {
       const long = tooLong(`${o.opts.title ?? i.title}\n\n${body ?? i.body}`, "an issue's text")
@@ -272,7 +269,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     const edited = Object.keys(changes).length || !linear ? await c.actions.edit(i, changes) : null
     if (edited && "refused" in edited) return no(edited.refused)
     if (!linear) return done(edited!.text)
-    const tied = await c.actions.linkLinear(c.store.find(i.id) ?? i, linear, c.linear!())
+    const tied = await c.actions.linkLinear(c.store.find(i.id) ?? i, linear, c.config.linear && c.linear ? c.linear() : null)
     if ("refused" in tied) return no(edited ? `${edited.text}; but ${tied.refused}` : tied.refused)
     return done(edited ? `${edited.text}\n${tied.text}` : tied.text)
   }

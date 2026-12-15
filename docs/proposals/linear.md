@@ -83,7 +83,7 @@ the branch is made from the key and title (DEV-12673); with no key, nothing watc
   yet, and copies go stale.
 - **The discussion so far**: the import reads the issue's comments too, and posts them as one event,
   `◇ 4 comments in Linear before import`, folded (oldest first, cut to fit with `…` and the link),
-  keyed `linear:<board issue ID>:before`. Only then is `linear.at` set, to the newest time the
+  keyed `linear:<board issue ID>:<Linear UUID>:before` (as built: the UUID too, so an issue tied to another Linear issue by hand gets that one's comments). Only then is `linear.at` set, to the newest time the
   import read (the issue's `updatedAt`, the newest comment's `createdAt`), so the look starts from
   there and posts nothing the import already brought.
 - **Every event key names the board issue** (`linear:<board issue ID>:…`), not only Linear's IDs:

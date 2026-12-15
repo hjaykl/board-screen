@@ -11,10 +11,9 @@
 // An agent's own entries (`issue log`, DEV-12640) are posted here too (logEntryFor), but asked for:
 // one the board doesn't take is the agent's answer as well.
 
-import { BoardError } from "@vercel/board"
 import { dayOf, doneEntry, entryLabels, handOffEntry, type EntryKind, type Landing } from "../log"
 import type { Issue } from "../model"
-import { persist, whyOf, WriteError } from "../writes"
+import { persist, usedKey, whyOf } from "../writes"
 import type { Ctx } from "./context"
 import { ALREADY, COMMITS, INTO, KINDS } from "../labels"
 
@@ -65,9 +64,4 @@ export async function logEntryFor(c: Ctx, issue: Issue, entry: EntryKind, text: 
     // Its key was used: it was logged already, in words since changed (a title edited, a day turned).
     if (!usedKey(err)) throw err
   }
-}
-
-const usedKey = (err: unknown) => {
-  const e = err instanceof WriteError ? err.cause : err
-  return e instanceof BoardError && e.code === "duplicate_id"
 }

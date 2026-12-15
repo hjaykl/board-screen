@@ -6,7 +6,7 @@ import { board, type Board } from "@vercel/board"
 import { local } from "@vercel/board/backend-local"
 import { inOrder, type Team } from "../src/model"
 import { Store } from "../src/store"
-import { forGood } from "../src/writes"
+import { forGood, usedKey } from "../src/writes"
 import { DEV, FakeBoard, FakeStore, message, project, task, type Labels } from "./fakes"
 
 const HOME: Team = { channel: "home", key: "HOME", name: "Home" }
@@ -51,6 +51,18 @@ for (const [name, world] of Object.entries(boards))
       expect(w.store.issues().map((i) => i.id)).toEqual([a.id, b.id]) // oldest first
       expect(w.store.keyOf(b.id)).toBe(b.key)
       expect(w.store.keyOf("404")).toBe("#404")
+    })
+
+    test("a keyed issue: its key in another channel is refused as used; a deleted one's key makes it afresh (DEV-13111)", async () => {
+      const w = world()
+      const a = await w.store.createIssue(DEV, "First", {}, { key: "imp" })
+      const refused = await w.store.createIssue(HOME, "First", {}, { key: "imp" }).catch((e) => e)
+      expect(usedKey(refused)).toBe(true)
+      if (w.fake) w.fake.roots.set(a.id, { ...w.fake.roots.get(a.id)!, deleted: true, labels: {}, text: "" })
+      else await w.team.delete(a.id)
+      const b = await w.store.createIssue(DEV, "First", {}, { key: "imp" })
+      expect(b.id).not.toBe(a.id)
+      expect((await w.store.createIssue(DEV, "First", {}, { key: `imp-after-${a.id}` })).id).toBe(b.id)
     })
 
     test("what an issue waits on, both ways round, until it completes", async () => {

@@ -13,6 +13,7 @@ import type { LinearIssue } from "../src/linear"
 import { beforeText, importPlace, importText, linearAt, linearKeyOf, linearLabels } from "../src/linear-import"
 import { branchName, isBranchName, type Team } from "../src/model"
 import { unsent } from "../src/resurrect"
+import { threadMarkdown } from "../src/thread"
 import { reviewBrief } from "../src/review"
 import { workerBrief } from "../src/starting"
 import { Watcher } from "../src/watch"
@@ -116,17 +117,17 @@ const MAP: LinearConfig = { teams: { ENG: { team: "DEV", project: "screen" } }, 
 
 /** A board with project "screen" and DEV-10 (Todo); Linear with ENG-482 (two comments, newest at
  *  minute 30, updated at 20). `linear`: the config's map (null: none). */
-function world(o: { linear?: LinearConfig | null } = {}) {
+function world(o: { linear?: LinearConfig | null; key?: string | null } = {}) {
   process.env.BOARD_SCREEN_STATE = mkdtempSync(join(tmpdir(), "linear-import-"))
-  const store = new FakeStore([project("1", "screen"), task("10", { status: "todo", project: "screen" }, { text: "First" })], { nextId: 100 })
+  const store = new FakeStore([project("1", "screen"), task("10", { status: "todo", project: "screen" }, { text: "First" })], { nextId: 100, teams: [DEV, WEB] })
   const api = new FakeLinearApi()
   api.issues.push(fakeIssue(482, { title: "Fix checkout", description: "It breaks.", updatedAt: at(20) }))
   api.comments.push({ id: "c1", issueId: uuid(482), body: "Seen on mobile", createdAt: at(5), user: SAM }, { id: "c2", issueId: uuid(482), body: "And desktop", createdAt: at(30), user: SAM })
-  const linear = api.linear()
+  const linear = api.linear(o.key === undefined ? {} : { key: o.key })
   const watcher = new Watcher(store)
   const said: string[] = []
   const eyes: Eyes = { say: (w) => void said.push(w), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, m) => watcher.startNote(i, m), blocked: () => watcher.blocked() }
-  const config = { teams: [DEV], profiles: { claude: { agent: "claude" as const } }, defaultProfile: "claude", repos: {}, cwd: "/nowhere", ...(o.linear === null ? {} : { linear: o.linear ?? MAP }) }
+  const config = { teams: [DEV, WEB], profiles: { claude: { agent: "claude" as const } }, defaultProfile: "claude", repos: {}, cwd: "/nowhere", ...(o.linear === null ? {} : { linear: o.linear ?? MAP }) }
   const run = (cmd: JacobCommand, args: string[] = [], json = false) => jacob(cmd, args, { store, actions: new Actions(store, eyes), eyes, config, said, noPanes: null, json, stdin: async () => "", linear: () => linear })
   /** The board issue labelled linear.id=<uuid n>, the newest. */
   const imported = (n = 482) => store.issues().filter((i) => store.labels(i.id)["linear.id"] === uuid(n)).at(-1)
@@ -190,7 +191,9 @@ test("an event posted before a stop, with comments added since: linear.at is tha
   w.api.comments.push({ id: "c3", issueId: uuid(482), body: "Later", createdAt: later, user: SAM })
   await w.run("linear", ["ENG-482"])
   expect(w.store.posted).toHaveLength(1)
-  expect(w.store.labels(made.id)["linear.at"]).toBe(event.createdAt)
+  // Finished as of when its issue was made: what came after (c3) is the look's to bring.
+  expect(w.store.labels(made.id)["linear.at"]).toBe(made.createdAt)
+  expect(event.createdAt >= made.createdAt).toBe(true)
 })
 
 test("a follow-up of a closed import: asked first; yes makes one labelled follows=<it>, keyed linear:<uuid>:after:<its ID>, its event keyed by the new issue", async () => {
@@ -401,4 +404,84 @@ test("the action itself takes a branch name with the key anywhere in it (the scr
   const w = world()
   expect((await w.run("linear", ["eng-482/fix-checkout"])).out).toStartWith("made ")
   expect((await w.run("linear", ["jacob-eng-482-fix"])).out).toStartWith("ENG-482 is ")
+})
+
+// ---- review 1 after the rebase
+
+test("issue edit --linear without Linear (no config, no key, its rate limit): linear=<key> alone, and said; a key Linear hasn't is still refused", async () => {
+  for (const w of [world({ linear: null }), world({ key: null })]) {
+    const r = await w.run("edit", ["DEV-10", "--linear", "jacob/eng-482-fix-checkout"])
+    expect(r.code).toBe(0)
+    expect(r.out).toStartWith("DEV-10 is ENG-482 in Linear, by hand: ")
+    expect(r.out).toContain("nothing else was read: no branch name or comments, and nothing watches it in Linear")
+    expect(w.store.labels("10").linear).toBe("ENG-482")
+    expect(w.store.labels("10")["linear.id"]).toBeUndefined()
+    expect(w.store.posted).toEqual([])
+    expect((await w.run("edit", ["DEV-10", "--linear", uuid(482)])).out).toContain("can be tied only by the issue's key")
+  }
+  const w = world()
+  await w.run("edit", ["DEV-10", "--linear", "ENG-482"]) // read: linear.id, linear.branch, linear.at
+  w.api.fail = () => new Response("", { status: 429, headers: { "retry-after": "60" } })
+  const by = await w.run("edit", ["DEV-10", "--linear", "ENG-500"])
+  expect(by.out).toContain("DEV-10 is ENG-500 in Linear, by hand: Linear's rate limit")
+  expect(w.store.labels("10")).toMatchObject({ linear: "ENG-500" })
+  for (const gone of ["linear.id", "linear.branch", "linear.at"] as const) expect(w.store.labels("10")[gone]).toBeUndefined()
+  w.api.fail = () => undefined
+  const real = world()
+  expect((await real.run("edit", ["DEV-10", "--linear", "ENG-999"])).out).toBe("Linear has no ENG-999, or its key can't see that team")
+  expect(real.store.labels("10").linear).toBeUndefined()
+})
+
+test("--with-subs again finishes a sub-issue whose import stopped, and names one on the board under another parent", async () => {
+  const w = world()
+  w.api.issues.push(fakeIssue(483, { title: "The button", parent: uuid(482) }), fakeIssue(484, { title: "The form", parent: uuid(482) }))
+  w.api.comments.push({ id: "c5", issueId: uuid(483), body: "On the button", createdAt: at(6), user: SAM })
+  await w.run("linear", ["ENG-484", "--parent", "DEV-10"]) // on the board, under DEV-10
+  await w.run("linear", ["ENG-482"])
+  const parent = w.imported()!
+  // The sub-issue's comments event fails: its import stops.
+  w.store.board.refuse("reply", "the board is down")
+  const stopped = await w.run("linear", ["ENG-482", "--with-subs"])
+  expect(stopped.out).toContain("importing it again finishes it")
+  const sub = w.imported(483)!
+  expect(w.store.labels(sub.id)["linear.at"]).toBeUndefined()
+  w.store.board.refuse("reply", null)
+  const again = await w.run("linear", ["ENG-482", "--with-subs"])
+  expect(again.out).toContain(`ENG-483 is ${sub.key} already: The button (Backlog)\n1 comment from Linear in its thread`)
+  expect(again.out).toContain(`ENG-484 is ${w.imported(484)!.key} already, not a sub-issue of ${parent.key} here`)
+  expect(w.store.labels(sub.id)["linear.at"]).toBe(at(483)) // its updatedAt, newer than its comment
+  expect(w.store.posted.map((p) => p.key)).toContain(`linear:${sub.id}:${uuid(483)}:before`)
+})
+
+test("a stopped import is finished as of when its issue was made: an edit and a comment since are left for the look", async () => {
+  const w = world()
+  w.store.board.refuse("reply", "the board is down")
+  await w.run("linear", ["ENG-482"])
+  const made = w.imported()!
+  const after = (s: number) => new Date(Date.parse(made.createdAt) + s * 1000).toISOString()
+  Object.assign(w.api.issues.find((i) => i.id === uuid(482))!, { title: "Renamed in Linear", updatedAt: after(60) })
+  w.api.comments.push({ id: "c3", issueId: uuid(482), body: "After it was made", createdAt: after(30), user: SAM })
+  w.store.board.refuse("reply", null)
+  const r = await w.run("linear", ["ENG-482"])
+  expect(r.out).toContain("2 comments from Linear in its thread")
+  expect(w.store.posted[0]!.text).not.toContain("After it was made")
+  expect(w.store.labels(made.id)["linear.at"]).toBe(made.createdAt)
+})
+
+test("an import deleted, then brought into another team: a key of that team's, not the board's refusal", async () => {
+  const w = world()
+  await w.run("linear", ["ENG-482"])
+  const old = w.imported()!
+  w.store.put({ ...w.store.root(old.id), deleted: true })
+  const r = await w.run("linear", ["ENG-482", "--team", "WEB"])
+  expect(r.code).toBe(0)
+  const made = w.imported()!
+  expect(made.team.key).toBe("WEB")
+  expect(w.store.created.at(-1)!.key).toBe(`linear:${uuid(482)}:in:web`)
+})
+
+test("issue thread heads the Linear event as Linear's, not by who posted it", () => {
+  const md = threadMarkdown({ key: "DEV-5", title: "T", body: "", status: "backlog" }, [{ ...reply("9", "1 comment in Linear before import", { kind: "linear" }), who: "jacob" }])
+  expect(md).toContain("## Linear (the team's words, not Jacob's) (linear) · ")
+  expect(md).not.toContain("## jacob")
 })

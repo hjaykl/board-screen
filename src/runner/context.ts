@@ -224,39 +224,39 @@ export class Ctx {
   rows = new Map<string, AgentRow>()
 
   // ---- work in flight, and what this runner remembers until it restarts
-  posting = new Set<string>() // blocks whose reply is being posted
-  completing = new Set<string>() // issues whose task is being completed
-  retryAt = new Map<string, number>() // issues whose task couldn't complete: when to try again
-  clearAt = new Map<string, number>() // Done issues whose clear-up was refused: when to try again
-  told = new Set<string>() // done issues still waiting, told in their thread: <id>:<needs>
-  refused = new Set<string>() // what the board will never take, said in the issue's thread: not tried again while this runs
-  turnSeen = new Map<string, string>() // <issue>:<block> → Rex's since when this runner first saw the turn it hasn't opened (DEV-11393)
-  unmarked = new Map<string, number>() // failed starts the board couldn't be told of (start=failed): the issue's version then
-  merging = new Set<string>() // issues being landed (approved), by ID
-  prAsking = new Set<string>() // issues whose worker is being asked for its pull request's description, until the message arrives or fails (src/runner/pr.ts)
-  unfetched = new Set<string>() // repos whose last fetch of origin failed, said once (DEV-12755)
-  landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
-  starts = new Map<string, Promise<void>>() // agents being started (worktree, setup, tab), by issue ID
-  naming = new Map<string, Promise<unknown>>() // the last branch naming queued per repo: one at a time there (branchFor)
-  reviewUnmarked = new Map<string, number>() // waiting reviews that didn't start and the board couldn't be told of: the issue's version then
-  reviewStarts = new Map<string, Promise<void>>() // reviewers being started, by issue ID: they count against the limit before their labels are on (DEV-13287)
-  lastTab: Promise<unknown> = Promise.resolve() // the last agent's tab queued to open: one at a time (openTab)
-  goneSince = new Map<string, number>() // issues whose agent's pane Rex no longer lists: since when (ms)
   // Issues whose agent was just resurrected: what Jacob wrote after its first message (while it
   // came back) is sent once its pane is listed, or dropped after CATCH_UP_FOR. By issue ID: since when.
   catchUps = new Map<string, number>()
-  sends = new Map<string, Promise<void>>() // the last message queued per agent pane: one at a time there
-  nudging = new Set<string>() // issues whose agent is being told that what it waited on landed (src/runner/needs.ts)
-  messageTurns = new Map<string, Opened>() // the turn of the last message on its way, per issue: a failed one before it hands on what it gives back (DEV-12333)
-  keeperStarts = new Map<string, Promise<void>>() // project keepers being started, by the project's slug (src/runner/keeper.ts)
+  clearAt = new Map<string, number>() // Done issues whose clear-up was refused: when to try again
+  completing = new Set<string>() // issues whose task is being completed
+  goneSince = new Map<string, number>() // issues whose agent's pane Rex no longer lists: since when (ms)
   keeperRetryAt = new Map<string, number>() // projects whose keeper failed to start unasked: no new try before then (ms)
-  logExport: Promise<void> | null = null // the daily log's export under way (src/runner/log-export.ts)
-  logExported: string | null = null // the day whose nightly export ran
-  logExportAt: number | null = null // no export before then (ms): set by the first look, and after a failed one
+  keeperStarts = new Map<string, Promise<void>>() // project keepers being started, by the project's slug (src/runner/keeper.ts)
+  landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
+  lastTab: Promise<unknown> = Promise.resolve() // the last agent's tab queued to open: one at a time (openTab)
+  linearDown: string | null = null // why the last look couldn't reach Linear, said once until one works
   linearLook: Promise<void> | null = null // the look in Linear under way (src/runner/linear.ts)
   linearNext: number | null = null // no look in Linear before then (ms)
-  linearDown: string | null = null // why the last look couldn't reach Linear, said once until one works
+  logExport: Promise<void> | null = null // the daily log's export under way (src/runner/log-export.ts)
+  logExportAt: number | null = null // no export before then (ms): set by the first look, and after a failed one
+  logExported: string | null = null // the day whose nightly export ran
+  merging = new Set<string>() // issues being landed (approved), by ID
+  messageTurns = new Map<string, Opened>() // the turn of the last message on its way, per issue: a failed one before it hands on what it gives back (DEV-12333)
+  naming = new Map<string, Promise<unknown>>() // the last branch naming queued per repo: one at a time there (branchFor)
+  nudging = new Set<string>() // issues whose agent is being told that what it waited on landed (src/runner/needs.ts)
+  posting = new Set<string>() // blocks whose reply is being posted
+  prAsking = new Set<string>() // issues whose worker is being asked for its pull request's description, until the message arrives or fails (src/runner/pr.ts)
+  refused = new Set<string>() // what the board will never take, said in the issue's thread: not tried again while this runs
+  retryAt = new Map<string, number>() // issues whose task couldn't complete: when to try again
+  reviewStarts = new Map<string, Promise<void>>() // reviewers being started, by issue ID: they count against the limit before their labels are on (DEV-13287)
+  reviewUnmarked = new Map<string, number>() // waiting reviews that didn't start and the board couldn't be told of: the issue's version then
   roundsIgnored = new Set<string>() // project:value of review.rounds values not a whole number ≥ 1, logged once each (roundsFor)
+  sends = new Map<string, Promise<void>>() // the last message queued per agent pane: one at a time there
+  starts = new Map<string, Promise<void>>() // agents being started (worktree, setup, tab), by issue ID
+  told = new Set<string>() // done issues still waiting, told in their thread: <id>:<needs>
+  turnSeen = new Map<string, string>() // <issue>:<block> → Rex's since when this runner first saw the turn it hasn't opened (DEV-11393)
+  unfetched = new Set<string>() // repos whose last fetch of origin failed, said once (DEV-12755)
+  unmarked = new Map<string, number>() // failed starts the board couldn't be told of (start=failed): the issue's version then
 
   // ---- what went wrong, for the heartbeat
   error: string | null = null

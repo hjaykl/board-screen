@@ -13,7 +13,7 @@ import { keepsApproval } from "../approval"
 import { answer, closeTab, focusBlock, foreground, listAgents, paneExists, resume, spawn, typeInto, type AgentRow } from "../agents"
 import { pinnedLink } from "../checkout"
 import { cwdFor, repoProblem, type Config } from "../config"
-import { deliver, lastPrompt } from "../deliver"
+import { deliver, readPrompts, type Prompt } from "../deliver"
 import { dotfilesProbe, missingFromDotfiles } from "../dotfiles"
 import { GitHub, type Pr, type Repo } from "../github"
 import { leakRules, type LeakRules, type Private } from "../leak"
@@ -48,9 +48,9 @@ export type RunnerDeps = {
   focusBlock: (block: string) => Promise<boolean>
   // Jacob's message, sent to the agent and checked to have arrived (throws Undelivered when not).
   deliver: (row: AgentRow, text: string, o?: { check?: boolean }) => Promise<void>
-  /** The message that started the agent's latest turn, from its transcript (null when it can't be
-   *  read): whether the lead asked it (DEV-14988). */
-  prompt: (row: AgentRow) => string | null
+  /** The messages a person sent the agent, from its transcript (null when it can't be read): which
+   *  opened a turn, the lead's or not (DEV-14988). */
+  prompts: (row: AgentRow) => Prompt[] | null
   /** Whether it still holds the lock: one that lost it (a new version took over and then lost its
    *  trial) stops. None in tests. */
   ownsLock?: () => boolean
@@ -65,7 +65,7 @@ export type RunnerDeps = {
   linear: Linear
 }
 
-export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, prompt: lastPrompt, waits: WAITS, dotfiles: () => missingFromDotfiles(dotfilesProbe()), github: deps.github ?? new GitHub(), linear: deps.linear ?? new Linear(), ...deps })
+export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, prompts: readPrompts, waits: WAITS, dotfiles: () => missingFromDotfiles(dotfilesProbe()), github: deps.github ?? new GitHub(), linear: deps.linear ?? new Linear(), ...deps })
 
 export type RunnerConfig = Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks"> & Partial<Pick<Config, "log" | "testSlots" | "branchPrefix" | "keeper" | "linear" | "privateRepos">>
 

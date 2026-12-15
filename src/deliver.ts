@@ -19,6 +19,7 @@ import { readFileSync, statSync } from "node:fs"
 import { homedir, loadavg } from "node:os"
 import { join } from "node:path"
 import * as agents from "./agents"
+import type { Prompt } from "./turns"
 import { LATE } from "./undelivered"
 
 const CLI = join(homedir(), ".config/rex/agents/cli.lua")
@@ -62,32 +63,40 @@ const PASTED = /^\s*<pasted_content[^>]*>\s*/
  *  summary was one). */
 const SAID = ["user", "queue-operation", "message"]
 
-/** The message that started the agent's latest turn, or reached it during that turn, from its
- *  transcript lines: the last person's message (personText) that a person typed, not one Claude Code
- *  wrote itself: a skill's text or a hook's (isMeta), a compaction's summary (isCompactSummary, or
- *  a request's copy), an interruption's marker, or a notice of its own in angle brackets (a background task done, a command's output). A message sent
- *  mid-turn loses the line Claude Code puts before it (MID_TURN), and a long paste its wrapper (PASTED). Null when there is none. The runner
- *  reads it when a turn opens and ends to tell a turn of the lead's from one of Jacob's (DEV-14988). */
-export function turnPrompt(lines: string[]): string | null {
-  for (let k = lines.length - 1; k >= 0; k--) {
-    const t = personText(lines[k]!)?.replace(MID_TURN, "").replace(PASTED, "") ?? null
+/** The messages a person sent the agent, oldest first, from its transcript lines: what a person
+ *  typed (personText), not what Claude Code wrote itself: a skill's text or a hook's (isMeta), a
+ *  compaction's summary (isCompactSummary, or a request's copy), an interruption's marker, or a
+ *  notice of its own in angle brackets (a background task done, a command's output). A message sent
+ *  mid-turn loses the line Claude Code puts before it (MID_TURN), and a long paste its wrapper
+ *  (PASTED). The runner reads them to tell a turn the lead opened from one of Jacob's (DEV-14988). */
+export function prompts(lines: string[]): Prompt[] {
+  const out: Prompt[] = []
+  for (const line of lines) {
+    const t = personText(line)?.replace(MID_TURN, "").replace(PASTED, "") ?? null
     if (t === null || !t.trim() || t.trimStart().startsWith("<") || t.startsWith("[Request interrupted")) continue
+    let at: string | null = null
     try {
-      const e = JSON.parse(lines[k]!)
+      const e = JSON.parse(line)
       if (e?.isMeta === true || e?.isCompactSummary === true || !SAID.includes(e?.type)) continue
+      at = typeof e?.timestamp === "string" ? e.timestamp : null
     } catch {}
-    return t
+    out.push({ text: t, at })
   }
-  return null
+  return out
 }
 
-/** turnPrompt of the agent in `row`, from its whole transcript (a worker's turn often runs past
- *  800 lines); null when it can't be read. */
-export function lastPrompt(row: agents.AgentRow): string | null {
+/** The latest message a person sent the agent (prompts), or null. */
+export const turnPrompt = (lines: string[]): string | null => prompts(lines).at(-1)?.text ?? null
+
+/** prompts of the agent in `row`, from its whole transcript (a worker's turn often runs past 800
+ *  lines); null when it can't be read. */
+export type { Prompt }
+
+export function readPrompts(row: agents.AgentRow): Prompt[] | null {
   const f = agents.sessionFile(row)
   if (!f) return null
   try {
-    return turnPrompt(readFileSync(f, "utf8").trimEnd().split("\n"))
+    return prompts(readFileSync(f, "utf8").trimEnd().split("\n"))
   } catch {
     return null
   }

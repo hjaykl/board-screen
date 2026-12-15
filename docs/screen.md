@@ -40,13 +40,14 @@ And not:
 - **an issue waiting on another issue.** A worker whose turn ends naming an unfinished issue it
   needs (`DEV-14824`, or `14824`), asking him nothing, is labelled `waiting=needs`: its card shows
   `⊘ DEV-14824` and its thread `⊘ waits on DEV-14824 · claude is told when it lands`. When its needs
-  have all landed the runner tells the agent so (a message that opens its turn) and notes it in the
+  have all landed (one that lands while that turn is still running counts) the runner tells the agent so (a message that opens its turn) and notes it in the
   thread. Waiting only on his to-do, or on a canceled issue or one this board doesn't hold, it's
   his; so is a turn his own message started (he asked, so he reads the answer), and one whose needs
   he dropped. Moved out of In Progress, it waits on nothing.
-- **an answer to the lead.** A turn the lead opened (its prompt starts `[lead]`, read from the
-  agent's transcript when the turn opens, a long paste included; label `turn.lead`) changes nothing
-  of his: the reply is posted to the thread, an issue in his review stays
+- **an answer to the lead.** A turn the lead opened (the message that opened it starts `[lead]`:
+  the first one in the agent's transcript stamped from the turn's start on, a long paste included,
+  waited for up to 3 seconds since Claude Code writes it a little after the agent starts; label
+  `turn.lead`) changes nothing of his: the reply is posted to the thread, an issue in his review stays
   there, and a question of the worker's he hasn't answered stays in Needs you. A `[lead]` message that
   arrives in a turn something else opened (the runner, his own message) doesn't make it the lead's:
   that turn ends as any other, and the answer to his own message is always his.

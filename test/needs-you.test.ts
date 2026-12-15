@@ -10,7 +10,7 @@ import type { AgentRow } from "../src/agents"
 import { Undelivered, turnPrompt } from "../src/deliver"
 import { needsYou } from "../src/model"
 import { Runner } from "../src/runner"
-import { forJacob, fromLead, turnEnd } from "../src/turns"
+import { forJacob, fromLead, openedBy, OPENING_WAIT, turnEnd } from "../src/turns"
 import { FakeStore, task, type Labels } from "./fakes"
 
 const CONFIG = { profiles: { claude: { agent: "claude" } }, reviewer: "reviewer", repos: {}, cwd: tmpdir() }
@@ -107,7 +107,7 @@ function ended(reply: string, o: { prompt?: string | null; labels?: Labels; need
   const r = new Runner(store, CONFIG, stateDir(), undefined, {
     listAgents: async () => rows,
     answer: async () => reply,
-    prompt: () => o.prompt ?? null,
+    prompts: () => (o.prompt == null ? null : [{ text: o.prompt, at: new Date().toISOString() }]),
     deliver: async (_row, text) => void sent.push(text),
     waits: [],
   })
@@ -193,7 +193,7 @@ test("a message that fails after the turn before it ended is marked, so arriving
   const r = new Runner(store, CONFIG, stateDir(), undefined, {
     listAgents: async () => rows,
     answer: async () => "Earlier work, done.",
-    prompt: () => null,
+    prompts: () => null,
     deliver: async () => {
       await failed
       throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true, late)
@@ -291,7 +291,7 @@ test("a nudge that fails after Jacob's message opened a turn doesn't leave his m
   const r = new Runner(store, CONFIG, stateDir(), undefined, {
     listAgents: async () => [{ block_id: "block:a", session_id: "s", state: "done", since: at, agent: "claude" }],
     answer: async () => "",
-    prompt: () => null,
+    prompts: () => null,
     deliver: async () => {
       await gate.promise
       throw new Undelivered("something stayed typed in the agent's prompt for 10 minutes, so it was never pasted")
@@ -346,5 +346,78 @@ test("what it waited on dropped, though an older need landed before, isn't news 
   await c.store.setNeeds("7", ["6"])
   await c.look()
   await until(() => c.store.labels("7").waiting === "you")
+  expect(c.sent).toEqual([])
+})
+
+// ---- review 3
+
+test("the message that opened a turn is the first one stamped from its start, waited for while it isn't written", () => {
+  const t0 = Date.parse("2026-12-15T21:00:00.000Z")
+  const iso = (ms: number) => new Date(t0 + ms).toISOString()
+  const old = { text: "[lead] report back", at: iso(-60_000) }
+  const his = { text: "carry on", at: iso(200) }
+  const midTurn = { text: "[lead] FYI", at: iso(30_000) }
+  expect(openedBy([old], iso(0), t0 + 500)).toBe("wait") // Rex said working; Claude Code hasn't written it yet
+  expect(openedBy([old], iso(0), t0 + OPENING_WAIT)).toBeNull() // never came: the agent began on its own
+  expect(openedBy([old, his, midTurn], iso(0), t0 + 1000)).toEqual(his) // not the old [lead], nor a later one
+  expect(openedBy([{ text: "[lead] go", at: iso(-1000) }], iso(0), t0)).toEqual({ text: "[lead] go", at: iso(-1000) }) // stamped just before
+  expect(openedBy([{ text: "[lead] go", at: null }], iso(0), t0)).toEqual({ text: "[lead] go", at: null }) // pi: no times
+  expect(openedBy(null, iso(0), t0)).toBeNull()
+})
+
+/** DEV-7 waiting for Jacob, its agent starting work; `written` says, look by look, what its transcript holds. */
+function startingWith(written: () => { text: string; at: string | null }[]) {
+  const store = new FakeStore([task("7", { status: "progress", agent: "claude", "rex.block": "block:a", waiting: "you", "waiting.at": at, asked: "yes" })])
+  const r = new Runner(store, CONFIG, stateDir(), undefined, {
+    listAgents: async () => [{ block_id: "block:a", session_id: "s", state: "working", since: new Date().toISOString(), agent: "claude" }],
+    answer: async () => "",
+    prompts: written,
+    deliver: async () => {},
+    waits: [],
+  })
+  return { store, look: async () => (await r.tick(), await Bun.sleep(5)) }
+}
+
+test("a [lead] message written a look after Rex says working still makes the turn the lead's, keeping Jacob's question", async () => {
+  const old = { text: "Earlier: what about the flag?", at: new Date(Date.now() - 600_000).toISOString() }
+  let msgs = [old]
+  const { store, look } = startingWith(() => msgs)
+  await look()
+  expect(store.labels("7")["turn.at"]).toBeUndefined() // waits for its message
+  msgs = [old, { text: "[lead] Where are you up to?", at: new Date().toISOString() }]
+  await look()
+  await until(() => !!store.labels("7")["turn.at"])
+  expect(store.labels("7")["turn.lead"]).toBe(store.labels("7")["turn.at"])
+  expect(store.labels("7")).toMatchObject({ waiting: "you", asked: "yes" })
+})
+
+test("Jacob typing after an old [lead] message opens a turn that isn't the lead's", async () => {
+  const { store, look } = startingWith(() => [
+    { text: "[lead] Revert the guard.", at: new Date(Date.now() - 600_000).toISOString() },
+    { text: "That's answered: go with the label.", at: new Date().toISOString() },
+  ])
+  await look()
+  await until(() => !!store.labels("7")["turn.at"])
+  expect(store.labels("7")["turn.lead"]).toBeUndefined()
+  expect(store.labels("7").waiting).toBeUndefined()
+})
+
+test("a need that lands during the turn that says it waits on it is told to the agent", async () => {
+  const c = ended("Committed. Once DEV-8 has landed I'll rebase and hand off.", { needs: ["8"] })
+  c.store.relabel("8", { status: "done", "done.at": new Date().toISOString() })
+  await c.store.completeTask("8")
+  await c.look() // the turn ends waiting on it, and the same look tells the agent
+  await until(() => c.sent.length === 1)
+  expect(c.store.labelled.some((w) => w.id === "7" && w.set.waiting === "needs")).toBe(true)
+  expect(c.sent[0]).toStartWith("DEV-8, which DEV-7 waited on, has landed.")
+})
+
+test("a need that landed in the very millisecond the turn opened (the nudge's own turn) isn't told again", async () => {
+  const c = ended("Rebased onto DEV-8; carrying on once DEV-8's change is in.", { needs: ["8"] })
+  c.store.relabel("8", { status: "done", "done.at": at })
+  await c.store.completeTask("8")
+  await c.look()
+  await until(() => !c.store.labels("7")["turn.at"])
+  expect(c.store.labels("7").waiting).toBe("you")
   expect(c.sent).toEqual([])
 })

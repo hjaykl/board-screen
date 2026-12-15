@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterFailure, approvedLabels, dropsOf, keepsApproval, RETRIES } from "../src/approval"
+import { Undelivered } from "../src/deliver"
 import { enqueue } from "../src/requests"
 import { Runner } from "../src/runner"
 import { ensure } from "../src/worktrees"
@@ -93,6 +94,7 @@ function board(settings: Labels = {}, extra: Labels = {}, others: ReturnType<typ
   const briefs: string[] = []
   let answers: Record<string, string> = {}
   let typed: string | null = null
+  let failNext: Promise<boolean> | null = null
   let rows: any[] = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   const runner = new Runner(store, { profiles: { claude: { agent: "claude" }, reviewer: { agent: "pi" } }, reviewer: "reviewer", repos: {}, cwd: repo }, state, root, {
     listAgents: async () => rows,
@@ -100,9 +102,17 @@ function board(settings: Labels = {}, extra: Labels = {}, others: ReturnType<typ
     spawn: async (o: any) => (briefs.push(o.brief), { block_id: `block:rev${briefs.length}`, session_id: "s" }),
     closeTab: async () => true,
     paneExists: async () => true,
-    deliver: async (_row, text) => void sent.push(text),
+    deliver: async (_row, text) => {
+      sent.push(text)
+      const late = failNext
+      failNext = null
+      if (late) throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true, late)
+    },
     // The worker's transcript: its latest message is the last one sent, unless a test types another.
-    prompt: () => typed ?? sent.at(-1) ?? null,
+    prompts: () => {
+      const text = typed ?? sent.at(-1)
+      return text ? [{ text, at: new Date().toISOString() }] : null
+    },
   })
   const worker = (state: string, reply = "Handed off.") => {
     rows = [{ block_id: "block:w", session_id: "s", state, agent: "claude", ...(state === "done" ? { since: later() } : {}) }]
@@ -113,6 +123,8 @@ function board(settings: Labels = {}, extra: Labels = {}, others: ReturnType<typ
     store, sent, briefs, runner, worker,
     /** Words typed in the worker's tab (Jacob's, or the lead's): its transcript's latest message. */
     type: (text: string) => void (typed = text),
+    /** The next delivery is called failed once pasted; `late` says whether its transcript shows it after all. */
+    failNextWith: (late: Promise<boolean>) => void (failNext = late),
     /** DEV-9's labels as they stand. */
     get labels() {
       return store.labels("9")
@@ -673,4 +685,32 @@ for (const words of ["Don't land this yet, I want to look at it first.", "[lead]
     expect(b.labels.status).toBe("progress")
     expect(b.labels["merge.head"]).toBeUndefined()
     expect(b.posted.some((p) => p.labels?.kind === "land-again" || p.labels?.kind === "merged")).toBe(false)
+  }, GIT_TIMEOUT)
+
+for (const first of ["the agent starting on it", "its transcript showing it"] as const)
+  test(`a merge error that arrives late still lands again when the turn it opens ends unchanged, ${first} first (review 3)`, async () => {
+    const flag = join(tmp, `ok-late-${n}`)
+    const b = board({ test: `[ -e '${flag}' ] || { echo 'fork: Resource temporarily unavailable'; exit 1; }` })
+    resolve()
+    const arrive = Promise.withResolvers<boolean>()
+    b.failNextWith(arrive.promise)
+    await b.approve()
+    await until(() => !!b.labels.undelivered)
+    expect(b.labels).toMatchObject({ status: "progress", waiting: "you" })
+    expect(b.labels["merge.head"]).toBeString()
+    if (first === "the agent starting on it") {
+      b.worker("working")
+      await b.runner.tick()
+      await until(() => !!b.labels["turn.at"])
+      expect(b.labels["merge.turn"]).toBe(b.labels["turn.at"])
+    } else {
+      arrive.resolve(true)
+      await until(() => !!b.labels["turn.at"] && !b.labels.undelivered)
+      expect(b.labels["merge.turn"]).toBe(b.labels["turn.at"])
+    }
+    writeFileSync(flag, "")
+    b.worker("done", "Reran the tests: all pass, nothing to change.")
+    await b.runner.tick()
+    await until(() => b.labels.status === "done")
+    expect(b.posted.some((p) => p.labels?.kind === "land-again")).toBe(true)
   }, GIT_TIMEOUT)

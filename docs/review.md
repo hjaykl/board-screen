@@ -244,7 +244,9 @@ Any other turn ending (one he started by typing in its tab, the lead's, a re-ass
 the chance, since what came after may have said not to land it; so does a hand-off or a message
 from him. Once between hand-offs (`merge.again`): a landing leaves the branch rebased, so with main
 moving each failure is on a new commit, and only the count stops a test that always fails from
-looping. A second failure is the worker's to fix and hand off.
+looping. A second failure is the worker's to fix and hand off. A merge error called undelivered that
+arrives late moves `merge.turn` to the turn it opens, whichever sees it first: the agent starting on
+it, or the transcript watch.
 
 ### After a rebase
 

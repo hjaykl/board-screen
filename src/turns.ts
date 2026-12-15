@@ -90,3 +90,30 @@ export function turnEnd(o: { text: string; lead: boolean; jacob?: boolean; needs
   if (!o.jacob && waits.length && names(o.text, waits) && (o.lead || !asks(o.text))) return "needs"
   return o.lead ? "lead" : "you"
 }
+
+/** A person's message in an agent's transcript, and when it was written there (null when the
+ *  transcript doesn't say): src/deliver.ts reads them. */
+export type Prompt = { text: string; at: string | null }
+
+/** How far before a turn's start (Rex's `since` for it working) the message that opened it may be
+ *  stamped: it's submitted just before the agent works. An earlier one is a turn before's. */
+export const OPENED_BY_SLACK = 5000
+/** How long a turn's opening waits for its message to reach the transcript: Rex says working
+ *  115–290 ms before Claude Code writes it (DEV-14988, review 3). Past this it opens as no one's. */
+export const OPENING_WAIT = 3000
+
+/** The message that opened a turn starting at `since`: the first one stamped from OPENED_BY_SLACK
+ *  before it on. `wait` while none is written yet (within OPENING_WAIT of `since`); null when there is
+ *  none (a turn the agent began on its own), or the transcript can't be read. A transcript with no
+ *  times (pi) gives its latest message. Judged by this, not by the latest message: a [lead] note
+ *  arriving mid-turn doesn't make the turn the lead's, and an old [lead] line doesn't claim a turn
+ *  Jacob's typing opened. */
+export function openedBy(ps: Prompt[] | null, since: string, now: number): Prompt | null | "wait" {
+  if (ps === null) return null
+  if (ps.length && ps.every((p) => p.at === null)) return ps.at(-1)!
+  const from = Date.parse(since)
+  if (Number.isNaN(from)) return null
+  const p = ps.find((x) => x.at !== null && Date.parse(x.at) >= from - OPENED_BY_SLACK)
+  if (p) return p
+  return now - from < OPENING_WAIT ? "wait" : null
+}

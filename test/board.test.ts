@@ -30,3 +30,10 @@ test("a sub-issue waiting for Jacob makes the parent say ● you; a question on 
   const asks = { ...live("blocked"), msg: "which repo?" }
   expect(familyMark(mark(issue("10", { status: "progress" }), asks, 0), { ...family, you: true }).s).toBe("⚠ which repo?")
 })
+
+test("an agent at work under a parent puts a spinner before its count; ● you and the parent's own live mark still win (DEV-10063)", () => {
+  const working = { ...family, working: true }
+  expect(familyMark(mark(issue("10"), null, 0), working, 0).s).toBe("⠋ 1/3")
+  expect(familyMark(mark(issue("10"), null, 0), { ...working, you: true }, 0).s).toBe("● you")
+  expect(familyMark(mark(issue("10", { status: "review", merging: true }), null, 0), working, 0).s).toMatch(/merging$/)
+})

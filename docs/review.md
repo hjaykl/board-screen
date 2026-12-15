@@ -96,7 +96,7 @@ started) and, under it, the first line of the worker's summary. Then:
 The thread's review line says so: `a approve · x request changes · gd diff · write to ask`.
 - `a` approves (the thread shows `✓ you approved`, and once it lands `✓ you approved · merged into
   main (3 commits)`). Where the project has no team stage, approving is
-  the merge: the runner rebases the branch onto main (a sub-issue's onto its parent's branch, the base
+  the merge: the runner rebases the branch onto main (a sub-issue's onto its parent's branch when that branch exists, the base
   its review and diff used, so the parent's unreviewed work never rides along) in the issue's worktree, runs the project's
   tests there, fast-forwards main (and the main checkout with it), and pushes first when the project
   says so. Then the issue goes to Done, which clears up as usual. It runs in the background, one at a

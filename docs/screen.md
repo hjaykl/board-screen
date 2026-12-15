@@ -10,6 +10,11 @@ beside the heading and `↓ 14 more` under the list count the rows out of sight.
 that of the first row shown (`Projects ↑ 24 more` once every Needs-you row is above). A review's two
 lines, and a project's, show together or not at all.
 
+A project's row counts its top-level issues for its progress (`1/4`, a parent by the column its
+sub-issues put it in), and all its issues for its mark (`● 2 you`, `⠹ 1`): a sub-issue with no
+project of its own is its parent's, so one that waits for Jacob or has an agent at work shows on
+the row (DEV-10063).
+
 A Needs-you row takes every issue key (`a`, `A`, `B`, `<` `>`…), acting on that row's issue, so a
 review can be approved from its row; `a` on one that isn't in review says so. The list makes room
 for what a key opens (a picker, a new issue's title), so the row it acts on stays in sight. The
@@ -65,9 +70,21 @@ what it said; a failure (`✕ …`) stays until the next key, and one too long f
 ## Sub-issues
 
 A sub-issue is an issue labelled `parent=<id>`. On the board its parent is one card, folded, whose
-mark counts them: `1/3` done (canceled ones aside), or `● you` when the parent or any sub-issue waits
-for Jacob (a question in the parent's own tab, or something live on it, merging, working, stopped,
-still says so). `▸` before its title says it's folded, `▾` open.
+mark counts them: `1/3` done (canceled ones aside), or `● you` when the parent or any issue under it
+waits for Jacob (a question in the parent's own tab, or something live on it, merging, working,
+stopped, still says so). While an agent works under it (a worker, a reviewer or a landing), a
+spinner comes before the count (`⠹ 1/3`), so a folded parent never hides work in flight. `▸`
+before its title says it's folded, `▾` open.
+
+A parent follows its sub-issues (DEV-10063): it is in Done when all of them are done, In Review
+when all are done or in review, In Progress once any has started; until then in its own column,
+but never further on than Todo, so a Done parent with an open sub-issue shows in Todo. This is
+counted by the screen (`columnOf`), never written to the board: the parent's own status label, and
+its board task, stay as they were, and its thread's header says the column it is shown in. `<` `>`
+still move its own status, which shows only while none of its sub-issues has started.
+
+A parent label that names no issue, or whose chain leads back to the issue (`parent=111` on DEV-110
+and `parent=110` on DEV-111), counts as none: each is a card of its own.
 
 - `zo` opens the fold in place, as in vim: the sub-issues sit under the parent, indented, in the
   parent's column whatever their own status, which their key shows (`◐ DEV-12`). They are issues
@@ -84,7 +101,7 @@ still says so). `▸` before its title says it's folded, `▾` open.
   follow-up issue.
 - Folds are the screen's, not the board's: each starts folded.
 
-The counting and folding are `src/model.ts` (`subIssues`, `family`, `foldRows`).
+The counting and folding are `src/model.ts` (`subIssues`, `columnOf`, `family`, `inLoop`, `foldRows`).
 
 ## Blockers
 

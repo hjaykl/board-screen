@@ -58,15 +58,18 @@ export function Tabs({ at }: { at: Tab }) {
 // issues: the rows shown, an open parent's sub-issues under it; count: the column's own cards;
 // depth: how far under its parent each row hangs (0 for the column's own).
 type Column = (typeof COLUMNS)[number] & { issues: Issue[]; count: number; depth: Map<string, number> }
-type Family = { done: number; total: number; you: boolean }
+type Family = { done: number; total: number; you: boolean; working?: boolean; column?: Status }
 
 /** A parent's card has one mark too: its sub-issues done of all (`1/4`), or `● you` when it or any
  *  of them waits for Jacob. A question in its own tab, or something live on the parent itself
- *  (merging, working, stopped, stuck), still says so. */
-export function familyMark(own: ReturnType<typeof mark>, f: Family): ReturnType<typeof mark> {
+ *  (merging, working, stopped, stuck), still says so. An agent at work under it (a worker, a
+ *  reviewer, a landing) puts a spinner before the count (`⠋ 1/3`), so a folded parent doesn't
+ *  hide work in flight (DEV-10063). */
+export function familyMark(own: ReturnType<typeof mark>, f: Family, frame = 0): ReturnType<typeof mark> {
   if (own.s.startsWith("⚠")) return own
   if (f.you) return { s: "● you", c: t.you, live: true }
   if (own.live) return own
+  if (f.working) return { s: `${SPIN[frame % SPIN.length]} ${f.done}/${f.total}`, c: t.working, live: true }
   return { s: `${f.done}/${f.total}`, c: f.done === f.total ? t.text : t.dim }
 }
 
@@ -130,8 +133,9 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
     const own = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf, p.verdictOf(i))
     const f = p.family(i)
     const depth = c.depth.get(i.id) ?? 0
-    // A sub-issue under its parent may be in another column: its key says which (◐ DEV-91).
-    return { m: f ? familyMark(own, f) : own, fold: f ? (p.open.has(i.id) ? "▾ " : "▸ ") : "", ind: Math.min(depth, 3) * INDENT, key: depth ? `${statusIcon(i.status)} ${i.key}` : i.key }
+    // A sub-issue under its parent may be in another column: its key says which (◐ DEV-91; a
+    // sub-issue with sub-issues of its own, theirs).
+    return { m: f ? familyMark(own, f, p.frame) : own, fold: f ? (p.open.has(i.id) ? "▾ " : "▸ ") : "", ind: Math.min(depth, 3) * INDENT, key: depth ? `${statusIcon(f?.column ?? i.status)} ${i.key}` : i.key }
   }
   const total = p.columns.reduce((n, c) => n + c.issues.length, 0)
   const backlog = p.columns.length === 1 && p.columns[0]!.status === "backlog"

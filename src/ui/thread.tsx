@@ -2,7 +2,7 @@
 
 import type { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
 import { lengthNote } from "../field"
-import { ago, firstLine, type Issue } from "../model"
+import { ago, firstLine, type Issue, type Status } from "../model"
 import { answered } from "../leftover"
 import { stoppedLine, type Choice } from "../resurrect"
 import { clock, threadItems, type ThreadItem, type Tone } from "../events"
@@ -33,6 +33,7 @@ function Steps(p: { live: Live; frame: number; width: number; what: string }) {
 
 export function Thread(p: {
   issue: Issue
+  column?: Status // its column: a parent's follows its sub-issues (columnOf, DEV-10063)
   diff: string | null
   store: Store
   live: Live | null
@@ -97,7 +98,7 @@ export function Thread(p: {
   // since they are read here. The diff's size goes first, then the project; the state and the
   // approval are cut only when the status alone leaves them no room.
   const lines = ("long" in state && state.long) || approved ? 2 : 1
-  const status = `${statusName(issue.status)} · `
+  const status = `${statusName(p.column ?? issue.status)} · `
   const project = `${issue.project ?? (issue.parent ? p.byId.get(issue.parent)?.project : null) ?? "no project"} · `
   const room = p.width - 2
   // Two lines are cut short of two whole lines: words wrap, and leave a line's end empty.

@@ -173,17 +173,29 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
 
 export type ProjectRow = { project: Project; done: number; total: number; youCount: number; working: number }
 
-/** The home view's projects: counted from their issues. Projects with nothing open drop out. */
+/** The home view's projects: counted from their issues. Progress counts the top-level ones (a
+ *  parent by its sub-issues' column, columnOf); the marks count sub-issues too, a sub-issue with
+ *  no project of its own being its parent's (DEV-10063), so a sub-issue that waits for Jacob or has
+ *  an agent at work shows on its project's row. Projects with nothing open drop out. */
 export function projectRows(projects: Project[], issues: Issue[], working: Set<string>, blocked: Map<string, { msg: string; since: string }> = new Map()): ProjectRow[] {
+  const byId = new Map(issues.map((i) => [i.id, i]))
+  const kids = subIssues(issues)
+  const isKid = new Set([...kids.values()].flat().map((k) => k.id))
+  const projectOf = (i: Issue) => {
+    let found = i.project
+    if (!found) ancestorIs(i, byId, (p) => !!(found = p.project))
+    return found
+  }
   return projects
     .map((project) => {
-      const mine = issues.filter((i) => i.project === project.slug && i.status !== "canceled" && !i.parent)
+      const all = issues.filter((i) => i.status !== "canceled" && projectOf(i) === project.slug)
+      const mine = all.filter((i) => !isKid.has(i.id))
       return {
         project,
-        done: mine.filter((i) => i.status === "done").length,
+        done: mine.filter((i) => columnOf(i, kids) === "done").length,
         total: mine.length,
-        youCount: needsYou(mine, blocked).length,
-        working: mine.filter((i) => working.has(i.id)).length,
+        youCount: needsYou(all, blocked).length,
+        working: all.filter((i) => working.has(i.id)).length,
       }
     })
     .filter((r) => r.total > r.done)
@@ -341,11 +353,14 @@ export function filterValues(field: FilterField, issues: Issue[], projects: Proj
 
 // ---- sub-issues and folds
 
-/** Each parent's sub-issues (label parent=<its id>), canceled ones aside, oldest first. */
+/** Each parent's sub-issues (label parent=<its id>), canceled ones aside, oldest first. A parent
+ *  label that names no issue, or whose chain of parents loops back to the issue (`parent=111` on
+ *  110 and `parent=110` on 111), makes no sub-issue: such an issue is a card of its own (DEV-10063). */
 export function subIssues(issues: Issue[]): Map<string, Issue[]> {
+  const byId = new Map(issues.map((i) => [i.id, i]))
   const out = new Map<string, Issue[]>()
   for (const i of issues) {
-    if (!i.parent || i.status === "canceled" || i.parent === i.id) continue
+    if (!i.parent || i.status === "canceled" || !byId.has(i.parent) || inLoop(i, byId)) continue
     const kids = out.get(i.parent) ?? out.set(i.parent, []).get(i.parent)!
     kids.push(i)
   }
@@ -353,12 +368,41 @@ export function subIssues(issues: Issue[]): Map<string, Issue[]> {
   return out
 }
 
-/** What a parent's card counts: its sub-issues done of all of them (canceled ones aside), and
- *  whether any of them, or the parent itself, waits for Jacob (`you`: the ids in Needs you). */
-export function family(i: Issue, kids: Map<string, Issue[]>, you: Set<string>): { done: number; total: number; you: boolean } | null {
+/** The column a parent is in: it follows its sub-issues (the brief; DEV-10063), done when all are
+ *  done, in review when all are done or in review, in progress once any has started. Until one
+ *  has, its own status, but no further on than Todo, so a parent never sits in Done (or Review)
+ *  over open work. Counted here, never written to the board. An issue with no sub-issues, or a
+ *  canceled one, is in its own column. */
+export function columnOf(i: Issue, kids: Map<string, Issue[]>, seen = new Set<string>()): Status {
+  const mine = kids.get(i.id)
+  if (!mine?.length || i.status === "canceled" || seen.has(i.id)) return i.status
+  seen.add(i.id)
+  const cols = mine.map((k) => columnOf(k, kids, seen))
+  if (cols.every((s) => s === "done")) return "done"
+  if (cols.every((s) => s === "done" || s === "review")) return "review"
+  if (cols.some((s) => s === "progress" || s === "review" || s === "done")) return "progress"
+  return i.status === "backlog" ? "backlog" : "todo"
+}
+
+/** What a parent's card counts: its sub-issues done of all of them (canceled ones aside), whether
+ *  it or any issue under it waits for Jacob (`you`: the ids in Needs you), and whether an agent is
+ *  at work under it (`working`: the Watcher's ids, a worker, a reviewer or a landing), so a folded
+ *  parent doesn't hide work in flight (DEV-10063); and its column (columnOf). */
+export function family(i: Issue, kids: Map<string, Issue[]>, you: Set<string>, working: Set<string> = new Set()): { done: number; total: number; you: boolean; working: boolean; column: Status } | null {
   const mine = kids.get(i.id)
   if (!mine?.length) return null
-  return { done: mine.filter((k) => k.status === "done").length, total: mine.length, you: you.has(i.id) || mine.some((k) => you.has(k.id)) }
+  const under: Issue[] = []
+  const walk = (p: Issue) => {
+    for (const k of kids.get(p.id) ?? []) if (!under.includes(k)) under.push(k), walk(k)
+  }
+  walk(i)
+  return {
+    done: mine.filter((k) => columnOf(k, kids) === "done").length,
+    total: mine.length,
+    you: you.has(i.id) || under.some((k) => you.has(k.id)),
+    working: under.some((k) => working.has(k.id)),
+    column: columnOf(i, kids),
+  }
 }
 
 /** Issues by their ID: a Map, or anything that looks one up. */
@@ -373,11 +417,25 @@ export function repoOf(i: Issue, byId: ById): string | null {
   return found
 }
 
-/** Whether any of an issue's parents, grandparents and so on is `on` (a parent label that loops
- *  stops where it started). */
+/** Whether an issue's chain of parents leads back to itself (`parent=111` on 110, `parent=110` on
+ *  111, or its own id): a slip when labelling by hand. Such a parent label counts as none. */
+export function inLoop(i: Issue, byId: ById): boolean {
+  const seen = new Set<string>()
+  for (let id = i.parent; id && !seen.has(id); id = byId.get(id)?.parent ?? null) {
+    if (id === i.id) return true
+    seen.add(id)
+  }
+  return false
+}
+
+const parentIn = (i: Issue, byId: ById) => (i.parent && !inLoop(i, byId) ? byId.get(i.parent) : undefined)
+
+/** Whether any of an issue's parents, grandparents and so on is `on`. A parent label that loops
+ *  counts as none (inLoop), so an issue in a loop has no ancestors and is a card of its own,
+ *  rather than each hiding under the other (DEV-10063). */
 export function ancestorIs(i: Issue, byId: ById, on: (p: Issue) => boolean): boolean {
   const seen = new Set([i.id])
-  for (let p = i.parent ? byId.get(i.parent) : undefined; p && !seen.has(p.id); p = p.parent ? byId.get(p.parent) : undefined) {
+  for (let p = parentIn(i, byId); p && !seen.has(p.id); p = parentIn(p, byId)) {
     if (on(p)) return true
     seen.add(p.id)
   }

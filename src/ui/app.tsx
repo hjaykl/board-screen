@@ -13,7 +13,7 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, repoProblem, type Config } from "../config"
 import type { History } from "../field"
-import { family, hisReview, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
+import { columnOf, family, hisReview, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
 import { stoppedQuestion } from "../resurrect"
 import { askedNote } from "../review"
 import { stuckText } from "../stuck"
@@ -83,7 +83,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [store.version])
   const kids = useMemo(() => subIssues(issues), [store.version])
   const youIds = new Set(needs.map((n) => n.issue.id))
-  const familyOf = (i: Issue) => family(i, kids, youIds)
+  const familyOf = (i: Issue) => family(i, kids, youIds, working)
 
   // A spinner only while something works.
   useEffect(() => {
@@ -778,6 +778,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const thread = (i: Issue) => (
     <Thread
       issue={i}
+      column={columnOf(i, kids)}
       diff={i.status === "review" ? watcher.diffSize(i, cwdFor(i)) : null}
       store={store}
       live={watcher.live(i)}

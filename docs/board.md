@@ -69,7 +69,7 @@ Labels on a project's root (`vb label <root> review.team=pr` and so on):
 | `review.team` | the team stage: anything but `off`/`false` turns it on, so approving goes to the team rather than merging (off when unset) |
 | `branch=<name>` | the project's branch, shown in its view (unset: `main`). Only shown so far: issues still land on their repo's main branch |
 | `approval` | `each-time`: every landing needs Jacob's `a`. Unset, his approval stands through a fix the reviewer passes ([Review](review.md#an-approval-stands-through-a-fix)) |
-| `push=true` | a landing on main pushes it to `origin` first (so a refused push lands nothing); a sub-issue lands on its parent's branch, which stays local |
+| `push=true` | a landing on main pushes it to `origin` first (so a refused push lands nothing); a sub-issue lands on its parent's branch when the parent has one (only an agent that worked on the parent itself makes it), which stays local; else on main like any other |
 | `agents=<n>` | how many agents may be at work in the project at once (default 3); the rest wait in Todo, oldest first |
 | `working.limit=<minutes>` | how long an agent's turn may run before it counts as stuck (default 60) |
 | `test=<command>` | the tests a landing runs (`sh -c`, in the worktree); `none` for none. Unset: the repo's `package.json` test script (installing its packages first in a fresh worktree), else `make test`, else no tests, which the thread says |

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { MessageView } from "@vercel/board"
-import { ancestorIs, andList, blockedMark, family, foldRows, parentId, repoOf, subIssues, blockerChoices, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, toProject, type Issue, type TaskState } from "../src/model"
+import { ancestorIs, andList, blockedMark, columnOf, family, inLoop, foldRows, parentId, repoOf, subIssues, blockerChoices, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, toProject, type Issue, type Status, type TaskState } from "../src/model"
 import { DEV as team, issue as make, message, project, task, type Labels } from "./fakes"
 
 test("a task root in a team's channel is an issue; others are not", () => {
@@ -85,6 +85,29 @@ test("projects: counted from their top-level issues; finished ones drop out", ()
   ]
   const rows = projectRows([p1, p2], issues, new Set(["2"]))
   expect(rows.map((r) => [r.project.slug, r.done, r.total, r.youCount, r.working])).toEqual([["screen", 1, 2, 1, 1]])
+})
+
+test("projects: a sub-issue's marks count on its parent's project; progress stays top-level (DEV-10063)", () => {
+  const p1 = toProject(project("10", "screen"), null)!
+  const issues = [
+    toIssue(task("1", { project: "screen" }), [team])!,
+    toIssue(task("2", { parent: "1", status: "review", review: "you" }), [team])!, // made with C: no project label
+    toIssue(task("3", { parent: "2" }), [team])!, // a grandchild
+    toIssue(task("4", { project: "screen", status: "done" }), [team])!,
+  ]
+  const rows = projectRows([p1], issues, new Set(["3"]))
+  expect(rows.map((r) => [r.done, r.total, r.youCount, r.working])).toEqual([[1, 2, 1, 1]])
+})
+
+test("projects: a parent counts as done by its sub-issues; two issues naming each other still count (DEV-10063)", () => {
+  const p1 = toProject(project("10", "screen"), null)!
+  const issues = [
+    toIssue(task("1", { project: "screen" }), [team])!,
+    toIssue(task("2", { parent: "1", status: "done" }), [team])!,
+    toIssue(task("110", { project: "screen", parent: "111" }), [team])!,
+    toIssue(task("111", { project: "screen", parent: "110" }), [team])!,
+  ]
+  expect(projectRows([p1], issues, new Set()).map((r) => [r.done, r.total])).toEqual([[1, 3]])
 })
 
 test("moving between columns stops at the ends", () => {
@@ -212,10 +235,60 @@ describe("sub-issues and folds", () => {
 
   test("a parent counts its sub-issues done, and says when it or any of them waits for Jacob", () => {
     const m = subIssues(all)
-    expect(family(parent, m, new Set())).toEqual({ done: 1, total: 3, you: false })
+    expect(family(parent, m, new Set())).toEqual({ done: 1, total: 3, you: false, working: false, column: "progress" })
     expect(family(parent, m, new Set(["13"]))!.you).toBe(true)
     expect(family(parent, m, new Set(["10"]))!.you).toBe(true)
     expect(family(issue("20"), m, new Set())).toBe(null)
+  })
+
+  test("a parent says when an agent works on any issue under it, a grandchild's too (DEV-10063)", () => {
+    const m = subIssues([...all, issue("15", { parent: "12" })])
+    expect(family(parent, m, new Set(), new Set(["13"]))!.working).toBe(true)
+    expect(family(parent, m, new Set(), new Set(["15"]))!.working).toBe(true)
+    expect(family(parent, m, new Set(), new Set(["20"]))!.working).toBe(false)
+    expect(family(parent, m, new Set(["15"]))!.you).toBe(true)
+  })
+
+  test("a parent's column follows its sub-issues (DEV-10063)", () => {
+    const col = (own: Status, ...kids: Status[]) => {
+      const p = issue("1", { status: own })
+      const all = [p, ...kids.map((s, n) => issue(String(n + 2), { parent: "1", status: s }))]
+      return columnOf(p, subIssues(all))
+    }
+    expect(col("todo", "done", "done")).toBe("done")
+    expect(col("todo", "done", "review")).toBe("review")
+    expect(col("todo", "todo", "progress")).toBe("progress")
+    expect(col("todo", "todo", "review")).toBe("progress") // started, not all in review
+    expect(col("todo", "todo", "done")).toBe("progress")
+    expect(col("backlog", "done", "done", "canceled")).toBe("done") // canceled ones aside
+    // Nothing started: its own, but never past Todo, so a Done parent doesn't hide open work.
+    expect(col("todo", "todo", "backlog")).toBe("todo")
+    expect(col("backlog", "todo")).toBe("backlog")
+    expect(col("done", "todo")).toBe("todo")
+    expect(col("review", "backlog")).toBe("todo")
+    expect(col("canceled", "progress")).toBe("canceled")
+    expect(col("progress")).toBe("progress") // no sub-issues: its own
+    // A sub-issue with sub-issues counts by its own column.
+    const g = [issue("1", { status: "todo" }), issue("2", { parent: "1", status: "todo" }), issue("3", { parent: "2", status: "progress" })]
+    expect(columnOf(g[0]!, subIssues(g))).toBe("progress")
+  })
+
+  test("two issues that name each other as parent are both top-level, with no sub-issues (DEV-10063)", () => {
+    const loop = [issue("110", { parent: "111" }), issue("111", { parent: "110" }), issue("112", { parent: "110" }), issue("113", { parent: "113" })]
+    const byId = new Map(loop.map((i) => [i.id, i]))
+    expect(inLoop(byId.get("110")!, byId)).toBe(true)
+    expect(inLoop(byId.get("113")!, byId)).toBe(true)
+    expect(inLoop(byId.get("112")!, byId)).toBe(false)
+    expect(ancestorIs(byId.get("110")!, byId, () => true)).toBe(false)
+    expect(ancestorIs(byId.get("112")!, byId, (p) => p.id === "110")).toBe(true)
+    expect(ancestorIs(byId.get("112")!, byId, (p) => p.id === "111")).toBe(false) // 110's label counts as none
+    const m = subIssues(loop)
+    expect([...m.keys()]).toEqual(["110"])
+    expect(m.get("110")!.map((i) => i.id)).toEqual(["112"])
+  })
+
+  test("a parent label naming no issue makes no sub-issue", () => {
+    expect(subIssues([issue("5", { parent: "99" })]).size).toBe(0)
   })
 
   test("a fold opens in place: an open parent's sub-issues under it, one level deeper, whatever their status", () => {

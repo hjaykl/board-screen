@@ -2,7 +2,7 @@
 // everything else).
 
 import { useState } from "react"
-import { COLUMNS, ancestorIs, foldRows, passes, type Filter, type Issue, type Status } from "../model"
+import { COLUMNS, ancestorIs, columnOf, foldRows, passes, type Filter, type Issue, type Status } from "../model"
 import { BACKLOG } from "./board"
 import type { Note } from "./home"
 import type { Tab } from "./view"
@@ -18,14 +18,17 @@ export function useBoard(p: { issues: Issue[]; byId: Map<string, Issue>; kids: M
 
   const parentOf = (i: Issue) => (i.parent ? (byId.get(i.parent) ?? null) : null)
   const statuses = tab === "backlog" ? [BACKLOG] : COLUMNS
-  const inTab = (i: Issue, cols: { status: Status }[]) => cols.some((c) => c.status === i.status)
+  // A parent is in the column its sub-issues put it in (columnOf, DEV-10063), any other issue in its own.
+  const column = (i: Issue) => columnOf(i, kids)
+  const inTab = (i: Issue, cols: { status: Status }[]) => cols.some((c) => c.status === column(i))
   const passing = (i: Issue) => passes(i, filter, parentOf(i))
   const onView = (i: Issue) => inTab(i, statuses) && passing(i)
   // A sub-issue is a card of its own only when none of its parents is on this view; otherwise it
-  // is under its parent, shown when the parent's fold is open.
+  // is under its parent, shown when the parent's fold is open. A parent label that loops counts as
+  // none (ancestorIs), so two issues naming each other are both cards (DEV-10063).
   const shown = (i: Issue) => onView(i) && !ancestorIs(i, byId, onView)
   const columns = statuses.map((c) => {
-    const top = issues.filter((i) => i.status === c.status && shown(i)).sort((a, b) => (c.status === "done" ? Number(b.id) - Number(a.id) : Number(a.id) - Number(b.id)))
+    const top = issues.filter((i) => column(i) === c.status && shown(i)).sort((a, b) => (c.status === "done" ? Number(b.id) - Number(a.id) : Number(a.id) - Number(b.id)))
     const rows = foldRows(top, kids, open)
     return { ...c, count: top.length, issues: rows.map((r) => r.issue), depth: new Map(rows.map((r) => [r.issue.id, r.depth])) }
   })

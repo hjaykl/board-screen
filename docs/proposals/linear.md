@@ -40,7 +40,7 @@ Read 2026-12-15: [MCP server](https://linear.app/docs/mcp),
 
 | Way in | What it is | For the board |
 | --- | --- | --- |
-| **GraphQL API** (`api.linear.app/graphql`) | The API Linear's own apps use. A **personal API key** (`Authorization: <key>`) can be limited to **Read** (or Read plus "Create comments", "Create and update issues") and **to some teams**. An `Issue` has `identifier` (ENG-482), `title`, `description` (Markdown), `url`, **`branchName`** ("suggested branch name", in the workspace's format, user prefix included), `state { name type }`, `assignee`, `parent`, `children`, `project`, `team`, `updatedAt`, `comments`. `issue(id:)` takes the identifier. | **Recommended.** One `fetch` from the runner, no dependency. A key that can only read makes "the board writes nothing to Linear" a fact, not a promise. |
+| **GraphQL API** (`api.linear.app/graphql`) | The API Linear's own apps use. A **personal API key** (`Authorization: <key>`) can be limited to **Read** (or Read plus "Create comments", "Create and update issues") and **to some teams**. An `Issue` has `identifier` (ENG-482), `title`, `description` (Markdown), `url`, **`branchName`** ("suggested branch name", in the workspace's format, user prefix included), `state { name type }`, `assignee`, `parent`, `children`, `project`, `team`, `updatedAt`, `comments`, `history` (each change, from and to). `issue(id:)` takes the identifier or the UUID; `issues(filter:)` lists by UUID. | **Recommended.** One `fetch` from the runner, no dependency. A key that can only read makes "the board writes nothing to Linear" a fact, not a promise. |
 | **Linear's MCP server** (`mcp.linear.app/mcp`) | Hosted, OAuth 2.1 with dynamic client registration (any member can connect, no admin), or a bearer API key. Tools for agents: `get_issue` (its answer includes `gitBranchName`), `list_issues`, `list_my_issues`, `list_comments`, `create_comment`, `update_issue`, …; a read-only endpoint (`/mcp/readonly`), and a choice of teams at consent. OAuth tokens refresh within a 25-day window. | **The fallback** if the work workspace forbids members' API keys (below): the same reads through its tools, with its OAuth. Its answers are text shaped for a model, not a schema, so parsing them is more fragile, and the runner would need an MCP client and an OAuth refresh. |
 | **An agent with the MCP** | An agent run (Claude Code with Linear's MCP) does the import: reads the issue and runs `issue new`. | **No.** Costs a model turn per import, isn't deterministic, and an agent holding a Linear connection that can write is one prompt away from commenting there in board language. Agents working on issues get no Linear access either: what they know of Linear is what reaches their thread. |
 | **Webhooks** | Linear calls an HTTPS address on each change to issues, comments, projects… | **No.** They need a public address on the work machine, and an admin to create them. |
@@ -54,7 +54,7 @@ imported, about 12 requests an hour: well inside, and it never pages through a t
 **API keys at work.** "Admins can choose whether or not Members can create their own API keys" (a
 workspace setting). If the work workspace doesn't let him, the fallback is the MCP server's OAuth,
 which any member can use; if that is blocked too, it is by hand: `vb label` today, or a `--linear ENG-482` flag on `issue edit` (DEV-13111), and
-the branch is made from the key and title (DEV-12673). **Jacob to check at work**; it belongs in the work machine's checklist (DEV-12732).
+the branch is made from the key and title (DEV-12673); with no key, nothing watches the issue in Linear. **Jacob to check at work**; it belongs in the work machine's checklist (DEV-12732).
 
 ## 2. How issues come onto the board
 
@@ -73,14 +73,27 @@ the branch is made from the key and title (DEV-12673). **Jacob to check at work*
   project for that Linear team or Linear project, else none.
 - **What it carries**: the title as Linear has it; the description, as Linear's Markdown, then a
   last line `From Linear: ENG-482 · <url>`, cut to fit the board's 10,000 characters with `…` before
-  that line (the link is the way to the rest); labels `linear=ENG-482` and
-  `linear.branch=<branchName>` (256 characters is far above Linear's names). Linear's own labels,
-  priority, estimate and cycle are not copied: the board has no use for them yet, and copies go stale.
-- **Twice**: an open issue already labelled `linear=ENG-482` is shown, not made again (the command
+  that line (the link is the way to the rest); labels `linear=ENG-482`, `linear.id=<Linear's UUID>`
+  (the identifier changes when the issue moves team; the UUID doesn't, and the look asks by it),
+  `linear.branch=<branchName>` (256 characters is far above Linear's names) and `linear.at` (below).
+  Linear's own labels, priority, estimate and cycle are not copied: the board has no use for them
+  yet, and copies go stale.
+- **The discussion so far**: the import reads the issue's comments too, and posts them as one event,
+  `◇ 4 comments in Linear before import`, folded (oldest first, cut to fit with `…` and the link),
+  keyed `linear:<uuid>:before`. `linear.at` is set to the newest time the import read (the issue's
+  `updatedAt`, the newest comment's `createdAt`), so the look starts from there and posts nothing
+  the import already brought.
+- **Twice**: an open issue already labelled `linear.id=<uuid>` is shown, not made again (the command
   prints its key; the screen opens it). A Done or canceled one: the import asks, and a yes makes a
   follow-up linked to it (`follows=`), since a board issue can't reopen.
-- **Restart safety**: the board write is one `createIssue` with an idempotency key `linear:ENG-482`,
-  so a crash between reading Linear and labelling can't make two.
+- **Restart safety**: the board write is one `createIssue` with an idempotency key
+  `linear:<uuid>`, so a crash between reading Linear and labelling can't make two; the comments'
+  event, keyed, is posted after it. A follow-up's key is its own, `linear:<uuid>:after:<the old
+  issue's ID>`: the board keeps a key for good and hands back the post that first used it, so
+  reusing the first key would return the closed issue (or fail as `duplicate_id` in another team).
+- **The branch**: DEV-13111 also makes branch naming (DEV-12673's rule) take `linear.branch` when an
+  issue has it, ahead of making `eng-482-<slug>`: without that the label would be stored and never
+  read. Sub-issues still take their parent's branch.
 - **Who does the read**: the command runs from the runner's checkout, so it reads Linear itself with
   the keychain key, as `issue` already talks to the board for Jacob. It is one of Jacob's commands:
   agents' briefs don't name it, as they don't name `move`, and the key only reads, so an agent that
@@ -109,20 +122,47 @@ and a board sub-issue lands on its parent's branch, so its work is in the parent
 ## 4. Which way things flow
 
 **From Linear to the board.** While an imported issue is open (not Done or canceled), the runner
-looks at it every 5 minutes: one query for all of them by identifier (aliases in one request, as
-`src/github.ts` reads tracked PRs), asking only `updatedAt`, and for those that moved since the
-label `linear.at`, their state, assignee, title and comments newer than that. Each change it
-reports once, as an event in the thread (`kind=linear`, keyed `linear:ENG-482:<what>:<id>`):
+looks at it every 5 minutes, in one request:
+
+- `issues(filter: { id: { in: [<linear.id>…] } })`, a filtered list, not aliased `issue(id:)` calls:
+  `issue` is non-null in Linear's schema, so one issue that can't be read (deleted, or the key lost
+  its team) would null the whole answer, and every import would look unreachable. Each with its
+  `identifier`, `state { type name }`, `assignee`, and its newest **history** entries
+  (`history(first: 10)`): Linear's record of each change, with an ID, `updatedAt`, the actor, and
+  from/to of the state, assignee, title and team, and `updatedDescription`; when all ten are newer
+  than `linear.at`, the next page too. History says *what*
+  changed and from what, which a timestamp can't: no copy of the old values is kept on the board.
+- `comments(filter: { issue: { id: { in: […] } }, createdAt: { gt: <oldest linear.at> } })`,
+  asked directly rather than inferred from the issue's `updatedAt`, which Linear defines only as
+  "meaningfully updated". (The comment filter on the issue is read from the schema; untried.)
+
+What's newer than the issue's `linear.at` (a history entry's `updatedAt`, a comment's `createdAt`) is
+new. Each change is reported once, as an event in the thread (`kind=linear`), keyed by Linear's own
+ID and what it says: `linear:<uuid>:comment:<id>`, `linear:<uuid>:history:<id>:state` (and
+`:assignee`, `:title`, `:description`, `:team`). History groups nearby changes into one entry, so a
+field added to an entry later still posts, once. Then `linear.at` moves to the newest time read.
 
 | Linear says | The board does |
 | --- | --- |
 | a new comment (not by Jacob) | `◇ sam commented in Linear`, the comment folded under it. **Not sent to the agent**: Jacob writes to the agent if it matters (the same rule as teammates' PR feedback, "only his go sends work"). Not a Needs-you row by itself: comments are frequent and mostly not for him. |
-| canceled, or a duplicate | a Needs-you row, `ENG-482 was canceled in Linear (by sam): cancel DEV-31?`, `y` cancels with that reason. Nothing moves by itself: an agent may be mid-work |
-| done in Linear while the board issue isn't (someone else's PR merged, or it was closed by hand) | a Needs-you row, `ENG-482 is done in Linear: Done here?` (`y`). A PR the board tracks finishing it is pr-stage's own path, not this |
-| reassigned away from Jacob | an event and a Needs-you row (`ENG-482 is now sam's`): he decides whether his agent carries on |
-| title or description changed | an event, the new text folded; the board issue's own title isn't rewritten (he may have renamed it) |
-| moved to another team | its key changes (ENG-482 becomes WEB-77): an event, and `linear=` follows the new key, so a PR not yet opened names it. A branch already named after the old key keeps it; whether Linear still links the old key isn't checked (untried) |
+| a history entry moving it to a canceled state (or a duplicate) | the event, and a question for him (below): `ENG-482 was canceled in Linear (by sam): cancel DEV-31?`, `y` cancels with that reason. Nothing moves by itself: an agent may be mid-work |
+| one moving it to a completed state, while the board issue isn't Done (someone else's PR merged, or it was closed by hand) | the event and a question: `ENG-482 is done in Linear: Done here?` (`y`). A PR the board tracks finishing it is pr-stage's own path, not this |
+| one moving the assignee from Jacob to someone else | the event and a question: `ENG-482 is now sam's: carry on?`; he decides whether his agent carries on. Moved back to him before he answered: the question goes |
+| the title changed, or `updatedDescription` | an event (the new title, or the current description, folded); the board issue's own title isn't rewritten (he may have renamed it) |
+| moved to another team | an event, and `linear=` follows the new identifier (ENG-482 becomes WEB-77), so a PR not yet opened names it; the look keeps asking by `linear.id`. A branch already named after the old key keeps it; whether Linear still links the old key isn't checked (untried) |
 | moved to another project | nothing |
+| the issue is **missing from the answer** (deleted, archived, or the key can't see its team any more) | one event, `ENG-482 can't be read in Linear any more`, keyed `linear:<uuid>:missing`, and the label `linear.gone=yes`: the look stops asking for it. Removing the label (`issue edit --linear` again) starts it again. The other issues are read as usual |
+
+**The questions are labels, so they survive a restart.** A change that needs his answer sets
+`linear.ask=canceled|done|reassigned` and `linear.ask.at` on the issue, written after its event and
+before `linear.at` moves past the entry, so a runner stopped in between asks again rather than not
+at all (the event's key stops a second post). Needs you shows a row for every issue with
+`linear.ask` in an open column, **Backlog included** (today `needsYou`, `src/model.ts`, skips
+Backlog, and Backlog is where imports wait: a Linear issue canceled before work starts would
+otherwise never show). `y` does what it asks and clears the label; `n` clears it and nothing else.
+Either way the entry is behind `linear.at`, so the question isn't asked again. A later change of the
+same kind (canceled again after a reopen) is a new entry and asks anew. A board issue that is Done
+or canceled has no question: the label is cleared with the rest at clear-up.
 
 The look stops when the board issue is Done or canceled. A Linear that can't be reached (offline,
 key revoked) is said once in the heartbeat (`Linear unreachable: key revoked?`) and the look
@@ -150,12 +190,16 @@ the work laptop, pr-stage section 6).
 
 | Label / reply | Holds |
 | --- | --- |
-| `linear=ENG-482` | the Linear issue it comes from (as pr-stage has it): the branch, the PR's title, `Closes`, linking a human's PR, and the look |
-| `linear.branch=<name>` | Linear's suggested branch name at import, read by DEV-12673 in place of making one; never refreshed (the branch is named once, when the agent starts) |
-| `linear.at=<updatedAt>` | when the look last saw the issue change: what's newer is new. Written after the events it posted |
-| reply `kind=linear` | an event: a comment, canceled, done, reassigned, renamed; keyed `linear:<key>:<what>:<id>` (a comment's ID, or the `updatedAt` of a state change), so a restart posts nothing twice |
+| `linear=ENG-482` | the Linear issue's identifier (as pr-stage has it): the branch, the PR's title, `Closes`, linking a human's PR. Follows a team move |
+| `linear.id=<uuid>` | Linear's ID for it, which never changes: what the look and a second import ask by, and the idempotency keys |
+| `linear.branch=<name>` | Linear's suggested branch name at import, which branch naming takes ahead of its own (DEV-13111); never refreshed (the branch is named once, when the agent starts) |
+| `linear.at=<time>` | the newest history entry or comment the board has: what's newer is new. Set at import; moved after the events it covers |
+| `linear.ask=canceled\|done\|reassigned`, `linear.ask.at` | a question waiting for Jacob (a Needs-you row, in any open column, Backlog included); cleared by his `y` or `n` |
+| `linear.gone=yes` | the look couldn't find it; it stops asking until the label goes |
+| reply `kind=linear` | an event: the comments before import, a comment, a state, assignee, title, description or team change, missing; keyed by Linear's ID and what it says (`linear:<uuid>:history:<id>:state`), so a restart posts nothing twice |
 
-No file, no cache on disk: a restarted runner reads `linear.at` and posts what it missed.
+No file, no cache on disk, no copy of Linear's old values: a restarted runner reads `linear.at`,
+Linear's history says what changed since, and the keys stop anything posting twice.
 
 **Config** (`~/.config/board-screen/config.json`, per machine):
 
@@ -175,14 +219,16 @@ call fails (the test isolation rules).
 ## 6. Where it lives
 
 - `src/linear.ts`: the API, behind deps the runner and `issue` take (`RunnerDeps.linear`, as
-  `github`), faked in tests: `issue(key)`, `look(keys, since)`, parsing Linear's JSON into the
+  `github`), faked in tests: `issue(key)` (with its comments), `look(ids, since)` (the filtered
+  list with history, and the comments since), parsing Linear's JSON into the
   repo's own types. Reads only.
 - a pure module (`src/linear-import.ts`): a Linear issue to a board issue's title, body and labels,
   the team and project from the config, sub-issue or not; and the look's changes to events and
   Needs-you rows. Tested with plain values.
 - `Actions.importLinear` (`src/actions.ts`), which `issue linear` and the screen's `I` both call.
 - `src/runner/linear.ts`: the look, every 5 minutes, posting events.
-- `src/labels.ts`: `LINEAR`, `LINEAR_BRANCH`, `LINEAR_AT`, the `linear` kind; `docs/board.md`'s
+- `src/labels.ts`: `LINEAR`, `LINEAR_ID`, `LINEAR_BRANCH`, `LINEAR_AT`, `LINEAR_ASK`, `LINEAR_ASK_AT`,
+  `LINEAR_GONE`, the `linear` kind; `needsYou` (`src/model.ts`) a row for `linear.ask`; `docs/board.md`'s
   table; a `docs/linear.md` once built.
 
 ## Decided
@@ -206,13 +252,13 @@ brackets.
 | Issue | What | Waits on |
 | --- | --- | --- |
 | DEV-13108 | Linear access: `src/linear.ts` over the GraphQL API, the key from the keychain, the `linear` config, faked in tests | — |
-| DEV-13111 | Import one Linear issue: `issue linear <key\|url>`, `Actions.importLinear`, the labels, Backlog, the team map, twice shows the old one, sub-issue under an imported parent | DEV-13108 |
+| DEV-13111 | Import one Linear issue: `issue linear <key\|url>`, `Actions.importLinear`, the labels, the comments so far, Backlog, the team map, twice shows the old one, a follow-up's own key, sub-issue under an imported parent; branch naming takes `linear.branch` | DEV-13108, DEV-12673 |
 | DEV-13114 | The screen's `I`: import from a key or pasted link | DEV-13111 |
-| DEV-13125 | The look: imported issues' comments and changes as events; canceled, done, reassigned to Needs you | DEV-13111 |
+| DEV-13125 | The look: the filtered list with history, and comments since; changes as events keyed by Linear's IDs; canceled, done, reassigned as `linear.ask` questions in Needs you, Backlog included; a missing issue | DEV-13111 |
 
-DEV-12673 (branch names) should read `linear.branch` when an issue has it, and make
-`eng-482-<slug>` only when it hasn't; it needn't wait for this build, since an issue without the
-label is the case it already handles. Its body predates this proposal.
+DEV-12673 (branch names, in progress) builds `eng-482-<slug>`; reading `linear.branch` ahead of it
+is DEV-13111's, which waits on DEV-12673 so it changes the naming that issue makes rather than
+racing it.
 
 Later, not filed: the Linear tab; moving the team's issue to started when the agent starts; the MCP
 fallback, if work forbids API keys (filed once Jacob has checked).

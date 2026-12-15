@@ -177,9 +177,14 @@ go through `bin/board-screen`, so this needs no change to the dotfiles, and a bo
 could be closed under the runner.
 
 What doesn't start it: your own `bin/issue` commands (`list`, `show`, `move`, …) and `vb-as` talk to
-the board at its address and nothing more, so with the server stopped they fail with
-`ECONNREFUSED`. `bin/board-server start` is the fix. Setup, the runner's tab and the screen start it,
-so it's down only when stopped by hand (`bin/board-server stop`) with none of them started since.
+the board at its address and nothing more. With the server down, `bin/issue` fails with
+`ECONNREFUSED`, and `vb-as` says `Couldn't reach the board. the board didn't answer: fetch failed`.
+`bin/board-server start` is the fix. Setup, the runner's tab, the screen and `bin/log` start it, and
+nothing else does: it's down after `bin/board-server stop` until one of them runs, and after a reboot
+until Rex loads, or longer if the runner had given up (`runner.down.json`), since Rex then opens no
+runner tab.
+It's down too while its supervisor waits to start it again after a crash (up to a minute), or when it
+can't start at all: `bin/board-server status` and `server.log` say why.
 
 ## Where the board lives, and backups
 
@@ -214,11 +219,17 @@ the runner, and `--port` for one not in use).
 Opening the screen on a scratch board starts a runner for it by itself ([runner.md](runner.md)), and
 that leaves things outside the scratch folders: its pinned checkout is two git worktrees of this repo
 (`<state>/runner/a` and `b`), so the real repo gains worktree entries, and its tab is in Rex (the
-`BOARD_RUNNER_SESSION` session, made if there is none). While the screen is open it starts another
-runner when that one stops. To clear up, in this order:
+`BOARD_RUNNER_SESSION` session, made if there is none). If the scratch settings have a `board_server`
+line, setup and the screen also start that board's server, detached, which outlives the screen and
+the runner and keeps its port. While the screen is open it starts another runner when that one
+stops. To clear up, in this order:
 
 1. close the screen;
 2. stop the runner: its supervisor first (the `pid` in `<state>/runner.supervisor`), then the runner
    (the pid in `<state>/runner.lock`), so nothing starts it again;
 3. close its tab if it's still open (or the session, if it was made for this);
-4. `git worktree prune` in this repo, once `<state>` is deleted.
+4. stop the scratch server, `VB_SETTINGS=<scratch settings> bin/board-server stop`, before deleting
+   anything: it finds the server through those settings and its folder's `server.pid`. Without
+   `VB_SETTINGS` it stops the real board's server;
+5. delete the scratch folders, then `git worktree prune` in this repo (it drops only the entries
+   whose folder is gone).

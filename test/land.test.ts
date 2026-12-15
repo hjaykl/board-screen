@@ -319,7 +319,7 @@ test("an issue labelled review=team (before DEV-12608) reads as review=pr", () =
 test("only an issue in review is approved, and not twice", async () => {
   const b = board({ status: "progress" })
   const r = new Runner(b, CONFIG(repo))
-  expect(r.approve(b.issue("1"), repo)).rejects.toThrow("isn't in review")
+  await expect(r.approve(b.issue("1"), repo)).rejects.toThrow("isn't in review")
   // A second approval while it lands (two screens at once, DEV-10160) is the same one: nothing to report.
   const c = board({ merge: "running" })
   const before = c.labelled.length

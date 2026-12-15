@@ -453,7 +453,9 @@ this proposal doesn't design it. What it needs from that design is small: a boar
 from Linear carries `linear=<key>` (and, if the sync can read it, Linear's suggested branch name).
 Until then the label can be set by hand (`vb label`), and an issue without one simply has no key on
 GitHub. Filed as its own exploration (below). The brief's "Linear sync" and "What flows to and from
-Linear" (its Open, 4) are the same question.
+Linear" (its Open, 4) are the same question. Explored in [linear.md](linear.md) (DEV-12679): one
+issue at a time by Jacob's command or key, through Linear's API, setting `linear=` and
+`linear.branch=` (Linear's suggested branch name); nothing written to Linear.
 
 ## Decided
 
@@ -501,7 +503,7 @@ brackets.
 | DEV-12726 | Linking PRs by Linear key or branch; several PRs per issue; a parent's PR closes its sub-issues | DEV-12691 |
 | DEV-12729 | The PRs tab | DEV-12611, DEV-12700 |
 | DEV-12732 | The work machine: a setup checklist, tried there | DEV-12682 |
-| DEV-12679 | Explore: Linear onto the board (where `linear=` comes from) | — |
+| DEV-12679 | Explore: Linear onto the board (where `linear=` comes from): [linear.md](linear.md), its build filed there | — |
 
 Where an issue's body and this proposal differ, the proposal wins: the bodies of DEV-12691,
 DEV-12697, DEV-12718, DEV-12726 and DEV-12729 were written before review 1, which changed the poll

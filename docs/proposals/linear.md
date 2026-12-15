@@ -1,0 +1,221 @@
+# Proposal: Linear onto the board (DEV-12679)
+
+Status: **proposed** (2026-12-15), not built. An exploration Jacob asked for: "how issues get from
+Linear onto the board hasn't been discussed; explore it, don't build it". It answers
+[Open: Linear onto the board](pr-stage.md#open-linear-onto-the-board) in the PR proposal, and the
+board-design brief's "Linear sync" and its Open 4 ("what flows to and from Linear, and when"). The
+build is filed as Backlog issues ([The build](#the-build)).
+
+**In one paragraph.** Linear issues come onto the board **one at a time, when Jacob says so**: a
+command, `issue linear ENG-482` (or a pasted Linear link), and the same from a key in the screen.
+The runner reads the issue from **Linear's GraphQL API** with a personal API key that can only read,
+kept in the macOS keychain, and makes a board issue in **Backlog**: Linear's title, its description
+(cut to fit, with the Linear link), and two labels, `linear=ENG-482` and `linear.branch=<Linear's
+suggested branch name>`, which is all the PR flow needs. Importing the same key twice opens the
+issue it already made. A Linear issue is a **board issue**; a Linear sub-issue whose parent is
+already on the board becomes its board sub-issue; anything bigger (a board project, a board-only
+breakdown) is Jacob's choice at import or after, since the board is his workspace, not a copy.
+While an imported issue is open, the runner looks at it in Linear every 5 minutes: new comments and
+changes made there (canceled, done, reassigned, renamed) come into its thread as events, and the
+ones that change the work come to Needs you; **nothing moves by itself and nothing reaches the
+agent without Jacob's go**, as with teammates' PR feedback. **The board writes nothing to Linear.**
+The team's Linear moves through Linear's own GitHub integration, from the PR's title and branch,
+exactly as for a teammate's PR. No sync of all issues, no webhooks, no agent with Linear access.
+
+## What the PR flow needs from this
+
+From [pr-stage.md](pr-stage.md#the-board-stays-private): an issue from Linear carries
+`linear=ENG-482`; the branch is Linear's suggested name when a sync can read it (DEV-12673 makes
+`eng-482-<slug>` itself until then); the PR's title starts with the key and its body ends
+`Closes ENG-482`; a human's PR is linked by the key or the branch. Nothing else in the PR flow reads
+Linear. So the smallest thing that works is a way to put two labels on an issue, and everything
+past that is for Jacob's convenience and for seeing what the team does in Linear.
+
+## 1. What Linear offers
+
+Read 2026-12-15: [MCP server](https://linear.app/docs/mcp),
+[API and webhooks](https://linear.app/docs/api-and-webhooks),
+[Rate limiting](https://linear.app/developers/rate-limiting),
+[GraphQL getting started](https://linear.app/developers/graphql).
+
+| Way in | What it is | For the board |
+| --- | --- | --- |
+| **GraphQL API** (`api.linear.app/graphql`) | The API Linear's own apps use. A **personal API key** (`Authorization: <key>`) can be limited to **Read** (or Read plus "Create comments", "Create and update issues") and **to some teams**. An `Issue` has `identifier` (ENG-482), `title`, `description` (Markdown), `url`, **`branchName`** ("suggested branch name", in the workspace's format, user prefix included), `state { name type }`, `assignee`, `parent`, `children`, `project`, `team`, `updatedAt`, `comments`. `issue(id:)` takes the identifier. | **Recommended.** One `fetch` from the runner, no dependency. A key that can only read makes "the board writes nothing to Linear" a fact, not a promise. |
+| **Linear's MCP server** (`mcp.linear.app/mcp`) | Hosted, OAuth 2.1 with dynamic client registration (any member can connect, no admin), or a bearer API key. Tools for agents: `get_issue` (its answer includes `gitBranchName`), `list_issues`, `list_my_issues`, `list_comments`, `create_comment`, `update_issue`, …; a read-only endpoint (`/mcp/readonly`), and a choice of teams at consent. OAuth tokens refresh within a 25-day window. | **The fallback** if the work workspace forbids members' API keys (below): the same reads through its tools, with its OAuth. Its answers are text shaped for a model, not a schema, so parsing them is more fragile, and the runner would need an MCP client and an OAuth refresh. |
+| **An agent with the MCP** | An agent run (Claude Code with Linear's MCP) does the import: reads the issue and runs `issue new`. | **No.** Costs a model turn per import, isn't deterministic, and an agent holding a Linear connection that can write is one prompt away from commenting there in board language. Agents working on issues get no Linear access either: what they know of Linear is what reaches their thread. |
+| **Webhooks** | Linear calls an HTTPS address on each change to issues, comments, projects… | **No.** They need a public address on the work machine, and an admin to create them. |
+| **Linear's agents** (an app an issue can be delegated to) | An OAuth app that receives agent sessions by webhook. | **No**, for the same reason, and it would put the board in the team's sight ("delegated to …"). |
+
+**Limits.** A personal API key: 2,500 requests and 3,000,000 complexity points an hour, per user,
+shared by every key of that user (more on Business and Enterprise plans). Linear asks integrations
+not to poll; the board's look (below) is one small query every 5 minutes for the issues it has
+imported, about 12 requests an hour: well inside, and it never pages through a team.
+
+**API keys at work.** "Admins can choose whether or not Members can create their own API keys" (a
+workspace setting). If the work workspace doesn't let him, the fallback is the MCP server's OAuth,
+which any member can use; if that is blocked too, it is by hand: `vb label` today, or a `--linear ENG-482` flag on `issue edit` (DEV-13111), and
+the branch is made from the key and title (DEV-12673). **Jacob to check at work**; it belongs in the work machine's checklist (DEV-12732).
+
+## 2. How issues come onto the board
+
+| Option | How | Verdict |
+| --- | --- | --- |
+| **By hand** | Make the board issue, set `linear=ENG-482` with `vb label` (or a new `issue edit --linear`). | Always there, the floor. Tedious past a few issues, and no branch name or description. |
+| **Import one** | `issue linear ENG-482` (or the issue's Linear URL, or its `branchName`: anything with the key in it), and the same from a key in the screen. Reads the issue, makes the board issue with its title, description and labels. | **Recommended first.** Jacob decides what reaches the board, as Backlog says ("we use backlog items to discuss and refine tickets"). One read per import. |
+| **A sync** | The runner watches Linear (say, issues assigned to him, not done) and makes a board issue for each new one. | **Not now.** Every reassignment, triage pass and stale ticket would land on his board unasked ("little at once"), and deciding which Linear issues deserve a board issue is exactly his judgment. A later step, if importing by hand proves tedious: a **Linear tab** beside Board, Backlog and PRs listing his assigned Linear issues not yet on the board, `enter` to import. Still his key, not the runner's. |
+
+**Importing (the command and the key).**
+- `issue linear <ENG-482 | URL | branch name>`, with `--team`, `--project`, `--parent DEV-n` and
+  `--status` as `issue new` has. In the screen, `I` on the board or backlog opens a one-line prompt
+  for the key or link (a paste is the usual case), then the issue's thread.
+- **Where it goes**: Backlog, unless `--status todo`. Its team: `--team`, else the config's map from
+  Linear team to board team (below), else the default team. Its project: `--project`, else the map's
+  project for that Linear team or Linear project, else none.
+- **What it carries**: the title as Linear has it; the description, as Linear's Markdown, then a
+  last line `From Linear: ENG-482 · <url>`, cut to fit the board's 10,000 characters with `…` before
+  that line (the link is the way to the rest); labels `linear=ENG-482` and
+  `linear.branch=<branchName>` (256 characters is far above Linear's names). Linear's own labels,
+  priority, estimate and cycle are not copied: the board has no use for them yet, and copies go stale.
+- **Twice**: an open issue already labelled `linear=ENG-482` is shown, not made again (the command
+  prints its key; the screen opens it). A Done or canceled one: the import asks, and a yes makes a
+  follow-up linked to it (`follows=`), since a board issue can't reopen.
+- **Restart safety**: the board write is one `createIssue` with an idempotency key `linear:ENG-482`,
+  so a crash between reading Linear and labelling can't make two.
+- **Who does the read**: the command runs from the runner's checkout, so it reads Linear itself with
+  the keychain key, as `issue` already talks to the board for Jacob. It is one of Jacob's commands:
+  agents' briefs don't name it, as they don't name `move`, and the key only reads, so an agent that
+  ran it anyway could at worst make a Backlog issue.
+
+## 3. How a Linear issue maps to a board level
+
+The brief: "the structure maps cleanly, but levels can differ (a Linear issue may be a project
+here)". What the PR flow makes settles most of it: **one PR per board issue that lands on main**,
+and a board sub-issue lands on its parent's branch, so its work is in the parent's PR.
+
+| In Linear | On the board | Why |
+| --- | --- | --- |
+| an issue | **an issue** (the default) | It gets one branch and one PR, titled with its key, which is what Linear expects of an issue |
+| an issue Jacob breaks down on the board | that issue as a **parent**, with board-only sub-issues (`C`) that carry no `linear=` | Their work lands on the parent's branch and goes out in one PR that closes ENG-482: the team sees one issue done, the breakdown stays his |
+| a sub-issue, whose parent is on the board (`linear=` matches) | **a sub-issue** of that board issue, by itself at import | It lands on the parent's branch; the parent's PR body already says `Closes` each sub-issue's key (pr-stage, "Several issues, one PR") |
+| a sub-issue, parent not on the board | **an issue** | Imported alone, it is a unit of work like any other; its Linear parent is named in the description |
+| an issue with sub-issues | **an issue**; the import lists its sub-issues and asks whether to bring them as board sub-issues (`--with-subs`) | He may want only his part of a big one |
+| an issue that's really a project here | **by hand**: make the board project (`kind=project`), import the issue under it, or import its sub-issues into it | Rare, and needs his judgment. No `linear=` on a project root: a project has no branch that lands, so nothing could close the key. The project's description can name it |
+| a Linear project | **not imported**. The config can map a Linear project to a board project, so its issues land there | Linear projects are the team's planning; his board projects may cut across them |
+| a team | the config's map, Linear team key → board team (and optionally project) | So `ENG-482` lands in the `web` team without a flag |
+| blocked by / blocks | `needs`, **only at import and only between issues both on the board**; said in the thread, not kept in step afterwards | `needs` can't change once an issue is claimed, and Linear's relations change freely |
+| a comment | an event in the thread (section 4), never a reply as if someone wrote it on the board | It is the team's voice, shown as such |
+| status | not copied; the board's column is his and the runner's | Section 4 |
+
+## 4. Which way things flow
+
+**From Linear to the board.** While an imported issue is open (not Done or canceled), the runner
+looks at it every 5 minutes: one query for all of them by identifier (aliases in one request, as
+`src/github.ts` reads tracked PRs), asking only `updatedAt`, and for those that moved since the
+label `linear.at`, their state, assignee, title and comments newer than that. Each change it
+reports once, as an event in the thread (`kind=linear`, keyed `linear:ENG-482:<what>:<id>`):
+
+| Linear says | The board does |
+| --- | --- |
+| a new comment (not by Jacob) | `◇ sam commented in Linear`, the comment folded under it. **Not sent to the agent**: Jacob writes to the agent if it matters (the same rule as teammates' PR feedback, "only his go sends work"). Not a Needs-you row by itself: comments are frequent and mostly not for him. |
+| canceled, or a duplicate | a Needs-you row, `ENG-482 was canceled in Linear (by sam): cancel DEV-31?`, `y` cancels with that reason. Nothing moves by itself: an agent may be mid-work |
+| done in Linear while the board issue isn't (someone else's PR merged, or it was closed by hand) | a Needs-you row, `ENG-482 is done in Linear: Done here?` (`y`). A PR the board tracks finishing it is pr-stage's own path, not this |
+| reassigned away from Jacob | an event and a Needs-you row (`ENG-482 is now sam's`): he decides whether his agent carries on |
+| title or description changed | an event, the new text folded; the board issue's own title isn't rewritten (he may have renamed it) |
+| moved to another team | its key changes (ENG-482 becomes WEB-77): an event, and `linear=` follows the new key, so a PR not yet opened names it. A branch already named after the old key keeps it; whether Linear still links the old key isn't checked (untried) |
+| moved to another project | nothing |
+
+The look stops when the board issue is Done or canceled. A Linear that can't be reached (offline,
+key revoked) is said once in the heartbeat (`Linear unreachable: key revoked?`) and the look
+carries on without it, as GitHub's SSO lapse does: never a loop of retries.
+
+**From the board to Linear: nothing.** Proposed, his to overrule:
+
+- **Status**: Linear's GitHub integration already moves the team's issue from the PR (the key in its
+  title and branch: draft opened, opened, merged → Done, by the team's own rules). That is "Linear
+  sees only the team's meaning" from the brief, with no code here. The one gap: while the agent works
+  and before the draft PR, Linear shows Todo. If that matters at work, a later, separate step can
+  move it to the team's started state when the agent starts (a key with "Create and update issues",
+  one write per issue). Not filed.
+- **Comments**: never. A comment is the team reading the board's words; Jacob comments himself.
+- **Sub-issues, new issues, labels**: never. Board-only breakdowns stay board-only.
+
+**What stays private.** Everything of the board: its keys, its threads, its sub-issues that came
+from no Linear issue, agents' replies, reviews, his to-dos. Since nothing is written to Linear, the
+only way out is the PR, and pr-stage's leak check covers that. If writes are ever added, they get
+the same check (no `DEV-…`, no board name or address) before every call. The other way round, the
+board may hold anything from Linear: it is his machine and his board (the work board is local to
+the work laptop, pr-stage section 6).
+
+## 5. The data model
+
+| Label / reply | Holds |
+| --- | --- |
+| `linear=ENG-482` | the Linear issue it comes from (as pr-stage has it): the branch, the PR's title, `Closes`, linking a human's PR, and the look |
+| `linear.branch=<name>` | Linear's suggested branch name at import, read by DEV-12673 in place of making one; never refreshed (the branch is named once, when the agent starts) |
+| `linear.at=<updatedAt>` | when the look last saw the issue change: what's newer is new. Written after the events it posted |
+| reply `kind=linear` | an event: a comment, canceled, done, reassigned, renamed; keyed `linear:<key>:<what>:<id>` (a comment's ID, or the `updatedAt` of a state change), so a restart posts nothing twice |
+
+No file, no cache on disk: a restarted runner reads `linear.at` and posts what it missed.
+
+**Config** (`~/.config/board-screen/config.json`, per machine):
+
+```json
+"linear": {
+  "teams": { "ENG": { "team": "web", "project": "checkout" } },
+  "projects": { "Payments v2": "payments" }
+}
+```
+
+No `linear` key, no Linear: the command says how to set it up, and the look doesn't run. The API
+key isn't in the config: it is in the macOS keychain (`security add-generic-password -s
+board-screen-linear -a <workspace> -w`), read when needed, as `gh` keeps its token there. Under
+test, `test/preload.ts` points the keychain read at a variable and the API at nothing, so a stray
+call fails (the test isolation rules).
+
+## 6. Where it lives
+
+- `src/linear.ts`: the API, behind deps the runner and `issue` take (`RunnerDeps.linear`, as
+  `github`), faked in tests: `issue(key)`, `look(keys, since)`, parsing Linear's JSON into the
+  repo's own types. Reads only.
+- a pure module (`src/linear-import.ts`): a Linear issue to a board issue's title, body and labels,
+  the team and project from the config, sub-issue or not; and the look's changes to events and
+  Needs-you rows. Tested with plain values.
+- `Actions.importLinear` (`src/actions.ts`), which `issue linear` and the screen's `I` both call.
+- `src/runner/linear.ts`: the look, every 5 minutes, posting events.
+- `src/labels.ts`: `LINEAR`, `LINEAR_BRANCH`, `LINEAR_AT`, the `linear` kind; `docs/board.md`'s
+  table; a `docs/linear.md` once built.
+
+## Decided
+
+Nothing yet. Proposed here, Jacob's to overrule:
+
+| # | Question | Proposed |
+| --- | --- | --- |
+| 1 | How issues come on | One at a time, by his command or key; no sync. A Linear tab of his assigned issues later, if importing proves tedious |
+| 2 | Through what | Linear's GraphQL API, a read-only personal key in the keychain; the MCP server's OAuth if work forbids members' keys; by hand otherwise |
+| 3 | Where they land | Backlog, the team and project from a config map |
+| 4 | Levels | A Linear issue is a board issue; a sub-issue under an imported parent is a board sub-issue; projects and anything bigger by hand |
+| 5 | Linear to the board | Comments and changes as events while the issue is open; canceled, done and reassigned as Needs-you rows; nothing moves and nothing reaches the agent without his go |
+| 6 | The board to Linear | Nothing. Linear's GitHub integration moves the team's issue from the PR |
+
+## The build
+
+Filed as Backlog issues in board-screen, each small enough for one agent; what each waits on in
+brackets.
+
+| Issue | What | Waits on |
+| --- | --- | --- |
+| DEV-13108 | Linear access: `src/linear.ts` over the GraphQL API, the key from the keychain, the `linear` config, faked in tests | — |
+| DEV-13111 | Import one Linear issue: `issue linear <key\|url>`, `Actions.importLinear`, the labels, Backlog, the team map, twice shows the old one, sub-issue under an imported parent | DEV-13108 |
+| DEV-13114 | The screen's `I`: import from a key or pasted link | DEV-13111 |
+| DEV-13125 | The look: imported issues' comments and changes as events; canceled, done, reassigned to Needs you | DEV-13111 |
+
+DEV-12673 (branch names) should read `linear.branch` when an issue has it, and make
+`eng-482-<slug>` only when it hasn't; it needn't wait for this build, since an issue without the
+label is the case it already handles. Its body predates this proposal.
+
+Later, not filed: the Linear tab; moving the team's issue to started when the agent starts; the MCP
+fallback, if work forbids API keys (filed once Jacob has checked).
+
+The board-design brief, in the dotfiles, needs Jacob's decisions recorded once he makes them (its
+"Linear sync", Open 4 and the model table); this repo doesn't edit it.

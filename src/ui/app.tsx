@@ -13,7 +13,7 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, repoProblem, type Config } from "../config"
 import type { History } from "../field"
-import { columnOf, family, parentCantMove, hisReview, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
+import { columnOf, family, parentCantMove, hisReview, projectOf, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
 import { stoppedQuestion } from "../resurrect"
 import { askedNote } from "../review"
 import { stuckText } from "../stuck"
@@ -28,12 +28,13 @@ import { useField } from "./field"
 import { HEAD, MSG, TITLE, copiedNote, copyText, selectionText } from "./copy"
 import { Board, ProjectHead, PROJECT_HEAD, Tabs } from "./board"
 import { Home, noteLine, runnerMark, type Note, type ReviewRow } from "./home"
-import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, Help, NEW_ISSUE, NewIssue, Picker, SearchField } from "./overlays"
+import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, Help, LOG_FIELD, LogField, NEW_ISSUE, NewIssue, Picker, SearchField } from "./overlays"
 import { hintLine, hints, lookup, press, type Action, type KeyEvent, type MapName, type ThreadAt } from "./keys"
 import { Thread } from "./thread"
 import { useBoard } from "./use-board"
 import { useFilter } from "./use-filter"
 import { useHomeSelection } from "./use-home"
+import { useLog } from "./use-log"
 import { useThreadFocus } from "./use-thread"
 import { TABS, type BoardView, type Mode, type Tab, type View } from "./view"
 import { PARENT, PROJECT, REPO, STATUS } from "../labels"
@@ -67,6 +68,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const pending = useRef("") // the first key of gg, gt, gh, gb
   const field = useRef<TextareaRenderable>(null)
   const newField = useRef<TextareaRenderable>(null)
+  const logField = useRef<TextareaRenderable>(null)
   const blockField = useRef<TextareaRenderable>(null)
   const [blocking, setBlocking] = useState<{ id: string; query: string; at: number } | null>(null) // the B picker: whose blockers, the search, the highlighted row
   const [changes, setChanges] = useState(false) // the field is open for what to change (x): sending it asks for changes
@@ -119,6 +121,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const reading = threadIssue && mode !== "help" && (view.kind === "thread" || focusThread) && (store.replies(threadIssue.id) ?? []).some((r) => r.agent) ? threadIssue.id : null
   const sawAnswer = () => void (reading && threadIssue && actions.seen(threadIssue))
   useEffect(sawAnswer, [reading])
+  const logger = useLog({ store, log: config.log, field: logField, setNote, setMode })
   const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness, hide: threadIssue ? notFor(threadIssue) : [] }, history)
 
   const go = (v: View) => setStack((s) => [...s, v])
@@ -386,15 +389,16 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     if (r === "resurrected") return resurrected(i)
     if (asked && was && store.labelOf(i.id, STATUS) === "progress") setNote({ text: `asked for changes on ${i.key}: back to In Progress${r === "sent" ? `, with ${i.agent ?? "its agent"}` : ""}` })
   }
-  const editField = async () => {
+  // ctrl+g: what a field holds, written in $EDITOR and put back (the message field's, or n's).
+  const editField = async (ta: React.RefObject<TextareaRenderable | null> = field) => {
     const dir = mkdtempSync(join(tmpdir(), "board-screen-"))
     const file = join(dir, "message.md")
-    writeFileSync(file, field.current?.plainText ?? "")
+    writeFileSync(file, ta.current?.plainText ?? "")
     await renderer.suspend()
     spawnSync(process.env.VISUAL || process.env.EDITOR || "nvim", [file], { stdio: "inherit" })
     await renderer.resume()
-    field.current?.setText(readFileSync(file, "utf8").replace(/\n+$/, ""))
-    field.current?.focus()
+    ta.current?.setText(readFileSync(file, "utf8").replace(/\n+$/, ""))
+    ta.current?.focus()
   }
   // c: a new issue; C: a sub-issue of `of`, which a done or canceled issue can't take (its work is
   // over: more is a follow-up issue). The form stays open, with the title, until the issue is made.
@@ -453,6 +457,15 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     // A kept search that the new title doesn't match would hide it at once: drop the search instead.
     if (!matchesQuery(made, filter.query)) setQuery("")
     board.select(made.id)
+  }
+
+  // n: today's log, in the project on screen (DEV-133): a thread's issue's (or its parent's), a
+  // project's board, Home's project row. Elsewhere, in none.
+  const startLog = () => {
+    const shown = view.kind === "thread" || (split && focusThread) ? threadIssue : null
+    const homeRow = view.kind === "home" && home.row >= needs.length ? rows[home.row - needs.length] : undefined
+    field.current?.blur()
+    logger.start(shown ? projectOf(shown, byId) : view.kind === "board" ? boardProject : (homeRow?.project.slug ?? null))
   }
 
   const switchTab = (dir: 1 | -1) => {
@@ -541,6 +554,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     },
     q: () => (stack.length > 1 ? back() : quit()),
     restartRunner,
+    log: startLog,
     // Home
     homeDown: () => home.moveTo((r) => r + 1),
     homeUp: () => home.moveTo((r) => r - 1),
@@ -631,6 +645,8 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     },
     // the overlays
     closeNew: () => setMode("normal"),
+    logEditor: () => void editField(logField),
+    closeLog: () => setMode("normal"),
     pickDown: () => setPick((p) => p && { ...p, at: Math.min(profiles.length - 1, p.at + 1) }),
     pickUp: () => setPick((p) => p && { ...p, at: Math.max(0, p.at - 1) }),
     pickAssign: () => {
@@ -697,6 +713,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   useEffect(() => {
     if (mode === "insert") (field.current?.focus(), msg.sync())
     if (mode === "new") newField.current?.focus()
+    if (mode === "log") logField.current?.focus()
     if (mode === "blockers") blockField.current?.focus()
     if (mode === "search") {
       searchField.current?.setText(filter.query)
@@ -780,7 +797,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // stays whole while they change it.
   const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, filt.values(filt.field).length) : 0
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
-  const homeOverlayH = mode === "new" ? NEW_ISSUE : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : 0
+  const homeOverlayH = mode === "new" ? NEW_ISSUE : mode === "log" ? LOG_FIELD : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : 0
   const bodyH = height - 1 - footerH - (head ? PROJECT_HEAD : 0) - (row ? 1 : 0) - overlayH
   // The open issue's thread: the whole body when zoomed, the lower half of the split.
   const thread = (i: Issue) => (
@@ -856,6 +873,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
         {mode === "new" ? (
           <NewIssue field={newField} team={(selected?.team ?? config.teams[0]!).key} project={boardProject} parent={subOf ? (byId.get(subOf) ?? null) : null} onSubmit={() => void createIssue()} />
         ) : null}
+        {mode === "log" ? <LogField field={logField} project={logger.project} onSubmit={() => void logger.submit()} /> : null}
         {mode === "pick" && pick ? <Picker profiles={profiles} config={config} at={pick.at} /> : null}
         {mode === "blockers" && blockFor ? (
           <BlockerPicker

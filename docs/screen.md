@@ -184,6 +184,17 @@ board's limit: from 9,000 the field counts them, and a longer one isn't sent.
 A command leaves typing once it's taken (`/edit` aside), so the next key is the issue's again. One that
 can't be read (`/move nonsense`) stays to be fixed, with a `✕` note that the next key clears.
 
+## Today's log
+
+`n`, from any view, opens a field over the bottom line for an entry in today's daily log
+([log.md](log.md)): a note, a meeting, a decision. `enter` logs it, `shift+enter` is a new line,
+`ctrl+g` writes it in `$EDITOR`, `esc` drops it. A first word `/meeting`, `/decision` or `/done` says
+its kind (`/decision drop the peek line`); otherwise it's a note. It goes in the project on screen: a
+thread's issue's (or its parent's), a project's board, Home's selected project row; elsewhere in none.
+The field's heading names it (`In today's log · screen`). As with a message, it leaves the field only
+once the board has it: refused, it stays, with the reason on the bottom line (`src/ui/use-log.ts`,
+`test/log-frames.test.tsx`).
+
 ## Copying
 
 Drag over text with the mouse and it is copied when you let go, as in Claude Code: no key to press.

@@ -20,6 +20,11 @@ rewritten: nothing edits an entry.
 The screen and the runner hold only the teams' channels, so the log is asked of the board when it is
 needed (`Store.logDay`, `logEntry`, `logEntries`), never followed by the live feed.
 
+## `n`, in the screen
+
+`n` from any view opens a field for an entry in today's log; the project on screen goes with it
+([screen.md](screen.md#todays-log)).
+
 ## `log`, from any shell
 
 ```sh

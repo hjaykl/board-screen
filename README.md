@@ -55,7 +55,7 @@ What a project can set (its review stages, tests, push, how many agents): [docs/
 
 | Where | Keys |
 | --- | --- |
-| Anywhere | `b` the board: all issues · `gh` Home · `/` search issues (esc drops the search) · `?` these keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit · `gr` restart the runner · `drag` copy the text you drag over |
+| Anywhere | `b` the board: all issues · `gh` Home · `/` search issues (esc drops the search) · `?` these keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit · `gr` restart the runner · `n` write in today's log: a note, a meeting, a decision (the project on screen goes with it) · `drag` copy the text you drag over |
 | Home | `j k` move · `gg G` first, last row · `enter` open the issue or project · `c` new issue · `a A B gd …` on a Needs-you row: every key of an issue, below |
 | Board | `h j k l` move · `gg G` first, last card of the column · `enter` open the thread · `[ ]` switch tabs: Board, Backlog · `f` filter by team, project, repo · `s` the stacked split: board above, thread below · `tab` switch between the split's panes · `c` new issue (in the Backlog tab, a backlog issue) · `zo zc za` open, close, toggle a parent's sub-issues · `zR zM` open all, close all |
 | An issue | `y` copy its key and title (in a thread: a message) · `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer (In Progress or In Review, with commits) · `B` what it waits on · `C` new sub-issue · `< >` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` its agent's tab |

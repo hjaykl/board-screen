@@ -66,6 +66,7 @@ export const KEYS = [
       { id: "quit", label: "q", does: "back, or quit at Home", hint: "q quit", keys: { q: "q" } },
       { label: "ctrl+c", does: "quit", on: "always", keys: { "ctrl+c": "quit" } },
       { label: "gr", does: "restart the runner", keys: { gr: "restartRunner" } },
+      { label: "n", does: "write in today's log: a note, a meeting, a decision (the project on screen goes with it)", keys: { n: "log" } },
       { label: "drag", does: "copy the text you drag over" },
     ],
   },
@@ -165,6 +166,16 @@ export const KEYS = [
     rows: [
       { id: "new.create", label: "enter", does: "create", hint: "enter create" },
       { id: "new.cancel", label: "esc", does: "cancel", hint: "esc cancel", keys: { escape: "closeNew" } },
+    ],
+  },
+  {
+    // n: an entry in today's log (DEV-133). Enter posts it, shift+enter is a new line.
+    map: "log",
+    rows: [
+      { id: "log.post", label: "enter", does: "log it", hint: "enter logs it" },
+      { id: "log.kind", label: "/meeting", does: "a first word /meeting, /decision or /done says its kind", hint: "/meeting /decision /done first" },
+      { id: "log.editor", label: "ctrl+g", does: "write it in $EDITOR", hint: "ctrl+g editor", keys: { "ctrl+g": "logEditor" } },
+      { id: "log.cancel", label: "esc", does: "cancel", hint: "esc cancel", keys: { escape: "closeLog" } },
     ],
   },
   {
@@ -320,6 +331,7 @@ const LINES: Record<Line, readonly (string | { say: string })[]> = {
   insert: ["send", "history", "mention", "command", "editor", "stop"],
   changes: [{ say: "write what to change" }, "send", "editor", "stop"],
   new: ["new.create", "new.cancel"],
+  log: ["log.post", "log.kind", "log.editor", "log.cancel"],
   pick: ["pick.choose", "pick.assign", "pick.cancel"],
   blockers: [{ say: "type to search" }, "blockers.choose", "blockers.toggle", "blockers.done"],
   search: [{ say: "type to search by number or title" }, "search.keep", "search.drop"],
@@ -358,7 +370,7 @@ export function hintLine(line: Line, split = false): string {
 /** The line for where Jacob is and what he is doing; `at`, what a thread's issue is at. */
 export function hints(view: View, mode: Mode, split: boolean, focusThread: boolean, changes = false, at: ThreadAt = "other"): string {
   if (mode === "insert") return hintLine(changes ? "changes" : "insert")
-  if (mode === "new" || mode === "pick" || mode === "blockers" || mode === "search" || mode === "filter") return hintLine(mode)
+  if (mode === "new" || mode === "log" || mode === "pick" || mode === "blockers" || mode === "search" || mode === "filter") return hintLine(mode)
   if (view.kind === "home") return hintLine("home")
   if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)

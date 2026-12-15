@@ -183,14 +183,9 @@ export function projectRows(projects: Project[], issues: Issue[], working: Set<s
   const byId = new Map(issues.map((i) => [i.id, i]))
   const kids = subIssues(issues)
   const isKid = new Set([...kids.values()].flat().map((k) => k.id))
-  const projectOf = (i: Issue) => {
-    let found = i.project
-    if (!found) ancestorIs(i, byId, (p) => !!(found = p.project))
-    return found
-  }
   return projects
     .map((project) => {
-      const all = issues.filter((i) => i.status !== "canceled" && projectOf(i) === project.slug)
+      const all = issues.filter((i) => i.status !== "canceled" && projectOf(i, byId) === project.slug)
       const mine = all.filter((i) => !isKid.has(i.id))
       return {
         project,
@@ -427,6 +422,14 @@ export function repoOf(i: Issue, byId: ById): string | null {
   if (i.repo) return i.repo
   let found: string | null = null
   ancestorIs(i, byId, (p) => !!(found = p.repo))
+  return found
+}
+
+/** An issue's project: its own `project` label, else its parent's (and so on up). Null when none says. */
+export function projectOf(i: Issue, byId: ById): string | null {
+  if (i.project) return i.project
+  let found: string | null = null
+  ancestorIs(i, byId, (p) => !!(found = p.project))
   return found
 }
 

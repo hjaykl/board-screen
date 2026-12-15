@@ -48,7 +48,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **Events** | `src/events.ts`, `src/thread.ts` | A thread's event lines (approval, verdict, landing, hand-off) for the screen, and the thread as Markdown for `issue thread` (pure). |
 | **Supervisor** | `src/supervise.ts`, `src/start.ts` | `start.ts` opens the runner's tab, stops and restarts it; the tab runs the runner under `supervise.ts`, which starts it again after a crash, with back-off, and gives up after three. |
 | **Self-update** | `src/update.ts`, `src/checkout.ts` | The runner runs from its own pinned checkout and moves itself to new code after a merge, on trial. |
-| **Log** | `src/log.ts`, `Store.log*`, `src/log-export.ts`, `bin/log`, `src/log-main.ts` | The daily log ([log.md](log.md)): a thread a day in the log channel, its entries, a day as Markdown (pure); the export of a day to a git repo; `log`, Jacob's command for it, which posts to the board as him. |
+| **Log** | `src/log.ts`, `Store.log*`, `src/log-export.ts`, `src/runner/log-export.ts`, `bin/log`, `src/log-main.ts`, `src/ui/use-log.ts` | The daily log ([log.md](log.md)): a thread a day in the log channel, its entries, a day as Markdown (pure); the export of a day to a git repo, nightly by the runner; `log`, Jacob's command for it, which posts to the board as him; `n` in the screen. |
 | **`issue`** | `bin/issue`, `src/issue-main.ts`, `src/issue-args.ts` | The agents' only way to the board: `ready`, `thread`, `new`, `follow-up`; and `runner start|restart`. It holds no board secret: it queues a request and waits for the answer. |
 
 Pure modules decide and impure ones do: `model`, `starting`, `stuck`, `turns`, `review`, `events`,
@@ -212,7 +212,7 @@ runner's imports to keep it true. So:
 
 ## Tests
 
-`npm test` runs `bun test` (40 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
+`npm test` runs `bun test` (41 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
 process of its own because `src/ui/theme.ts` reads the variable once, on load. Both run with no
 network, no Rex and none of your folders: `test/preload.ts` (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex` and `hunk-open` on the PATH that fail loudly. `src/guard.ts`
@@ -240,7 +240,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `approval.test.ts` | an approval standing through a fix, the runner end to end with real git |
 | `land.test.ts`, `worktrees.test.ts` | landing and worktrees, with real git in temporary repos |
 | `start.test.ts`, `supervise.test.ts`, `update.test.ts` | starting, stopping and restarting the runner and its tab, the supervisor, self-update (real processes from `test/fixtures/`, a fake `rex` that keeps what it was asked) |
-| `frames.test.tsx`, `field-frames.test.tsx`, `refused-frames.test.tsx`, `copy.test.tsx` | what the screen draws, as text frames; what it keeps when the board refuses a write; copying |
+| `frames.test.tsx`, `field-frames.test.tsx`, `refused-frames.test.tsx`, `log-frames.test.tsx`, `copy.test.tsx` | what the screen draws, as text frames; what it keeps when the board refuses a write; `n`, today's log; copying |
 | `dotfiles.test.ts` | the runner's check of the dotfiles at start: what is missing, its tab and heartbeat (not its error), and that this doc's table and `rex/*.lua`'s calls match what is checked |
 | `deliver.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery, the Watcher and Jacob's actions (`Actions`), the isolation itself. The Watcher takes its listing of panes as `WatcherDeps`: its tests drive `look()` with a fake one, or take the panes with `see(rows)` (the look's second half) |
 

@@ -1033,6 +1033,20 @@ test("findings seen late after the worker already finished on them: their turn i
   expect(store.dev9.waiting).toBe("you")
 })
 
+test("findings whose delivery waited behind a draft still count as theirs when the worker starts on them (review 3)", async () => {
+  const { store, runner, arrive } = await findingsLate()
+  arrive(false)
+  // The send waited ten minutes behind text in the prompt before it was pasted, then the look: the
+  // delivery's turn opened long before it was called failed.
+  const at = new Date(Date.now() - 10 * 60_000 - 30_000).toISOString()
+  store.relabel("9", { undelivered: `findings@${at}@${new Date().toISOString()}` })
+  rows = [{ block_id: "block:w", session_id: "s", state: "working", since: later(), agent: "claude" }]
+  await runner.tick()
+  await until(() => store.dev9["turn.at"] !== undefined)
+  expect(store.dev9).toMatchObject({ status: "progress", "review.fix": "1" })
+  expect(store.dev9.undelivered).toBeUndefined()
+})
+
 test("findings that show up after Jacob moved the issue on change nothing but drop the mark", async () => {
   const { store, arrive } = await findingsLate()
   store.relabel("9", { waiting: undefined, "waiting.at": undefined }) // he wrote in its thread

@@ -17,39 +17,47 @@ import { BACK, REVIEW, REVIEW_FIX, REX_BLOCK, SENT_UPTO, STATUS, TURN, TURN_NOTE
 export type What = (typeof UNDELIVEREDS)[number]
 
 /** What the label undelivered says: what was pasted and called undelivered, the turn its delivery
- *  opened (`at`, what success would have left as turn.at), and for Jacob's message the board ID of his
- *  reply (`upto`, what success writes as sent.upto). Written `what@at[@upto]`, or `unpasted`. The turn
- *  in it tells one failure from the next: a watch of an earlier send never takes back a resend's. */
-export type Mark = { what: What; at: string; upto?: string } | { what: "unpasted" }
+ *  opened (`at`, what success would have left as turn.at), when it was called undelivered (`failed`:
+ *  a send can wait 10 minutes behind a draft, or behind another send, before it is even pasted, so
+ *  LATE counts from here, not from `at`), and for Jacob's message the board ID of his reply (`upto`,
+ *  what success writes as sent.upto). Written `what@at@failed[@upto]`, or `unpasted`. The turn in it
+ *  tells one failure from the next: a watch of an earlier send never takes back a resend's. */
+export type Mark = { what: What; at: string; failed: string; upto?: string } | { what: "unpasted" }
 
-export const markText = (m: Mark): string => (m.what === "unpasted" ? m.what : [m.what, m.at, ...(m.upto ? [m.upto] : [])].join("@"))
+export const markText = (m: Mark): string => (m.what === "unpasted" ? m.what : [m.what, m.at, m.failed, ...(m.upto ? [m.upto] : [])].join("@"))
 
 export function parseMark(v: string | null): Mark | null {
   if (!v) return null
   if (v === "unpasted") return { what: "unpasted" }
-  const [what, at, upto] = v.split("@")
-  if (!(UNDELIVEREDS as readonly string[]).includes(what!) || !at) return { what: "unpasted" } // unreadable: at least not both
-  return { what: what as What, at, ...(upto ? { upto } : {}) }
+  const [what, at, failed, upto] = v.split("@")
+  if (!(UNDELIVEREDS as readonly string[]).includes(what!) || !at || !failed) return { what: "unpasted" } // unreadable: at least not both
+  return { what: what as What, at, failed, ...(upto ? { upto } : {}) }
 }
 
 type Write = { set: Record<string, string>; unset: Label[] }
 
-/** How long after its delivery a pasted message may still arrive (ms): Undelivered's watch lasts
- *  this long (src/deliver.ts), and an agent starting work later is taken to be on something else. */
+/** How long after it was called undelivered a pasted message may still arrive (ms): Undelivered's
+ *  watch lasts this long (src/deliver.ts), and an agent starting work later is taken to be on
+ *  something else. */
 export const LATE = 10 * 60_000
 
 /** What an agent starting work (a turn opening at `at`) takes back of a failure marked `mark`. Within
- *  LATE of its delivery it is taken to be working on it; later, the mark is stale and the start only
+ *  LATE of the failure it is taken to be working on it; later, the mark is stale and the start only
  *  takes waiting=you away, as for one never pasted, so a stale note's mark never claims Jacob's Hunk
  *  notes, say, as the note's answer. `delivered` when the start is the agent answering Jacob's message
  *  or a reviewer's note: not a request for changes, so an issue in his review stays there, as when
- *  the message arrived in time (review 2: the turn's start moved it to In Progress). */
-export function onStart(mark: Mark | null, l: (k: Label) => string | null, at: string): { back: Write | null; delivered: boolean } {
-  const fresh = mark && mark.what !== "unpasted" && Date.parse(at) - Date.parse(mark.at) <= LATE ? mark : null
+ *  the message arrived in time (review 2: the turn's start moved it to In Progress). `taken`, the mark
+ *  whose failure this undoes (more than dropping the mark), to log and tell Jacob of. */
+export function onStart(mark: Mark | null, l: (k: Label) => string | null, at: string): { back: Write | null; delivered: boolean; taken: Mark | null } {
+  const fresh = mark && mark.what !== "unpasted" && Date.parse(at) - Date.parse(mark.failed) <= LATE ? mark : null
   const m: Mark | null = mark && !fresh ? { what: "unpasted" } : mark
   const back = takeBack(m, l, at)
-  return { back, delivered: !!back && (m?.what === "note" || m?.what === "message") && TURN in back.set }
+  const taken = fresh && back && undoes(back) ? fresh : null
+  return { back, delivered: !!taken && (taken.what === "note" || taken.what === "message"), taken }
 }
+
+/** Whether a take-back undoes more than its mark. */
+export const undoes = (w: Write) => Object.keys(w.set).length > 0 || w.unset.length > 1
 
 /** What taking back a failed delivery writes, given the issue's labels now (`l`) and the time its
  *  turn opens at (`at`: the delivery's own turn for a late arrival, so a turn the agent has since
@@ -61,8 +69,8 @@ export function onStart(mark: Mark | null, l: (k: Label) => string | null, at: s
  *    again, waiting off.
  *  - an approval's note: its turn was taken away. The turn again, marked as the note's (turn.note),
  *    while the issue is in review with its agent still there.
- *  - Jacob's message: its turn was given back (src/runner/messages.ts, giveBack). The turn, unless
- *    one is open, sent.upto, and waiting off; while its agent is there and the issue isn't Done
+ *  - Jacob's message: its turn was given back (src/runner/messages.ts, giveBack). Its own turn (over
+ *    one open before it, which the failure put back), sent.upto (never lowered), and waiting off; while its agent is there and the issue isn't Done
  *    (unless he wrote to it Done: back).
  *  - unpasted: waiting off. */
 export function takeBack(mark: Mark | null, l: (k: Label) => string | null, at: string): Write | null {
@@ -85,7 +93,10 @@ export function takeBack(mark: Mark | null, l: (k: Label) => string | null, at: 
       return { set: { [TURN]: at, [TURN_NOTE]: at }, unset: [UNDELIVERED] }
     case "message":
       if (!there || l(STATUS) === "canceled" || (l(STATUS) === "done" && l(BACK) === null)) return drop
-      return { set: { ...(turn === null ? { [TURN]: at } : {}), ...(later(mark.upto, l(SENT_UPTO)) ? { [SENT_UPTO]: mark.upto! } : {}) }, unset: [...WAITING_LABELS, UNDELIVERED] }
+      // A turn open now is the one the failure gave back (giveBack: open before the send): the
+      // message's own replaces it, as on success, or its answer would be keyed as that turn's reply
+      // and, that one posted already, dropped (review 3).
+      return { set: { [TURN]: turn === null ? at : mark.at, ...(later(mark.upto, l(SENT_UPTO)) ? { [SENT_UPTO]: mark.upto! } : {}) }, unset: [...WAITING_LABELS, UNDELIVERED] }
   }
 }
 

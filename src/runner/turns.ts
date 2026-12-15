@@ -12,6 +12,7 @@ import { onStart, parseMark, withBack } from "../undelivered"
 import { forGood, whyOf } from "../writes"
 import { refusal, waitsForYou, type Ctx } from "./context"
 import { landWaiting } from "./landing"
+import { tookBack } from "./late"
 import { ASKED, AUTHOR, RESUME, REVIEW, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS } from "../labels"
 
 /** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
@@ -66,13 +67,14 @@ export function turns(c: Ctx, now = Date.now()) {
     // A delivery called failed, which it's now working on (it arrived late, DEV-13936): the failure is
     // taken back, so the issue doesn't wait for Jacob with a turn open (src/undelivered.ts). Working on
     // his message or a reviewer's note in his review isn't him asking for changes: it stays his.
-    const { back, delivered } = what === "start" ? onStart(parseMark(c.store.labelOf(issue.id, UNDELIVERED)), (k) => c.store.labelOf(issue.id, k), openedAt(row?.since, now)) : { back: null, delivered: false }
+    const { back, delivered, taken } = what === "start" ? onStart(parseMark(c.store.labelOf(issue.id, UNDELIVERED)), (k) => c.store.labelOf(issue.id, k), openedAt(row?.since, now)) : { back: null, delivered: false, taken: null }
+    const told = taken && taken.what !== "unpasted" ? () => tookBack(c, issue, taken, "its agent started work on it") : undefined
     if (what === "start" && his && !delivered) {
       const w = withBack({ [TURN]: openedAt(row?.since, now), [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, REVIEW_DUE, ...WAITING_LABELS], back)
-      c.mark(issue, opens, opening, w.set, w.unset)
+      c.mark(issue, opens, opening, w.set, w.unset, told)
     } else if (what === "start") {
       const w = withBack({ [TURN]: openedAt(row?.since, now) }, [], back)
-      c.mark(issue, opens, opening, w.set, w.unset)
+      c.mark(issue, opens, opening, w.set, w.unset, told)
     }
     else if (what === "end" && !c.refused.has(key)) {
       c.posting.add(block)

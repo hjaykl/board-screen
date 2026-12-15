@@ -473,18 +473,43 @@ test("a message called undelivered that shows up later gets its turn back, and t
   expect(store.posted.at(-1)).toMatchObject({ text: "Your message reached the agent after all, a little late: no need to send it again.", labels: { author: "runner" } })
 })
 
-test("an undelivered message the agent starts on gets its turn and sent.upto back when the turn opens (DEV-13936)", async () => {
+test("an undelivered message the agent starts on gets its turn and sent.upto back when the turn opens, and the thread says so once (DEV-13936)", async () => {
+  let arrive!: (ok: boolean) => void
+  const late = new Promise<boolean>((res) => (arrive = res))
   const { r, store } = await messaging(async () => {
-    throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true, new Promise(() => {}))
+    throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true, late)
   })
   await r.handle({ kind: "send", issue: "7", text: "hello", upto: "2" })
   await r.delivered()
   await Bun.sleep(0)
   await r.look([{ block_id: "block:a", session_id: "s", state: "working", since: new Date().toISOString(), agent: "claude" }])
-  for (let i = 0; i < 100 && store.labels("7")["turn.at"] === undefined; i++) await Bun.sleep(5)
+  const notes = () => store.posted.filter((p) => p.text.startsWith("Your message reached the agent after all"))
+  for (let i = 0; i < 100 && !notes().length; i++) await Bun.sleep(5)
   expect(store.labels("7")["turn.at"]).toBeString()
   expect(store.labels("7")["sent.upto"]).toBe("2")
   expect(store.labels("7").waiting).toBeUndefined()
+  expect(notes()).toHaveLength(1) // "Send it again" is answered, or he'd send it twice (review 3)
+  arrive(true) // the watch confirms it later: nothing more
+  await Bun.sleep(20)
+  expect(notes()).toHaveLength(1)
+})
+
+test("a late message replaces the turn its failure put back with its own, so its answer isn't dropped (review 3)", async () => {
+  let arrive!: (ok: boolean) => void
+  const late = new Promise<boolean>((res) => (arrive = res))
+  const { r, store } = await messaging(async () => {
+    throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true, late)
+  })
+  const before = new Date(Date.now() - 60_000).toISOString()
+  store.relabel("7", { "turn.at": before }) // a turn open when he wrote
+  await r.handle({ kind: "send", issue: "7", text: "hello", upto: "2" })
+  await r.delivered()
+  await Bun.sleep(0)
+  expect(store.labels("7")["turn.at"]).toBe(before) // given back
+  const opened = store.labels("7").undelivered!.split("@")[1]
+  arrive(true)
+  for (let i = 0; i < 100 && store.labels("7")["turn.at"] === before; i++) await Bun.sleep(5)
+  expect(store.labels("7")["turn.at"]).toBe(opened)
 })
 
 test("a message never pasted isn't watched, but a turn opening still takes Jacob's move away: never both (DEV-13936)", async () => {

@@ -3,13 +3,15 @@ import { expect, test } from "bun:test"
 import { LATE, markText, onStart, parseMark, takeBack, withBack, type Mark } from "../src/undelivered"
 
 const at = "2026-12-15T16:27:30.000Z"
+const failed = "2026-12-15T16:28:00.000Z"
 const of = (labels: Record<string, string>) => (k: string) => labels[k] ?? null
-const findings: Mark = { what: "findings", at }
+const findings: Mark = { what: "findings", at, failed }
 const there = { "rex.block": "block:w" }
 
 test("a mark says what, the turn its delivery opened and Jacob's reply, and reads back", () => {
-  expect(markText({ what: "message", at, upto: "42" })).toBe(`message@${at}@42`)
-  expect(parseMark(`message@${at}@42`)).toEqual({ what: "message", at, upto: "42" })
+  expect(markText({ what: "message", at, failed, upto: "42" })).toBe(`message@${at}@${failed}@42`)
+  expect(parseMark(`message@${at}@${failed}@42`)).toEqual({ what: "message", at, failed, upto: "42" })
+  expect(parseMark(`message@${at}`)).toEqual({ what: "unpasted" })
   expect(parseMark(markText(findings))).toEqual(findings)
   expect(parseMark("unpasted")).toEqual({ what: "unpasted" })
   expect(parseMark("findings")).toEqual({ what: "unpasted" }) // unreadable: at least never both
@@ -25,14 +27,15 @@ test("findings that came to Jacob go back to the worker's round, as the success 
 })
 
 test("a message, a merge error and a note get their turn back, while the failure stands", () => {
-  const msg: Mark = { what: "message", at, upto: "42" }
+  const msg: Mark = { what: "message", at, failed, upto: "42" }
   expect(takeBack(msg, of({ ...there, status: "progress", waiting: "you" }), at)).toEqual({ set: { "turn.at": at, "sent.upto": "42" }, unset: ["waiting", "waiting.at", "undelivered"] })
-  expect(takeBack(msg, of({ ...there, "turn.at": "before" }), at)!.set).toEqual({ "sent.upto": "42" }) // a turn open before it stays
+  // a turn open before it, which the failure put back: the message's own replaces it, as on success
+  expect(takeBack(msg, of({ ...there, "turn.at": "before" }), "now")!.set).toEqual({ "turn.at": at, "sent.upto": "42" })
   expect(takeBack(msg, of({ status: "done" }), at)).toEqual({ set: {}, unset: ["undelivered"] }) // cleared up: no agent
   expect(takeBack(msg, of({ ...there, status: "done" }), at)!.set).toEqual({})
   expect(takeBack(msg, of({ ...there, status: "done", back: "yes" }), at)!.set).toEqual({ "turn.at": at, "sent.upto": "42" }) // he wrote to it Done
-  expect(takeBack({ what: "merge-error", at }, of({ status: "progress", waiting: "you" }), at)!.set).toEqual({ "turn.at": at })
-  const note: Mark = { what: "note", at }
+  expect(takeBack({ what: "merge-error", at, failed }, of({ status: "progress", waiting: "you" }), at)!.set).toEqual({ "turn.at": at })
+  const note: Mark = { what: "note", at, failed }
   expect(takeBack(note, of({ ...there, status: "review" }), at)!.set).toEqual({ "turn.at": at, "turn.note": at })
   expect(takeBack(note, of({ ...there, status: "review", "turn.at": "other" }), at)!.set).toEqual({})
   expect(takeBack(note, of({ status: "done" }), at)!.set).toEqual({})
@@ -53,20 +56,25 @@ test("taken back over a turn's start: what it sets isn't unset", () => {
 })
 
 test("sent.upto never goes back: a mark from before a resurrect told the agent more (review 2)", () => {
-  const msg: Mark = { what: "message", at, upto: "2" }
+  const msg: Mark = { what: "message", at, failed, upto: "2" }
   expect(takeBack(msg, of({ ...there, "sent.upto": "3" }), at)!.set).toEqual({ "turn.at": at })
   expect(takeBack(msg, of({ ...there, "sent.upto": "1" }), at)!.set).toEqual({ "turn.at": at, "sent.upto": "2" })
 })
 
 test("an agent starting work takes a fresh mark back; a stale one only takes waiting away (review 2)", () => {
-  const note: Mark = { what: "note", at }
+  const note: Mark = { what: "note", at, failed }
   const review = { ...there, status: "review", review: "you", waiting: "you" }
-  const soon = new Date(Date.parse(at) + 60_000).toISOString()
-  expect(onStart(note, of(review), soon)).toEqual({ back: { set: { "turn.at": soon, "turn.note": soon }, unset: ["undelivered"] }, delivered: true })
-  // Jacob's Hunk notes an hour later aren't the note's answer
-  const hour = new Date(Date.parse(at) + LATE + 60_000).toISOString()
-  expect(onStart(note, of(review), hour)).toEqual({ back: { set: {}, unset: ["waiting", "waiting.at", "undelivered"] }, delivered: false })
-  // findings are a request for changes either way: not "delivered" in that sense
-  expect(onStart({ what: "findings", at }, of(review), soon).delivered).toBe(false)
-  expect(onStart(null, of(review), soon)).toEqual({ back: null, delivered: false })
+  const soon = new Date(Date.parse(failed) + 60_000).toISOString()
+  expect(onStart(note, of(review), soon)).toEqual({ back: { set: { "turn.at": soon, "turn.note": soon }, unset: ["undelivered"] }, delivered: true, taken: note })
+  // the window counts from the failure, not the turn: a send that waited behind a draft (review 3)
+  const waited: Mark = { what: "note", at, failed: new Date(Date.parse(at) + LATE).toISOString() }
+  expect(onStart(waited, of(review), new Date(Date.parse(at) + LATE + 20_000).toISOString()).delivered).toBe(true)
+  // Jacob's Hunk notes long after aren't the note's answer
+  const hour = new Date(Date.parse(failed) + LATE + 60_000).toISOString()
+  expect(onStart(note, of(review), hour)).toEqual({ back: { set: {}, unset: ["waiting", "waiting.at", "undelivered"] }, delivered: false, taken: null })
+  // findings are a request for changes either way: not "delivered" in that sense, but taken back
+  const f: Mark = { what: "findings", at, failed }
+  expect(onStart(f, of(review), soon)).toMatchObject({ delivered: false, taken: f })
+  expect(onStart(f, of({ ...review, waiting: "" }), soon).taken).toBeNull() // moved on: only the mark goes
+  expect(onStart(null, of(review), soon)).toEqual({ back: null, delivered: false, taken: null })
 })

@@ -127,23 +127,25 @@ Findings the worker didn't get go to Jacob's review instead (`review=you`); an a
 its turn; a merge error the worker didn't get waits for Jacob. A message called undelivered once
 pasted can still arrive late: on DEV-12676 (2026-12-15) the findings reached the transcript just
 after the look, and the issue showed `● you` while its agent fixed them. So the failure marks the
-issue in the same write (`undelivered=<what>@<turn>`: what, and the turn its delivery opened), the
-transcript is watched for 10 more minutes, and if the message shows up, or the agent starts working
-(a turn opens: the mark is what survives a restart), the failure is taken back as success would have
-written it: findings back to In Progress with `review.fix` and the turn, a merge error its turn,
-Jacob's message its turn and `sent.upto` (never lowered), a note its turn as the note's; `waiting=you`
-goes (a note's answer keeps it, as in time), so the issue never waits for Jacob with a turn open. An
-agent working on Jacob's message or a reviewer's note in his review isn't him asking for changes: the
-issue stays his review, as when it arrived in time. A start more than 10 minutes after the delivery
-is taken to be on something else (his Hunk notes, say): the mark is stale, and the start only takes
-`waiting=you` away. A late arrival's turn is the delivery's own, so one the
-agent has already finished closes at the next look. Only while what the failure did stands: once
-Jacob has moved the issue on (written to it, approved), its agent is gone, or a later send took the
-mark (a resend of the same words included: its turn differs), only the mark goes or nothing changes.
-A message never pasted (a draft that stayed) is marked `undelivered=unpasted` and not watched: a turn
-opening then only takes `waiting=you` away. It is logged; Jacob's message taken back also gets "Your
-message reached the agent after all" in the thread, since it told him to send it again. Nothing is
-pasted twice (`src/undelivered.ts`, `src/runner/late.ts`).
+issue in the same write (`undelivered=<what>@<turn>@<failed>`: what, the turn its delivery opened, and
+when it was called failed), the transcript is watched for 10 more minutes, and if the message shows
+up, or the agent starts working (a turn opens; usually first, as the runner looks every second and
+the watch every 5 s; and the mark is what survives a restart), the failure is taken back as success
+would have written it: findings back to In Progress with `review.fix` and the turn, a merge error its
+turn, Jacob's message its own turn (over one open before it, which the failure gave back) and
+`sent.upto` (never lowered), a note its turn as the note's; `waiting=you` goes (a note's answer keeps
+it, as in time), so the issue never waits for Jacob with a turn open. A late arrival's turn is the
+delivery's own, so one the agent has already finished closes at the next look. An agent working on
+Jacob's message or a reviewer's note in his review isn't him asking for changes: the issue stays his
+review, as when it arrived in time. A start more than 10 minutes after the failure (not the turn: a
+send can wait 10 minutes behind a draft before it's pasted) is taken to be on something else (his Hunk
+notes, say): the mark is stale, and the start only takes `waiting=you` away. Only while what the
+failure did stands: once Jacob has moved the issue on (written to it, approved), its agent is gone,
+or a later send took the mark (a resend of the same words included: its turn differs), only the mark
+goes or nothing changes. A message never pasted (a draft that stayed) is marked `undelivered=unpasted`
+and not watched: a turn opening then only takes `waiting=you` away. A take-back is logged, by either
+path; Jacob's message also gets "Your message reached the agent after all" in the thread, once, since
+it told him to send it again. Nothing is pasted twice (`src/undelivered.ts`, `src/runner/late.ts`).
 While an agent works, its steps show under the thread (read from its session file, never stored);
 when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob.
 `gt` brings the agent's tab into view: its full TUI is always there.

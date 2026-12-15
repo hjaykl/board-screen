@@ -183,9 +183,12 @@ export class Ctx {
 
   /** A label a look writes in passing: the next look writes it again if the board couldn't take it.
    *  `key` names it, so one the board never will take isn't tried for ever; `what` finishes "couldn't". */
-  mark(issue: Issue, key: string, what: string, set: Record<string, string>, unset: readonly Label[] = []) {
+  mark(issue: Issue, key: string, what: string, set: Record<string, string>, unset: readonly Label[] = [], then?: () => Promise<void>) {
     if (this.refused.has(key)) return
-    void this.store.label(issue.id, set, unset).catch((err) => this.notTaken(issue, key, what, err))
+    void this.store
+      .label(issue.id, set, unset)
+      .then(then, (err) => this.notTaken(issue, key, what, err))
+      .catch((err) => this.fail(`${issue.key}: ${whyOf(err)}`))
   }
 
   /** What a look tried for an issue failed. It's tried again on a later look, unless the board will

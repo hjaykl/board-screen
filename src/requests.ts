@@ -1,10 +1,10 @@
 // How the screen and the runner talk, through files in the state folder
 // ($XDG_STATE_HOME/board-screen, or $BOARD_SCREEN_STATE):
 //   queue/<time>-<n>-<id>.json  what the screen asks of agents (start, resurrect or message one, review,
-//                           approve, clear up), and agents of the board (`issue ready|thread|new|follow-up`);
+//                           approve, clear up), and agents of the board (`issue ready|thread|new|follow-up|log`);
 //                           the runner does each in order and deletes it, so nothing is lost while the
 //                           runner is busy or restarting
-//   answers/<id>.json       the runner's answer to an agent's `issue ready|thread|new|follow-up`, which
+//   answers/<id>.json       the runner's answer to an agent's `issue ready|thread|new|follow-up|log`, which
 //                           its `issue` prints and deletes
 //   runner.lock             the running runner's process id: one runner at a time; it counts only while
 //                           that process is Bun and started before the file was written (a pid is reused)
@@ -31,6 +31,7 @@ import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync,
 import { homedir } from "node:os"
 import { basename, join } from "node:path"
 import { notUnderTest } from "./guard"
+import type { AgentEntry } from "./log"
 
 const defaultStateDir = () => join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "board-screen")
 
@@ -63,6 +64,10 @@ export type Request =
   // follow-up issue linked to it, which the agent moves onto. Found as `ready` finds its issue;
   // answered as `thread` (where the agent works now).
   | { kind: "followUp"; issue: string; block?: string; text: string; id: string }
+  // An agent adds an entry to today's daily log (`issue log`, DEV-12640): a note or a decision, under
+  // its issue, as its author (author=<profile>, project= its issue's), posted once by its id.
+  // Answered as `thread`.
+  | { kind: "log"; issue: string; block?: string; id: string; text: string; entry: AgentEntry }
   | { kind: "review"; issue: string; repo: string } // ask the reviewer now (R): a first review
   // Jacob approved (a): with pull requests off, land the branch on main (rebase, tests, fast-forward,
   // push if the project says so), then Done; with them on, it waits for its pull request. `drop`: needs he said
@@ -107,7 +112,7 @@ export function pending(dir = stateDir()): Queued[] {
 
 export const done = (q: Queued) => rmSync(q.file, { force: true })
 
-// ---- answers to an agent's request (`issue ready`, `issue thread`, `issue new`, `issue follow-up`):
+// ---- answers to an agent's request (`issue ready`, `issue thread`, `issue new`, `issue follow-up`, `issue log`):
 // answers/<id>.json, which the agent's `issue` prints and deletes
 
 export type Answer = { ok: true; text: string } | { ok: false; error: string }

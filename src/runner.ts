@@ -248,7 +248,7 @@ export class Runner {
   /** Does one request, from the queue (or a test). An agent's is answered in answers/<id>.json; any
    *  other throws why it couldn't be done. */
   async handle(req: Request) {
-    if (req.kind === "ready" || req.kind === "thread" || req.kind === "file" || req.kind === "followUp") return agentRequest(this.c, req)
+    if (req.kind === "ready" || req.kind === "thread" || req.kind === "file" || req.kind === "followUp" || req.kind === "log") return agentRequest(this.c, req)
     const issue = this.c.store.find(req.issue)
     if (!issue) throw new Error("no such issue on the board")
     if (req.kind === "assign") return start(this.c, issue, req.profile, req.repo)

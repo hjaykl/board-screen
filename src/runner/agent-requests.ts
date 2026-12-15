@@ -1,6 +1,7 @@
 // The agents' requests (DEV-10480, out of src/runner.ts): what an agent asks through `issue`
 // (src/issue-main.ts). `ready` hands its issue to review, `thread` reads its thread, `file` files a
-// new issue (`issue new`), `followUp` moves a Done issue's agent onto a follow-up issue (DEV-828).
+// new issue (`issue new`), `followUp` moves a Done issue's agent onto a follow-up issue (DEV-828),
+// `log` adds an entry to today's daily log (`issue log`, DEV-12640).
 // Each is answered in answers/<id>.json, which its `issue` prints.
 
 import { branchOf, parentBranch, splitText, type Issue } from "../model"
@@ -12,15 +13,17 @@ import { persist, WriteError } from "../writes"
 import * as worktrees from "../worktrees"
 import { type Ctx } from "./context"
 import { onward, review, reviewerDidntStart } from "./reviews"
-import { logHandOff } from "./log-entries"
+import { logEntryFor, logHandOff } from "./log-entries"
+import { AGENT_ENTRIES, AGENT_ENTRY_MAX, agentEntry } from "../log"
 import { checkout } from "./worktree"
 import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SENT_UPTO, STATUS, TURN, WAITING_LABELS } from "../labels"
 
 /** An agent's request, answered (answer). */
-export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" }>) {
+export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" | "log" }>) {
   if (req.kind === "ready") return answer(c, req, () => ready(c, req))
   if (req.kind === "thread") return answer(c, req, () => thread(c, req))
   if (req.kind === "file") return answer(c, req, () => file(c, req))
+  if (req.kind === "log") return answer(c, req, () => log(c, req))
   return answer(c, req, () => followUp(c, req))
 }
 
@@ -40,7 +43,7 @@ function authorOf(c: Ctx, issue: Issue, block?: string): string {
   return issue.agent ?? "agent"
 }
 
-/** Answers an agent's request (`issue ready|thread|new|follow-up`) in answers/<id>.json, which its
+/** Answers an agent's request (`issue ready|thread|new|follow-up|log`) in answers/<id>.json, which its
  *  `issue` prints: what it did, or why it couldn't. A refusal is the agent's to act on, not the
  *  runner's error; the board not taking a write is both. */
 async function answer(c: Ctx, req: { kind: string; id: string; issue: string }, fn: () => Promise<string>) {
@@ -84,6 +87,23 @@ async function file(c: Ctx, req: Extract<Request, { kind: "file" }>): Promise<st
   const noted = await c.note(from, `filed ${made.key}: ${title}`, { [AUTHOR]: authorOf(c, from, req.block), [KIND]: KINDS.filed, [FILED]: made.id }, `filed:${req.id}`)
   const where = req.status === "backlog" ? "Backlog" : "Todo"
   return `filed ${made.key}: ${title} (${where}${project ? `, project ${project}` : ""})${noted ? "" : `; couldn't note it in ${from.key}'s thread`}`
+}
+
+/** An agent adds an entry to today's daily log (`issue log`, DEV-12640): a note, or a decision with
+ *  its reason, under its issue (agentEntry), labelled with its project and with it as the author, so
+ *  the log says who wrote what and Jacob's own entries stay his. A new post, never an edit; posted
+ *  once however often the request is tried. From an issue in any state: logging changes nothing on
+ *  it, and a resurrected Done issue's agent may have something to say. */
+async function log(c: Ctx, req: Extract<Request, { kind: "log" }>): Promise<string> {
+  if (!c.config.log) throw new Error("this board keeps no daily log")
+  const issue = agentIssue(c, req, true)
+  const text = req.text.trim()
+  if (!text) throw new Error("log needs what to log")
+  if (!(AGENT_ENTRIES as readonly string[]).includes(req.entry)) throw new Error(`an agent logs a ${AGENT_ENTRIES.join(" or a ")}, not a ${req.entry}`)
+  if (text.length > AGENT_ENTRY_MAX) throw new Error(`an entry is at most ${AGENT_ENTRY_MAX} characters, and this is ${text.length}: say it in a line or two, and put the detail in ${issue.key}'s thread`)
+  await logEntryFor(c, issue, req.entry, agentEntry(issue.key, issue.title, text), authorOf(c, issue, req.block), `log:${req.id}`)
+  const project = c.projectOf(issue)
+  return `logged in today's log, as a ${req.entry} of ${issue.key}${project ? ` (project ${project})` : ""}`
 }
 
 /** The agent says its work is finished: its summary goes on the thread (labelled kind=summary,

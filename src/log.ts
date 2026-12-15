@@ -128,6 +128,21 @@ export function handOffEntry(key: string, title: string, summary: string): strin
   return `${key} ${title}: ready for review${line ? `: ${line}` : ""}`
 }
 
+// ---- an agent's own entries (`issue log`, DEV-12640, src/runner/agent-requests.ts)
+
+/** The kinds an agent may log. Its notes and decisions are its own; `done` is the runner's (from the
+ *  board's events, so nothing is reported twice), `meeting` is Jacob's and `summary` the lead's. */
+export const AGENT_ENTRIES = ["note", "decision"] as const satisfies readonly EntryKind[]
+export type AgentEntry = (typeof AGENT_ENTRIES)[number]
+
+/** The longest entry an agent may log. An entry is a line of the day, not a report: the detail goes
+ *  in its issue's thread, and the board would refuse past 10,000 characters as the runner's error. */
+export const AGENT_ENTRY_MAX = 2000
+
+/** An agent's entry, under its issue as the runner's are: `DEV-12 Message field: <its text>`, so the
+ *  day reads without looking the issue up. */
+export const agentEntry = (key: string, title: string, text: string) => `${key} ${title}: ${text.trim()}`
+
 // ---- the `log` command (src/log-main.ts)
 
 export const LOG_USAGE = [

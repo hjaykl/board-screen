@@ -212,12 +212,14 @@ test("the runner starts an assigned Todo issue whose blockers completed, and mar
   expect(store.labelled).toEqual([{ id: "15", set: { start: "failed" }, unset: [] }])
 })
 
-test("the brief teaches issue thread and issue new next to issue ready (DEV-1280)", () => {
+test("the brief teaches issue thread, issue new and issue log next to issue ready (DEV-1280, DEV-12640)", () => {
   const brief = workerBrief({ issue: { key: "DEV-1", title: "T", body: "" }, replies: [], blockers: [], worktree: null, cli: "/x/bin/issue" })
   expect(brief).toContain("`/x/bin/issue thread`")
   expect(brief).toContain('`/x/bin/issue new "title" --body "what and why"`')
   expect(brief).toContain("Backlog")
   expect(brief.indexOf("ready")).toBeLessThan(brief.indexOf("issue thread"))
+  expect(brief).toContain('`/x/bin/issue log "…"`')
+  expect(brief).toContain("(`--decision`)")
 })
 
 test("the brief says a waiting test run is queued, and not to pass --timeout by hand (DEV-13285)", () => {

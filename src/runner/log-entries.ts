@@ -7,9 +7,12 @@
 // An entry only tells: one the board doesn't take is the runner's error, and the step it came from
 // (completing the task, handing off) goes on. A runner whose config has no `log` (tests that don't
 // ask for one) logs nothing.
+//
+// An agent's own entries (`issue log`, DEV-12640) are posted here too (logEntryFor), but asked for:
+// one the board doesn't take is the agent's answer as well.
 
 import { BoardError } from "@vercel/board"
-import { dayOf, doneEntry, entryLabels, handOffEntry, type Landing } from "../log"
+import { dayOf, doneEntry, entryLabels, handOffEntry, type EntryKind, type Landing } from "../log"
 import type { Issue } from "../model"
 import { persist, whyOf, WriteError } from "../writes"
 import type { Ctx } from "./context"
@@ -44,14 +47,23 @@ function landingOf(replies: { kind: string | null; labels?: Record<string, strin
 }
 
 async function post(c: Ctx, issue: Issue, text: string, key: string) {
+  try {
+    await logEntryFor(c, issue, "done", text, "runner", key)
+  } catch (err) {
+    c.fail(`couldn't log ${issue.key} in today's log: ${whyOf(err)}`)
+  }
+}
+
+/** Posts an entry about `issue` in today's log, labelled `entry`, its project and `author`, once by
+ *  `key`. Throws the WriteError of a post the board didn't take. Needs the config's `log`. */
+export async function logEntryFor(c: Ctx, issue: Issue, entry: EntryKind, text: string, author: string, key: string) {
   const log = c.config.log!
   try {
-    await persist(() => c.store.logEntry(log.channel, dayOf(new Date()), text, entryLabels("done", c.projectOf(issue), "runner"), key), c.deps.waits)
+    await persist(() => c.store.logEntry(log.channel, dayOf(new Date()), text, entryLabels(entry, c.projectOf(issue), author), key), c.deps.waits)
     c.log(`logged ${issue.key} in today's log`)
   } catch (err) {
     // Its key was used: it was logged already, in words since changed (a title edited, a day turned).
-    if (usedKey(err)) return
-    c.fail(`couldn't log ${issue.key} in today's log: ${whyOf(err)}`)
+    if (!usedKey(err)) throw err
   }
 }
 

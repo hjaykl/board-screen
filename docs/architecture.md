@@ -51,8 +51,8 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **Self-update** | `src/update.ts`, `src/checkout.ts` | The runner runs from its own pinned checkout and moves itself to new code after a merge, on trial. |
 | **Local board** | `src/server/`, `src/server-main.ts`, `bin/board-server` | A machine that can't reach the lab's board keeps its own: @vercel/board over SQLite, on 127.0.0.1, its callers' secrets from the callers file. `bin/board-screen` starts it ([setup.md](setup.md)). |
 | **Setup** | `src/setup.ts`, `src/setup-main.ts`, `bin/board-setup` | A new machine's config, settings, secrets, board and first project; again, harmlessly, whenever. |
-| **Log** | `src/log.ts`, `Store.log*`, `src/log-export.ts`, `src/runner/log-export.ts`, `src/runner/log-entries.ts`, `bin/log`, `src/log-main.ts`, `src/ui/use-log.ts` | The daily log ([log.md](log.md)): a thread a day in the log channel, its entries, a day as Markdown (pure); the export of a day to a git repo, nightly by the runner; the runner's `done` entries from an issue done or handed off; `log`, Jacob's command for it, which posts to the board as him; `n` in the screen. |
-| **`issue`** | `bin/issue`, `src/issue-main.ts`, `src/issue-args.ts`, `src/issue-cmd.ts` | The board from a shell. An agent's own commands about its issue (`ready`, `thread`, `new`, `follow-up`; `runner start\|restart`) hold no board secret: they queue a request and wait for the answer. Jacob's (`list`, `show`, `next`, `new`, `edit`, `move`, `needs`, `cancel`, `reply`, `send`, `assign`, `resurrect`, `src/issue-cmd.ts`, DEV-334) read and write the board with the screen's credentials, through the screen's `Actions`, so each is the same change as its key ([agents.md](agents.md#jacobs-commands-on-any-issue)). |
+| **Log** | `src/log.ts`, `Store.log*`, `src/log-export.ts`, `src/runner/log-export.ts`, `src/runner/log-entries.ts`, `bin/log`, `src/log-main.ts`, `src/ui/use-log.ts` | The daily log ([log.md](log.md)): a thread a day in the log channel, its entries, a day as Markdown (pure); the export of a day to a git repo, nightly by the runner; the runner's `done` entries from an issue done or handed off, and an agent's own (`issue log`); `log`, Jacob's command for it, which posts to the board as him; `n` in the screen. |
+| **`issue`** | `bin/issue`, `src/issue-main.ts`, `src/issue-args.ts`, `src/issue-cmd.ts` | The board from a shell. An agent's own commands about its issue (`ready`, `thread`, `new`, `follow-up`, `log`; `runner start\|restart`) hold no board secret: they queue a request and wait for the answer. Jacob's (`list`, `show`, `next`, `new`, `edit`, `move`, `needs`, `cancel`, `reply`, `send`, `assign`, `resurrect`, `src/issue-cmd.ts`, DEV-334) read and write the board with the screen's credentials, through the screen's `Actions`, so each is the same change as its key ([agents.md](agents.md#jacobs-commands-on-any-issue)). |
 
 Pure modules decide and impure ones do: `model`, `todos`, `starting`, `stuck`, `turns`, `review`, `events`,
 `resurrect`, `leftover`, `thread`, `notes`, `approval`, `log` and `issue-args` take facts and return answers or text, and carry
@@ -142,7 +142,7 @@ issue; all of it can be deleted with the runner stopped.
 
 ```
 queue/*.json              requests, oldest first; deleted once handled
-answers/*.json            the runner's answer to `issue ready|thread|new|follow-up`; `issue` prints and deletes it
+answers/*.json            the runner's answer to `issue ready|thread|new|follow-up|log`; `issue` prints and deletes it
 runner.lock               the running runner's process id: one runner at a time
 runner.lock.break         held for a moment while a starter takes over a stale lock
 runner.json               its heartbeat and latest error
@@ -286,7 +286,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `store.test.ts` | the store's reads and writes, completing a task, the live feed, the log's days and entries; and that the fake board keeps the board's rules |
 | `agents.test.ts` | an agent's session file and live steps, from transcripts as Claude Code and pi write them |
 | `issue-cli.test.ts` | `bin/issue` as a process, against a runner over the fake board |
-| `log-cli.test.ts`, `log-export.test.ts`, `log-entries.test.ts` | `log` over the fake board, and the export with real git in a temporary folder; the runner's nightly export; its `done` entries from board events |
+| `log-cli.test.ts`, `log-export.test.ts`, `log-entries.test.ts`, `agent-log.test.ts` | `log` over the fake board, and the export with real git in a temporary folder; the runner's nightly export; its `done` entries from board events; an agent's own (`issue log`) |
 | `issue-cmd.test.ts` | Jacob's `issue` commands over the fake board, through `Actions`; a move to Done followed through a runner's look |
 | `writes.test.ts` | a write the board doesn't take: which are for good, trying again, taking a label back, and what the runner does |
 | `runner.test.ts` | turns, the queue, the lock, picking a Rex session. Runner tests drive a look with `look(rows, now)` (or take the agents with `see(rows)` and call one step), never the runner's privates |

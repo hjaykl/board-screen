@@ -36,6 +36,26 @@ that does the step again after a restart posts nothing twice. An entry only tell
 doesn't take is the runner's error, and completing the task or the hand-off goes on. A runner whose
 config has no `log` logs nothing (tests).
 
+## What agents log
+
+`issue log "…"` (DEV-12640) is an agent's way into the log: it has no board secret, so, like
+`issue new`, it asks the runner, which posts the entry in today's thread. The brief tells every agent
+about it, for what the board doesn't already say:
+
+```sh
+issue log "the old key stays: the board refuses a new one"     # a note
+issue log --decision "dropped the peek line: nobody reads it"   # a decision, with its reason
+issue log - < note.md                                           # from stdin
+```
+
+The entry is under its issue, as the runner's are (`DEV-12 Message field: <its text>`), labelled
+`entry=note|decision`, `author=<the agent's profile>` (the reviewer's, from the reviewer's pane) and
+the issue's `project`. Only those two kinds: `done` is the runner's, from the board's events,
+`meeting` is Jacob's and `summary` the lead's. An entry is at most 2,000 characters (the detail goes
+in the issue's thread). It is posted with the key `log:<request>`, so a request replayed after a
+restart is logged once. Agents only ever post: Jacob's entries are never edited. Asked outside an
+agent's pane or worktree, it can't tell the issue and says so (`log` is Jacob's).
+
 ## `n`, in the screen
 
 `n` from any view opens a field for an entry in today's log; the project on screen goes with it
@@ -55,7 +75,7 @@ log --export [2026-12-14]                    # write a day's Markdown to the exp
 
 `bin/log` (`src/log-main.ts`) posts as Jacob, straight to the board: it runs through `bin/board-screen`,
 which finds the board and his secret as `vb-as` does, so it needs no runner. It is Jacob's command,
-not the agents' (they have no board secret; `issue` is theirs). To have it in every shell, link it
+not the agents' (they have no board secret; `issue log` is theirs). To have it in every shell, link it
 onto the PATH (`ln -s ~/Dev/board-screen/bin/log ~/.bin/log`, in the dotfiles).
 
 ## The export
@@ -98,5 +118,5 @@ Both are optional: the channel is `log` unless it says, and with no `export` not
 ## Not built yet
 
 From the brief, still to come: the lead's evening
-`summary` (and Home showing its first line), agents posting their own entries, keepers promoting
+`summary` (and Home showing its first line), keepers promoting
 decisions to their projects' threads.

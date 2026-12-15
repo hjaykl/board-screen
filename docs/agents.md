@@ -229,7 +229,7 @@ issue stays In Progress. `issue` needs no board secret: it finds its issue from 
 through the queue, then waits a few seconds to say whether the runner did it (or that it is queued,
 when no runner runs).
 
-Those are an agent's own, about its issue (DEV-1280), and the brief teaches two more (a resurrected Done issue's agent also learns `issue follow-up`, above):
+Those are an agent's own, about its issue (DEV-1280), and the brief teaches three more (a resurrected Done issue's agent also learns `issue follow-up`, above):
 
 - **`issue thread [--since <id>]`** prints the issue's thread as Markdown: the issue, then each
   message under who wrote it (with `hand-off` or `review: approve` where it is one), when, and its
@@ -241,9 +241,14 @@ Those are an agent's own, about its issue (DEV-1280), and the brief teaches two 
   It goes to Backlog unless `--status todo`: agents propose, Jacob commits. Refused from an issue
   that's done or canceled.
 
-Both work from the reviewer's pane too (as the reviewer). The runner answers each (and `follow-up`) in
+- **`issue log "…" [--decision]`** adds an entry to today's daily log (DEV-12640): a note, or a
+  decision with its reason, under the issue, labelled with the agent as its author and the issue's
+  project. For what the board doesn't already say: hand-offs and landings are logged by the runner
+  ([log.md](log.md#what-agents-log)).
+
+All three work from the reviewer's pane too (as the reviewer). The runner answers each (and `follow-up`) in
 `<state>/answers/<id>.json`, which `issue` prints and deletes; it waits up to 30 s. With no runner,
-`thread` fails and `new` is queued (filed when it starts).
+`thread` fails and `new` and `log` are queued (done when it starts).
 
 ### Jacob's commands, on any issue
 

@@ -26,7 +26,8 @@
 //                                when the Rex server starts: it waits up to a minute for Rex to answer)
 //
 // Jacob's (DEV-334): list, show, next, new (outside an agent's worktree and pane), edit, move,
-// needs, cancel, reply, send, assign, resurrect, milestone, in src/issue-cmd.ts, through the screen's own
+// needs, cancel, reply, send, assign, resurrect, keeper, milestone, linear (an import from Linear,
+// which this process reads itself with the keychain's key, DEV-13111), in src/issue-cmd.ts, through the screen's own
 // Actions. These read and write the board as Jacob, with the screen's credentials (bin/issue finds
 // them as bin/board-screen does), and leave the runner what touches an agent, as the screen does.
 
@@ -34,6 +35,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, rmSync } from "node:fs"
 import { Actions, type Eyes } from "./actions"
 import { loadConfig } from "./config"
+import { Linear } from "./linear"
 import { parseLog, parseNew, parseThread } from "./issue-args"
 import { isJacobCommand, jacob, needsPanes, USAGE_JACOB, type JacobCommand } from "./issue-cmd"
 import { REVIEW_BLOCK, REX_BLOCK } from "./labels"
@@ -103,12 +105,13 @@ async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnTyp
     noPanes = watcher.error
   }
   const eyes: Eyes = { say: (why) => void said.push(why), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, moved) => watcher.startNote(i, moved), blocked: () => watcher.blocked() }
-  const r = await jacob(c, args.filter((a) => a !== "--json"), { store, actions: new Actions(store, eyes), eyes, config, said, noPanes, json, stdin: () => Bun.stdin.text() })
+  let linear: Linear | null = null
+  const r = await jacob(c, args.filter((a) => a !== "--json"), { store, actions: new Actions(store, eyes), eyes, config, said, noPanes, json, stdin: () => Bun.stdin.text(), linear: () => (linear ??= new Linear()) })
   store.stop()
   if (r.code === 0) console.log(r.out)
   else console.error(r.code === 2 || json ? r.out : `issue: ${r.out}`)
   // What touches an agent, or Done's clear-up, waits in the queue for the runner.
-  if (r.code === 0 && !["list", "show", "next", "todo"].includes(c) && runnerPid() === null) console.error("issue: the board's runner isn't running, so what it does next (starting, sending, clearing up) waits: `issue runner start` starts it")
+  if (r.code === 0 && !["list", "show", "next", "todo", "linear"].includes(c) && runnerPid() === null) console.error("issue: the board's runner isn't running, so what it does next (starting, sending, clearing up) waits: `issue runner start` starts it")
   process.exit(r.code)
 }
 

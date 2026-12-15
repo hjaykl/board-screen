@@ -54,7 +54,8 @@ it says; never a team's), and `export`, the folder each day is written to as Mar
 says).
 
 `branchPrefix` (none unless it says) goes in front of each new branch in a project with pull
-requests on (`prs`), where the team's convention wants one: `jacob/add-a-retry`. Branches in a
+requests on (`prs`), where the team's convention wants one: `jacob/add-a-retry`. Not in front of
+an imported issue's Linear branch name, which has the workspace's own prefix already. Branches in a
 project with them off stay `issue-<n>` ([board.md](board.md), the `branch` label).
 
 `linear` turns Linear on (DEV-13108, `src/linear.ts`): without it nothing reads Linear. `teams` maps
@@ -62,8 +63,8 @@ a Linear team's key (ENG, as its issues' keys start) to the board team its issue
 team's key or channel, and optionally a project there; `projects` maps a Linear project's name to a
 board project, which wins over the team's. Both may be empty (`"linear": {}`): Linear is on, and an
 issue lands in the default team. The API key isn't here: it is in the macOS keychain
-([setup.md](setup.md#linear)). The import and the look that use it are DEV-13111 and DEV-13125
-([the proposal](proposals/linear.md)).
+([setup.md](setup.md#linear)). `issue linear` imports one issue by it ([linear.md](linear.md));
+the look that follows imports in Linear is DEV-13125 ([the proposal](proposals/linear.md)).
 
 ## A new worktree's setup
 

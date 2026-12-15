@@ -245,7 +245,7 @@ export function Message({ id, who, agent, at, text, on }: { id: string; who: str
   )
 }
 
-const TONE: Record<Tone, string | undefined> = { good: t.working, bad: t.bad, warn: t.you, handOff: t.accent }
+const TONE: Record<Tone, string | undefined> = { good: t.working, bad: t.bad, warn: t.you, handOff: t.accent, info: t.dim }
 
 /** An event in a thread (src/events.ts): one line in its own colour, `✓ you approved · merged into
  *  main (3 commits) · 20:05`, with its longer text folded under it: `▸ findings: …`, enter (once

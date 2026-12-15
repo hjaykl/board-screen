@@ -303,24 +303,40 @@ export function titleSlug(title: string): string {
 
 /** The name a new issue's branch gets when its agent starts, by its project's rule
  *  (docs/proposals/pr-stage.md, "The board stays private"; DEV-12673). Pull requests off:
- *  issue-<n>, as before. On, the team sees the branch, so it never names the board's key: with a
- *  Linear key (`linear=ENG-482`), `eng-482-<slug>`, what Linear's "copy git branch name" makes and
+ *  issue-<n>, as before. On, the team sees the branch, so it never names the board's key: an issue
+ *  imported from Linear takes Linear's suggested name (`linearBranch`, its `linear.branch` label,
+ *  DEV-13111) as it is, user prefix and all, since that is the name Linear links to the issue;
+ *  else, with a Linear key (`linear=ENG-482`), `eng-482-<slug>`, what Linear's "copy git branch name" makes and
  *  which links the PR to the Linear issue; without, the slug alone. Either after the config's
  *  `branchPrefix` (`jacob/`), and `-2`, `-3` while `taken` says the name is a branch already
  *  (here, on the remote, or another issue's label). A board key in the title (`keys`, the config's
  *  teams': `DEV-31`, any case) is left out of the slug, or "Fix what DEV-31 broke" would put it in
  *  the branch. A title with no letters or digits left names it `change`. */
-export function branchName(o: { id: string; title: string; prs: boolean; linear?: string | null; prefix?: string | null; keys?: string[] }, taken: (name: string) => boolean = () => false): string {
+export function branchName(o: { id: string; title: string; prs: boolean; linear?: string | null; linearBranch?: string | null; prefix?: string | null; keys?: string[] }, taken: (name: string) => boolean = () => false): string {
   if (!o.prs) return issueBranch(o.id)
+  const free = (name: string) => {
+    for (let n = 1; ; n++) {
+      const it = n === 1 ? name : `${name}-${n}`
+      if (!taken(it)) return it
+    }
+  }
+  const linear = o.linearBranch?.trim()
+  if (linear && isBranchName(linear)) return free(linear)
   const key = o.linear?.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
   const keys = (o.keys ?? []).filter(Boolean).map((k) => k.replace(/[^A-Za-z0-9]/g, ""))
   const title = keys.length ? o.title.replace(new RegExp(`(?<![A-Za-z0-9])(?:${keys.join("|")})-\\d+(?![A-Za-z0-9])`, "gi"), " ") : o.title
   const words = [key, titleSlug(title)].filter(Boolean).join("-") || "change"
-  const name = `${o.prefix ?? ""}${words}`
-  for (let n = 1; ; n++) {
-    const it = n === 1 ? name : `${name}-${n}`
-    if (!taken(it)) return it
-  }
+  return free(`${o.prefix ?? ""}${words}`)
+}
+
+/** Whether git takes `name` as a branch's name (git check-ref-format's rules, without asking git):
+ *  no space, control character or any of ~^:?*[\, no `..`, `@{` or `//`, no part starting with `.`
+ *  or ending `.lock`, not starting with `-` or ending with `/` or `.`, and not `@`. Linear's suggested
+ *  name always is one; this is for one that isn't, which branchName passes over. */
+export function isBranchName(name: string): boolean {
+  if (!name || name === "@" || name.startsWith("-") || name.endsWith("/") || name.endsWith(".")) return false
+  if (/[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{|\/\//.test(name)) return false
+  return name.split("/").every((part) => part && !part.startsWith(".") && !part.endsWith(".lock"))
 }
 
 /** A profile as the screen describes it: its harness, then its model and effort when it names

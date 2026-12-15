@@ -1,0 +1,96 @@
+# Linear
+
+Issues come from Linear onto the board **one at a time, when Jacob says so** (DEV-12679's
+[proposal](proposals/linear.md), sections 2, 3 and 5; built in DEV-13111). The board reads Linear
+and writes nothing to it: the team's Linear moves through Linear's own GitHub integration, from the
+PR's title and branch.
+
+Linear is on where the config has a `linear` entry ([config.md](config.md)) and the keychain holds a
+read-only key ([setup.md](setup.md#linear)). The reads are `src/linear.ts`
+([architecture.md](architecture.md#what-it-needs-from-linear)).
+
+## Importing one
+
+```sh
+issue linear ENG-482            # or its Linear link, or its branch's name (jacob/eng-482-fix-checkout)
+issue linear ENG-482 --status todo --project checkout
+issue linear ENG-482 --with-subs
+```
+
+`issue linear <key | link | branch> [--team DEV] [--project p] [--parent DEV-n] [--status
+backlog|todo] [--with-subs] [--yes]` (`src/issue-cmd.ts`), through `Actions.importLinear`
+(`src/actions.ts`), which the screen's key calls too (DEV-13114). It reads the issue first, so a
+Linear that can't be read (no key, no such issue, a key that can't see its team) changes nothing.
+
+It makes a board issue (`src/linear-import.ts`):
+
+- **Where**: Backlog, unless `--status todo`. Its team: `--team`, else the config's map for the
+  Linear team (`ENG` → `DEV`), else the first team. Its project: `--project`, else the config's for
+  the Linear project, else the Linear team's, else none.
+- **Its text**: Linear's title; its description, as Linear's Markdown; then a last line `From Linear:
+  ENG-482 · <url>`. A description too long for the board's 10,000 characters is cut with `…` before
+  that line: the link is the way to the rest. Linear's labels, priority, estimate and cycle aren't
+  copied.
+- **Its labels**: `linear=ENG-482`, `linear.id=<UUID>` (which never changes, even when the issue moves
+  team), `linear.branch=<Linear's suggested branch name>` (left off when git wouldn't take it as a
+  branch). The table is in [board.md](board.md).
+- **One write**: a single `createIssue` with the idempotency key `linear:<uuid>`, so a crash between
+  reading Linear and the board can't make two.
+- **The discussion so far**: then the issue's comments, as one event in its thread, `◇ 4 comments in
+  Linear before import`, each comment (oldest first, who and when) folded under it, cut to fit with
+  `…` and the link; keyed `linear:<board issue ID>:before`. None with no comments.
+- **Then `linear.at`**, last: the newest time the import read (the issue's `updatedAt`, or its newest
+  comment's `createdAt`). The look (DEV-13125) takes what's newer as new.
+
+Every event key names the board issue (`linear:<board issue ID>:…`), not only Linear's: the board
+refuses a key already used in another thread (`duplicate_id`, final), and a follow-up is another
+thread about the same Linear issue.
+
+### Twice
+
+- **An open board issue labelled `linear.id=<uuid>`** is shown, not made again: `ENG-482 is DEV-40
+  already`. If it has no `linear.at` (an import that stopped before its comments), the import finishes
+  it first: the comments' event, keyed, then `linear.at`. When that key hands back an event posted
+  before the stop, `linear.at` is that event's time at most, so comments made since come with the look.
+- **A Done or canceled one** is a question: `ENG-482 was imported as DEV-40, which is done: make a
+  follow-up of it?`; `--yes` answers yes. A board issue can't reopen, so it is a new issue labelled
+  `follows=<the closed one's ID>`, with its own key `linear:<uuid>:after:<the closed one's ID>`: the
+  board keeps a key for good and hands back the post it first made, which would be the closed issue.
+
+### Levels
+
+- **A Linear sub-issue whose parent is on the board** (an open issue with the parent's `linear.id`)
+  becomes its board sub-issue: its parent's team, project and repo, landing on its parent's branch.
+  `--parent DEV-n` puts it under a board issue of Jacob's choosing instead.
+- **One whose parent isn't** is an issue of its own, its description naming the parent (`A sub-issue
+  of ENG-480 in Linear: …`).
+- **An issue with sub-issues** lists them (and which are on the board already); `--with-subs` imports
+  those that aren't as its board sub-issues. One level: theirs are listed in turn.
+- **Blocked by**: a Linear `blocks` relation between issues both on the board becomes `needs`, at
+  import only: the new issue waits on its blockers there, and what it blocks there waits on it (when
+  the board takes it: a claimed task's needs can't change, and the output says so). Linear's relations
+  change freely afterwards and aren't followed.
+
+A Linear project, or an issue that is really a project here, is Jacob's to make by hand
+([the proposal](proposals/linear.md#3-how-a-linear-issue-maps-to-a-board-level)).
+
+## By hand
+
+`issue edit DEV-n --linear ENG-482` ties an existing issue to a Linear issue: it reads it as an import
+does, sets `linear`, `linear.id` and `linear.branch`, takes off `linear.gone`, and brings the
+comments so far as an import's do (then `linear.at`). Tied to another Linear issue before, its
+`linear.at` goes first. Refused when another open issue has that Linear issue already.
+
+## The branch
+
+With pull requests on, an issue's branch is named when its agent starts (DEV-12673, `branchName` in
+`src/model.ts`): `linear.branch` as it is, when it has one (Linear's name already has the workspace's
+prefix, so the config's `branchPrefix` isn't added), with `-2` when taken; else `eng-482-<slug>`
+from `linear=`; else the slug. A sub-issue keeps the rule: its own branch, started from its parent's,
+landing there. With pull requests off it is `issue-<n>` whatever the labels say.
+
+## Not yet
+
+The look, which follows each open import in Linear every 5 minutes and brings comments and changes in
+as events (canceled, done and reassigned as questions in Needs you), is DEV-13125. The screen's `I`
+is DEV-13114.

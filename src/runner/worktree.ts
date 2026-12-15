@@ -10,7 +10,7 @@ import { stateDir } from "../requests"
 import { whyOf } from "../writes"
 import * as worktrees from "../worktrees"
 import { waitsForYou, type Ctx } from "./context"
-import { AUTHOR, BRANCH, KIND, KINDS, LINEAR } from "../labels"
+import { AUTHOR, BRANCH, KIND, KINDS, LINEAR, LINEAR_BRANCH } from "../labels"
 
 /** The issue's worktree (null when `repo` isn't a git checkout), made if need be. With pull requests
  *  on, a new one starts from the remote's main (origin/main), fetched first unless it starts from
@@ -58,7 +58,8 @@ async function fetched(c: Ctx, repo: string) {
 
 /** The branch a new agent on the issue works on (DEV-12673): its `branch` label when it has one, so
  *  a branch is named once and renaming the issue doesn't rename it; else named by its project's rule
- *  (branchName: issue-<n> with pull requests off, a slug of its title with them on, a sub-issue by
+ *  (branchName: issue-<n> with pull requests off; with them on, Linear's suggested name when it was
+ *  imported from Linear, else a slug of its title; a sub-issue by
  *  its own project's or its parent's) and labelled before anything is made on it, so a runner
  *  stopped between the two doesn't find its own branch taken and name it again with -2. Another
  *  issue's label counts as taken, as a branch does: several agents start in one look, and two titles
@@ -83,7 +84,7 @@ async function nameBranch(c: Ctx, issue: Issue, repo: string): Promise<string> {
     const b = other.id === issue.id ? null : c.store.labelOf(other.id, BRANCH)
     if (b) taken.add(b)
   }
-  const name = branchName({ id: issue.id, title: issue.title, prs, linear: c.store.labelOf(issue.id, LINEAR), prefix: c.config.branchPrefix, keys: c.store.teams.map((t) => t.key) }, (n) => taken.has(n))
+  const name = branchName({ id: issue.id, title: issue.title, prs, linear: c.store.labelOf(issue.id, LINEAR), linearBranch: c.store.labelOf(issue.id, LINEAR_BRANCH), prefix: c.config.branchPrefix, keys: c.store.teams.map((t) => t.key) }, (n) => taken.has(n))
   await c.label(issue.id, { [BRANCH]: name })
   return name
 }

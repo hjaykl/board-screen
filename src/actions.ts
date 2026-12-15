@@ -1,6 +1,6 @@
 // Jacob's actions (DEV-10480, out of src/watch.ts): assign, move, what an issue waits on, a new
 // issue, edit, cancel, approve, message, ask for changes, ask for a review, resurrect, a /command, go
-// to an agent's tab, open the diff, ask the keeper for a project's update. Each writes his own change to the board and, for anything that
+// to an agent's tab, open the diff, ask the keeper for a project's update, import from Linear. Each writes his own change to the board and, for anything that
 // touches an agent, queues a request the runner does (src/requests.ts). The screen's keys call them,
 // and so does `issue` (src/issue-cmd.ts, DEV-334), so a change made from a shell is the same change
 // as the key's: a move to Done completes the task and clears up, as `>` does. What they need to know
@@ -13,7 +13,10 @@ import { join } from "node:path"
 import { focus, mySession, hasTab, type AgentRow } from "./agents"
 import { verdictMark } from "./events"
 import { forAgent } from "./field"
+import type { LinearConfig } from "./config"
 import { answered } from "./leftover"
+import { LinearError, type Linear, type LinearIssue } from "./linear"
+import { beforeText, importPlace, importText, linearAt, linearLabels, parentLine } from "./linear-import"
 import { andList, cantMove, hisReview, inLoop, inOrder, milestoneRows, milestoneSlug, parentCantMove, projectOf, reorder, repoOf, subIssues, type Issue, type Milestone, type MilestoneRow, type Status, type Team } from "./model"
 import { enqueue } from "./requests"
 import { keeperWrites } from "./keeper"
@@ -23,7 +26,7 @@ import type { Store } from "./store"
 import { todoDoneText, todoWaiters, type Todo } from "./todos"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
-import { AGENT, APPROVED_HEAD, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KEEPER_AT, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, MILESTONE, ORDER, PARENT, TARGET, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+import { AGENT, APPROVED_HEAD, APPROVED_LABELS, BRANCH, BY, FOLLOWED, FOLLOWS, LINEAR_AT, LINEAR_BRANCH, LINEAR_GONE, LINEAR_ID, KEEPER_AT, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, MILESTONE, ORDER, PARENT, TARGET, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
 
 /** What Actions asks of whoever watches the agents' panes, and where it says what went wrong: the
  *  screen's Watcher (src/watch.ts), or `issue`'s one look (src/issue-main.ts), which prints it. */
@@ -237,13 +240,156 @@ export class Actions {
    *  branch is), its project coming from the parent, waiting in Backlog with a Backlog parent. A done
    *  or canceled parent takes none (noSubIssue). `needs`: task IDs it waits on. Throws a WriteError
    *  when the board doesn't take it. */
-  async create(title: string, o: { team: Team; labels?: Record<string, string>; parent?: Issue | null; needs?: string[] }): Promise<Issue> {
+  async create(title: string, o: { team: Team; labels?: Record<string, string>; parent?: Issue | null; needs?: string[]; key?: string }): Promise<Issue> {
     const p = o.parent
     const why = p ? noSubIssue(p) : null
     if (why) throw new Error(why)
     const repo = p ? repoOf(p, new Map(this.store.issues().map((i) => [i.id, i]))) : null
     const labels = p ? { ...o.labels, [PARENT]: p.id, ...(repo ? { [REPO]: repo } : {}), ...(p.status === "backlog" ? { [STATUS]: "backlog" } : {}) } : (o.labels ?? {})
-    return this.store.createIssue(p ? p.team : o.team, title, labels, o.needs?.length ? { needs: o.needs } : {})
+    return this.store.createIssue(p ? p.team : o.team, title, labels, { ...(o.needs?.length ? { needs: o.needs } : {}), ...(o.key ? { key: o.key } : {}) })
+  }
+
+  /** Imports one Linear issue (`issue linear`, and the screen's key, DEV-13114; DEV-13111 from
+   *  DEV-12679's proposal, docs/proposals/linear.md sections 2, 3 and 5). `ref`: its key, link or
+   *  UUID, or a branch name with its key in it. It is read first, so a Linear that can't be read
+   *  changes nothing on the board. What it does is importIssue's. */
+  async importLinear(ref: string, o: ImportOptions): Promise<Imported> {
+    const li = await readLinear(o.linear, ref)
+    return "refused" in li ? li : this.importIssue(li, o)
+  }
+
+  /** Imports a Linear issue already read. Into Backlog unless `o.status`, with its text and labels
+   *  (src/linear-import.ts), in the team and project `o` or the config says, by one createIssue keyed
+   *  `linear:<uuid>`, so a retry after a crash makes one. Then the comments so far, as one event keyed
+   *  under the board issue, and only then `linear.at` (finishImport), so an issue with `linear.id` and
+   *  no `linear.at` is an import that stopped and is finished by the next.
+   *  - An open board issue labelled with its `linear.id` is shown, not made again (and finished first
+   *    if it stopped). A Done or canceled one is a question (`o.yes` answers it): a follow-up, labelled
+   *    follows=<it>, keyed `linear:<uuid>:after:<its ID>`, since the board keeps a key for good and
+   *    hands back the post it first made, the closed issue.
+   *  - Its Linear parent on the board as an open issue: a sub-issue of it, in its team and project (`o.parent` wins). Not: an
+   *    issue of its own, whose text names its Linear parent.
+   *  - Its blockers on the board are what it waits on, and what it blocks there waits on it: at import
+   *    only, since Linear's relations change freely and the board's needs can't once claimed.
+   *  - Its sub-issues are listed, or with `o.withSubs` imported as its board sub-issues. */
+  async importIssue(li: LinearIssue, o: ImportOptions): Promise<Imported> {
+    const tied = this.linearIssues(li.id)
+    const open = tied.find((i) => i.status !== "done" && i.status !== "canceled")
+    const notes: string[] = []
+    if (open) {
+      const finished = await this.finishImport(open, li)
+      if (finished !== null && typeof finished === "object") return finished
+      if (finished) notes.push(finished)
+      if (o.withSubs) notes.push(...(await this.importSubs(li, o)))
+      else notes.push(...this.subsNote(li))
+      return { issue: open, made: false, text: [`${li.identifier} is ${open.key} already: ${open.title} (${STATUS_NAMES[open.status]})`, ...notes].join("\n") }
+    }
+    const closed = tied.at(-1) ?? null
+    if (closed && !o.yes) return { question: `${li.identifier} was imported as ${closed.key}, which is ${closed.status === "done" ? "done" : "canceled"}: make a follow-up of it?` }
+    const place = importPlace(li, o.config, { ...(o.team ? { team: o.team } : {}), ...(o.project ? { project: o.project } : {}) })
+    if (typeof place === "string") return { refused: place }
+    const linearParent = li.parent ? (this.linearIssues(li.parent.id).find((i) => i.status !== "done" && i.status !== "canceled") ?? null) : null
+    const parent = o.parent ?? linearParent
+    const why = parent ? noSubIssue(parent) : null
+    if (why) return { refused: why }
+    const onBoard = (uuids: string[]) => uuids.flatMap((u) => this.linearIssues(u).filter((i) => i.status !== "canceled").slice(-1))
+    const needs = onBoard(li.blockedBy).map((i) => i.id)
+    const text = importText(li, li.parent && li.parent.id !== (parent && this.store.labelOf(parent.id, LINEAR_ID)) ? parentLine(li.parent) : null)
+    const labels = { [STATUS]: o.status ?? "backlog", ...(place.project && !parent ? { [PROJECT]: place.project } : {}), ...linearLabels(li), ...(closed ? { [FOLLOWS]: closed.id } : {}) }
+    let made: Issue
+    try {
+      made = await this.create(text, { team: place.team, labels, parent, needs, key: closed ? `linear:${li.id}:after:${closed.id}` : `linear:${li.id}` })
+    } catch (err) {
+      return { refused: `${li.identifier} isn't imported: ${whyOf(err)}` }
+    }
+    for (const b of onBoard(li.blocks).filter((i) => i.status !== "done" && !i.needs.includes(made.id))) {
+      const no = await this.store.setNeeds(b.id, [...b.needs, made.id])
+      notes.push(no ? `${b.key} is blocked by it in Linear, but couldn't wait on it here: ${no}` : `${b.key} waits on it, as in Linear`)
+    }
+    const finished = await this.finishImport(made, li)
+    if (finished !== null && typeof finished === "object") return { refused: `${li.identifier} is ${made.key}, but ${finished.refused}: importing it again finishes it` }
+    if (finished) notes.unshift(finished)
+    if (o.withSubs) notes.push(...(await this.importSubs(li, o)))
+    else notes.push(...this.subsNote(li))
+    const now = this.store.find(made.id) ?? made
+    const where = [STATUS_NAMES[now.status], ...(now.project ? [`project ${now.project}`] : []), ...(parent ? [`a sub-issue of ${parent.key}`] : []), ...(closed ? [`a follow-up of ${closed.key}`] : []), ...(needs.length ? [`waits on ${andList(needs.map((n) => this.store.keyOf(n)))}`] : [])]
+    return { issue: now, made: true, text: [`made ${now.key} from ${li.identifier}: ${now.title} (${where.join(", ")})`, ...notes].join("\n") }
+  }
+
+  /** Ties an issue to a Linear issue by hand (`issue edit --linear`): reads it as an import does, sets
+   *  its labels, and takes off `linear.gone` so the look asks for it again. Tied to another Linear
+   *  issue before, the time read goes with it; then the comments so far come in as an import's do
+   *  (finishImport). Refused when another open issue is that Linear issue's already. */
+  async linkLinear(issue: Issue, ref: string, linear: LinearReader): Promise<Outcome> {
+    const li = await readLinear(linear, ref)
+    if ("refused" in li) return li
+    const other = this.linearIssues(li.id).find((i) => i.id !== issue.id && i.status !== "done" && i.status !== "canceled")
+    if (other) return { refused: `${li.identifier} is ${other.key}'s already` }
+    const labels = linearLabels(li)
+    const moved = this.store.labelOf(issue.id, LINEAR_ID) !== li.id
+    try {
+      await this.store.label(issue.id, labels, [LINEAR_GONE, ...(labels[LINEAR_BRANCH] ? [] : [LINEAR_BRANCH]), ...(moved ? [LINEAR_AT] : [])])
+    } catch (err) {
+      return { refused: `${issue.key} isn't tied to ${li.identifier}: ${whyOf(err)}` }
+    }
+    const finished = await this.finishImport(this.store.find(issue.id) ?? issue, li)
+    if (finished !== null && typeof finished === "object") return { refused: `${issue.key} is tied to ${li.identifier}, but ${finished.refused}: \`issue edit ${issue.key} --linear ${li.identifier}\` again finishes it` }
+    return { text: `${issue.key} is ${li.identifier} in Linear${finished ? `; ${finished}` : ""}` }
+  }
+
+  /** The issues labelled with a Linear issue's UUID, oldest first. */
+  private linearIssues(uuid: string): Issue[] {
+    return this.store.issues().filter((i) => this.store.labelOf(i.id, LINEAR_ID) === uuid)
+  }
+
+  /** Finishes an import: an issue with no `linear.at` gets the comments so far, as one event keyed
+   *  `linear:<its ID>:before`, then `linear.at`, the newest time read. When the key hands back an event
+   *  posted before (an import that stopped after it, with comments added since), `linear.at` is that
+   *  event's time at most, so the look brings what came after. Null when there was nothing to finish;
+   *  else what it did, or why it couldn't. */
+  private async finishImport(issue: Issue, li: LinearIssue): Promise<string | null | { refused: string }> {
+    if (this.store.labelOf(issue.id, LINEAR_AT)) return null
+    let at = linearAt(li)
+    const text = beforeText(li)
+    if (text) {
+      try {
+        const m = await this.store.reply(issue.id, text, { [KIND]: KINDS.linear }, `linear:${issue.id}:before`)
+        if (m.text !== text && Date.parse(m.createdAt) < Date.parse(at)) at = m.createdAt
+      } catch (err) {
+        return { refused: `its comments from Linear didn't go in its thread: ${whyOf(err)}` }
+      }
+    }
+    try {
+      await this.store.label(issue.id, { [LINEAR_AT]: at })
+    } catch (err) {
+      return { refused: `couldn't note what was read from Linear: ${whyOf(err)}` }
+    }
+    const n = li.comments.length
+    return n ? `${n} comment${n === 1 ? "" : "s"} from Linear in its thread` : null
+  }
+
+  /** What an import says of the issue's Linear sub-issues: which, which are on the board, and that
+   *  --with-subs brings the rest. */
+  private subsNote(li: LinearIssue): string[] {
+    if (!li.children.length) return []
+    const kids = li.children.map((k) => {
+      const on = this.linearIssues(k.id).at(-1)
+      return `${k.identifier} ${k.title}${on ? ` (${on.key})` : ""}`
+    })
+    const left = li.children.filter((k) => !this.linearIssues(k.id).length).length
+    return [`${li.identifier} has ${li.children.length} sub-issue${li.children.length === 1 ? "" : "s"} in Linear: ${kids.join("; ")}${left ? `; --with-subs imports ${left === li.children.length ? "them" : "the rest"} as its sub-issues` : ""}`]
+  }
+
+  /** Imports each Linear sub-issue of `li` not on the board yet, as a board sub-issue of its import
+   *  (it finds its parent by `linear.id`); one level: theirs are listed. What each import said. */
+  private async importSubs(li: LinearIssue, o: ImportOptions): Promise<string[]> {
+    const out: string[] = []
+    for (const k of li.children) {
+      if (this.linearIssues(k.id).some((i) => i.status !== "done" && i.status !== "canceled")) continue
+      const r = await this.importLinear(k.id, { ...o, parent: undefined, withSubs: false, yes: false })
+      out.push("refused" in r ? `${k.identifier}: ${r.refused}` : "question" in r ? `${k.identifier} isn't imported: ${r.question.replace(/: make a follow-up of it\?$/, "")}` : r.text)
+    }
+    return out
   }
 
   /** Changes an issue (`issue edit`): its title or description (its task's text, the first line the
@@ -286,7 +432,7 @@ export class Actions {
         return { refused: `${issue.key}${texted ? "'s text changed, but" : ""} its labels didn't change: ${whyOf(err)}` }
       }
     }
-    return said.length ? { text: `${issue.key}: ${said.join(", ")}` } : { refused: "nothing to change: give --title, --body, --project, --repo or --parent" }
+    return said.length ? { text: `${issue.key}: ${said.join(", ")}` } : { refused: "nothing to change: give --title, --body, --project, --repo, --parent or --linear" }
   }
 
   /** Cancels an issue (`issue cancel`): its task is canceled, so it never completes, and what waits on
@@ -645,6 +791,28 @@ const milestoneText = (name: string, doneWhen: string) => (doneWhen ? `${name}\n
 
 /** Whether `s` is a date as a target takes it, 2026-12-20, and a real one. */
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s)
+
+/** What importing from Linear needs: the reads (src/linear.ts's Linear, or a test's over a fake API)
+ *  and the config's teams and Linear map. `team`, `project`, `parent`, `status`: as `issue new` takes
+ *  them, over the config's map. `withSubs`: bring its sub-issues as board sub-issues. `yes`: make a
+ *  follow-up when its import is Done or canceled. */
+export type ImportOptions = { linear: LinearReader; config: { teams: Team[]; linear?: LinearConfig }; team?: string; project?: string; parent?: Issue; status?: "backlog" | "todo"; withSubs?: boolean; yes?: boolean }
+export type LinearReader = Pick<Linear, "issue">
+
+/** What came of an import: the issue made, or the one it is already (`made` false), with what to say;
+ *  a question (its import is closed: a follow-up?); or why nothing was made. */
+export type Imported = { issue: Issue; made: boolean; text: string } | { question: string } | { refused: string }
+
+/** The Linear issue `ref` names, or why it can't be read, as Jacob reads it. */
+async function readLinear(linear: LinearReader, ref: string): Promise<LinearIssue | { refused: string }> {
+  try {
+    return await linear.issue(ref)
+  } catch (err) {
+    return { refused: err instanceof LinearError ? err.message : `couldn't read it from Linear: ${(err as Error).message}` }
+  }
+}
+
+const STATUS_NAMES: Record<Status, string> = { backlog: "Backlog", todo: "Todo", progress: "In Progress", review: "In Review", done: "Done", canceled: "Canceled" }
 
 /** Why `of` can't take a sub-issue, or null when it can: a done or canceled issue's work is over,
  *  so more is a follow-up issue (C, `issue new --parent`). */

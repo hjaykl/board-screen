@@ -23,6 +23,7 @@ export type FakeIssue = {
   createdAt: string
   updatedAt: string
   history?: FakeHistory[]
+  blocks?: string[] // the UUIDs of the issues it blocks
 }
 export type FakeComment = { id: string; issueId: string; body: string; createdAt: string; user?: FakeUser | null }
 export type Call = { name: string; variables: Record<string, any>; auth: string | null }
@@ -72,11 +73,15 @@ export class FakeLinearApi {
     }
     switch (name) {
       case "LinearIssue":
-        return one(v.id, (i) => ({ ...this.node(i), description: i.description ?? null, url: `https://linear.app/acme/issue/${i.identifier}/x`, branchName: i.branchName ?? "", parent: i.parent ? this.ref(find(i.parent)!) : null, team: i.team ?? TEAM, project: i.project ?? null, updatedAt: i.updatedAt, comments: this.commentsOf(i.id, null), children: this.childrenOf(i.id, null) }))
+        return one(v.id, (i) => ({ ...this.node(i), description: i.description ?? null, url: `https://linear.app/acme/issue/${i.identifier}/x`, branchName: i.branchName ?? "", parent: i.parent ? this.ref(find(i.parent)!) : null, team: i.team ?? TEAM, project: i.project ?? null, updatedAt: i.updatedAt, comments: this.commentsOf(i.id, null), children: this.childrenOf(i.id, null), relations: this.relationsOf(i.id, null), inverseRelations: this.inverseOf(i.id, null) }))
       case "LinearIssueComments":
         return one(v.id, (i) => ({ comments: this.commentsOf(i.id, v.after) }))
       case "LinearIssueChildren":
         return one(v.id, (i) => ({ children: this.childrenOf(i.id, v.after) }))
+      case "LinearIssueRelations":
+        return one(v.id, (i) => ({ relations: this.relationsOf(i.id, v.after) }))
+      case "LinearIssueInverseRelations":
+        return one(v.id, (i) => ({ inverseRelations: this.inverseOf(i.id, v.after) }))
       case "LinearHistory":
         return one(v.id, (i) => ({ history: page(newest(i.history ?? [], "updatedAt"), v.after, 10) }))
       case "LinearLook": {
@@ -96,6 +101,8 @@ export class FakeLinearApi {
   private node = (i: FakeIssue) => ({ id: i.id, identifier: i.identifier, title: i.title, state: i.state, assignee: i.assignee ?? null })
   private ref = (i: FakeIssue) => ({ id: i.id, identifier: i.identifier, title: i.title, state: i.state })
   private commentsOf = (id: string, after: string | null) => page(newest(this.comments.filter((c) => c.issueId === id), "createdAt"), after, 50, comment)
+  private relationsOf = (id: string, after: string | null) => page((this.issues.find((i) => i.id === id)?.blocks ?? []).map((to) => ({ id: `rel-${id}-${to}`, type: "blocks", issue: { id }, relatedIssue: { id: to } })), after, 50)
+  private inverseOf = (id: string, after: string | null) => page(this.issues.filter((i) => i.blocks?.includes(id)).map((b) => ({ id: `rel-${b.id}-${id}`, type: "blocks", issue: { id: b.id }, relatedIssue: { id } })), after, 50)
   private childrenOf = (id: string, after: string | null) => page(newest(this.issues.filter((i) => i.parent === id), "createdAt"), after, 50, this.ref)
 }
 

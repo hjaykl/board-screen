@@ -1,6 +1,7 @@
 # Proposal: Linear onto the board (DEV-12679)
 
-Status: **proposed** (2026-12-15), not built. An exploration Jacob asked for: "how issues get from
+Status: **proposed** (2026-12-15). Built so far: the reads (DEV-13108) and importing one issue
+(DEV-13111, [linear.md](../linear.md)). An exploration Jacob asked for: "how issues get from
 Linear onto the board hasn't been discussed; explore it, don't build it". It answers
 [Open: Linear onto the board](pr-stage.md#open-linear-onto-the-board) in the PR proposal, and the
 board-design brief's "Linear sync" and its Open 4 ("what flows to and from Linear, and when"). The

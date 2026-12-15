@@ -11,7 +11,7 @@
 //
 // What this module keeps to:
 // - `issue(ref)` takes the identifier (ENG-482), a Linear link, or the UUID, and reads every page of
-//   the issue's comments and children.
+//   the issue's comments, children and relations.
 // - `look(ids, since)` reads the issues it is given as a filtered list, `issues(filter: { id: { in }
 //   })`, never as aliased `issue(id:)` calls: `issue` is non-null in Linear's schema, so one issue that
 //   can't be read (deleted, or out of the key's teams) would null the whole answer. Each issue's
@@ -65,6 +65,10 @@ export type LinearIssue = {
   project: { id: string; name: string } | null
   updatedAt: string
   comments: LinearComment[]
+  /** The issues that block it and that it blocks (Linear's `blocks` relations), by UUID: what an
+   *  import turns into the board's needs between issues both on it (DEV-13111). */
+  blockedBy: string[]
+  blocks: string[]
 }
 
 /** One entry of an issue's history: who, when, and what changed, from and to. */
@@ -123,12 +127,15 @@ const STATE = "id name type"
 const TEAM = "id key name"
 const COMMENT = `id body createdAt user { ${PERSON} } botActor { id name }`
 const REF = `id identifier title state { ${STATE} }`
+const RELATION = "id type relatedIssue { id } issue { id }"
 const HISTORY = `id createdAt updatedAt actor { ${PERSON} } botActor { id name } fromState { ${STATE} } toState { ${STATE} } fromAssignee { ${PERSON} } toAssignee { ${PERSON} } fromTitle toTitle fromTeam { ${TEAM} } toTeam { ${TEAM} } updatedDescription`
 
 const QUERIES = {
-  LinearIssue: `query LinearIssue($id: String!) { issue(id: $id) { id identifier title description url branchName state { ${STATE} } assignee { ${PERSON} } parent { ${REF} } team { ${TEAM} } project { id name } updatedAt comments(first: 50) { nodes { ${COMMENT} } ${PAGE} } children(first: 50) { nodes { ${REF} } ${PAGE} } } }`,
+  LinearIssue: `query LinearIssue($id: String!) { issue(id: $id) { id identifier title description url branchName state { ${STATE} } assignee { ${PERSON} } parent { ${REF} } team { ${TEAM} } project { id name } updatedAt comments(first: 50) { nodes { ${COMMENT} } ${PAGE} } children(first: 50) { nodes { ${REF} } ${PAGE} } relations(first: 50) { nodes { ${RELATION} } ${PAGE} } inverseRelations(first: 50) { nodes { ${RELATION} } ${PAGE} } } }`,
   LinearIssueComments: `query LinearIssueComments($id: String!, $after: String) { issue(id: $id) { comments(first: 50, after: $after) { nodes { ${COMMENT} } ${PAGE} } } }`,
   LinearIssueChildren: `query LinearIssueChildren($id: String!, $after: String) { issue(id: $id) { children(first: 50, after: $after) { nodes { ${REF} } ${PAGE} } } }`,
+  LinearIssueRelations: `query LinearIssueRelations($id: String!, $after: String) { issue(id: $id) { relations(first: 50, after: $after) { nodes { ${RELATION} } ${PAGE} } } }`,
+  LinearIssueInverseRelations: `query LinearIssueInverseRelations($id: String!, $after: String) { issue(id: $id) { inverseRelations(first: 50, after: $after) { nodes { ${RELATION} } ${PAGE} } } }`,
   LinearLook: `query LinearLook($ids: [ID!], $after: String) { issues(filter: { id: { in: $ids } }, first: 50, after: $after) { nodes { id identifier state { ${STATE} } assignee { ${PERSON} } history(first: 10, orderBy: updatedAt) { nodes { ${HISTORY} } ${PAGE} } } ${PAGE} } }`,
   LinearHistory: `query LinearHistory($id: String!, $after: String) { issue(id: $id) { history(first: 10, orderBy: updatedAt, after: $after) { nodes { ${HISTORY} } ${PAGE} } } }`,
   LinearComments: `query LinearComments($ids: [ID!], $since: DateTimeOrDuration, $after: String) { comments(filter: { issue: { id: { in: $ids } }, createdAt: { gt: $since } }, first: 50, after: $after) { nodes { ${COMMENT} issue { id } } ${PAGE} } }`,
@@ -213,14 +220,15 @@ export class Linear {
     return b && (b.trouble === "key" || b.until > this.deps.now()) ? [b.text] : []
   }
 
-  /** One issue, by identifier, link or UUID, with every comment (oldest first) and child. Throws
+  /** One issue, by identifier, link or UUID, with every comment (oldest first), child and blocking
+   *  relation. Throws
    *  `notFound` when Linear has none the key can see, `bad` when `ref` names none. */
   async issue(ref: string): Promise<LinearIssue> {
     const id = linearRef(ref)
     if (!id) throw new LinearError("bad", `${ref.trim() || "that"} isn't a Linear issue's key, link or ID`)
     const i = (await this.query("LinearIssue", { id }, ref.trim())).issue
     const uuid = str(i.id)
-    const rest = async (name: "LinearIssueComments" | "LinearIssueChildren", field: "comments" | "children") => {
+    const rest = async (name: "LinearIssueComments" | "LinearIssueChildren" | "LinearIssueRelations" | "LinearIssueInverseRelations", field: "comments" | "children" | "relations" | "inverseRelations") => {
       const all = nodes(i[field])
       let page = i[field]
       while (page?.pageInfo?.hasNextPage) {
@@ -231,6 +239,10 @@ export class Linear {
     }
     const comments = (await rest("LinearIssueComments", "comments")).map((c) => commentOf(c, uuid)).sort(oldestFirst)
     const children = (await rest("LinearIssueChildren", "children")).map(refOf)
+    // `relations` are those this issue is the `issue` of (it blocks the related one); `inverseRelations`
+    // those it is the related one of (the `issue` blocks it).
+    const blocks = (await rest("LinearIssueRelations", "relations")).filter((r) => r?.type === "blocks").map((r) => str(r.relatedIssue?.id)).filter(Boolean)
+    const blockedBy = (await rest("LinearIssueInverseRelations", "inverseRelations")).filter((r) => r?.type === "blocks").map((r) => str(r.issue?.id)).filter(Boolean)
     return {
       id: uuid,
       identifier: str(i.identifier),
@@ -246,6 +258,8 @@ export class Linear {
       project: i.project?.id ? { id: str(i.project.id), name: str(i.project.name) } : null,
       updatedAt: str(i.updatedAt),
       comments,
+      blockedBy,
+      blocks,
     }
   }
 

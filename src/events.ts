@@ -14,6 +14,8 @@
 //   rebase-check   scope=identical|rebase|full, why: which review a hand-off after a failed rebase
 //                  gets (DEV-14231); scope=rebase on a review is a rebase review's verdict, and
 //                  scope=identical on a landing one that had no review
+//   linear         what happened in Linear (DEV-13111: the comments before import): its first line
+//                  the line, the rest folded
 // Replies from before these labels: an unlabelled "Approved." stays a message; a landing without
 // `into` shows its first line; a failed one without `why` takes it from its text.
 
@@ -21,13 +23,13 @@ import { firstLine, type Reply } from "./model"
 import { ROUNDS } from "./review"
 import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PUSHED, ROUND, SCOPE, STANDS, TO, WHY } from "./labels"
 
-export type Tone = "good" | "bad" | "warn" | "handOff"
+export type Tone = "good" | "bad" | "warn" | "handOff" | "info"
 
 export type ThreadItem =
   | { type: "message"; reply: Reply }
   | { type: "event"; reply: Reply; icon: string; line: string; tone: Tone; fold: { label: string; text: string } | null }
 
-const EVENTS = new Set<string>([KINDS.approval, KINDS.review, KINDS.handOff, KINDS.merged, KINDS.mergedOld, KINDS.mergeFailed, KINDS.rebaseCheck])
+const EVENTS = new Set<string>([KINDS.approval, KINDS.review, KINDS.handOff, KINDS.merged, KINDS.mergedOld, KINDS.mergeFailed, KINDS.rebaseCheck, KINDS.linear])
 
 /** Whether a reply shows as an event line. An approval needs its label: old "Approved." messages
  *  have none and stay messages. */
@@ -84,6 +86,8 @@ export function toItem(r: Reply): ThreadItem {
       const why = l[WHY] ?? r.text.match(/didn't merge\**:\s*(.*?)\. Nothing landed/s)?.[1] ?? firstLine(r.text)
       return ev("✕", `didn't merge: ${why}`, "bad", { label: "details", text: r.text.trim() })
     }
+    case KINDS.linear:
+      return ev("◇", firstLine(r.text), "info", { label: "in Linear", text: rest(r.text) })
     default:
       return { type: "message", reply: r }
   }

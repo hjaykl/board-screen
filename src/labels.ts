@@ -37,6 +37,17 @@ export const BRANCH = "branch" as const
 /** The Linear issue it comes from (`ENG-482`): a project with pull requests on names its branch by
  *  it, and it is the only key its agent may write in what it pushes (src/leak.ts, DEV-12676). */
 export const LINEAR = "linear" as const
+/** Linear's own ID (UUID) for it, which doesn't change when the issue moves team: what a second import
+ *  and the look ask by, and what the import's idempotency keys name (DEV-13111). */
+export const LINEAR_ID = "linear.id" as const
+/** Linear's suggested branch name at import, which branch naming takes ahead of its own (DEV-13111). */
+export const LINEAR_BRANCH = "linear.branch" as const
+/** The newest time the board has read of it in Linear (the issue's updatedAt, a comment's createdAt):
+ *  written last at import, so an issue with LINEAR_ID and none is an import to finish (DEV-13111). */
+export const LINEAR_AT = "linear.at" as const
+/** `yes`: Linear can't be read for it any more, so the look stops asking (DEV-12679); `issue edit
+ *  --linear` takes it off. */
+export const LINEAR_GONE = "linear.gone" as const
 /** `you` while it waits for Jacob's move; WAITING_AT since when. */
 export const WAITING = "waiting" as const
 export const WAITING_AT = "waiting.at" as const
@@ -233,6 +244,7 @@ export const KINDS = {
   update: "update", // a project's update, in its thread: the keeper's (author=keeper), or one written by hand
   log: "log", // a day's root in the log channel (DEV-133)
   milestone: "milestone", // a goal inside a project: a reply in its thread (DEV-13974)
+  linear: "linear", // what happened in Linear: the comments before import (DEV-13111), and the look's events
 } as const
 
 // ---- groups that come and go together
@@ -246,6 +258,8 @@ export const APPROVED_LABELS = [APPROVED, APPROVED_AT, APPROVED_FAILS, APPROVED_
 export const REBASE_LABELS = [APPROVED_HEAD, APPROVED_BASE] as const
 /** A Done issue's afterlife, gone once it's cleared up (src/leftover.ts). */
 export const AFTER_DONE = [BACK, SEEN, LEFTOVER, LEFTOVER_AT] as const
+/** What ties an issue to a Linear issue, as an import or `issue edit --linear` writes it at once. */
+export const LINEAR_LABELS = [LINEAR, LINEAR_ID, LINEAR_BRANCH] as const
 
 /** A label's name, as the store's writes take it to unset. */
 export type Label = typeof import("./labels") extends infer M ? Extract<M[keyof M], string> : never

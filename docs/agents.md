@@ -388,7 +388,7 @@ through the screen's own `Actions` (`src/actions.ts`), so it is the same change 
 | `issue show DEV-n` | the thread, with where it is, what it waits on and blocks, its sub-issues and labels |
 | `issue next [--project p]` | Todo with nothing open it waits on and no agent yet, in the order the runner starts them: the current milestone's first, then oldest first ([Start order](#start-order)) |
 | `issue new "title" [--body …\|-] [--status backlog\|todo] [--project p] [--milestone slug] [--team DEV] [--parent DEV-n] [--repo r] [--needs DEV-a,DEV-b]` | `c` (`C` with `--parent`); Backlog unless `--status todo`; `--milestone` names one of its project's (or its parent's project's) |
-| `issue edit DEV-n [--title …] [--body …\|-] [--project p\|none] [--repo r\|none] [--parent DEV-n\|none]` | (no key yet); a done or canceled parent is refused, as `C` refuses one |
+| `issue edit DEV-n [--title …] [--body …\|-] [--project p\|none] [--repo r\|none] [--parent DEV-n\|none] [--linear ENG-482]` | (no key yet); a done or canceled parent is refused, as `C` refuses one; `--linear` ties it to a Linear issue by hand, as an import would ([linear.md](linear.md#by-hand)) |
 | `issue move DEV-n <status> [--yes]` | `< >` and `/move`: into Done it asks what the screen asks (it still waits on others, its branch has commits not on main) and `--yes` answers yes, dropping those needs; then the runner completes its task and clears up |
 | `issue needs DEV-n +DEV-a -DEV-b` | `B`; a canceled blocker is refused, as B never offers one |
 | `issue cancel DEV-n [--reason …]` | (no key yet): its task is canceled; what waits on it keeps waiting; the runner closes its tab. Refused for a parent with open sub-issues, as Done is: they'd still start, and land on its kept branch |
@@ -401,6 +401,7 @@ through the screen's own `Actions` (`src/actions.ts`), so it is the same change 
 | `issue milestone list [--project p]` | the project view's milestone line: each project's milestones in order, with progress, the current one marked, and what makes each finished |
 | `issue milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date\|none] [--after <slug>\|first]` | (no key): renaming keeps the slug, so its issues keep it; `--project` when two projects have the slug |
 | `issue milestone set DEV-n <slug>\|none` | `M`; a to-do of Jacob's too (by its key), which then counts toward the milestone |
+| `issue linear ENG-482\|<link>\|<branch> [--team DEV] [--project p] [--parent DEV-n] [--status backlog\|todo] [--with-subs] [--yes]` | `I` (DEV-13114): imports one Linear issue into Backlog, or shows the one it made already; `--yes` makes a follow-up of a Done or canceled import ([linear.md](linear.md)). Jacob's only: agents' briefs don't name it |
 
 Each takes `--json` (`{"ok": true, "text": …}`, with the issues where it reads them, or `{"ok":
 false, "error": …}`). A refusal goes to stderr with exit 1, a usage error exit 2. What touches an

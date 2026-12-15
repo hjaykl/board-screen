@@ -9,6 +9,10 @@
 //   new "title" [--body …|-] [--status backlog|todo] [--project p] [--team T] [--parent DEV-n]
 //       [--repo r] [--needs DEV-a,DEV-b]
 //   edit DEV-n [--title …] [--body …|-] [--project p|none] [--repo r|none] [--parent DEV-n|none]
+//       [--linear ENG-482]     --linear ties it to a Linear issue by hand, as an import would (DEV-13111)
+//   linear ENG-482|<link>|<branch> [--team T] [--project p] [--parent DEV-n] [--status backlog|todo]
+//       [--with-subs] [--yes]  imports one Linear issue (DEV-13111): --yes answers its question (its
+//                              import is Done or canceled: a follow-up)
 //   move DEV-n <status> [--yes]   --yes answers the screen's question (into Done while it waits, or
 //                                 with commits not on main): its needs are dropped
 //   needs DEV-n +DEV-a -DEV-b
@@ -26,10 +30,10 @@
 // Every one takes --json. This module never exits or prints: src/issue-main.ts does, so tests run
 // it over the fake board (test/issue-cmd.test.ts).
 
-import type { Actions, Eyes } from "./actions"
+import type { Actions, Eyes, LinearReader } from "./actions"
 import { cwdFor, repoProblem, type Config } from "./config"
 import { tooLong } from "./field"
-import { asKey, asStatus, parseNeeds, parseOptions } from "./issue-args"
+import { asKey, asStatus, linearKeyOf, parseNeeds, parseOptions } from "./issue-args"
 import { andList, hisReview, inOrder, milestoneKey, milestoneRank, milestoneText, needsYou, NO_MILESTONE, passes, projectOf, repoOf, subIssues, type Issue, type Milestone, type MilestoneRow, type NeedsYou, type Status } from "./model"
 import type { Store } from "./store"
 import { threadMarkdown } from "./thread"
@@ -39,7 +43,7 @@ import { MILESTONE, REPO, REX_BLOCK, STATUS } from "./labels"
 
 /** Jacob's commands, beside the agents' own (ready, thread, follow-up, runner) and `new`, which is the
  *  agent's when it's run in an agent's worktree or pane (src/issue-main.ts). */
-export const JACOB_COMMANDS = ["list", "show", "next", "new", "edit", "move", "needs", "cancel", "reply", "send", "assign", "resurrect", "keeper", "milestone"] as const
+export const JACOB_COMMANDS = ["list", "show", "next", "new", "edit", "move", "needs", "cancel", "reply", "send", "assign", "resurrect", "keeper", "milestone", "linear"] as const
 export type JacobCommand = (typeof JACOB_COMMANDS)[number]
 export const isJacobCommand = (c: string | undefined): c is JacobCommand => (JACOB_COMMANDS as readonly string[]).includes(c ?? "")
 
@@ -55,7 +59,9 @@ export type Ctx = {
   actions: Actions
   /** The Actions' Eyes: whether an agent runs, what starting it waits for. */
   eyes: Eyes
-  config: Pick<Config, "teams" | "profiles" | "defaultProfile" | "repos" | "cwd">
+  config: Pick<Config, "teams" | "profiles" | "defaultProfile" | "repos" | "cwd" | "linear">
+  /** Linear, read only (src/linear.ts): made when a command first needs it. */
+  linear?: () => LinearReader
   /** What Actions said went wrong (its Eyes' say), in order. */
   said: string[]
   /** Why the agents' panes couldn't be listed, when they couldn't: what depends on whether an agent
@@ -73,7 +79,8 @@ export const USAGE_JACOB = [
   "       issue show DEV-n",
   "       issue next [--project p]",
   '       issue new "title" [--body "text" | -] [--status backlog|todo] [--project p] [--milestone slug] [--team DEV] [--parent DEV-n] [--repo r] [--needs DEV-a,DEV-b]',
-  '       issue edit DEV-n [--title "…"] [--body "…" | -] [--project p|none] [--repo r|none] [--parent DEV-n|none]',
+  '       issue edit DEV-n [--title "…"] [--body "…" | -] [--project p|none] [--repo r|none] [--parent DEV-n|none] [--linear ENG-482]',
+  "       issue linear ENG-482|<Linear link>|<branch> [--team DEV] [--project p] [--parent DEV-n] [--status backlog|todo] [--with-subs] [--yes]",
   "       issue move DEV-n backlog|todo|progress|review|done [--yes]",
   "       issue needs DEV-n +DEV-a -DEV-b",
   '       issue cancel DEV-n [--reason "…"]',
@@ -226,7 +233,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
   }
 
   if (cmd === "edit") {
-    const o = parseOptions(args, ["title", "body", "project", "repo", "parent"])
+    const o = parseOptions(args, ["title", "body", "project", "repo", "parent", "linear"])
     if (typeof o === "string") return usage(o)
     const got = one(o)
     if (!Array.isArray(got)) return got
@@ -251,13 +258,23 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
       if (typeof p === "string") return no(p)
       parent = p
     }
+    const linear = o.opts.linear?.trim()
+    if (linear !== undefined) {
+      const why = !linear ? "--linear needs a Linear issue's key or link" : linearUnset(c)
+      if (why) return no(why)
+    }
     const body = o.opts.body === "-" ? await c.stdin() : o.opts.body
     if (o.opts.title !== undefined || body !== undefined) {
       const long = tooLong(`${o.opts.title ?? i.title}\n\n${body ?? i.body}`, "an issue's text")
       if (long) return no(`not changed: ${long}`)
     }
-    const r = await c.actions.edit(i, { ...(o.opts.title !== undefined ? { title: o.opts.title } : {}), ...(body !== undefined ? { body } : {}), ...(project !== undefined ? { project } : {}), ...(repo !== undefined ? { repo } : {}), ...(parent !== undefined ? { parent } : {}) })
-    return "refused" in r ? no(r.refused) : done(r.text)
+    const changes = { ...(o.opts.title !== undefined ? { title: o.opts.title } : {}), ...(body !== undefined ? { body } : {}), ...(project !== undefined ? { project } : {}), ...(repo !== undefined ? { repo } : {}), ...(parent !== undefined ? { parent } : {}) }
+    const edited = Object.keys(changes).length || !linear ? await c.actions.edit(i, changes) : null
+    if (edited && "refused" in edited) return no(edited.refused)
+    if (!linear) return done(edited!.text)
+    const tied = await c.actions.linkLinear(c.store.find(i.id) ?? i, linearKeyOf(linear), c.linear!())
+    if ("refused" in tied) return no(edited ? `${edited.text}; but ${tied.refused}` : tied.refused)
+    return done(edited ? `${edited.text}\n${tied.text}` : tied.text)
   }
 
   if (cmd === "move") {
@@ -376,6 +393,38 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     return done(why && i.status !== "done" && i.status !== "canceled" ? `assigned ${profile}, but ${i.key} won't start: ${why}` : r)
   }
 
+  if (cmd === "linear") {
+    const o = parseOptions(args, ["team", "project", "parent", "status"], ["with-subs", "yes"])
+    if (typeof o === "string") return usage(o)
+    if (o.words.length !== 1) return usage("linear takes one Linear issue: its key (ENG-482), its link, or its branch's name")
+    const unset = linearUnset(c)
+    if (unset) return no(unset)
+    const status = asStatus(o.opts.status ?? "backlog")
+    if (status !== "backlog" && status !== "todo") return usage(`--status is backlog or todo, not ${o.opts.status}`)
+    if (o.opts.team && !c.config.teams.some((t) => t.key === o.opts.team!.toUpperCase())) return no(`no team ${o.opts.team}: the config has ${andList(c.config.teams.map((t) => t.key))}`)
+    const project = o.opts.project ? knownProject(c.store, o.opts.project) : null
+    if (typeof project === "object" && project) return no(project.unknown)
+    let parent: Issue | undefined
+    if (o.opts.parent) {
+      const p = find(o.opts.parent)
+      if (typeof p === "string") return no(p)
+      parent = p
+    }
+    const r = await c.actions.importLinear(linearKeyOf(o.words[0]!), {
+      linear: c.linear!(),
+      config: c.config,
+      status,
+      ...(o.opts.team ? { team: o.opts.team } : {}),
+      ...(project ? { project } : {}),
+      ...(parent ? { parent } : {}),
+      withSubs: o.on.has("with-subs"),
+      yes: o.on.has("yes"),
+    })
+    if ("refused" in r) return no(r.refused)
+    if ("question" in r) return no(`${r.question} (--yes makes it)`, { question: r.question })
+    return done(r.text, { issue: issueJson(c.store, r.issue), made: r.made })
+  }
+
   if (cmd === "keeper") {
     const o = parseOptions(args, [])
     if (typeof o === "string") return usage(o)
@@ -482,6 +531,12 @@ function rowLine(r: MilestoneRow): string {
 
 const milestoneJson = (m: Milestone) => ({ slug: m.slug, project: m.project, name: m.name, doneWhen: m.doneWhen, order: m.order === Number.MAX_SAFE_INTEGER ? null : m.order, target: m.target })
 const rowJson = (r: MilestoneRow) => ({ ...milestoneJson(r.milestone), done: r.done, total: r.total, finished: r.finished, current: r.current, ...(r.unknown ? { unknown: true } : {}) })
+
+/** Why Linear can't be read from here: the config has no `linear`, or nothing reads it. */
+function linearUnset(c: Ctx): string | null {
+  if (!c.config.linear) return 'Linear isn\'t set up here: add "linear": { "teams": { "ENG": { "team": "DEV" } } } to the config, and its read-only key to the keychain (docs/linear.md)'
+  return c.linear ? null : "Linear can't be read from here"
+}
 
 /** What a Needs-you row waits for, as `list --waiting` says it. */
 const WAITING: Record<NeedsYou["kind"], string> = { reply: "your reply", review: "your review", question: "a question in its tab", stuck: "stuck", answer: "its answer, unread", leftover: "not cleared up" }

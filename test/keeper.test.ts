@@ -17,7 +17,7 @@ const MIN = 60_000
 // ---- when it runs
 
 test("the keeper is due once a burst of landings has gone quiet, and at most once an hour", () => {
-  const due = (o: Partial<Parameters<typeof keeperDue>[0]>) => keeperDue({ lastRun: null, updateAt: iso(T - 300 * MIN), doneAts: [], running: false, now: T, ...o })
+  const due = (o: Partial<Parameters<typeof keeperDue>[0]>) => keeperDue({ lastRun: null, posted: null, updateAt: iso(T - 300 * MIN), doneAts: [], running: false, now: T, ...o })
   expect(due({})).toBe(false) // nothing landed
   expect(due({ doneAts: [null, iso(T - 400 * MIN)] })).toBe(false) // only before the last update, or with no time
   expect(due({ doneAts: [iso(T - 30 * MIN), iso(T - 2 * MIN)] })).toBe(false) // the burst is still going
@@ -26,8 +26,13 @@ test("the keeper is due once a burst of landings has gone quiet, and at most onc
   // Its last run started 40 minutes ago, and something landed after it: the hour isn't up.
   expect(due({ lastRun: iso(T - 40 * MIN), doneAts: [iso(T - 30 * MIN)] })).toBe(false)
   expect(due({ lastRun: iso(T - KEEPER_EVERY), doneAts: [iso(T - 30 * MIN)] })).toBe(true)
-  // What landed before its last run was in that run's brief.
-  expect(due({ lastRun: iso(T - 2 * KEEPER_EVERY), doneAts: [iso(T - 3 * KEEPER_EVERY)] })).toBe(false)
+  // What landed before the last run that posted was in that run's brief.
+  expect(due({ lastRun: iso(T - 2 * KEEPER_EVERY), posted: iso(T - 2 * KEEPER_EVERY), doneAts: [iso(T - 3 * KEEPER_EVERY)] })).toBe(false)
+  // A run that posted nothing covered nothing: what landed before it still counts, an hour on.
+  expect(due({ lastRun: iso(T - 2 * KEEPER_EVERY), posted: null, doneAts: [iso(T - 3 * KEEPER_EVERY)] })).toBe(true)
+  expect(due({ lastRun: iso(T - 30 * MIN), posted: null, doneAts: [iso(T - 3 * KEEPER_EVERY)] })).toBe(false)
+  // A landing in the very millisecond its run started counts (told twice is harmless; never, lost).
+  expect(due({ lastRun: iso(T - 2 * KEEPER_EVERY), posted: iso(T - 2 * KEEPER_EVERY), doneAts: [iso(T - 2 * KEEPER_EVERY)] })).toBe(true)
   // With no update and no run yet, any landing counts.
   expect(due({ updateAt: null, doneAts: [iso(T - 30 * MIN)] })).toBe(true)
 })
@@ -56,6 +61,12 @@ test("the keeper's brief counts from the issues: progress, landed since, in flig
   ])
   expect(f.waiting).toEqual([{ key: "DEV-3", title: "Reviews", why: "your review" }])
   expect(f.next.map((x) => x.key)).toEqual(["DEV-5"])
+  // An agent at a question in its tab, and Jacob's open to-dos in the project, are his too.
+  const todo = (id: string, project: string | null, done = false) => ({ id, key: `DEV-${id}`, team: issues[0]!.team, title: `To-do ${id}`, why: "", project, due: null, from: null, done, createdAt: since })
+  const g = keeperFacts("p", issues, since, new Map([["4", { msg: "trust this folder", since }]]), [todo("20", "p"), todo("21", "p", true), todo("22", "q")])
+  expect(g.waiting.map((x) => [x.key, x.why])).toEqual([["DEV-3", "your review"], ["DEV-4", "a question in its tab"]])
+  expect(g.todos.map((x) => x.key)).toEqual(["DEV-20"])
+  expect(keeperBrief({ project: { slug: "p", id: "100", name: "P", about: "", branch: null, update: null, updateAt: null }, facts: g, replies: [], cli: "issue" })).toContain("DEV-20 To-do 20")
 
   const p = { slug: "p", id: "100", name: "Board screen", about: "", branch: null, update: "First slice works", updateAt: since }
   const replies = [{ id: "r1", who: "lead", agent: true, kind: "update", text: "First slice works", at: since, version: 1 }]
@@ -135,9 +146,10 @@ test("after a burst of landings the runner starts the keeper once, posts its upd
   expect(store.labelled.every((w) => w.id === "100" && Object.keys(w.set).every((k) => k.startsWith("keeper.")) && w.unset.every((k) => k.startsWith("keeper.")))).toBe(true)
   expect([store.created, store.completed, store.board.wrote("post"), store.board.wrote("needs")]).toEqual([[], [], [], []])
   expect(store.labels("100")["keeper.at"]).toBe(at) // kept, for the hour between runs
+  expect(store.labels("100")["keeper.posted"]).toBe(at) // the run that posted: the next counts from it
 
-  // Another landing ten minutes later: quiet again, but within the hour of the last run.
-  store.relabel("4", { status: "done", "done.at": iso(Date.now()) })
+  // Another landing after it: quiet 20 minutes later, but within the hour of the last run.
+  store.relabel("4", { status: "done", "done.at": iso(Date.parse(at) + 1000) })
   await runner.look([], Date.now() + 20 * MIN)
   expect(calls.spawn).toHaveLength(1)
   await runner.look([], Date.now() + KEEPER_EVERY + MIN)
@@ -151,7 +163,7 @@ test("a burst still landing doesn't start the keeper; nor does a landing the las
   await runner.look([], now)
   await Bun.sleep(10)
   expect(calls.spawn).toHaveLength(0)
-  store.relabel("100", { "keeper.at": iso(now - 2 * KEEPER_EVERY) })
+  store.relabel("100", { "keeper.at": iso(now - 2 * KEEPER_EVERY), "keeper.posted": iso(now - 2 * KEEPER_EVERY) })
   store.relabel("3", { "done.at": iso(now - 3 * KEEPER_EVERY) })
   for (const id of ["1", "2"]) store.relabel(id, { "done.at": iso(now - 3 * KEEPER_EVERY) })
   await runner.look([], now)
@@ -200,4 +212,61 @@ test("asked for (u, issue keeper), the keeper runs whatever the hour, and not wh
   await expect(runner.handle({ kind: "keeper", issue: "100", project: "p" })).rejects.toThrow("the keeper is already writing p's update")
   await expect(runner.handle({ kind: "keeper", issue: "100", project: "nope" })).rejects.toThrow("no project nope")
   expect(pending(dir)).toEqual([])
+})
+
+test("two quick asks start one keeper: the one just opened, not listed yet, still writes", async () => {
+  const { store, dir, runner, now } = setup()
+  const { enqueue } = await import("../src/requests")
+  store.relabel("100", { "keeper.at": iso(now - 5 * MIN) })
+  for (const id of ["1", "2", "3"]) store.relabel(id, { "done.at": undefined })
+  enqueue({ kind: "keeper", issue: "100", project: "p" }, dir)
+  enqueue({ kind: "keeper", issue: "100", project: "p" }, dir)
+  await runner.look([], now)
+  expect(calls.spawn).toHaveLength(1)
+  expect(calls.closed).toEqual([])
+  expect(store.labels("100")["keeper.block"]).toBe("block:keep1")
+  expect(runner.lastError).toContain("the keeper is already writing p's update")
+})
+
+test("a keeper that stops with an error posts nothing, and what landed before that run counts for the next", async () => {
+  const { store, runner, now } = setup()
+  const at = iso(now - 5 * MIN)
+  store.relabel("100", { "keeper.block": "block:k", "keeper.at": at })
+  answers["block:k"] = "I'll start by reading the project's issues."
+  rows = [{ block_id: "block:k", session_id: "s", state: "error", since: iso(now - 4 * MIN), agent: "claude" }]
+  await runner.look(rows, now)
+  await until(() => !store.labels("100")["keeper.block"])
+  expect(store.posted).toEqual([])
+  expect(calls.closed).toEqual(["block:k"])
+  expect(store.labels("100")["keeper.posted"]).toBeUndefined()
+  // Within the hour of that run, none; past it, a new one, told of the burst that run never posted.
+  await runner.look([], now + 30 * MIN)
+  expect(calls.spawn).toHaveLength(0)
+  await runner.look([], now + KEEPER_EVERY)
+  await until(() => calls.spawn.length === 1)
+  expect(calls.spawn[0].brief).toMatch(/Landed since the last update[^\n]*:\n  - DEV-3/)
+})
+
+test("a start that fails waits: the hour once the board has its time, five minutes when even that was refused", async () => {
+  const { store, runner, now } = setup()
+  const failing = new Runner(store, CONFIG, mkdtempSync(join(tmpdir(), "keeper-")), undefined, { ...rex, spawn: async () => (calls.spawn.push(1), Promise.reject(new Error("Rex isn't answering"))) })
+  for (let k = 0; k < 5; k++) {
+    await failing.look([], now + k * 1000)
+    await Bun.sleep(5)
+  }
+  expect(calls.spawn).toHaveLength(1)
+  expect(failing.lastError).toContain("Rex isn't answering")
+  expect(store.labels("100")["keeper.at"]).toBeDefined() // its time is on the board: the hour holds after a restart too
+
+  store.relabel("100", { "keeper.at": undefined })
+  store.board.refuse("label", "no", 403)
+  for (let k = 0; k < 5; k++) {
+    await runner.look([], now + k * 1000)
+    await Bun.sleep(5)
+  }
+  expect(calls.spawn).toHaveLength(1) // nothing opened: its time refused, no tab
+  store.board.refuse("label", null)
+  await runner.look([], Date.now() + 6 * MIN)
+  await until(() => calls.spawn.length === 2)
+  expect(calls.spawn).toHaveLength(2)
 })

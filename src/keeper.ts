@@ -12,10 +12,14 @@
 //   - when Jacob asks (`u` on a project, `issue keeper <project>`), whenever no keeper is writing.
 // It isn't an issue's agent, so it doesn't count against the project's `agents` limit.
 //
-// On the project's root: keeper.block (its pane, while it writes) and keeper.at (when its last run
-// started, kept after it). Pure: the rule, the facts and the brief; the runner acts on them.
+// On the project's root: keeper.block (its pane, while it writes), keeper.at (when its last run
+// started: written before its tab opens, so a start that fails waits the hour too) and keeper.posted
+// (when the last run whose update was posted started: a run that posted nothing covers nothing).
+// Pure: the rule, the facts and the brief; the runner acts on them.
 
 import { columnOf, needsYou, projectOf, subIssues, type Issue, type Project, type Reply } from "./model"
+import type { Todo } from "./todos"
+import { TURN_ENDS_AFTER_GONE } from "./turns"
 import { KINDS } from "./labels"
 
 /** How long after the last landing of a burst the keeper waits, so a burst gets one run. */
@@ -25,21 +29,35 @@ export const KEEPER_EVERY = 3600_000
 /** How long a run may take before the runner gives up on it and closes its tab: a short turn. */
 export const KEEPER_LIMIT = 30 * 60_000
 
-/** What the keeper's last update covered up to: when its last run started (it was briefed then), else
- *  the project's latest reply (an update written by hand, before there was a keeper). */
-export const keeperSince = (lastRun: string | null, updateAt: string | null) => lastRun ?? updateAt
+/** What the keeper's last update covered up to: when the last run that posted one started (it was
+ *  briefed then), else the project's latest reply (an update written by hand, before there was a
+ *  keeper). A run that posted nothing (its tab closed, an error, past its time) covers nothing. */
+export const keeperSince = (posted: string | null, updateAt: string | null) => posted ?? updateAt
+
+/** Whether a landing at `doneAt` came after `since`. At the same millisecond counts as after: a
+ *  landing told twice is harmless, one never told is lost. */
+const after = (doneAt: string | null, since: string | null): doneAt is string => doneAt !== null && (since === null || doneAt >= since)
 
 /** Whether a project's keeper should run now, unasked: an issue of the project landed since its last
- *  update, the last landing was KEEPER_QUIET ago (so a burst of landings gets one run), its last run
- *  was KEEPER_EVERY ago, and none is writing now. `doneAts`: its issues' done.at labels. */
-export function keeperDue(o: { lastRun: string | null; updateAt: string | null; doneAts: (string | null)[]; running: boolean; now: number }): boolean {
+ *  update was posted, the last landing was KEEPER_QUIET ago (so a burst of landings gets one run), its
+ *  last run (or start that failed) was KEEPER_EVERY ago, and none is writing now. `doneAts`: its
+ *  issues' done.at labels; `lastRun`: keeper.at; `posted`: keeper.posted. */
+export function keeperDue(o: { lastRun: string | null; posted: string | null; updateAt: string | null; doneAts: (string | null)[]; running: boolean; now: number }): boolean {
   if (o.running) return false
-  const since = keeperSince(o.lastRun, o.updateAt)
-  const landed = o.doneAts.filter((d): d is string => d !== null && (since === null || d > since))
+  const since = keeperSince(o.posted, o.updateAt)
+  const landed = o.doneAts.filter((d) => after(d, since))
   if (!landed.length) return false
   const last = Math.max(...landed.map((d) => Date.parse(d)))
   if (o.now - last < KEEPER_QUIET) return false
   return o.lastRun === null || o.now - Date.parse(o.lastRun) >= KEEPER_EVERY
+}
+
+/** Whether the keeper labelled on a project still writes: its pane is listed, or it started so lately
+ *  that Rex may not list it yet (the agents were listed before it opened), as a turn's pane missing
+ *  that long isn't over yet (judge). */
+export function keeperWrites(block: string | null, at: string | null, listed: (block: string) => boolean, now = Date.now()): boolean {
+  if (!block) return false
+  return listed(block) || now - Date.parse(at ?? "") <= TURN_ENDS_AFTER_GONE
 }
 
 type Line = { key: string; title: string; at?: string }
@@ -54,6 +72,7 @@ export type KeeperFacts = {
   landed: Line[]
   inFlight: (Line & { where: string })[]
   waiting: (Line & { why: string })[]
+  todos: Line[]
   next: Line[]
   todo: number
   backlog: number
@@ -65,8 +84,9 @@ const WHERE: Record<string, string> = { agent: "agent review", you: "your review
 const WHY: Record<string, string> = { reply: "its agent asked you something", review: "your review", question: "a question in its tab", stuck: "its agent is stuck", answer: "an answer to read", leftover: "not cleared up" }
 
 /** The facts for project `slug` from every issue on the board. `since`: what its last update covered
- *  (keeperSince). */
-export function keeperFacts(slug: string, issues: Issue[], since: string | null): KeeperFacts {
+ *  (keeperSince). `blocked`: the issues whose agent waits at a question in its tab (live, from Rex), so
+ *  Waiting on you counts what Home counts; `todos`: Jacob's to-dos, of which the project's open ones go in. */
+export function keeperFacts(slug: string, issues: Issue[], since: string | null, blocked: Map<string, { msg: string; since: string }> = new Map(), todos: Todo[] = []): KeeperFacts {
   const byId = new Map(issues.map((i) => [i.id, i]))
   const kids = subIssues(issues)
   const isKid = new Set([...kids.values()].flat().map((k) => k.id))
@@ -74,7 +94,7 @@ export function keeperFacts(slug: string, issues: Issue[], since: string | null)
   const top = all.filter((i) => !isKid.has(i.id))
   const line = (i: Issue): Line => ({ key: i.key, title: i.title })
   const landed = all
-    .filter((i) => i.status === "done" && i.doneAt !== null && (since === null || i.doneAt > since))
+    .filter((i) => i.status === "done" && after(i.doneAt, since))
     .sort((a, b) => b.doneAt!.localeCompare(a.doneAt!))
     .map((i) => ({ ...line(i), at: i.doneAt! }))
   const todo = all.filter((i) => i.status === "todo")
@@ -84,7 +104,8 @@ export function keeperFacts(slug: string, issues: Issue[], since: string | null)
     since,
     landed,
     inFlight: all.filter((i) => i.status === "progress" || i.status === "review").map((i) => ({ ...line(i), where: i.status === "progress" ? "In Progress" : `In Review, ${WHERE[i.review ?? "you"] ?? "your review"}` })),
-    waiting: needsYou(all).map((n) => ({ ...line(n.issue), why: WHY[n.kind] ?? n.kind })),
+    waiting: needsYou(all, blocked).map((n) => ({ ...line(n.issue), why: WHY[n.kind] ?? n.kind })),
+    todos: todos.filter((t) => !t.done && t.project === slug).map((t) => ({ key: t.key, title: t.title })),
     next: todo.filter((i) => !i.blockedBy.length).map(line),
     todo: todo.length,
     backlog: all.filter((i) => i.status === "backlog").length,
@@ -109,6 +130,7 @@ export function keeperBrief(o: { project: Project; facts: KeeperFacts; replies: 
       `- Landed since the last update${f.since ? ` (${f.since.slice(0, 16).replace("T", " ")} UTC)` : ""}:\n${list(f.landed, (x) => `${x.key} ${x.title}`)}`,
       `- In flight:\n${list(f.inFlight, (x) => `${x.key} ${x.title} · ${x.where}`)}`,
       `- Waiting on Jacob:\n${list(f.waiting, (x) => `${x.key} ${x.title} · ${x.why}`)}`,
+      `- Jacob's open to-dos in this project:\n${list(f.todos, (x) => `${x.key} ${x.title}`)}`,
       `- Todo: ${f.todo}; next to start, oldest first:\n${list(f.next, (x) => `${x.key} ${x.title}`)}`,
       `- Backlog: ${f.backlog}`,
     ].join("\n"),
@@ -122,7 +144,7 @@ export function keeperBrief(o: { project: Project; facts: KeeperFacts; replies: 
       "**Built**: what landed since the last update, one line each, things that belong together on one line.",
       "**In flight**: what's being worked on or reviewed, and by whom where it matters.",
       "**Next**: what starts next from Todo.",
-      "**Waiting on you**: what needs Jacob, by key. Say \"Nothing.\" under any heading with nothing in it.",
+      "**Waiting on you**: what needs Jacob, by key, his to-dos included. Say \"Nothing.\" under any heading with nothing in it.",
       "",
       "Your final message is the update itself: nothing before or after it.",
     ].join("\n"),

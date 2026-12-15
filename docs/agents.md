@@ -242,9 +242,10 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   run after a burst, not one per landing. And whenever Jacob asks: `u` on the project's row on Home
   or in its view, or `issue keeper <project>` (refused while one is writing it).
 - **What it's told:** the project as the runner counts it from the issues: progress as Home counts
-  it, what landed since its last run (or the last update, before it ever ran), what's in flight and
-  with whom, what waits on Jacob, what starts next, the backlog's size; the thread's last update and
-  its recent replies. It may read more (`issue show`, `issue list`, `git log`); the counts are the
+  it, what landed since the last run that posted an update (or the project's last reply, before one
+  ever did), what's in flight and with whom, what waits on Jacob (agents at a question in their tab
+  included, as Home counts them) and his open to-dos in the project, what starts next, the backlog's
+  size; the thread's last update and its recent replies. It may read more (`issue show`, `issue list`, `git log`); the counts are the
   runner's, and it's told never to make up its own.
 - **What it writes:** its final message, which the runner posts in the project's thread, labelled
   `author=keeper`, `kind=update` and keyed `update:<slug>:<run>`, so a retry doesn't post it twice. A
@@ -254,10 +255,15 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   has, so the limit is its brief's, like the reviewer's "never edit".
 - **How it runs:** a short turn in a background tab of its own (`<project> keeper`, in the project's
   Rex session), in the repo most of the project's issues name, with no worktree: it reads main as it
-  is and changes nothing there. When its turn ends the update is posted and its tab closes; with no
-  reply (its tab gone, an error) or past 30 minutes nothing is posted and the runner says why. Its
-  pane and when its run started are labels on the project's root (`keeper.block`, `keeper.at`), so a
-  restarted runner follows it.
+  is and changes nothing there. When its turn ends done, its last reply is posted and its tab
+  closes. Ended any other way (its tab gone, an error, past 30 minutes) nothing is posted, since its
+  last words may be a half-done turn or an error message, and the runner says why; what landed before
+  that run counts for the next. Its pane, when its run started and when the last run that posted
+  started are labels on the project's root (`keeper.block`, `keeper.at`, `keeper.posted`), so a
+  restarted runner follows it. Its run's start is written before its tab opens, so a start that
+  fails waits the hour too (five minutes when the board refused even that), never a try a second.
+  A keeper started in the last 15 seconds counts as writing though Rex doesn't list it yet, so two
+  quick `u`s start one.
 - **The agents limit:** it doesn't count against a project's `agents`. It isn't an issue's agent, there
   is at most one per project and it runs a few minutes at most once an hour. DEV-13287 makes the limit
   count reviewers, not every agent, so that doesn't change it.

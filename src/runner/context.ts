@@ -117,6 +117,7 @@ export class Ctx {
   sends = new Map<string, Promise<void>>() // the last message queued per agent pane: one at a time there
   messageTurns = new Map<string, Opened>() // the turn of the last message on its way, per issue: a failed one before it hands on what it gives back (DEV-12333)
   keeperStarts = new Map<string, Promise<void>>() // project keepers being started, by the project's slug (src/runner/keeper.ts)
+  keeperRetryAt = new Map<string, number>() // projects whose keeper failed to start unasked: no new try before then (ms)
   logExport: Promise<void> | null = null // the daily log's export under way (src/runner/log-export.ts)
   logExported: string | null = null // the day whose nightly export ran
   logExportAt: number | null = null // no export before then (ms): set by the first look, and after a failed one

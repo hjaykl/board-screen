@@ -16,13 +16,14 @@ import { forAgent } from "./field"
 import { answered } from "./leftover"
 import { andList, cantMove, hisReview, inLoop, parentCantMove, repoOf, subIssues, type Issue, type Status, type Team } from "./model"
 import { enqueue } from "./requests"
+import { keeperWrites } from "./keeper"
 import { onWrite, parseResume, type Choice } from "./resurrect"
 import { cantReview, stagesOf } from "./review"
 import type { Store } from "./store"
 import { todoDoneText, todoWaiters, type Todo } from "./todos"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
-import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, PARENT, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KEEPER_AT, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, PARENT, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
 
 /** What Actions asks of whoever watches the agents' panes, and where it says what went wrong: the
  *  screen's Watcher (src/watch.ts), or `issue`'s one look (src/issue-main.ts), which prints it. */
@@ -512,8 +513,8 @@ export class Actions {
   keeper(slug: string): Outcome {
     const project = this.store.projects().find((p) => p.slug === slug)
     if (!project) return { refused: `no project ${slug} on the board` }
-    const block = this.store.labelOf(project.id, KEEPER_BLOCK)
-    if (block && this.watcher.listed(block)) return { refused: `the keeper is already writing ${project.name}'s update` }
+    // Listed, or started so lately Rex may not list it yet: two quick u's start one keeper.
+    if (keeperWrites(this.store.labelOf(project.id, KEEPER_BLOCK), this.store.labelOf(project.id, KEEPER_AT), this.watcher.listed)) return { refused: `the keeper is already writing ${project.name}'s update` }
     enqueue({ kind: "keeper", issue: project.id, project: slug })
     return { text: `asked the keeper for ${project.name}'s update: it's posted in the project's thread` }
   }

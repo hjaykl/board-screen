@@ -115,10 +115,12 @@ export const PUSH = "push" as const
 export const TEST = "test" as const
 export const AGENTS = "agents" as const
 export const WORKING_LIMIT = "working.limit" as const
-/** The keeper writing the project's update (DEV-100, src/keeper.ts): its pane while it writes, and
- *  when its last run started (kept after it, for the hour between runs). */
+/** The keeper writing the project's update (DEV-100, src/keeper.ts): its pane while it writes; when
+ *  its last run started (written before its tab opens and kept after it, for the hour between runs);
+ *  and when the last run whose update was posted started (what the next one counts landings from). */
 export const KEEPER_BLOCK = "keeper.block" as const
 export const KEEPER_AT = "keeper.at" as const
+export const KEEPER_POSTED = "keeper.posted" as const
 
 // ---- a reply's labels; KIND too
 

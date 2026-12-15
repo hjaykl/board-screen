@@ -167,3 +167,25 @@ test("a second supervisor beside a live one starts nothing (DEV-10109)", async (
     other.kill("SIGKILL")
   }
 })
+
+// A runner that kills itself with SIGKILL on its first run (as macOS does when memory runs out), and
+// exits cleanly on the next.
+const killedOnce = (dir: string, mark: boolean) => [
+  process.execPath,
+  "-e",
+  `const fs = require("fs"); const f = ${JSON.stringify(join(dir, "runs"))}; const n = fs.existsSync(f) ? fs.readFileSync(f, "utf8").length : 0; fs.appendFileSync(f, "x");
+   if (n === 0) { ${mark ? `require(${JSON.stringify(join(import.meta.dir, "../src/requests"))}).markKilled(process.pid, ${JSON.stringify(dir)});` : ""} process.kill(process.pid, "SIGKILL") }`,
+]
+
+test("a runner killed with SIGKILL crashed and is started again; one killed so on purpose isn't (DEV-10160)", async () => {
+  const crashed = fresh()
+  const logs: string[] = []
+  expect(await supervise({ argv: killedOnce(crashed, false), dir: crashed, backoff: [10], log: (l) => logs.push(l), tee: () => {} })).toBe("stopped")
+  expect(runs(crashed)).toBe(2)
+  expect(logs[0]).toContain("killed by SIGKILL")
+
+  const stopped = fresh()
+  expect(await supervise({ argv: killedOnce(stopped, true), dir: stopped, backoff: [10], log: () => {}, tee: () => {} })).toBe("stopped")
+  expect(runs(stopped)).toBe(1)
+  expect(existsSync(join(stopped, "runner.killed"))).toBe(false) // the mark counts once
+})

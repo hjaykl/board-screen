@@ -227,6 +227,10 @@ test("changes the worker then fixes keep the approval; changes after the last ro
   await b.handOff()
   await b.verdict("VERDICT: approve")
   expect(b.labels.status).toBe("done")
+  // Numbered through the issue's life, though its rounds started again after the failed merge (DEV-10160).
+  const reviews = b.posted.filter((p) => p.labels?.kind === "review")
+  expect(reviews.map((p) => [p.labels!.number, p.labels!.round])).toEqual([["1", "1"], ["2", "2"], ["3", "1"], ["4", "2"]])
+  expect(reviews.at(-1)!.text).toStartWith("**Approved** (review 4)")
 })
 
 test("no clear verdict on the fix is Jacob's, and his approval no longer stands", async () => {

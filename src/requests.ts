@@ -12,6 +12,8 @@
 //   runner.json             the runner's heartbeat and its latest error, which the screen shows
 //   runner.starting         when a starter last started one (a short claim, so two don't race)
 //   runner.supervisor       the live supervisor's process id and tab: one per state folder (src/supervise.ts)
+//   runner.killed           the process id about to be sent SIGKILL on purpose (a stop that TERM didn't
+//                           end), so its supervisor doesn't take it for a crash (DEV-10160)
 //   runner.down.json        the runner crashed too often and its supervisor gave up (src/supervise.ts),
 //                           or its tab's command failed before that (src/start.ts: runnerCommand)
 //   runner.update.json      the runner's move to a new version: trying, passed or failed (src/update.ts)
@@ -418,6 +420,23 @@ export function dropSupervisor(pid: number, dir = stateDir()) {
   try {
     if ((JSON.parse(readFileSync(path, "utf8")) as Supervisor).pid === pid) rmSync(path, { force: true })
   } catch {}
+}
+
+/** Says `pid` is about to be killed on purpose (SIGKILL after a TERM it didn't answer: a restart, a
+ *  failed trial). A SIGKILL is otherwise a crash: macOS kills a process that way when memory runs
+ *  out, and its supervisor took any SIGKILL for a stop and left the runner down (DEV-10160). */
+export const markKilled = (pid: number, dir = stateDir()) => writeAtomic(join(dir, "runner.killed"), String(pid))
+
+/** Whether `pid` was killed on purpose (markKilled), taking the mark so it counts once. */
+export function killedOnPurpose(pid: number, dir = stateDir()): boolean {
+  const path = join(dir, "runner.killed")
+  try {
+    if (Number(readFileSync(path, "utf8").trim()) !== pid) return false
+    rmSync(path, { force: true })
+    return true
+  } catch {
+    return false
+  }
 }
 
 // ---- a runner that gave up, and moving to a new version

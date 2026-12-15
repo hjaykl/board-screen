@@ -286,8 +286,11 @@ test("only an issue in review is approved, and not twice", async () => {
   const b = board({ status: "progress" })
   const r = new Runner(b, CONFIG(repo))
   expect(r.approve(b.issue("1"), repo)).rejects.toThrow("isn't in review")
+  // A second approval while it lands (two screens at once, DEV-10160) is the same one: nothing to report.
   const c = board({ merge: "running" })
-  expect(new Runner(c, CONFIG(repo)).approve(c.issue("1"), repo)).rejects.toThrow("already being merged")
+  const before = c.labelled.length
+  expect(await new Runner(c, CONFIG(repo)).approve(c.issue("1"), repo)).toBeUndefined()
+  expect(c.labelled.length).toBe(before)
   expect(needsYou([c.issue("1")])).toEqual([]) // while it merges, it isn't waiting for Jacob
 })
 

@@ -76,9 +76,11 @@ export class Actions {
     const no = (why: string) => (this.watcher.say(why), false)
     if (issue.status !== "review") return no(`${issue.key} isn't in review`)
     if (issue.merging) return no(`${issue.key} is already being merged`)
-    // An event, not a message (DEV-608): the thread shows it as `✓ you approved`.
+    // An event, not a message (DEV-608): the thread shows it as `✓ you approved`. Keyed by the issue's
+    // version, so two screens approving the same review at once post it once (DEV-10160); after a
+    // landing that failed the issue has moved on, and approving again is a new one.
     try {
-      await this.store.reply(issue.id, "Approved.", { kind: "approval", by: "jacob" })
+      await this.store.reply(issue.id, "Approved.", { kind: "approval", by: "jacob" }, `approval:${issue.id}:${issue.version}`)
     } catch (err) {
       return no(`${issue.key} isn't approved: ${whyOf(err)}`)
     }

@@ -11,7 +11,7 @@
 import { APPROVED } from "../approval"
 import { branchOf, parentBranch, sessionName, type Issue } from "../model"
 import type { Approver } from "../notes"
-import { approvalNoteForWorker, cantReview, findingsForWorker, next, parseVerdict, reviewBrief, stageAfter, verdictText, type Stage, type Verdict } from "../review"
+import { approvalNoteForWorker, cantReview, findingsForWorker, next, parseVerdict, reviewBrief, reviewNumber, stageAfter, verdictText, type Stage, type Verdict } from "../review"
 import { judge, TURN } from "../turns"
 import { forGood } from "../writes"
 import * as worktrees from "../worktrees"
@@ -41,6 +41,7 @@ export function reviews(c: Ctx, now = Date.now()) {
 async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: string) {
   const text = await c.lastReply(issue, block, state, "review")
   const round = Number(c.store.labelOf(issue.id, "review.round")) || 1
+  const number = reviewNumber(await c.store.thread(issue.id), at || null)
   const reviewer = c.store.labelOf(issue.id, "reviewer") ?? c.config.reviewer
   const why = state === "gone" ? "the reviewer's tab closed before it gave a verdict" : state === "error" ? "the reviewer stopped with an error" : "couldn't read the reviewer's verdict from its transcript; its tab stays open"
   const v: Verdict = text ? parseVerdict(text) : { verdict: "unclear", findings: `(${why})` }
@@ -50,14 +51,14 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
   const now = new Date().toISOString()
   const toYou = () => c.label(issue.id, yourReview(now), ["review.block", "review.at", "review.fix", "review.asked", ...APPROVED])
   try {
-    await c.reply(issue.id, verdictText(v, round, to), { author: reviewer, kind: "review", verdict: v.verdict, round: String(round), to }, key)
+    await c.reply(issue.id, verdictText(v, round, to, number), { author: reviewer, kind: "review", verdict: v.verdict, round: String(round), number: String(number), to }, key)
   } catch (err) {
     if (!forGood(err)) throw err // the review stays open, so the next look tries again
     // Never going on the board, so nobody acts on it but Jacob, who can read it in its tab.
-    await c.tellRefused(issue, key, `${reviewer} finished review ${round}, but its review isn't here: ${refusal(err)} It's only in its tab, which stays open, and the issue is yours.`)
+    await c.tellRefused(issue, key, `${reviewer} finished review ${number}, but its review isn't here: ${refusal(err)} It's only in its tab, which stays open, and the issue is yours.`)
     return toYou()
   }
-  c.log(`posted ${issue.key}'s review ${round}: ${v.verdict}`)
+  c.log(`posted ${issue.key}'s review ${number}: ${v.verdict}`)
   // Once its labels are off the issue: a look that has to do this again reads the verdict from its
   // tab. Kept when its verdict couldn't be read, so its tab still shows it.
   const close = async () => {

@@ -14,7 +14,8 @@
 // even one before this file loads (src/start.ts: runnerCommand, DEV-11354).
 //
 // A clean exit (0: stopped by hand, by `issue runner restart`, its tab closed, handed over to a new
-// version, or another runner holds the lock) ends the supervisor too, and its tab closes with it
+// version, or another runner holds the lock), or TERM, INT, HUP or a SIGKILL sent on purpose
+// (runner.killed), ends the supervisor too, and its tab closes with it
 // (the tab isn't opened with --keep-open).
 //
 // A runner on trial (a new version starting beside the old one, src/update.ts) is started with
@@ -25,7 +26,7 @@
 // error goes to runner.trial-error.json for the old one to report.
 
 import { join } from "node:path"
-import { claimSupervisor, clearDown, dropSupervisor, holds, readSupervisor, readUpdate, stateDir, writeDown, writeTrialError, type Down, type Supervisor } from "./requests"
+import { claimSupervisor, clearDown, dropSupervisor, holds, killedOnPurpose, readSupervisor, readUpdate, stateDir, writeDown, writeTrialError, type Down, type Supervisor } from "./requests"
 
 /** How long to wait before each restart, by its place in the run of crashes (each within WINDOW of
  *  the one before): the first, the second, the third and after. */
@@ -56,8 +57,9 @@ export function crashLine(output: string): string {
   return line.replace(/^board-runner:\s*/, "").slice(0, 300)
 }
 
-// Signals that mean someone stopped it, not that it crashed.
-const STOPS = new Set(["SIGTERM", "SIGKILL", "SIGINT", "SIGHUP"])
+// Signals that mean someone stopped it, not that it crashed. Not SIGKILL: macOS sends it when memory
+// runs out, which is a crash (DEV-10160); a SIGKILL sent on purpose is marked first (markKilled).
+const STOPS = new Set(["SIGTERM", "SIGINT", "SIGHUP"])
 
 export type SuperviseOpts = {
   argv: string[]
@@ -129,7 +131,7 @@ export async function supervise(o: SuperviseOpts): Promise<Outcome> {
       const code = await proc.exited
       await errs.catch(() => {})
       const signal = proc.signalCode === null ? null : String(proc.signalCode)
-      if (code === 0 || stopping || (signal && STOPS.has(signal))) return "stopped"
+      if (code === 0 || stopping || (signal && STOPS.has(signal)) || (signal === "SIGKILL" && killedOnPurpose(proc.pid, dir))) return "stopped"
       const why = crashLine(tail) || (signal ? `killed by ${signal}` : `exited with ${code}`)
       // A trial's crash: the old runner is still there, and reports it.
       if (o.trial && onTrial(dir, o.trial)) {

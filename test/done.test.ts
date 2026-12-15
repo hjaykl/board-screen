@@ -97,12 +97,12 @@ test("a follow-up opens a linked issue on the Done one's branch and moves the ag
   const store = world({ "rex.block": "block:a", "turn.at": "2026-12-14T10:00:00.000Z" })
   const dir = mkdtempSync(join(tmpdir(), "runner-state-"))
   const r = runner(store, dir, { resume: [] })
-  const req = { kind: "followUp" as const, issue: "", block: "block:a", text: "Dotfiles steps\nRun the install.", id: "f1" }
+  const req = { kind: "followUp" as const, issue: "", block: "block:a", text: "Dotfiles steps.\nRun the install.", id: "f1" }
   await r.handle(req)
   await r.handle(req) // tried again (the agent's pane is the follow-up's now): nothing new
   expect(takeAnswer("f1", dir)).toEqual({ ok: true, text: `opened DEV-901, a follow-up linked to DEV-620, and moved you onto it. Work on branch issue-620 in ${join(root, "proj", "issue-620")}, commit there, and hand off with \`issue ready "what changed"\`: it goes through review.` })
   expect(store.created.length).toBe(1)
-  expect(store.created[0]!.text).toBe("Dotfiles steps\n\nFollows DEV-620, which is Done.\n\nRun the install.")
+  expect(store.created[0]!.text).toBe("Dotfiles steps.\n\nFollows DEV-620, which is Done.\n\nRun the install.")
   expect(store.created[0]!.key).toBe("follow-up:f1")
   expect(store.issue("620").status).toBe("done")
   expect(store.issue("901").status).toBe("progress")

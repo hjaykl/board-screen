@@ -47,7 +47,8 @@ export function toItem(r: Reply): ThreadItem {
       return ev("✓", `${approver(l.by)} approved`, "good")
     case "review": {
       const n = r.round ?? (Number(l.round) || null)
-      const round = n ? ` (review ${n})` : ""
+      const number = Number(l.number) || n // through the issue's life (DEV-10160); older verdicts have only round
+      const round = number ? ` (review ${number})` : ""
       const findings = rest(r.text)
       if (r.verdict === "approve") return ev("✓", `${r.who} approved${round}`, "good", { label: "findings", text: findings })
       if (r.verdict === "changes") {

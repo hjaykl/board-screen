@@ -10,7 +10,7 @@ import { mkdirSync, openSync } from "node:fs"
 import { join } from "node:path"
 import { closeTab, sessionLabelled } from "./agents"
 import { ensurePinned } from "./checkout"
-import { alive, claimStart, clearDown, clearStart, clearUpdate, dropSupervisor, holds, lock, ownStateDir, readDown, readStatus, readSupervisor, readUpdate, runnerPid, stateDir, takeLock, unlock, writeDownSh, writeUpdate } from "./requests"
+import { alive, claimStart, clearDown, clearStart, clearUpdate, dropSupervisor, holds, lock, markKilled, ownStateDir, readDown, readStatus, readSupervisor, readUpdate, runnerPid, stateDir, takeLock, unlock, writeDownSh, writeUpdate } from "./requests"
 
 /** The Rex session the runner's tab goes in, made when there is none ($BOARD_RUNNER_SESSION moves it). */
 export const RUNNER_SESSION = () => process.env.BOARD_RUNNER_SESSION || "board"
@@ -189,12 +189,12 @@ export async function stopRunner(dir = stateDir()): Promise<number | null> {
   }
   if (pid !== null) {
     const block = readStatus(dir)?.pid === pid ? readStatus(dir)?.block : null
-    await stopProcess(pid)
+    await stopProcess(pid, dir)
     unlock(dir, pid) // a killed runner can't release its own lock
     await close(block)
   }
   if (sup && sup.pid !== process.pid) {
-    await stopProcess(sup.pid)
+    await stopProcess(sup.pid, dir)
     dropSupervisor(sup.pid, dir) // a killed one can't
     await close(sup.block)
   }
@@ -211,7 +211,7 @@ export async function stopRunner(dir = stateDir()): Promise<number | null> {
 /** TERM, then KILL after 5 s; back once `pid` is gone (a supervisor whose runner just stopped may
  *  already have), or 2 s after the KILL. The one way to stop a process (DEV-10480): a runner and its
  *  supervisor here, and a new version that failed its trial (src/update.ts). */
-export async function stopProcess(pid: number) {
+export async function stopProcess(pid: number, dir = stateDir()) {
   const kill = (sig: NodeJS.Signals) => {
     try {
       process.kill(pid, sig)
@@ -220,6 +220,7 @@ export async function stopProcess(pid: number) {
   kill("SIGTERM")
   for (let i = 0; i < 50 && alive(pid); i++) await Bun.sleep(100)
   if (alive(pid)) {
+    markKilled(pid, dir) // a stop, not a crash: its supervisor doesn't start it again (DEV-10160)
     kill("SIGKILL")
     for (let i = 0; i < 20 && alive(pid); i++) await Bun.sleep(100)
   }

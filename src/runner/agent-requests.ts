@@ -203,7 +203,7 @@ async function followUp(c: Ctx, req: Extract<Request, { kind: "followUp" }>): Pr
   // The conversation is the follow-up's now: writing to the Done issue no longer brings it back.
   // Its pane and branch are the follow-up's too, so nothing of the Done one is left to clear up.
   await c.label(done.id, { followed: follow.id }, [...(block ? ["rex.block", TURN] : []), ...AFTER_DONE, ...WAITING])
-  await c.note(done, `Follow-up: ${follow.key}, ${title}. ${done.agent ?? "Its agent"} carries on there.`, { author: "runner", kind: "follow-up" }, `follow-up-note:${req.id}`)
+  await c.note(done, `Follow-up: ${follow.key}, ${title.replace(/\.+$/, "")}. ${done.agent ?? "Its agent"} carries on there.`, { author: "runner", kind: "follow-up" }, `follow-up-note:${req.id}`)
   c.log(`opened ${follow.key}, a follow-up to ${done.key}`)
   return `opened ${follow.key}, a follow-up linked to ${done.key}, and moved you onto it. Work on branch ${branch}${wt ? ` in ${wt.path}` : ""}, commit there, and hand off with \`issue ready "what changed"\`: it goes through review.`
 }

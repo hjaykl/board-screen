@@ -18,13 +18,14 @@
 //                  who cleared it (agent: the reviewer approved, your review off; none: no stage on;
 //                  jacob: his approval from before a fix the reviewer passed, src/approval.ts)
 //   review.block   the reviewer's pane; review.at when its review started (its turn)
-//   review.round   which review this is, from 1
+//   review.round   which review this is in the current run of fix rounds, from 1 (ROUNDS caps it)
 //   review.fix     the worker is answering a review's findings: its next hand-off is the next round
 //   reviewer       the reviewer's profile
 //   review.asked   Jacob asked for this review (R): its verdict comes to him, whatever the stages,
 //                  through its fix round too
 // Its verdict: a reply labelled author=<reviewer profile>, kind=review, verdict=approve|changes,
-// round=<n>, to=worker|you (where it sent the issue).
+// round=<n>, to=worker|you (where it sent the issue), and number=<n>: which review of the issue's
+// life it is, which the thread shows (DEV-10160).
 
 import type { Profile } from "./agents"
 import { isOn, profileText, type Issue, type Reply } from "./model"
@@ -97,14 +98,22 @@ export function next(v: Verdict, round: number, workerRunning: boolean): "worker
   return v.verdict === "changes" && round < ROUNDS && workerRunning ? "worker" : "you"
 }
 
-/** The verdict as the thread shows it. */
-export function verdictText(v: Verdict, round: number, to: "worker" | "you"): string {
+/** Which review of the issue's life the one started at `at` is: one more than the verdicts before
+ *  it. `review.round` starts again at 1 after Jacob's x or a merge that failed, so a thread read
+ *  "Approved (review 1)" three times (DEV-10160); this number doesn't. `at` null: one under way. */
+export function reviewNumber(replies: Reply[], at: string | null = null): number {
+  return replies.filter((r) => r.kind === "review" && (at === null || r.at < at)).length + 1
+}
+
+/** The verdict as the thread shows it. `round` is its place in the run of fix rounds (it decides
+ *  whether it goes back to the worker), `number` its place in the issue's life. */
+export function verdictText(v: Verdict, round: number, to: "worker" | "you", number = round): string {
   const head =
     v.verdict === "approve"
-      ? `**Approved** (review ${round})`
+      ? `**Approved** (review ${number})`
       : v.verdict === "changes"
-        ? `**Changes requested** (review ${round} of ${ROUNDS})${to === "worker" ? ": sent to the worker" : round >= ROUNDS ? ": no agreement after " + ROUNDS + " reviews, so it's yours" : ""}`
-        : `**No clear verdict** (review ${round}): its reply as it is`
+        ? `**Changes requested** (review ${number})${to === "worker" ? ": sent to the worker" : round >= ROUNDS ? ": no agreement after " + ROUNDS + " reviews, so it's yours" : ""}`
+        : `**No clear verdict** (review ${number}): its reply as it is`
   return v.findings ? `${head}\n\n${v.findings}` : head
 }
 

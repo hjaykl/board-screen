@@ -268,6 +268,13 @@ test("a look takes the panes Rex lists; one that fails says so until a listing w
   expect(changes).toBe(3)
 })
 
+test("two screens approving the same review post one approval (DEV-10160)", async () => {
+  const review = doneWorld({ status: "review", review: "you" })
+  expect(await review.actions.approve(review.issue, "/repo")).toBe(true)
+  expect(await review.actions.approve(review.issue, "/repo")).toBe(true) // the other screen, the issue as it saw it
+  expect(review.store.posted.filter((p) => p.labels?.kind === "approval").length).toBe(1)
+})
+
 // DEV-10484: what the board refuses isn't shown as done, and the runner isn't asked to act on it.
 test("an approval, a move or an assignment the board refuses changes nothing, and the screen says why", async () => {
   const review = doneWorld({ status: "review", review: "you" })

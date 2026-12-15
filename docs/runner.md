@@ -48,7 +48,9 @@ stops trying: the tab says why, Needs you says `runner failing: <error> · gr
 restarts`, and nothing starts it again by itself (not the screen, not Rex's config) until `gr` or
 `issue runner restart`, so a crash loop can't spam the board. The supervisor exits with 1 and its tab's
 command keeps the tab open to show why (below); `gr` closes it. A clean exit (stopped by hand, a restart, its tab closed, another runner holding the lock)
-ends the supervisor with it, and its tab closes.
+ends the supervisor with it, and its tab closes. A SIGKILL is a crash (macOS kills a process that
+way when memory runs out, DEV-10160), unless whoever sent it said so first in `runner.killed`: a
+restart or a failed trial that TERM didn't stop.
 
 There is one supervisor per state folder: it names itself in `runner.supervisor` while it lives,
 waits included, and no starter starts a runner while that one is alive (DEV-10109). So a screen open

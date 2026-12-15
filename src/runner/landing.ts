@@ -54,8 +54,9 @@ const approverName = (c: Ctx, issue: Issue, by: Approver) => (by === "you" || ty
 /** Jacob approved. With the team stage on, it goes to the team; else it lands on main in the
  *  background (one at a time per repo), then Done. `cwd` is the issue's repo. */
 export async function approve(c: Ctx, issue: Issue, cwd: string, drop: string[] = []) {
+  // Approved again while it lands (a second screen's `a`, DEV-10160): the same approval, not a failure.
+  if (c.merging.has(issue.id) || issue.merging) return c.log(`${issue.key} was approved again while it lands: nothing more to do`)
   if (issue.status !== "review") throw new Error(`${issue.key} isn't in review`)
-  if (c.merging.has(issue.id) || issue.merging) throw new Error(`${issue.key} is already being merged`)
   if (stageAfter("you", c.stagesFor(issue)) === "team") return toTeam(c, issue, "Approved")
   return startLanding(c, issue, cwd, "you", drop)
 }

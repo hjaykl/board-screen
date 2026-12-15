@@ -90,7 +90,7 @@ export async function tryHandover(o: TrialOpts): Promise<TrialResult> {
     writeUpdate({ ...base, phase: "failed", error: why, at: Date.now() }, o.dir)
     // The lock back first, so nothing can start a runner in the gap, then the new one stopped.
     retakeLock(o.dir, me)
-    if (pid !== null && pid !== me && alive(pid)) await stopProcess(pid)
+    if (pid !== null && pid !== me && alive(pid)) await stopProcess(pid, o.dir)
     if (block) await (o.close ?? closeTab)(block).catch(() => false)
     return { ok: false, why }
   }

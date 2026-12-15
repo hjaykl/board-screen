@@ -22,10 +22,20 @@ type RepoEntry = string | ({ path: string } & RepoHooks)
 
 const tilde = (p: string) => p.replace(/^~(?=\/|$)/, homedir())
 
+/** The config's JSON, a parse error naming the file: the runner's heartbeat said only
+ *  `SyntaxError: JSON Parse error: Unexpected identifier "broken"` (DEV-10160). */
+function parse(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"))
+  } catch (err) {
+    throw new Error(`${path} isn't valid JSON: ${(err as Error).message.replace(/^JSON Parse error: /, "")}`)
+  }
+}
+
 export function loadConfig(): Config {
   const path = process.env.BOARD_SCREEN_CONFIG ?? notUnderTest(join(homedir(), ".config/board-screen/config.json"), "BOARD_SCREEN_CONFIG")
   if (!existsSync(path)) throw new Error(`no config at ${path} (README.md shows one)`)
-  const c = JSON.parse(readFileSync(path, "utf8")) as Partial<Omit<Config, "repos">> & { repos?: Record<string, RepoEntry> }
+  const c = parse(path) as Partial<Omit<Config, "repos">> & { repos?: Record<string, RepoEntry> }
   if (!c.teams?.length) throw new Error(`${path} names no teams`)
   const profiles = c.profiles ?? { claude: { agent: "claude" } }
   const { repos, hooks } = readRepos(c.repos ?? {}, path)

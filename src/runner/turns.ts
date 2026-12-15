@@ -15,6 +15,7 @@ import { forGood, whyOf } from "../writes"
 import { refusal, waitsForYou, waitsOnNeeds, type Ctx } from "./context"
 import { landAgain, landWaiting } from "./landing"
 import { mergeErrorStart } from "../notes"
+import { typed } from "../deliver"
 import { tookBack } from "./late"
 import { giveBack, opening } from "./pr"
 import { ASKED, AUTHOR, PR_OPENING, PR_TEXT, RESUME, REVIEW, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS, type Label, MERGE_RETRY_LABELS, MERGE_TURN, TURN_JACOB, WAITING, WAITINGS, TURN_LEAD } from "../labels"
@@ -172,7 +173,7 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   // the turn ("don't land this yet"), or the lead's, may have said not to (review 2). With no
   // transcript to read (pi), it isn't landed again.
   const asked = forJacob(text ?? "") || (!lead && asks(text ?? ""))
-  const still = () => !!row && !!c.deps.prompts(row)?.at(-1)?.text.trimStart().startsWith(mergeErrorStart(issue.key))
+  const still = () => !!row && !!typed(c.deps.prompts(row) ?? []).at(-1)?.text.trimStart().startsWith(mergeErrorStart(issue.key))
   if (c.store.labelOf(issue.id, MERGE_TURN) === turnAt && !asked && still() && (await landAgain(c, issue, off))) return
   if (MERGE_RETRY_LABELS.some(has)) off.push(...MERGE_RETRY_LABELS.filter(has))
   // An answer to the lead changes nothing of Jacob's: what waited for him before it still does. Waiting

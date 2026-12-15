@@ -7,10 +7,10 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AgentRow } from "../src/agents"
-import { Undelivered, turnPrompt } from "../src/deliver"
+import { Undelivered, prompts, turnPrompt } from "../src/deliver"
 import { needsYou } from "../src/model"
 import { Runner } from "../src/runner"
-import { forJacob, fromLead, openedBy, OPENING_WAIT, turnEnd } from "../src/turns"
+import { forJacob, fromLead, openedBy, OPENING_WAIT, turnEnd, type Prompt } from "../src/turns"
 import { FakeStore, task, type Labels } from "./fakes"
 
 const CONFIG = { profiles: { claude: { agent: "claude" } }, reviewer: "reviewer", repos: {}, cwd: tmpdir() }
@@ -366,16 +366,24 @@ test("the message that opened a turn is the first one stamped from its start, wa
 })
 
 /** DEV-7 waiting for Jacob, its agent starting work; `written` says, look by look, what its transcript holds. */
-function startingWith(written: () => { text: string; at: string | null }[]) {
-  const store = new FakeStore([task("7", { status: "progress", agent: "claude", "rex.block": "block:a", waiting: "you", "waiting.at": at, asked: "yes" })])
+function startingWith(written: () => Prompt[], labels: Labels = { waiting: "you", "waiting.at": at, asked: "yes" }, reply = "") {
+  const store = new FakeStore([task("7", { status: "progress", agent: "claude", "rex.block": "block:a", ...labels })])
+  let state = "working"
+  const since = new Date().toISOString()
   const r = new Runner(store, CONFIG, stateDir(), undefined, {
-    listAgents: async () => [{ block_id: "block:a", session_id: "s", state: "working", since: new Date().toISOString(), agent: "claude" }],
-    answer: async () => "",
+    listAgents: async () => [{ block_id: "block:a", session_id: "s", state, since: state === "done" ? new Date(Date.now() + 5000).toISOString() : since, agent: "claude" }],
+    answer: async () => reply,
     prompts: written,
     deliver: async () => {},
     waits: [],
   })
-  return { store, look: async () => (await r.tick(), await Bun.sleep(5)) }
+  const look = async () => (await r.tick(), await Bun.sleep(5))
+  const finish = async () => {
+    state = "done"
+    await look()
+    await until(() => !store.labels("7")["turn.at"])
+  }
+  return { store, look, finish }
 }
 
 test("a [lead] message written a look after Rex says working still makes the turn the lead's, keeping Jacob's question", async () => {
@@ -420,4 +428,57 @@ test("a need that landed in the very millisecond the turn opened (the nudge's ow
   await until(() => !c.store.labels("7")["turn.at"])
   expect(c.store.labels("7").waiting).toBe("you")
   expect(c.sent).toEqual([])
+})
+
+// ---- review 4: a background task's notice after a [lead] turn
+
+test("a turn a background task's notice opened belongs to whoever started the task", () => {
+  const t0 = Date.parse("2026-12-15T21:00:00.000Z")
+  const iso = (ms: number) => new Date(t0 + ms).toISOString()
+  const lead = { text: "[lead] Run the suite once and report.", at: iso(-300_000) }
+  const task = { text: "<task-notification>\n<task-id>b1</task-id>", at: iso(100), kind: "task" as const }
+  expect(openedBy([lead, task], iso(0), t0 + 200)).toEqual(lead) // no wait: the notice is there
+  const his = { text: "Go with the label.", at: iso(-120_000) }
+  expect(openedBy([lead, his, task], iso(0), t0 + 200)).toEqual(his) // he typed since: his task's report
+  expect(openedBy([lead, { text: "<local-command-stdout>x", at: iso(100), kind: "notice" }], iso(0), t0 + 200)).toBeNull()
+  // As the transcript has it: a queued notice.
+  const lines = [
+    JSON.stringify({ type: "user", message: { role: "user", content: "[lead] Run the suite once and report." }, timestamp: iso(-300_000) }),
+    JSON.stringify({ type: "queue-operation", operation: "enqueue", content: "<task-notification>\n<task-id>b1</task-id>", timestamp: iso(100) }),
+  ]
+  expect(fromLead((openedBy(prompts(lines), iso(0), t0 + 200) as Prompt).text)).toBe(true)
+  expect(turnPrompt(lines)).toBe("[lead] Run the suite once and report.") // notices aren't what a person typed
+})
+
+const reported = () => [
+  { text: "[lead] Run the suite once and report back.", at: new Date(Date.now() - 300_000).toISOString() },
+  { text: "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>", at: new Date().toISOString(), kind: "task" as const },
+]
+
+test("a notice after a [lead] turn reports to the lead: nothing comes to Needs you", async () => {
+  const { store, look, finish } = startingWith(reported, {}, "The suite passed: 1072 tests.")
+  await look()
+  await until(() => !!store.labels("7")["turn.at"])
+  expect(store.labels("7")["turn.lead"]).toBe(store.labels("7")["turn.at"])
+  await finish()
+  expect(store.labels("7").waiting).toBeUndefined()
+  expect(needsYou(store.issues())).toEqual([])
+})
+
+test("a notice after a [lead] turn keeps an open question to Jacob as it was", async () => {
+  const { store, look, finish } = startingWith(reported, { waiting: "you", "waiting.at": at, asked: "yes" }, "The suite passed.")
+  await look()
+  await until(() => !!store.labels("7")["turn.at"])
+  expect(store.labels("7")).toMatchObject({ waiting: "you", asked: "yes" })
+  await finish()
+  expect(store.labels("7")).toMatchObject({ waiting: "you", "waiting.at": at, asked: "yes" })
+})
+
+test("a notice after a [lead] turn leaves an issue in Jacob's review there", async () => {
+  const { store, look, finish } = startingWith(reported, { status: "review", review: "you", waiting: "you", "waiting.at": at }, "The suite passed.")
+  await look()
+  await until(() => !!store.labels("7")["turn.at"])
+  expect(store.labels("7")).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  await finish()
+  expect(store.labels("7")).toMatchObject({ status: "review", review: "you", waiting: "you" })
 })

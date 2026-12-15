@@ -47,7 +47,9 @@ And not:
 - **an answer to the lead.** A turn the lead opened (the message that opened it starts `[lead]`:
   the first one in the agent's transcript stamped from the turn's start on, a long paste included,
   waited for up to 3 seconds since Claude Code writes it a little after the agent starts; label
-  `turn.lead`) changes nothing of his: the reply is posted to the thread, an issue in his review stays
+  `turn.lead`; a turn a background task's notice opened belongs to whoever started the task, the
+  last message typed before it, so the report of a test run the lead asked for is the lead's)
+  changes nothing of his: the reply is posted to the thread, an issue in his review stays
   there, and a question of the worker's he hasn't answered stays in Needs you. A `[lead]` message that
   arrives in a turn something else opened (the runner, his own message) doesn't make it the lead's:
   that turn ends as any other, and the answer to his own message is always his.

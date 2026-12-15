@@ -92,8 +92,9 @@ export function turnEnd(o: { text: string; lead: boolean; jacob?: boolean; needs
 }
 
 /** A person's message in an agent's transcript, and when it was written there (null when the
- *  transcript doesn't say): src/deliver.ts reads them. */
-export type Prompt = { text: string; at: string | null }
+ *  transcript doesn't say): src/deliver.ts reads them. `kind` marks one Claude Code wrote itself
+ *  rather than a person typed: a background task done (`task`), or another notice. */
+export type Prompt = { text: string; at: string | null; kind?: "task" | "notice" }
 
 /** How far before a turn's start (Rex's `since` for it working) the message that opened it may be
  *  stamped: it's submitted just before the agent works. An earlier one is a turn before's. */
@@ -105,15 +106,19 @@ export const OPENING_WAIT = 3000
 /** The message that opened a turn starting at `since`: the first one stamped from OPENED_BY_SLACK
  *  before it on. `wait` while none is written yet (within OPENING_WAIT of `since`); null when there is
  *  none (a turn the agent began on its own), or the transcript can't be read. A transcript with no
- *  times (pi) gives its latest message. Judged by this, not by the latest message: a [lead] note
- *  arriving mid-turn doesn't make the turn the lead's, and an old [lead] line doesn't claim a turn
- *  Jacob's typing opened. */
+ *  times (pi) gives its latest typed message. Judged by this, not by the latest message: a [lead]
+ *  note arriving mid-turn doesn't make the turn the lead's, and an old [lead] line doesn't claim a
+ *  turn Jacob's typing opened. A background task's notice that opened it gives the turn to whoever
+ *  started the task: the last message typed before it (review 4: a [lead] turn that ends "I'll report
+ *  when the tests finish" is reported in the notice's turn). Another notice opens it as no one's. */
 export function openedBy(ps: Prompt[] | null, since: string, now: number): Prompt | null | "wait" {
   if (ps === null) return null
-  if (ps.length && ps.every((p) => p.at === null)) return ps.at(-1)!
+  if (ps.length && ps.every((p) => p.at === null)) return ps.filter((p) => !p.kind).at(-1) ?? null
   const from = Date.parse(since)
   if (Number.isNaN(from)) return null
-  const p = ps.find((x) => x.at !== null && Date.parse(x.at) >= from - OPENED_BY_SLACK)
-  if (p) return p
-  return now - from < OPENING_WAIT ? "wait" : null
+  const k = ps.findIndex((x) => x.at !== null && Date.parse(x.at) >= from - OPENED_BY_SLACK)
+  if (k < 0) return now - from < OPENING_WAIT ? "wait" : null
+  const p = ps[k]!
+  if (!p.kind) return p
+  return p.kind === "task" ? (ps.slice(0, k).filter((x) => !x.kind).at(-1) ?? null) : null
 }

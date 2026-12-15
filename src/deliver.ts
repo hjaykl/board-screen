@@ -65,28 +65,34 @@ const SAID = ["user", "queue-operation", "message"]
 
 /** The messages a person sent the agent, oldest first, from its transcript lines: what a person
  *  typed (personText), not what Claude Code wrote itself: a skill's text or a hook's (isMeta), a
- *  compaction's summary (isCompactSummary, or a request's copy), an interruption's marker, or a
- *  notice of its own in angle brackets (a background task done, a command's output). A message sent
+ *  compaction's summary (isCompactSummary, or a request's copy) or an interruption's marker. Its
+ *  own notices in angle brackets are kept but marked (`kind`: a background task done, `task`; any
+ *  other, `notice`), since one can open a turn (review 4). A message sent
  *  mid-turn loses the line Claude Code puts before it (MID_TURN), and a long paste its wrapper
  *  (PASTED). The runner reads them to tell a turn the lead opened from one of Jacob's (DEV-14988). */
 export function prompts(lines: string[]): Prompt[] {
   const out: Prompt[] = []
   for (const line of lines) {
     const t = personText(line)?.replace(MID_TURN, "").replace(PASTED, "") ?? null
-    if (t === null || !t.trim() || t.trimStart().startsWith("<") || t.startsWith("[Request interrupted")) continue
+    if (t === null || !t.trim() || t.startsWith("[Request interrupted")) continue
+    const notice = t.trimStart().startsWith("<")
     let at: string | null = null
     try {
       const e = JSON.parse(line)
       if (e?.isMeta === true || e?.isCompactSummary === true || !SAID.includes(e?.type)) continue
       at = typeof e?.timestamp === "string" ? e.timestamp : null
     } catch {}
-    out.push({ text: t, at })
+    // A notice opens a turn too (a background task done): kept, marked, for what opened a turn.
+    out.push(notice ? { text: t, at, kind: t.trimStart().startsWith("<task-notification") ? "task" : "notice" } : { text: t, at })
   }
   return out
 }
 
 /** The latest message a person sent the agent (prompts), or null. */
-export const turnPrompt = (lines: string[]): string | null => prompts(lines).at(-1)?.text ?? null
+export const turnPrompt = (lines: string[]): string | null => typed(prompts(lines)).at(-1)?.text ?? null
+
+/** Of prompts, those a person typed: not Claude Code's notices. */
+export const typed = (ps: Prompt[]): Prompt[] => ps.filter((p) => !p.kind)
 
 /** prompts of the agent in `row`, from its whole transcript (a worker's turn often runs past 800
  *  lines); null when it can't be read. */

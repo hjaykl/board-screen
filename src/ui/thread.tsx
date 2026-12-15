@@ -58,6 +58,7 @@ export function Thread(p: {
   unfolded: Set<string>
   byId: Map<string, Issue>
   changes?: boolean // the field is open for what to change (x)
+  milestone?: string | null // its milestone as the header shows it (`◆ Work laptop`, DEV-13974), or none
 }) {
   const { issue, live, reviewing } = p
   const replies = p.store.replies(issue.id)
@@ -100,15 +101,16 @@ export function Thread(p: {
   const approved = issue.approved && !issue.merging && (issue.status === "progress" || issue.status === "review") ? ` · ✓ your approval stands (${clock(issue.approved)})` : ""
   // One line, cut to the pane: in his review at 80 columns it wrapped onto a second (DEV-10160). A
   // question or a reason (an agent waiting, not cleared up), or his approval standing, may take two,
-  // since they are read here. The diff's size goes first, then the project; the state and the
-  // approval are cut only when the status alone leaves them no room.
+  // since they are read here. The diff's size goes first, then the milestone, then the project; the
+  // state and the approval are cut only when the status alone leaves them no room.
   const lines = ("long" in state && state.long) || approved ? 2 : 1
   const status = `${statusName(p.column(issue))} · `
   const project = `${issue.project ?? (issue.parent ? p.byId.get(issue.parent)?.project : null) ?? "no project"} · `
   const room = p.width - 2
   // Two lines are cut short of two whole lines: words wrap, and leave a line's end empty.
   const cap = lines * room - (lines - 1) * 12
-  const wheres = [status + project + (p.diff ? `${p.diff} · ` : ""), status + project, status]
+  const goal = p.milestone ? `${p.milestone} · ` : ""
+  const wheres = [status + project + goal + (p.diff ? `${p.diff} · ` : ""), status + project + goal, status + project, status]
   const where = wheres.find((w) => Bun.stringWidth(w + state.s + approved) <= cap) ?? status
   const cut = (x: string, w: number) => (Bun.stringWidth(x) <= w ? x : fit(x, w))
   const left = cap - Bun.stringWidth(where)

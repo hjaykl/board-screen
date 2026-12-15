@@ -1,20 +1,22 @@
 // Starting work (DEV-366; DEV-10480, out of src/runner.ts). A only assigns (label agent). On every
 // look the runner starts the agent of each issue in Todo that is assigned, has no agent and nothing
-// open it waits on, a few per project at once (its root's label agents, default 3), oldest first,
-// briefed with what its finished blockers did. Reviewers count against the same limit, and a review
-// waiting for room goes first (DEV-13287, src/runner/reviews.ts). src/starting.ts has the rule and
-// the brief.
+// open it waits on, a few per project at once (its root's label agents, default 3), the current
+// milestone's first and then oldest first (DEV-13974), briefed with what its finished blockers did.
+// Reviewers count against the same limit, and a review waiting for room goes first (DEV-13287,
+// src/runner/reviews.ts). src/starting.ts has the rule and the brief.
 
-import { sessionName, type Issue } from "../model"
-import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type StartFacts } from "../starting"
+import { inOrder, milestoneOf, milestoneRank, projectOf, sessionName, type Issue } from "../model"
+import { landedCommits, maxAgents, toStart, wentFirst, workerBrief, type BlockerWork, type StartFacts } from "../starting"
 import { whyOf } from "../writes"
 import * as worktrees from "../worktrees"
 import { ISSUE_CLI, onceStarted, waitsForYou, type Ctx } from "./context"
 import { branchFor, checkout } from "./worktree"
 import { AGENT, AGENTS, BRANCH, KINDS, RESUME, REVIEW_BLOCK, REX_BLOCK, SENT_UPTO, START, STATUS, TURN, WAITING_LABELS } from "../labels"
 
-/** What the start rule (src/starting.ts) reads of the board and Rex. */
+/** What the start rule (src/starting.ts) reads of the board and Rex: with each issue's milestone's
+ *  rank among its project's unfinished ones (DEV-13974), counted from the board on each look. */
 export const startFacts = (c: Ctx): StartFacts => ({
+  rank: milestoneRank(c.store.milestones(), c.store.issues(), c.store.todos()),
   hasAgent: (i) => {
     const block = c.blockOf(i)
     return (!!block && c.rows.has(block)) || c.starts.has(i.id)
@@ -33,16 +35,28 @@ export const startFacts = (c: Ctx): StartFacts => ({
  *  another agent hands off. A start that fails is marked (start=failed) and not tried again until
  *  Jacob assigns it or moves it to Todo again. */
 export function autostart(c: Ctx) {
-  for (const issue of toStart(c.store.issues(), startFacts(c))) {
+  const issues = c.store.issues()
+  const f = startFacts(c)
+  const list = toStart(issues, f)
+  const starting = new Set(list.map((i) => i.id))
+  for (const issue of list) {
     const profile = issue.agent!
     try {
       start(c, issue, profile, c.repoOf(issue))
-      c.log(`starting ${profile} on ${issue.key}: it's in Todo, assigned, and nothing blocks it`)
+      c.log(`starting ${profile} on ${issue.key}: it's in Todo, assigned, and nothing blocks it${wentFirst(issue, issues, f, milestoneName(c, issue), starting)}`)
     } catch (err) {
       c.fail(`couldn't start ${profile} on ${issue.key}: ${(err as Error).message}`)
       void startFailed(c, issue)
     }
   }
+}
+
+/** The name of the milestone an issue serves (its own, else its parent's), for the start's note. */
+function milestoneName(c: Ctx, issue: Issue): string | null {
+  const byId = new Map(c.store.issues().map((i) => [i.id, i]))
+  const project = projectOf(issue, byId)
+  const slug = milestoneOf(issue, byId)
+  return project && slug ? (inOrder(c.store.milestones(), project).find((m) => m.slug === slug)?.name ?? slug) : null
 }
 
 /** Starts an agent on an issue in the background, since a new worktree's setup can take minutes

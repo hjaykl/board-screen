@@ -13,7 +13,7 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, repoProblem, type Config } from "../config"
 import type { History } from "../field"
-import { columnOf, family, firstLine, hisReview, projectOf, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
+import { columnOf, family, firstLine, hisReview, NO_MILESTONE, milestoneOf, milestoneRows, milestoneText, projectOf, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
 import { stoppedQuestion } from "../resurrect"
 import type { Todo } from "../todos"
 import { askedNote } from "../review"
@@ -27,19 +27,20 @@ import { command, tooLong } from "../field"
 import { whyOf } from "../writes"
 import { useField } from "./field"
 import { HEAD, MSG, TITLE, copiedNote, copyText, selectionText } from "./copy"
-import { Board, ProjectHead, PROJECT_HEAD, Tabs } from "./board"
+import { Board, ProjectHead, projectHeadLines, Tabs } from "./board"
 import { Home, noteLine, runnerMark, type Note, type ReviewRow } from "./home"
-import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, FinishTodo, Help, LOG_FIELD, LogField, NEW_ISSUE, NewIssue, NewTodo, Picker, SearchField } from "./overlays"
+import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, FinishTodo, Help, LOG_FIELD, LogField, MilestonePicker, NEW_ISSUE, NewIssue, NewTodo, Picker, SearchField } from "./overlays"
 import { hintLine, hints, lookup, press, type Action, type KeyEvent, type MapName, type ThreadAt } from "./keys"
 import { Thread } from "./thread"
 import { useBoard } from "./use-board"
 import { useFilter } from "./use-filter"
 import { useHomeSelection } from "./use-home"
 import { useLog } from "./use-log"
+import { useMilestonePick } from "./use-milestone"
 import { useThreadFocus } from "./use-thread"
 import { useTodos } from "./use-todos"
 import { TABS, type BoardView, type Mode, type Tab, type View } from "./view"
-import { PROJECT, REPO, STATUS } from "../labels"
+import { MILESTONE, PROJECT, REPO, STATUS } from "../labels"
 
 /** The split's panes, in rows of the body (what the project's head, the filter row, search and the
  *  filter picker leave): the board's column heads and a card, and the thread's state line, a message
@@ -88,7 +89,8 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const working = watcher.working()
   const blocked = watcher.blocked()
   const needs = needsYou(issues, blocked)
-  const rows = projectRows(projects, issues, working, blocked)
+  const milestones = store.milestones()
+  const rows = projectRows(projects, issues, working, blocked, { milestones, todos: store.todos() })
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [store.version])
   const kids = useMemo(() => subIssues(issues), [store.version])
   const youIds = new Set(needs.map((n) => n.issue.id))
@@ -106,7 +108,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const place = stack.findLast((v): v is BoardView => v.kind === "board")
   const boardProject = place?.project ?? null
   const tab: Tab = place?.tab ?? "board"
-  const filt = useFilter({ issues, projects, config, boardProject, setStack })
+  const filt = useFilter({ issues, projects, milestones, config, boardProject, setStack })
   const filter = filt.filter
   const narrow = width < 80
   const oneList = narrow || tab === "backlog"
@@ -138,6 +140,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const sawAnswer = () => void (reading && threadIssue && actions.seen(threadIssue))
   useEffect(sawAnswer, [reading])
   const logger = useLog({ store, log: config.log, field: logField, setNote, setMode })
+  const mpick = useMilestonePick({ actions, byId, setNote, setMode })
   const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness, hide: threadIssue ? notFor(threadIssue) : [] }, history)
 
   const go = (v: View) => setStack((s) => [...s, v])
@@ -455,12 +458,15 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
       board.select(made.id)
       return setNote({ text: `${made.key} is a sub-issue of ${parent.key}` })
     }
-    // The filter row's team and repo apply only where the row shows: on Home they're out of sight,
-    // and a hidden repo label would start the agent in the wrong folder.
+    // The filter row's team, repo and milestone apply only where the row shows: on Home they're out of
+    // sight, and a hidden repo label would start the agent in the wrong folder. A milestone (DEV-13974)
+    // brings its project, so the issue is in it and the board still shows it.
     const onBoard = view.kind === "board"
     const team = (onBoard && config.teams.find((x) => x.key === filter.team)) || (selected && selected.team) || config.teams[0]!
     const labels: Record<string, string> = boardProject ? { [PROJECT]: boardProject } : {}
     if (onBoard && filter.repo) labels[REPO] = filter.repo
+    const goal = onBoard && filter.milestone && filter.milestone !== NO_MILESTONE ? filter.milestone : null
+    if (goal) (labels[PROJECT] = goal.slice(0, goal.lastIndexOf("/"))), (labels[MILESTONE] = goal.slice(goal.lastIndexOf("/") + 1))
     if (tab === "backlog") labels[STATUS] = "backlog"
     const made = await make(team, labels)
     if (!made) return
@@ -657,6 +663,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     assign: () => startPick(target!),
     review: () => void review(target!),
     blockers: () => startBlockers(target!),
+    milestone: () => (field.current?.blur(), mpick.start(target!)),
     subIssue: () => startNew(target!),
     moveBack: () => move(target!, -1),
     moveOn: () => move(target!, 1),
@@ -687,6 +694,10 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     blockerDown: () => setBlocking((x) => x && { ...x, at: Math.min(choices.length - 1, x.at + 1) }),
     blockerUp: () => setBlocking((x) => x && { ...x, at: Math.max(0, x.at - 1) }),
     closeBlockers: () => (setMode("normal"), setBlocking(null)),
+    milestoneDown: () => mpick.move(1),
+    milestoneUp: () => mpick.move(-1),
+    milestoneSet: () => void mpick.choose(),
+    closeMilestone: mpick.close,
     dropSearch: () => (setQuery(""), setMode("normal")),
     filterDown: () => filt.move(1),
     filterUp: () => filt.move(-1),
@@ -820,7 +831,8 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
 
   // A project's board opens under the project's head: what it is, its branch, its latest update.
   const project = view.kind === "board" && boardProject ? (projects.find((p) => p.slug === boardProject) ?? null) : null
-  const head = project && !(split && focusThread) ? <ProjectHead project={project} width={width - 2} /> : null
+  const headRows = project ? milestoneRows(project.slug, milestones, issues, store.todos()) : []
+  const head = project && !(split && focusThread) ? <ProjectHead project={project} width={width - 2} milestones={headRows} /> : null
   const row = view.kind === "board" ? (
     <FilterRow filter={filter} names={filt.nameOf} focus={mode === "filter" ? filt.field : null} searching={mode === "search"} found={board.found} elsewhere={board.elsewhere} tab={tab} width={width - 2} />
   ) : null
@@ -828,8 +840,17 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // stays whole while they change it.
   const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, filt.values(filt.field).length) : 0
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
-  const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" ? NEW_ISSUE : mode === "log" ? LOG_FIELD : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : 0
-  const bodyH = height - 1 - footerH - (head ? PROJECT_HEAD : 0) - (row ? 1 : 0) - overlayH
+  const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" ? NEW_ISSUE : mode === "log" ? LOG_FIELD : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : mode === "milestone" ? 1 + mpick.choices.length : 0
+  const bodyH = height - 1 - footerH - (head ? projectHeadLines(headRows) : 0) - (row ? 1 : 0) - overlayH
+  // An issue's milestone as its thread's header shows it (DEV-13974): its name, or its slug marked
+  // unknown when its project doesn't define it; a sub-issue's comes from its parent.
+  const milestoneName = (i: Issue): string | null => {
+    const slug = milestoneOf(i, byId)
+    const where = projectOf(i, byId)
+    if (!slug) return null
+    const r = where ? milestoneRows(where, milestones, issues, store.todos()).find((x) => x.milestone.slug === slug) : null
+    return r ? milestoneText(r, { count: false }) : `✕ ${slug} (unknown)`
+  }
   // The open issue's thread: the whole body when zoomed, the lower half of the split.
   const thread = (i: Issue, relRows: number) => (
     <Thread
@@ -858,6 +879,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
       unfolded={focus.unfolded}
       byId={byId}
       changes={changes}
+      milestone={milestoneName(i)}
     />
   )
   let body: React.ReactNode
@@ -891,7 +913,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
         </box>
       </box>
     )
-  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={board.open} empty={boardProject} filtered={!!(filter.query.trim() || filter.team || filter.repo)} />
+  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={board.open} empty={boardProject} filtered={!!(filter.query.trim() || filter.team || filter.milestone || filter.repo)} />
 
   return (
     <box flexDirection="column" width={width} height={height}>
@@ -927,6 +949,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
             onSubmit={() => void toggleBlocker()}
           />
         ) : null}
+        {mode === "milestone" && mpick.issue && mpick.project ? <MilestonePicker issue={mpick.issue} project={projects.find((x) => x.slug === mpick.project)?.name ?? mpick.project} choices={mpick.choices} at={mpick.at} width={width} /> : null}
         {mode === "filter" ? <FilterPicker field={filt.field} values={filt.values(filt.field)} at={filt.at} width={width} /> : null}
         {mode === "search" ? <SearchField field={searchField} width={width} onQuery={() => setQuery(searchField.current?.plainText ?? "")} onSubmit={() => setMode("normal")} /> : null}
         {footer}

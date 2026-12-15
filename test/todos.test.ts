@@ -16,8 +16,8 @@ const TODO: Labels = { kind: "todo", assignee: "jacob" }
 const todo = (id: string, o: Partial<Todo> = {}): Todo => ({ ...toTodo(task(id, TODO), [DEV])!, ...o })
 
 test("a to-do is a task labelled kind=todo and assignee=jacob, and never an issue", () => {
-  const m = task("7", { ...TODO, project: "screen", due: "2026-12-20", from: "DEV-3" }, { text: "Ask Sam for the API key\nFor the staging deploy." })
-  expect(toTodo(m, [DEV])).toEqual({ id: "7", key: "DEV-7", team: DEV, title: "Ask Sam for the API key", why: "For the staging deploy.", project: "screen", due: "2026-12-20", from: "DEV-3", done: false, createdAt: AT })
+  const m = task("7", { ...TODO, project: "screen", due: "2026-12-20", from: "DEV-3", milestone: "laptop" }, { text: "Ask Sam for the API key\nFor the staging deploy." })
+  expect(toTodo(m, [DEV])).toEqual({ id: "7", key: "DEV-7", team: DEV, title: "Ask Sam for the API key", why: "For the staging deploy.", project: "screen", due: "2026-12-20", from: "DEV-3", milestone: "laptop", done: false, canceled: false, createdAt: AT })
   expect(toIssue(m, [DEV])).toBeNull()
   // Someone else's to-do is nobody's here, and still not an issue; a date that isn't one is none.
   expect(toTodo(task("8", { kind: "todo", assignee: "sam" }), [DEV])).toBeNull()

@@ -1,7 +1,8 @@
 // When work starts (DEV-366, the board-design brief's "Columns and starting work"): assigning (A)
 // only says who does an issue (label agent=<profile>). The runner starts the agent once the issue is
 // in Todo, assigned, has no agent yet and nothing it waits on is open, a few per project at once
-// (label agents=<n> on its root, default 3), oldest first. Backlog is for discussing and refining:
+// (label agents=<n> on its root, default 3): those in the project's earliest unfinished milestone
+// first (DEV-13974), then oldest first. Backlog is for discussing and refining:
 // nothing there starts. A canceled blocker never completes, so what waits on it never starts.
 // The limit counts reviewers too (DEV-13287): a review that's due waits for room as a start does
 // (label review.due), and goes first when an agent finishes, so finished work moves on.
@@ -37,7 +38,23 @@ export type StartFacts = {
   /** A waiting review that didn't start and couldn't be handed to Jacob either: not tried again
    *  until it changes, so it holds no room meanwhile (DEV-13287). None outside the runner. */
   stalled?: (i: Issue) => boolean
+  /** Its milestone's place among its project's unfinished milestones, 0 the current one; Infinity
+   *  with none, a finished one or one the project doesn't define (model's milestoneRank, DEV-13974).
+   *  Unset: every issue the same, oldest first. */
+  rank?: (i: Issue) => number
 }
+
+/** The order ready issues start in (DEV-13974): by their milestone's rank first (the current
+ *  milestone's, then the next's, then those in none), then oldest first. Why: Jacob's priorities are
+ *  the milestones' order, so the issue the current goal needs starts before older small fixes
+ *  (DEV-13285 queued behind them), without him moving issues around. */
+export const startOrder =
+  (rank: (i: Issue) => number = () => 0) =>
+  (a: Issue, b: Issue) => {
+    const ra = rank(a)
+    const rb = rank(b)
+    return (ra === rb ? 0 : ra < rb ? -1 : 1) || a.createdAt.localeCompare(b.createdAt) || Number(a.id) - Number(b.id)
+  }
 
 /** Whether an issue counts against its project's limit: an agent at work on it (In Progress), or
  *  one still starting (it stays in Todo until its worktree is set up and its tab open, which can take
@@ -110,13 +127,14 @@ export function reviewRoom(issues: Issue[], i: Issue, f: StartFacts): boolean {
  *  it waits on, and not a start that just failed. */
 export const ready = (i: Issue, f: StartFacts) => i.status === "todo" && !!i.agent && !f.hasAgent(i) && !f.failed(i) && f.openNeeds(i).length === 0
 
-/** The issues to start now: the ready ones, oldest first, while their project has room. A review
- *  waiting for room has it first (DEV-13287). */
+/** The issues to start now: the ready ones in their start order (startOrder: the current milestone's
+ *  first, then oldest first), while their project has room. A review waiting for room has it first
+ *  (DEV-13287). */
 export function toStart(issues: Issue[], f: StartFacts): Issue[] {
   const busy = taken(issues, f)
   const out: Issue[] = []
-  const oldest = issues.filter((i) => ready(i, f)).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || Number(a.id) - Number(b.id))
-  for (const i of oldest) {
+  const ordered = issues.filter((i) => ready(i, f)).sort(startOrder(f.rank))
+  for (const i of ordered) {
     const g = f.group(i)
     const n = busy.get(g) ?? 0
     if (n >= f.max(g)) continue
@@ -124,6 +142,21 @@ export function toStart(issues: Issue[], f: StartFacts): Issue[] {
     out.push(i)
   }
   return out
+}
+
+/** Why `issue` starts while older ready issues of its project wait, for the runner's note of the
+ *  start (DEV-13974): its milestone ranks first, and those older ones, in a later milestone or none,
+ *  aren't starting now (`starting`: the IDs toStart gave). Empty when that isn't so, as when there
+ *  was room for all: the order didn't matter, and the note needs no reason. `milestone`: its
+ *  milestone's name. */
+export function wentFirst(issue: Issue, issues: Issue[], f: StartFacts, milestone: string | null, starting: Set<string>): string {
+  const rank = f.rank ?? (() => 0)
+  const mine = rank(issue)
+  const older = issues.filter((i) => !starting.has(i.id) && ready(i, f) && f.group(i) === f.group(issue) && startOrder()(i, issue) < 0 && rank(i) > mine)
+  if (!older.length) return ""
+  const keys = older.map((i) => i.key)
+  const which = mine === 0 ? `the current milestone, ${milestone ?? "its milestone"}` : `the milestone ${milestone ?? "it serves"}`
+  return `; it goes before older ${andList(keys.length > 3 ? [...keys.slice(0, 3), `${keys.length - 3} more`] : keys)}, since it's in ${which}`
 }
 
 export type NoteFacts = {

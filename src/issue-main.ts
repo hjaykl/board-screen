@@ -26,7 +26,7 @@
 //                                when the Rex server starts: it waits up to a minute for Rex to answer)
 //
 // Jacob's (DEV-334): list, show, next, new (outside an agent's worktree and pane), edit, move,
-// needs, cancel, reply, send, assign, resurrect, in src/issue-cmd.ts, through the screen's own
+// needs, cancel, reply, send, assign, resurrect, milestone, in src/issue-cmd.ts, through the screen's own
 // Actions. These read and write the board as Jacob, with the screen's credentials (bin/issue finds
 // them as bin/board-screen does), and leave the runner what touches an agent, as the screen does.
 

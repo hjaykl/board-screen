@@ -62,7 +62,7 @@ test("the keeper's brief counts from the issues: progress, landed since, in flig
   expect(f.waiting).toEqual([{ key: "DEV-3", title: "Reviews", why: "your review" }])
   expect(f.next.map((x) => x.key)).toEqual(["DEV-5"])
   // An agent at a question in its tab, and Jacob's open to-dos in the project, are his too.
-  const todo = (id: string, project: string | null, done = false) => ({ id, key: `DEV-${id}`, team: issues[0]!.team, title: `To-do ${id}`, why: "", project, due: null, from: null, done, createdAt: since })
+  const todo = (id: string, project: string | null, done = false) => ({ id, key: `DEV-${id}`, team: issues[0]!.team, title: `To-do ${id}`, why: "", project, due: null, from: null, done, canceled: false, milestone: null, createdAt: since })
   const g = keeperFacts("p", issues, since, new Map([["4", { msg: "trust this folder", since }]]), [todo("20", "p"), todo("21", "p", true), todo("22", "q")])
   expect(g.waiting.map((x) => [x.key, x.why])).toEqual([["DEV-3", "your review"], ["DEV-4", "a question in its tab"]])
   expect(g.todos.map((x) => x.key)).toEqual(["DEV-20"])

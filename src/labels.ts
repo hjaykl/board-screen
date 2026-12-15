@@ -90,6 +90,9 @@ export const FOLLOWED = "followed" as const
 /** When the runner saw it Done and completed its task (DEV-100): what the keeper's runs and Home's
  *  stale update count landings by. Issues done before it have none. */
 export const DONE_AT = "done.at" as const
+/** The milestone it serves (DEV-13974): a slug its project's thread defines, on an issue or a to-do;
+ *  on a milestone's own reply (KINDS.milestone), that milestone's slug. */
+export const MILESTONE = "milestone" as const
 
 // ---- a to-do's root (KINDS.todo, DEV-160); PROJECT and FROM too
 
@@ -146,6 +149,10 @@ export const WHY = "why" as const
 export const FILED = "filed" as const
 /** On the reply telling an issue a to-do it waited on is done: the to-do's ID (DEV-160). */
 export const TODO_DONE = "todo" as const
+/** On a milestone's reply (KINDS.milestone, DEV-13974): its place among its project's milestones, and
+ *  the date it aims for (YYYY-MM-DD, shown, nothing enforced). MILESTONE too. */
+export const ORDER = "order" as const
+export const TARGET = "target" as const
 /** On a hand-off, the turn it was posted in (its TURN), so the same one isn't posted twice in it. */
 export const REPLY_TURN = "turn" as const
 
@@ -197,6 +204,7 @@ export const KINDS = {
   followUp: "follow-up",
   update: "update", // a project's update, in its thread: the keeper's (author=keeper), or one written by hand
   log: "log", // a day's root in the log channel (DEV-133)
+  milestone: "milestone", // a goal inside a project: a reply in its thread (DEV-13974)
 } as const
 
 // ---- groups that come and go together

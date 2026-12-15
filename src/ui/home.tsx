@@ -2,7 +2,7 @@
 // other to-dos, then his projects. And the two lines the screen keeps around every view: the
 // runner's state at the top, a note at the bottom.
 
-import { ago, firstLine, projectRows, type NeedsYou } from "../model"
+import { ago, firstLine, milestoneText, projectRows, type NeedsYou } from "../model"
 import { dueText, type Todo, type Waited } from "../todos"
 import type { RunnerAlert } from "../watch"
 import { BOLD, SPIN, fit, keyWidth, pad, t } from "./theme"
@@ -31,6 +31,9 @@ export function runnerMark(w: { runner: string; runnerFailing: string | null; ru
   if (!home) return null
   return { text: w.runnerSince ? `runner up ${ago(new Date(w.runnerSince).toISOString(), now)}` : "runner up" }
 }
+
+/** The cells a project row gives its mark (`● 12 you`), when its current milestone follows. */
+const MARK_W = 10
 
 /** The fewest cells a Needs-you row's title keeps before its state text is cut, then dropped. */
 const MIN_TITLE = 16
@@ -235,6 +238,9 @@ export function Home({ needs, alerts = [], waited = [], todos = [], todoCount = 
       draw: () => {
         const on = row === at
         const mark = r.youCount ? { s: `● ${r.youCount} you`, c: t.you } : r.working ? { s: `${SPIN[frame % SPIN.length]} ${r.working}`, c: t.working } : { s: "", c: t.dim }
+        // Its current milestone and how far it is (DEV-13974), after the marks, in what the line has left.
+        const goalW = w - 1 - 30 - 8 - MARK_W
+        const goal = r.milestone && goalW >= 8 ? fit(milestoneText(r.milestone), goalW) : ""
         return (
           <box key={r.project.id} flexDirection="column" height={2} backgroundColor={on ? t.selBg : undefined}>
             <box flexDirection="row" height={1}>
@@ -244,7 +250,8 @@ export function Home({ needs, alerts = [], waited = [], todos = [], todoCount = 
               </text>
               <text selectable={false}>
                 <span fg={t.dim}>{pad(`${r.done}/${r.total}`, 8)}</span>
-                <span fg={mark.c}>{mark.s}</span>
+                <span fg={mark.c}>{goal ? pad(mark.s, MARK_W) : mark.s}</span>
+                <span fg={t.text}>{goal}</span>
               </text>
             </box>
             {/* Its update's first line, which the keeper writes to stand alone here (DEV-100), and its age;

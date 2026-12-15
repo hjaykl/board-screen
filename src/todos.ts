@@ -9,7 +9,7 @@
 import type { MessageView } from "@vercel/board"
 import { splitText, teamOf, type Issue, type Team } from "./model"
 import type { Store } from "./store"
-import { ASSIGNEE, DUE, FROM, KIND, KINDS, PROJECT } from "./labels"
+import { ASSIGNEE, DUE, FROM, KIND, KINDS, MILESTONE, PROJECT } from "./labels"
 
 /** Who a to-do is for: only Jacob has them. */
 export const JACOB = "jacob"
@@ -23,7 +23,9 @@ export type Todo = {
   project: string | null
   due: string | null // a date, 2026-12-20 (label due); null when it has none or the label isn't one
   from: string | null // the issue it came from (label from), a key or an ID
+  milestone: string | null // the milestone of its project it is part of (label milestone, DEV-13974): finished only once this is done
   done: boolean // its task completed (or was canceled)
+  canceled: boolean // its task was canceled: a milestone leaves it out
   createdAt: string
 }
 
@@ -46,7 +48,9 @@ export function toTodo(m: MessageView, teams: Team[]): Todo | null {
     project: l[PROJECT] ?? null,
     due: asDate(l[DUE]),
     from: l[FROM] ?? null,
+    milestone: l[MILESTONE]?.trim() || null,
     done: m.task.state === "completed" || m.task.state === "canceled",
+    canceled: m.task.state === "canceled",
     createdAt: m.createdAt,
   }
 }

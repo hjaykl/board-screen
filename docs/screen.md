@@ -14,7 +14,8 @@ lines, and a project's, show together or not at all.
 A project's row counts its top-level issues for its progress (`1/4`, a parent by the column its
 sub-issues put it in), and all its issues for its mark (`● 2 you`, `⠹ 1`): a sub-issue with no
 project of its own is its parent's, so one that waits for Jacob or has an agent at work shows on
-the row (DEV-10063).
+the row (DEV-10063). After the mark comes its current milestone and how far it is, `◆ Work laptop ·
+9/17`, when it has one ([Milestones](#milestones)).
 
 Under the name, a project's row shows its update: the first line of its thread's latest reply, which
 the keeper writes to stand alone there ([The project keeper](agents.md#the-project-keeper)), and its
@@ -186,10 +187,45 @@ canceled or done one. `enter` adds the highlighted issue or removes it, on the b
 `esc` closes it. The board takes the change only while no one holds the issue's task and it isn't
 finished, so a done issue's can't change.
 
+## Milestones
+
+A milestone is a goal inside a project (DEV-13974, the board-design brief's "Milestones"): a name, a
+"done when" line, its place among the project's milestones, and maybe a target date, which is only
+shown. It is a reply in the project's thread ([On the board](board.md)); an issue serves at most
+one, by its `milestone` label, and needs none. Jacob makes and changes them with `issue milestone`
+([the `issue` command](agents.md#jacobs-commands-on-any-issue)).
+
+- **Progress is counted, never written:** a milestone's issues done of all of them, canceled ones
+  left out, Jacob's to-dos in it included (a parent counts as done when its column is). It is
+  **finished** when it has some and all are done; an empty one isn't. The **current** one is the
+  project's first by order that isn't finished. An issue counts by its own label only, so a parent
+  and its sub-issues aren't counted twice; a sub-issue without a label of its own still starts with
+  its parent's milestone ([Start order](agents.md#start-order)).
+- **The project's view** lists its milestones in order under its latest update, one line:
+  `✓ Setup · 5/5   ◆ Work laptop · 9/17   ◇ Release · 0/4`. The sign says what the colour does,
+  so it reads under `NO_COLOR`: `◆` the current one (bold), `✓` finished, `◇` still to come. A
+  milestone an issue names that the project doesn't define is shown last as `✕ typo (unknown) ·
+  0/1`, not dropped. Too long for the line, the finished ones before the current one become their
+  count (`✓ 2`), then it is cut. A project with none has no such line.
+- **Home's project row** shows the current one (above).
+- **The thread's header** shows the issue's after its project: `In Progress · board-screen · ◆ Work
+  laptop · …` (its parent's for a sub-issue without one; `✕ typo (unknown)` for one the project
+  doesn't define). Narrow, it goes before the project does.
+- **`M`** (on a card, a thread or a Needs-you row) opens the picker: the project's milestones in
+  order with their progress, the one the issue is in marked `●`, then "no milestone"; `j/k`
+  choose, `enter` puts it there, `esc` cancels. An issue with no project has none to be in, and a
+  project with none yet says how to make one.
+- **The filter row** narrows by milestone (below).
+
+An agent's follow-up issue has no milestone ([agents.md](agents.md#the-issue-command)): Jacob pulls
+one in. The counting is `src/model.ts` (`milestoneRows`, `currentMilestone`, `milestoneText`,
+`milestoneRank`); the store reads each project's thread whole when it loads, since the board can't
+find replies by label, and the feed keeps them current.
+
 ## Search and the filter row
 
 A board view (all issues, or a project's) has one header row under the top line: `team all ·
-project all · repo all`, and the search when there is one, with how many it found (and how many the
+project all · repo all · milestone all`, and the search when there is one, with how many it found (and how many the
 other tab has: `2 found · 1 in the backlog`).
 
 - `/` searches, at the foot like vim's, filtering as it's typed: a number (`92`, `DEV-92`) matches
@@ -197,14 +233,18 @@ other tab has: `2 found · 1 in the backlog`).
   match the title, each somewhere. `enter` keeps it, `esc` drops it, and
   `esc` on the board drops a kept one before it goes back. From Home it searches all issues; from a
   thread, the board it was opened from. `[` `]` in a thread walk only what's shown.
-- `f` changes the row: `h/l` picks team, project or repo, `j/k` walks its values (applied as it
-  moves), `x` sets it back to all, `enter` or `esc` done. The project is the view's own (setting it
-  is the project's board); team and repo stay set across board views, so the row always says what's
-  hidden.
+- `f` changes the row: `h/l` picks team, project, repo or milestone, `j/k` walks its values
+  (applied as it moves), `x` sets it back to all, `enter` or `esc` done. The project is the view's
+  own (setting it is the project's board); team, repo and milestone stay set across board views, so
+  the row always says what's hidden.
+- The milestone values (DEV-13974) are the project's milestones in order, then those its issues name
+  that it doesn't define (`typo ✕ unknown`), then "no milestone"; on all issues, every project's,
+  each with its project's name. A milestone of another project than the one on screen counts as
+  all, since it would hide everything. Last in the row, so `f` `l` still reaches the repo.
 - An issue's repo is its `repo` label; a sub-issue without one takes its parent's. The repo values
   are the config's, then any only issues name, marked `nope ✕ not in config` (the runner refuses to
   start, review or land those issues). `c` on a
-  filtered board makes the issue in that team and repo, as it does the project (on Home, where
+  filtered board makes the issue in that team, repo and milestone (with the milestone's project), as it does the project (on Home, where
   the row isn't shown, it doesn't); a kept search the new title doesn't match is dropped, so the issue
   stays in sight.
 

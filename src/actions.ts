@@ -14,7 +14,7 @@ import { focus, mySession, hasTab, type AgentRow } from "./agents"
 import { verdictMark } from "./events"
 import { forAgent } from "./field"
 import { answered } from "./leftover"
-import { andList, cantMove, hisReview, inLoop, parentCantMove, repoOf, subIssues, type Issue, type Status, type Team } from "./model"
+import { andList, cantMove, hisReview, inLoop, inOrder, milestoneRows, milestoneSlug, parentCantMove, projectOf, reorder, repoOf, subIssues, type Issue, type Milestone, type MilestoneRow, type Status, type Team } from "./model"
 import { enqueue } from "./requests"
 import { keeperWrites } from "./keeper"
 import { onWrite, parseResume, type Choice } from "./resurrect"
@@ -23,7 +23,7 @@ import type { Store } from "./store"
 import { todoDoneText, todoWaiters, type Todo } from "./todos"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
-import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KEEPER_AT, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, PARENT, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KEEPER_AT, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, MILESTONE, ORDER, PARENT, TARGET, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
 
 /** What Actions asks of whoever watches the agents' panes, and where it says what went wrong: the
  *  screen's Watcher (src/watch.ts), or `issue`'s one look (src/issue-main.ts), which prints it. */
@@ -307,6 +307,111 @@ export class Actions {
     return { text: `canceled ${issue.key}${waiting.length ? `; ${andList(waiting.map((n) => this.store.keyOf(n)))} still wait${waiting.length === 1 ? "s" : ""} on it` : ""}` }
   }
 
+  // ---- milestones (DEV-13974, the board-design brief's "Milestones")
+
+  /** A project's milestones in order with their progress, then any its issues name that it doesn't
+   *  define (model's milestoneRows). */
+  milestoneRows(project: string): MilestoneRow[] {
+    return milestoneRows(project, this.store.milestones(), this.store.issues(), this.store.todos())
+  }
+
+  /** Puts an issue, or a to-do of Jacob's, in one of its project's milestones (M, `issue milestone
+   *  set`), or in none (null): its label milestone. A milestone is its project's, so one with no
+   *  project (a sub-issue's comes from its parent) has none to be in; a slug its project doesn't
+   *  define is refused, with the ones it does, since a typo would count toward nothing. */
+  async setMilestone(item: Issue | Todo, slug: string | null): Promise<Outcome> {
+    const project = "status" in item ? projectOf(item, new Map(this.store.issues().map((i) => [i.id, i]))) : item.project
+    const had = item.milestone
+    if (slug === null) {
+      if (!had) return { text: `${item.key} is in no milestone` }
+    } else {
+      if (!project) return { refused: `${item.key} has no project, and a milestone is a project's: give it one first` }
+      const all = inOrder(this.store.milestones(), project)
+      const m = all.find((x) => x.slug === slug)
+      if (!m) return { refused: all.length ? `${project} has no milestone ${slug}: it has ${andList(all.map((x) => x.slug))}` : `${project} has no milestones yet (issue milestone new ${project} "name")` }
+      if (had === slug) return { text: `${item.key} is in ${m.name} already` }
+    }
+    try {
+      await this.store.label(item.id, slug ? { [MILESTONE]: slug } : {}, slug ? [] : [MILESTONE])
+    } catch (err) {
+      return { refused: `${item.key}'s milestone didn't change: ${whyOf(err)}` }
+    }
+    const name = (s: string) => (project ? inOrder(this.store.milestones(), project).find((x) => x.slug === s)?.name : null) ?? s
+    return { text: slug ? `${item.key} is in ${name(slug)}` : `${item.key} is in no milestone (it was in ${name(had!)})` }
+  }
+
+  /** A new milestone in a project (`issue milestone new`): a reply in its thread labelled
+   *  kind=milestone, its slug made from the name, last in order unless `after` names the one it
+   *  follows (null: first), which renumbers those after it. Its text is the name, then the "done
+   *  when" line. `target`, a date it aims for, is only shown. */
+  async newMilestone(project: string, name: string, o: { doneWhen?: string; target?: string | null; after?: string | null } = {}): Promise<Outcome & { milestone?: Milestone }> {
+    const root = this.store.projectRoot(project)
+    if (!root) return { refused: `no project ${project} on the board: it has ${andList(this.store.projects().map((p) => p.slug)) || "none"}` }
+    const title = name.replace(/\s+/g, " ").trim()
+    if (!title) return { refused: "a milestone needs a name" }
+    const target = o.target?.trim() || null
+    if (target && !isDate(target)) return { refused: `a target is a date like 2026-12-20, not ${target}` }
+    const all = inOrder(this.store.milestones(), project)
+    if (o.after && !all.some((m) => m.slug === o.after)) return { refused: `${project} has no milestone ${o.after} to go after: it has ${andList(all.map((m) => m.slug)) || "none"}` }
+    const slug = milestoneSlug(title, new Set(all.map((m) => m.slug)))
+    const last = all.reduce((n, m) => Math.max(n, m.order === Number.MAX_SAFE_INTEGER ? n : m.order), 0)
+    const draft: Milestone = { id: "", project, slug, name: title, doneWhen: o.doneWhen?.trim() ?? "", order: last + 1, target, createdAt: "" }
+    const orders = o.after === undefined ? new Map([[slug, last + 1]]) : reorder([...all, draft], slug, o.after)
+    const moved = await this.renumber(all, orders)
+    if ("refused" in moved) return moved
+    const labels = { [KIND]: KINDS.milestone, [MILESTONE]: slug, [ORDER]: String(orders.get(slug)), ...(target ? { [TARGET]: target } : {}) }
+    try {
+      await this.store.reply(root, milestoneText(title, draft.doneWhen), labels, `milestone-${project}-${slug}`)
+    } catch (err) {
+      return { refused: `the milestone wasn't made: ${whyOf(err)}` }
+    }
+    const made = inOrder(this.store.milestones(), project).find((m) => m.slug === slug)
+    return { text: `made the milestone ${title} (${slug}) in ${project}${target ? `, aiming for ${target}` : ""}`, ...(made ? { milestone: made } : {}) }
+  }
+
+  /** Changes a milestone (`issue milestone edit`): its name or "done when" line (its reply's text), its
+   *  target (null takes it off), its place (`after`, null for first). Its slug stays, so the issues
+   *  that name it still do. */
+  async editMilestone(m: Milestone, o: { name?: string; doneWhen?: string; target?: string | null; after?: string | null }): Promise<Outcome> {
+    const name = o.name === undefined ? m.name : o.name.replace(/\s+/g, " ").trim()
+    if (!name) return { refused: "a milestone needs a name" }
+    const target = o.target === undefined ? undefined : o.target?.trim() || null
+    if (target && !isDate(target)) return { refused: `a target is a date like 2026-12-20, not ${target}` }
+    const all = inOrder(this.store.milestones(), m.project)
+    if (o.after && (o.after === m.slug || !all.some((x) => x.slug === o.after))) return { refused: o.after === m.slug ? `${m.slug} can't go after itself` : `${m.project} has no milestone ${o.after} to go after: it has ${andList(all.map((x) => x.slug))}` }
+    const said: string[] = []
+    const text = o.name !== undefined || o.doneWhen !== undefined ? milestoneText(name, o.doneWhen?.trim() ?? m.doneWhen) : null
+    const set: Record<string, string> = target ? { [TARGET]: target } : {}
+    try {
+      if (text !== null || target !== undefined) await this.store.changeMilestone(m, text, set, target === null ? [TARGET] : [])
+    } catch (err) {
+      return { refused: `${m.name} didn't change: ${whyOf(err)}` }
+    }
+    if (o.name !== undefined && name !== m.name) said.push(`named ${name}`)
+    if (o.doneWhen !== undefined) said.push("its done-when line changed")
+    if (target !== undefined) said.push(target ? `aiming for ${target}` : "no target")
+    if (o.after !== undefined) {
+      const moved = await this.renumber(all, reorder(all, m.slug, o.after))
+      if ("refused" in moved) return { refused: said.length ? `${m.name}: ${said.join(", ")}, but ${moved.refused}` : moved.refused }
+      said.push(o.after === null ? "first" : `after ${all.find((x) => x.slug === o.after)!.name}`)
+    }
+    return said.length ? { text: `${m.name}: ${said.join(", ")}` } : { refused: "nothing to change: give --name, --done-when, --target or --after" }
+  }
+
+  /** Writes the orders `orders` gives the milestones in `all` (by slug) that have a reply. */
+  private async renumber(all: Milestone[], orders: Map<string, number>): Promise<{ ok: true } | { refused: string }> {
+    for (const m of all) {
+      const n = orders.get(m.slug)
+      if (n === undefined || !m.id || n === m.order) continue
+      try {
+        await this.store.changeMilestone(m, null, { [ORDER]: String(n) })
+      } catch (err) {
+        return { refused: `the milestones' order didn't change: ${whyOf(err)}` }
+      }
+    }
+    return { ok: true }
+  }
+
   /** What stands in the way of moving an issue to Done, as a question for Jacob, and the needs a
    *  yes drops: its task still waits on others (DEV-15 still waits on DEV-12), or its branch has
    *  commits that aren't on main, so its work would be left on a branch nobody looks at. Null when
@@ -528,6 +633,12 @@ export class Actions {
 
 /** Why `of` can't take a sub-issue, or null when it can: a done or canceled issue's work is over,
  *  so more is a follow-up issue (C, `issue new --parent`). */
+/** A milestone's reply text: its name, then what makes it finished. */
+const milestoneText = (name: string, doneWhen: string) => (doneWhen ? `${name}\nDone when: ${doneWhen}` : name)
+
+/** Whether `s` is a date as a target takes it, 2026-12-20, and a real one. */
+const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s)
+
 export const noSubIssue = (of: Issue): string | null => (of.status === "done" || of.status === "canceled" ? `${of.key} is ${of.status === "done" ? "done" : "canceled"}: more work is a follow-up issue, not a sub-issue` : null)
 
 /** What became of telling a waiting issue its to-do is done: sent to its running agent; posted, for

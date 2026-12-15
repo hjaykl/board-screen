@@ -574,6 +574,32 @@ test("a runner that has just taken over counts the agents the last one opened, l
   expect(toStart(store.issues(), runner.startFacts())).toEqual([])
 })
 
+test("the runner starts the current milestone's issue before an older loose one, and says why (DEV-13974)", async () => {
+  // One place free in board-screen (agents=1): an older loose fix, and a newer issue in the
+  // milestone its thread defines.
+  const at = (s: string) => ({ createdAt: `2026-12-15T10:00:${s}.000Z` })
+  const store = new FakeStore([
+    project("90", "board-screen", { agents: "1" }),
+    message("91", "90", "Work laptop\nDone when: the PR flow runs there", { kind: "milestone", milestone: "work-laptop", order: "1" }),
+    task("1", { status: "todo", agent: "claude", project: "board-screen" }, at("01")),
+    task("2", { status: "todo", agent: "claude", project: "board-screen", milestone: "work-laptop" }, at("02")),
+  ])
+  expect(store.milestones().map((m) => m.slug)).toEqual(["work-laptop"])
+  const rex = slowRex()
+  const logged: string[] = []
+  const log = console.log
+  console.log = (s: string) => void logged.push(s)
+  try {
+    const r = new Runner(store, WITH_CLAUDE, stateDir(), undefined, rex.deps)
+    await r.tick()
+    await r.started()
+  } finally {
+    console.log = log
+  }
+  expect(rex.seen.opened).toEqual(["DEV-2"])
+  expect(logged.find((l) => l.includes("starting claude on DEV-2"))).toEndWith("nothing blocks it; it goes before older DEV-1, since it's in the current milestone, Work laptop")
+})
+
 // ---- DEV-10484: each failure is its own
 
 const ended = () => {

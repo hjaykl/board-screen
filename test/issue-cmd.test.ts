@@ -309,3 +309,75 @@ test("--json says the same as a result: ok and its text, or the error", async ()
   expect(r.code).toBe(1)
   expect(JSON.parse(r.out)).toEqual({ ok: false, error: expect.stringContaining("Done anyway?"), question: "DEV-11 still waits on DEV-10: Done anyway?" })
 })
+
+// ---- milestones (DEV-13974)
+
+test("milestone new: a reply in the project's thread, its slug from the name, last unless --after says", async () => {
+  const { store, run } = world()
+  const made = await run("milestone", ["new", "screen", "Work", "laptop", "--done-when", "the PR flow runs there", "--target", "2026-12-20"])
+  expect(made).toEqual({ out: "made the milestone Work laptop (work-laptop) in screen, aiming for 2026-12-20", code: 0 })
+  expect(store.posted.at(-1)).toMatchObject({ id: "1", text: "Work laptop\nDone when: the PR flow runs there", labels: { kind: "milestone", milestone: "work-laptop", order: "1", target: "2026-12-20" } })
+  await run("milestone", ["new", "screen", "Release"])
+  // First: the others move down one.
+  const first = await run("milestone", ["new", "screen", "Setup", "--after", "first"], { json: true })
+  expect(JSON.parse(first.out)).toMatchObject({ ok: true, milestone: { slug: "setup", order: 1 } })
+  expect((await run("milestone", ["list", "--project", "screen"])).out).toBe(
+    ["screen", "  ◆ Setup · 0/0  (setup, current)", "  ◇ Work laptop · 0/0  (work-laptop, target 2026-12-20)", "      done when: the PR flow runs there", "  ◇ Release · 0/0  (release)"].join("\n"),
+  )
+  // The same name again gets a slug of its own; no such project, a bad date, an unknown --after: refused.
+  expect((await run("milestone", ["new", "screen", "Release"])).out).toContain("(release-2)")
+  expect(await run("milestone", ["new", "nope", "X"])).toMatchObject({ code: 1, out: expect.stringContaining("no project nope") })
+  expect(await run("milestone", ["new", "screen", "X", "--target", "friday"])).toMatchObject({ code: 1, out: "a target is a date like 2026-12-20, not friday" })
+  expect(await run("milestone", ["new", "screen", "X", "--after", "zzz"])).toMatchObject({ code: 1, out: expect.stringContaining("no milestone zzz to go after") })
+  expect((await run("milestone", ["new", "screen"])).code).toBe(2)
+  expect((await run("milestone", ["nope"])).code).toBe(2)
+})
+
+test("milestone set, new --milestone and list --milestone: an issue in one of its project's milestones; progress counts it", async () => {
+  const { store, run } = world()
+  await run("milestone", ["new", "screen", "Work laptop"])
+  await run("milestone", ["new", "screen", "Release"])
+  expect(await run("milestone", ["set", "DEV-10", "work-laptop"])).toEqual({ out: "DEV-10 is in Work laptop", code: 0 })
+  expect(store.labels("10")).toMatchObject({ milestone: "work-laptop" })
+  expect(await run("milestone", ["set", "DEV-14", "work-laptop"])).toEqual({ out: "DEV-14 is in Work laptop", code: 0 })
+  // A sub-issue's project is its parent's.
+  expect((await run("milestone", ["set", "DEV-15", "release"])).out).toBe("DEV-15 is in Release")
+  // Not a milestone of its project, or no project: refused, with what there is.
+  expect(await run("milestone", ["set", "DEV-16", "release"])).toMatchObject({ code: 1, out: 'other has no milestones yet (issue milestone new other "name")' })
+  expect(await run("milestone", ["set", "DEV-10", "typo"])).toMatchObject({ code: 1, out: "screen has no milestone typo: it has work-laptop and release" })
+  const made = await run("new", ["Laptop", "setup", "--project", "screen", "--milestone", "work-laptop"])
+  expect(made.out).toContain("(Backlog, project screen, milestone work-laptop)")
+  expect(await run("new", ["X", "--milestone", "work-laptop"])).toMatchObject({ code: 1, out: expect.stringContaining("needs --project") })
+  expect(await run("new", ["X", "--project", "screen", "--milestone", "typo"])).toMatchObject({ code: 1, out: expect.stringContaining("screen has no milestone typo") })
+  const list = await run("list", ["--milestone", "work-laptop", "--all"])
+  expect(list.out.split("\n").map((l) => l.split(/\s+/)[0])).toEqual(["DEV-10", "DEV-14", "DEV-102"])
+  expect((await run("list", ["--milestone", "none"])).out.split("\n").map((l) => l.split(/\s+/)[0])).toEqual(["DEV-11", "DEV-12", "DEV-13", "DEV-16"])
+  expect(await run("list", ["--milestone", "zzz"])).toMatchObject({ code: 1 })
+  // Progress: DEV-14 done of DEV-10, DEV-14 and the new one.
+  const rows = JSON.parse((await run("milestone", ["list"], { json: true })).out)
+  expect(rows.projects).toEqual([{ project: "screen", milestones: [expect.objectContaining({ slug: "work-laptop", done: 1, total: 3, current: true }), expect.objectContaining({ slug: "release", done: 0, total: 1, current: false })] }])
+  expect(await run("milestone", ["set", "DEV-10", "none"])).toEqual({ out: "DEV-10 is in no milestone (it was in Work laptop)", code: 0 })
+  expect(store.labels("10").milestone).toBeUndefined()
+})
+
+test("milestone edit: its name, done-when, target and place change; its slug stays, so its issues keep it", async () => {
+  const { store, run } = world()
+  await run("milestone", ["new", "screen", "Work laptop", "--target", "2026-12-20"])
+  await run("milestone", ["new", "screen", "Release"])
+  await run("milestone", ["set", "DEV-10", "work-laptop"])
+  const r = await run("milestone", ["edit", "work-laptop", "--name", "Laptop build", "--done-when", "it builds", "--target", "none", "--after", "release"])
+  expect(r).toEqual({ out: "Work laptop: named Laptop build, its done-when line changed, no target, after Release", code: 0 })
+  expect((await run("milestone", ["list"])).out).toBe(["screen", "  ◆ Release · 0/0  (release, current)", "  ◇ Laptop build · 0/1  (work-laptop)", "      done when: it builds"].join("\n"))
+  expect(store.labels("10").milestone).toBe("work-laptop")
+  expect(await run("milestone", ["edit", "zzz"])).toMatchObject({ code: 1, out: expect.stringContaining("no milestone zzz") })
+  expect(await run("milestone", ["edit", "release"])).toMatchObject({ code: 1, out: expect.stringContaining("nothing to change") })
+  expect(await run("milestone", ["edit", "release", "--after", "release"])).toMatchObject({ code: 1, out: "release can't go after itself" })
+})
+
+test("next lists Todo in the runner's order: the current milestone's first (DEV-13974)", async () => {
+  const { run } = world()
+  await run("milestone", ["new", "screen", "Work laptop"])
+  const made = await run("new", ["Laptop", "fix", "--project", "screen", "--status", "todo", "--milestone", "work-laptop"])
+  expect(made.code).toBe(0)
+  expect((await run("next")).out.split("\n").map((l) => l.split(/\s+/)[0])).toEqual(["DEV-101", "DEV-10", "DEV-15"])
+})

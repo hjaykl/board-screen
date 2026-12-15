@@ -99,7 +99,7 @@ export const KEYS = [
       { label: "gg G", does: "first, last card of the column", keys: { gg: "boardFirst", G: "boardLast" } },
       { id: "board.open", label: "enter", does: "open the thread", hint: "enter open", keys: { return: "boardOpen" } },
       { id: "tabs", label: "[ ]", does: "switch tabs: Board, Backlog", hint: "[ ] tabs", keys: { "[": "tabBack", "]": "tabOn" } },
-      { id: "filter", label: "f", does: "filter by team, project, repo", hint: "f filter", keys: { f: "filter" } },
+      { id: "filter", label: "f", does: "filter by team, project, repo, milestone", hint: "f filter", keys: { f: "filter" } },
       { id: "split", label: "s", does: "the stacked split: board above, thread below", on: "boardview", hint: ({ split }) => (split ? "s zoom" : "s split"), keys: { s: "split" } },
       { id: "panes", label: "tab", does: "switch between the split's panes", on: "boardview", hint: ({ split }) => (split ? "tab thread" : null), keys: { tab: "panes" } },
       { id: "board.new", label: "c", does: "new issue (in the Backlog tab, a backlog issue)", hint: ({ split }) => (split ? null : "c new"), keys: { c: "newIssue" } },
@@ -116,6 +116,7 @@ export const KEYS = [
       { id: "assign", label: "A", does: "assign an agent (it starts in Todo, once nothing blocks it)", hint: "A assign", keys: { A: "assign" } },
       { id: "review", label: "R", does: "ask the reviewer (In Progress or In Review, with commits)", hint: "R review", keys: { R: "review" } },
       { id: "blockers", label: "B", does: "what it waits on", hint: "B blockers", keys: { B: "blockers" } },
+      { id: "milestone", label: "M", does: "its milestone: one of its project's goals, or none (the runner starts the current one's issues first)", hint: "M milestone", keys: { M: "milestone" } },
       { id: "sub", label: "C", does: "new sub-issue", hint: "C sub-issue", keys: { C: "subIssue" } },
       {
         id: "move",
@@ -216,6 +217,16 @@ export const KEYS = [
     ],
   },
   {
+    // M: an issue's milestone (DEV-13974).
+    map: "milestone",
+    by: "name",
+    rows: [
+      { id: "milestone.choose", label: "j k", does: "choose", hint: "j/k choose", keys: { j: "milestoneDown", down: "milestoneDown", k: "milestoneUp", up: "milestoneUp" } },
+      { id: "milestone.set", label: "enter", does: "put it there", hint: "enter puts it there", keys: { return: "milestoneSet" } },
+      { id: "milestone.cancel", label: "esc", does: "cancel", hint: "esc cancel", keys: { escape: "closeMilestone" } },
+    ],
+  },
+  {
     map: "search",
     by: "name",
     rows: [
@@ -228,7 +239,7 @@ export const KEYS = [
     by: "name",
     rows: [
       { id: "filter.choose", label: "j k", does: "choose a value", hint: "j/k choose", keys: { j: "filterDown", down: "filterDown", k: "filterUp", up: "filterUp" } },
-      { id: "filter.field", label: "h l", does: "team, project, repo", hint: "h/l team, project, repo", keys: { h: "filterLeft", left: "filterLeft", l: "filterRight", right: "filterRight", tab: "filterRight" } },
+      { id: "filter.field", label: "h l", does: "team, project, repo, milestone", hint: "h/l team, project, repo, milestone", keys: { h: "filterLeft", left: "filterLeft", l: "filterRight", right: "filterRight", tab: "filterRight" } },
       { id: "filter.all", label: "x", does: "all", hint: "x all", keys: { x: "filterAll" } },
       { id: "filter.done", label: "enter", does: "done", hint: "enter done", keys: { return: "closeFilter", escape: "closeFilter", f: "closeFilter" } },
     ],
@@ -360,6 +371,7 @@ const LINES: Record<Line, readonly (string | { say: string })[]> = {
   finish: [{ say: "a note, if you like" }, "finish.done", "finish.cancel"],
   pick: ["pick.choose", "pick.assign", "pick.cancel"],
   blockers: [{ say: "type to search" }, "blockers.choose", "blockers.toggle", "blockers.done"],
+  milestone: ["milestone.choose", "milestone.set", "milestone.cancel"],
   search: [{ say: "type to search by number or title" }, "search.keep", "search.drop"],
   filter: ["filter.choose", "filter.field", "filter.all", "filter.done"],
   help: ["help.scroll", "help.close"],
@@ -397,7 +409,7 @@ export function hintLine(line: Line, split = false): string {
  *  selected row is a to-do. */
 export function hints(view: View, mode: Mode, split: boolean, focusThread: boolean, changes = false, at: ThreadAt = "other", todo = false): string {
   if (mode === "insert") return hintLine(changes ? "changes" : "insert")
-  if (mode === "new" || mode === "log" || mode === "pick" || mode === "blockers" || mode === "search" || mode === "filter" || mode === "todo" || mode === "finish") return hintLine(mode)
+  if (mode === "new" || mode === "log" || mode === "pick" || mode === "blockers" || mode === "milestone" || mode === "search" || mode === "filter" || mode === "todo" || mode === "finish") return hintLine(mode)
   if (view.kind === "home") return hintLine(todo ? "home.todo" : "home")
   if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)

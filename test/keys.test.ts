@@ -28,7 +28,7 @@ test("the hints say what they said before the table", () => {
   expect(hints(board, "normal", true, true)).toBe("i write · A assign · j/k scroll · r relations · ? keys")
   expect(hints(board, "insert", false, false, true)).toBe("write what to change · enter sends it (back to In Progress) · ctrl+g editor · esc cancel")
   expect(hints(board, "insert", false, false)).toBe("enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing")
-  expect(hints(board, "filter", false, false)).toBe("j/k choose · h/l team, project, repo · x all · enter done")
+  expect(hints(board, "filter", false, false)).toBe("j/k choose · h/l team, project, repo, milestone · x all · enter done")
   expect(hints(home, "normal", false, false, false, "other", true)).toBe("j/k move · x done · enter open · t to-do · T all to-dos · ? keys · q quit")
   expect(hints(home, "todo", false, false)).toBe("end with due 2026-12-20, today or tomorrow for a date · enter makes it · esc cancel")
   expect(hints(home, "finish", false, false)).toBe("a note, if you like · enter finishes it · esc cancel")

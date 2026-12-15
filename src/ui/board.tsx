@@ -1,7 +1,7 @@
 // A project's board: its head, the tabs, the kanban's columns and their cards, and a card's mark
 // (what its agent is doing, or who it waits for).
 
-import { COLUMNS, ago, blockedMark, firstLine, type Issue, type Project, type Status } from "../model"
+import { COLUMNS, ago, blockedMark, firstLine, milestoneText, type Issue, type MilestoneRow, type Project, type Status } from "../model"
 import { stuckMark } from "../stuck"
 import type { Live, Watcher } from "../watch"
 import { BOLD, SPIN, fit, keyWidth, pad, t } from "./theme"
@@ -10,18 +10,20 @@ import { TABS, type Tab } from "./view"
 
 // ---- A project's head
 
-export const PROJECT_HEAD = 3 // its lines, the gap under them included
+/** Its lines, the gap under them included: one more for a project with milestones. */
+export const projectHeadLines = (milestones: MilestoneRow[]) => (milestones.length ? 4 : 3)
 
 /** Above a project's board: its description and branch, then its latest update (the keeper's) and
- *  its age. Two lines and a gap, whatever the width; the name is in the header already. */
-export function ProjectHead({ project, width }: { project: Project; width: number }) {
+ *  its age, then its milestones in order with their progress (DEV-13974). Two lines (three with
+ *  milestones) and a gap, whatever the width; the name is in the header already. */
+export function ProjectHead({ project, width, milestones = [] }: { project: Project; width: number; milestones?: MilestoneRow[] }) {
   const branch = `⎇ ${project.branch ?? "main"}`
   const bw = Bun.stringWidth(branch)
   const about = fit(firstLine(project.about), width - bw - 2)
   const age = project.updateAt ? `  ${ago(project.updateAt)}` : ""
   const update = project.update ? firstLine(project.update) : null
   return (
-    <box flexDirection="column" height={PROJECT_HEAD} flexShrink={0}>
+    <box flexDirection="column" height={projectHeadLines(milestones)} flexShrink={0}>
       <text>
         <span fg={t.dim}>{pad(about, width - bw)}</span>
         <span fg={project.branch ? t.text : t.dim}>{branch}</span>
@@ -34,7 +36,37 @@ export function ProjectHead({ project, width }: { project: Project; width: numbe
       ) : (
         <text fg={t.faint}>No update yet.</text>
       )}
+      {milestones.length ? <MilestoneLine rows={milestones} width={width} /> : null}
     </box>
+  )
+}
+
+/** A project's milestones on one line, in order: `✓ Setup · 5/5   ◆ Work laptop · 9/17   ◇ Release · 0/4`,
+ *  the current one bold. Where they don't all fit, the finished ones before the current one become
+ *  their count (`✓ 2`), then the line is cut. Each sign says what its colour does (milestoneText). */
+function MilestoneLine({ rows, width }: { rows: MilestoneRow[]; width: number }) {
+  const GAP = "   "
+  const all = rows.map((r) => ({ s: milestoneText(r), r }))
+  const lineW = (xs: { s: string }[]) => Bun.stringWidth(xs.map((x) => x.s).join(GAP))
+  const before = rows.findIndex((r) => !r.finished)
+  const done = before < 0 ? rows.filter((r) => r.finished).length : before
+  const shown = lineW(all) <= width || done < 2 ? all : [{ s: `✓ ${done}`, r: null }, ...all.slice(done)]
+  let left = width
+  return (
+    <text selectable={false}>
+      {shown.map((x, k) => {
+        const gap = k ? GAP : ""
+        if (left - gap.length < 2) return null
+        const s = fit(x.s, left - gap.length)
+        left -= gap.length + Bun.stringWidth(s)
+        const c = !x.r || x.r.finished ? t.dim : x.r.unknown ? t.bad : x.r.current ? t.accent : t.text
+        return (
+          <span key={k} fg={c} attributes={x.r?.current ? BOLD : 0}>
+            {gap + s}
+          </span>
+        )
+      })}
+    </text>
   )
 }
 

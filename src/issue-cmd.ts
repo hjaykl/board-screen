@@ -19,6 +19,10 @@
 //   assign DEV-n [--profile p]
 //   resurrect DEV-n
 //   keeper <project>           the project's update, written now by the keeper (DEV-100), as `u` asks
+//   milestone new <project> "name" [--done-when "…"] [--target YYYY-MM-DD] [--after <slug>|first]
+//   milestone list [--project p]          each project's milestones in order, with their progress
+//   milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date|none] [--after <slug>|first]
+//   milestone set DEV-n <slug>|none       (DEV-13974; a to-do of Jacob's too)
 // Every one takes --json. This module never exits or prints: src/issue-main.ts does, so tests run
 // it over the fake board (test/issue-cmd.test.ts).
 
@@ -26,15 +30,16 @@ import type { Actions, Eyes } from "./actions"
 import { cwdFor, repoProblem, type Config } from "./config"
 import { tooLong } from "./field"
 import { asKey, asStatus, parseNeeds, parseOptions } from "./issue-args"
-import { andList, hisReview, needsYou, passes, repoOf, subIssues, type Issue, type NeedsYou, type Status } from "./model"
+import { andList, hisReview, inOrder, milestoneKey, milestoneRank, milestoneText, needsYou, NO_MILESTONE, passes, projectOf, repoOf, subIssues, type Issue, type Milestone, type MilestoneRow, type NeedsYou, type Status } from "./model"
 import type { Store } from "./store"
 import { threadMarkdown } from "./thread"
 import { sortTodos, todoWaiters, waitsOnYou } from "./todos"
-import { REPO, REX_BLOCK, STATUS } from "./labels"
+import { startOrder } from "./starting"
+import { MILESTONE, REPO, REX_BLOCK, STATUS } from "./labels"
 
 /** Jacob's commands, beside the agents' own (ready, thread, follow-up, runner) and `new`, which is the
  *  agent's when it's run in an agent's worktree or pane (src/issue-main.ts). */
-export const JACOB_COMMANDS = ["list", "show", "next", "new", "edit", "move", "needs", "cancel", "reply", "send", "assign", "resurrect", "keeper"] as const
+export const JACOB_COMMANDS = ["list", "show", "next", "new", "edit", "move", "needs", "cancel", "reply", "send", "assign", "resurrect", "keeper", "milestone"] as const
 export type JacobCommand = (typeof JACOB_COMMANDS)[number]
 export const isJacobCommand = (c: string | undefined): c is JacobCommand => (JACOB_COMMANDS as readonly string[]).includes(c ?? "")
 
@@ -64,10 +69,10 @@ export type Ctx = {
 export type Result = { out: string; code: number }
 
 export const USAGE_JACOB = [
-  "       issue list [--status todo,review] [--project p] [--team DEV] [--waiting] [--all]",
+  "       issue list [--status todo,review] [--project p] [--milestone slug|none] [--team DEV] [--waiting] [--all]",
   "       issue show DEV-n",
   "       issue next [--project p]",
-  '       issue new "title" [--body "text" | -] [--status backlog|todo] [--project p] [--team DEV] [--parent DEV-n] [--repo r] [--needs DEV-a,DEV-b]',
+  '       issue new "title" [--body "text" | -] [--status backlog|todo] [--project p] [--milestone slug] [--team DEV] [--parent DEV-n] [--repo r] [--needs DEV-a,DEV-b]',
   '       issue edit DEV-n [--title "…"] [--body "…" | -] [--project p|none] [--repo r|none] [--parent DEV-n|none]',
   "       issue move DEV-n backlog|todo|progress|review|done [--yes]",
   "       issue needs DEV-n +DEV-a -DEV-b",
@@ -77,6 +82,10 @@ export const USAGE_JACOB = [
   "       issue assign DEV-n [--profile p]",
   "       issue resurrect DEV-n",
   "       issue keeper <project>               (its update, written now by the keeper)",
+  '       issue milestone new <project> "name" [--done-when "…"] [--target 2026-12-20] [--after <slug>|first]',
+  "       issue milestone list [--project p]",
+  '       issue milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date|none] [--after <slug>|first]',
+  "       issue milestone set DEV-n <slug>|none",
   "       any of these with --json",
 ].join("\n")
 
@@ -104,16 +113,18 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
   }
 
   if (cmd === "list") {
-    const o = parseOptions(args, ["status", "project", "team"], ["waiting", "all"])
+    const o = parseOptions(args, ["status", "project", "team", "milestone"], ["waiting", "all"])
     if (typeof o === "string") return usage(o)
     if (o.words.length) return usage(`list takes options only, not ${o.words[0]}`)
+    const milestone = o.opts.milestone ? milestoneFilter(c.store, o.opts.milestone, o.opts.project ?? null) : null
+    if (milestone && typeof milestone === "object") return no(milestone.unknown)
     const statuses = o.opts.status?.split(",").filter(Boolean).map((s) => [s, asStatus(s)] as const) ?? []
     const bad = statuses.find(([, s]) => !s)
     if (bad) return usage(`--status takes backlog, todo, progress, review, done or canceled, not ${bad[0]}`)
     const want = new Set(statuses.map(([, s]) => s!))
     const all = c.store.issues()
     const ids = byId()
-    const shown0 = all.filter((i) => passes(i, { team: o.opts.team?.toUpperCase() ?? null, project: o.opts.project ?? null, repo: null, query: "" }, i.parent ? ids.get(i.parent) : null))
+    const shown0 = all.filter((i) => passes(i, { team: o.opts.team?.toUpperCase() ?? null, project: o.opts.project ?? null, milestone, repo: null, query: "" }, i.parent ? ids.get(i.parent) : null))
     if (o.on.has("waiting")) {
       // Needs you, as Home has it: a Done issue's unread answer and a refused clear-up count too, and
       // an agent stopped at a question in its tab, which only Rex knows (the panes, listed first);
@@ -142,7 +153,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
       .issues()
       .filter((i) => i.status === "todo" && !c.store.labelOf(i.id, REX_BLOCK) && !c.store.openNeeds(i.id).length)
       .filter((i) => passes(i, { team: o.opts.team?.toUpperCase() ?? null, project: o.opts.project ?? null, repo: null, query: "" }, i.parent ? ids.get(i.parent) : null))
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || Number(a.id) - Number(b.id)) // the runner's order (src/starting.ts)
+      .sort(startOrder(milestoneRank(c.store.milestones(), c.store.issues(), c.store.todos()))) // the runner's order (src/starting.ts)
     return c.json ? done(`${next.length} ready`, { issues: next.map((i) => issueJson(c.store, i)) }) : done(next.length ? table(c.store, next, next.map((i) => (i.agent ? "" : "unassigned"))) : "nothing in Todo is ready")
   }
 
@@ -164,7 +175,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
   }
 
   if (cmd === "new") {
-    const o = parseOptions(args, ["body", "status", "project", "team", "parent", "repo", "needs"])
+    const o = parseOptions(args, ["body", "status", "project", "team", "parent", "repo", "needs", "milestone"])
     if (typeof o === "string") return usage(o)
     const title = o.words.join(" ").replace(/\s+/g, " ").trim()
     if (!title) return usage("new needs a title")
@@ -195,14 +206,22 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     const whole = body ? `${title}\n\n${body}` : title
     const long = tooLong(whole, "an issue's text")
     if (long) return no(`not created: ${long}`)
-    const labels: Record<string, string> = { [STATUS]: status, ...(project ? { project } : {}), ...(o.opts.repo ? { [REPO]: o.opts.repo } : {}) }
+    // A milestone is its project's: the one given, else the parent's.
+    const slug = o.opts.milestone?.trim()
+    if (slug) {
+      const where = project || (parent ? projectOf(parent, byId()) : null)
+      if (!where) return no("not created: a milestone is a project's, so --milestone needs --project (or a --parent in one)")
+      const all = inOrder(c.store.milestones(), where)
+      if (!all.some((m) => m.slug === slug)) return no(`not created: ${where} has no milestone ${slug}${all.length ? `: it has ${andList(all.map((m) => m.slug))}` : ""}`)
+    }
+    const labels: Record<string, string> = { [STATUS]: status, ...(project ? { project } : {}), ...(o.opts.repo ? { [REPO]: o.opts.repo } : {}), ...(slug ? { [MILESTONE]: slug } : {}) }
     let made: Issue
     try {
       made = await c.actions.create(whole, { team, labels, parent, needs })
     } catch (err) {
       return no(`not created: ${(err as Error).message}`)
     }
-    const where = [made.status === "backlog" ? "Backlog" : "Todo", ...(made.project ? [`project ${made.project}`] : []), ...(parent ? [`a sub-issue of ${parent.key}`] : []), ...(needs.length ? [`waits on ${andList(needs.map((n) => c.store.keyOf(n)))}`] : [])]
+    const where = [made.status === "backlog" ? "Backlog" : "Todo", ...(made.project ? [`project ${made.project}`] : []), ...(made.milestone ? [`milestone ${made.milestone}`] : []), ...(parent ? [`a sub-issue of ${parent.key}`] : []), ...(needs.length ? [`waits on ${andList(needs.map((n) => c.store.keyOf(n)))}`] : [])]
     return done(`made ${made.key}: ${made.title} (${where.join(", ")})`, { issue: issueJson(c.store, made) })
   }
 
@@ -364,6 +383,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     const r = c.actions.keeper(o.words[0]!)
     return "refused" in r ? no(r.refused) : done(r.text)
   }
+  if (cmd === "milestone") return milestone(args, c, done, no)
 
   // resurrect
   const o = parseOptions(args, [])
@@ -377,6 +397,91 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
   if (c.eyes.running(i)) return done(`${i.key}'s ${i.agent ?? "agent"} is running already`)
   return c.actions.resurrect(i, folder(i)) === "queued" ? done(`resurrecting ${i.key}'s ${i.agent ?? "agent"}`) : no(said(`${i.key}'s agent can't be resurrected`))
 }
+
+/** `issue milestone new|list|edit|set` (DEV-13974): Jacob's milestones, goals inside a project. */
+async function milestone(args: string[], c: Ctx, done: (text: string, data?: Record<string, unknown>) => Result, no: (why: string, data?: Record<string, unknown>) => Result): Promise<Result> {
+  const [sub, ...rest] = args.filter((a) => a !== "--json")
+  const after = (v: string | undefined) => (v === undefined ? undefined : /^(first|none|-)$/i.test(v.trim()) ? null : v.trim())
+
+  if (sub === "new") {
+    const o = parseOptions(rest, ["done-when", "target", "after"])
+    if (typeof o === "string") return usage(o)
+    const [project, ...words] = o.words
+    const name = words.join(" ").trim()
+    if (!project || !name) return usage('milestone new needs a project and a name: issue milestone new board-screen "Work laptop"')
+    const r = await c.actions.newMilestone(project, name, { doneWhen: o.opts["done-when"], target: o.opts.target ?? null, after: after(o.opts.after) })
+    return "refused" in r ? no(r.refused) : done(r.text, r.milestone ? { milestone: milestoneJson(r.milestone) } : {})
+  }
+
+  if (sub === "list") {
+    const o = parseOptions(rest, ["project"])
+    if (typeof o === "string") return usage(o)
+    if (o.words.length) return usage(`milestone list takes --project only, not ${o.words[0]}`)
+    const slugs = o.opts.project ? [o.opts.project] : [...new Set([...c.store.projects().map((p) => p.slug), ...c.store.milestones().map((m) => m.project)])].sort()
+    if (o.opts.project && !c.store.projectRoot(o.opts.project)) return no(`no project ${o.opts.project} on the board`)
+    const lists = slugs.map((p) => ({ project: p, rows: c.actions.milestoneRows(p) })).filter((l) => l.rows.length || o.opts.project)
+    if (c.json) return done(`${lists.reduce((n, l) => n + l.rows.length, 0)} milestones`, { projects: lists.map((l) => ({ project: l.project, milestones: l.rows.map(rowJson) })) })
+    if (!lists.length) return done("no milestones yet: issue milestone new <project> \"name\"")
+    return done(lists.map((l) => [l.project, ...(l.rows.length ? l.rows.map(rowLine) : ["  no milestones yet"])].join("\n")).join("\n\n"))
+  }
+
+  if (sub === "edit") {
+    const o = parseOptions(rest, ["project", "name", "done-when", "target", "after"])
+    if (typeof o === "string") return usage(o)
+    if (o.words.length !== 1) return usage("milestone edit takes one milestone, by its slug (issue milestone list shows them)")
+    const m = findMilestone(c.store, o.words[0]!, o.opts.project ?? null)
+    if (typeof m === "string") return no(m)
+    const target = o.opts.target === undefined ? undefined : /^(none|-)$/i.test(o.opts.target.trim()) ? null : o.opts.target
+    const r = await c.actions.editMilestone(m, { ...(o.opts.name !== undefined ? { name: o.opts.name } : {}), ...(o.opts["done-when"] !== undefined ? { doneWhen: o.opts["done-when"] } : {}), ...(target !== undefined ? { target } : {}), ...(o.opts.after !== undefined ? { after: after(o.opts.after)! } : {}) })
+    return "refused" in r ? no(r.refused) : done(r.text)
+  }
+
+  if (sub === "set") {
+    const o = parseOptions(rest, [])
+    if (typeof o === "string") return usage(o)
+    const [k, slug, ...more] = o.words
+    if (!k || !slug || more.length) return usage("milestone set takes an issue and a milestone's slug, or none: issue milestone set DEV-12 work-laptop")
+    const id = asKey(k)
+    const item = c.store.find(id) ?? c.store.todos().find((t) => t.key === id || t.id === id) ?? null
+    if (!item) return no(`no issue ${k} on the board`)
+    const r = await c.actions.setMilestone(item, /^(none|-)$/i.test(slug) ? null : slug)
+    return "refused" in r ? no(r.refused) : done(r.text)
+  }
+
+  return usage(sub ? `milestone takes new, list, edit or set, not ${sub}` : "milestone takes new, list, edit or set")
+}
+
+/** The milestone a slug names: in `project` when given, else the one project that has it. */
+function findMilestone(store: Store, slug: string, project: string | null): Milestone | string {
+  const all = store.milestones().filter((m) => m.slug === slug && (!project || m.project === project))
+  const projects = [...new Set(all.map((m) => m.project))]
+  if (!all.length) return `no milestone ${slug}${project ? ` in ${project}` : ""} (issue milestone list shows them)`
+  if (projects.length > 1) return `${andList(projects)} each have a milestone ${slug}: say which with --project`
+  return inOrder(store.milestones(), projects[0]!).find((m) => m.slug === slug)!
+}
+
+/** `list --milestone`: the filter's value for a slug (in --project when given, else the one project
+ *  whose milestones or issues have it), or none. */
+function milestoneFilter(store: Store, slug: string, project: string | null): string | { unknown: string } {
+  if (/^none$/i.test(slug)) return NO_MILESTONE
+  const byId = new Map(store.issues().map((i) => [i.id, i]))
+  const named = [...store.milestones().filter((m) => m.slug === slug).map((m) => m.project), ...store.issues().filter((i) => i.milestone === slug).map((i) => projectOf(i, byId))]
+  const projects = [...new Set(named.filter((p): p is string => !!p && (!project || p === project)))]
+  if (!projects.length) return { unknown: `no milestone ${slug}${project ? ` in ${project}` : ""} (issue milestone list shows them)` }
+  if (projects.length > 1) return { unknown: `${andList(projects)} each have a milestone ${slug}: say which with --project` }
+  return milestoneKey(projects[0]!, slug)
+}
+
+/** A milestone as `milestone list` gives it: its sign, name and progress (milestoneText), its slug,
+ *  and its target, then what makes it finished. */
+function rowLine(r: MilestoneRow): string {
+  const tail = [r.milestone.slug, ...(r.current ? ["current"] : []), ...(r.milestone.target ? [`target ${r.milestone.target}`] : [])].join(", ")
+  const head = `  ${milestoneText(r)}  (${tail})`
+  return r.milestone.doneWhen ? `${head}\n      done when: ${r.milestone.doneWhen}` : head
+}
+
+const milestoneJson = (m: Milestone) => ({ slug: m.slug, project: m.project, name: m.name, doneWhen: m.doneWhen, order: m.order === Number.MAX_SAFE_INTEGER ? null : m.order, target: m.target })
+const rowJson = (r: MilestoneRow) => ({ ...milestoneJson(r.milestone), done: r.done, total: r.total, finished: r.finished, current: r.current, ...(r.unknown ? { unknown: true } : {}) })
 
 /** What a Needs-you row waits for, as `list --waiting` says it. */
 const WAITING: Record<NeedsYou["kind"], string> = { reply: "your reply", review: "your review", question: "a question in its tab", stuck: "stuck", answer: "its answer, unread", leftover: "not cleared up" }
@@ -399,6 +504,7 @@ function issueJson(store: Store, i: Issue) {
     status: i.status,
     team: i.team.key,
     project: i.project,
+    milestone: i.milestone,
     agent: i.agent,
     repo: i.repo,
     parent: i.parent ? store.keyOf(i.parent) : null,
@@ -416,7 +522,7 @@ function facts(store: Store, i: Issue): string[] {
   const state = (id: string) => store.find(id)?.status ?? store.taskState(id) ?? "not on the board"
   const keys = (ids: string[]) => ids.map((n) => `${store.keyOf(n)} (${state(n)})`).join(", ")
   const kids = subIssues(store.issues()).get(i.id) ?? []
-  const where = [`Status: ${i.status}`, ...(i.project ? [`project ${i.project}`] : []), ...(i.agent ? [`agent ${i.agent}`] : []), ...(i.repo ? [`repo ${i.repo}`] : []), ...(i.parent ? [`sub-issue of ${store.keyOf(i.parent)}`] : [])]
+  const where = [`Status: ${i.status}`, ...(i.project ? [`project ${i.project}`] : []), ...(i.milestone ? [`milestone ${i.milestone}`] : []), ...(i.agent ? [`agent ${i.agent}`] : []), ...(i.repo ? [`repo ${i.repo}`] : []), ...(i.parent ? [`sub-issue of ${store.keyOf(i.parent)}`] : [])]
   const blocks = store.dependents(i.id)
   const labels = Object.entries(store.labelsOf(i.id))
     .map(([k, v]) => `${k}=${v}`)

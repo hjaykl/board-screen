@@ -3,19 +3,23 @@
 
 import { useState } from "react"
 import type { Config } from "../config"
-import { FILTER_FIELDS, filterValues, type Filter, type FilterField, type Issue, type Project } from "../model"
+import { FILTER_FIELDS, filterValues, NO_MILESTONE, type Filter, type FilterField, type Issue, type Milestone, type Project } from "../model"
 import type { View } from "./view"
 
-/** The filter row: team and repo, and the / search. Kept across board views, and shown on each, so
- *  what's hidden is never a surprise. Its project is the board view's own (`boardProject`), which
- *  setting it changes, through `setStack`. While f is open, `field` is the field it changes and `at`
- *  the highlighted value (0 = all). */
-export function useFilter(p: { issues: Issue[]; projects: Project[]; config: Config; boardProject: string | null; setStack: (f: (s: View[]) => View[]) => void }) {
-  const [filt, setFilt] = useState<Omit<Filter, "project">>({ team: null, repo: null, query: "" })
+/** The filter row: team, milestone and repo, and the / search. Kept across board views, and shown on
+ *  each, so what's hidden is never a surprise. Its project is the board view's own (`boardProject`),
+ *  which setting it changes, through `setStack`. The milestone (DEV-13974) is one of that project's,
+ *  or of any with none set: a milestone of another project than the one set shows as all, since it
+ *  would hide every issue. While f is open, `field` is the field it changes and `at` the highlighted
+ *  value (0 = all). */
+export function useFilter(p: { issues: Issue[]; projects: Project[]; milestones?: Milestone[]; config: Config; boardProject: string | null; setStack: (f: (s: View[]) => View[]) => void }) {
+  const [filt, setFilt] = useState<Omit<Filter, "project">>({ team: null, milestone: null, repo: null, query: "" })
   const [filtering, setFiltering] = useState<{ field: number; at: number }>({ field: 0, at: 0 })
   const repoNames = Object.keys(p.config.repos)
-  const values = (f: FilterField) => [{ value: null as string | null, name: "all" }, ...filterValues(f, p.issues, p.projects, p.config.teams, repoNames)]
-  const now = (f: FilterField) => (f === "project" ? p.boardProject : filt[f])
+  const values = (f: FilterField) => [{ value: null as string | null, name: "all" }, ...filterValues(f, p.issues, p.projects, p.config.teams, repoNames, { milestones: p.milestones ?? [], project: p.boardProject })]
+  // A milestone counts only while it is of the project set (or none is): `none` (no milestone) always.
+  const milestone = filt.milestone && (!p.boardProject || filt.milestone === NO_MILESTONE || filt.milestone.startsWith(`${p.boardProject}/`)) ? filt.milestone : null
+  const now = (f: FilterField) => (f === "project" ? p.boardProject : f === "milestone" ? milestone : filt[f])
   const set = (f: FilterField, value: string | null) => {
     if (f !== "project") return setFilt((x) => ({ ...x, [f]: value }))
     p.setStack((s) => s.map((v, k) => (k === s.length - 1 && v.kind === "board" ? { ...v, project: value } : v)))
@@ -24,7 +28,7 @@ export function useFilter(p: { issues: Issue[]; projects: Project[]; config: Con
   const at = (f: FilterField) => Math.max(0, values(f).findIndex((v) => v.value === now(f)))
 
   return {
-    filter: { ...filt, project: p.boardProject } as Filter,
+    filter: { ...filt, milestone, project: p.boardProject } as Filter,
     field,
     at: filtering.at,
     values,

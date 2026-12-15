@@ -18,8 +18,9 @@ Backlog is for discussing and refining: nothing in it starts or moves by itself.
   workers and reviewers together (DEV-13287). A worker counts while In Progress with a live pane, or
   still starting (it stays in Todo until its worktree is set up and its tab open); a reviewer while
   its tab is open (`review.block`) or it is starting. A sub-issue counts with its parent's project,
-  an issue with none with its team. The rest wait in Todo, oldest first, and start as others hand
-  off. A review that's due when the project is full waits In Review (`review.due`): its card says
+  an issue with none with its team. The rest wait in Todo and start as others hand off: those
+  in the project's current milestone first, then the next milestone's, then those in none, each
+  oldest first ([Start order](#start-order)). A review that's due when the project is full waits In Review (`review.due`): its card says
   `◌ reviewer waits`, its thread `reviewer starts when one of board-screen's 6 agents finishes`, and
   it goes before any start when an agent finishes, so finished work moves on rather than piling up
   in review. Findings sent back to a worker need no room: its agent is running already. An In Progress
@@ -47,6 +48,25 @@ Backlog is for discussing and refining: nothing in it starts or moves by itself.
   stays private ([review.md](review.md#the-board-stays-private), DEV-12676).
 
 The rule, the status line's words and the brief are `src/starting.ts` (`test/starting.test.ts`).
+
+### Start order
+
+Ready issues start in the order of their project's milestones (DEV-13974, [the screen's
+Milestones](screen.md#milestones)), so the issue the current goal needs starts before older small
+fixes, without Jacob moving issues around. Among a project's ready issues:
+
+1. those in its **current milestone** (the first by order that isn't finished), then those in the
+   next unfinished one, and so on;
+2. then those in **no milestone**, a finished one, or one the project doesn't define;
+3. each group **oldest first**, as before. A sub-issue with no milestone of its own goes by its
+   parent's.
+
+The project's agent limit is unchanged: this only says which waiting issue takes a free place.
+When one starts while an older one of its project waits, the runner's note of the start says why:
+`starting claude on DEV-13285: it's in Todo, assigned, and nothing blocks it; it goes before older
+DEV-12801, since it's in the current milestone, Work laptop`. When there was room for all of them it
+says nothing more, since the order didn't matter. `issue next` lists Todo in the same order. The
+rank is model's `milestoneRank` (`src/model.ts`), counted from the board on every look.
 
 ## Where an agent runs
 
@@ -295,7 +315,9 @@ Those are an agent's own, about its issue (DEV-1280), and the brief teaches thre
   issue in the agent's issue's team and project (and repo), labelled `from=DEV-n`, waiting on what
   `--needs` names, and noted in the original thread (`filed DEV-x: title`, labelled `kind=filed`).
   It goes to Backlog unless `--status todo`: agents propose, Jacob commits. Refused from an issue
-  that's done or canceled.
+  that's done or canceled. **A follow-up doesn't inherit its issue's milestone** (DEV-13974), and
+  there is no option to give it one: whatever an agent finds would otherwise join the current
+  milestone, which would never finish. Jacob pulls one in (`M`, `issue milestone set`).
 
 - **`issue log "…" [--decision]`** adds an entry to today's daily log (DEV-12640): a note, or a
   decision with its reason, under the issue, labelled with the agent as its author and the issue's
@@ -315,10 +337,10 @@ through the screen's own `Actions` (`src/actions.ts`), so it is the same change 
 
 | Command | Is the screen's |
 | --- | --- |
-| `issue list [--status todo,review] [--project p] [--team DEV] [--waiting] [--all]` | the board (open issues unless `--status` or `--all`); `--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up, an agent's question in its tab (it says so when Rex can't be asked) and a to-do of Jacob's an issue waits on (the issue's row, `← your to-do DEV-n: …`) included |
+| `issue list [--status todo,review] [--project p] [--milestone slug\|none] [--team DEV] [--waiting] [--all]` | the board and its filter row (open issues unless `--status` or `--all`); `--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up, an agent's question in its tab (it says so when Rex can't be asked) and a to-do of Jacob's an issue waits on (the issue's row, `← your to-do DEV-n: …`) included |
 | `issue show DEV-n` | the thread, with where it is, what it waits on and blocks, its sub-issues and labels |
-| `issue next [--project p]` | Todo with nothing open it waits on and no agent yet, oldest first: the order the runner starts them |
-| `issue new "title" [--body …\|-] [--status backlog\|todo] [--project p] [--team DEV] [--parent DEV-n] [--repo r] [--needs DEV-a,DEV-b]` | `c` (`C` with `--parent`); Backlog unless `--status todo` |
+| `issue next [--project p]` | Todo with nothing open it waits on and no agent yet, in the order the runner starts them: the current milestone's first, then oldest first ([Start order](#start-order)) |
+| `issue new "title" [--body …\|-] [--status backlog\|todo] [--project p] [--milestone slug] [--team DEV] [--parent DEV-n] [--repo r] [--needs DEV-a,DEV-b]` | `c` (`C` with `--parent`); Backlog unless `--status todo`; `--milestone` names one of its project's (or its parent's project's) |
 | `issue edit DEV-n [--title …] [--body …\|-] [--project p\|none] [--repo r\|none] [--parent DEV-n\|none]` | (no key yet); a done or canceled parent is refused, as `C` refuses one |
 | `issue move DEV-n <status> [--yes]` | `< >` and `/move`: into Done it asks what the screen asks (it still waits on others, its branch has commits not on main) and `--yes` answers yes, dropping those needs; then the runner completes its task and clears up |
 | `issue needs DEV-n +DEV-a -DEV-b` | `B`; a canceled blocker is refused, as B never offers one |
@@ -328,6 +350,10 @@ through the screen's own `Actions` (`src/actions.ts`), so it is the same change 
 | `issue assign DEV-n [--profile p]` | `A` (the config's default profile when none is named) |
 | `issue resurrect DEV-n` | `r` on a stopped agent; one that runs is left as it is (the screen would bring its tab into view) |
 | `issue keeper <project>` | `u`: the keeper writes the project's update now ([The project keeper](#the-project-keeper)) |
+| `issue milestone new <project> "name" [--done-when "…"] [--target 2026-12-20] [--after <slug>\|first]` | (no key): a milestone in the project's thread, its slug made from the name (`work-laptop`), last unless `--after` places it ([Milestones](screen.md#milestones)) |
+| `issue milestone list [--project p]` | the project view's milestone line: each project's milestones in order, with progress, the current one marked, and what makes each finished |
+| `issue milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date\|none] [--after <slug>\|first]` | (no key): renaming keeps the slug, so its issues keep it; `--project` when two projects have the slug |
+| `issue milestone set DEV-n <slug>\|none` | `M`; a to-do of Jacob's too (by its key), which then counts toward the milestone |
 
 Each takes `--json` (`{"ok": true, "text": …}`, with the issues where it reads them, or `{"ok":
 false, "error": …}`). A refusal goes to stderr with exit 1, a usage error exit 2. What touches an

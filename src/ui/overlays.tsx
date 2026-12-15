@@ -4,7 +4,8 @@
 
 import type { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
 import type { Config } from "../config"
-import { FILTER_FIELDS, profileText, type Filter, type FilterField, type Issue } from "../model"
+import { FILTER_FIELDS, milestoneText, profileText, type Filter, type FilterField, type Issue } from "../model"
+import type { MilestoneChoice } from "./use-milestone"
 import type { Todo } from "../todos"
 import { statusName } from "./board"
 import { BOLD, fit, keyWidth, pad, t } from "./theme"
@@ -78,6 +79,27 @@ export function Picker({ profiles, config, at }: { profiles: string[]; config: C
             <span fg={k === at ? t.accent : t.faint}>{k === at ? "▌ " : "  "}</span>
             <span fg={t.text}>{pad(name, 12)}</span>
             <span fg={t.dim}>{about + (name === config.defaultProfile ? "  (default)" : "")}</span>
+          </text>
+        )
+      })}
+    </box>
+  )
+}
+
+/** M: which of its project's milestones an issue serves (DEV-13974): each in order with its
+ *  progress, the one it is in marked `●`, then "no milestone". Its lines: the question and a row each. */
+export function MilestonePicker(p: { issue: Issue; project: string; choices: MilestoneChoice[]; at: number; width: number }) {
+  return (
+    <box flexDirection="column" paddingLeft={1} backgroundColor={t.field} flexShrink={0}>
+      <text fg={t.dim}>{fit(`Which of ${p.project}'s milestones is ${p.issue.key} for?`, p.width - 2)}</text>
+      {p.choices.map((c, k) => {
+        const on = k === p.at
+        const mine = c.slug === p.issue.milestone
+        return (
+          <text key={c.slug ?? ""} bg={on ? t.selBg : undefined}>
+            <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+            <span fg={t.accent}>{mine ? "● " : "  "}</span>
+            <span fg={c.row ? t.text : t.dim}>{fit(c.row ? milestoneText(c.row) : "no milestone", p.width - 6)}</span>
           </text>
         )
       })}

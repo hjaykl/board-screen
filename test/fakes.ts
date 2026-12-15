@@ -191,12 +191,15 @@ export class FakeBoard implements Client {
     return { threads, cursor: "", older: null }
   }
 
+  /** Labels a root, or a reply (a milestone's, DEV-13974), as the board labels any message. */
   async label(id: string, { set = {}, unset = [] }: { set?: Record<string, string>; unset?: string[] }) {
     this.check("label")
     checkLabels(set)
-    const labels = { ...this.root(id).labels, ...set }
+    const reply = this.roots.has(id) ? undefined : [...this.replies.values()].flat().find((r) => r.id === id && !r.deleted)
+    const labels = { ...(reply ?? this.root(id)).labels, ...set }
     for (const k of unset) delete labels[k]
-    this.set(id, { labels })
+    if (reply) this.replies.set(reply.re!, this.replies.get(reply.re!)!.map((r) => (r.id === id ? { ...r, labels, version: version++ } : r)))
+    else this.set(id, { labels })
     this.writes.push({ kind: "label", id, set, unset })
     return { ok: true as const }
   }
@@ -344,7 +347,7 @@ export class FakeStore extends Store {
         continue
       }
       this.board.replies.set(m.re, [...(this.board.replies.get(m.re) ?? []).filter((r) => r.id !== m.id), m])
-      if (this.board.roots.get(m.re)?.labels.kind === "project") this["lastReply"].set(m.re, m)
+      this["keepReply"](m) // a project's update, or a milestone (DEV-13974)
       this.open(m.re)
     }
     this["changed"]()

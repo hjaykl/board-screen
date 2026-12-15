@@ -6,7 +6,8 @@ import { join } from "node:path"
 import { repoProblem } from "../src/config"
 import type { Issue } from "../src/model"
 import { Runner } from "../src/runner"
-import { blockersText, issueCommand, landedCommits, maxAgents, reviewRoom, reviewWaitNote, startNote, taken, toReview, toStart, workerBrief, type StartFacts } from "../src/starting"
+import { blockersText, issueCommand, landedCommits, maxAgents, reviewRoom, reviewWaitNote, startNote, taken, toReview, toStart, wentFirst, workerBrief, type StartFacts } from "../src/starting"
+import { milestoneRank, type Milestone } from "../src/model"
 import { commits } from "../src/worktrees"
 import { landedText } from "../src/notes"
 import { FakeStore, issue as make, message, task } from "./fakes"
@@ -67,6 +68,35 @@ test("at most N agents per project at work; the rest wait, oldest first", () => 
   // an agent in review has finished its part: it doesn't count
   const reviewing = [issue("1", { status: "review" }), issue("2", { status: "review" })]
   expect(ids(toStart([...reviewing, ...waiting], f))).toEqual(["5", "3", "4"])
+})
+
+test("the current milestone's issues start first, then the next milestone's, then the loose ones, each oldest first (DEV-13974)", () => {
+  const m = (id: string, slug: string, order: number): Milestone => ({ id, project: "board", slug, name: slug === "laptop" ? "Work laptop" : slug, doneWhen: "", order, target: null, createdAt: at })
+  const milestones = [m("90", "setup", 1), m("91", "laptop", 2), m("92", "release", 3)]
+  const working = [issue("1", { status: "progress" })]
+  const finished = issue("2", { milestone: "setup", status: "done" })
+  // Oldest first, as they were made: a loose fix, one in a finished milestone, release, laptop, laptop.
+  const loose = issue("3")
+  const late = issue("4", { milestone: "setup" }) // setup is reopened by it, so it ranks first
+  const release = issue("5", { milestone: "release" })
+  const laptop = [issue("6", { milestone: "laptop" }), issue("7", { milestone: "laptop" })]
+  const all = [...working, finished, loose, release, ...laptop]
+  const f = { ...facts({ agents: ["1"] }), rank: milestoneRank(milestones, all) }
+  // Two places free: the laptop's two, oldest first, though the loose fix and release are older.
+  expect(ids(toStart(all, f))).toEqual(["6", "7"])
+  expect(ids(toStart(all, { ...f, max: () => 5 }))).toEqual(["6", "7", "5", "3"])
+  // The note says why when an older one waits; not when all of them start.
+  const starting = new Set(["6", "7"])
+  expect(wentFirst(laptop[0]!, all, f, "Work laptop", starting)).toBe("; it goes before older DEV-3 and DEV-5, since it's in the current milestone, Work laptop")
+  expect(wentFirst(laptop[0]!, all, { ...f, max: () => 5 }, "Work laptop", new Set(["6", "7", "5", "3"]))).toBe("")
+  // A new issue in setup makes it unfinished: it's the current milestone again, and goes first.
+  const reopened = [...all, late]
+  expect(ids(toStart(reopened, { ...f, rank: milestoneRank(milestones, reopened) }))).toEqual(["4", "6"])
+  // The limit is the project's, as before: another project's issues don't wait on these.
+  const other = issue("8", { project: "other" })
+  expect(ids(toStart([...all, other], f))).toEqual(["6", "7", "8"])
+  // With no milestones, oldest first as before.
+  expect(ids(toStart(all, { ...facts({ agents: ["1"] }), rank: milestoneRank([], all) }))).toEqual(["3", "5"])
 })
 
 test("agents still starting count against the limit, look after look", () => {

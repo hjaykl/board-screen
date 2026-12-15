@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { board, type Board } from "@vercel/board"
 import { local } from "@vercel/board/backend-local"
-import type { Team } from "../src/model"
+import { inOrder, type Team } from "../src/model"
 import { Store } from "../src/store"
 import { forGood } from "../src/writes"
 import { DEV, FakeBoard, FakeStore, message, project, task, type Labels } from "./fakes"
@@ -275,6 +275,33 @@ for (const [name, world] of Object.entries(boards))
       await del(second.id) // and again
       await w.store.logEntry("log", "2026-12-15", "third time", { entry: "note" })
       expect((await w.store.logEntries("log", "2026-12-15"))!.map((m) => m.text)).toEqual(["third time"])
+    })
+
+    test("a project's milestones: replies in its thread, read when it loads, changed in place, never its update (DEV-13974)", async () => {
+      const w = world()
+      const p = await w.team.post("dev", { text: "Board", labels: { kind: "project", project: "board" } })
+      await w.team.reply(p.id, { text: "Work laptop\nDone when: the PR flow runs there", labels: { kind: "milestone", milestone: "work-laptop", order: "1" } })
+      await w.team.reply(p.id, "an update")
+      await w.team.reply(p.id, { text: "Release", labels: { kind: "milestone", milestone: "release", order: "2" } })
+      await w.store.load()
+      const ms = () => inOrder(w.store.milestones(), "board").map((m) => [m.slug, m.name, m.doneWhen, m.order, m.target])
+      expect(ms()).toEqual([
+        ["work-laptop", "Work laptop", "the PR flow runs there", 1, null],
+        ["release", "Release", "", 2, null],
+      ])
+      expect(w.store.projects()[0]!.update).toBe("an update") // the latest reply that isn't a milestone
+      // One made through the store is held at once, once per key; still not the update.
+      await w.store.reply(p.id, "Later", { kind: "milestone", milestone: "later", order: "3" }, "milestone-board-later")
+      await w.store.reply(p.id, "Later", { kind: "milestone", milestone: "later", order: "3" }, "milestone-board-later")
+      expect(ms().map((m) => m[0])).toEqual(["work-laptop", "release", "later"])
+      expect(w.store.projects()[0]!.update).toBe("an update")
+      // Its text and labels change in place (the board labels a reply as it does a root).
+      const release = inOrder(w.store.milestones(), "board").find((m) => m.slug === "release")!
+      await w.store.changeMilestone(release, "Release 1\nDone when: shipped", { order: "0", target: "2026-12-20" })
+      expect(ms()[0]).toEqual(["release", "Release 1", "shipped", 0, "2026-12-20"])
+      await w.store.changeMilestone(inOrder(w.store.milestones(), "board")[0]!, null, {}, ["target"])
+      expect(ms()[0]![4]).toBeNull()
+      expect(w.store.readError).toBeNull()
     })
 
     test("the log: a day's entries are read past one page", async () => {

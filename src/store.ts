@@ -4,7 +4,7 @@
 // doesn't take throws its own WriteError (src/writes.ts), to whoever asked for it.
 
 import { board, type MessageView } from "@vercel/board"
-import { andList, branchOf, newest, parentBranch, toIssue, toProject, toReply, type Issue, type Project, type Reply, type TaskState, type Team } from "./model"
+import { andList, branchOf, newest, parentBranch, toIssue, toMilestone, toProject, toReply, type Issue, type Milestone, type Project, type Reply, type TaskState, type Team } from "./model"
 import { WriteError } from "./writes"
 import { dayRoot } from "./log"
 import { JACOB, toTodo, type Todo } from "./todos"
@@ -20,6 +20,8 @@ export class Store {
   private team = board()
   private roots = new Map<string, MessageView>() // task roots and project roots, by ID
   private lastReply = new Map<string, MessageView>() // a project's latest reply, by its root's ID
+  private milestoneReplies = new Map<string, MessageView>() // the milestones in projects' threads (DEV-13974), by their reply's ID
+  private milestoned: { version: number; milestones: Milestone[] } | null = null // what milestones() made, of which version
   private threads = new Map<string, Map<string, MessageView>>() // replies of threads that are open, by root ID
   private listeners = new Set<Listener>()
   private labelling = new Map<string, Labelling[]>() // label writes under way, oldest first, by root ID
@@ -58,9 +60,41 @@ export class Store {
         newest(this.roots, [p.message])
         if (p.last) this.lastReply.set(p.message.id, p.last)
       }
+      await Promise.all(projects.threads.map((p) => this.loadMilestones(p.message, p.last)))
     }
     this.changed()
     void this.follow()
+  }
+
+  /** A project's milestones (DEV-13974): the replies in its thread labelled kind=milestone. The board
+   *  can't find replies by label, so the thread is read whole, a page at a time; the feed keeps them
+   *  current after. One that can't be read is said (readError), not fatal: the screen still opens,
+   *  its milestones missing until it's read again. */
+  private async loadMilestones(root: MessageView, last: MessageView | null = this.lastReply.get(root.id) ?? null) {
+    try {
+      this.lastReply.delete(root.id) // the thread's own latest that isn't a milestone, read below
+      for (let after = root.id; ; ) {
+        const page = (await this.team.thread(root.id, { after, limit: THREAD_PAGE })).replies
+        for (const m of page) this.keepReply(m)
+        if (page.length < THREAD_PAGE) break
+        after = page.at(-1)!.id
+      }
+    } catch (err) {
+      if (last && !this.lastReply.has(root.id)) this.lastReply.set(root.id, last)
+      this.readError = `couldn't read the milestones of ${root.labels?.[PROJECT] ?? `#${root.id}`}: ${(err as Error).message}`
+    }
+  }
+
+  /** A reply the board gave, in a project's thread: a milestone (or a reply that was one: its labels
+   *  may have changed) is kept; any other is the project's update when it's the latest. A milestone is
+   *  never the update: Home and the project's head would show its name as news. */
+  private keepReply(m: MessageView) {
+    if (m.re === null) return
+    const root = this.roots.get(m.re)
+    if (root?.labels?.[KIND] !== KINDS.project) return
+    if (m.labels?.[KIND] === KINDS.milestone || this.milestoneReplies.has(m.id)) return void newest(this.milestoneReplies, [m])
+    const had = this.lastReply.get(m.re)
+    if (!had || had.createdAt <= m.createdAt) this.lastReply.set(m.re, m)
   }
 
   private async follow() {
@@ -71,7 +105,7 @@ export class Store {
         if (!m || !channels.has(m.channel)) continue
         if (m.re === null) newest(this.roots, [m])
         else {
-          this.heard(m)
+          this.keepReply(m)
           const open = this.threads.get(m.re)
           if (open) newest(open, [m])
         }
@@ -118,6 +152,22 @@ export class Store {
       if (p) out.push(p)
     }
     return out.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  /** Every project's milestones (DEV-13974), in no order: model's inOrder and milestoneRows order and
+   *  count them. Made once a version, as issues() is. */
+  milestones(): Milestone[] {
+    if (this.milestoned?.version !== this.version) {
+      const out: Milestone[] = []
+      for (const m of this.milestoneReplies.values()) {
+        const root = m.re ? this.roots.get(m.re) : undefined
+        const p = root ? toProject(root, null) : null
+        const ms = p ? toMilestone(m, p.slug) : null
+        if (ms) out.push(ms)
+      }
+      this.milestoned = { version: this.version, milestones: out }
+    }
+    return this.milestoned.milestones
   }
 
   /** Every label on a root (`issue show`). */
@@ -245,18 +295,11 @@ export class Store {
 
   // ---- writes. Each takes the board's answer straight away rather than waiting for the feed.
 
-  /** A reply in a project's thread is its latest, if it is: the line Home shows (DEV-100: a reply
-   *  this store posts too, the keeper's update, so the runner's next look sees it without the feed). */
-  private heard(m: MessageView) {
-    if (m.re === null || this.roots.get(m.re)?.labels?.[KIND] !== KINDS.project) return
-    const had = this.lastReply.get(m.re)
-    if (!had || had.createdAt <= m.createdAt) this.lastReply.set(m.re, m)
-  }
 
   private take(m: MessageView) {
     if (m.re === null) newest(this.roots, [m])
     else {
-      this.heard(m)
+      this.keepReply(m)
       const open = this.threads.get(m.re)
       if (open) newest(open, [m])
     }
@@ -393,6 +436,23 @@ export class Store {
     return m
   }
 
+  /** Changes a milestone's reply (`issue milestone edit`, DEV-13974): its text when `text` isn't null,
+   *  then its labels. The board answers neither with the message, so the project's thread is read again
+   *  for the change to show here. Throws a WriteError. */
+  async changeMilestone(m: Milestone, text: string | null, set: Record<string, string>, unset: readonly Label[] = []): Promise<void> {
+    if (text !== null) await this.write(`couldn't edit the milestone ${m.name}`, () => this.team.edit(m.id, text))
+    if (Object.keys(set).length || unset.length) await this.write(`couldn't label the milestone ${m.name}`, () => this.team.label(m.id, { set, unset: [...unset] }))
+    const root = this.milestoneReplies.get(m.id)?.re
+    const r = root ? this.roots.get(root) : undefined
+    if (r) await this.loadMilestones(r)
+    this.changed()
+  }
+
+  /** A project's root, by its slug; null when there's no such project. */
+  projectRoot(slug: string): string | null {
+    return this.projects().find((p) => p.slug === slug)?.id ?? null
+  }
+
   // ---- the daily log (DEV-133, src/log.ts). Its channel isn't a team's, so none of it is held here:
   // each of these asks the board.
 
@@ -443,6 +503,9 @@ export class Store {
 /** How many deleted threads of a day the log starts again after before it gives up: past one or two,
  *  someone is deleting them on purpose. */
 const DAY_RESTARTS = 5
+
+/** How many of a project's replies one read of the board takes, looking for its milestones. */
+const THREAD_PAGE = 200
 
 /** How many of a day's entries one read of the board takes. */
 const LOG_PAGE = 200

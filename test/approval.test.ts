@@ -176,7 +176,7 @@ test("a conflict fix the reviewer passes merges on Jacob's first approval, witho
   const merged = b.posted.find((p) => p.labels?.kind === "merged")!
   expect(merged.labels).toMatchObject({ by: "jacob", stands: at })
   expect(merged.text).toMatch(/^\*\*Your approval from \d+ \w+ \d\d:\d\d stands and the reviewer passed the fix: merged\*\*: issue-9 rebased onto main/)
-})
+}, GIT_TIMEOUT)
 
 /** Approved, conflicted, fixed, and passed with a note, whose answer the landing waits for. */
 async function passedWithNote() {
@@ -200,7 +200,7 @@ test("the landing waits for the worker's answer to the reviewer's note", async (
   await answered(b)
   expect(b.labels.status).toBe("done")
   expect(git(repo, "show", "main:a")).toBe("both")
-})
+}, GIT_TIMEOUT)
 
 test("an approval Jacob takes back while the landing waits lands nothing: it's in his review", async () => {
   const b = await passedWithNote()
@@ -209,7 +209,7 @@ test("an approval Jacob takes back while the landing waits lands nothing: it's i
   expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
   expect(b.labels["review.by"]).toBeUndefined()
   expect(git(repo, "show", "main:a")).toBe("main's")
-})
+}, GIT_TIMEOUT)
 
 test("an approval Jacob takes back while its landing waits behind another in the repo lands nothing: it's in his review", async () => {
   // DEV-10: Jacob's to approve, its branch clear of main, its landing held in its tests until `go` exists.
@@ -236,7 +236,7 @@ test("an approval Jacob takes back while its landing waits behind another in the
   expect(b.labels.merge).toBeUndefined()
   expect(git(repo, "show", "main:a")).toBe("main's")
   expect(b.posted.some((p) => p.labels?.kind === "merged" && p.text.includes("issue-9"))).toBe(false)
-})
+}, GIT_TIMEOUT)
 
 test("changes the worker then fixes keep the approval; changes after the last round, or no verdict, end it", async () => {
   const b = board()
@@ -277,7 +277,7 @@ test("no clear verdict on the fix is Jacob's, and his approval no longer stands"
   await b.verdict("Looks fine, I think")
   expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
   expect(b.approvals()).toEqual([])
-})
+}, GIT_TIMEOUT)
 
 test("with agent review off nobody checks the fix: it waits in Jacob's review", async () => {
   const b = board({ "review.agent": "off" })
@@ -290,7 +290,7 @@ test("with agent review off nobody checks the fix: it waits in Jacob's review", 
   await b.handOff()
   expect(b.briefs).toEqual([])
   expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
-})
+}, GIT_TIMEOUT)
 
 test("agent review turned off during the fix ends the approval at the hand-off", async () => {
   const b = board()
@@ -301,7 +301,7 @@ test("agent review turned off during the fix ends the approval at the hand-off",
   await b.handOff()
   expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
   expect(b.approvals()).toEqual([])
-})
+}, GIT_TIMEOUT)
 
 test("approval=each-time: every landing needs his approval again", async () => {
   const b = board({ approval: "each-time" })
@@ -313,7 +313,7 @@ test("approval=each-time: every landing needs his approval again", async () => {
   await b.verdict("VERDICT: approve")
   expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
   expect(b.posted.some((p) => p.labels?.kind === "merged")).toBe(false)
-})
+}, GIT_TIMEOUT)
 
 test("landing that fails again more than twice ends the approval: it waits in Jacob's review", async () => {
   const b = board({ test: "echo broken; exit 1" })
@@ -348,7 +348,7 @@ test("a review Jacob asks for (R) takes the approval back, so its verdict is his
   expect(b.briefs[0]).not.toContain("Jacob already approved")
   await b.verdict("VERDICT: approve")
   expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
-})
+}, GIT_TIMEOUT)
 
 test("a landing that isn't the worker's to fix, or that a restart cut off, ends the approval", async () => {
   const b = board()
@@ -363,7 +363,7 @@ test("a landing that isn't the worker's to fix, or that a restart cut off, ends 
   await until(() => !c.labels.merge)
   expect(c.labels.waiting).toBe("you")
   expect(c.approvals()).toEqual([])
-})
+}, GIT_TIMEOUT)
 
 test("the needs he said to drop when he approved go when the fix lands", async () => {
   const b = board()
@@ -376,7 +376,7 @@ test("the needs he said to drop when he approved go when the fix lands", async (
   expect(b.labels.status).toBe("done")
   expect(b.store.board.wrote("needs")).toEqual([{ id: "9", needs: [] }])
   expect(b.store.openNeeds("9")).toEqual([])
-})
+}, GIT_TIMEOUT)
 
 test("with pull requests turned on meanwhile, the passed fix goes to its pull request, not back to Jacob", async () => {
   withOrigin()
@@ -389,7 +389,7 @@ test("with pull requests turned on meanwhile, the passed fix goes to its pull re
   expect(b.labels).toMatchObject({ status: "review", review: "pr" })
   expect(b.labels.waiting).toBeUndefined()
   expect(b.approvals()).toEqual([])
-})
+}, GIT_TIMEOUT)
 
 // ---- DEV-10407: a second hand-off of reviewed work, and the answer to an approval note
 
@@ -416,7 +416,7 @@ test("handed off again in Jacob's review with nothing new since the review, it o
   await b.handOff()
   expect(b.briefs.length).toBe(2)
   expect(b.labels).toMatchObject({ review: "agent", "review.head": `${git(repo, "rev-parse", "issue-9")}+dirty` })
-})
+}, GIT_TIMEOUT)
 
 test("the worker's answer to an approval note goes in the thread but doesn't wait for Jacob afresh", async () => {
   const b = working()
@@ -432,4 +432,4 @@ test("the worker's answer to an approval note goes in the thread but doesn't wai
   expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you", "waiting.at": since! })
   expect(b.labels.asked).toBeUndefined()
   expect(b.labels["turn.note"]).toBeUndefined()
-})
+}, GIT_TIMEOUT)

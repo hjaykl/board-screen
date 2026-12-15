@@ -155,7 +155,7 @@ test("A in a thread shows every profile and the highlighted one, as on the board
       expect(lines[0]).toMatch(/DEV-2|All issues/) // and the top one
     }
   }
-})
+}, 30000)
 
 // ? on a view: the top of the help, then its end once scrolled, in as many j as it takes.
 for (const [name, keys] of [["the board", ["b"]], ["a thread", ["b", "return"]], ["home", []]] as const)

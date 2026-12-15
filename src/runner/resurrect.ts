@@ -86,7 +86,7 @@ async function resurrectAgent(c: Ctx, issue: Issue, repo: string) {
   const home = where === "main" ? await worktrees.mainCheckout(repo).catch(() => repo) : repo
   const replies = await c.store.thread(issue.id)
   const missed = unsent(replies, c.store.labelOf(issue.id, SENT_UPTO))
-  const unmerged = done && branch && where === "worktree" ? ((await worktrees.unmerged(repo, branch).catch(() => null))?.commits ?? 0) : 0
+  const unmerged = done && branch && where === "worktree" ? ((await worktrees.unmerged(repo, branch, null, c.stagesFor(issue).prs).catch(() => null))?.commits ?? 0) : 0
   const text = done && missed.length ? doneBrief({ key: issue.key, branch, where: where!, dir: wt?.path ?? home, unmerged, messages: missed, cli: ISSUE_CLI }) : catchUpText(missed)
   let file: string | null = null
   if (text) {

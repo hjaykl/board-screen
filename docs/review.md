@@ -54,7 +54,12 @@ skipped, and past the last one that's on the issue lands. The card's mark says w
 Where it lands is the project's other setting, **pull requests** on or off (`prs=on` on its root;
 off when unset, DEV-12608). Off, it lands on main, below. On, approved work goes to a pull request
 instead (`review=pr`, the mark `◇ PR`, out of Needs you); nothing opens the pull request yet
-(DEV-188), so the issue waits there and its thread says so.
+(DEV-188), so the issue waits there and its thread says so. With pull requests on, an issue's work
+is compared with `origin/main` (the remote's main as last fetched), not local main, which only
+moves when one of the board's own PRs merges (DEV-12755): the reviewer's diff, `gd`, the diff's
+size, its commit count and the commits Done asks about. The runner fetches before it makes a
+worktree or starts a review (a fetch that fails is said once, until one works again), and `gd`
+before it opens the diff (saying so beside it when it fails); either way the last fetch is used. A sub-issue still compares with its parent's branch.
 
 - agent review off: a hand-off is Jacob's review straight away;
 - your review off: the reviewer's approval lands it (the thread says `Approved by the reviewer

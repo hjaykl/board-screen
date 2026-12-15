@@ -13,6 +13,7 @@ import { failing, readDown, readStatus, readUpdate, runnerPidAsync } from "./req
 import { ensureRunner, restartRunner } from "./start"
 import { touchesScreen } from "./update"
 import type { Store } from "./store"
+import { stagesOf } from "./review"
 import { choiceFor, doneHint, doneLine, parseResume, type Choice } from "./resurrect"
 import * as worktrees from "./worktrees"
 import { AGENTS, BRANCH, FOLLOWED, RESUME, REVIEW_AT, REVIEW_BLOCK, REX_BLOCK, TURN } from "./labels"
@@ -269,8 +270,16 @@ export class Watcher {
     }
   }
 
+  /** Whether the issue's project has pull requests on (a sub-issue with no project, its parent's). */
+  private prsOn(issue: Issue): boolean {
+    const project = issue.project ?? this.store.issues().find((i) => i.id === issue.parent)?.project ?? null
+    return stagesOf((k) => this.store.projectLabel(project, k)).prs
+  }
+
   /** The size of an issue's work ("+120 −3 · 4 files"), read from git now and then (every 30s at
-   *  most) and kept here; null until read, or when it has no branch. `repo` is the issue's repo folder. */
+   *  most) and kept here; null until read, or when it has no branch. With pull requests on it is
+   *  from origin/main as last fetched, not local main (DEV-12755): nothing is fetched for it. `repo`
+   *  is the issue's repo folder. */
   diffSize(issue: Issue, repo: string): string | null {
     const had = this.diffs.get(issue.id)
     if (had && Date.now() - had.at < 30000) return had.text
@@ -278,7 +287,7 @@ export class Watcher {
     const branch = this.store.labelOf(issue.id, BRANCH)
     if (branch) {
       void (async () => {
-        const base = await worktrees.baseOf(repo, parentBranch(issue)).catch(() => null)
+        const base = await worktrees.baseOf(repo, parentBranch(issue), this.prsOn(issue)).catch(() => null)
         const d = base ? await worktrees.diffStat(repo, branch, base) : null
         this.diffs.set(issue.id, { text: d ? worktrees.diffText(d) : null, at: Date.now() })
         this.changed()

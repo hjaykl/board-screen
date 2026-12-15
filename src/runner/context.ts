@@ -102,6 +102,7 @@ export class Ctx {
   turnSeen = new Map<string, string>() // <issue>:<block> → Rex's since when this runner first saw the turn it hasn't opened (DEV-11393)
   unmarked = new Map<string, number>() // failed starts the board couldn't be told of (start=failed): the issue's version then
   merging = new Set<string>() // issues being landed (approved), by ID
+  unfetched = new Set<string>() // repos whose last fetch of origin failed, said once (DEV-12755)
   landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
   starts = new Map<string, Promise<void>>() // agents being started (worktree, setup, tab), by issue ID
   lastTab: Promise<unknown> = Promise.resolve() // the last agent's tab queued to open: one at a time (openTab)

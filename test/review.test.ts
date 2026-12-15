@@ -84,12 +84,16 @@ const rex = {
   paneExists: async () => true,
   deliver: async (row: { block_id: string }, text: string) => void calls.send.push({ b: row.block_id, text }),
 }
-// A real repo whose issue-9 worktree already exists (git is real here, as in worktrees.test.ts).
+// A real repo whose issue-9 worktree already exists (git is real here, as in worktrees.test.ts),
+// with a remote of its own in a temp folder (origin), which pull requests compare with (DEV-12755).
 function repo() {
   const dir = mkdtempSync(join(tmpdir(), "review-repo-"))
   const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: dir, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } })
   git("init", "-q", "-b", "main")
   git("commit", "-q", "--allow-empty", "-m", "first")
+  git("init", "-q", "--bare", `${dir}-origin.git`)
+  git("remote", "add", "origin", `${dir}-origin.git`)
+  git("push", "-q", "origin", "main")
   const wt = join(dir, "..", `${dir.split("/").pop()}-issue-9`)
   git("worktree", "add", "-q", "-b", "issue-9", wt)
   return { dir, wt: realpathSync(wt) }
@@ -140,6 +144,44 @@ test("R asks the reviewer now, in the issue's worktree", async () => {
   expect(realpathSync(calls.spawn[0].cwd)).toBe(r.wt)
   expect(calls.spawn[0].brief).toContain("git diff main...HEAD")
   expect(store.dev9).toMatchObject({ review: "agent", "review.block": "block:rev1", "review.round": "1", status: "review", reviewer: "reviewer" })
+})
+
+// DEV-12755: with pull requests on, origin is fetched before a review, which diffs from origin/main,
+// so a teammate's merged commit isn't read as the issue's; a fetch that fails is said once.
+test("with pull requests on, R fetches first and the reviewer diffs from origin/main; a failed fetch is said once", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, r, config } = setup()
+  store.settings({ prs: "on" })
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+  const git = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", ...args], { cwd, env }).stdout.toString().trim()
+  const mate = `${r.dir}-mate`
+  git(r.dir, "clone", "-q", `${r.dir}-origin.git`, mate)
+  git(mate, "commit", "-q", "--allow-empty", "-m", "teammate's")
+  git(mate, "push", "-q", "origin", "main")
+  work(r)
+  const runner = new Runner(store, config, dir, undefined, rex)
+  rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  enqueue({ kind: "review", issue: "9", repo: r.dir }, dir)
+  await runner.tick()
+  expect(git(r.dir, "rev-parse", "origin/main")).toBe(git(mate, "rev-parse", "HEAD"))
+  expect(calls.spawn[0].brief).toContain("git diff origin/main...HEAD")
+
+  git(r.dir, "remote", "set-url", "origin", `${r.dir}-gone.git`)
+  const said: string[] = []
+  const was = console.error
+  console.error = (line: string) => void said.push(line)
+  try {
+    for (const _ of [1, 2]) {
+      enqueue({ kind: "review", issue: "9", repo: r.dir }, dir)
+      await runner.tick()
+    }
+  } finally {
+    console.error = was
+  }
+  expect(calls.spawn).toHaveLength(3) // the review goes ahead, against origin/main as last fetched
+  expect(calls.spawn[2].brief).toContain("git diff origin/main...HEAD")
+  expect(said.filter((l) => l.includes("couldn't fetch origin"))).toHaveLength(1)
 })
 
 // DEV-10450: R on an issue nobody worked on moved it to In Review, and on a Done one back into review.

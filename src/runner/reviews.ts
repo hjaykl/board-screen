@@ -120,7 +120,7 @@ function filedIn(c: Ctx, issue: Issue): { key: string; title: string }[] {
  *  changed since it asked. */
 export async function askedReview(c: Ctx, issue: Issue, repo: string) {
   c.mustHaveRepo(issue)
-  const why = cantReview(issue, await worktrees.work(repo, c.store.labelOf(issue.id, BRANCH) ?? branchOf(issue.id), parentBranch(issue)))
+  const why = cantReview(issue, await worktrees.work(repo, c.store.labelOf(issue.id, BRANCH) ?? branchOf(issue.id), parentBranch(issue), c.stagesFor(issue).prs))
   if (why) throw new Error(why)
   return review(c, issue, 1, repo, null, true)
 }
@@ -138,7 +138,7 @@ export async function review(c: Ctx, issue: Issue, round: number, repo: string, 
   const branch = c.store.labelOf(issue.id, BRANCH) ?? branchOf(issue.id)
   const wt = await checkout(c, issue, repo, branch, parent, "the reviewer")
   if (!wt) throw new Error(`${repo} isn't a git repo, so there's no diff to review`)
-  const base = await worktrees.baseOf(repo, parent)
+  const base = await worktrees.baseOf(repo, parent, c.stagesFor(issue).prs)
   const replies = await c.store.thread(issue.id)
   const fixOf = !asked && c.standing(issue) ? (replies.findLast((r) => r.kind === KINDS.mergeFailed)?.labels?.[WHY] ?? "landing it failed") : null
   const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, last, fixOf })

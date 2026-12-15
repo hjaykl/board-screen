@@ -12,13 +12,17 @@ import * as worktrees from "../worktrees"
 import { waitsForYou, type Ctx } from "./context"
 import { AUTHOR, KIND, KINDS } from "../labels"
 
-/** The issue's worktree (null when `repo` isn't a git checkout), made if need be. A new one is set
- *  up first by the repo's "worktree created" hook (src/hooks.ts), so what works in it finds its
- *  packages; so is one whose setup didn't finish (it failed, or the runner stopped mid-way). When
+/** The issue's worktree (null when `repo` isn't a git checkout), made if need be. With pull requests
+ *  on, a new one starts from the remote's main (origin/main), fetched first unless it's a sub-issue's
+ *  (`base`, its parent's branch), so it starts from, and is compared with, what the team has now
+ *  (DEV-12755). A new one is set up first by the repo's "worktree created" hook (src/hooks.ts), so
+ *  what works in it finds its packages; so is one whose setup didn't finish (it failed, or the runner stopped mid-way). When
  *  the setup fails the issue's thread says so, with its log's end, it's Jacob's, and this throws:
  *  `who` doesn't start. */
 export async function checkout(c: Ctx, issue: Issue, repo: string, branch: string, base: string | null, who: string): Promise<worktrees.Worktree | null> {
-  const wt = await worktrees.ensure(repo, branch, base, c.worktreeRoot)
+  const remote = c.stagesFor(issue).prs
+  if (remote && !base) await fetched(c, repo)
+  const wt = await worktrees.ensure(repo, branch, base, c.worktreeRoot, remote)
   if (!wt) return null
   const main = await worktrees.mainCheckout(repo)
   const log = join(c.stateDir ?? stateDir(), "worktrees", basename(main), `${worktrees.slug(branch)}.log`)
@@ -36,4 +40,18 @@ export async function checkout(c: Ctx, issue: Issue, repo: string, branch: strin
   rmSync(unfinished)
   if (r) c.log(`set up ${issue.key}'s worktree (${r.source})`)
   return wt
+}
+
+/** Fetches origin in `repo`, for a project with pull requests on (DEV-12755). One that fails
+ *  (offline) is said once, until a fetch there works again, and what was fetched last is compared
+ *  with: never local main. */
+async function fetched(c: Ctx, repo: string) {
+  try {
+    await worktrees.fetchOrigin(repo)
+    c.unfetched.delete(repo)
+  } catch (err) {
+    if (c.unfetched.has(repo)) return
+    c.unfetched.add(repo)
+    c.fail(`couldn't fetch origin in ${repo}, so its issues are compared with origin/main as last fetched: ${whyOf(err)}`)
+  }
 }

@@ -35,9 +35,12 @@ export type Worktree = { path: string; branch: string; base: string | null; crea
 /** The checkout of `branch` in the repo at `repo`, made if need be. An existing checkout of the
  *  branch is reused; else it goes in <root>/<repo>/<branch>. A new branch starts from `base` when
  *  that branch exists (a sub-issue from its parent's), else from origin/<branch> when only the remote
- *  has it, else from the repo checkout's HEAD. Null when `repo` isn't a git checkout; throws when there's no
- *  folder `repo` at all, which git's failing in it made look like "not a git checkout" (DEV-9967). */
-export async function ensure(repo: string, branch: string, base?: string | null, root = ROOT): Promise<Worktree | null> {
+ *  has it, else from the repo checkout's HEAD; with pull requests on (`remote`), from the remote's
+ *  main branch as last fetched instead (DEV-12755: local main moves only when one of the board's own
+ *  PRs merges, so it is stale once a teammate merges), and throws when there's none. Null when `repo`
+ *  isn't a git checkout; throws when there's no folder `repo` at all, which git's failing in it made
+ *  look like "not a git checkout" (DEV-9967). */
+export async function ensure(repo: string, branch: string, base?: string | null, root = ROOT, remote = false): Promise<Worktree | null> {
   if (!existsSync(repo)) throw new Error(`${repo} doesn't exist`)
   if (!(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
   await git(repo, ["check-ref-format", "--branch", branch])
@@ -60,7 +63,11 @@ export async function ensure(repo: string, branch: string, base?: string | null,
     await git(repo, ["worktree", "add", "-b", branch, path, base])
     from = base
   } else if (await has(`refs/remotes/origin/${branch}`)) await git(repo, ["worktree", "add", "--track", "-b", branch, path, `origin/${branch}`])
-  else await git(repo, ["worktree", "add", "-b", branch, path, "HEAD"])
+  else if (remote) {
+    // Not tracking it: the branch is the issue's own, and `git pull` in it mustn't pull main.
+    from = await mustRemoteMain(repo)
+    await git(repo, ["worktree", "add", "--no-track", "-b", branch, path, from])
+  } else await git(repo, ["worktree", "add", "-b", branch, path, "HEAD"])
   return { path, branch, base: from, created: true }
 }
 
@@ -103,20 +110,25 @@ export async function remove(repo: string, branch: string): Promise<string | nul
 
 /** What `branch` has that the repo's main branch (main, else master) hasn't: how many commits, and
  *  that branch's name. With `parent` (a sub-issue's parent's branch), against that when it exists,
- *  as a landing does. Null when there's nothing to compare: `repo` isn't a git checkout, or it has
- *  no such branch, or no main branch. */
-export async function unmerged(repo: string, branch: string, parent?: string | null): Promise<{ commits: number; base: string } | null> {
+ *  as a landing does. With pull requests on (`remote`), against the remote's main branch as last
+ *  fetched (origin/main, DEV-12755) rather than local main. Null when there's nothing to compare:
+ *  `repo` isn't a git checkout, or it has no such branch, or no main branch. */
+export async function unmerged(repo: string, branch: string, parent?: string | null, remote = false): Promise<{ commits: number; base: string } | null> {
   if (!(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
   if (!(await hasRef(repo, `refs/heads/${branch}`))) return null
-  const base = parent && (await hasRef(repo, `refs/heads/${parent}`)) ? parent : await mainBranch(repo)
+  const base = parent && (await hasRef(repo, `refs/heads/${parent}`)) ? parent : remote ? await remoteMain(repo) : await mainBranch(repo)
   if (!base || base === branch) return null
   return { commits: Number(await git(repo, ["rev-list", "--count", `${base}..${branch}`])), base }
 }
 
-/** Where `branch`'s work started, for a reviewer's diff: `parent` (a sub-issue's parent's branch)
- *  when that exists, else the branch (or commit) the repo's main checkout has. */
-export async function baseOf(repo: string, parent?: string | null): Promise<string> {
+/** Where `branch`'s work started, for a reviewer's diff, `gd` and the diff's size: `parent` (a
+ *  sub-issue's parent's branch) when that exists; else, with pull requests on (`remote`), the
+ *  remote's main branch as last fetched (origin/main, DEV-12755), throwing when there's none (never
+ *  local main, which shows a teammate's merged commits as the issue's); else the branch (or commit)
+ *  the repo's main checkout has. */
+export async function baseOf(repo: string, parent?: string | null, remote = false): Promise<string> {
   if (parent && (await hasRef(repo, `refs/heads/${parent}`))) return parent
+  if (remote) return mustRemoteMain(repo)
   const main = (await list(repo))[0]!
   return main.branch ?? main.head
 }
@@ -125,11 +137,11 @@ export async function baseOf(repo: string, parent?: string | null): Promise<stri
 export type Work = { branch: string; base: string; exists: boolean; commits: number }
 
 /** The work on `branch` (the remote's when only it has the branch, as ensure() takes it), against
- *  the base a review diffs from (baseOf). `exists` is false when there is no such branch. Null when
- *  `repo` isn't a git checkout. */
-export async function work(repo: string, branch: string, parent?: string | null): Promise<Work | null> {
+ *  the base a review diffs from (baseOf, with `remote` as there). `exists` is false when there is no
+ *  such branch. Null when `repo` isn't a git checkout. */
+export async function work(repo: string, branch: string, parent?: string | null, remote = false): Promise<Work | null> {
   if (!(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
-  const base = await baseOf(repo, parent)
+  const base = await baseOf(repo, parent, remote)
   for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`])
     if (await hasRef(repo, ref)) return { branch, base, exists: true, commits: Number(await git(repo, ["rev-list", "--count", `${base}..${ref}`])) }
   return { branch, base, exists: false, commits: 0 }
@@ -163,6 +175,25 @@ export async function mainCheckout(repo: string): Promise<string> {
 /** The repo's main branch: main, else master; null when it has neither. */
 export async function mainBranch(repo: string): Promise<string | null> {
   return (await hasRef(repo, "refs/heads/main")) ? "main" : (await hasRef(repo, "refs/heads/master")) ? "master" : null
+}
+
+/** The remote's main branch as last fetched: origin/main, else origin/master; null when it has
+ *  neither (no remote, or never fetched). With pull requests on it stands for main (DEV-12755). */
+async function remoteMain(repo: string): Promise<string | null> {
+  for (const b of ["main", "master"]) if (await hasRef(repo, `refs/remotes/origin/${b}`)) return `origin/${b}`
+  return null
+}
+async function mustRemoteMain(repo: string): Promise<string> {
+  const ref = await remoteMain(repo)
+  if (!ref) throw new Error(`${repo} has no origin/main to compare with: pull requests need its remote fetched`)
+  return ref
+}
+
+/** Fetches origin, so origin/main is the remote's as it is now: before a worktree starts from it or
+ *  a review compares with it, with pull requests on (DEV-12755). Throws when it can't (offline, no
+ *  remote): what was fetched last is left as it was. */
+export async function fetchOrigin(repo: string): Promise<void> {
+  await git(repo, ["fetch", "--quiet", "origin"], 120000)
 }
 
 export type DiffStat = { files: number; added: number; removed: number }

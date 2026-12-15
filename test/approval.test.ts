@@ -48,7 +48,8 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }))
 let n = 0
 let repo: string, root: string, wt: string, state: string
 
-// main and issue-9 both changed the same line of `a` since they parted, so landing conflicts.
+// main and issue-9 both changed the same line of `a` since they parted, so landing conflicts. main
+// is on a remote of its own in the temp folder too, which pull requests compare with (DEV-12755).
 beforeEach(async () => {
   const dir = join(tmp, String(n++))
   repo = join(dir, "proj")
@@ -61,6 +62,9 @@ beforeEach(async () => {
   wt = (await ensure(repo, "issue-9", null, root))!.path
   commit(wt, "a", "theirs\n")
   commit(repo, "a", "main's\n")
+  git(dir, "init", "-q", "--bare", "origin.git")
+  git(repo, "remote", "add", "origin", join(dir, "origin.git"))
+  git(repo, "push", "-q", "origin", "main")
 })
 /** What the worker does about the conflict: its branch onto main, its own line kept. */
 const resolve = () => {

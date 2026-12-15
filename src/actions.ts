@@ -54,6 +54,13 @@ export class Actions {
 
   private blockOf = (issue: Issue) => this.store.labelOf(issue.id, REX_BLOCK)
 
+  /** Whether the issue's project has pull requests on (a sub-issue with no project, its parent's):
+   *  then its work is compared with origin/main, not local main (DEV-12755). */
+  private prsOn(issue: Issue): boolean {
+    const project = issue.project ?? this.store.issues().find((i) => i.id === issue.parent)?.project ?? null
+    return stagesOf((k) => this.store.projectLabel(project, k)).prs
+  }
+
   /** Opens the issue's diff in Hunk (hunk-open: the "hunk" tab of this Rex session). Jacob's notes
    *  go to the issue's agent (HUNK_AGENT, read by the dotfiles' agent-send), which starts a turn,
    *  so the runner moves it back to In Progress. `repo` is the issue's repo folder. Resolves once the screen
@@ -62,14 +69,19 @@ export class Actions {
    *  it runs hunk inline, printing the diff into our pipe and exiting 0 (DEV-10181). So the screen
    *  gives it the session its own pane is in, and takes output on its stdout (it prints nothing when
    *  it opens a tab) or no tab afterwards as Hunk not shown. Hunk in its tab exits at once on an
-   *  empty diff, taking the tab with it, so that is checked first and said as it is (DEV-11046). */
+   *  empty diff, taking the tab with it, so that is checked first and said as it is (DEV-11046).
+   *  With pull requests on, the diff is from origin/main, fetched first (DEV-12755); a fetch that
+   *  fails is said with what was shown, from origin/main as last fetched. */
   async openDiff(issue: Issue, repo: string): Promise<void> {
     const say = (e: string) => void this.watcher.say(e)
     const branch = this.store.labelOf(issue.id, BRANCH)
     if (!branch) return say(`${issue.key} has no branch to diff`)
+    const remote = this.prsOn(issue)
+    let unfetched: string | null = null
+    if (remote && !parentBranch(issue)) await worktrees.fetchOrigin(repo).catch((err) => (unfetched = `couldn't fetch origin (${(err as Error).message}), so this is from origin/main as last fetched`))
     let base: string, dir: string
     try {
-      base = await worktrees.baseOf(repo, parentBranch(issue))
+      base = await worktrees.baseOf(repo, parentBranch(issue), remote)
       dir = (await worktrees.list(repo)).find((c) => c.branch === branch)?.path ?? repo
     } catch (err) {
       return say(`couldn't diff ${issue.key}: ${(err as Error).message}`)
@@ -92,6 +104,7 @@ export class Actions {
     const open = await this.rex.hasTab(session, "hunk").catch(() => true) // Rex can't say: trust the exit
     if (!open) say(`Hunk closed straight away: its tab in this screen's session is gone`)
     else if (warn) say(warn)
+    else if (unfetched) say(unfetched)
   }
 
   /** Jacob approves an issue in review. The runner lands it (or, with pull requests on, gives it to its pull request), and
@@ -130,8 +143,7 @@ export class Actions {
    *  land, when approving gives it to a pull request rather than to Done, and when the reviewer had no
    *  objection: work that's already on main is simply Done (DEV-510). */
   private async nothingToLand(issue: Issue, repo: string): Promise<string | null> {
-    const project = issue.project ?? this.store.issues().find((i) => i.id === issue.parent)?.project ?? null
-    if (stagesOf((k) => this.store.projectLabel(project, k)).prs) return null
+    if (this.prsOn(issue)) return null
     const branch = this.store.labelOf(issue.id, BRANCH)
     if (branch) {
       // A branch that can't be compared doesn't land either: the landing says why.
@@ -181,7 +193,7 @@ export class Actions {
     if (block && this.watcher.listed(block)) return no(`${issue.key} is already being reviewed${issue.approved ? ": your approval no longer stands, so it comes to you after" : ""}`)
     const back = issue.approved ? "; your approval no longer stands" : ""
     try {
-      const why = cantReview(issue, await worktrees.work(repo, this.store.labelOf(issue.id, BRANCH) ?? branchOf(issue.id), parentBranch(issue)))
+      const why = cantReview(issue, await worktrees.work(repo, this.store.labelOf(issue.id, BRANCH) ?? branchOf(issue.id), parentBranch(issue), this.prsOn(issue)))
       if (why) return no(why + back)
     } catch (err) {
       return no(`couldn't tell whether ${issue.key} has work to review: ${(err as Error).message}${back}`)
@@ -306,7 +318,7 @@ export class Actions {
     if (branch && noRepo) why.push(`couldn't tell whether ${branch} is on main (${noRepo})`)
     else if (branch) {
       try {
-        const u = await worktrees.unmerged(repo, branch)
+        const u = await worktrees.unmerged(repo, branch, null, this.prsOn(issue))
         if (u?.commits) why.push(`${branch} has ${u.commits} commit${u.commits === 1 ? "" : "s"} not on ${u.base}`)
       } catch (err) {
         why.push(`couldn't tell whether ${branch} is on main (${(err as Error).message})`)

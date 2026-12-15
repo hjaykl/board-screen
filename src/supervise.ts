@@ -15,7 +15,7 @@
 // runner.trial-error.json for the old one to report.
 
 import { join } from "node:path"
-import { alive, clearDown, readUpdate, stateDir, writeDown, writeTrialError, type Down } from "./requests"
+import { clearDown, holds, readUpdate, stateDir, writeDown, writeTrialError, type Down } from "./requests"
 
 /** How long to wait before each restart, by its place in the run of crashes (each within WINDOW of
  *  the one before): the first, the second, the third and after. */
@@ -127,11 +127,12 @@ export async function supervise(o: SuperviseOpts): Promise<number> {
 }
 
 /** Whether `sha` is still on trial: the old runner is waiting on it (runner.update.json says trying,
- *  for this commit, and the old runner is alive: one that died mid-hand-over isn't there to report). Once it passed it's the runner, for good: the file moves on to the next commit
+ *  for this commit, and the old runner is still there, by holds: one that died mid-hand-over isn't there to report, and a process
+ *  given its pid since isn't it). Once it passed it's the runner, for good: the file moves on to the next commit
  *  this runner tries, and a failed try of that one says nothing about this one. */
 export const onTrial = (dir: string, sha: string) => {
   const u = readUpdate(dir)
-  return u?.to === sha && u.phase === "trying" && alive(u.old)
+  return u?.to === sha && u.phase === "trying" && holds(u.old, u.at)
 }
 
 if (import.meta.main) {

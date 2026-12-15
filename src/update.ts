@@ -27,7 +27,7 @@ import { readFileSync, realpathSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { closeTab } from "./agents"
 import { changedFiles, headOf, isAncestor, keysBetween, mainSha, pin, pinnedLink, pinnedTo, prepareNext, slots } from "./checkout"
-import { alive, clearTrialError, clearUpdate, readStatus, readTrialError, readUpdate, retakeLock, runnerPid, writeUpdate, type Update } from "./requests"
+import { alive, clearTrialError, clearUpdate, readStatus, holds, readTrialError, readUpdate, retakeLock, runnerPid, writeUpdate, type Update } from "./requests"
 import { openRunnerTab } from "./start"
 
 /** What only the screen loads: a change to nothing else leaves the runner where it is. */
@@ -200,7 +200,7 @@ export class SelfUpdate {
   private async look() {
     const { code, dir } = this.o
     const last = readUpdate(dir)
-    if (last?.phase === "trying" && last.old !== process.pid && alive(last.old)) return // a hand-over under way
+    if (last?.phase === "trying" && last.old !== process.pid && holds(last.old, last.at)) return // a hand-over under way (a reused pid is not one: holds)
     const [head, main] = await Promise.all([headOf(code), mainSha(code)])
     this.keepPin(head, last)
     if (!(await isAncestor(code, head, main))) return // only ever forward
@@ -263,12 +263,13 @@ export class SelfUpdate {
  *  writes `passed` for itself (DEV-1278): nobody else will, and its supervisor would go on treating it
  *  as on trial. And it moves the link to its own checkout, `code` (DEV-10114), which the old one would
  *  have done after `passed`: else the next update would check the new commit out in the folder this one
- *  runs from, and anything starting a runner would start the old version. */
+ *  runs from, and anything starting a runner would start the old version. The old runner has gone when
+ *  holds says so: a process given its pid since is not it (DEV-11112). */
 export async function closeOldTab(dir: string, sha: string, code: string, close: (block: string) => Promise<unknown> = closeTab, until = Date.now() + 5 * 60000) {
   while (Date.now() < until) {
     const u = readUpdate(dir)
     if (u?.to !== sha || u.phase === "failed") return
-    if (!alive(u.old)) {
+    if (!holds(u.old, u.at)) {
       if (ownCheckout(dir, code) && !pinnedTo(dir, code)) pin(dir, code)
       if (u.phase === "trying") writeUpdate({ ...u, phase: "passed", at: Date.now() }, dir)
       if (u.oldBlock) await close(u.oldBlock).catch(() => false)

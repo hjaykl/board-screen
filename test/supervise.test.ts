@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readDown, writeUpdate } from "../src/requests"
 import { ensureRunner } from "../src/start"
-import { afterCrash, BACKOFF, crashLine, supervise, WINDOW } from "../src/supervise"
+import { afterCrash, BACKOFF, crashLine, onTrial, supervise, WINDOW } from "../src/supervise"
 import { runnerAlerts } from "../src/watch"
 
 const fresh = () => mkdtempSync(join(tmpdir(), "board-supervise-"))
@@ -124,4 +124,17 @@ test("a new runner whose old runner died mid-hand-over is restarted after a cras
   expect(runs(again)).toBe(3)
   expect(readDown(again)?.crashes).toBe(3)
   expect(existsSync(join(again, "runner.trial-error.json"))).toBe(false)
+})
+
+test("a new runner is on trial only while its old runner is there: not once its pid names another process (DEV-11112)", () => {
+  const dir = fresh()
+  writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: process.pid, oldBlock: null }, dir)
+  expect(onTrial(dir, "abc123")).toBe(true)
+  const other = Bun.spawn(["sleep", "30"]) // alive, but not Bun: not the runner that wrote the file
+  try {
+    writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: other.pid, oldBlock: null }, dir)
+    expect(onTrial(dir, "abc123")).toBe(false)
+  } finally {
+    other.kill("SIGKILL")
+  }
 })

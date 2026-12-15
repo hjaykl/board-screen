@@ -283,6 +283,21 @@ test("the new runner writes passed for itself when the old one died mid-hand-ove
   expect(closed).toEqual(["block:old"])
 })
 
+
+test("an old runner whose pid a process was given since has gone: its tab is closed at once, not after 5 minutes (DEV-11112)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "board-update-"))
+  const other = Bun.spawn(["sleep", "30"]) // alive, but not Bun: not the runner that wrote the file
+  try {
+    writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: other.pid, oldBlock: "block:old" }, dir)
+    const closed: string[] = []
+    await closeOldTab(dir, "abc123", dir, async (b) => void closed.push(b), Date.now() + 5000)
+    expect(readUpdate(dir)?.phase).toBe("passed")
+    expect(closed).toEqual(["block:old"])
+  } finally {
+    other.kill("SIGKILL")
+  }
+})
+
 const deadPid = () => Bun.spawnSync([process.execPath, "-e", ""]).pid
 
 test("the old one dying mid-hand-over: the new one moves the link to its own checkout, and the next version goes in the other (DEV-10114)", async () => {

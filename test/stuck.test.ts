@@ -1,7 +1,10 @@
 // DEV-624: stuck agents come to Jacob. The rules (src/stuck.ts), the labels the runner keeps, and
 // the Needs-you row they make.
 import { expect, test } from "bun:test"
+import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
+import { join } from "node:path"
+import type { AgentRow } from "../src/agents"
 import { needsYou } from "../src/model"
 import { Runner } from "../src/runner"
 import { asks, stuckLabels, stuckMark, stuckNow, stuckText, workingLimit, type StuckFacts } from "../src/stuck"
@@ -144,11 +147,12 @@ test("a stuck issue is a Needs-you row, from when it got stuck; not once done", 
 // ---- the runner decides it
 
 type Row = { state: string; since?: string; msg?: string }
-/** A runner over `store` that has just listed `rows`, to judge them on each stuck(). */
+/** A runner over `store` whose looks list `rows` (changed between looks through the map it returns):
+ *  stuck(now) is one look, which judges them. */
 function runnerOn(store: FakeStore, rows: Record<string, Row>) {
-  const r = new Runner(store, { profiles: {}, reviewer: "x", repos: {}, cwd: tmpdir() }) as unknown as { rows: Map<string, unknown>; goneSince: Map<string, number>; stuck(): void }
-  r.rows = new Map(Object.entries(rows).map(([b, row]) => [b, { block_id: b, session_id: "s", agent: "claude", ...row }]))
-  return r
+  const r = new Runner(store, { profiles: {}, reviewer: "x", repos: {}, cwd: tmpdir() }, mkdtempSync(join(tmpdir(), "stuck-state-")))
+  const listed = new Map<string, AgentRow>(Object.entries(rows).map(([b, row]) => [b, { block_id: b, session_id: "s", agent: "claude", ...row }]))
+  return { rows: listed, stuck: (now?: number) => r.look([...listed.values()], now) }
 }
 const stuckLabel = (store: FakeStore) => store.issues().map((i) => store.labelOf(i.id, "stuck"))
 
@@ -166,20 +170,20 @@ test("the runner labels a stuck agent's issue, and clears it once the agent move
     "block:c": { state: "done" },
     "block:d": { state: "blocked", since: new Date(Date.now() - 6 * MIN).toISOString(), msg: "trust this folder" },
   })
-  r.stuck()
+  await r.stuck()
   await Bun.sleep(0)
   expect(stuckLabel(store)).toEqual(["working", null, "stopped", "blocked"])
   expect(store.labels("4")["stuck.msg"]).toBe("trust this folder")
   const stuckAt = store.labels("1")["stuck.at"]
   expect(stuckAt).toBeTruthy()
-  r.stuck() // still stuck: stuck.at stays
+  await r.stuck() // still stuck: stuck.at stays
   expect(store.labels("1")["stuck.at"]).toBe(stuckAt)
   // DEV-1's turn ends, DEV-3 gets a message, DEV-4's question is answered
   store.relabel("1", { "turn.at": undefined })
   store.relabel("3", { "turn.at": new Date().toISOString() })
-  r.rows.set("block:a", { block_id: "block:a", state: "done" })
-  r.rows.set("block:d", { block_id: "block:d", state: "working" })
-  r.stuck()
+  r.rows.set("block:a", { block_id: "block:a", session_id: "s", agent: "claude", state: "done" })
+  r.rows.set("block:d", { block_id: "block:d", session_id: "s", agent: "claude", state: "working" })
+  await r.stuck()
   // DEV-4's turn is still over the limit: now it's the turn's length
   expect(stuckLabel(store)).toEqual([null, null, null, "working"])
   expect(store.labels("1")["stuck.at"]).toBeUndefined()
@@ -189,22 +193,24 @@ test("the runner labels a stuck agent's issue, and clears it once the agent move
 test("the runner marks an In Progress issue whose tab is gone only after it has stayed gone", async () => {
   const store = new FakeStore([task("1", { status: "progress", "rex.block": "block:gone" })])
   const r = runnerOn(store, {})
-  r.stuck()
+  await r.stuck(Date.now() - 3 * MIN) // first seen gone 3 min ago
   expect(store.labels("1").stuck).toBeUndefined()
-  r.goneSince.set("1", Date.now() - 3 * MIN) // as if first seen gone 3 min ago
-  r.stuck()
+  await r.stuck()
   expect(store.labels("1").stuck).toBe("gone")
   // resurrected: its pane is back
-  r.rows.set("block:gone", { block_id: "block:gone", state: "idle" })
-  r.stuck()
+  r.rows.set("block:gone", { block_id: "block:gone", session_id: "s", agent: "claude", state: "idle" })
+  await r.stuck()
   expect(store.labels("1").stuck).toBeUndefined()
-  expect(r.goneSince.has("1")).toBe(false)
+  // gone again: only just, so not stuck yet
+  r.rows.delete("block:gone")
+  await r.stuck()
+  expect(store.labels("1").stuck).toBeUndefined()
 })
 
 test("a finished issue's stuck label goes", async () => {
   const store = new FakeStore([task("1", { status: "done", stuck: "gone", "stuck.at": at })])
   const r = runnerOn(store, {})
-  r.stuck()
+  await r.stuck()
   expect(store.labels("1").stuck).toBeUndefined()
 })
 
@@ -215,13 +221,13 @@ test("a tab-gone mark survives a runner restart: kept, with its stuck.at, though
     task("2", { status: "progress", "rex.block": "block:gone2", stuck: "gone", "stuck.at": "not a time" }),
   ])
   const r = runnerOn(store, {}) // a fresh runner: nothing in memory about when panes went missing
-  r.stuck()
-  r.stuck()
+  await r.stuck()
+  await r.stuck()
   expect(store.labels("1").stuck).toBe("gone")
   expect(store.labels("1")["stuck.at"]).toBe(markedAt)
   expect(store.labels("2").stuck).toBe("gone")
   // and it still clears once the pane is back
-  r.rows.set("block:gone", { block_id: "block:gone", state: "idle" })
-  r.stuck()
+  r.rows.set("block:gone", { block_id: "block:gone", session_id: "s", agent: "claude", state: "idle" })
+  await r.stuck()
   expect(store.labels("1").stuck).toBeUndefined()
 })

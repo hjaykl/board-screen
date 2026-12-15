@@ -3,7 +3,7 @@
 // when it doesn't.
 import { expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
 import { checkoutAt, pin, pinned, prepareNext, slots } from "../src/checkout"
@@ -42,7 +42,7 @@ test("nothing the runner loads is in the screen-only list", () => {
     for (const imp of (file.endsWith(".tsx") ? tsx : ts).scanImports(readFileSync(file, "utf8"))) {
       if (!imp.path.startsWith(".")) continue
       const base = resolve(dirname(file), imp.path)
-      const found = [base, `${base}.ts`, `${base}.tsx`].find((p) => existsSync(p) && !p.endsWith("/"))
+      const found = [base, `${base}.ts`, `${base}.tsx`].find((p) => statSync(p, { throwIfNoEntry: false })?.isFile()) // src/runner.ts, not the folder src/runner/
       if (found) walk(found)
     }
   }
@@ -50,6 +50,7 @@ test("nothing the runner loads is in the screen-only list", () => {
   walk(join(root, "src/supervise.ts"))
   const loaded = [...seen].map((f) => relative(root, f))
   expect(loaded).toContain("src/runner.ts")
+  expect(loaded).toContain("src/runner/context.ts")
   expect(loaded.filter((f) => SCREEN_ONLY.some((r) => r.test(f)))).toEqual([])
 })
 

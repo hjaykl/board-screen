@@ -155,11 +155,14 @@ test("a request the board will never take is said in its issue's thread, and not
 })
 
 test("what Jacob wrote while an agent came back waits for a look that can label it", async () => {
-  const store = new FakeStore([task("1", { status: "progress", agent: "claude", "rex.block": "block:a", "sent.upto": "2" }), message("3", "1", "also this")])
+  // Its tab closed; resurrected, it comes back in block:a, and Jacob writes while it does.
+  const store = new FakeStore([task("1", { status: "progress", agent: "claude", "rex.block": "block:old", resume: JSON.stringify(["claude", "--resume", "c1"]), "sent.upto": "2" })])
   const row: AgentRow = { block_id: "block:a", session_id: "s", state: "idle", agent: "claude" }
   const sent: string[] = []
-  const w = runner(store, { listAgents: async () => [row], deliver: async (_r, text) => void sent.push(text) })
-  ;(w.r as unknown as { catchUps: Map<string, number> }).catchUps.set("1", Date.now())
+  const w = runner(store, { listAgents: async () => [row], resume: async () => ({ block_id: "block:a", session_id: "s" }), foreground: async () => null, deliver: async (_r, text) => void sent.push(text) })
+  await w.r.handle({ kind: "resurrect", issue: "1", cwd: tmpdir() })
+  await w.r.started()
+  store.put(message("3", "1", "also this"))
   store.board.refuse("label", "no answer", 502)
   await w.r.tick()
   expect(w.error()).toBe("couldn't send DEV-1's agent what you wrote while it came back: no answer")

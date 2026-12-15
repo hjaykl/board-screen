@@ -1,0 +1,238 @@
+// What the runner's concerns share (DEV-10480): the store, the config, Rex (RunnerDeps), the agents
+// the last look listed, the work in flight, and the runner's error and log. src/runner.ts holds one
+// and passes it to each concern (src/runner/*.ts), which are functions of it; nothing else is shared
+// between them. The work in flight is only in memory, and none of it is the only record of anything:
+// it says what this runner is doing now (a landing, a start, a reply being posted), so it doesn't do
+// it twice at once, and is idle when it's all empty (src/update.ts).
+//
+// The writes and lookups here are the ones more than one concern makes.
+
+import { realpathSync } from "node:fs"
+import { join } from "node:path"
+import { keepsApproval } from "../approval"
+import { answer, closeTab, focusBlock, foreground, listAgents, paneExists, resume, spawn, typeInto, type AgentRow } from "../agents"
+import { pinnedLink } from "../checkout"
+import { cwdFor, repoProblem, type Config } from "../config"
+import { deliver } from "../deliver"
+import { repoOf, type Issue, type Status } from "../model"
+import { stateDir, type Request } from "../requests"
+import { stagesOf, type Stages } from "../review"
+import { passedEnv } from "../start"
+import { issueCommand, repoRefusedText } from "../starting"
+import type { Store } from "../store"
+import { forGood, persist, WAITS, whyOf } from "../writes"
+import * as worktrees from "../worktrees"
+
+/** Everything the runner asks Rex, swappable in tests (which pass fakes here rather than mocking
+ *  src/agents.ts for the whole test process). `pane`: its own pane ($REX_BLOCK), whose closing
+ *  stops it; none when it runs outside Rex. */
+export type RunnerDeps = {
+  pane: string | null
+  listAgents: () => Promise<AgentRow[]>
+  paneExists: (block: string) => Promise<boolean>
+  // A new agent's tab (a worker's or a reviewer's), a pane's last finished reply, a tab closed.
+  spawn: typeof spawn
+  answer: (block: string) => Promise<string>
+  closeTab: (block: string, hint?: string) => Promise<boolean>
+  // Resurrecting an agent (DEV-96): a new tab running a resume line, what runs in front in a pane
+  // (null when it's gone), a line typed into an open pane (false when it's gone), a pane brought into view.
+  resume: typeof resume
+  foreground: typeof foreground
+  typeInto: (block: string, text: string) => Promise<boolean>
+  focusBlock: (block: string) => Promise<boolean>
+  // Jacob's message, sent to the agent and checked to have arrived (throws Undelivered when not).
+  deliver: (row: AgentRow, text: string, o?: { check?: boolean }) => Promise<void>
+  /** Whether it still holds the lock: one that lost it (a new version took over and then lost its
+   *  trial) stops. None in tests. */
+  ownsLock?: () => boolean
+  /** How long to wait before each further try of a write the board couldn't take just then. */
+  waits: readonly number[]
+}
+
+export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, waits: WAITS, ...deps })
+
+export type RunnerConfig = Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks">
+
+// What agents are told to run to hand off: by the link to the runner's own checkout when it runs from
+// there (DEV-1071), so a brief stays right after the runner moves to a new version. A runner with a
+// state folder of its own ($BOARD_SCREEN_STATE) puts its overrides in the command: an agent's pane
+// doesn't have them, and its `issue ready` went to the default folder's runner instead (DEV-1258).
+export const ISSUE_CLI = (() => {
+  const here = new URL("../..", import.meta.url).pathname
+  const cli = (() => {
+    try {
+      const link = pinnedLink(stateDir())
+      if (realpathSync(here).startsWith(realpathSync(join(stateDir(), "runner")))) return join(link, "bin/issue")
+    } catch {}
+    return join(here, "bin/issue")
+  })()
+  return issueCommand(cli, passedEnv())
+})()
+
+/** The labels that say an issue waits for Jacob, since `at`; WAITING names them, to unset. */
+export const waitsForYou = (at = new Date().toISOString()) => ({ waiting: "you", "waiting.at": at })
+export const WAITING = ["waiting", "waiting.at"]
+/** The labels of an issue in Jacob's review, waiting for him. */
+export const yourReview = (at?: string) => ({ review: "you", status: "review", ...waitsForYou(at) })
+/** What a thread says of a write the board will never take, as a sentence of its own. */
+export const refusal = (err: unknown) => `the board refused it (${whyOf(err).replace(/\.$/, "")}).`
+/** What Jacob asked for, for a thread that says it couldn't be done. */
+export const ASKED_TO: Partial<Record<Request["kind"], string>> = { assign: "start an agent on", send: "send your message on", resurrect: "bring back the agent of", command: "send the command on", clearUp: "clear up after", review: "start a review of", approve: "approve" }
+/** An issue's status once its agent runs: In Progress, unless it was further on. */
+export const onceStarted = (s: Status): Status => (s === "todo" || s === "backlog" ? "progress" : s)
+
+export class Ctx {
+  /** The agents' panes the last look listed, by block. */
+  rows = new Map<string, AgentRow>()
+
+  // ---- work in flight, and what this runner remembers until it restarts
+  posting = new Set<string>() // blocks whose reply is being posted
+  completing = new Set<string>() // issues whose task is being completed
+  retryAt = new Map<string, number>() // issues whose task couldn't complete: when to try again
+  clearAt = new Map<string, number>() // Done issues whose clear-up was refused: when to try again
+  told = new Set<string>() // done issues still waiting, told in their thread: <id>:<needs>
+  refused = new Set<string>() // what the board will never take, said in the issue's thread: not tried again while this runs
+  unmarked = new Map<string, number>() // failed starts the board couldn't be told of (start=failed): the issue's version then
+  merging = new Set<string>() // issues being landed (approved), by ID
+  landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
+  starts = new Map<string, Promise<void>>() // agents being started (worktree, setup, tab), by issue ID
+  lastTab: Promise<unknown> = Promise.resolve() // the last agent's tab queued to open: one at a time (openTab)
+  goneSince = new Map<string, number>() // issues whose agent's pane Rex no longer lists: since when (ms)
+  // Issues whose agent was just brought back: what Jacob wrote after its first message (while it
+  // came back) is sent once its pane is listed, or dropped after CATCH_UP_FOR. By issue ID: since when.
+  catchUps = new Map<string, number>()
+  sends = new Map<string, Promise<void>>() // the last message queued per agent pane: one at a time there
+
+  // ---- what went wrong, for the heartbeat
+  error: string | null = null
+  errorAt: number | null = null
+
+  constructor(
+    readonly store: Store,
+    readonly config: RunnerConfig,
+    readonly deps: RunnerDeps,
+    readonly stateDir: string | undefined,
+    readonly worktreeRoot: string = worktrees.ROOT,
+  ) {}
+
+  fail(why: string) {
+    this.error = why
+    this.errorAt = Date.now()
+    console.error(`${new Date().toISOString()} ${why}`)
+  }
+  log(what: string) {
+    console.log(`${new Date().toISOString()} ${what}`)
+  }
+
+  // ---- writes. Each throws when the board doesn't take it, unless it says otherwise.
+
+  /** Labels an issue, tried again a moment later when the board couldn't be reached: for a step that
+   *  no later look would do again. */
+  label = (id: string, set: Record<string, string>, unset: string[] = []) => persist(() => this.store.label(id, set, unset), this.deps.waits)
+  /** The same for a reply, with one key for every try, so it's posted once. */
+  reply = (id: string, text: string, labels: Record<string, string>, key: string = crypto.randomUUID()) => persist(() => this.store.reply(id, text, labels, key), this.deps.waits)
+
+  /** A reply that only tells what has happened: when the board doesn't take it, that's an error of the
+   *  runner's and nothing more, since what it tells stands. Whether it was posted. */
+  async note(issue: Issue, text: string, labels: Record<string, string>, key?: string): Promise<boolean> {
+    return this.reply(issue.id, text, labels, key).then(
+      () => true,
+      (err) => (this.fail(`couldn't note in ${issue.key}'s thread what happened: ${whyOf(err)}`), false),
+    )
+  }
+
+  /** A label a look writes in passing: the next look writes it again if the board couldn't take it.
+   *  `key` names it, so one the board never will take isn't tried for ever; `what` finishes "couldn't". */
+  mark(issue: Issue, key: string, what: string, set: Record<string, string>, unset: string[] = []) {
+    if (this.refused.has(key)) return
+    void this.store.label(issue.id, set, unset).catch((err) => this.notTaken(issue, key, what, err))
+  }
+
+  /** What a look tried for an issue failed. It's tried again on a later look, unless the board will
+   *  never take it: then `key` is left alone (until the runner restarts) and the thread says so. */
+  async notTaken(issue: Issue, key: string, what: string, err: unknown) {
+    if (!forGood(err)) return this.fail(`couldn't ${what}: ${whyOf(err)}`)
+    this.refused.add(key)
+    await this.tellRefused(issue, key, `Couldn't ${what}: ${refusal(err)} It isn't tried again.`).catch((e) => this.fail(`couldn't note in ${issue.key}'s thread what the board refused: ${whyOf(e)}`))
+  }
+
+  /** Says in an issue's thread, once for `key`, what the board will never take. Throws when the thread
+   *  can't take this now either but may later. */
+  async tellRefused(issue: Issue, key: string, text: string) {
+    this.fail(`${issue.key}: ${text}`)
+    await this.reply(issue.id, text, { author: "runner", kind: "refused" }, `refused:${key}`.slice(0, 200)).catch((err) => {
+      if (!forGood(err)) throw err // refused there too: the runner's error is all there is
+    })
+  }
+
+  // ---- lookups
+
+  blockOf = (issue: Issue) => this.store.labelOf(issue.id, "rex.block")
+  parentOf = (issue: Issue): Issue | null => (issue.parent ? this.store.find(issue.parent) : null)
+  projectOf = (issue: Issue) => issue.project ?? this.parentOf(issue)?.project ?? null
+
+  // Its own repo label, else its parent's: a sub-issue works where its parent does.
+  repoOf = (issue: Issue) => cwdFor(this.config, this.repoName(issue))
+  /** The repo the issue names: its own label, else its parent's (and so on up). */
+  repoName = (issue: Issue) => this.store.labelOf(issue.id, "repo") ?? repoOf(issue, { get: (id) => this.store.find(id) ?? undefined })
+  /** Throws when the issue names a repo the config hasn't, or whose folder is gone (DEV-9967): what
+   *  starts in it or works on its branch doesn't, rather than run in the config's cwd or the home folder. */
+  mustHaveRepo(issue: Issue) {
+    const why = repoProblem(this.config, this.repoName(issue))
+    if (why) throw new Error(why)
+  }
+  /** The same, for a start or a landing, whose failure otherwise shows only in the runner's errors:
+   *  its thread says why too, and it's Jacob's (`set`, and `unset` in the same write). */
+  async refuseNoRepo(issue: Issue, what: "start" | "merge", set: Record<string, string>, unset: string[] = []) {
+    const why = repoProblem(this.config, this.repoName(issue))
+    if (!why) return
+    await this.note(issue, repoRefusedText(what, why), { author: "runner", kind: "repo-missing" }, `repo-missing:${what}:${issue.id}:${issue.version}`)
+    await this.label(issue.id, set, unset)
+    throw new Error(why)
+  }
+
+  /** The project's review stages (its root's labels; a sub-issue with no project, its parent's). */
+  stagesFor = (issue: Issue): Stages => stagesOf((k) => this.store.projectLabel(this.projectOf(issue), k))
+
+  /** When Jacob approved it, if that approval stands (src/approval.ts): not taken back, and the
+   *  project keeps approvals. Null otherwise. */
+  standing = (issue: Issue): string | null => (this.store.labelOf(issue.id, "approved") === "jacob" && this.keeps(issue) ? this.store.labelOf(issue.id, "approved.at") : null)
+  keeps = (issue: Issue) => keepsApproval(this.store.projectLabel(this.projectOf(issue), "approval"))
+
+  // ---- agents' tabs
+
+  /** Opens an agent's tab (a worker's, a reviewer's, a resurrected one's) once the one before has
+   *  opened or failed: never two at once (DEV-10385). Opening one trusts its folder first, by
+   *  rewriting ~/.claude.json with no lock, so of four opened together one kept its trust and three
+   *  sat at Claude Code's "trust this folder"; and two that each find their project's Rex session
+   *  missing would each make it. Only the opening waits (a fraction of a second each): worktrees
+   *  are still made and set up side by side. */
+  openTab<T>(open: () => Promise<T>): Promise<T> {
+    const tab = this.lastTab.then(open)
+    this.lastTab = tab.catch(() => {}) // its own caller says it failed; the next one opens all the same
+    return tab
+  }
+
+  /** Labels an issue with the agent whose tab has just opened for it. When the board doesn't take that,
+   *  nobody would follow the agent, so its tab closes again. Throws why. */
+  async attach(issue: Issue, tab: { block_id: string; session_id?: string }, set: Record<string, string>, unset: string[]) {
+    try {
+      await this.label(issue.id, set, unset)
+    } catch (err) {
+      await this.deps.closeTab(tab.block_id, tab.session_id).catch((e) => this.fail(`couldn't close the tab just opened for ${issue.key}: ${(e as Error).message}`))
+      throw err
+    }
+  }
+
+  /** The last finished reply of the agent in `block`, from its transcript: empty when it has none
+   *  or it can't be read (said as an error, unless its pane is gone). `what`: a worker's reply, or a
+   *  reviewer's review. */
+  async lastReply(issue: Issue, block: string, state: string, what: "reply" | "review"): Promise<string> {
+    try {
+      return (await this.deps.answer(block)).trim()
+    } catch (err) {
+      if (state !== "gone") this.fail(`couldn't read ${issue.key}'s ${what}: ${(err as Error).message}`)
+      return ""
+    }
+  }
+}

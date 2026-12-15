@@ -94,9 +94,9 @@ test("completing a done issue's task leaves what needs it where it is", async ()
 
 test("a done issue whose task still waits is left open, and its thread told once", async () => {
   const store = new FakeStore([task("12"), task("15", { status: "done" }, { task: { needs: ["12"] } })])
-  const runner = new Runner(store, CONFIG) as unknown as { settle(): void }
-  runner.settle()
-  runner.settle()
+  const runner = new Runner(store, CONFIG, stateDir())
+  await runner.look([])
+  await runner.look([])
   await Bun.sleep(0)
   expect(store.completed).toEqual([])
   expect(store.posted).toHaveLength(1)
@@ -134,13 +134,13 @@ test("ready finds the issue by its branch when not in an agent's pane, and refus
 test("the runner copies a running agent's resume record onto its issue, once", async () => {
   const running = (id: string, block: string) => task(id, { status: "progress", agent: "claude", "rex.block": block })
   const store = new FakeStore([running("7", "block:a"), running("8", "block:b"), running("9", "block:gone")])
-  const r = new Runner(store, CONFIG) as unknown as { rows: Map<string, unknown>; keepResume(): void }
-  r.rows = new Map([
-    ["block:a", { block_id: "block:a", resume: { command: ["claude", "--resume", "conv-a", "--model", "opus", "--allowedTools", "Bash"], trusted: true } }],
-    ["block:b", { block_id: "block:b", resume: { command: ["claude"] } }], // no conversation yet
-  ])
-  r.keepResume()
-  r.keepResume()
+  const r = new Runner(store, CONFIG, stateDir())
+  const rows = [
+    { block_id: "block:a", session_id: "s", state: "idle", agent: "claude", resume: { command: ["claude", "--resume", "conv-a", "--model", "opus", "--allowedTools", "Bash"], trusted: true } },
+    { block_id: "block:b", session_id: "s", state: "idle", agent: "claude", resume: { command: ["claude"] } }, // no conversation yet
+  ]
+  await r.look(rows)
+  await r.look(rows)
   await Bun.sleep(0)
   expect(store.labels("7").resume).toBe(JSON.stringify(["claude", "--resume", "conv-a", "--model", "opus"]))
   expect(store.labels("8").resume).toBeUndefined()
@@ -153,7 +153,7 @@ test("resurrecting an agent with no conversation to resume fails, saying re-assi
   const r = new Runner(store, CONFIG, stateDir(), undefined, { paneExists: async () => false })
   await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
   await r.started()
-  expect((r as unknown as { error: string }).error).toBe("couldn't resurrect DEV-7's agent: it has no conversation to resume (A re-assigns it)")
+  expect(r.lastError).toBe("couldn't resurrect DEV-7's agent: it has no conversation to resume (A re-assigns it)")
   expect(store.labels("7")["rex.block"]).toBe("block:gone")
 })
 
@@ -183,7 +183,7 @@ test("resurrect opens the conversation in a new tab, told what Jacob wrote meanw
   })
   await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
   await r.started()
-  expect((r as unknown as { error: string | null }).error).toBeNull()
+  expect(r.lastError).toBeNull()
   expect(calls.resume.length).toBe(1)
   const o = calls.resume[0]!
   expect({ agent: o.agent, cwd: o.cwd, label: o.label, session: o.session }).toEqual({ agent: "claude", cwd: tmpdir(), label: "DEV-7", session: "screen" })
@@ -243,7 +243,7 @@ test("resurrecting an agent that's still running only brings it into view", asyn
     typeInto: async (b, t) => (calls.typed.push([b, t]), true),
     focusBlock: async (b) => (calls.focused.push(b), true),
   })
-  ;(r as unknown as { rows: Map<string, unknown> }).rows = new Map([["block:old", { block_id: "block:old" }]])
+  await r.look([{ block_id: "block:old", session_id: "s", state: "idle", agent: "claude" }])
   await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
   await r.started()
   expect(calls).toEqual({ resume: [], typed: [], focused: ["block:old"] })
@@ -326,17 +326,17 @@ test("a process's own Rex session comes from its pane when Rex gives it only $RE
 
 // DEV-832: a message from the thread that hadn't reached the agent (it waited behind text typed in
 // its prompt) left a turn open and sent.upto moved on, as if it had.
-function messaging(deliver: (row: AgentRow, text: string, o?: { check?: boolean }) => Promise<void>) {
+async function messaging(deliver: (row: AgentRow, text: string, o?: { check?: boolean }) => Promise<void>) {
   const store = new FakeStore([task("7", { status: "progress", agent: "claude", "rex.block": "block:a", "sent.upto": "1" })])
   const r = new Runner(store, CONFIG, stateDir(), undefined, { deliver })
   const row: AgentRow = { block_id: "block:a", session_id: "s", state: "done", agent: "claude" }
-  ;(r as unknown as { rows: Map<string, AgentRow> }).rows = new Map([["block:a", row]])
+  await r.look([row])
   return { r, store }
 }
 
 test("a message that arrives opens a turn and moves sent.upto", async () => {
   const sent: string[] = []
-  const { r, store } = messaging(async (_row, text) => void sent.push(text))
+  const { r, store } = await messaging(async (_row, text) => void sent.push(text))
   await r.handle({ kind: "send", issue: "7", text: "what do you need from me? an approval?", upto: "2" })
   await r.delivered()
   await Bun.sleep(0)
@@ -347,7 +347,7 @@ test("a message that arrives opens a turn and moves sent.upto", async () => {
 })
 
 test("a message that doesn't arrive opens no turn, keeps sent.upto, and says why on the thread (DEV-832)", async () => {
-  const { r, store } = messaging(async () => {
+  const { r, store } = await messaging(async () => {
     throw new Undelivered("it was pasted, but never showed up in the agent's conversation")
   })
   await r.handle({ kind: "send", issue: "7", text: "what do you need from me? an approval?", upto: "2" })
@@ -362,7 +362,7 @@ test("a message that doesn't arrive opens no turn, keeps sent.upto, and says why
 
 test("messages to one agent go one at a time, in order", async () => {
   const log: string[] = []
-  const { r } = messaging(async (_row, text) => {
+  const { r } = await messaging(async (_row, text) => {
     log.push(`start ${text}`)
     await Bun.sleep(text === "a" ? 20 : 0)
     log.push(`end ${text}`)
@@ -375,7 +375,7 @@ test("messages to one agent go one at a time, in order", async () => {
 
 test("a /command waits behind a message to the same agent, and isn't checked", async () => {
   const log: string[] = []
-  const { r } = messaging(async (_row, text, o) => {
+  const { r } = await messaging(async (_row, text, o) => {
     log.push(`start ${text} check=${o?.check ?? true}`)
     await Bun.sleep(text === "a" ? 20 : 0)
     log.push(`end ${text}`)
@@ -445,7 +445,7 @@ test("a tab that fails to open is that issue's failure only: the ones queued beh
   const id = key.replace("DEV-", "")
   expect(rex.seen.opened.toSorted()).toEqual(["DEV-1", "DEV-2", "DEV-3", "DEV-4"].filter((k) => k !== key))
   expect(store.labels(id)).toEqual({ status: "todo", agent: "claude", project: `p${id}`, start: "failed" })
-  expect((r as unknown as { error: string | null }).error).toBe(`couldn't start claude on ${key}: rex: timeout`)
+  expect(r.lastError).toBe(`couldn't start claude on ${key}: rex: timeout`)
 })
 
 test("an agent brought back waits its turn with the ones starting", async () => {
@@ -531,8 +531,10 @@ test("a pi turn ends at pi's done, though Rex shows no state while it works", as
 
 test("a step of the look that fails is named, and the steps after it still run", async () => {
   const { store, dir, r } = ended()
-  ;(r as unknown as { stuck(): void }).stuck = () => {
-    throw new Error("boom")
+  const projectLabel = store.projectLabel.bind(store)
+  store.projectLabel = (p, k) => {
+    if (k === "working.limit") throw new Error("boom") // only judging whether an agent is stuck reads it
+    return projectLabel(p, k)
   }
   enqueue({ kind: "thread", issue: "7", id: "t" }, dir)
   await r.tick()

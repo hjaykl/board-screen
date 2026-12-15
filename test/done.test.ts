@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { takeAnswer } from "../src/requests"
-import { Runner } from "../src/runner"
+import { Runner, type RunnerDeps } from "../src/runner"
 import { FakeStore, message, task, type Labels } from "./fakes"
 
 // A throwaway repo ("proj") whose issue-620 branch landed on main (fast-forward, the branch kept).
@@ -63,7 +63,7 @@ test("writing to a Done issue resurrects its agent on its branch, its worktree m
   const r = runner(store, dir, calls)
   await r.handle({ kind: "resurrect", issue: "620", cwd: repo })
   await r.started()
-  expect((r as unknown as { error: string | null }).error).toBeNull()
+  expect(r.lastError).toBeNull()
   const wt = join(root, "proj", "issue-620")
   expect(existsSync(wt)).toBe(true)
   expect(calls.resume.length).toBe(1)
@@ -174,12 +174,11 @@ test("what Jacob writes while its agent is coming back reaches it once its pane 
   await r.handle({ kind: "resurrect", issue: "620", cwd: repo }) // a third, before Rex lists its pane
   await r.started()
   expect(calls.resume.length).toBe(1)
-  expect((r as unknown as { error: string | null }).error).toBeNull()
+  expect(r.lastError).toBeNull()
   expect(store.labels("620")["sent.upto"]).toBe("4")
-  const rows = (r as unknown as { rows: Map<string, unknown> }).rows
   await r.catchUp() // its pane isn't listed yet: it waits
   expect(delivered).toEqual([])
-  rows.set("block:new", { block_id: "block:new" })
+  r.see([{ block_id: "block:new", session_id: "s", state: "idle", agent: "claude" }])
   await r.catchUp()
   await r.delivered()
   expect(delivered).toEqual([["block:new", "actually only the zsh part"]])
@@ -194,7 +193,7 @@ test("what Jacob writes while its agent is coming back reaches it once its pane 
 // the clear-up from removing it is gone.
 
 const MIN = 60_000
-function clearing(labels: Labels) {
+function clearing(labels: Labels, deps: Partial<RunnerDeps> = {}) {
   const store = world({ "rex.block": "block:a", ...labels })
   const closed: string[] = []
   const calls = { resume: [] as { cwd: string; line: string }[], fail: false }
@@ -207,10 +206,10 @@ function clearing(labels: Labels) {
       return true
     },
     deliver: async () => {},
+    ...deps,
   })
-  const rows = (r as unknown as { rows: Map<string, unknown> }).rows
-  rows.set("block:a", { block_id: "block:a", state: "done" })
-  return { store, r, rows, closed, calls, l: () => store.labels("620") }
+  r.see([{ block_id: "block:a", session_id: "s", state: "done", agent: "claude" }])
+  return { store, r, closed, calls, l: () => store.labels("620") }
 }
 const addWorktree = () => {
   const wt = join(root, "proj", "issue-620")
@@ -245,7 +244,7 @@ test("a refused clear-up says why on the issue and once in its thread, and is tr
   expect(l().leftover).toBe("its worktree has uncommitted changes")
   const at = l()["leftover.at"]
   expect(at).toBeString()
-  expect((r as unknown as { error: string }).error).toBe("DEV-620 is done, but its worktree has uncommitted changes, so it isn't cleared up")
+  expect(r.lastError).toBe("DEV-620 is done, but its worktree has uncommitted changes, so it isn't cleared up")
   expect(store.posted.map((p) => [p.labels, p.text])).toEqual([[{ author: "runner", kind: "leftover" }, expect.stringContaining(`${wt} has uncommitted changes. Commit or discard them, or ask claude to here`)]])
   // Not on every look, and no more said while nothing changed.
   rmSync(join(wt, "half-done"))
@@ -287,7 +286,7 @@ test("the runner's look does it by itself, for a Done issue nobody asked to clea
     closeTab: async (b) => (closed.push(b), true),
   })
   await r.tick()
-  expect((r as unknown as { error: string | null }).error).toBeNull()
+  expect(r.lastError).toBeNull()
   expect(closed).toEqual(["block:a"])
   expect(store.labels("620")["rex.block"]).toBeUndefined()
 })
@@ -296,9 +295,9 @@ test("the runner's look does it by itself, for a Done issue nobody asked to clea
 
 test("a canceled issue's agent is stopped mid-work: its tab and its reviewer's close, a clean worktree goes, the live labels go", async () => {
   const wt = addWorktree()
-  const { store, r, rows, closed, l } = clearing({ "turn.at": "2026-12-15T08:00:00Z", waiting: "you", "waiting.at": "2026-12-15T08:00:00Z", "review.block": "block:rev", review: "agent" })
+  const { store, r, closed, l } = clearing({ "turn.at": "2026-12-15T08:00:00Z", waiting: "you", "waiting.at": "2026-12-15T08:00:00Z", "review.block": "block:rev", review: "agent" })
   store.relabel("620", { status: "canceled" })
-  rows.set("block:a", { block_id: "block:a", state: "working" })
+  r.see([{ block_id: "block:a", session_id: "s", state: "working", agent: "claude" }])
   await r.clearLeftover()
   expect(closed).toEqual(["block:a", "block:rev"])
   expect(existsSync(wt)).toBe(false)
@@ -327,9 +326,10 @@ test("a canceled issue's dirty worktree stays, said once, but its agent is stopp
 })
 
 test("nothing is cleared up under a canceled issue the runner is starting an agent on", async () => {
-  const { store, r, closed } = clearing({})
+  // Bringing its agent back is a start in flight, held there: its pane never comes into view.
+  const { store, r, closed } = clearing({}, { focusBlock: () => new Promise<boolean>(() => {}) })
   store.relabel("620", { status: "canceled" })
-  ;(r as unknown as { starts: Map<string, Promise<void>> }).starts.set("620", Promise.resolve())
+  await r.handle({ kind: "resurrect", issue: "620", cwd: repo })
   await r.clearLeftover()
   expect(closed).toEqual([])
 })
@@ -345,14 +345,14 @@ test("nothing is cleared up under an open issue that shares its branch", async (
 })
 
 test("a message to a Done issue's running agent makes its answer his to read; one that finds it just cleared up brings it back", async () => {
-  const { store, r, rows, calls, l } = clearing({ branch: "issue-621", leftover: "its worktree has uncommitted changes", "leftover.at": "2026-12-14T10:00:00Z" })
+  const { store, r, calls, l } = clearing({ branch: "issue-621", leftover: "its worktree has uncommitted changes", "leftover.at": "2026-12-14T10:00:00Z" })
   await r.handle({ kind: "send", issue: "620", text: "commit it", upto: "4" })
   await r.delivered()
   expect(l().back).toBe("yes")
   expect(l()["turn.at"]).toBeString()
   expect(l().leftover).toBeUndefined() // judged afresh after its turn
   store.relabel("620", { "rex.block": undefined, "turn.at": undefined, "sent.upto": "2" })
-  rows.clear()
+  r.see([])
   await r.handle({ kind: "send", issue: "620", text: "merged now do the follow up dotfiles steps", upto: "4" })
   await r.started()
   expect(calls.resume.length).toBe(1)

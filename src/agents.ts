@@ -30,6 +30,9 @@ export type AgentRow = {
 }
 export type Step = { done: boolean; text: string }
 
+// The `rex` on the PATH, which starts a Rex server when none runs: what the runner and the screen
+// ask of Rex while it runs. src/start.ts has its own (rexRun), which honours $REX_BIN and never starts
+// a server (--autostart=false), since starting the runner must never start Rex.
 function rex(args: string[], timeout = 15000): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile("rex", args, { timeout, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
@@ -103,10 +106,14 @@ export async function paneExists(block: string): Promise<boolean> {
   }
 }
 
+/** The id of the session labelled `label` in a `rex ls`, or null when there is none: a project's
+ *  session (spawn), the runner's (src/start.ts). pickSession is the other way to choose one: any
+ *  open session will do for `rex do`, so it falls back to the first. */
+export const sessionLabelled = (sessions: { session_id: string; label?: string }[], label: string): string | null => sessions.find((s) => s.label === label)?.session_id ?? null
+
 /** A Rex session's id, by its label; null when there is none. */
 async function sessionNamed(label: string): Promise<string | null> {
-  const r = await rexJSON<{ sessions: { session_id: string; label?: string }[] }>(["ls"])
-  return r.sessions.find((s) => s.label === label)?.session_id ?? null
+  return sessionLabelled((await rexJSON<{ sessions: { session_id: string; label?: string }[] }>(["ls"])).sessions, label)
 }
 
 /** Starts an agent in a background tab labelled `label`, in the Rex session called `session` (one

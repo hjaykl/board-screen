@@ -15,6 +15,7 @@ import { existsSync, lstatSync, readlinkSync, realpathSync, renameSync, rmSync, 
 import { basename, dirname, join } from "node:path"
 import { git } from "./git"
 import { runHook } from "./hooks"
+import { mainCheckout } from "./worktrees"
 
 export const slots = (dir: string) => [join(dir, "runner", "a"), join(dir, "runner", "b")] as const
 export const pinnedLink = (dir: string) => join(dir, "runner-checkout")
@@ -27,12 +28,6 @@ export function pinned(dir: string): string | null {
   } catch {
     return null
   }
-}
-
-/** The repo's main checkout (where `main` is checked out), from any of its checkouts. */
-export async function mainCheckout(code: string): Promise<string> {
-  const common = await git(code, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
-  return basename(common) === ".git" ? dirname(common) : common
 }
 
 export const headOf = (checkout: string) => git(checkout, ["rev-parse", "HEAD"])

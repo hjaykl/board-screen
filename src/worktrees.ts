@@ -150,13 +150,14 @@ export async function tip(repo: string, branch: string): Promise<string | null> 
 /** Whether the repo has a local branch named `branch` (false when `repo` isn't a git checkout). */
 export const hasBranch = (repo: string, branch: string) => hasRef(repo, `refs/heads/${branch}`)
 
-/** The repo's main checkout's folder, or null when `repo` isn't a git checkout. */
-export async function mainCheckout(repo: string): Promise<string | null> {
-  try {
-    return (await list(repo))[0]?.path ?? null
-  } catch {
-    return null
-  }
+/** The repo's main checkout's folder (where its main branch is checked out), from any of its
+ *  checkouts: the first `git worktree list` names. Throws when `repo` isn't a git checkout. The one
+ *  way to ask (DEV-10480): src/checkout.ts asked git for the common dir, which is the same folder
+ *  for a repo of its own but not for a submodule. */
+export async function mainCheckout(repo: string): Promise<string> {
+  const main = (await list(repo))[0]
+  if (!main) throw new Error(`${repo} lists no checkout`)
+  return main.path
 }
 
 /** The repo's main branch: main, else master; null when it has neither. */

@@ -81,7 +81,7 @@ async function bringBack(c: Ctx, issue: Issue, cwd: string) {
   const done = issue.status === "done"
   const where = done ? doneWhere(!!branch && (await worktrees.hasBranch(cwd, branch))) : branch ? "worktree" : null
   const wt = where === "worktree" ? await checkout(c, issue, cwd, branch!, parentBranch(issue), "the agent") : null
-  const home = where === "main" ? ((await worktrees.mainCheckout(cwd)) ?? cwd) : cwd
+  const home = where === "main" ? await worktrees.mainCheckout(cwd).catch(() => cwd) : cwd
   const replies = await c.store.thread(issue.id)
   const missed = unsent(replies, c.store.labelOf(issue.id, SENT_UPTO))
   const unmerged = done && branch && where === "worktree" ? ((await worktrees.unmerged(cwd, branch).catch(() => null))?.commits ?? 0) : 0

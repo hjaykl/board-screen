@@ -8,7 +8,7 @@
 import { execFile, spawn } from "node:child_process"
 import { mkdirSync, openSync } from "node:fs"
 import { join } from "node:path"
-import { closeTab } from "./agents"
+import { closeTab, sessionLabelled } from "./agents"
 import { ensurePinned } from "./checkout"
 import { alive, claimStart, clearDown, clearStart, clearUpdate, dropSupervisor, holds, lock, ownStateDir, readDown, readStatus, readSupervisor, readUpdate, runnerPid, stateDir, takeLock, unlock, writeDownSh, writeUpdate } from "./requests"
 
@@ -91,9 +91,7 @@ export async function waitForRex(ms: number): Promise<boolean> {
 }
 
 /** Where the runner's tab goes: the session labelled `label`, or null to make it. */
-export function runnerSession(sessions: { session_id: string; label?: string }[], label = RUNNER_SESSION()): string | null {
-  return sessions.find((s) => s.label === label)?.session_id ?? null
-}
+export const runnerSession = (sessions: { session_id: string; label?: string }[], label = RUNNER_SESSION()): string | null => sessionLabelled(sessions, label)
 
 // What a runner's tab runs around its command (DEV-11354). A command that fails before its supervisor
 // says why itself (bin/board-screen finds no board or no caller and exits 2, src/supervise.ts doesn't
@@ -191,12 +189,12 @@ export async function stopRunner(dir = stateDir()): Promise<number | null> {
   }
   if (pid !== null) {
     const block = readStatus(dir)?.pid === pid ? readStatus(dir)?.block : null
-    await stop(pid)
+    await stopProcess(pid)
     unlock(dir, pid) // a killed runner can't release its own lock
     await close(block)
   }
   if (sup && sup.pid !== process.pid) {
-    await stop(sup.pid)
+    await stopProcess(sup.pid)
     dropSupervisor(sup.pid, dir) // a killed one can't
     await close(sup.block)
   }
@@ -211,8 +209,9 @@ export async function stopRunner(dir = stateDir()): Promise<number | null> {
 }
 
 /** TERM, then KILL after 5 s; back once `pid` is gone (a supervisor whose runner just stopped may
- *  already have). */
-async function stop(pid: number) {
+ *  already have), or 2 s after the KILL. The one way to stop a process (DEV-10480): a runner and its
+ *  supervisor here, and a new version that failed its trial (src/update.ts). */
+export async function stopProcess(pid: number) {
   const kill = (sig: NodeJS.Signals) => {
     try {
       process.kill(pid, sig)

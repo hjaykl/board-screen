@@ -19,7 +19,7 @@ import { waitsForYou, type Ctx } from "./context"
 export async function checkout(c: Ctx, issue: Issue, repo: string, branch: string, base: string | null, who: string): Promise<worktrees.Worktree | null> {
   const wt = await worktrees.ensure(repo, branch, base, c.worktreeRoot)
   if (!wt) return null
-  const main = (await worktrees.list(repo))[0]!.path
+  const main = await worktrees.mainCheckout(repo)
   const log = join(c.stateDir ?? stateDir(), "worktrees", basename(main), `${worktrees.slug(branch)}.log`)
   const unfinished = log.replace(/\.log$/, ".unfinished")
   if (!wt.created && !existsSync(unfinished)) return wt

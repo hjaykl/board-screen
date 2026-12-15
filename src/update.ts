@@ -23,12 +23,11 @@
 // So a bad merge can't take the runner down: until the new one has proved itself, the old one is still
 // there, and it never runs code that's changing under it.
 
-import { readFileSync, realpathSync, rmSync } from "node:fs"
-import { join } from "node:path"
+import { realpathSync } from "node:fs"
 import { closeTab } from "./agents"
 import { changedFiles, headOf, isAncestor, keysBetween, mainSha, pin, pinnedLink, pinnedTo, prepareNext, slots } from "./checkout"
 import { alive, clearTrialError, clearUpdate, readStatus, holds, readTrialError, readUpdate, retakeLock, runnerPid, writeUpdate, type Update } from "./requests"
-import { openRunnerTab } from "./start"
+import { openRunnerTab, stopProcess } from "./start"
 
 /** What only the screen loads: a change to nothing else leaves the runner where it is. */
 export const SCREEN_ONLY = [/^src\/ui\//, /^src\/main\.tsx$/, /^src\/watch\.ts$/, /^src\/actions\.ts$/]
@@ -91,11 +90,7 @@ export async function tryHandover(o: TrialOpts): Promise<TrialResult> {
     writeUpdate({ ...base, phase: "failed", error: why, at: Date.now() }, o.dir)
     // The lock back first, so nothing can start a runner in the gap, then the new one stopped.
     retakeLock(o.dir, me)
-    if (pid !== null && pid !== me && alive(pid)) {
-      process.kill(pid, "SIGTERM")
-      for (let i = 0; i < 50 && alive(pid); i++) await Bun.sleep(100)
-      if (alive(pid)) process.kill(pid, "SIGKILL")
-    }
+    if (pid !== null && pid !== me && alive(pid)) await stopProcess(pid)
     if (block) await (o.close ?? closeTab)(block).catch(() => false)
     return { ok: false, why }
   }

@@ -145,7 +145,7 @@ export const KEYS = [
       // For the same reason a slash is only ever in a label, never in the text beside it, which wraps.
       { id: "command", label: "/", does: "a command: the screen's, below, or the agent's own", hint: "/ command" },
       ...SCREEN_COMMANDS.map((c) => ({ label: `/${c.name}`, does: c.about })),
-      { label: "/…", does: "the agent's own (model, compact…) and any other on its own go to the agent as typed; one with words it doesn't take is a message" },
+      { label: "/…", does: "the agent's own (model, compact…) and any other on its own go to the agent as typed; a known one with words it doesn't take is a message; an unknown one with words asks which you meant, or is posted when no agent runs" },
       { label: "tab", does: "take a suggestion (enter does too)" },
       { id: "stop", label: "esc", does: "close the suggestions, or stop typing", hint: ({ line }) => (line === "changes" ? "esc cancel" : "esc stop typing"), keys: { escape: "stopTyping" } },
     ],

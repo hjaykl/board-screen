@@ -161,7 +161,7 @@ for (const [name, keys] of [["the board", ["b"]], ["a thread", ["b", "return"]],
       expect(top).toMatch(/b\s+the board: all issues/)
       expect(top).toContain("j/k scroll · any other key closes")
       expect(top).not.toContain("need you") // nothing of the view shares the screen
-      const end = await frame(w, h, [...keys, "?", ...Array(100).fill("j")])
+      const end = await frame(w, h, [...keys, "?", ...Array(150).fill("j")])
       if (name === "a thread") console.log(end)
       expect(end).toMatch(/esc\s+close the suggestions/)
       expect(end).toContain("j/k scroll · any other key closes")

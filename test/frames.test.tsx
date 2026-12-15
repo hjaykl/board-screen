@@ -183,7 +183,7 @@ for (const w of [40, 60])
     const lines = help.split("\n")
     expect(lines.filter((l) => / \/$/.test(l.trimEnd()))).toEqual([])
     for (const name of ["agent", "move", "edit", "review", "changes"]) expect(help).toMatch(new RegExp(`^ /${name} +\\S`, "m"))
-    expect(help).toMatch(/^ \/… +any other goes to the/m)
+    expect(help).toMatch(/^ \/… +the agent's own/m)
   })
 
 test("closing ? gives the view back as it was: the thread's scroll and the board (DEV-1255)", async () => {

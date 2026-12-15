@@ -1,0 +1,297 @@
+// The store itself: what it reads out of the board's messages, its writes, and completing a task.
+// Every test runs twice: on the board's own code, kept in memory (@vercel/board/backend-local), and on
+// the fake the other tests use (test/fakes.ts), which is what keeps the fake true to the board.
+import { afterEach, describe, expect, test } from "bun:test"
+import { board, type Board } from "@vercel/board"
+import { local } from "@vercel/board/backend-local"
+import type { Team } from "../src/model"
+import { Store } from "../src/store"
+import { DEV, FakeBoard, FakeStore, message, project, task, type Labels } from "./fakes"
+
+const HOME: Team = { channel: "home", key: "HOME", name: "Home" }
+
+/** A store, and the board behind it as someone else writes to it (`team`). */
+type World = { store: Store; team: Board; fake: FakeBoard | null }
+const opened: (() => unknown)[] = []
+afterEach(async () => {
+  for (const close of opened.splice(0)) await close()
+})
+
+const boards: Record<string, () => World> = {
+  "the board's own code": () => {
+    const backend = local({ memory: true })
+    const team = board({ backend })
+    const store = new Store([DEV, HOME])
+    store["team"] = team
+    opened.push(() => (store.stop(), backend.close()))
+    return { store, team, fake: null }
+  },
+  "the fake": () => {
+    const store = new FakeStore([], { teams: [DEV, HOME], nextId: 1 })
+    return { store, team: store["team"], fake: store.board }
+  },
+}
+
+const make = async (w: World, title: string, labels: Labels = {}, needs: string[] = []) => (await w.store.createIssue(DEV, title, labels, { needs }))!.id
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 400 && !ok(); i++) await Bun.sleep(5)
+  expect(ok()).toBe(true)
+}
+
+for (const [name, world] of Object.entries(boards))
+  describe(`on ${name}`, () => {
+    test("a new issue is in Todo unless its labels say otherwise, held at once, and made once per key", async () => {
+      const w = world()
+      const a = (await w.store.createIssue(DEV, "First\n\nIts text", { project: "screen" }, { key: "k1" }))!
+      expect(a).toMatchObject({ key: `DEV-${a.id}`, title: "First", body: "Its text", status: "todo", project: "screen", team: DEV })
+      const b = (await w.store.createIssue(HOME, "Second", { status: "backlog" }))!
+      expect(b).toMatchObject({ key: `HOME-${b.id}`, status: "backlog" })
+      expect((await w.store.createIssue(DEV, "First\n\nIts text", { project: "screen" }, { key: "k1" }))!.id).toBe(a.id)
+      expect(w.store.issues().map((i) => i.id)).toEqual([a.id, b.id]) // oldest first
+      expect(w.store.keyOf(b.id)).toBe(b.key)
+      expect(w.store.keyOf("404")).toBe("#404")
+    })
+
+    test("what an issue waits on, both ways round, until it completes", async () => {
+      const w = world()
+      const a = await make(w, "a")
+      const b = await make(w, "b")
+      const c = await make(w, "c", {}, [a, b])
+      const d = await make(w, "d", {}, [a])
+      expect(w.store.taskState(c)).toBe("waiting")
+      expect(w.store.openNeeds(c)).toEqual([a, b])
+      expect(w.store.issues().find((i) => i.id === c)).toMatchObject({ needs: [a, b], blockedBy: [a, b] })
+      expect(w.store.dependents(a)).toEqual([c, d])
+      expect(w.store.dependents(b)).toEqual([c])
+      await w.store.completeTask(a)
+      expect(w.store.openNeeds(c)).toEqual([b])
+      expect(w.store.issues().find((i) => i.id === c)).toMatchObject({ needs: [a, b], blockedBy: [b] })
+      expect(w.store.dependents(a)).toEqual([]) // done: it blocks nothing
+      expect(w.store.openNeeds("404")).toEqual([])
+      expect(w.store.taskState("404")).toBeNull()
+    })
+
+    test("setting what it waits on says why the board refuses: a cycle, a held task, a finished one", async () => {
+      const w = world()
+      const a = await make(w, "a")
+      const b = await make(w, "b")
+      expect(await w.store.setNeeds(b, [a])).toBeNull()
+      expect(w.store.openNeeds(b)).toEqual([a])
+      expect(await w.store.setNeeds(a, [b])).toBe("that would make it wait on itself (a cycle)")
+      expect(w.store.openNeeds(a)).toEqual([]) // nothing changed
+      await w.team.tasks.claim(a, { lease: 60 })
+      expect(await w.store.setNeeds(a, [])).toBe("its task is held: blockers change only while no one holds it")
+      await w.store.dropNeeds(b)
+      expect(w.store.taskState(b)).toBe("ready")
+      await w.store.completeTask(b)
+      expect(await w.store.setNeeds(b, [])).toBe("its task is finished")
+      expect(await w.store.setNeeds("404", [])).toContain("not found")
+      expect(w.store.error).toBeNull() // each is the caller's to show
+    })
+
+    test("a label shows at once, before the board answers, and is on the board after", async () => {
+      const w = world()
+      const a = await make(w, "a", { waiting: "you", agent: "claude" })
+      let told = 0
+      const stop = w.store.subscribe(() => told++)
+      const job = w.store.label(a, { status: "progress" }, ["waiting"])
+      expect(w.store.labelOf(a, "status")).toBe("progress")
+      expect(w.store.labelOf(a, "waiting")).toBeNull()
+      expect(w.store.labelOf(a, "agent")).toBe("claude")
+      expect(told).toBe(1)
+      await job
+      const on = (await w.team.thread(a)).message.labels
+      expect(on).toMatchObject({ status: "progress", agent: "claude" })
+      expect(on.waiting).toBeUndefined()
+      stop()
+      w.store.clearError()
+      expect(told).toBe(1) // no longer listening
+    })
+
+    test("a write the board refuses is the store's error, until cleared", async () => {
+      const w = world()
+      await w.store.label("404", { status: "done" })
+      expect(w.store.error).toStartWith("couldn't label #404: ")
+      w.store.clearError()
+      expect(w.store.error).toBeNull()
+      expect(await w.store.reply("404", "hello?")).toBeNull()
+      expect(w.store.error).toStartWith("couldn't reply on #404: ")
+    })
+
+    test("replies come oldest first, read the first time they're asked for, and a key posts once", async () => {
+      const w = world()
+      const a = await make(w, "a")
+      await w.team.reply(a, { text: "one", labels: { author: "claude", kind: "summary" } })
+      await w.team.reply(a, { text: "two" })
+      expect(w.store.replies(a)).toBeNull() // asked for: not here yet
+      await until(() => w.store.replies(a)!.length === 2)
+      await w.store.reply(a, "three", { author: "pi" }, "k1")
+      await w.store.reply(a, "three", { author: "pi" }, "k1")
+      const r = w.store.replies(a)!
+      expect(r.map((x) => x.text)).toEqual(["one", "two", "three"])
+      expect(r[0]).toMatchObject({ who: "claude", agent: true, summary: true })
+      expect(r[1]!.agent).toBe(false)
+      expect((await w.store.thread(a)).map((x) => x.text)).toEqual(["one", "two", "three"])
+    })
+
+    test("thread() reads a thread not held yet; one that can't be read throws, or is the error when only shown", async () => {
+      const w = world()
+      const a = await make(w, "a")
+      expect(await w.store.thread(a)).toEqual([])
+      await w.team.reply(a, { text: "one" })
+      expect((await w.store.thread(a)).map((x) => x.text)).toEqual(["one"]) // an empty one is read again
+      await expect(w.store.thread("404")).rejects.toThrow("not found")
+      expect(w.store.error).toBeNull()
+      expect(w.store.replies("405")).toBeNull()
+      await until(() => w.store.error !== null)
+      expect(w.store.error).toStartWith("couldn't read #405: ")
+    })
+
+    // ---- completeTask: the board completes only a task someone holds, so it clears the way first
+
+    const onBoard = async (w: World, id: string) => (await w.team.thread(id)).message.task!
+
+    test("completing a ready task claims it and completes it; completing it again does nothing", async () => {
+      const w = world()
+      const a = await make(w, "a")
+      await w.store.completeTask(a)
+      expect(await onBoard(w, a)).toMatchObject({ state: "completed", result: "moved to Done", claim: null })
+      expect(w.store.taskState(a)).toBe("completed") // held at once, with no feed
+      expect(w.store.issues()[0]!.status).toBe("done")
+      await w.store.completeTask(a)
+      expect((await onBoard(w, a)).epoch).toBe(1) // claimed once
+    })
+
+    test("a failed task is reopened, a blocked one unblocked, one kept for a profile given back, then completed", async () => {
+      const w = world()
+      const ids = { failed: await make(w, "failed"), blocked: await make(w, "blocked"), kept: await make(w, "kept"), both: await make(w, "both") }
+      if (w.fake) {
+        const put = (id: string, o: object) => w.fake!.roots.set(id, { ...w.fake!.roots.get(id)!, task: { ...w.fake!.roots.get(id)!.task!, ...o } })
+        put(ids.failed, { state: "failed", reason: "it broke" })
+        put(ids.blocked, { state: "blocked", blocked: { kind: null, reason: "ask Jacob" } })
+        put(ids.kept, { for: "lab:user:jacob+fixer" })
+        put(ids.both, { state: "blocked", blocked: { kind: null, reason: "ask Jacob" }, for: "lab:user:jacob+fixer" })
+      } else {
+        const { tasks } = w.team
+        await (await tasks.claim(ids.failed, { lease: 60 })).fail("it broke")
+        await tasks.block(ids.blocked, "ask Jacob")
+        await tasks.assign(ids.kept, "board:client+fixer")
+        await tasks.assign(ids.both, "board:client+fixer")
+        await tasks.block(ids.both, "ask Jacob")
+      }
+      expect((await onBoard(w, ids.failed)).state).toBe("failed")
+      expect((await onBoard(w, ids.both)).for).toEndWith("+fixer")
+      for (const id of Object.values(ids)) {
+        await w.store.completeTask(id)
+        expect(await onBoard(w, id)).toMatchObject({ state: "completed", blocked: null, for: null })
+      }
+      if (w.fake) {
+        // Only the steps each one needs, in the order the board takes them.
+        const steps = (id: string) => w.fake!.writes.filter((x) => x.id === id && x.kind !== "create").map((x) => x.kind)
+        expect(steps(ids.failed)).toEqual(["reopen", "claim", "complete"])
+        expect(steps(ids.blocked)).toEqual(["unblock", "claim", "complete"])
+        expect(steps(ids.kept)).toEqual(["assign", "claim", "complete"])
+        expect(steps(ids.both)).toEqual(["unblock", "assign", "claim", "complete"])
+      }
+    })
+
+    test("a task that waits, is canceled, is held by an agent or isn't a task can't be completed, and says why", async () => {
+      const w = world()
+      const a = await make(w, "a")
+      const b = await make(w, "b")
+      const c = await make(w, "c", {}, [a, b])
+      await expect(w.store.completeTask(c)).rejects.toThrow(`it still waits on DEV-${a} and DEV-${b}`)
+      expect((await onBoard(w, c)).needs).toEqual([a, b]) // no need is dropped for it
+      await w.team.tasks.claim(a, { lease: 60 })
+      await expect(w.store.completeTask(a)).rejects.toThrow("is claimed until")
+      if (w.fake) w.fake.roots.set(b, { ...w.fake.roots.get(b)!, task: { ...w.fake.roots.get(b)!.task!, state: "canceled" } })
+      else await w.team.tasks.cancel(b, "not needed")
+      await expect(w.store.completeTask(b)).rejects.toThrow("its task was canceled")
+      const r = await w.team.reply(a, "only a message")
+      await expect(w.store.completeTask(w.fake ? "404" : r.id)).rejects.toThrow()
+    })
+  })
+
+// ---- what only one of them can show
+
+test("a load has every team's issues, and the projects by name with their latest reply and settings", async () => {
+  const w = boards["the board's own code"]!()
+  const p = await w.team.post("dev", { text: "Zebra\nStripes", labels: { kind: "project", project: "zebra", "review.team": "pr" } })
+  await w.team.post("home", { text: "Aardvark", labels: { kind: "project", project: "aardvark" } })
+  await w.team.reply(p.id, "started")
+  await w.team.reply(p.id, "halfway")
+  const a = (await w.team.tasks.create("dev", { text: "a", labels: { project: "zebra" } })).task.id
+  const b = (await w.team.tasks.create("home", "b")).task.id
+  await w.team.tasks.create("elsewhere", "not a team's")
+  await w.store.load()
+  expect(w.store.issues().map((i) => i.key)).toEqual([`DEV-${a}`, `HOME-${b}`])
+  expect(w.store.projects().map((x) => [x.name, x.about, x.update])).toEqual([["Aardvark", "", null], ["Zebra", "Stripes", "halfway"]])
+  expect(w.store.projectLabel("zebra", "review.team")).toBe("pr")
+
+  // Then the feed keeps it: an issue, a project's update, a reply in an open thread.
+  await until(() => w.store.feed === "live")
+  const c = (await w.team.tasks.create("dev", "c")).task.id
+  await w.team.reply(p.id, "done")
+  await until(() => w.store.issues().some((i) => i.id === c) && w.store.projects()[1]!.update === "done")
+  await w.store.thread(a)
+  await w.team.reply(a, "hello")
+  await until(() => w.store.replies(a)!.length === 1)
+  await w.team.tasks.cancel(c, "not needed")
+  await until(() => w.store.issues().find((i) => i.id === c)!.status === "canceled")
+  expect(w.store.error).toBeNull()
+})
+
+test("a load reads every page of a team's tasks", async () => {
+  const w = boards["the board's own code"]!()
+  for (let k = 0; k < 3; k++) await w.team.tasks.createMany("dev", Array.from({ length: 70 }, (_, n) => ({ text: `${k}-${n}` })))
+  await w.store.load()
+  expect(w.store.issues()).toHaveLength(210)
+})
+
+test("a feed that stops for good is the store's error", async () => {
+  const store = new FakeStore()
+  store.board.events = async function* () {
+    throw new Error("the board said no")
+  }
+  await store.load()
+  await until(() => store.error !== null)
+  expect(store.error).toBe("the board's feed stopped: the board said no")
+})
+
+test("a project's setting is found by its slug: none for no project, an unknown or deleted one, or an issue in it", () => {
+  const store = new FakeStore([project("1", "screen", { push: "true" }), project("2", "gone", { push: "true" }, { deleted: true }), task("3", { project: "lab", push: "true" })])
+  expect(store.projectLabel("screen", "push")).toBe("true")
+  expect(store.projectLabel("screen", "test")).toBeNull()
+  for (const slug of [null, "gone", "lab", "nowhere"]) expect(store.projectLabel(slug, "push")).toBeNull()
+})
+
+test("replies written at the same moment keep their IDs' order, as numbers; deleted ones aren't shown", () => {
+  const store = new FakeStore([task("1"), message("10", "1", "ten"), message("9", "1", "nine"), message("8", "1", "eight", {}, { deleted: true }), message("11", "1", "before", {}, { createdAt: "2026-12-14T09:00:00.000Z" })])
+  expect(store.replies("1")!.map((r) => r.text)).toEqual(["before", "nine", "ten"])
+})
+
+test("dependents leaves out finished tasks, and is oldest first by number", () => {
+  const on = (id: string, state?: "completed" | "canceled") => task(id, {}, { task: { needs: ["1"], ...(state ? { state } : {}) } })
+  const store = new FakeStore([on("10"), on("9"), on("8", "completed"), on("7", "canceled"), task("1")])
+  expect(store.dependents("1")).toEqual(["9", "10"])
+})
+
+test("an older view of a message never replaces a newer one", () => {
+  const store = new FakeStore([task("1", { status: "progress" })])
+  const was = store.root("1")
+  store.relabel("1", { status: "review" })
+  store["take"](was) // a slow answer, after the feed's
+  expect(store.issue("1").status).toBe("review")
+})
+
+test("the fake refuses the writes it's told to, records the ones it took, and no others", async () => {
+  const store = new FakeStore([task("1")])
+  store.board.refuse("create", "forbidden")
+  expect(await store.createIssue(DEV, "x", {})).toBeNull()
+  expect(store.error).toBe("couldn't create the issue: forbidden")
+  store.board.refuse("create", null)
+  await store.createIssue(DEV, "y", {}, { key: "k" })
+  await store.reply("1", "hi", { author: "claude" }, "r")
+  expect(store.created).toEqual([{ id: "1000", text: "y", labels: { status: "todo" }, needs: [], key: "k" }])
+  expect(store.posted).toEqual([{ id: "1", text: "hi", labels: { author: "claude" }, key: "r" }])
+})

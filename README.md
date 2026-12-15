@@ -24,6 +24,7 @@ bin/board-setup           # a new machine with a board of its own (the work lapt
 bin/board-server status   # that machine's board server: start, stop, restart, status, backup
 npm test                  # every test, then the frames again with NO_COLOR=1; no network
 npm run check             # types
+npm run tidy              # after touching imports: one name a line, in name order (after a conflict in one, keep both sides first)
 ```
 
 `bin/board-screen` finds the board as `vb-as` does: the address in `~/.config/vb/settings`, the

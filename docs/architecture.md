@@ -323,6 +323,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `labels.test.ts` | that `docs/board.md` names every label and reply kind in `src/labels.ts` |
 | `store.test.ts` | the store's reads and writes, completing a task, the live feed, the log's days and entries; and that the fake board keeps the board's rules |
 | `agents.test.ts` | an agent's session file and live steps, from transcripts as Claude Code and pi write them |
+| `tidy.test.ts` | `npm run tidy` (`src/tidy.ts`, `bin/tidy`): its rule for imports, on plain strings, and the command in a temporary repo |
 | `issue-cli.test.ts` | `bin/issue` as a process, against a runner over the fake board |
 | `log-cli.test.ts`, `log-export.test.ts`, `log-entries.test.ts`, `agent-log.test.ts` | `log` over the fake board, and the export with real git in a temporary folder; the runner's nightly export; its `done` entries from board events; an agent's own (`issue log`) |
 | `issue-cmd.test.ts` | Jacob's `issue` commands over the fake board, through `Actions`; a move to Done followed through a runner's look |

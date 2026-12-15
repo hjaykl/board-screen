@@ -19,6 +19,7 @@ refactors already filed, so you don't start one by accident.
 ```sh
 npm test                       # every test, then the frames again with NO_COLOR=1; no network
 npm run check                  # tsc --noEmit
+npm run tidy                   # after touching imports: puts their names in order
 node_modules/.bin/bun test --timeout 30000 test/land.test.ts   # one file
 ```
 
@@ -139,6 +140,9 @@ needs something there, say so in your hand-off. A new call into it goes in that 
   work in flight it must track goes on the context, beside the other maps.
 - **TypeScript, strict.** `any` only where someone else's JSON is parsed (a transcript line), never
   for the repo's own types. Exports are for other modules: don't export what only its own file uses.
+- **Imports are one name a line, in name order, kept by `npm run tidy`** (`src/tidy.ts`, DEV-15391), so
+  two features that import from one module don't conflict. After touching imports run it; after a
+  conflict in an import keep both sides and run it. Never sort them by hand.
 - **No new dependencies** without saying why in the hand-off. The repo runs on its own Bun
   (`node_modules/.bin/bun`); nothing is installed globally.
 - **No behaviour change rides along with a refactor.** If a cleanup changes what the screen shows

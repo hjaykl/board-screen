@@ -1,0 +1,6 @@
+#!/bin/sh
+# `npm run tidy`: puts in order what a script keeps in order in this repo (src/tidy-main.ts): the names
+# in each import, one a line. Run it after touching imports, and after a conflict in one (keep both
+# sides first). Only for working on the repo: the runner and `issue` never run it.
+here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
+exec "$here/node_modules/.bin/bun" "$here/src/tidy-main.ts" "$@"

@@ -8,7 +8,8 @@
     "test": "bin/cached test:run",
     "test:run": "bin/test-slot --evidence sh -c 'CI=1 bun test --timeout 30000 && CI=1 NO_COLOR=1 bun test --timeout 30000 test/frames.test.tsx'",
     "check": "bin/cached check:run",
-    "check:run": "bin/test-slot tsc --noEmit"
+    "check:run": "bin/test-slot tsc --noEmit",
+    "tidy": "bin/tidy"
   },
   "dependencies": {
     "@opentui/core": "0.9.17",

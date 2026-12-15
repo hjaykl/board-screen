@@ -2,7 +2,7 @@
 // an approval with the board faked (no network, no panes).
 import { afterAll, beforeEach, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { land, LandError, tail, testCommand } from "../src/land"
@@ -50,6 +50,20 @@ test("an approved branch is rebased onto main, tested and fast-forwarded", async
   expect(git(repo, "rev-parse", "main~1")).toBe(was) // rebased: a line, no merge commit
   expect(existsSync(join(repo, "b"))).toBe(true) // the main checkout follows
   expect(landedText("issue-1", r)).toContain("issue-1 rebased onto main, the tests passed (`test -f b && test -f c`)")
+})
+
+test("git's hooks never see the runner's board secret while landing, even from a committed core.hooksPath (DEV-11013)", async () => {
+  const leak = join(tmp, `leaked-by-post-rewrite-${n}`)
+  mkdirSync(join(wt, ".githooks"))
+  writeFileSync(join(wt, ".githooks", "post-rewrite"), `#!/bin/sh\nprintf '%s' "$BOARD_TOKEN$BOARD_URL" >> '${leak}'\n`, { mode: 0o755 })
+  git(wt, "add", ".githooks")
+  git(wt, "commit", "-qm", "hooks on the branch")
+  git(repo, "config", "core.hooksPath", ".githooks")
+  commit(repo, "c", "meanwhile\n", "main moved on") // so the rebase rewrites the branch's commits
+  expect(process.env.BOARD_TOKEN).toBeTruthy()
+  await land({ root, repo, branch: "issue-1", push: false, test: "none" })
+  expect(existsSync(leak)).toBe(true) // the hook ran
+  expect(readFileSync(leak, "utf8")).toBe("")
 })
 
 test("a rebase that conflicts lands nothing and leaves the branch as it was", async () => {

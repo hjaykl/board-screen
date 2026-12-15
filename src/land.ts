@@ -37,9 +37,12 @@ export type Landed = {
 
 type Run = { code: number; out: string }
 
+/** Runs `cmd`, by default without the runner's BOARD_*: git runs the repo's hooks (post-rewrite,
+ *  pre-push…) with this environment, and with a committed core.hooksPath they come from the branch
+ *  (DEV-11013). */
 function run(cmd: string, args: string[], cwd: string, o: { timeout?: number; env?: NodeJS.ProcessEnv } = {}): Promise<Run> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: o.timeout ?? 60000, maxBuffer: 32 << 20, env: o.env ?? process.env }, (err, stdout, stderr) => {
+    execFile(cmd, args, { cwd, timeout: o.timeout ?? 60000, maxBuffer: 32 << 20, env: o.env ?? withoutBoard(process.env) }, (err, stdout, stderr) => {
       const out = `${stdout}${stderr ? (stdout ? "\n" : "") + stderr : ""}`.trim()
       if (!err) return resolve({ code: 0, out })
       const e = err as NodeJS.ErrnoException & { killed?: boolean; code?: number | string }

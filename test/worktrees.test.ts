@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ensure, list, remove, slug, unmerged, work } from "../src/worktrees"
@@ -158,4 +158,22 @@ test("a worktree whose folder was deleted by hand is made again, on its branch (
 test("a folder that isn't there at all is an error, not \"not a git checkout\" (DEV-9967)", async () => {
   const gone = join(tmp, "moved")
   expect(ensure(gone, "issue-1", null, root)).rejects.toThrow(`${gone} doesn't exist`)
+})
+
+test("git's hooks never see the runner's board secret, even from a committed core.hooksPath (DEV-11013)", async () => {
+  // husky's way: the hooks are on the branch, so what runs is the branch's, as with .board/worktree-setup
+  const leak = join(tmp, "leaked-by-post-checkout")
+  mkdirSync(join(repo, ".githooks"), { recursive: true })
+  writeFileSync(join(repo, ".githooks", "post-checkout"), `#!/bin/sh\nprintf '%s' "$BOARD_TOKEN$BOARD_URL" >> '${leak}'\n`, { mode: 0o755 })
+  git(repo, "add", ".githooks")
+  git(repo, "commit", "-qm", "hooks")
+  git(repo, "config", "core.hooksPath", ".githooks")
+  expect(process.env.BOARD_TOKEN).toBeTruthy()
+  try {
+    await ensure(repo, "issue-hooks", null, root)
+    expect(existsSync(leak)).toBe(true) // the hook ran
+    expect(readFileSync(leak, "utf8")).toBe("")
+  } finally {
+    git(repo, "config", "--unset", "core.hooksPath")
+  }
 })

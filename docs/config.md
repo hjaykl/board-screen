@@ -38,3 +38,7 @@ made and before the agent (or reviewer) starts. A repo without one can name a sh
 `<state>/worktrees/<repo>/<branch>.log`. If it fails, the agent doesn't start and the issue's
 thread says why, with the log's last lines; starting it again runs the setup again. board-screen's
 own links the main checkout's `node_modules` (falling back to `npm ci`).
+
+The same goes for git's own hooks: the runner runs git (making worktrees, rebasing, pushing) without
+its `BOARD_*`, since a repo whose `core.hooksPath` is a committed folder (husky's `.husky/`) runs
+hooks from the branch.

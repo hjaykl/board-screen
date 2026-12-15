@@ -401,28 +401,10 @@ All three work from the reviewer's pane too (as the reviewer). The runner answer
 `issue` also does what Jacob does on the board (DEV-334), for the lead, a Claude Code session helping
 him, or an agent: hand-written calls to `@vercel/board` got the details wrong (an issue moved to Done
 by its label alone, its task never completed, so what waited on it stayed blocked). Each change goes
-through the screen's own `Actions` (`src/actions.ts`), so it is the same change as the key:
+through the screen's own `Actions` (`src/actions.ts`), so it is the same change as the key.
 
-| Command | Is the screen's |
-| --- | --- |
-| `issue list [--status todo,review] [--project p] [--milestone slug\|none] [--team DEV] [--waiting] [--all]` | the board and its filter row (open issues unless `--status` or `--all`); `--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up, an agent's question in its tab (it says so when Rex can't be asked) and a to-do of Jacob's an issue waits on (the issue's row, `← your to-do DEV-n: …`) included |
-| `issue show DEV-n` | the thread, with where it is, what it waits on and blocks, its sub-issues and labels |
-| `issue next [--project p]` | Todo with nothing open it waits on and no agent yet, in the order the runner starts them: the current milestone's first, then oldest first ([Start order](#start-order)) |
-| `issue new "title" [--body …\|-] [--status backlog\|todo] [--project p] [--milestone slug] [--team DEV] [--parent DEV-n] [--repo r] [--needs DEV-a,DEV-b]` | `c` (`C` with `--parent`); Backlog unless `--status todo`; `--milestone` names one of its project's (or its parent's project's) |
-| `issue edit DEV-n [--title …] [--body …\|-] [--project p\|none] [--repo r\|none] [--parent DEV-n\|none] [--linear ENG-482]` | (no key yet); a done or canceled parent is refused, as `C` refuses one; `--linear` ties it to a Linear issue by hand, as an import would ([linear.md](linear.md#by-hand)) |
-| `issue move DEV-n <status> [--yes]` | `< >` and `/move`: into Done it asks what the screen asks (it still waits on others, its branch has commits not on main) and `--yes` answers yes, dropping those needs; then the runner completes its task and clears up |
-| `issue needs DEV-n +DEV-a -DEV-b` | `B`; a canceled blocker is refused, as B never offers one |
-| `issue cancel DEV-n [--reason …]` | (no key yet): its task is canceled; what waits on it keeps waiting; the runner closes its tab. Refused for a parent with open sub-issues, as Done is: they'd still start, and land on its kept branch |
-| `issue reply DEV-n "text"\|- [--changes]` | writing in its thread, as Jacob: posted, then sent to its agent if it runs (what its @mentions name, and "Jacob writes:" before a leading `/`, as the screen sends it), or bringing back a Done issue's; `--changes` is `x` |
-| `issue send DEV-n "/model opus"` | an agent's own `/command`: typed into its pane by the runner, never posted. Only a `/command`: words are `issue reply`, which is posted and checked to arrive |
-| `issue assign DEV-n [--profile p]` | `A` (the config's default profile when none is named) |
-| `issue resurrect DEV-n` | `r` on a stopped agent; one that runs is left as it is (the screen would bring its tab into view) |
-| `issue keeper <project>` | `u`: the keeper writes the project's update now ([The project keeper](#the-project-keeper)) |
-| `issue milestone new <project> "name" [--done-when "…"] [--target 2026-12-20] [--after <slug>\|first]` | (no key): a milestone in the project's thread, its slug made from the name (`work-laptop`), last unless `--after` places it ([Milestones](screen.md#milestones)) |
-| `issue milestone list [--project p]` | the project view's milestone line: each project's milestones in order, with progress, the current one marked, and what makes each finished |
-| `issue milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date\|none] [--after <slug>\|first]` | (no key): renaming keeps the slug, so its issues keep it; `--project` when two projects have the slug |
-| `issue milestone set DEV-n <slug>\|none` | `M`; a to-do of Jacob's too (by its key), which then counts toward the milestone |
-| `issue linear ENG-482\|<link>\|<branch> [--team DEV] [--project p] [--parent DEV-n] [--status backlog\|todo] [--with-subs] [--yes]` | `I` (DEV-13114): imports one Linear issue into Backlog, or shows the one it made already; `--yes` makes a follow-up of a Done or canceled import ([linear.md](linear.md)). Jacob's only: agents' briefs don't name it |
+Each command has a block below, in name order: how it's written, then what of the screen's it is, a
+sentence a line (a long sentence goes on to a new line after its semicolons).
 
 Each takes `--json` (`{"ok": true, "text": …}`, with the issues where it reads them, or `{"ok":
 false, "error": …}`). A refusal goes to stderr with exit 1, a usage error exit 2. What touches an
@@ -436,3 +418,117 @@ file), unless `BOARD_URL` and `BOARD_TOKEN` are set. The agents' commands above 
 new` is the agent's in an issue's agent's or reviewer's pane, or in an issue's worktree on
 `issue-<n>` (a branch named from the title, with pull requests on, isn't read: there it needs the
 pane, DEV-13335), and Jacob's anywhere else.
+
+#### `issue assign`
+
+`issue assign DEV-n [--profile p]`
+
+`A` (the config's default profile when none is named).
+
+#### `issue cancel`
+
+`issue cancel DEV-n [--reason …]`
+
+(no key yet): its task is canceled; what waits on it keeps waiting; the runner closes its tab.
+Refused for a parent with open sub-issues, as Done is: they'd still start, and land on its kept branch.
+
+#### `issue edit`
+
+`issue edit DEV-n [--title …] [--body …|-] [--project p|none] [--repo r|none] [--parent DEV-n|none] [--linear ENG-482]`
+
+(no key yet); a done or canceled parent is refused, as `C` refuses one; `--linear` ties it to a Linear issue by hand, as an import would ([linear.md](linear.md#by-hand)).
+
+#### `issue keeper`
+
+`issue keeper <project>`
+
+`u`: the keeper writes the project's update now ([The project keeper](#the-project-keeper)).
+
+#### `issue linear`
+
+`issue linear ENG-482|<link>|<branch> [--team DEV] [--project p] [--parent DEV-n] [--status backlog|todo] [--with-subs] [--yes]`
+
+`I` (DEV-13114): imports one Linear issue into Backlog, or shows the one it made already; `--yes` makes a follow-up of a Done or canceled import ([linear.md](linear.md)).
+Jacob's only: agents' briefs don't name it.
+
+#### `issue list`
+
+`issue list [--status todo,review] [--project p] [--milestone slug|none] [--team DEV] [--waiting] [--all]`
+
+The board and its filter row (open issues unless `--status` or `--all`);
+`--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up, an agent's question in its tab (it says so when Rex can't be asked) and a to-do of Jacob's an issue waits on (the issue's row, `← your to-do DEV-n: …`) included.
+
+#### `issue milestone edit`
+
+`issue milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date|none] [--after <slug>|first]`
+
+(no key): renaming keeps the slug, so its issues keep it; `--project` when two projects have the slug.
+
+#### `issue milestone list`
+
+`issue milestone list [--project p]`
+
+The project view's milestone line: each project's milestones in order, with progress, the current one marked, and what makes each finished.
+
+#### `issue milestone new`
+
+`issue milestone new <project> "name" [--done-when "…"] [--target 2026-12-20] [--after <slug>|first]`
+
+(no key): a milestone in the project's thread, its slug made from the name (`work-laptop`), last unless `--after` places it ([Milestones](screen.md#milestones)).
+
+#### `issue milestone set`
+
+`issue milestone set DEV-n <slug>|none`
+
+`M`; a to-do of Jacob's too (by its key), which then counts toward the milestone.
+
+#### `issue move`
+
+`issue move DEV-n <status> [--yes]`
+
+`< >` and `/move`: into Done it asks what the screen asks (it still waits on others, its branch has commits not on main) and `--yes` answers yes, dropping those needs;
+then the runner completes its task and clears up.
+
+#### `issue needs`
+
+`issue needs DEV-n +DEV-a -DEV-b`
+
+`B`; a canceled blocker is refused, as B never offers one.
+
+#### `issue new`
+
+`issue new "title" [--body …|-] [--status backlog|todo] [--project p] [--milestone slug] [--team DEV] [--parent DEV-n] [--repo r] [--needs DEV-a,DEV-b]`
+
+`c` (`C` with `--parent`); Backlog unless `--status todo`; `--milestone` names one of its project's (or its parent's project's).
+
+#### `issue next`
+
+`issue next [--project p]`
+
+Todo with nothing open it waits on and no agent yet, in the order the runner starts them: the current milestone's first, then oldest first ([Start order](#start-order)).
+
+#### `issue reply`
+
+`issue reply DEV-n "text"|- [--changes]`
+
+Writing in its thread, as Jacob: posted, then sent to its agent if it runs (what its @mentions name, and "Jacob writes:" before a leading `/`, as the screen sends it), or bringing back a Done issue's;
+`--changes` is `x`.
+
+#### `issue resurrect`
+
+`issue resurrect DEV-n`
+
+`r` on a stopped agent; one that runs is left as it is (the screen would bring its tab into view).
+
+#### `issue send`
+
+`issue send DEV-n "/model opus"`
+
+An agent's own `/command`: typed into its pane by the runner, never posted.
+Only a `/command`: words are `issue reply`, which is posted and checked to arrive.
+
+#### `issue show`
+
+`issue show DEV-n`
+
+The thread, with where it is, what it waits on and blocks, its sub-issues and labels.

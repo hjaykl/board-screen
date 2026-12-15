@@ -101,6 +101,28 @@ test("tests stopped at their timeout land nothing, even when they exit 0 on the 
   expect(git(repo, "rev-parse", "main")).toBe(main)
 })
 
+// The timeout stops the shell, but a test process under it keeps the output pipes open: the landing
+// must not wait for it (review 4 of DEV-14204, when the timeout stopped closing them).
+test("tests stopped at their timeout land nothing while a process under them still runs", async () => {
+  const main = git(repo, "rev-parse", "main")
+  const pid = join(tmp, `sleep-${n}.pid`)
+  const e = await land({ root, repo, branch: "issue-1", push: false, test: `sleep 20 & echo $! > ${pid}; wait`, testTimeout: 500 }).catch((e) => e)
+  const sleeper = Number(readFileSync(pid, "utf8"))
+  let alive = true
+  try {
+    process.kill(sleeper, 0)
+  } catch {
+    alive = false
+  }
+  try {
+    process.kill(sleeper, "SIGKILL")
+  } catch {}
+  expect(e.step).toBe("tests")
+  expect(e.output).toContain("stopped after")
+  expect(alive).toBe(true) // it refused while the tests still ran, not once they had ended
+  expect(git(repo, "rev-parse", "main")).toBe(main)
+})
+
 test("uncommitted work in the issue's worktree stops it", async () => {
   writeFileSync(join(wt, "loose"), "x")
   const e = await land({ root, repo, branch: "issue-1", push: false, test: "none" }).catch((e) => e)

@@ -50,7 +50,10 @@ type Run = { code: number; out: string; overflow?: boolean }
 /** Runs `cmd`, by default without the runner's BOARD_*: git runs the repo's hooks (post-rewrite,
  *  pre-push…) with this environment, and with a committed core.hooksPath they come from the branch
  *  (DEV-11013). A run stopped at its timeout has failed whatever its exit code: a command that
- *  exits 0 on SIGTERM (turbo did, DEV-14204) would otherwise land untested work. */
+ *  exits 0 on SIGTERM (turbo did, DEV-14204) would otherwise land untested work. The timeout closes
+ *  the output pipes as well as stopping the command, as execFile's own did: the processes under it
+ *  (the tests themselves) hold them open, and a hung one would hold the landing, its slot and the
+ *  landings behind it for as long as it hangs. */
 function run(cmd: string, args: string[], cwd: string, o: { timeout?: number; env?: NodeJS.ProcessEnv } = {}): Promise<Run> {
   const timeout = o.timeout ?? 60000
   return new Promise((resolve) => {
@@ -66,6 +69,8 @@ function run(cmd: string, args: string[], cwd: string, o: { timeout?: number; en
     })
     const timer = setTimeout(() => {
       late = true
+      child.stdout?.destroy()
+      child.stderr?.destroy()
       child.kill("SIGTERM")
     }, timeout)
   })

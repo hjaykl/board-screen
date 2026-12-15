@@ -25,7 +25,19 @@ import { join } from "node:path"
 import { spawn } from "node:child_process"
 
 const root = join(import.meta.dir, "..")
-const COPIED = ["src", "test", "bin", "rex", ".board", "docs", "package.json", "package-lock.json", "tsconfig.json", "bunfig.toml", "turbo.json"]
+const COPIED = [
+  ".board",
+  "bin",
+  "bunfig.toml",
+  "docs",
+  "package-lock.json",
+  "package.json",
+  "rex",
+  "src",
+  "test",
+  "tsconfig.json",
+  "turbo.json",
+]
 
 /** The repo's files in a new temporary folder (no git: the tests' git shim keeps git off the real
  *  repo), its node_modules linked, and two notes that aren't inputs: made up here, so the test

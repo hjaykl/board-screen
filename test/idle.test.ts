@@ -33,18 +33,19 @@ function quiet() {
 }
 type Quiet = ReturnType<typeof quiet>
 
-/** Each kind of work in flight: how it starts, and how it ends. */
+/** Each kind of work in flight, in name order (an issue labelled merge, and the queue of requests, aren't
+ *  the context's): how it starts, and how it ends. */
 const WORK: Record<string, { start: (q: Quiet) => unknown; end: (q: Quiet) => unknown }> = {
   completing: { start: ({ c }) => c.completing.add("1"), end: ({ c }) => c.completing.delete("1") },
-  "an issue labelled merge": { start: ({ store }) => store.relabel("1", { merge: "running" }), end: ({ store }) => store.relabel("1", { merge: undefined }) },
   keeperStarts: { start: ({ c }) => c.keeperStarts.set("p", job), end: ({ c }) => c.keeperStarts.delete("p") },
+  "labelled merge": { start: ({ store }) => store.relabel("1", { merge: "running" }), end: ({ store }) => store.relabel("1", { merge: undefined }) },
   linearLook: { start: ({ c }) => (c.linearLook = job), end: ({ c }) => (c.linearLook = null) },
   logExport: { start: ({ c }) => (c.logExport = job), end: ({ c }) => (c.logExport = null) },
   merging: { start: ({ c }) => c.merging.add("1"), end: ({ c }) => c.merging.delete("1") },
   posting: { start: ({ c }) => c.posting.add("block:a"), end: ({ c }) => c.posting.delete("block:a") },
   prAsking: { start: ({ c }) => c.prAsking.add("1"), end: ({ c }) => c.prAsking.delete("1") },
   prPolls: { start: ({ c }) => c.prPolls.set("/repo", job), end: ({ c }) => c.prPolls.delete("/repo") },
-  "a request queued": { start: ({ dir }) => enqueue({ kind: "review", issue: "1", repo: "/repo" }, dir), end: ({ dir }) => pending(dir).forEach(done) },
+  queue: { start: ({ dir }) => enqueue({ kind: "review", issue: "1", repo: "/repo" }, dir), end: ({ dir }) => pending(dir).forEach(done) },
   reviewStarts: { start: ({ c }) => c.reviewStarts.set("1", job), end: ({ c }) => c.reviewStarts.delete("1") },
   sends: { start: ({ c }) => c.sends.set("block:a", job), end: ({ c }) => c.sends.delete("block:a") },
   starts: { start: ({ c }) => c.starts.set("1", job), end: ({ c }) => c.starts.delete("1") },

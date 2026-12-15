@@ -122,9 +122,27 @@ type Kind = Write["kind"]
 type Of<K extends Kind> = Omit<Extract<Write, { kind: K }>, "kind">
 
 // What Store calls of the client, by the client's own types, so one whose shape changes there doesn't
-// compile here (`create` and `claim` have several shapes: only the one Store uses is here).
-type Tasks = Pick<Board["tasks"], "list" | "needs" | "reopen" | "unblock" | "assign" | "cancel">
-type Client = Pick<Board, "thread" | "threads" | "label" | "reply" | "post" | "events" | "edit">
+// compile here (`create` and `claim` have several shapes: only the one Store uses is here). One a line, in
+// name order.
+type Tasks = Pick<
+  Board["tasks"],
+  | "assign"
+  | "cancel"
+  | "list"
+  | "needs"
+  | "reopen"
+  | "unblock"
+>
+type Client = Pick<
+  Board,
+  | "edit"
+  | "events"
+  | "label"
+  | "post"
+  | "reply"
+  | "thread"
+  | "threads"
+>
 
 export class FakeBoard implements Client {
   roots = new Map<string, MessageView>()

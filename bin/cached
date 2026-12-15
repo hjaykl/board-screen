@@ -28,4 +28,5 @@ export TURBO_CACHE_DIR="${BOARD_TURBO_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/boa
 BOARD_EXECUTABLES=$(cd "$here" && find src test bin rex .board -type f -perm -u+x 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')
 export BOARD_EXECUTABLES
 export TURBO_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1 TURBO_NO_UPDATE_NOTIFIER=1
-cd "$here" && exec "$here/node_modules/.bin/turbo" run "$task" --output-logs=full --log-order=stream --log-prefix=none "$@"
+# Through src/stopped-main.ts: turbo exits 0 when stopped, and a stopped run must fail.
+cd "$here" && exec "$here/node_modules/.bin/bun" "$here/src/stopped-main.ts" "$here/node_modules/.bin/turbo" run "$task" --output-logs=full --log-order=stream --log-prefix=none "$@"

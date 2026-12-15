@@ -49,16 +49,25 @@ type Run = { code: number; out: string; overflow?: boolean }
 
 /** Runs `cmd`, by default without the runner's BOARD_*: git runs the repo's hooks (post-rewrite,
  *  pre-push…) with this environment, and with a committed core.hooksPath they come from the branch
- *  (DEV-11013). */
+ *  (DEV-11013). A run stopped at its timeout has failed whatever its exit code: a command that
+ *  exits 0 on SIGTERM (turbo did, DEV-14204) would otherwise land untested work. */
 function run(cmd: string, args: string[], cwd: string, o: { timeout?: number; env?: NodeJS.ProcessEnv } = {}): Promise<Run> {
+  const timeout = o.timeout ?? 60000
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: o.timeout ?? 60000, maxBuffer: MAX_OUTPUT, env: o.env ?? withoutBoard(process.env) }, (err, stdout, stderr) => {
+    let late = false
+    const child = execFile(cmd, args, { cwd, maxBuffer: MAX_OUTPUT, env: o.env ?? withoutBoard(process.env) }, (err, stdout, stderr) => {
+      clearTimeout(timer)
       const out = `${stdout}${stderr ? (stdout ? "\n" : "") + stderr : ""}`.trim()
-      if (!err) return resolve({ code: 0, out })
-      const e = err as NodeJS.ErrnoException & { killed?: boolean; code?: number | string }
-      if (e.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ code: 1, out: stderr.trim(), overflow: true })
-      resolve({ code: typeof e.code === "number" ? e.code : 1, out: e.killed ? `${out}\n(stopped after ${Math.round((o.timeout ?? 60000) / 1000)}s)`.trim() : out || err.message })
+      const e = err as (NodeJS.ErrnoException & { code?: number | string }) | null
+      if (e?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ code: 1, out: stderr.trim(), overflow: true })
+      if (late) return resolve({ code: typeof e?.code === "number" && e.code !== 0 ? e.code : 1, out: `${out}\n(stopped after ${Math.round(timeout / 1000)}s)`.trim() })
+      if (!e) return resolve({ code: 0, out })
+      resolve({ code: typeof e.code === "number" ? e.code : 1, out: out || e.message })
     })
+    const timer = setTimeout(() => {
+      late = true
+      child.kill("SIGTERM")
+    }, timeout)
   })
 }
 const git = (cwd: string, ...args: string[]) => run("git", args, cwd)

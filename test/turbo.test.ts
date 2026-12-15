@@ -7,6 +7,7 @@ import { expect, test } from "bun:test"
 import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { spawn } from "node:child_process"
 
 const root = join(import.meta.dir, "..")
 const COPIED = ["src", "test", "bin", "rex", ".board", "docs", "package.json", "package-lock.json", "tsconfig.json", "bunfig.toml", "turbo.json", "README.md"]
@@ -124,3 +125,32 @@ test("every repo file a test reads by name is one of test's inputs", () => {
   expect(read).toContain("README.md")
   expect([...read].filter((f) => !covered(f))).toEqual([])
 })
+
+// turbo exits 0 when it is stopped: `npm test && git commit` carried on after Ctrl-C, and a landing
+// merged tests its timeout had cut short. bin/cached runs it through src/stopped-main.ts. SIGTERM
+// goes to bin/cached alone, as a timeout's does; SIGINT to its whole process group, as Ctrl-C's does.
+test("npm test stopped mid-run fails, with the signal's code", async () => {
+  for (const [sig, code, group] of [["SIGTERM", 143, false], ["SIGINT", 130, true]] as const) {
+    const dir = copy()
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))
+    pkg.scripts["test:run"] = "echo started && sleep 30"
+    writeFileSync(join(dir, "package.json"), JSON.stringify(pkg))
+    const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("TURBO_")))
+    const p = spawn("sh", [join(dir, "bin/cached"), "test:run"], { cwd: dir, env: { ...base, BOARD_TURBO_CACHE: join(dir, ".cache") }, detached: true, stdio: ["ignore", "pipe", "pipe"] })
+    const exited = new Promise<number | null>((resolve) => p.on("exit", (c) => resolve(c)))
+    let out = ""
+    await new Promise<void>((resolve, reject) => {
+      p.stdout!.on("data", (d) => {
+        out += d
+        if (out.includes("started")) resolve()
+      })
+      p.on("exit", () => reject(new Error(`it ended before the task started: ${out}`)))
+    })
+    if (group) process.kill(-p.pid!, sig)
+    else p.kill(sig)
+    expect({ sig, code: await exited }).toEqual({ sig, code })
+    try {
+      process.kill(-p.pid!, "SIGKILL") // what's left of it: the sleep
+    } catch {}
+  }
+}, 30000)

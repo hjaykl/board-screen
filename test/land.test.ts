@@ -91,6 +91,16 @@ test("tests that fail land nothing", async () => {
   expect(notLandedForWorker("DEV-1", "issue-1", "main", e, "issue")).toContain("FAIL: one")
 })
 
+// turbo exited 0 when stopped (DEV-14204): a landing then merged tests it had cut short.
+test("tests stopped at their timeout land nothing, even when they exit 0 on the signal", async () => {
+  const main = git(repo, "rev-parse", "main")
+  const e = await land({ root, repo, branch: "issue-1", push: false, test: "trap 'exit 0' TERM; echo started; while :; do sleep 0.05; done", testTimeout: 500 }).catch((e) => e)
+  expect(e.step).toBe("tests")
+  expect(e.output).toContain("started")
+  expect(e.output).toContain("stopped after")
+  expect(git(repo, "rev-parse", "main")).toBe(main)
+})
+
 test("uncommitted work in the issue's worktree stops it", async () => {
   writeFileSync(join(wt, "loose"), "x")
   const e = await land({ root, repo, branch: "issue-1", push: false, test: "none" }).catch((e) => e)

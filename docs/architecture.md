@@ -290,7 +290,10 @@ code or tests is a miss, one to another doc a hit, that `NO_COLOR` counts, and t
 include the folder. Only passes are kept, with their output, in one folder outside the repo
 (`$BOARD_TURBO_CACHE`, else `~/.cache/board-screen/turbo`) that every worktree, the runner's checkouts
 and the landing share. No daemon, telemetry or remote cache. `npm test -- --force` or `TURBO_FORCE=1`
-runs for real. A checkout without turbo in its `node_modules` runs the command uncached, saying so.
+runs for real. A checkout without turbo in its `node_modules` runs the command uncached, saying so. Turbo
+exits 0 when it is stopped, so `bin/cached` runs it through `src/stopped-main.ts`, which passes the
+signal on and exits 128+n: an interrupted `npm test` fails, and `npm test && …` stops. The landing
+counts tests stopped at their timeout as failed whatever they exit with (`src/land.ts`).
 
 A test that needs the board uses `test/fakes.ts`: `FakeStore` is the real `Store` over a board kept in
 memory (`FakeBoard`), so `toIssue` and every read and write run for real; it records the writes and can

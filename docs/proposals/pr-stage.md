@@ -400,16 +400,16 @@ Jacob's to choose; each has a recommendation.
 13. **The work board.** A Vercel Board server on the work laptop (recommended, per the brief), or a
     hosted one the employer allows. DEV-143 has the history.
 
-## The build (filed once Decide is answered)
+## The build (1 and 2 filed; the rest once Decide is answered)
 
 Each small enough for one agent; `needs` in brackets.
 
 1. **Pull requests as a setting (the rename)**: `prs` on the project's root replaces `review.team`,
    `review=pr` replaces `review=team`, stages are agent and you; the old labels read as the new for one
-   release; the screen, notes and docs say "pull requests". No PR behaviour. []
+   release; the screen, notes and docs say "pull requests". No PR behaviour. [] Filed: DEV-12608.
 2. **`src/github.ts`**: `gh` behind deps (`pr list/create/ready/view`, the GraphQL poll, `run rerun`,
    `run view --log-failed`), stdout only; checks per name, latest run; reviews from `latestReviews`; a
-   failing fake `gh` in `test/preload.ts`; `gh auth status` in the runner's start check. []
+   failing fake `gh` in `test/preload.ts`; `gh auth status` in the runner's start check. [] Filed: DEV-12611.
 3. **Open the draft PR on approval**: rebase onto the remote, tests, push with the lease (`pr.head`),
    find or create the PR, labels and the `kind=pr` event; projects with PRs on never land on main. [1, 2]
 4. **The runner's PR poll and its outcomes**: draft/ready, merged → Done and clear-up, closed → Needs

@@ -240,7 +240,9 @@ issue is.
    one held up by text in the worker's prompt never holds up the runner's looks; one that doesn't
    arrive leaves it his review. Until it arrives (`pr.sent`, written then) it is only in the
    runner's memory: a restarted runner that finds `pr.text` without it gives the issue back to his
-   review, saying so, since the worker was never asked and its turn would never end. That turn is marked (`pr.text`, its `turn.at`), so its
+   review, saying so, since the worker was never asked and its turn would never end. The message
+   (its `Closes`, which reads the sub-issues' threads) is put together before anything is written,
+   so a board read that fails then leaves the issue as it was, the error his. That turn is marked (`pr.text`, its `turn.at`), so its
    answer is posted but isn't a hand-off, more work, or a reply waiting for Jacob; the issue is
    `review=pr` meanwhile. `issue ready` in that turn is refused (it isn't a hand-off: no review
    starts); in a turn Jacob's message opened since, it is a hand-off like any other, and ends the

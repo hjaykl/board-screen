@@ -34,7 +34,7 @@ import { yourReview, type Ctx } from "./context"
 import { originRepo } from "./github"
 import { notLanded, startLanding } from "./landing"
 import { toAgent } from "./messages"
-import { APPROVED, APPROVED_LABELS, AUTHOR, BRANCH, LINEAR, MERGE, MERGE_AT, PR, PR_HEAD, PR_PUSH, PR_STATE, PR_TEXT, PR_TRIES, REVIEW, REVIEW_ASKED, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_REBASE, REVIEW_SKIP, STATUS, TEST, TURN, TURN_NOTE, WAITING_LABELS, KINDS, PR_OPENING, PR_SENT, type Label } from "../labels"
+import { APPROVED, APPROVED_LABELS, AUTHOR, BRANCH, LINEAR, MERGE, MERGE_AT, PR, PR_HEAD, PR_PUSH, PR_STATE, PR_TEXT, PR_TRIES, REVIEW, REVIEW_ASKED, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_REBASE, REVIEW_SKIP, STATUS, TEST, TURN, TURN_NOTE, UNDELIVERED_LABELS, WAITING_LABELS, KINDS, PR_OPENING, PR_SENT, type Label } from "../labels"
 
 /** Where the worker writes the PR's description: in its worktree's git folder (a worktree's `.git` is
  *  a file), so nothing it writes there is committed. */
@@ -129,6 +129,10 @@ async function textFile(c: Ctx, repo: string, branch: string): Promise<{ file: s
 async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worker: string, by: Approver, drop: string[], o: { leaked?: string; set?: Record<string, string>; off?: readonly Label[] } = {}) {
   const leaked = o.leaked ?? null
   const { file, dir } = await textFile(c, repo, branch)
+  // The message, first: closesOf reads the board, and one that fails then has written nothing, so
+  // the caller's failure path has it (nothing on its way that never goes).
+  const title = prTitle(issue.title, c.store.labelOf(issue.id, LINEAR))
+  const ask = prTextForWorker({ file, title, template: templateIn(dir), closes: await closesOf(c, issue), priv: c.privateFor(issue)!, leaked })
   rmSync(file, { force: true }) // an old one isn't taken for the new
   const now = new Date().toISOString()
   // His new approval replaces any before it; asked again, or after waiting for a turn (whose
@@ -139,7 +143,9 @@ async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worke
   const approval = fresh && keeps ? approvedLabels(now, drop) : {}
   const unapprove = typeof by === "object" || (by === "you" && keeps && !fresh) ? [] : APPROVED_LABELS.filter((k) => !(k in approval))
   const set = { [REVIEW]: "pr", [STATUS]: "review", [REVIEW_BY]: byLabel(by), [PR_TEXT]: now, [TURN]: now, ...approval, ...o.set }
-  const off = [...WAITING_LABELS, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, TURN_NOTE, PR_SENT, ...(leaked ? [] : [PR_TRIES]), ...unapprove, ...(o.off ?? [])]
+  // An earlier delivery's failure mark (DEV-13936) is old news once this turn opens, as in every
+  // write that opens one: left, a late arrival of that message would redate this turn.
+  const off = [...WAITING_LABELS, ...UNDELIVERED_LABELS, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, TURN_NOTE, PR_SENT, ...(leaked ? [] : [PR_TRIES]), ...unapprove, ...(o.off ?? [])]
   // Until it has arrived (pr.sent) the message is only in memory: c.prAsking says this runner has it
   // on its way, from before pr.text is written, and a restarted runner, which hasn't, gives the issue
   // back (unasked).
@@ -150,11 +156,9 @@ async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worke
     c.prAsking.delete(issue.id)
     throw err
   }
-  const title = prTitle(issue.title, c.store.labelOf(issue.id, LINEAR))
   // In the background: delivering waits while someone types in its prompt (up to deliver's
   // DRAFT_WAIT), and Jacob's `a` comes through the runner's queue, which no look may wait on (as
   // send() doesn't). A message that doesn't arrive leaves it his, unless its turn has moved on.
-  const ask = prTextForWorker({ file, title, template: templateIn(dir), closes: await closesOf(c, issue), priv: c.privateFor(issue)!, leaked })
   void toAgent(c, worker, ask)
     .then(
       async () => {

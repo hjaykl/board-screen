@@ -55,7 +55,7 @@ export function unstick(c: Ctx) {
     const back = giveBack(c, issue.id)
     void c.store
       .label(issue.id, { ...waitsForYou(), ...back.set }, [MERGE, MERGE_AT, REVIEW_BY, ...PR_OPENING, ...back.unset, REVIEW_SKIP, ...APPROVED_LABELS])
-      .then(() => c.fail(`${issue.key}'s merge was cut off (the runner stopped): approve it again`))
+      .then(() => c.fail(`${issue.key}'s merge or pull request was cut off (the runner stopped, or it failed partway): approve it again`))
       .catch((err) => c.notTaken(issue, key, `give ${issue.key} back to you after its merge was cut off`, err))
       .finally(() => c.merging.delete(issue.id))
   }

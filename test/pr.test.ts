@@ -749,6 +749,31 @@ test("Closes names a Done sub-issue only when it landed on the branch, not one m
   expect(b.gh.creates()[0]!.input).toBe(`${TEXT}\n\nCloses ENG-482, ENG-490`)
 }, GIT_TIMEOUT)
 
+// ---- review 6
+
+test("a board read that fails while the description is asked for leaves it as it was: the error is his, nothing stranded", async () => {
+  const store = new FakeStore([
+    project("1", "p", { test: "none", prs: "on" }),
+    task("9", { project: "p", status: "review", review: "you", waiting: "you", agent: "claude", "rex.block": "block:w", branch: BRANCH, linear: "ENG-482" }, { text: "Add a retry" }),
+    task("20", { parent: "9", status: "done", linear: "ENG-490" }, { text: "Landed" }),
+    message("21", "20", "Merged.", { author: "runner", kind: "merged", into: BRANCH }),
+  ])
+  const b = board({}, fakeGh(), store)
+  const thread = store.thread.bind(store)
+  let fails = 1
+  store.thread = (id: string) => (fails-- > 0 ? Promise.reject(new Error("the board didn't answer")) : thread(id))
+  await b.runner.tick()
+  await expect(b.runner.approve(store.issue("9"), repo)).rejects.toThrow("the board didn't answer")
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(b.labels["pr.text"]).toBeUndefined()
+  await b.runner.tick()
+  expect(b.runner.idle()).toBe(true)
+  await b.approve()
+  expect(b.sent.at(-1)).toContain("Closes ENG-482, ENG-490")
+  await b.writes(TEXT)
+  expect(b.labels.pr).toBe("14")
+}, GIT_TIMEOUT)
+
 // ---- the pieces
 
 test("the push's lease names what was pushed last: a fetch can't fool it", async () => {

@@ -770,7 +770,7 @@ test("A on a Home row picks an agent for that row's issue, not the board's selec
   const s = await acting(stuck({ stuck: "gone" }, null))
   const picker = await s.press("j", "A") // under DEV-4, the older row; the board's selection is DEV-2
   console.log(picker)
-  expect(picker).toContain("Start which agent?")
+  expect(picker).toContain("Assign to which agent?")
   expect(await s.press("return")).toContain("› starting claude on DEV-3")
   expect(s.did).toEqual(["assign claude DEV-3"])
   s.end()

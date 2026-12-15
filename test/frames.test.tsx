@@ -238,6 +238,31 @@ test("a progress note on the bottom line is neutral; only a failure gets ✕ in 
   s.renderer.destroy()
 })
 
+test("a on an issue with nothing to land, after the reviewer asked for changes, asks before Done (DEV-10450)", async () => {
+  const { store, watcher } = filled()
+  const replies = (store as any).threads.get("4") as Map<string, MessageView>
+  const verdict = replies.get("41")!
+  replies.set("41", { ...verdict, labels: { ...verdict.labels, verdict: "changes" } } as MessageView)
+  const approved: string[] = []
+  watcher.approve = async (i) => void approved.push(i.key)
+  const s = await testRender(<App store={store} watcher={watcher} config={config} />, { width: 80, height: 16 })
+  const press = async (k: string) => {
+    await act(async () => {
+      if (k === "return") s.mockInput.pressEnter()
+      else s.mockInput.pressKey(k)
+      await new Promise((r) => setTimeout(r, 10))
+    })
+    await s.renderOnce()
+  }
+  for (const k of ["j", "return", "a"]) await press(k) // DEV-4, with no branch
+  expect(s.captureCharFrame()).toContain("? nothing to land, and the reviewer asked for changes: Done anyway? y yes")
+  await press("n")
+  expect(approved).toEqual([])
+  for (const k of ["a", "y"]) await press(k)
+  expect(approved).toEqual(["DEV-4"])
+  s.renderer.destroy()
+})
+
 // DEV-2 waits on DEV-3 (in progress).
 function blocked() {
   const made = filled()
@@ -766,7 +791,7 @@ async function acting(made = filled(), width = 100, height = 24) {
   const did: string[] = []
   made.watcher.approve = async (i) => void did.push(`approve ${i.key}`)
   made.watcher.assign = async (i, profile) => (did.push(`assign ${profile} ${i.key}`), `starting ${profile} on ${i.key}`)
-  made.watcher.review = (i) => (did.push(`review ${i.key}`), true)
+  made.watcher.review = async (i) => (did.push(`review ${i.key}`), true)
   made.watcher.openDiff = async (i) => void did.push(`diff ${i.key}`)
   made.store.setNeeds = async (id, needs) => (did.push(`needs ${id}: ${needs}`), null)
   const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width, height })

@@ -100,6 +100,9 @@ again. A command with no running agent to take it stays too. The new issue form 
 same with its title: it closes when the issue is made. A message is at most 10,000 characters, the
 board's limit: from 9,000 the field counts them, and a longer one isn't sent.
 
+A command leaves typing once it's taken (`/edit` aside), so the next key is the issue's again. One that
+can't be read (`/move nonsense`) stays to be fixed, with a `✕` note that the next key clears.
+
 ## Copying
 
 Drag over text with the mouse and it is copied when you let go, as in Claude Code: no key to press.

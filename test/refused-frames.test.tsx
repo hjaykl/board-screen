@@ -210,3 +210,29 @@ test("a /command with no running agent stays in the field; /tmp is full… is po
     s.close()
   }
 })
+
+test("a refusal stays on the bottom line while he types on: only a command's own note goes with the next key (DEV-10450)", async () => {
+  const s = await screen({ running: true })
+  try {
+    ;(s.store as any).reply = async () => ((s.store.error = "couldn't reply on #3: no answer"), null)
+    await s.press(...THREAD3, "i", { type: "are you there?" }, "return")
+    await s.until("✕ not sent to DEV-3: no answer")
+    await s.press({ type: " still" })
+    expect(s.frame()).toContain("✕ not sent to DEV-3: no answer")
+    expect(s.frame()).toContain("▌are you there? still")
+  } finally {
+    s.close()
+  }
+})
+
+test("a /command its agent took leaves typing, so the next key is the issue's (DEV-10450)", async () => {
+  const s = await screen({ running: true })
+  try {
+    await s.press(...THREAD3, "i", { type: "/model opus" }, "return")
+    await s.until("› sent /model to claude")
+    await s.press("a")
+    await s.until("DEV-3 isn't in review") // a is approve, not a letter
+  } finally {
+    s.close()
+  }
+})

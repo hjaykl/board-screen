@@ -73,7 +73,7 @@ import { done, pending, stateDir, writeAnswer, writeStatus, type Request } from 
 import { threadMarkdown } from "./thread"
 import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type StartFacts } from "./starting"
 import { catchUp, doneBrief, doneWhere, followUpText, inPane, isShell, parseResume, RESUME, resumeCommand, resumeShell, SENT_UPTO, unsent } from "./resurrect"
-import { approvalNoteForWorker, findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
+import { approvalNoteForWorker, cantReview, findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
 import { ASKED, asks, goneFrom, STUCK, STUCK_AT, STUCK_MSG, stuckLabels, stuckNow, workingLimit } from "./stuck"
 import { judge, replyKey, TURN } from "./turns"
@@ -458,6 +458,15 @@ export class Runner {
     }
   }
 
+  /** Jacob asked for a review (R): refused when there's nothing to review (cantReview), before a
+   *  worktree is made or a label written. The screen checks too, to say so at once; this is for what
+   *  changed since it asked. */
+  private async askedReview(issue: Issue, repo: string) {
+    const why = cantReview(issue, await worktrees.work(repo, this.store.labelOf(issue.id, "branch") ?? branchOf(issue.id), parentBranch(issue)))
+    if (why) throw new Error(why)
+    return this.review(issue, 1, repo, null, true)
+  }
+
   /** Starts the reviewer on an issue: in its worktree (made if it has none), briefed with the issue,
    *  where its work is, and on a later round the last findings and the worker's answer. */
   async review(issue: Issue, round: number, repo: string, last: { findings: string; answer: string } | null = null, asked = false) {
@@ -705,7 +714,7 @@ export class Runner {
     if (!issue) throw new Error("no such issue on the board")
     if (req.kind === "assign") return this.start(issue, req.profile, req.cwd)
     if (req.kind === "clearUp") return this.clearUp(issue, req.cwd)
-    if (req.kind === "review") return this.review(issue, 1, req.cwd, null, true)
+    if (req.kind === "review") return this.askedReview(issue, req.cwd)
     if (req.kind === "approve") return this.approve(issue, req.cwd, req.drop)
     if (req.kind === "resurrect") return this.resurrect(issue, req.cwd)
     const block = this.blockOf(issue)

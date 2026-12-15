@@ -128,6 +128,20 @@ test("a Done issue with no conversation, or whose agent moved to a follow-up, on
   expect(doneWorld({ resume, followed: "901" }).watcher.afterDone(done)?.line).toBe("✓ done · claude carries on in DEV-901: write there")
 })
 
+/** A real repo: main, `empty` (nothing main hasn't) and `branch`, one commit ahead. */
+function repoWith(branch: string): string {
+  const repo = mkdtempSync(join(tmpdir(), "watch-repo-"))
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+  const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo, env })
+  git("init", "-q", "-b", "main")
+  git("commit", "-q", "--allow-empty", "-m", "first")
+  git("branch", "empty")
+  git("checkout", "-q", "-b", branch)
+  git("commit", "-q", "--allow-empty", "-m", "the work")
+  git("checkout", "-q", "main")
+  return repo
+}
+
 // DEV-10841: whatever Jacob does takes back an approval standing through a fix.
 test("a message, a move or R takes back an approval that stands through a fix", async () => {
   const gone = "approved,approved.at,approved.fails,approved.drop"
@@ -142,6 +156,38 @@ test("a message, a move or R takes back an approval that stands through a fix", 
   await moved.watcher.move(fixing, "todo", "/nowhere")
   expect(moved.did).toEqual([`label: {"status":"todo"} -start,${gone}`])
   const asked = talking()
-  expect(asked.watcher.review(fixing, "/nowhere")).toBe(true)
+  expect(await asked.watcher.review(fixing, repoWith("issue-15"))).toBe(true)
   expect(asked.did).toEqual([`label: {} -${gone}`])
+  const nothing = talking() // refused: still taken back, and it says so (DEV-10450)
+  expect(await nothing.watcher.review(fixing, repoWith("worked"))).toBe(false)
+  expect(nothing.did).toEqual([`label: {} -${gone}`])
+  expect(nothing.watcher.error).toBe("DEV-15 has nothing to review yet (no commits on issue-15); your approval no longer stands")
+})
+
+// DEV-10450: approving with nothing to land, against the reviewer's verdict, asks before Done.
+function approving(o: { verdict?: string; branch?: string; team?: string; handedOff?: boolean; needs?: string[] }) {
+  const repo = repoWith("worked")
+  const r = (kind: string, extra = {}) => ({ id: kind, who: "pi", agent: true, kind, text: "", at: "", version: 1, ...extra })
+  const store = {
+    openNeeds: () => o.needs ?? [],
+    keyOf: (id: string) => `DEV-${id}`,
+    issues: () => [],
+    labelOf: (_id: string, k: string) => (k === "branch" ? (o.branch ?? null) : null),
+    projectLabel: (_p: string | null, k: string) => (k === "review.team" ? (o.team ?? null) : null),
+    thread: async () => [...(o.verdict ? [r("review", { verdict: o.verdict })] : []), ...(o.handedOff ? [r("summary")] : [])],
+  } as unknown as Store
+  return new Watcher(store).beforeApprove(inReview, repo)
+}
+
+test("approving nothing after the reviewer asked for changes asks first; real work, or no objection, doesn't", async () => {
+  const asks = { question: "nothing to land, and the reviewer asked for changes: Done anyway?", drop: [] }
+  expect(await approving({ verdict: "changes", branch: "empty" })).toEqual(asks)
+  expect(await approving({ verdict: "changes" })).toEqual(asks) // no branch at all
+  expect(await approving({ verdict: "changes", branch: "worked" })).toBeNull()
+  expect(await approving({ verdict: "approve", branch: "empty" })).toBeNull() // already on main (DEV-510)
+  expect(await approving({ branch: "empty" })).toBeNull()
+  expect(await approving({ verdict: "changes", branch: "empty", handedOff: true })).toBeNull() // an old verdict
+  expect(await approving({ verdict: "changes", branch: "empty", team: "on" })).toBeNull() // to the team, not Done
+  expect(await approving({ verdict: "changes", branch: "empty", needs: ["12"] })).toEqual({ question: "DEV-15 still waits on DEV-12, there's nothing to land, and the reviewer asked for changes: Done anyway?", drop: ["12"] })
+  expect(await approving({ branch: "worked", needs: ["12"] })).toEqual({ question: "DEV-15 still waits on DEV-12: approve and merge anyway?", drop: ["12"] })
 })

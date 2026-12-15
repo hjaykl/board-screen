@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Issue, Reply } from "../src/model"
 import { needsYou } from "../src/model"
-import { askedNote, next, parseVerdict, reviewBrief, stageAfter, stagesOf, verdictText } from "../src/review"
+import { askedNote, cantReview, next, parseVerdict, reviewBrief, stageAfter, stagesOf, verdictText } from "../src/review"
 
 test("a verdict is its VERDICT line; the rest are its findings", () => {
   expect(parseVerdict("VERDICT: approve\nTests pass.")).toEqual({ verdict: "approve", findings: "Tests pass." })
@@ -88,6 +88,12 @@ function repo() {
   return { dir, wt: realpathSync(wt) }
 }
 
+// A commit on issue-9: work to review.
+function work(r: { wt: string }) {
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+  Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "the work"], { cwd: r.wt, env })
+}
+
 class FakeStore {
   labels: Record<string, string> = { status: "progress", agent: "claude", "rex.block": "block:w", branch: "issue-9" }
   posted: { text: string; labels?: Record<string, string> }[] = []
@@ -124,6 +130,7 @@ test("R asks the reviewer now, in the issue's worktree", async () => {
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, r, config } = setup()
+  work(r)
   const runner = new Runner(store as any, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
@@ -132,6 +139,43 @@ test("R asks the reviewer now, in the issue's worktree", async () => {
   expect(realpathSync(calls.spawn[0].cwd)).toBe(r.wt)
   expect(calls.spawn[0].brief).toContain("git diff main...HEAD")
   expect(store.labels).toMatchObject({ review: "agent", "review.block": "block:rev1", "review.round": "1", status: "review", reviewer: "reviewer" })
+})
+
+// DEV-10450: R on an issue nobody worked on moved it to In Review, and on a Done one back into review.
+test("R with nothing to review, or on an issue that isn't being worked on, starts and moves nothing", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue, readStatus } = await import("../src/requests")
+  const ask = async (status: string, o: { commit?: boolean; branch?: string } = {}) => {
+    const { dir, store, r, config } = setup()
+    if (o.commit) work(r)
+    store.labels = { status, ...(o.branch ? { branch: o.branch } : {}) }
+    const before = { ...store.labels }
+    const runner = new Runner(store as any, config, dir, undefined, rex)
+    rows = []
+    enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
+    await runner.tick()
+    expect(calls.spawn).toHaveLength(0)
+    expect(store.labels).toEqual(before)
+    return readStatus(dir)?.error
+  }
+  expect(await ask("progress", { branch: "issue-9" })).toContain("DEV-9 has nothing to review yet (no commits on issue-9 that aren't on main)")
+  expect(await ask("backlog", { branch: "issue-1" })).toContain("DEV-9 has nothing to review yet (no commits on issue-1)")
+  expect(await ask("backlog", { commit: true })).toContain("DEV-9 is in Backlog")
+  expect(await ask("done", { branch: "issue-9" })).toContain("DEV-9 is Done: its work is on main")
+})
+
+test("what can be reviewed: work In Progress or In Review", () => {
+  const w = (commits: number, exists = true) => ({ branch: "issue-9", base: "main", exists, commits })
+  const on = (status: Issue["status"], work: Parameters<typeof cantReview>[1]) => cantReview(issue({ status }), work)
+  expect(on("progress", w(2))).toBeNull()
+  expect(on("review", w(1))).toBeNull()
+  expect(on("backlog", w(0, false))).toBe("DEV-9 has nothing to review yet (no commits on issue-9)")
+  expect(on("review", w(0))).toBe("DEV-9 has nothing to review yet (no commits on issue-9 that aren't on main)")
+  expect(on("todo", w(1))).toBe("DEV-9 is in Todo: a review is for work In Progress or In Review")
+  expect(on("done", w(0))).toBe("DEV-9 is Done: its work is on main")
+  expect(on("done", w(3))).toBe("DEV-9 is Done: more work is a follow-up issue, reviewed there") // its branch was never landed
+  expect(on("canceled", w(1))).toContain("canceled")
+  expect(on("progress", null)).toContain("isn't a git repo")
 })
 
 test("a hand-off starts the review; changes go to the worker; its next hand-off is review 2; then it's Jacob's", async () => {
@@ -239,6 +283,7 @@ test("a review Jacob asked for (R) is his, even with his review off; so is no ag
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, r, config } = setup()
+  work(r)
   store.project["review.you"] = "off"
   const runner = new Runner(store as any, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
@@ -286,6 +331,7 @@ test("an R review that asks for changes stays Jacob's through its fix round, eve
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, r, config } = setup()
+  work(r)
   Object.assign(store.project, { "review.agent": "off", "review.you": "off", test: "none" })
   const runner = new Runner(store as any, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]

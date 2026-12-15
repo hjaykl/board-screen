@@ -239,10 +239,11 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     setMode("confirm")
   }
   const cwdFor = (i: Issue) => repoCwd(config, store.labelOf(i.id, "repo") ?? repoOf(i, byId)) // a sub-issue's, its parent's
-  // Approving merges (the runner lands it); it asks first when the issue still waits on others.
-  const approve = (i: Issue) => {
+  // Approving merges (the runner lands it); it asks first when the issue still waits on others, or
+  // has nothing to land and the reviewer asked for changes.
+  const approve = async (i: Issue) => {
     if (i.merging) return setNote({ text: `${i.key} is already being merged`, bad: true })
-    const q = watcher.beforeApprove(i)
+    const q = await watcher.beforeApprove(i, cwdFor(i))
     if (!q) return void watcher.approve(i, cwdFor(i)).then(() => setNote({ text: `approved ${i.key}: merging` }))
     field.current?.blur()
     setAsk({ text: q.question, yes: () => void watcher.approve(i, cwdFor(i), q.drop).then(() => setNote({ text: `approved ${i.key}: merging` })) })
@@ -266,8 +267,8 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const verdictOf = (i: Issue) => (i.status === "review" ? verdictMark(store.replies(i.id) ?? []) : null)
   // A stuck agent's row says why (src/stuck.ts); one whose tab is gone, what bringing it back offers.
   const reason = (n: NeedsYou) => (n.issue.stuck ? stuckText(n.issue.stuck, { turnAt: n.issue.turnAt, resurrect: watcher.choice(n.issue).resurrect }) : "")
-  const review = (i: Issue) => {
-    if (watcher.review(i, cwdFor(i))) setNote({ text: askedNote(i.key, { name: config.reviewer, profile: config.profiles[config.reviewer]! }, i.agent ? (config.profiles[i.agent] ?? null) : null) })
+  const review = async (i: Issue) => {
+    if (await watcher.review(i, cwdFor(i))) setNote({ text: askedNote(i.key, { name: config.reviewer, profile: config.profiles[config.reviewer]! }, i.agent ? (config.profiles[i.agent] ?? null) : null) })
   }
   // A stopped agent (its tab closed) is brought back by writing to it: the question's r resurrects
   // the same conversation, A starts a new one. r is never a key of its own (it walks relation lines).
@@ -331,7 +332,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     if (!text || !threadIssue || busy.current) return
     clearErr() // the last try's
     const cmd = command(text, { profiles, harness })
-    if (cmd?.kind === "bad") return setNote({ text: cmd.why, bad: true })
+    if (cmd?.kind === "bad") return setNote({ text: cmd.why, bad: true, typing: true })
     if (!cmd) return void post(threadIssue, raw, text, changes)
     if (cmd.kind === "screen" && cmd.name === "changes") return void post(threadIssue, raw, cmd.text, true)
     const taken = () => {
@@ -339,20 +340,26 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       emptyField(field.current, raw)
       setChanges(false)
     }
+    // A command isn't a message, so once taken it leaves typing: the keys are the issue's again, as the
+    // header offers them (a approve), not letters in the field. (/edit is still writing one.)
+    const leave = () => {
+      field.current?.blur()
+      setMode((m) => (m === "insert" ? "normal" : m))
+    }
     if (cmd.kind === "agent") {
       return void watcher.command(threadIssue, cmd.text).then((ok) => {
         if (!ok) return // it has no running agent: the watcher's error says so
         taken()
+        leave()
         setNote({ text: `sent ${cmd.text.split(" ")[0]} to ${threadIssue.agent}` })
       })
     }
     taken()
     if (cmd.name === "edit") return void editField()
+    leave()
     if (cmd.name === "move") return void moveTo(threadIssue, cmd.status)
-    if (cmd.name === "review") return review(threadIssue)
-    field.current?.blur()
-    setMode("normal")
-    if (cmd.profile) return void watcher.assign(threadIssue, cmd.profile, cwdFor(threadIssue)).then((text) => setNote({ text }))
+    if (cmd.name === "review") return void review(threadIssue)
+    if (cmd.name === "agent" && cmd.profile) return void watcher.assign(threadIssue, cmd.profile, cwdFor(threadIssue)).then((text) => setNote({ text }))
     startPick(threadIssue)
   }
   // Jacob's words, onto the board and to the issue's agent; `raw` is what the field holds. `asked` (x,
@@ -569,6 +576,9 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     }
     if (mode === "filter") return filterKey(key)
     if (mode === "insert") {
+      // The next key clears what was wrong with a command (`✕ move to what?`), and the line has its
+      // hints back. Only that: a message the board refused may say so while he types the next one.
+      if (note?.typing) setNote(null)
       if (msg.onKey(key)) return
       if (key.name === "escape") {
         field.current?.blur()
@@ -718,12 +728,12 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     if (!target) return
     if (k === "y") return copy(issueText(target))
     if (k === "A") return startPick(target)
-    if (k === "R") return review(target)
+    if (k === "R") return void review(target)
     if (k === "B") return startBlockers(target)
     if (k === "C") return startNew(target)
     if (k === ">" || (key.shift && k === ".")) return move(target, 1)
     if (k === "<" || (key.shift && k === ",")) return move(target, -1)
-    if (k === "a") return target.status === "review" ? approve(target) : setNote({ text: `${target.key} isn't in review: a approves one that is` })
+    if (k === "a") return target.status === "review" ? void approve(target) : setNote({ text: `${target.key} isn't in review: a approves one that is` })
   })
 
   useEffect(() => {

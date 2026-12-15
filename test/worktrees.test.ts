@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ensure, list, remove, slug, unmerged } from "../src/worktrees"
+import { ensure, list, remove, slug, unmerged, work } from "../src/worktrees"
 
 // A throwaway repo (named "proj") and worktree root, both in a temp folder.
 let tmp: string, repo: string, root: string
@@ -128,6 +128,19 @@ test("unmerged: the commits a branch has that main hasn't", async () => {
   expect(await unmerged(repo, "issue-50")).toEqual({ commits: 0, base: "main" })
   expect(await unmerged(repo, "no-such-branch")).toBeNull()
   expect(await unmerged(join(tmp, "plain"), "issue-50")).toBeNull()
+})
+
+test("work: an issue's commits against its base, its parent's branch for a sub-issue (DEV-10450)", async () => {
+  git(repo, "branch", "issue-60")
+  const w = await ensure(repo, "issue-60", null, root)
+  git(w!.path, "commit", "-qm", "the parent's", "--allow-empty")
+  await ensure(repo, "issue-61", "issue-60", root)
+  expect(await work(repo, "issue-60")).toEqual({ branch: "issue-60", base: "main", exists: true, commits: 1 })
+  expect(await work(repo, "issue-61", "issue-60")).toEqual({ branch: "issue-61", base: "issue-60", exists: true, commits: 0 })
+  expect(await unmerged(repo, "issue-61", "issue-60")).toEqual({ commits: 0, base: "issue-60" })
+  expect(await unmerged(repo, "issue-61", "issue-no")).toEqual({ commits: 1, base: "main" })
+  expect(await work(repo, "issue-62")).toEqual({ branch: "issue-62", base: "main", exists: false, commits: 0 })
+  expect(await work(join(tmp, "plain"), "issue-60")).toBeNull()
 })
 
 test("a worktree whose folder was deleted by hand is made again, on its branch (DEV-96)", async () => {

@@ -10,7 +10,9 @@ import { join } from "node:path"
 import { APPROVED } from "./approval"
 import { focus, listAgents, steps, type AgentRow, type Step } from "./agents"
 import { git } from "./git"
-import { andList, cantMove, parentBranch, sessionName, type Issue, type Status } from "./model"
+import { verdictMark } from "./events"
+import { andList, branchOf, cantMove, parentBranch, sessionName, type Issue, type Status } from "./model"
+import { cantReview, stageAfter, stagesOf } from "./review"
 import { maxAgents, startNote, working } from "./starting"
 import { enqueue, failing, readDown, readStatus, readUpdate, runnerPid } from "./requests"
 import { ensureRunner, restartRunner } from "./start"
@@ -81,6 +83,7 @@ export class Watcher {
   set error(e: string | null) {
     this.local = e
     if (e === null) this.seenUntil = Date.now()
+    this.changed() // a key that dismisses it clears the line at once, not on the next look
   }
 
   start() {
@@ -262,11 +265,35 @@ export class Watcher {
   }
 
   /** What stands in the way of approving: what the issue still waits on (a yes drops it once it
-   *  lands). Unmerged commits don't: approving merges them. */
-  beforeApprove(issue: Issue): { question: string; drop: string[] } | null {
+   *  lands), or that it would go to Done with nothing to land against the reviewer's verdict
+   *  (DEV-10450), since Done can't be taken back. Unmerged commits don't: approving merges them.
+   *  `cwd` is the issue's repo. */
+  async beforeApprove(issue: Issue, cwd: string): Promise<{ question: string; drop: string[] } | null> {
     const drop = this.store.openNeeds(issue.id)
-    if (!drop.length) return null
-    return { question: `${issue.key} still waits on ${andList(drop.map((n) => this.store.keyOf(n)))}: approve and merge anyway?`, drop }
+    const waits = drop.length ? `${issue.key} still waits on ${andList(drop.map((n) => this.store.keyOf(n)))}` : null
+    const empty = await this.nothingToLand(issue, cwd)
+    if (empty) return { question: `${waits ? `${waits}, there's ` : ""}nothing to land, and ${empty}: Done anyway?`, drop }
+    return waits ? { question: `${waits}: approve and merge anyway?`, drop } : null
+  }
+
+  /** Why approving an issue with nothing to land needs a yes: the reviewer asked for changes and
+   *  nothing was handed off since (or its thread can't be read to tell). Null when it has commits to
+   *  land, when approving hands it to the team rather than to Done, and when the reviewer had no
+   *  objection: work that's already on main is simply Done (DEV-510). */
+  private async nothingToLand(issue: Issue, cwd: string): Promise<string | null> {
+    const project = issue.project ?? this.store.issues().find((i) => i.id === issue.parent)?.project ?? null
+    if (stageAfter("you", stagesOf((k) => this.store.projectLabel(project, k))) === "team") return null
+    const branch = this.store.labelOf(issue.id, "branch")
+    if (branch) {
+      // A branch that can't be compared doesn't land either: the landing says why.
+      const u = await worktrees.unmerged(cwd, branch, parentBranch(issue)).catch(() => null)
+      if (!u || u.commits) return null
+    }
+    try {
+      return verdictMark(await this.store.thread(issue.id))?.verdict === "changes" ? "the reviewer asked for changes" : null
+    } catch (err) {
+      return `its review couldn't be read (${(err as Error).message})`
+    }
   }
 
   /** Assigns an issue to a profile (DEV-366). In Backlog or Todo that's all it does: the runner
@@ -303,14 +330,20 @@ export class Watcher {
 
   /** Asks the reviewer to review the issue now (the runner starts it): a first review. Its verdict
    *  is Jacob's, so an approval of his that stood through a fix doesn't any more (src/approval.ts),
-   *  even when a reviewer is already on it. */
-  review(issue: Issue, cwd: string): boolean {
+   *  even when a reviewer is already on it or this is refused: taken back before git is asked, so it
+   *  can't land meanwhile. False, with the screen saying why, when one is on it already or there's
+   *  nothing to review (cantReview). `cwd` is the issue's repo. */
+  async review(issue: Issue, cwd: string): Promise<boolean> {
+    const no = (why: string) => ((this.local = why), this.changed(), false)
     const block = this.store.labelOf(issue.id, "review.block")
     if (issue.approved) void this.store.label(issue.id, {}, APPROVED)
-    if (block && this.rows.has(block)) {
-      this.local = `${issue.key} is already being reviewed${issue.approved ? ": your approval no longer stands, so it comes to you after" : ""}`
-      this.changed()
-      return false
+    if (block && this.rows.has(block)) return no(`${issue.key} is already being reviewed${issue.approved ? ": your approval no longer stands, so it comes to you after" : ""}`)
+    const back = issue.approved ? "; your approval no longer stands" : ""
+    try {
+      const why = cantReview(issue, await worktrees.work(cwd, this.store.labelOf(issue.id, "branch") ?? branchOf(issue.id), parentBranch(issue)))
+      if (why) return no(why + back)
+    } catch (err) {
+      return no(`couldn't tell whether ${issue.key} has work to review: ${(err as Error).message}${back}`)
     }
     enqueue({ kind: "review", issue: issue.id, cwd })
     return true

@@ -4,8 +4,8 @@ A hand-off goes to the reviewer, then to Jacob, then lands: the stages, and what
 
 ## Agent review
 
-When an agent hands off (`issue ready`), or on `R` on an issue (or `/review` in its thread) at any
-time, the `reviewer` profile starts in a background tab (`DEV-182 review`) in the issue's worktree,
+When an agent hands off (`issue ready`), or on `R` on an issue (or `/review` in its thread), the
+`reviewer` profile starts in a background tab (`DEV-182 review`) in the issue's worktree,
 with a fresh context: the issue, what Jacob said in its thread (not the worker's replies or
 summary), the branch and its base for `git diff`, and an ask to run the tests. It gives findings
 only, never edits, and ends with `VERDICT: approve` or `VERDICT: changes` and its findings. The
@@ -28,6 +28,12 @@ its answer isn't taken for Jacob asking for changes, and a landing waits for tha
 
 Findings that can't reach the worker (its tab is gone), and a reviewer that can't start, leave it
 with Jacob too. Moving the issue to done closes a reviewer still at work.
+
+`R` reviews work that exists: the issue must be In Progress or In Review, and its branch must have
+commits its base doesn't (uncommitted work alone doesn't count). Otherwise nothing starts or moves,
+and the bottom line says why: `DEV-12 has nothing to review yet (no commits on issue-12)`, `DEV-12
+is Done: its work is on main`. The rule is `cantReview` in `src/review.ts`; the screen checks it to
+answer at once, and the runner again before it starts the reviewer.
 
 ## Stages
 
@@ -88,6 +94,11 @@ The thread's review line says so: `a approve · x request changes · gd diff · 
 
   His approval stands through the worker's fix ([below](#an-approval-stands-through-a-fix)).
 
+  It asks first (`y`) when the issue still waits on others, and when there is nothing to land and the
+  reviewer's last verdict was changes (`nothing to land, and the reviewer asked for changes: Done
+  anyway?`), since Done can't be taken back. Work already on main that no reviewer objected to goes
+  to Done without asking.
+
   Where the team stage is on, `a` hands it to the team instead (`review=team`, `◇ team`, out of
   Needs you); the pull request is DEV-188's.
 
@@ -109,7 +120,7 @@ for as long as it does. It ends, and the issue waits in his review for another `
 - landing fails again more than twice (the fourth failure since his `a`), so it can't loop: that one
   comes to him, not the worker;
 - landing fails for a reason that isn't the worker's, or a runner restart cuts it off;
-- he does anything to the issue meanwhile: a message, a move, or `R`.
+- he does anything to the issue meanwhile: a message, a move, or `R` (a refused one too: the note says so).
 
 Assigning its agent again (`A`) doesn't end it, nor does what he types in the agent's own tab: the
 runner can't tell that from the agent carrying on by itself.

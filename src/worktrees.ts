@@ -88,12 +88,13 @@ export async function remove(repo: string, branch: string): Promise<string | nul
 }
 
 /** What `branch` has that the repo's main branch (main, else master) hasn't: how many commits, and
- *  that branch's name. Null when there's nothing to compare: `repo` isn't a git checkout, or it has
+ *  that branch's name. With `parent` (a sub-issue's parent's branch), against that when it exists,
+ *  as a landing does. Null when there's nothing to compare: `repo` isn't a git checkout, or it has
  *  no such branch, or no main branch. */
-export async function unmerged(repo: string, branch: string): Promise<{ commits: number; base: string } | null> {
+export async function unmerged(repo: string, branch: string, parent?: string | null): Promise<{ commits: number; base: string } | null> {
   if (!(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
   if (!(await hasRef(repo, `refs/heads/${branch}`))) return null
-  const base = await mainBranch(repo)
+  const base = parent && (await hasRef(repo, `refs/heads/${parent}`)) ? parent : await mainBranch(repo)
   if (!base || base === branch) return null
   return { commits: Number(await git(repo, ["rev-list", "--count", `${base}..${branch}`])), base }
 }
@@ -104,6 +105,20 @@ export async function baseOf(repo: string, parent?: string | null): Promise<stri
   if (parent && (await hasRef(repo, `refs/heads/${parent}`))) return parent
   const main = (await list(repo))[0]!
   return main.branch ?? main.head
+}
+
+/** An issue's work as a reviewer would read it: what its branch has that its base hasn't. */
+export type Work = { branch: string; base: string; exists: boolean; commits: number }
+
+/** The work on `branch` (the remote's when only it has the branch, as ensure() takes it), against
+ *  the base a review diffs from (baseOf). `exists` is false when there is no such branch. Null when
+ *  `repo` isn't a git checkout. */
+export async function work(repo: string, branch: string, parent?: string | null): Promise<Work | null> {
+  if (!(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
+  const base = await baseOf(repo, parent)
+  for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`])
+    if (await hasRef(repo, ref)) return { branch, base, exists: true, commits: Number(await git(repo, ["rev-list", "--count", `${base}..${ref}`])) }
+  return { branch, base, exists: false, commits: 0 }
 }
 
 /** Whether the repo has a local branch named `branch` (false when `repo` isn't a git checkout). */

@@ -19,7 +19,7 @@ export type ReviewRow = { summary: string | null; verdict: string | null; review
 
 /** The screen's bottom line when it has something to say: a failure (✕, red) or a progress note
  *  (what was just done, neutral). */
-export type Note = { text: string; bad?: boolean }
+export type Note = { text: string; bad?: boolean; typing?: boolean } // typing: about what is in the message field, so the next key there clears it
 export const noteLine = (n: Note) => (n.bad ? `✕ ${n.text}` : `› ${n.text}`)
 
 /** A review row's "what": who reviewed it and how, and the diff's size. */

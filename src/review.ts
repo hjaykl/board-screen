@@ -28,6 +28,7 @@
 
 import type { Profile } from "./agents"
 import { isOn, profileText, type Issue, type Reply } from "./model"
+import type { Work } from "./worktrees"
 
 export const ROUNDS = 2
 export const REVIEW_LABELS = ["review", "review.block", "review.at", "review.round", "review.fix", "review.asked", "review.by", "reviewer"]
@@ -61,6 +62,20 @@ export function askedNote(key: string, reviewer: { name: string; profile: Profil
   const p = reviewer.profile
   const same = worker && worker.agent === p.agent && worker.model === p.model
   return `asked ${reviewer.name} (${profileText(p)}) to review ${key}${same ? ": the same harness and model as its worker, so no second opinion" : ""}`
+}
+
+/** Why Jacob can't ask for a review of an issue now (`R`, `/review`), or null when he can: a review
+ *  reads work that exists, on an issue that is In Progress or In Review (DEV-10450). Anywhere else it
+ *  would move the issue to In Review by itself: out of Backlog with nothing done, or a Done one back
+ *  into his review. `work` is its branch against its base; null when its folder isn't a git repo. */
+export function cantReview(issue: Pick<Issue, "key" | "status">, work: Work | null): string | null {
+  const { key, status } = issue
+  if (status === "canceled") return `${key} is canceled: there's nothing to review`
+  if (status === "done") return work?.exists && !work.commits ? `${key} is Done: its work is on ${work.base}` : `${key} is Done: more work is a follow-up issue, reviewed there`
+  if (!work) return `${key}'s folder isn't a git repo, so there's no diff to review`
+  if (!work.commits) return `${key} has nothing to review yet (no commits on ${work.branch}${work.exists ? ` that aren't on ${work.base}` : ""})`
+  if (status !== "progress" && status !== "review") return `${key} is in ${status === "todo" ? "Todo" : "Backlog"}: a review is for work In Progress or In Review`
+  return null
 }
 
 export type Verdict = { verdict: "approve" | "changes" | "unclear"; findings: string }

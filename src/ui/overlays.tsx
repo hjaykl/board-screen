@@ -173,7 +173,7 @@ const KEYS: { where: string; keys: [key: string, does: string][] }[] = [
     keys: [
       ["y", "copy its key and title (in a thread: a message)"],
       ["A", "assign an agent (it starts in Todo, once nothing blocks it)"],
-      ["R", "ask the reviewer"],
+      ["R", "ask the reviewer (In Progress or In Review, with commits)"],
       ["B", "what it waits on"],
       ["C", "new sub-issue"],
       ["< >", "move a column (never out of Done)"],

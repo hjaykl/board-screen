@@ -7,11 +7,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterFailure, APPROVED, approvedLabels, dropsOf, keepsApproval, RETRIES } from "../src/approval"
-import type { Issue, Reply } from "../src/model"
 import { enqueue } from "../src/requests"
 import { Runner } from "../src/runner"
-import type { Store } from "../src/store"
 import { ensure } from "../src/worktrees"
+import { FakeStore, project, task, type Labels } from "./fakes"
 
 test("an approval stands through a failed landing while a reviewer checks the fix, until it fails too often", () => {
   const at = (fails: number, o = {}) => afterFailure({ approved: true, agentReview: true, fails, ...o })
@@ -68,46 +67,23 @@ const resolve = () => {
   commit(wt, "a", "both\n")
 }
 
-type Labels = Record<string, string>
 const later = () => new Date(Date.now() + 1000).toISOString()
 const until = async (ok: () => boolean) => {
   for (let i = 0; i < 500 && !ok(); i++) await Bun.sleep(10)
   expect(ok()).toBe(true)
 }
 
-/** An issue in Jacob's review with its worker idle in block:w, and a runner over it. */
-function board(project: Labels = {}, extra: Labels = {}) {
-  const labels: Labels = { status: "review", review: "you", waiting: "you", agent: "claude", "rex.block": "block:w", branch: "issue-9", ...extra }
-  const settings: Labels = { test: "none", ...project }
-  const posted: { text: string; labels?: Labels }[] = []
+/** An issue in Jacob's review with its worker idle in block:w, in the project `p` (its root's labels:
+ *  its settings), and a runner over it. */
+function board(settings: Labels = {}, extra: Labels = {}) {
+  const store = new FakeStore([
+    project("1", "p", { test: "none", ...settings }),
+    task("9", { project: "p", status: "review", review: "you", waiting: "you", agent: "claude", "rex.block": "block:w", branch: "issue-9", ...extra }),
+  ])
   const sent: string[] = []
   const briefs: string[] = []
-  const dropped: string[] = []
-  const waited: boolean[] = [] // whether it waited for Jacob, after each write
-  let needs: string[] = []
   let answers: Labels = {}
   let rows: any[] = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
-  const toIssue = () =>
-    ({ id: "9", key: "DEV-9", team: { channel: "dev", key: "DEV", name: "Dev" }, title: "x", body: "", status: labels.status, project: "p", agent: "claude", parent: null, waitingYou: !!labels.waiting, waitingSince: null, review: labels.review ?? null, merging: !!labels.merge, needs: [], createdAt: "", version: 1 }) as unknown as Issue
-  const store = {
-    readError: null,
-    find: (id: string) => (id === "9" || id === "DEV-9" ? toIssue() : null),
-    issues: () => [toIssue()],
-    labelOf: (_id: string, k: string) => labels[k] ?? null,
-    projectLabel: (_slug: string | null, k: string) => settings[k] ?? null,
-    taskState: () => "ready",
-    openNeeds: () => needs,
-    keyOf: (id: string) => `DEV-${id}`,
-    completeTask: async () => {},
-    dropNeeds: async () => void (dropped.push(...needs), (needs = [])),
-    reply: async (_id: string, text: string, l?: Labels) => (posted.push({ text, labels: l }), { id: String(posted.length) }),
-    label: async (_id: string, set: Labels, unset: string[] = []) => {
-      Object.assign(labels, set)
-      for (const k of unset) delete labels[k]
-      waited.push(!!labels.waiting)
-    },
-    thread: async (): Promise<Reply[]> => posted.map((p, i) => ({ id: String(i), who: p.labels?.author ?? "jacob", agent: !!p.labels?.author, kind: p.labels?.kind ?? null, text: p.text, at: "", version: 1, labels: p.labels ?? {} })),
-  } as unknown as Store
   const runner = new Runner(store, { profiles: { claude: { agent: "claude" }, reviewer: { agent: "pi" } }, reviewer: "reviewer", repos: {}, cwd: repo }, state, root, {
     listAgents: async () => rows,
     answer: async (b) => answers[b] ?? "",
@@ -120,31 +96,46 @@ function board(project: Labels = {}, extra: Labels = {}) {
     rows = [{ block_id: "block:w", session_id: "s", state, agent: "claude", ...(state === "done" ? { since: later() } : {}) }]
     answers["block:w"] = reply
   }
+  let mark = 0
   return {
-    labels, settings, posted, sent, briefs, dropped, waited, runner, worker,
-    need: (ids: string[]) => void (needs = ids),
-    approvals: () => APPROVED.filter((k) => k in labels),
+    store, sent, briefs, runner, worker,
+    /** DEV-9's labels as they stand. */
+    get labels() {
+      return store.labels("9")
+    },
+    /** The replies posted on it, in order. */
+    get posted() {
+      return store.posted
+    },
+    /** Changes to the project's settings, as Jacob makes them. */
+    set: (change: Labels) => store.relabel("1", change),
+    /** It waits on these tasks (none of them held here, so open). */
+    need: (ids: string[]) => store.retask("9", { needs: ids, state: "waiting" }),
+    approvals: () => APPROVED.filter((k) => k in store.labels("9")),
+    /** From now on, whether any label the runner writes makes it wait for Jacob. */
+    watch: () => void (mark = store.labelled.length),
+    waited: () => store.labelled.slice(mark).some((w) => w.id === "9" && "waiting" in w.set),
     /** Jacob's `a`, and the landing it starts. */
     async approve(drop: string[] = []) {
       await runner.tick() // it sees the worker's pane
-      await runner.approve(toIssue(), repo, drop)
+      await runner.approve(store.issue("9"), repo, drop)
       await runner.landed()
     },
     /** The worker's turn (the one the merge error or the findings opened) ends with `issue ready`. */
     async handOff() {
-      enqueue({ kind: "ready", issue: "", block: "block:w", text: "Fixed it.", id: `h${posted.length}` }, state)
+      enqueue({ kind: "ready", issue: "", block: "block:w", text: "Fixed it.", id: `h${store.posted.length}` }, state)
       await runner.tick()
       worker("done")
       await runner.tick()
-      await until(() => !labels["turn.at"])
+      await until(() => !store.labels("9")["turn.at"])
     },
     /** The reviewer's turn ends with this verdict, and what follows settles. */
     async verdict(text: string) {
-      const block = labels["review.block"]!
+      const block = store.labels("9")["review.block"]!
       answers[block] = text
       rows = [rows[0], { block_id: block, session_id: "s", state: "done", since: later(), agent: "pi" }]
       await runner.tick()
-      await until(() => !labels["review.block"] && runner.idle())
+      await until(() => !store.labels("9")["review.block"] && runner.idle())
       await runner.landed()
       rows = [rows[0]]
     },
@@ -163,7 +154,7 @@ test("a conflict fix the reviewer passes merges on Jacob's first approval, witho
   expect(b.sent.at(-1)).toContain("when it passes it merges (Jacob's approval stands)")
 
   resolve()
-  b.waited.length = 0
+  b.watch()
   await b.handOff()
   expect(b.labels).toMatchObject({ review: "agent", "review.round": "1", approved: "jacob", "approved.at": at })
   expect(b.briefs[0]).toContain("Jacob already approved this work, but it didn't merge: ")
@@ -172,7 +163,7 @@ test("a conflict fix the reviewer passes merges on Jacob's first approval, witho
   expect(b.labels.status).toBe("done")
   expect(git(repo, "show", "main:a")).toBe("both")
   expect(b.approvals()).toEqual([])
-  expect(b.waited).not.toContain(true)
+  expect(b.waited()).toBe(false)
   const merged = b.posted.find((p) => p.labels?.kind === "merged")!
   expect(merged.labels).toMatchObject({ by: "jacob", stands: at })
   expect(merged.text).toMatch(/^\*\*Your approval from \d+ \w+ \d\d:\d\d stands and the reviewer passed the fix: merged\*\*: issue-9 rebased onto main/)
@@ -204,7 +195,7 @@ test("the landing waits for the worker's answer to the reviewer's note", async (
 
 test("an approval Jacob takes back while the landing waits lands nothing: it's in his review", async () => {
   const b = await passedWithNote()
-  for (const k of APPROVED) delete b.labels[k] // what the screen does on his message (src/watch.ts)
+  b.store.relabel("9", Object.fromEntries(APPROVED.map((k) => [k, undefined]))) // what the screen does on his message (src/watch.ts)
   await answered(b)
   expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
   expect(b.labels["review.by"]).toBeUndefined()
@@ -265,7 +256,7 @@ test("agent review turned off during the fix ends the approval at the hand-off",
   const b = board()
   await b.approve()
   expect(b.labels.approved).toBe("jacob")
-  b.settings["review.agent"] = "off"
+  b.set({ "review.agent": "off" })
   resolve()
   await b.handOff()
   expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
@@ -338,18 +329,19 @@ test("the needs he said to drop when he approved go when the fix lands", async (
   const b = board()
   b.need(["12"])
   await b.approve(["12"])
-  expect(b.dropped).toEqual([]) // nothing landed
+  expect(b.store.board.wrote("needs")).toEqual([]) // nothing landed
   resolve()
   await b.handOff()
   await b.verdict("VERDICT: approve")
   expect(b.labels.status).toBe("done")
-  expect(b.dropped).toEqual(["12"])
+  expect(b.store.board.wrote("needs")).toEqual([{ id: "9", needs: [] }])
+  expect(b.store.openNeeds("9")).toEqual([])
 })
 
 test("with the team stage turned on meanwhile, the passed fix goes to the team, not back to Jacob", async () => {
   const b = board()
   await b.approve()
-  b.settings["review.team"] = "pr"
+  b.set({ "review.team": "pr" })
   resolve()
   await b.handOff()
   await b.verdict("VERDICT: approve")

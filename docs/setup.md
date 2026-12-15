@@ -172,9 +172,14 @@ that knows the callers file's secrets. It leaves out what the lab's adds for Git
 | `bin/board-server status` | whether it answers, where it keeps the board |
 | `bin/board-server backup <folder>` | a consistent copy, while it runs |
 
-Why not a line of its own in Rex's config: everything that needs the board already goes through
-`bin/board-screen`, so this needs no change to the dotfiles, and a board kept in a Rex tab could be
-closed under the runner.
+Why not a line of its own in Rex's config: the screen and the runner, which must have the board, both
+go through `bin/board-screen`, so this needs no change to the dotfiles, and a board kept in a Rex tab
+could be closed under the runner.
+
+What doesn't start it: your own `bin/issue` commands (`list`, `show`, `move`, …) and `vb-as` talk to
+the board at its address and nothing more, so with the server stopped they fail with
+`ECONNREFUSED`. `bin/board-server start` is the fix. Setup, the runner's tab and the screen start it,
+so it's down only when stopped by hand (`bin/board-server stop`) with none of them started since.
 
 ## Where the board lives, and backups
 
@@ -205,3 +210,15 @@ server.log    what it said: started, crashed, started again
 `BOARD_SCREEN_CONFIG`, `VB_SETTINGS` and `BOARD_SERVER_DIR` move them, for trying setup against a
 scratch board beside a real one (with `BOARD_SCREEN_STATE`, `BOARD_RUNNER_SESSION` and `WT_ROOT` for
 the runner, and `--port` for one not in use).
+
+Opening the screen on a scratch board starts a runner for it by itself ([runner.md](runner.md)), and
+that leaves things outside the scratch folders: its pinned checkout is two git worktrees of this repo
+(`<state>/runner/a` and `b`), so the real repo gains worktree entries, and its tab is in Rex (the
+`BOARD_RUNNER_SESSION` session, made if there is none). While the screen is open it starts another
+runner when that one stops. To clear up, in this order:
+
+1. close the screen;
+2. stop the runner: its supervisor first (the `pid` in `<state>/runner.supervisor`), then the runner
+   (the pid in `<state>/runner.lock`), so nothing starts it again;
+3. close its tab if it's still open (or the session, if it was made for this);
+4. `git worktree prune` in this repo, once `<state>` is deleted.

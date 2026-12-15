@@ -45,6 +45,10 @@ runner landed it.
 - Never call `rex`, `git push`, the board or a real agent from a test. The runner takes its Rex
   calls as `RunnerDeps`: pass fakes there. Don't use `mock.module` on `src/agents.ts` or any other
   shared module: it replaces the module for every test file that runs after yours.
+- A test that needs the board uses `FakeStore` and the builders in `test/fakes.ts`, never a store of its
+  own behind a cast: it is the real `Store` over a board in memory, so it grows with `Store` and `Issue`.
+  When `Store` calls something new of the board, add it to `FakeBoard` and a test to `test/store.test.ts`,
+  which runs on the board's own code too.
 - Tests that need git make their own repo in a temporary folder (see `test/land.test.ts`).
 - No test may depend on the time of day or on how long something took. Two frame tests failed
   only in the hour after midnight.
@@ -88,7 +92,7 @@ needs something there, say so in your hand-off.
 | --- | --- | --- |
 | a rule (when something starts, ends, counts as stuck; where a verdict goes) | a pure module: `starting`, `turns`, `stuck`, `review`, `approval`, `resurrect`, `leftover`, `model` | that module's own test, with plain values |
 | words the runner posts or tells an agent | `notes.ts`, `review.ts`, `starting.ts`, `resurrect.ts`, `stuck.ts` (pure) | the same |
-| how the runner acts on a rule | `src/runner.ts`, calling the pure module | a runner test over a fake store and `RunnerDeps` |
+| how the runner acts on a rule | `src/runner.ts`, calling the pure module | a runner test over `FakeStore` (`test/fakes.ts`) and `RunnerDeps` |
 | a new request from the screen or `issue` | `Request` in `src/requests.ts`, `Runner.handle`, then `src/watch.ts` or `src/issue-main.ts` | `test/runner.test.ts`, `test/issue.test.ts` |
 | a new label or reply kind | where it is written, and the table in `docs/board.md` | |
 | a state file | `src/requests.ts` (a reader and a writer), and the list in `docs/architecture.md` | `test/start.test.ts` |

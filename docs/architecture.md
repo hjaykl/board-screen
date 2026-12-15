@@ -162,20 +162,29 @@ runner's imports to keep it true. So:
 
 ## Tests
 
-`bun test` (25 files) runs with no network, no Rex and none of your folders: `test/preload.ts`
+`bun test` (29 files) runs with no network, no Rex and none of your folders: `test/preload.ts`
 (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex` and `hunk-open` on the PATH that fail loudly. `src/guard.ts`
 makes a default path throw under test, so a test that forgets to pass a folder fails rather than
 writing to the live queue.
 
+A test that needs the board uses `test/fakes.ts`: `FakeStore` is the real `Store` over a board kept in
+memory (`FakeBoard`), so `toIssue` and every read and write run for real; it records the writes and can
+refuse one. Its builders (`task`, `project`, `message`; `issue`, `reply`) make the board's messages and
+the model's issues and replies. `store.test.ts` runs the same tests on `@vercel/board`'s own in-memory
+backend and on the fake, so a rule the fake gets wrong fails there.
+
 | Tests | Cover |
 | --- | --- |
 | `model`, `field`, `events`, `stuck`, `starting`, `resurrect`, `leftover`, `markdown` | the pure modules, directly |
+| `store.test.ts` | the store's reads and writes, completing a task, the live feed; and that the fake board keeps the board's rules |
+| `agents.test.ts` | an agent's session file and live steps, from transcripts as Claude Code and pi write them |
+| `issue-cli.test.ts` | `bin/issue` as a process, against a runner over the fake board |
 | `runner.test.ts` | turns, the queue, the lock, picking a Rex session |
-| `review.test.ts`, `hooks.test.ts`, `done.test.ts`, `issue.test.ts` | the runner end to end over a fake store and fake Rex (`RunnerDeps`): reviews; worktree setup; Done and clear-up; `issue thread|new` |
+| `review.test.ts`, `hooks.test.ts`, `done.test.ts`, `issue.test.ts` | the runner end to end over the fake board and fake Rex (`RunnerDeps`): reviews; worktree setup; Done and clear-up; `issue thread|new` |
 | `approval.test.ts` | an approval standing through a fix, the runner end to end with real git |
 | `land.test.ts`, `worktrees.test.ts` | landing and worktrees, with real git in temporary repos |
-| `start.test.ts`, `supervise.test.ts`, `update.test.ts` | starting the runner, the supervisor, self-update (real processes from `test/fixtures/`) |
+| `start.test.ts`, `supervise.test.ts`, `update.test.ts` | starting, stopping and restarting the runner and its tab, the supervisor, self-update (real processes from `test/fixtures/`, a fake `rex` that keeps what it was asked) |
 | `frames.test.tsx`, `field-frames.test.tsx`, `refused-frames.test.tsx`, `copy.test.tsx` | what the screen draws, as text frames; what it keeps when the board refuses a write; copying |
 | `deliver.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery, the Watcher, the isolation itself |
 

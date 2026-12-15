@@ -10,7 +10,7 @@ import { afterFailure, approvedLabels, dropsOf, keepsApproval, RETRIES } from ".
 import { enqueue } from "../src/requests"
 import { Runner } from "../src/runner"
 import { ensure } from "../src/worktrees"
-import { FakeStore, project, task, type Labels } from "./fakes"
+import { FakeStore, GIT_TIMEOUT, project, task, type Labels } from "./fakes"
 import { APPROVED_LABELS } from "../src/labels"
 
 test("an approval stands through a failed landing while a reviewer checks the fix, until it fails too often", () => {
@@ -260,7 +260,7 @@ test("changes the worker then fixes keep the approval; changes after the last ro
   const reviews = b.posted.filter((p) => p.labels?.kind === "review")
   expect(reviews.map((p) => [p.labels!.number, p.labels!.round])).toEqual([["1", "1"], ["2", "2"], ["3", "1"], ["4", "2"]])
   expect(reviews.at(-1)!.text).toStartWith("**Approved** (review 4)")
-})
+}, GIT_TIMEOUT)
 
 test("no clear verdict on the fix is Jacob's, and his approval no longer stands", async () => {
   const b = board()
@@ -328,7 +328,7 @@ test("landing that fails again more than twice ends the approval: it waits in Ja
   // His next `a` starts the count again.
   await b.approve()
   expect(b.labels).toMatchObject({ status: "progress", approved: "jacob", "approved.fails": "1" })
-})
+}, GIT_TIMEOUT)
 
 test("a review Jacob asks for (R) takes the approval back, so its verdict is his", async () => {
   const b = board()

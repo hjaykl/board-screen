@@ -396,3 +396,8 @@ export class FakeStore extends Store {
     return this.board.wrote("complete").map((w) => w.id)
   }
 }
+
+/** The time a test that runs git many times gets (DEV-12950): bun's 5s is plenty alone, but the
+ *  landing check runs the whole suite on the machine the agents load, and there three of these timed
+ *  out with nothing wrong. It only bounds a hang: no result depends on how long one took. */
+export const GIT_TIMEOUT = 30_000

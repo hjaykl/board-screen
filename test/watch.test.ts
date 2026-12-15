@@ -8,7 +8,7 @@ import { writeStatus } from "../src/requests"
 import { Runner } from "../src/runner"
 import { Actions, changesForWorker, questionForWorker } from "../src/actions"
 import { Watcher } from "../src/watch"
-import { FakeStore, message, project, task, type Labels } from "./fakes"
+import { FakeStore, GIT_TIMEOUT, message, project, task, type Labels } from "./fakes"
 
 /** DEV-15, waiting on DEV-12, with a watcher; `did`: what the watcher wrote on the board, in order. */
 function world(labels: Labels) {
@@ -198,7 +198,7 @@ test("approving nothing after the reviewer asked for changes asks first; real wo
   expect(await approving({ verdict: "changes", branch: "empty", prs: "on" })).toBeNull() // to a pull request, not Done
   expect(await approving({ verdict: "changes", branch: "empty", needs: ["12"] })).toEqual({ question: "DEV-15 still waits on DEV-12, there's nothing to land, and the reviewer asked for changes: Done anyway?", drop: ["12"] })
   expect(await approving({ branch: "worked", needs: ["12"] })).toEqual({ question: "DEV-15 still waits on DEV-12: approve and merge anyway?", drop: ["12"] })
-})
+}, GIT_TIMEOUT)
 
 // DEV-10120: a Done issue's answer is something to read: seeing it takes it out of Needs you.
 test("seeing a Done issue's answer clears waiting and says when; any other issue's turn stays his", async () => {

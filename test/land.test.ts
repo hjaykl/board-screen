@@ -304,8 +304,8 @@ test("a review row's facts: the summary's first line and the latest verdict", ()
     reply("2", "**Changes requested**", { author: "pi", kind: "review", verdict: "changes" }),
     reply("3", "**Approved**", { author: "pi", kind: "review", verdict: "approve" }),
   ]
-  expect(reviewFacts(replies)).toEqual({ summary: "Approve merges", verdict: "approve", reviewer: "pi" })
-  expect(reviewFacts([])).toEqual({ summary: null, verdict: null, reviewer: null })
+  expect(reviewFacts(replies)).toEqual({ handOff: "Approve merges", verdict: "approve", reviewer: "pi" })
+  expect(reviewFacts([])).toEqual({ handOff: null, verdict: null, reviewer: null })
 })
 
 test("gd says when Hunk's notes won't reach the issue's agent", () => {

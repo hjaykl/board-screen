@@ -18,7 +18,7 @@ import { firstLine, type Reply } from "./model"
 import { ROUNDS } from "./review"
 import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PUSHED, ROUND, STANDS, TO, WHY } from "./labels"
 
-export type Tone = "good" | "bad" | "warn" | "handoff"
+export type Tone = "good" | "bad" | "warn" | "handOff"
 
 export type ThreadItem =
   | { type: "message"; reply: Reply }
@@ -60,7 +60,7 @@ export function toItem(r: Reply): ThreadItem {
       return ev("?", `${r.who} gave no clear verdict${round}`, "warn", { label: "its reply", text: findings })
     }
     case KINDS.handOff:
-      return ev("◑", `${r.who}: ready for review`, "handoff", { label: "summary", text: r.text.trim() })
+      return ev("◑", `${r.who}: ready for review`, "handOff", { label: "summary", text: r.text.trim() })
     case KINDS.merged:
     case KINDS.mergedOld: {
       if (!l[INTO]) return ev("✓", firstLine(r.text), "good", { label: "details", text: rest(r.text) })

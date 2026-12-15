@@ -133,7 +133,7 @@ for (const [name, world] of Object.entries(boards))
       await w.store.reply(a, "three", { author: "pi" }, "k1")
       const r = w.store.replies(a)!
       expect(r.map((x) => x.text)).toEqual(["one", "two", "three"])
-      expect(r[0]).toMatchObject({ who: "claude", agent: true, summary: true })
+      expect(r[0]).toMatchObject({ who: "claude", agent: true, handOff: true })
       expect(r[1]!.agent).toBe(false)
       expect((await w.store.thread(a)).map((x) => x.text)).toEqual(["one", "two", "three"])
     })

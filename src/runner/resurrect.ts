@@ -16,7 +16,7 @@ import { message } from "./messages"
 import { checkout } from "./worktree"
 import { BACK, BRANCH, LEFTOVER, LEFTOVER_AT, RESUME, REX_BLOCK, SEEN, SENT_UPTO, STATUS, TURN, WAITING_LABELS } from "../labels"
 
-const CATCH_UP_FOR = 120_000 // how long a brought-back agent's pane may take to be listed, for what Jacob wrote meanwhile
+const CATCH_UP_FOR = 120_000 // how long a resurrected agent's pane may take to be listed, for what Jacob wrote meanwhile
 
 /** Brings back the issue's agent whose tab closed, in the same conversation: its resume command
  *  (label resume) in a new tab named after the issue, in the project's session and the issue's
@@ -27,14 +27,14 @@ export function resurrect(c: Ctx, issue: Issue, repo: string) {
   // DEV-828): that message goes to it once it's up (catchUp), not to a second one.
   // So does one written after it came back but before Rex lists its new pane.
   if (c.starts.has(issue.id) || c.catchUps.has(issue.id)) return void c.log(`${issue.key}'s agent is already coming back: what Jacob wrote meanwhile goes to it once it's up`)
-  const job = bringBack(c, issue, repo)
+  const job = resurrectAgent(c, issue, repo)
     .then(() => void c.catchUps.set(issue.id, Date.now()))
     .catch((err) => c.fail(`couldn't resurrect ${issue.key}'s agent: ${(err as Error).message}`))
     .finally(() => c.starts.delete(issue.id))
   c.starts.set(issue.id, job)
 }
 
-/** Sends each just-brought-back agent what Jacob wrote after its first message was made (while
+/** Sends each just-resurrected agent what Jacob wrote after its first message was made (while
  *  its worktree was set up and its tab opened): his replies after sent.upto, once its pane is
  *  listed, as a message he sent (a turn, sent.upto moved on). */
 export async function catchUp(c: Ctx, now = Date.now()) {
@@ -64,7 +64,7 @@ export async function catchUp(c: Ctx, now = Date.now()) {
   }
 }
 
-async function bringBack(c: Ctx, issue: Issue, repo: string) {
+async function resurrectAgent(c: Ctx, issue: Issue, repo: string) {
   const block = c.blockOf(issue)
   // Only a pane its agent still runs in is brought into view. One left at a shell (the agent
   // exited, or Rex restored the pane without it) gets the resume line typed in, below.

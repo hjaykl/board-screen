@@ -1,7 +1,7 @@
 // What a Done issue leaves behind, and when it goes (DEV-10120). Done's clear-up closes its agent's
 // tab and removes its worktree, but two cases used to keep them for good:
 //
-//   brought back  Jacob wrote to a Done issue, so its agent came back (label back, DEV-828). Its
+//   resurrected   Jacob wrote to a Done issue, so its agent came back (label back, DEV-828). Its
 //                 answer is something to read, not a turn to take: once he has seen it (label
 //                 seen.at, written by the screen) it leaves Needs you, and after a quiet while its
 //                 tab and worktree go too, since writing again brings them back anyway.
@@ -21,13 +21,13 @@
 
 import type { Issue, Status } from "./model"
 
-/** How long after Jacob was last there a brought-back agent's tab and worktree stay: he may ask
+/** How long after Jacob was last there a resurrected agent's tab and worktree stay: he may ask
  *  something more, or be looking at the tab (gt). */
 export const QUIET = 10 * 60_000
 /** How long before a clear-up that was refused is tried again. */
 export const RETRY_EVERY = 60_000
 
-/** A Done issue's brought-back agent answered, and Jacob hasn't seen it yet. */
+/** A Done issue's resurrected agent answered, and Jacob hasn't seen it yet. */
 export const answered = (i: Pick<Issue, "status" | "back" | "waitingYou">) => i.status === "done" && i.back && i.waitingYou
 
 export type LeftoverFacts = {
@@ -51,7 +51,7 @@ export type LeftoverFacts = {
 }
 
 /** Whether what a Done issue left behind may go now. Never under an agent at work or at a prompt,
- *  and a brought-back one's only once its answer was seen and it has been quiet for a while. A
+ *  and a resurrected one's only once its answer was seen and it has been quiet for a while. A
  *  canceled issue's goes as soon as the runner isn't at it, its agent at work or not. */
 export function mayClear(f: LeftoverFacts): boolean {
   if (f.status === "canceled") return (!!f.block || f.reviewer || f.leftover) && !f.busy && !f.shared

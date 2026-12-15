@@ -99,8 +99,8 @@ test("writing sends to a running agent, whatever the issue's status", () => {
 
 test("writing to a Done issue brings its agent back when there's a conversation, else only posts", () => {
   // Done's clear-up dropped rex.block: no block, and no question asked
-  expect(onWrite({ status: "done", block: null, running: false, resume: true })).toBe("revive")
-  expect(onWrite({ status: "done", block: "block:gone", running: false, resume: true })).toBe("revive")
+  expect(onWrite({ status: "done", block: null, running: false, resume: true })).toBe("resurrect")
+  expect(onWrite({ status: "done", block: "block:gone", running: false, resume: true })).toBe("resurrect")
   expect(onWrite({ status: "done", block: null, running: false, resume: false })).toBe("post")
 })
 

@@ -62,7 +62,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const [note, setNote] = useState<Note | null>(null)
   const [ask, setAsk] = useState<{ text: string; yes: () => void } | null>(null) // a yes/no question, in confirm mode
   const [slash, setSlash] = useState<{ raw: string; text: string; name: string } | null>(null) // an unlisted /command with words: command or post? in slash mode
-  const [revive, setRevive] = useState<{ id: string; text: string; resurrect: boolean } | null>(null) // resurrect or re-assign a stopped agent, in stopped mode
+  const [stoppedAsk, setStoppedAsk] = useState<{ id: string; text: string; resurrect: boolean } | null>(null) // resurrect or re-assign a stopped agent, in stopped mode
   const [frame, setFrame] = useState(0)
   const pending = useRef("") // the first key of gg, gt, gh, gb
   const field = useRef<TextareaRenderable>(null)
@@ -257,24 +257,24 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   }
   // A card in In Review shows the reviewer's latest verdict (src/events.ts), from its thread.
   const verdictOf = (i: Issue) => (i.status === "review" ? verdictMark(store.replies(i.id) ?? []) : null)
-  // A stuck agent's row says why (src/stuck.ts); one whose tab is gone, what bringing it back offers.
+  // A stuck agent's row says why (src/stuck.ts); one whose tab is gone, what resurrecting it offers.
   const reason = (n: NeedsYou) => (n.issue.stuck ? stuckText(n.issue.stuck, { turnAt: n.issue.turnAt, resurrect: watcher.choice(n.issue).resurrect }) : "")
   const review = async (i: Issue) => {
     if (noRepo(i, "be reviewed")) return
     if (await actions.review(i, cwdFor(i))) setNote({ text: askedNote(i.key, { name: config.reviewer, profile: config.profiles[config.reviewer]! }, i.agent ? (config.profiles[i.agent] ?? null) : null) })
   }
-  // A stopped agent (its tab closed) is brought back by writing to it: the question's r resurrects
+  // A stopped agent (its tab closed) is resurrected by writing to it: the question's r resurrects
   // the same conversation, A starts a new one. r is never a key of its own (it walks relation lines).
   const resurrect = (i: Issue) => {
     if (actions.resurrect(i, cwdFor(i)) === "queued") setNote({ text: `resurrecting ${i.key}'s ${i.agent ?? "agent"}` })
   }
   // Writing to a Done issue brought its agent back (DEV-828): the state line said it would.
-  const revived = (i: Issue) => setNote({ text: `bringing back ${i.agent ?? "its agent"} on ${i.key} with your message (it stays Done)` })
+  const resurrected = (i: Issue) => setNote({ text: `bringing back ${i.agent ?? "its agent"} on ${i.key} with your message (it stays Done)` })
   // Writing to a stopped agent: the message is on the board, and goes to whichever Jacob picks.
   const askStopped = (i: Issue) => {
     const c = watcher.choice(i)
     field.current?.blur()
-    setRevive({ id: i.id, text: stoppedQuestion(i.key, i.agent ?? "agent", c), resurrect: c.resurrect })
+    setStoppedAsk({ id: i.id, text: stoppedQuestion(i.key, i.agent ?? "agent", c), resurrect: c.resurrect })
     setMode("stopped")
   }
   const profiles = Object.keys(config.profiles)
@@ -383,7 +383,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
       setMode((m) => (m === "insert" ? "normal" : m))
     }
     if (r === "stopped") return askStopped(i)
-    if (r === "revived") return revived(i)
+    if (r === "resurrected") return resurrected(i)
     if (asked && was && store.labelOf(i.id, STATUS) === "progress") setNote({ text: `asked for changes on ${i.key}: back to In Progress${r === "sent" ? `, with ${i.agent ?? "its agent"}` : ""}` })
   }
   const editField = async () => {
@@ -501,8 +501,8 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const endConfirm = () => (setMode("normal"), setAsk(null))
   const endStopped = () => {
     setMode("normal")
-    setRevive(null)
-    return revive ? (byId.get(revive.id) ?? null) : null
+    setStoppedAsk(null)
+    return stoppedAsk ? (byId.get(stoppedAsk.id) ?? null) : null
   }
   // The slash question's answer: the field still holds the text, so any other key goes back to it.
   const endSlash = (then: (s: NonNullable<typeof slash>, i: Issue) => void) => {
@@ -510,7 +510,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     setMode("insert")
     if (slash && threadIssue) then(slash, threadIssue)
   }
-  const leftStopped = (i: Issue) => setNote({ text: `your message is on the board; ${revive!.resurrect ? "r resurrects" : "A re-assigns"} ${i.key}'s agent` })
+  const leftStopped = (i: Issue) => setNote({ text: `your message is on the board; ${stoppedAsk!.resurrect ? "r resurrects" : "A re-assigns"} ${i.key}'s agent` })
   const write = () => (setChanges(false), setMode("insert"))
   // gx: a link of the focused message, else of the newest message that has one; again, its next.
   const linkAt = useRef<{ id: string; at: number } | null>(null)
@@ -661,7 +661,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     slashKeep: () => endSlash(() => {}),
     resurrect: () => {
       const i = endStopped()
-      if (i) revive!.resurrect ? resurrect(i) : leftStopped(i)
+      if (i) stoppedAsk!.resurrect ? resurrect(i) : leftStopped(i)
     },
     reassign: () => {
       const i = endStopped()
@@ -762,8 +762,8 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
         <text fg={t.you} selectable={false}>{fit(`? ${ask.text}  ${hintLine("confirm")}`, width - 2)}</text>
       ) : mode === "slash" && slash ? (
         <text fg={t.you} selectable={false}>{fit(`? Send ${slash.name} … to ${threadIssue?.agent ?? "the agent"} as a command, or post it?  ${hintLine("slash")}`, width - 2)}</text>
-      ) : mode === "stopped" && revive ? (
-        <text fg={t.you} selectable={false}>{fit(`? ${revive.text}`, width - 2)}</text>
+      ) : mode === "stopped" && stoppedAsk ? (
+        <text fg={t.you} selectable={false}>{fit(`? ${stoppedAsk.text}`, width - 2)}</text>
       ) : (
         <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{noteText ? wrap(noteText, width - 2, footerH) : fit((mode === "insert" && !changes && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(view, mode, split, focusThread, changes, threadAt), width - 2)}</text>
       )}

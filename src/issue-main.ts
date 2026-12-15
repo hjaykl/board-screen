@@ -7,7 +7,7 @@
 //                                files an issue in this issue's team and project, labelled from=<it>,
 //                                in Backlog unless --status todo, noted in this issue's thread
 //   issue follow-up "what's left"
-//                                a Done issue's agent, brought back by Jacob writing to it, has work
+//                                a Done issue's agent, resurrected by Jacob writing to it, has work
 //                                that needs another landing (DEV-828): a follow-up issue linked to the
 //                                Done one, which this agent moves onto; it says where to work (the
 //                                first line is its title, the rest its text; `-` reads stdin)

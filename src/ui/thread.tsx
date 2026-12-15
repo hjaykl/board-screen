@@ -38,7 +38,7 @@ export function Thread(p: {
   diff: string | null
   store: Store
   live: Live | null
-  stopped?: Choice | null // its agent's tab closed: what bringing it back offers
+  stopped?: Choice | null // its agent's tab closed: what resurrecting it offers
   afterDone?: string | null // a Done issue whose agent isn't running: what writing to it does (DEV-828)
   reviewing: Live | null
   frame: number
@@ -214,7 +214,7 @@ export function Message({ id, who, agent, at, text, on }: { id: string; who: str
   )
 }
 
-const TONE: Record<Tone, string | undefined> = { good: t.working, bad: t.bad, warn: t.you, handoff: t.accent }
+const TONE: Record<Tone, string | undefined> = { good: t.working, bad: t.bad, warn: t.you, handOff: t.accent }
 
 /** An event in a thread (src/events.ts): one line in its own colour, `✓ you approved · merged into
  *  main (3 commits) · 20:05`, with its longer text folded under it: `▸ findings: …`, enter (once

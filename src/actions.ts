@@ -221,7 +221,7 @@ export class Actions {
   /** Jacob's message: onto the board, then (by the runner) to the issue's agent if it has one (as
    *  `agentText` when given: his words plus what his @mentions refer to). Writing during his review
    *  is a question: the issue stays In Review, waiting for him (DEV-830); requestChanges() is what
-   *  sends it back. Writing to a Done issue brings its agent back (DEV-828): "revived". When the
+   *  sends it back. Writing to a Done issue resurrects its agent (DEV-828): "resurrected". When the
    *  board doesn't take it, why (`refused`): the agent isn't told and nothing changes. Whatever he writes
    *  takes back an approval of his standing through a fix (src/approval.ts). `repo` is the issue's
    *  repo. */
@@ -262,7 +262,7 @@ export class Actions {
     // Its tab closed: the screen asks whether to resurrect it or re-assign it, and either gets this.
     if (what === "ask") return "stopped"
     // Done, its tab closed by the clear-up: it comes back, told so, with what he wrote (the runner).
-    if (what === "revive" && repo) return enqueue({ kind: "resurrect", issue: issue.id, repo }), "revived"
+    if (what === "resurrect" && repo) return enqueue({ kind: "resurrect", issue: issue.id, repo }), "resurrected"
     return null
   }
 
@@ -303,9 +303,9 @@ export class Actions {
 }
 
 /** What became of a message to an issue's agent: sent; its tab closed (the screen asks what to do);
- *  a Done issue's agent being brought back (DEV-828); the board didn't take it, and why, so nothing
+ *  a Done issue's agent being resurrected (DEV-828); the board didn't take it, and why, so nothing
  *  happened (DEV-10164); or nothing more (only posted). */
-export type Written = "sent" | "stopped" | "revived" | { refused: string } | null
+export type Written = "sent" | "stopped" | "resurrected" | { refused: string } | null
 
 /** What the worker gets of a question Jacob asks while he has its review: answer it, and leave the
  *  work as it is, since he hasn't asked for changes. */

@@ -96,7 +96,7 @@ export async function blockerWork(c: Ctx, issue: Issue): Promise<BlockerWork[]> 
     const b = c.store.find(id)
     try {
       const replies = await c.store.thread(id)
-      const summary = replies.findLast((r) => r.summary) ?? replies.findLast((r) => r.agent && r.kind === null && r.who !== "runner")
+      const summary = replies.findLast((r) => r.handOff) ?? replies.findLast((r) => r.agent && r.kind === null && r.who !== "runner")
       const landed = replies.findLast((r) => r.kind === KINDS.merged)
       const at = landed ? landedCommits(landed.text) : null
       const branch = c.store.labelOf(id, BRANCH)

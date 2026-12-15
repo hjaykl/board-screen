@@ -35,7 +35,7 @@ function fitMark(head: string, what: string, tail: string, shorts: string[], roo
   return { text: shorts.find((x) => Bun.stringWidth(x) <= room) ?? shorts[shorts.length - 1]!, bad: true }
 }
 
-export type ReviewRow = { summary: string | null; verdict: string | null; reviewer: string | null; diff: string | null }
+export type ReviewRow = { handOff: string | null; verdict: string | null; reviewer: string | null; diff: string | null }
 
 /** The screen's bottom line when it has something to say: a failure (✕, red) or a progress note
  *  (what was just done, neutral). */
@@ -120,7 +120,7 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, heig
               <text fg={whatC}>{pad(fit(what, whatW), whatW + 1)}</text>
               <text fg={t.dim} selectable={false}>{ago(n.since)}</text>
             </box>
-            {f ? <text height={1} fg={t.dim}>{" ".repeat(3 + keyW) + fit(f.summary ?? "(no summary: it reached review without issue ready)", w - 4 - keyW)}</text> : null}
+            {f ? <text height={1} fg={t.dim}>{" ".repeat(3 + keyW) + fit(f.handOff ?? "(no summary: it reached review without issue ready)", w - 4 - keyW)}</text> : null}
           </box>
         )
       },

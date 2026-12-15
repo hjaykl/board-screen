@@ -37,7 +37,7 @@ export type Issue = {
   parent: string | null
   waitingYou: boolean // the agent's turn ended: Jacob's move
   waitingSince: string | null
-  back: boolean // Done, and its agent was brought back by Jacob writing to it (label back, DEV-828): its answers are his to read
+  back: boolean // Done, and its agent was resurrected by Jacob writing to it (label back, DEV-828): its answers are his to read
   leftover: { why: string; at: string } | null // Done, but its clear-up was refused, and why (labels leftover, leftover.at; src/leftover.ts)
   review: string | null // its review stage (label review): agent (a reviewer has it), you, or team; handoff: cleared to land, once its agent's turn ends
   merging: boolean // approved, and the runner is landing it (label merge)
@@ -60,9 +60,9 @@ export type Project = {
   updateAt: string | null
 }
 
-// summary: the agent's handoff to review; verdict: a reviewer's (approve, changes, unclear), round
+// handOff: the agent's hand-off to review (kind=summary); verdict: a reviewer's (approve, changes, unclear), round
 // which review it was; labels: all of them, which an event line reads (src/events.ts)
-export type Reply = { id: string; who: string; agent: boolean; kind: string | null; text: string; at: string; version: number; summary?: boolean; verdict?: string; round?: number; labels?: Record<string, string> }
+export type Reply = { id: string; who: string; agent: boolean; kind: string | null; text: string; at: string; version: number; handOff?: boolean; verdict?: string; round?: number; labels?: Record<string, string> }
 
 const asStatus = (s: string | undefined): Status => ((STATUSES as readonly string[]).includes(s ?? "") ? (s as Status) : "todo")
 
@@ -125,7 +125,7 @@ export function toReply(m: MessageView): Reply | null {
   const l = m.labels ?? {}
   const agent = l[AUTHOR] ?? null
   const kind = l[KIND] ?? null
-  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, kind, text: m.text, at: m.createdAt, version: m.version, ...(kind === KINDS.handOff ? { summary: true } : {}), ...(kind === KINDS.review && l[VERDICT] ? { verdict: l[VERDICT] } : {}), ...(kind === KINDS.review && Number(l[ROUND]) ? { round: Number(l[ROUND]) } : {}), labels: m.labels ?? {} }
+  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, kind, text: m.text, at: m.createdAt, version: m.version, ...(kind === KINDS.handOff ? { handOff: true } : {}), ...(kind === KINDS.review && l[VERDICT] ? { verdict: l[VERDICT] } : {}), ...(kind === KINDS.review && Number(l[ROUND]) ? { round: Number(l[ROUND]) } : {}), labels: m.labels ?? {} }
 }
 
 /** Keep the newer of each message, by `version` (the board's guide: views arrive in any order). */
@@ -151,7 +151,7 @@ export type NeedsYou = { issue: Issue; kind: "reply" | "review" | "question" | "
 
 /** What waits for Jacob: an agent stopped at a question in its tab, a stuck agent (the runner's
  *  label, src/stuck.ts), an agent's turn that ended, or a review (not while a reviewer agent has it).
- *  Of a Done issue, only its brought-back agent's answer until he has seen it, and a clear-up that
+ *  Of a Done issue, only its resurrected agent's answer until he has seen it, and a clear-up that
  *  was refused until it goes (src/leftover.ts); of a canceled one, only that clear-up (DEV-10407).
  *  Oldest first. `blocked` is live (from Rex), never on the board. */
 export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; since: string }> = new Map()): NeedsYou[] {
@@ -159,7 +159,7 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
   for (const i of issues) {
     const q = blocked.get(i.id)
     if (q) out.push({ issue: i, kind: "question", since: q.since, msg: q.msg })
-    // A Done issue's brought-back agent answered (DEV-828): his to read; opening its thread is all it takes.
+    // A Done issue's resurrected agent answered (DEV-828): his to read; opening its thread is all it takes.
     else if (answered(i)) out.push({ issue: i, kind: "answer", since: i.waitingSince ?? i.createdAt })
     // Not while its agent is at it: he may have asked it to sort that out.
     else if ((i.status === "done" || i.status === "canceled") && i.leftover && !i.turnAt) out.push({ issue: i, kind: "leftover", since: i.leftover.at })
@@ -266,13 +266,12 @@ export const profileText = (p: Profile) => [p.agent, p.model, p.effort].filter(B
 /** A project setting that is on: its label set to anything but off/false/no. */
 export const isOn = (v: string | null) => v !== null && !/^(off|false|no|0)$/i.test(v.trim())
 
-/** What Jacob's review row shows of a review: the worker's summary (its first line), the
+/** What Jacob's review row shows of a review: the worker's hand-off (its first line), the
  *  reviewer's latest verdict. From the issue's thread, oldest first. */
-export function reviewFacts(replies: Reply[]): { summary: string | null; verdict: string | null; reviewer: string | null } {
-  const summary = replies.findLast((r) => r.summary)
+export function reviewFacts(replies: Reply[]): { handOff: string | null; verdict: string | null; reviewer: string | null } {
+  const handOff = replies.findLast((r) => r.handOff)
   const verdict = replies.findLast((r) => r.kind === KINDS.review)
-  const first = summary ? firstLine(summary.text) : null
-  return { summary: first, verdict: verdict ? (verdict.verdict ?? "unclear") : null, reviewer: verdict?.who ?? null }
+  return { handOff: handOff ? firstLine(handOff.text) : null, verdict: verdict ? (verdict.verdict ?? "unclear") : null, reviewer: verdict?.who ?? null }
 }
 
 /** The card's blocked mark: `⊘ DEV-12` for one open blocker, `⊘ 2` for several; none for a

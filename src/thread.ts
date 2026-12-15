@@ -5,7 +5,7 @@ import type { Issue, Reply } from "./model"
 
 /** What a reply is, besides its text: the agent's hand-off, a reviewer's verdict, a merge. */
 function what(r: Reply): string {
-  if (r.summary) return "hand-off"
+  if (r.handOff) return "hand-off"
   if (r.verdict) return `review: ${r.verdict}`
   return r.kind ?? ""
 }

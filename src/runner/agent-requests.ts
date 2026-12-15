@@ -124,7 +124,7 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
  *  turn open, a retry can't be told from a later hand-off in the same words, so only the key counts. */
 async function summaryPosted(c: Ctx, issue: Issue, turn: string | null, text: string): Promise<boolean> {
   if (turn === null) return false
-  return (await c.store.thread(issue.id)).some((r) => r.summary && r.labels?.[REPLY_TURN] === turn && r.text.trim() === text)
+  return (await c.store.thread(issue.id)).some((r) => r.handOff && r.labels?.[REPLY_TURN] === turn && r.text.trim() === text)
 }
 
 /** Where a handed-off issue goes from In Review. A hand-off that answers a review's findings is its
@@ -155,7 +155,7 @@ async function reviewedAlready(c: Ctx, issue: Issue): Promise<boolean> {
   return (await worktrees.tip(c.repoOf(issue), branch).catch(() => null)) === read
 }
 
-/** A Done issue's agent (brought back by Jacob writing to it) has work that needs another landing
+/** A Done issue's agent (resurrected by Jacob writing to it) has work that needs another landing
  *  (DEV-828): a follow-up issue, linked to the Done one (label follows), In Progress with the same
  *  agent, which moves onto it (its pane, conversation and turn), so its hand-off goes to review
  *  from there. It works on the Done issue's branch while that's there, else on its own, in a new
@@ -199,7 +199,7 @@ async function followUp(c: Ctx, req: Extract<Request, { kind: "followUp" }>): Pr
   const block = l(REX_BLOCK)
   // The agent and its open turn move over: its turn's reply goes on the follow-up's thread.
   await c.label(follow.id, { [BRANCH]: branch, ...(block ? { [REX_BLOCK]: block, [TURN]: l(TURN) ?? new Date().toISOString() } : {}) })
-  // The conversation is the follow-up's now: writing to the Done issue no longer brings it back.
+  // The conversation is the follow-up's now: writing to the Done issue no longer resurrects it.
   // Its pane and branch are the follow-up's too, so nothing of the Done one is left to clear up.
   await c.label(done.id, { [FOLLOWED]: follow.id }, [...(block ? [REX_BLOCK, TURN] : []), ...AFTER_DONE, ...WAITING_LABELS])
   await c.note(done, `Follow-up: ${follow.key}, ${title.replace(/\.+$/, "")}. ${done.agent ?? "Its agent"} carries on there.`, { [AUTHOR]: "runner", [KIND]: KINDS.followUp }, `follow-up-note:${req.id}`)

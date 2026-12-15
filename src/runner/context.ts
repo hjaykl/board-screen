@@ -102,7 +102,7 @@ export class Ctx {
   starts = new Map<string, Promise<void>>() // agents being started (worktree, setup, tab), by issue ID
   lastTab: Promise<unknown> = Promise.resolve() // the last agent's tab queued to open: one at a time (openTab)
   goneSince = new Map<string, number>() // issues whose agent's pane Rex no longer lists: since when (ms)
-  // Issues whose agent was just brought back: what Jacob wrote after its first message (while it
+  // Issues whose agent was just resurrected: what Jacob wrote after its first message (while it
   // came back) is sent once its pane is listed, or dropped after CATCH_UP_FOR. By issue ID: since when.
   catchUps = new Map<string, number>()
   sends = new Map<string, Promise<void>>() // the last message queued per agent pane: one at a time there

@@ -52,6 +52,7 @@ export function Thread(p: {
   onField: () => void
   relations: Relation[]
   relAt: number | null
+  relRows: number // the most lines its relations may take, so a message and the field keep theirs (DEV-12262)
   msgAt: number | null
   unfolded: Set<string>
   byId: Map<string, Issue>
@@ -119,7 +120,7 @@ export function Thread(p: {
         <span fg={state.c}>{stateS}</span>
         {approvedS ? <span fg={t.dim}>{approvedS}</span> : null}
       </text>
-      <Relations relations={p.relations} at={p.relAt} byId={p.byId} store={p.store} width={p.width} column={p.column} />
+      <Relations relations={p.relations} at={p.relAt} rows={p.relRows} byId={p.byId} store={p.store} width={p.width} column={p.column} />
       <box height={1} flexShrink={0} />
       <scrollbox ref={p.scroll} flexGrow={1} stickyScroll stickyStart="bottom">
         <Message id={issue.id} who="jacob" agent={false} at={issue.createdAt} text={issue.body || issue.title} on={p.msgAt === 0} />
@@ -165,16 +166,22 @@ export function Thread(p: {
 const RELATION: Record<Relation["kind"], string> = { parent: "  Part of", sub: "  Sub-issues", by: "⊘ Blocked by", blocks: "  Blocks" }
 
 /** Under a thread's header: the issue it is part of, its sub-issues, what it waits on ("Blocked by") and what waits on it ("Blocks"), one
- *  line each; r highlights one, enter opens it. Nothing when there are none. */
-function Relations(p: { relations: Relation[]; at: number | null; byId: Map<string, Issue>; store: Store; width: number; column: (i: Issue) => Status }) {
+ *  line each; r highlights one, enter opens it. Nothing when there are none. In at most `rows` lines: at 80×24 a split's
+ *  thread with 4 sub-issues showed no message (DEV-12262), so more than fit is a window around r's highlight and a `+N more`. */
+function Relations(p: { relations: Relation[]; at: number | null; rows: number; byId: Map<string, Issue>; store: Store; width: number; column: (i: Issue) => Status }) {
   if (!p.relations.length) return null
   const keyOf = (r: Relation) => p.byId.get(r.id)?.key ?? p.store.keyOf(r.id)
   const keyW = keyWidth(p.relations.map(keyOf))
+  const win = relationWindow(p.relations.length, p.at, p.rows)
+  const shown = p.relations.slice(win.start, win.end)
+  const hidden = p.relations.length - shown.length
+  if (!shown.length && !win.more) return null
   return (
     <box flexDirection="column" flexShrink={0}>
-      {p.relations.map((r, k) => {
+      {shown.map((r, j) => {
+        const k = win.start + j
         const on = p.at === k
-        const first = k === 0 || p.relations[k - 1]!.kind !== r.kind
+        const first = j === 0 || p.relations[k - 1]!.kind !== r.kind
         const label = first ? RELATION[r.kind] : ""
         const i = p.byId.get(r.id)
         const todo = i ? null : p.store.todo(r.id) // a to-do of Jacob's it waits on (DEV-160)
@@ -189,8 +196,26 @@ function Relations(p: { relations: Relation[]; at: number | null; byId: Map<stri
           </box>
         )
       })}
+      {win.more ? (
+        <box flexDirection="row" height={1}>
+          <text selectable={false}>{pad("", 15)}</text>
+          <text fg={t.dim} selectable={false}>{fit(`${shown.length ? `+${hidden} more` : `${hidden} related issues`} · r goes through them`, p.width - 17)}</text>
+        </box>
+      ) : null}
     </box>
   )
+}
+
+/** Which of `n` relation lines fit in `rows`: all, or as many as leave a line for `+N more`, around
+ *  the highlighted one (`at`). With no room at all, only a highlighted line shows, since r is looking
+ *  for it (DEV-12262). */
+export function relationWindow(n: number, at: number | null, rows: number): { start: number; end: number; more: boolean } {
+  if (n <= rows) return { start: 0, end: n, more: false }
+  if (rows <= 0) return at === null ? { start: 0, end: 0, more: false } : { start: at, end: at + 1, more: false }
+  const fits = rows - 1
+  if (fits === 0 && at !== null) return { start: at, end: at + 1, more: false }
+  const start = at === null ? 0 : Math.max(0, Math.min(n - fits, at - Math.floor((fits - 1) / 2)))
+  return { start, end: start + fits, more: true }
 }
 
 /** A message in a thread: who wrote it and when, then its Markdown. The ids are what copying

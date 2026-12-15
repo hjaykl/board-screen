@@ -176,6 +176,7 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
   }
   const colW = Math.floor((p.width - 2) / p.columns.length)
   const fits = Math.max(1, Math.floor((p.height - 2) / 3))
+  const tight = p.height < 4
   return (
     <box flexDirection="row">
       {p.columns.map((c) => {
@@ -186,7 +187,9 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
         return (
           <box key={c.status} width={colW} flexDirection="column" paddingRight={1}>
             <text fg={t.dim} selectable={false}>{`${c.icon} ${c.name}  ${c.count}`}</text>
-            <text fg={t.faint} selectable={false}>{from > 0 ? `  ↑ ${from} more` : ""}</text>
+            {/* At its fewest rows (the split's, 3) the head and a card's two lines take them all: the
+                line for ↑ and the gap under the card pushed the heads out (DEV-12262). */}
+            {tight ? null : <text fg={t.faint} selectable={false}>{from > 0 ? `  ↑ ${from} more` : ""}</text>}
             {shown.map((i) => {
               const on = p.selected?.id === i.id
               const { m, fold, ind, key } = cardOf(c, i)
@@ -194,7 +197,7 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
               const fw = Bun.stringWidth(fold)
               const kw = key === i.key ? keyW : keyW + 2
               return (
-                <box key={i.id} flexDirection="row" height={3} paddingLeft={ind}>
+                <box key={i.id} flexDirection="row" height={tight ? 2 : 3} paddingLeft={ind}>
                   <box flexDirection="column" height={2} backgroundColor={on ? t.selBg : undefined}>
                     <text fg={on ? t.accent : t.faint} selectable={false}>{on ? "▌\n▌" : " \n "}</text>
                   </box>

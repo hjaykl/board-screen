@@ -43,7 +43,8 @@ import { PROJECT, REPO, STATUS } from "../labels"
 
 /** The split's panes, in rows of the body (what the project's head, the filter row, search and the
  *  filter picker leave): the board's column heads and a card, and the thread's state line, a message
- *  and its field. At less, its panes drew over each other (DEV-10160). */
+ *  and its field. At less, its panes drew over each other (DEV-10160). A thread's relation lines take
+ *  only the rows left over beyond those (DEV-12262). */
 const BOARD_ROWS = 3
 const THREAD_ROWS = 8
 const SPLIT_ROWS = BOARD_ROWS + 1 + THREAD_ROWS
@@ -823,7 +824,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" ? NEW_ISSUE : mode === "log" ? LOG_FIELD : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : 0
   const bodyH = height - 1 - footerH - (head ? PROJECT_HEAD : 0) - (row ? 1 : 0) - overlayH
   // The open issue's thread: the whole body when zoomed, the lower half of the split.
-  const thread = (i: Issue) => (
+  const thread = (i: Issue, relRows: number) => (
     <Thread
       issue={i}
       column={(x) => columnOf(x, kids)}
@@ -844,6 +845,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
       onField={msg.sync}
       relations={relations}
       relAt={relAt}
+      relRows={relRows}
       msgAt={msgFocus}
       unfolded={focus.unfolded}
       byId={byId}
@@ -854,13 +856,15 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
   else if (view.kind === "home") body = <Home needs={needs} alerts={watcher.alerts} waited={waited} todos={shownTodos} todoCount={todos.yours.length} facts={facts} reason={reason} rows={rows} row={home.row} width={width} height={Math.max(0, bodyH - homeOverlayH)} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
-    body = thread(threadIssue)
+    body = thread(threadIssue, bodyH - THREAD_ROWS)
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
   else if (split && threadIssue) {
     // Too short for both (the terminal shrank, or search opened): the pane with the keys has the
     // body. The thread stays mounted under the board, so its field keeps a draft (DEV-10160).
     const both = focusThread || bodyH >= SPLIT_ROWS
-    const boardH = focusThread ? 1 : both ? Math.max(BOARD_ROWS, Math.min(Math.floor(bodyH / 2), bodyH - 1 - THREAD_ROWS)) : Math.max(0, bodyH - 1)
+    // The thread's relation lines come on top of its rows: the board gives way to them down to its
+    // own rows, and what is still short of room the thread caps (DEV-12262).
+    const boardH = focusThread ? 1 : both ? Math.max(BOARD_ROWS, Math.min(Math.floor(bodyH / 2), bodyH - 1 - THREAD_ROWS - relations.length)) : Math.max(0, bodyH - 1)
     body = (
       <box flexDirection="column" flexGrow={1}>
         <box height={boardH} flexShrink={0}>
@@ -875,7 +879,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
           <text fg={focusThread ? t.accent : t.faint} selectable={false}>{rule(threadIssue, width - 2, both ? "" : " · tab shows its thread")}</text>
         </box>
         <box flexDirection="column" flexGrow={1} visible={both}>
-          {thread(threadIssue)}
+          {thread(threadIssue, bodyH - boardH - 1 - THREAD_ROWS)}
         </box>
       </box>
     )

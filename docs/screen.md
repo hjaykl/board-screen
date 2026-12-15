@@ -104,6 +104,10 @@ message and its field. With fewer, `s` says so. When the body gets shorter than 
 open (the terminal shrank, search opened), the pane with the keys takes it all: the board, with the
 rule saying `tab shows its thread`, or the thread, whose draft stays either way. Its rule names the
 lower pane's issue (`─ DEV-3  Its title ───`), so moving the selection says what the thread below is.
+A thread's relation lines (Part of, Sub-issues, Blocked by, Blocks) come on top of those rows: the
+board gives up rows for them, down to its heads and a card, and past that the thread shows as many as
+leave a message and its field their rows, around `r`'s highlight, with `+N more · r goes through
+them` for the rest (DEV-12262). A zoomed thread caps them the same way.
 
 A note on the bottom line (`› approved DEV-12: merging`) goes after 5 seconds, so it doesn't outlive
 what it said; a failure (`✕ …`) stays until the next key, and one too long for the line takes two.

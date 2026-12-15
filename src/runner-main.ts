@@ -43,7 +43,7 @@ const runner = new Runner(store, config, undefined, undefined, { pane, ownsLock:
 // Moving to new code after a merge: only from its own checkout, never one started by hand elsewhere.
 const update = ownCheckout(dir, code) ? new SelfUpdate(runner, { code, dir, block: pane, log: (l) => console.log(`${new Date().toISOString()} ${l}`) }) : null
 const timer = update ? setInterval(() => void update.check(), 30000) : null
-if (takeover && trial) void closeOldTab(dir, trial)
+if (takeover && trial) void closeOldTab(dir, trial, code)
 
 await runner.run()
 if (timer) clearInterval(timer)

@@ -2,8 +2,10 @@
 // not from the main checkout, so a merge, or Jacob's work in progress there, can't change what it
 // runs. Two detached git worktrees of the repo, <state>/runner/a and <state>/runner/b, and a link
 // <state>/runner-checkout to the one in use. A new version is checked out in the other one and tried
-// there (src/update.ts); once it has taken over, the link moves to it. So the known-good one is never
-// touched while it runs, and the link always names a whole checkout.
+// there (src/update.ts); once it has taken over, the link moves to it (the old runner moves it, or the new one when the old
+// died mid-hand-over, DEV-10114). So the known-good one is never touched while it runs (a new version
+// never goes in the folder the runner runs from, whatever the link says), and the link always names a
+// whole checkout.
 //
 // Each has its own packages, from the repo's worktree hook (.board/worktree-setup: the main checkout's
 // node_modules linked when the lockfile is the same, else `npm ci`), set up again when the package
@@ -102,11 +104,32 @@ export async function ensurePinned(repo: string, dir: string): Promise<string> {
   return a
 }
 
-/** Checks out `sha` in the slot not in use, for a new version to be tried there. */
-export async function prepareNext(repo: string, dir: string, sha: string, setup = true): Promise<string> {
-  const now = pinned(dir)
+/** Checks out `sha` in the slot not in use, for a new version to be tried there. `code`: the checkout
+ *  the caller runs from (any checkout of the repo will do for git). The slot in use is the one `code`
+ *  is, whatever the link says, and only when `code` is neither slot, the one the link names: a link left
+ *  behind (an old runner that died mid-hand-over before moving it, DEV-10114) must not get the live
+ *  runner's own folder checked out under it. */
+export async function prepareNext(code: string, dir: string, sha: string, setup = true): Promise<string> {
   const [a, b] = slots(dir)
-  const next = now && realpathSync(now) === (existsSync(a) ? realpathSync(a) : a) ? b : a
-  await checkoutAt(repo, next, sha, dir, setup)
+  const real = (p: string | null) => {
+    try {
+      return p ? realpathSync(p) : null
+    } catch {
+      return null
+    }
+  }
+  const here = real(code)
+  const inUse = [a, b].find((s) => real(s) === here) ?? [a, b].find((s) => real(s) !== null && real(s) === pinned(dir))
+  const next = inUse === a ? b : a
+  await checkoutAt(code, next, sha, dir, setup)
   return next
+}
+
+/** Whether the link names `code`. */
+export const pinnedTo = (dir: string, code: string) => {
+  try {
+    return pinned(dir) === realpathSync(code)
+  } catch {
+    return false
+  }
 }

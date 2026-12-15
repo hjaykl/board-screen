@@ -11,8 +11,14 @@
 //   3. if the new one doesn't take the lock within START_WITHIN, exits, reports an error, or its
 //      heartbeat stops, the old one takes the lock back, stops it and closes its tab, and carries on.
 //      The failure goes to the merged issue's thread and Needs you ("the runner didn't move to
-//      3d0a45f: <why>"), and that commit isn't tried again (a later one is; `issue runner restart`
-//      forgets it).
+//      3d0a45f: <why>"), and that commit isn't tried again, nor a later one that changes nothing the
+//      runner loads from it (a docs-only merge on top, DEV-10114); one that does is tried, and `issue
+//      runner restart` forgets the failure. It leaves Needs you on its own once main no longer differs
+//      from the running code in what the runner loads (the bad commit reverted).
+//
+// If the old one dies after the new one took the lock, the new one is the runner: it writes `passed`
+// for itself and moves the link to its own checkout (closeOldTab, DEV-1278, DEV-10114). And a runner
+// that finds the link naming another checkout than its own, outside a hand-over, moves it back (keepPin).
 //
 // So a bad merge can't take the runner down: until the new one has proved itself, the old one is still
 // there, and it never runs code that's changing under it.
@@ -20,8 +26,8 @@
 import { readFileSync, realpathSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { closeTab } from "./agents"
-import { changedFiles, headOf, isAncestor, keysBetween, mainSha, pin, pinnedLink, prepareNext, slots } from "./checkout"
-import { alive, clearTrialError, readStatus, readTrialError, readUpdate, retakeLock, runnerPid, writeUpdate, type Update } from "./requests"
+import { changedFiles, headOf, isAncestor, keysBetween, mainSha, pin, pinnedLink, pinnedTo, prepareNext, slots } from "./checkout"
+import { alive, clearTrialError, clearUpdate, readStatus, readTrialError, readUpdate, retakeLock, runnerPid, writeUpdate, type Update } from "./requests"
 import { openRunnerTab } from "./start"
 
 /** What only the screen loads: a change to nothing else leaves the runner where it is. */
@@ -143,7 +149,7 @@ export type Updatable = {
 /** Watches main, and moves the runner to new code that touches it (the steps above). `code`: the
  *  checkout this runner runs from. */
 export class SelfUpdate {
-  private checked = new Map<string, boolean>() // main's commits already looked at: does it touch the runner
+  private checked = new Map<string, boolean>() // "from..to" already looked at: does it touch the runner
   private busy = false
   /** It handed over to the new version: this runner is done. */
   handedOver = false
@@ -153,8 +159,8 @@ export class SelfUpdate {
     private o: { code: string; dir: string; block?: string | null; log: (l: string) => void; prepare?: typeof prepareNext; start?: (code: string, env: Record<string, string>) => Promise<string | null>; trial?: Partial<TrialOpts> },
   ) {}
 
-  /** One look: moves to main when it's ahead, touches the runner, wasn't tried and failed, and the
-   *  runner is idle. */
+  /** One look: moves to main when it's ahead, touches the runner, isn't (in what the runner loads)
+   *  the code a failed try had, and the runner is idle. */
   async check(): Promise<void> {
     if (this.busy || this.handedOver || !this.runner.idle()) return
     this.busy = true
@@ -167,18 +173,48 @@ export class SelfUpdate {
     }
   }
 
+  /** Whether the change from..to touches what the runner loads; a commit git doesn't know counts as
+   *  a change. */
+  private async touches(from: string, to: string): Promise<boolean> {
+    const key = `${from}..${to}`
+    let t = this.checked.get(key)
+    if (t === undefined) {
+      t = await changedFiles(this.o.code, from, to).then(touchesRunner, () => true)
+      this.checked.set(key, t)
+    }
+    return t
+  }
+
+  /** The link names the checkout of the runner that holds the lock (DEV-10114): one whose old runner
+   *  died mid-hand-over, before moving it, would otherwise leave it on the old version, which gr, a
+   *  crash or Rex's config would then start. Not while this one is on trial or is the version a try
+   *  failed on: then the link stays on the old, known-good one. */
+  private keepPin(head: string, last: Update | null) {
+    const { code, dir } = this.o
+    if (pinnedTo(dir, code) || runnerPid(dir) !== process.pid) return
+    if (last?.to === head && last.phase !== "passed") return
+    pin(dir, code)
+    this.o.log(`the link to the runner's checkout named another one: it names ${code} again`)
+  }
+
   private async look() {
     const { code, dir } = this.o
-    const [head, main] = await Promise.all([headOf(code), mainSha(code)])
-    if (head === main || !(await isAncestor(code, head, main))) return // only ever forward
     const last = readUpdate(dir)
-    if (last?.phase === "failed" && last.to === main) return // tried; a later commit is tried again
-    let touches = this.checked.get(main)
-    if (touches === undefined) {
-      touches = touchesRunner(await changedFiles(code, head, main))
-      this.checked.set(main, touches)
+    if (last?.phase === "trying" && last.old !== process.pid && alive(last.old)) return // a hand-over under way
+    const [head, main] = await Promise.all([headOf(code), mainSha(code)])
+    this.keepPin(head, last)
+    if (!(await isAncestor(code, head, main))) return // only ever forward
+    if (head === main || !(await this.touches(head, main))) {
+      // Nothing to move to: a failed try (its commit reverted since) is over, so it leaves Needs you.
+      if (last?.phase === "failed") {
+        clearUpdate(dir)
+        this.o.log(`main no longer changes the runner past what it runs: the failed move to ${last.to.slice(0, 7)} is over`)
+      }
+      return
     }
-    if (!touches) return
+    // Tried and failed: not again, nor when main differs from that commit only in what the runner
+    // doesn't load (it would fail the same way, DEV-10114). A later runner change is tried.
+    if (last?.phase === "failed" && (last.to === main || !(await this.touches(last.to, main)))) return
     const short = main.slice(0, 7)
     this.o.log(`main moved to ${short}, which changes the runner: moving to it`)
     let next: string
@@ -213,8 +249,7 @@ export class SelfUpdate {
   }
 
   private async failed(head: string, main: string, why: string) {
-    const short = main.slice(0, 7)
-    this.o.log(`the runner didn't move to ${short}: ${why}`)
+    // updateFailed logs it, in the runner's error (DEV-10114: not twice).
     const keys = await keysBetween(this.o.code, head, main)
     const issue = await this.runner.updateFailed(main, why, keys).catch(() => null)
     const u = readUpdate(this.o.dir)
@@ -226,12 +261,15 @@ export class SelfUpdate {
 /** The new version, once its trial has passed: closes the old runner's tab when it has gone. If the old
  *  runner dies while still waiting on it (after it took the lock, so it carries on as the runner), it
  *  writes `passed` for itself (DEV-1278): nobody else will, and its supervisor would go on treating it
- *  as on trial. */
-export async function closeOldTab(dir: string, sha: string, close: (block: string) => Promise<unknown> = closeTab, until = Date.now() + 5 * 60000) {
+ *  as on trial. And it moves the link to its own checkout, `code` (DEV-10114), which the old one would
+ *  have done after `passed`: else the next update would check the new commit out in the folder this one
+ *  runs from, and anything starting a runner would start the old version. */
+export async function closeOldTab(dir: string, sha: string, code: string, close: (block: string) => Promise<unknown> = closeTab, until = Date.now() + 5 * 60000) {
   while (Date.now() < until) {
     const u = readUpdate(dir)
     if (u?.to !== sha || u.phase === "failed") return
     if (!alive(u.old)) {
+      if (ownCheckout(dir, code) && !pinnedTo(dir, code)) pin(dir, code)
       if (u.phase === "trying") writeUpdate({ ...u, phase: "passed", at: Date.now() }, dir)
       if (u.oldBlock) await close(u.oldBlock).catch(() => false)
       return

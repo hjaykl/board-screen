@@ -273,12 +273,82 @@ test("the new runner writes passed for itself when the old one died mid-hand-ove
   const dead = Bun.spawnSync([process.execPath, "-e", ""]).pid
   writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: dead, oldBlock: "block:old" }, dir)
   const closed: string[] = []
-  await closeOldTab(dir, "abc123", async (b) => void closed.push(b), Date.now() + 5000)
+  await closeOldTab(dir, "abc123", dir, async (b) => void closed.push(b), Date.now() + 5000)
   expect(readUpdate(dir)?.phase).toBe("passed")
   expect(closed).toEqual(["block:old"])
   // While the old one is alive and waiting, it's left alone.
   writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: process.pid, oldBlock: "block:old" }, dir)
-  await closeOldTab(dir, "abc123", async (b) => void closed.push(b), Date.now() + 50)
+  await closeOldTab(dir, "abc123", dir, async (b) => void closed.push(b), Date.now() + 50)
   expect(readUpdate(dir)?.phase).toBe("trying")
   expect(closed).toEqual(["block:old"])
+})
+
+const deadPid = () => Bun.spawnSync([process.execPath, "-e", ""]).pid
+
+test("the old one dying mid-hand-over: the new one moves the link to its own checkout, and the next version goes in the other (DEV-10114)", async () => {
+  const { r, dir, a, b } = await setUp()
+  const sha = commit(r, "src/runner.ts", "DEV-12: runner change")
+  expect(await prepareNext(a, dir, sha, false)).toBe(b)
+  writeUpdate({ to: sha, from: "000", phase: "trying", at: Date.now(), old: deadPid(), oldBlock: null }, dir)
+  await closeOldTab(dir, sha, b, async () => {}, Date.now() + 5000)
+  expect(pinned(dir)).toBe(b)
+  expect(readUpdate(dir)?.phase).toBe("passed")
+  expect(await prepareNext(b, dir, commit(r, "src/x.ts", "DEV-13"), false)).toBe(a)
+  expect(git(b, "rev-parse", "HEAD")).toBe(sha) // the running one untouched
+  // The old one died after writing passed but before moving the link: the same.
+  pin(dir, b)
+  const next = commit(r, "src/y.ts", "DEV-14")
+  await checkoutAt(r, a, next, dir, false)
+  writeUpdate({ to: next, from: sha, phase: "passed", at: Date.now(), old: deadPid(), oldBlock: null }, dir)
+  await closeOldTab(dir, next, a, async () => {}, Date.now() + 5000)
+  expect(pinned(dir)).toBe(a)
+})
+
+test("a new version never goes in the folder the runner runs from, whatever the link says (DEV-10114)", async () => {
+  const { r, dir, a, b } = await setUp()
+  const sha = commit(r, "src/runner.ts", "DEV-15")
+  await checkoutAt(r, b, sha, dir, false) // it runs from b; the link was left on a
+  expect(await prepareNext(b, dir, commit(r, "src/x.ts", "DEV-16"), false)).toBe(a)
+  expect(git(b, "rev-parse", "HEAD")).toBe(sha)
+})
+
+test("a runner holding the lock, outside a hand-over, moves a link left on the other checkout back to its own (DEV-10114)", async () => {
+  const { r, dir, a, b } = await setUp()
+  const sha = commit(r, "src/runner.ts", "DEV-17")
+  await checkoutAt(r, b, sha, dir, false)
+  const { r: runner } = fakeRunner()
+  const u = new SelfUpdate(runner, { code: b, dir, log: () => {}, prepare: async () => { throw new Error("not expected") } })
+  // On trial (the old one alive and waiting on it): the link stays on the known-good one.
+  const old = Bun.spawn(["sleep", "30"])
+  writeUpdate({ to: sha, from: "000", phase: "trying", at: Date.now(), old: old.pid, oldBlock: null }, dir)
+  expect(lock(dir)).toBe(true)
+  await u.check()
+  expect(pinned(dir)).toBe(a)
+  old.kill()
+  await old.exited
+  writeUpdate({ to: sha, from: "000", phase: "failed", at: Date.now(), old: 1, oldBlock: null, error: "boom" }, dir)
+  await u.check() // the version a try failed on: neither
+  expect(pinned(dir)).toBe(a)
+  writeUpdate({ to: sha, from: "000", phase: "passed", at: Date.now(), old: 1, oldBlock: null }, dir)
+  await u.check()
+  expect(pinned(dir)).toBe(b)
+  unlock(dir)
+})
+
+test("a failed move leaves Needs you once main no longer changes the runner past what it runs; a docs-only merge on top doesn't retry it (DEV-10114)", async () => {
+  const { r, dir, a } = await setUp()
+  const bad = commit(r, "src/runner.ts", "DEV-18: bad")
+  writeUpdate({ to: bad, from: "x", phase: "failed", at: Date.now(), old: 1, oldBlock: null, error: "boom" }, dir)
+  const { r: runner } = fakeRunner()
+  let prepared = 0
+  const u = new SelfUpdate(runner, { code: a, dir, log: () => {}, prepare: async () => (prepared++, a), start: async () => { throw new Error("no Rex") }, trial: fast })
+  commit(r, "README.md", "DEV-19: docs")
+  await u.check()
+  expect(prepared).toBe(0) // the same runner code as the failed try
+  expect(runnerAlerts(null, readUpdate(dir))).toHaveLength(1)
+  git(r, "revert", "--no-edit", bad)
+  await u.check()
+  expect(prepared).toBe(0)
+  expect(readUpdate(dir)).toBeNull()
+  expect(runnerAlerts(null, readUpdate(dir))).toEqual([])
 })

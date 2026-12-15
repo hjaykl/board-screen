@@ -56,7 +56,15 @@ in a new tab, on trial:
    trial), reports an error, or its heartbeat stops, the old one takes the lock back, stops it,
    closes its tab and carries on. The merged issue's thread says `The runner didn't move to 3d0a45f:
    <why>` (the issue named by the newest commit's subject), so does Needs you, and that commit isn't
-   tried again: the next one on `main` is, and `issue runner restart` forgets the failure.
+   tried again, nor a later one that changes nothing the runner loads from it (a docs-only merge on
+   top): the next runner change on `main` is, and `issue runner restart` forgets the failure. Once
+   `main` no longer differs from the running code in what the runner loads (the bad commit
+   reverted), the failure leaves Needs you on its own.
+
+If the old one dies after the new one took the lock, the new one is the runner: it writes `passed`
+for itself, moves the link to its own worktree and closes the old tab. A new version always goes in
+the worktree the runner isn't running from, whatever the link says, and a runner holding the lock
+outside a hand-over moves a link that names the other worktree back to its own.
 
 A runner started by hand from another checkout (`bin/board-screen src/runner-main.ts`) doesn't move
 itself. `issue runner restart` (`gr`) restarts it from the pinned checkout, as it is.

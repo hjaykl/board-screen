@@ -81,7 +81,7 @@ import { catchUp, doneBrief, doneWhere, followUpText, inPane, isShell, parseResu
 import { approvalNoteForWorker, cantReview, findingsForWorker, lastVerdict, next, parseVerdict, REVIEW_LABELS, reviewBrief, stageAfter, stagesOf, verdictText, type Stage, type Stages, type Verdict } from "./review"
 import type { Store } from "./store"
 import { ASKED, asks, goneFrom, STUCK, STUCK_AT, STUCK_MSG, stuckLabels, stuckNow, workingLimit } from "./stuck"
-import { judge, replyKey, TURN } from "./turns"
+import { judge, openedAt, replyKey, TURN } from "./turns"
 import * as worktrees from "./worktrees"
 
 const CATCH_UP_FOR = 120_000 // how long a brought-back agent's pane may take to be listed, for what Jacob wrote meanwhile
@@ -300,8 +300,8 @@ export class Runner {
       // The worker started on its own while Jacob has its review: his notes from Hunk (gd), or words
       // typed in its tab. That asks for changes, so the issue goes back to In Progress.
       const hisReview = issue.status === "review" && (issue.review === null || issue.review === "you") && !issue.merging && !this.merging.has(issue.id)
-      if (what === "start" && hisReview) void this.store.label(issue.id, { [TURN]: new Date(now).toISOString(), status: "progress" }, ["review", "review.fix", ...WAITING])
-      else if (what === "start") void this.store.label(issue.id, { [TURN]: new Date(now).toISOString() })
+      if (what === "start" && hisReview) void this.store.label(issue.id, { [TURN]: openedAt(row?.since, now), status: "progress" }, ["review", "review.fix", ...WAITING])
+      else if (what === "start") void this.store.label(issue.id, { [TURN]: openedAt(row?.since, now) })
       else if (what === "end") {
         this.posting.add(block)
         void this.finished(issue, block, row?.state ?? "gone", turnAt!).finally(() => this.posting.delete(block))

@@ -6,7 +6,7 @@ import { pickSession, sessionOf, type AgentRow } from "../src/agents"
 import { Undelivered } from "../src/deliver"
 import { done, enqueue, failing, FAILING_AFTER, lock, pending, readStatus, runnerPid, unlock } from "../src/requests"
 import { Runner } from "../src/runner"
-import { judge, replyKey } from "../src/turns"
+import { judge, openedAt, replyKey } from "../src/turns"
 import { FakeStore, message, project, task, type Labels } from "./fakes"
 import { toStart } from "../src/starting"
 
@@ -40,6 +40,15 @@ test("a turn that ended while the runner was down still ends when it comes back"
 test("a turn whose pane is gone ends after a grace period", () => {
   expect(judge({ turnAt: at, state: "gone", now: t + 5000 })).toBeNull()
   expect(judge({ turnAt: at, state: "gone", now: t + 16000 })).toBe("end")
+})
+
+test("a turn opened on seeing the agent work starts when Rex saw it start, not when the runner looked", () => {
+  expect(openedAt(after(-3000), t)).toBe(after(-3000))
+  expect(openedAt(undefined, t)).toBe(at)
+  expect(openedAt("not a time", t)).toBe(at)
+  expect(openedAt(after(5000), t)).toBe(at) // Rex's clock ahead of this one
+  // it finished during the look that saw it working: that done is after the turn's start, so it ends
+  expect(judge({ turnAt: openedAt(after(-3000), t), state: "done", since: after(-1000), now: t + 1000 })).toBe("end")
 })
 
 test("a turn's reply key is the same for the same turn", () => {

@@ -2,6 +2,8 @@ import { expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { AgentRow } from "../src/agents"
+import { Runner } from "../src/runner"
 import { changesForWorker, questionForWorker, Watcher } from "../src/watch"
 import { FakeStore, message, project, task, type Labels } from "./fakes"
 
@@ -203,4 +205,31 @@ test("writing again to a Done issue's agent counts as being there, so its tab do
   expect(await watcher.message(issue, "and the tests?")).toBe("sent")
   expect(did()[1]).toMatch(/^label: {"seen\.at":/)
   expect(sent()).toEqual(["and the tests?"])
+})
+
+// The runner and the screen over one board: a turn that ends leaves the issue not working. The case
+// is an agent that finished while the runner was listing the agents (Rex still said working when it
+// looked): its turn used to be dated after that done, so it never ended (DEV-260).
+test("a turn that ends leaves the issue not working", async () => {
+  const store = new FakeStore([task("9", { status: "progress", agent: "claude", "rex.block": "block:w" })])
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+  // What the look that saw it working read: working since 5s ago. It finished 2s ago, during that look.
+  let rows: AgentRow[] = [{ block_id: "block:w", session_id: "s", state: "working", since: ago(5000), agent: "claude" }]
+  const runner = new Runner(store, { profiles: {}, reviewer: "reviewer", repos: {}, cwd: tmpdir() }, mkdtempSync(join(tmpdir(), "runner-state-")), undefined, {
+    listAgents: async () => rows,
+    answer: async () => "Done: the fix is in.",
+  })
+  const watcher = new Watcher(store)
+  const see = () => ((watcher as unknown as { rows: Map<string, AgentRow> }).rows = new Map(rows.map((r) => [r.block_id, r])))
+  await runner.tick()
+  see()
+  expect(watcher.working().has("9")).toBe(true)
+  rows = [{ block_id: "block:w", session_id: "s", state: "done", since: ago(2000), agent: "claude" }]
+  await runner.tick()
+  for (let i = 0; i < 200 && store.labels("9")["turn.at"]; i++) await Bun.sleep(5)
+  see()
+  expect(store.posted.map((p) => p.text)).toEqual(["Done: the fix is in."])
+  expect(store.issue("9").waitingYou).toBe(true)
+  expect(watcher.live(store.issue("9"))?.state).toBe("done")
+  expect(watcher.working().has("9")).toBe(false)
 })

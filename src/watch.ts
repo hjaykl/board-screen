@@ -158,9 +158,8 @@ export class Watcher {
   }
 
   private async tick() {
-    const kept = this.keepRunner() // beside listing the agents, and drawn with it
+    void this.keepRunner() // not awaited: a slow `ps` mustn't hold back the look's rows (DEV-11109)
     await this.look()
-    await kept
   }
 
   /** Lists the agent panes and takes them in (see). A listing that fails is said on the top line
@@ -193,9 +192,10 @@ export class Watcher {
     this.changed()
   }
 
-  /** Reads the runner's heartbeat, and starts it when none is running (unless another starter, such
-   *  as Rex's config, just did). The lock's check asks `ps` without blocking the screen, and a look
-   *  starts none while the last one's is still out, so a `ps` that hangs doesn't pile up (DEV-11109). */
+  /** Checks the runner's lock, then keepRunnerWith its answer, and draws again if that changed what
+   *  the screen shows. The check asks `ps` without blocking the screen, beside the look's listing of
+   *  the agents, and a look starts none while the last one's is still out, so a `ps` that hangs
+   *  doesn't pile up (DEV-11109). */
   private async keepRunner() {
     if (this.checking) return
     this.checking = true
@@ -205,6 +205,15 @@ export class Watcher {
     } finally {
       this.checking = false
     }
+    const shown = () => JSON.stringify([this.runner, this.runnerFailing, this.runnerSince, this.alerts, this.error])
+    const before = shown()
+    this.keepRunnerWith(pid)
+    if (shown() !== before) this.changed()
+  }
+
+  /** Reads the runner's heartbeat, and starts it when none is running (`pid` null; unless another
+   *  starter, such as Rex's config, just did). */
+  private keepRunnerWith(pid: number | null) {
     const s = readStatus()
     if (s?.error && s.errorAt) this.runnerError = { text: s.error, at: s.errorAt }
     const down = pid === null ? readDown() : null

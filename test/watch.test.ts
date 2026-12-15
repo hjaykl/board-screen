@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AgentRow } from "../src/agents"
@@ -301,4 +302,50 @@ test("a message whose labels are refused still reaches the agent, and the screen
   expect(sent()).toHaveLength(1)
   expect(store.labels("15").status).toBe("review")
   expect(watcher.error).toBe("your message is on the board, but DEV-15's labels didn't change: not now")
+})
+
+// DEV-11109: the look asks `ps` about the runner's lock without waiting on it. A `ps` that hangs holds
+// back neither the agents' rows nor later looks, later looks start no second `ps` meanwhile, and its
+// answer, when it comes, is drawn without putting back older rows.
+test("a look's rows don't wait on a slow check of the runner's lock, and one check is out at a time", async () => {
+  const state = mkdtempSync(join(tmpdir(), "board-screen-test-"))
+  const bin = mkdtempSync(join(tmpdir(), "slow-ps-"))
+  const ps = execFileSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).trim()
+  // ps waits for `go`, after logging that it was asked.
+  writeFileSync(join(bin, "ps"), `#!/bin/sh\necho asked >> ${bin}/ps.log\nwhile [ ! -f ${bin}/go ]; do sleep 0.02; done\nexec ${ps} "$@"\n`)
+  chmodSync(join(bin, "ps"), 0o755)
+  let listed: AgentRow[] = []
+  const rows = (block: string) => void (listed = [{ block_id: block, session_id: "s", state: "idle", agent: "claude" }])
+  const runner = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)"])
+  const saved = { path: process.env.PATH, state: process.env.BOARD_SCREEN_STATE }
+  try {
+    process.env.BOARD_SCREEN_STATE = state
+    process.env.PATH = `${bin}:${saved.path}`
+    writeFileSync(join(state, "runner.lock"), String(runner.pid))
+    const watcher = new Watcher(new FakeStore([]), { listAgents: async () => listed })
+    const tick = () => watcher["tick"]()
+    let drawn = 0
+    watcher.subscribe(() => drawn++)
+    rows("a")
+    await tick() // its ps still waits
+    for (let i = 0; i < 250 && !existsSync(join(bin, "ps.log")); i++) await Bun.sleep(20) // once it has started
+    expect(watcher.listed("a")).toBe(true)
+    expect(watcher.runner).toBe("starting")
+    rows("b")
+    await tick()
+    expect(watcher.listed("b")).toBe(true)
+    expect(readFileSync(join(bin, "ps.log"), "utf8")).toBe("asked\n") // the second look asked no ps
+    const before = drawn
+    writeFileSync(join(bin, "go"), "")
+    for (let i = 0; i < 250 && watcher.runner !== "running"; i++) await Bun.sleep(20)
+    expect(watcher.runner).toBe("running")
+    expect(drawn).toBeGreaterThan(before) // drawn when its answer came, not at the next look
+    expect(watcher.listed("b")).toBe(true) // the first look's rows weren't put back
+    expect(watcher.listed("a")).toBe(false)
+  } finally {
+    writeFileSync(join(bin, "go"), "") // a ps still waiting ends
+    process.env.PATH = saved.path
+    process.env.BOARD_SCREEN_STATE = saved.state
+    runner.kill("SIGKILL")
+  }
 })

@@ -161,11 +161,12 @@ export function processInfo(pid: number, now = Date.now()): ProcessInfo | null |
  *  hangs would freeze it for up to PS_TIMEOUT (DEV-11109). */
 export function processInfoAsync(pid: number): Promise<ProcessInfo | null | undefined> {
   if (pid === process.pid) return Promise.resolve(selfInfo())
+  const now = Date.now() // before ps, as processInfo: a late answer mustn't make the process seem younger
   return new Promise((resolve) => {
     execFile("ps", psArgs(pid), { encoding: "utf8", timeout: PS_TIMEOUT }, (err, stdout) => {
       // A number is ps's exit status (no such process); anything else is ps not running or killed.
       if (err && typeof err.code !== "number") return resolve(undefined)
-      resolve(fromPs(!err, stdout ?? "", Date.now()))
+      resolve(fromPs(!err, stdout ?? "", now))
     })
   })
 }

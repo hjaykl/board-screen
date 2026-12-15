@@ -564,6 +564,26 @@ test("the screen's check of the lock, which doesn't block, answers as runnerPid 
   }
 })
 
+// A `ps` that answers late (a loaded machine, a busy screen) still sees the runner's start as it was
+// when it ran: the clock is read before asking it, as processInfo does (DEV-11109 review 1).
+test("a late ps doesn't make the lock's runner seem younger than its lock", async () => {
+  const dir = fresh()
+  const bin = mkdtempSync(join(tmpdir(), "late-ps-"))
+  const ps = execFileSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).trim()
+  writeFileSync(join(bin, "ps"), `#!/bin/sh\nout=$(${ps} "$@")\ncode=$?\nsleep 3\nprintf '%s\\n' "$out"\nexit $code\n`)
+  chmodSync(join(bin, "ps"), 0o755)
+  const runner = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)"])
+  const path = process.env.PATH
+  try {
+    writeFileSync(join(dir, "runner.lock"), String(runner.pid))
+    process.env.PATH = `${bin}:${path}`
+    expect(await runnerPidAsync(dir)).toBe(runner.pid)
+  } finally {
+    process.env.PATH = path
+    runner.kill("SIGKILL")
+  }
+}, 10000)
+
 // Two starters finding the same stale lock: only the one that makes runner.lock.break replaces it, so
 // they can't both remove it and both believe they hold the lock (DEV-1359).
 test("a stale lock is taken over only by the starter holding the breaker; a dead starter's breaker expires", () => {

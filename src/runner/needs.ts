@@ -9,7 +9,7 @@ import { andList, type Issue } from "../model"
 import { whyOf } from "../writes"
 import { ISSUE_CLI, waitsForYou, type Ctx } from "./context"
 import { toAgent } from "./messages"
-import { AUTHOR, KIND, KINDS, TURN, WAITING, WAITING_AT, WAITING_LABELS, WAITINGS } from "../labels"
+import { AUTHOR, KIND, KINDS, STATUS, TURN, WAITING, WAITING_AT, WAITING_LABELS, WAITINGS } from "../labels"
 
 /** The words the agent gets: what landed, and what to do now. */
 export function landedText(key: string, landed: string[], cli: string): string {
@@ -19,19 +19,23 @@ export function landedText(key: string, landed: string[], cli: string): string {
 
 /** A look's step: each issue waiting on its needs whose needs have completed. Its agent, there and not
  *  working, is told; with no agent there (its tab gone) the stuck rules bring it to Jacob. Still
- *  waiting on something only Jacob can move (his to-do, a canceled issue), it's his. */
+ *  waiting on something only Jacob can move (his to-do, a canceled issue), or with none of its needs
+ *  landed (he dropped them), it's his. Out of In Progress (he moved it), it waits on nothing. */
 export function needsLanded(c: Ctx) {
   for (const issue of c.store.issues()) {
     if (c.store.labelOf(issue.id, WAITING) !== WAITINGS.needs || c.nudging.has(issue.id)) continue
     if (c.store.labelOf(issue.id, TURN) !== null) continue // a turn open says whose move it is when it ends
+    // Moved on by Jacob (out of In Progress): it doesn't wait on anything for him now.
+    if (c.store.labelOf(issue.id, STATUS) !== "progress") {
+      quietly(c, issue, {}, `${issue.key} no longer waits on what it needs`)
+      continue
+    }
     const open = c.store.openNeeds(issue.id)
     const issues = open.filter((n) => c.store.find(n) && c.store.taskState(n) !== "canceled" && !c.store.todo(n))
     if (issues.length) continue
-    if (open.length) {
-      c.nudging.add(issue.id)
-      void c.label(issue.id, waitsForYou(), [])
-        .catch((err) => c.fail(`${issue.key} waits only on you now, but the board wasn't told: ${whyOf(err)}`))
-        .finally(() => c.nudging.delete(issue.id))
+    // Waiting only on him now, or he dropped what it waited on (nothing it needed has landed): his.
+    if (open.length || !c.store.needsOf(issue.id).some((n) => c.store.taskState(n) === "completed")) {
+      quietly(c, issue, waitsForYou(), `${issue.key} waits on you now`)
       continue
     }
     const block = c.blockOf(issue)
@@ -56,7 +60,9 @@ async function tell(c: Ctx, issue: Issue, block: string) {
     await toAgent(c, block, landedText(issue.key, landed, ISSUE_CLI))
   } catch (err) {
     c.fail(`couldn't tell ${issue.key}'s agent that what it waited on landed: ${whyOf(err)}`)
-    await c.label(issue.id, waitsForYou(), [])
+    // Only with no turn open: a message of Jacob's sent while this waited behind a draft opened one,
+    // and Jacob's move never stands beside an open turn.
+    if (c.store.labelOf(issue.id, TURN) === null) await c.label(issue.id, waitsForYou(), [])
     await c.note(issue, `${andList(landed)} landed, but ${agent} couldn't be told: ${whyOf(err)}. Write to it to carry on.`, { [AUTHOR]: "runner", [KIND]: KINDS.needLanded }, `need-landed:${issue.id}:${since}:failed`)
     return
   }
@@ -65,10 +71,19 @@ async function tell(c: Ctx, issue: Issue, block: string) {
   await c.note(issue, `${andList(landed)} landed: ${agent} was told to carry on.`, { [AUTHOR]: "runner", [KIND]: KINDS.needLanded }, `need-landed:${issue.id}:${since}`)
 }
 
+/** Writes `set` over its waiting=needs (gone when `set` has no waiting of its own), once at a time. */
+function quietly(c: Ctx, issue: Issue, set: Record<string, string>, what: string) {
+  c.nudging.add(issue.id)
+  void c
+    .label(issue.id, set, WAITING_LABELS.filter((k) => !(k in set)))
+    .catch((err) => c.fail(`${what}, but the board wasn't told: ${whyOf(err)}`))
+    .finally(() => c.nudging.delete(issue.id))
+}
+
 /** What landed of the issue's needs (all completed by now): those done since it began to wait
- *  (`since`, its waiting.at), else all of them. */
+ *  (`since`, its waiting.at), else all that completed. */
 function landedSince(c: Ctx, issue: Issue, since: string): string[] {
-  const needs = c.store.needsOf(issue.id).map((n) => c.store.find(n))
+  const needs = c.store.needsOf(issue.id).filter((n) => c.store.taskState(n) === "completed").map((n) => c.store.find(n))
   const late = needs.filter((n) => n?.doneAt && n.doneAt >= since)
   const keys = (late.length ? late : needs).flatMap((n) => (n ? [n.key] : []))
   return keys.length ? keys : ["What it waited on"]

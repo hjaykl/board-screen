@@ -3,20 +3,20 @@
 // the agent's final reply is posted to the issue's thread (labelled author=<profile>, keyed by the
 // turn, so a restarted runner posts it once) and the issue is marked waiting=you, unless the turn was
 // the lead's or ended waiting on another issue (DEV-14988, src/turns.ts turnEnd). A turn opening takes
-// waiting=you away. It also keeps each
+// waiting=you away, unless the lead started it: that turn changes nothing of Jacob's. It also keeps each
 // running agent's resume record on its issue (DEV-96), since Rex forgets it with the pane.
 
 import { hisReview, type Issue } from "../model"
 import { resumeCommand, resumeLabel } from "../resurrect"
 import { asks } from "../stuck"
-import { forJacob, fromLead, judge, openedAt, replyKey, turnEnd, type NeedKind } from "../turns"
+import { forJacob, fromLead, judge, openedAt, replyKey, turnEnd, type Need } from "../turns"
 import { onStart, parseMark, withBack } from "../undelivered"
 import { forGood, whyOf } from "../writes"
 import { refusal, waitsForYou, waitsOnNeeds, type Ctx } from "./context"
 import { landAgain, landWaiting } from "./landing"
 import { tookBack } from "./late"
 import { giveBack, opening } from "./pr"
-import { ASKED, AUTHOR, PR_OPENING, PR_TEXT, RESUME, REVIEW, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS, type Label } from "../labels"
+import { ASKED, AUTHOR, PR_OPENING, PR_TEXT, RESUME, REVIEW, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS, type Label, MERGE_RETRY_LABELS, MERGE_TURN, TURN_JACOB, WAITING, WAITINGS } from "../labels"
 
 /** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
  *  once the pane closes, and that's when it's needed (DEV-96). */
@@ -72,15 +72,19 @@ export function turns(c: Ctx, now = Date.now()) {
     // his message or a reviewer's note in his review isn't him asking for changes: it stays his.
     const { back, delivered, taken } = what === "start" ? onStart(parseMark(c.store.labelOf(issue.id, UNDELIVERED)), (k) => c.store.labelOf(issue.id, k), openedAt(row?.since, now)) : { back: null, delivered: false, taken: null }
     const told = taken && taken.what !== "unpasted" ? () => tookBack(c, issue, taken, "its agent started work on it", false) : undefined
-    if (what === "start" && his && !delivered) {
+    // A turn the lead started (its prompt, from the transcript, starts [lead]) changes nothing of
+    // Jacob's (DEV-14988): an issue in his review stays there, and a question of the worker's he hasn't
+    // answered (waiting=you), or what it waits on (waiting=needs), stays as it was.
+    const lead = what === "start" && !!row && fromLead(c.deps.prompt(row))
+    if (what === "start" && his && !delivered && !lead) {
       const w = withBack({ [TURN]: openedAt(row?.since, now), [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, REVIEW_DUE, ...WAITING_LABELS], back)
       c.mark(issue, opens, opening, w.set, w.unset, told)
     } else if (what === "start") {
-      // A turn opening is never Jacob's move (DEV-14988): his typing in its tab answered him, the lead
-      // asked it something, or a message called undelivered arrived after the turn before it had
-      // ended. The turn's end says whose move it is next. In his review (answering his message or a
-      // reviewer's note there) the review is still his, so its waiting=you stays.
-      const w = withBack({ [TURN]: openedAt(row?.since, now) }, his ? [] : [...WAITING_LABELS], back)
+      // Otherwise a turn opening is never Jacob's move (DEV-14988): his typing in its tab answered
+      // him, or a message called undelivered arrived after the turn before it had ended. The turn's
+      // end says whose move it is next. In his review (answering his message or a reviewer's note
+      // there) the review is still his, so its waiting=you stays.
+      const w = withBack({ [TURN]: openedAt(row?.since, now) }, his || lead ? [] : [...WAITING_LABELS], back)
       c.mark(issue, opens, opening, w.set, w.unset, told)
     }
     else if (what === "end" && !c.refused.has(key)) {
@@ -138,27 +142,35 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   // The answer to a reviewer's approval note (DEV-10407): in the thread, but nothing new for
   // Jacob. The issue waits for him as it did (his review), not as for a reply.
   if (c.store.labelOf(issue.id, TURN_NOTE) === turnAt) return c.store.label(issue.id, {}, [TURN, TURN_NOTE])
-  const off = [TURN, ...(c.store.labelOf(issue.id, TURN_NOTE) !== null ? [TURN_NOTE] : [])]
+  const has = (k: Label) => c.store.labelOf(issue.id, k) !== null
+  const off: Label[] = [TURN, ...([TURN_NOTE, TURN_JACOB] as const).filter(has)]
   const row = c.rows.get(block)
   const lead = fromLead(row ? c.deps.prompt(row) : null)
-  const end = turnEnd({ text: text ?? "", lead, needs: c.store.labelOf(issue.id, STATUS) === "progress" ? c.store.openNeeds(issue.id).map((n) => needKind(c, n)) : [] })
-  // A landing whose tests failed, its branch left as it was and nothing asked of Jacob: landed again.
+  const jacob = c.store.labelOf(issue.id, TURN_JACOB) === turnAt
+  const end = turnEnd({ text: text ?? "", lead, jacob, needs: c.store.labelOf(issue.id, STATUS) === "progress" ? c.store.openNeeds(issue.id).map((n) => needOf(c, n)) : [] })
+  // A landing whose tests failed, its branch left as it was and nothing asked of Jacob: landed again,
+  // but only at the end of the turn its merge error opened. Any other turn ends that chance: what
+  // came after (Jacob typing in its tab, the lead, a re-assign) may have said not to land it.
   const asked = forJacob(text ?? "") || (!lead && asks(text ?? ""))
-  if (!asked && (await landAgain(c, issue, off))) return
-  // An answer to the lead: the lead reads it in the tab. Waiting on another issue: told when it lands.
-  if (end === "lead") return c.store.label(issue.id, {}, [...off, ...WAITING_LABELS])
+  if (c.store.labelOf(issue.id, MERGE_TURN) === turnAt && !asked && (await landAgain(c, issue, off))) return
+  if (MERGE_RETRY_LABELS.some(has)) off.push(...MERGE_RETRY_LABELS.filter(has))
+  // An answer to the lead changes nothing of Jacob's: what waited for him before it still does. Waiting
+  // on another issue: told when it lands, unless he still owes the worker an answer.
+  const was = c.store.labelOf(issue.id, WAITING)
+  if (end === "lead" || (lead && end === "needs" && was === WAITINGS.you)) return c.store.label(issue.id, {}, off)
   if (end === "needs") return c.store.label(issue.id, { ...waitsOnNeeds(), [ASKED]: "no" }, off)
   // Whether it asked him anything: a turn that ended In Progress with neither that nor a hand-off
   // is stuck after a while (src/stuck.ts).
   await c.store.label(issue.id, { ...waitsForYou(), [ASKED]: text && asks(text) ? "yes" : "no" }, off)
 }
 
-/** What one of an issue's open needs is (src/turns.ts, NeedKind): an unfinished issue the board here
- *  holds, or something else (Jacob's to-do, a canceled issue, a task not held here). */
-function needKind(c: Ctx, id: string): NeedKind {
-  if (c.store.todo(id)) return "other"
+/** One of an issue's open needs (src/turns.ts, Need): an unfinished issue the board here holds, or
+ *  something else (Jacob's to-do, a canceled issue, a task not held here), and its key. */
+function needOf(c: Ctx, id: string): Need {
+  const key = c.store.keyOf(id)
+  if (c.store.todo(id)) return { kind: "other", key }
   const state = c.store.taskState(id)
-  return state === null || state === "canceled" || !c.store.find(id) ? "other" : "issue"
+  return { kind: state === null || state === "canceled" || !c.store.find(id) ? "other" : "issue", key }
 }
 
 /** A pull request's opening that won't happen (DEV-12682): a turn of another kind came between the

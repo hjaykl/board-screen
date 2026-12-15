@@ -64,19 +64,28 @@ export function forJacob(text: string): boolean {
 
 /** What one of an issue's open needs is: an unfinished issue on the board (its landing will tell the
  *  agent), or anything else (Jacob's to-do, a canceled issue, a task the board here doesn't hold),
- *  which is his to sort out. */
-export type NeedKind = "issue" | "other"
+ *  which is his to sort out. `key` its key, DEV-14824. */
+export type Need = { kind: "issue" | "other"; key: string }
+
+/** Whether a reply names one of these needs, by key (DEV-14824) or by number alone (14824). */
+const names = (text: string, needs: Need[]) =>
+  needs.some((n) => {
+    const num = /(\d+)$/.exec(n.key)?.[1]
+    return text.toUpperCase().includes(n.key.toUpperCase()) || (!!num && new RegExp(`(^|\\D)${num}(\\D|$)`).test(text))
+  })
 
 /** Whose move it is when a worker's turn ends (DEV-14988), given its reply, whether the lead started
- *  the turn (fromLead) and the issue's open needs:
+ *  the turn (fromLead), whether Jacob's message from the board did (`jacob`), and the issue's open needs:
  *   you    Jacob's: waiting=you, Needs you. A reply that says it's for him (forJacob) always is.
- *   needs  it waits on an unfinished issue, and doesn't ask him anything (a question in its last
- *          paragraph): the card says what it waits on, and its agent is told when that lands. An
- *          answer to the lead that says it waits is this too, so the landing still tells it.
- *   lead   an answer to the lead: the lead reads it in the tab, so it isn't Jacob's move.
+ *   needs  it waits on an unfinished issue it names, and doesn't ask him anything (a question in its
+ *          last paragraph): the card says what it waits on, and its agent is told when that lands. An
+ *          answer to the lead that says it waits is this too, so the landing still tells it. Never the
+ *          answer to Jacob's own message: he asked, so he reads it.
+ *   lead   an answer to the lead: the lead reads it in the tab, so it changes nothing of Jacob's.
  *  Waiting only on Jacob's to-dos or a canceled issue is his. */
-export function turnEnd(o: { text: string; lead: boolean; needs: NeedKind[] }): "you" | "needs" | "lead" {
+export function turnEnd(o: { text: string; lead: boolean; jacob?: boolean; needs: Need[] }): "you" | "needs" | "lead" {
   if (forJacob(o.text)) return "you"
-  if (o.needs.includes("issue") && (o.lead || !asks(o.text))) return "needs"
+  const waits = o.needs.filter((n) => n.kind === "issue")
+  if (!o.jacob && waits.length && names(o.text, waits) && (o.lead || !asks(o.text))) return "needs"
   return o.lead ? "lead" : "you"
 }

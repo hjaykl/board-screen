@@ -23,7 +23,7 @@ import { clearUp } from "./clear-up"
 import { marked, watchLate } from "./late"
 import { toAgent } from "./messages"
 import { giveBack, toPr } from "./pr"
-import { APPROVED, APPROVED_BASE, APPROVED_DROP, APPROVED_FAILS, APPROVED_HEAD, APPROVED_LABELS, MERGE_AGAIN, MERGE_BY, MERGE_HEAD, MERGE_RETRY_LABELS, AUTHOR, REBASE_LABELS, REVIEW_REBASE, REVIEW_SKIP, SCOPE, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PR_OPENING, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, TURN_NOTE, UNDELIVERED_LABELS, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
+import { APPROVED, APPROVED_BASE, APPROVED_DROP, APPROVED_FAILS, APPROVED_HEAD, APPROVED_LABELS, MERGE_AGAIN, MERGE_BY, MERGE_HEAD, MERGE_RETRY_LABELS, AUTHOR, REBASE_LABELS, REVIEW_REBASE, REVIEW_SKIP, SCOPE, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PR_OPENING, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, TURN_NOTE, UNDELIVERED_LABELS, WAITING_LABELS, WHY, labelText, type Label, MERGE_TURN } from "../labels"
 
 /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
  *  over, its reply posted or its tab gone; with pull requests on, its worker is then asked for its
@@ -201,7 +201,7 @@ export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandErr
   // Tests that failed may have failed for a reason outside the code (the machine's process limit, a
   // flaky test): the commit they failed on is kept, so a turn that ends with the branch still there
   // lands it again (landAgain, DEV-14988).
-  const retry = e.step === "tests" ? await retryLabels(c, issue, branch, by) : {}
+  const retry = e.step === "tests" ? await retryLabels(c, issue, branch, by, now) : {}
   await c.label(issue.id, { ...set, ...retry, [TURN]: now }, [...unset, ...WAITING_LABELS, ...UNDELIVERED_LABELS, ...MERGE_RETRY_LABELS.filter((k) => !(k in retry))])
   try {
     await toAgent(c, worker!, notLandedForWorker(issue.key, branch, e.base ?? c.store.parentBranchOf(issue) ?? "main", e, ISSUE_CLI, stands, c.privateFor(issue), pr, light, MERGE_HEAD in retry))
@@ -215,13 +215,15 @@ export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandErr
 }
 
 /** The labels that let a landing whose tests failed land again by itself (DEV-14988): the branch's
- *  commit they failed on and who approved it. None when git can't say, or when that commit was
- *  already landed again once (merge.again): failing twice on the same code is the worker's to look
- *  at, and its hand-off goes through review. */
-async function retryLabels(c: Ctx, issue: Issue, branch: string, by: Approver): Promise<Record<string, string>> {
+ *  commit they failed on, who approved it, and the turn the merge error opens (`turn`): only that
+ *  turn's end can land it again. None when git can't say, or when it was already landed again since
+ *  the last hand-off (merge.again): a landing leaves the branch rebased, so with main moving each
+ *  failure is on a new commit, and only a count stops a test that always fails from looping. Failing
+ *  again is the worker's to look at, and its hand-off goes through review. */
+async function retryLabels(c: Ctx, issue: Issue, branch: string, by: Approver, turn: string): Promise<Record<string, string>> {
   const head = await headOf(c, issue, branch)
-  if (!head || c.store.labelOf(issue.id, MERGE_AGAIN) === head) return {}
-  return { [MERGE_HEAD]: head, [MERGE_BY]: by === "you" || typeof by === "object" ? "jacob" : by }
+  if (!head || c.store.labelOf(issue.id, MERGE_AGAIN) !== null) return {}
+  return { [MERGE_HEAD]: head, [MERGE_BY]: by === "you" || typeof by === "object" ? "jacob" : by, [MERGE_TURN]: turn }
 }
 
 /** The commit the issue's branch points at in its repo; null when git can't say. */
@@ -233,13 +235,14 @@ async function headOf(c: Ctx, issue: Issue, branch: string): Promise<string | nu
   }
 }
 
-/** A landing's tests failed, its worker had it (merge.head), and the worker's turn ended (`off`, the
- *  turn's labels) with nothing asked of Jacob and its branch on the same commit: DEV-14137's tests
+/** A landing's tests failed, its worker had it (merge.head), and the turn its merge error opened
+ *  (merge.turn: the caller checks) ended (`off`, the turn's labels) with nothing asked of Jacob and its
+ *  branch on the same commit: DEV-14137's tests
  *  failed on the machine's process limit, the worker reran them, they passed, and it changed nothing,
  *  so it had nothing to hand off and sat In Progress, which the approve key can't act on. So it lands
  *  again, its tests run again by the landing, as the same approver (Jacob's approval only while it
- *  stands: else it's in his review, to approve again). Once per commit (merge.again). Its thread
- *  says which. False when it doesn't apply (no failed landing, a branch changed since, or one git
+ *  stands: else it's in his review, to approve again). Once between hand-offs (merge.again). Its
+ *  thread says which. False when it doesn't apply (no failed landing, a branch changed since, or one git
  *  can't read): the turn ends as any other. */
 export async function landAgain(c: Ctx, issue: Issue, off: readonly Label[]): Promise<boolean> {
   const head = c.store.labelOf(issue.id, MERGE_HEAD)
@@ -258,7 +261,7 @@ export async function landAgain(c: Ctx, issue: Issue, off: readonly Label[]): Pr
     await c.label(issue.id, yourReview(), [...off, ...MERGE_RETRY_LABELS])
     return true
   }
-  await c.note(issue, `${agent} ended its turn without a hand-off, and ${branch} is as it was when the landing's tests failed (${short}): landing it again, its tests run again. Once: if they fail again on the same commit, it's back to ${agent}, to hand off.`, labels, key)
-  await startLanding(c, issue, c.repoOf(issue), by, [], off, { [MERGE_AGAIN]: head })
+  await c.note(issue, `${agent} ended its turn without a hand-off, and ${branch} is as it was when the landing's tests failed (${short}): landing it again, its tests run again. Once: if they fail again, it's back to ${agent}, to fix and hand off.`, labels, key)
+  await startLanding(c, issue, c.repoOf(issue), by, [], off, { [MERGE_AGAIN]: "1" })
   return true
 }

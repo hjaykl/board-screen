@@ -77,6 +77,9 @@ export const LEFTOVER_AT = "leftover.at" as const
 /** When its agent's open turn started (src/turns.ts). */
 export const TURN = "turn.at" as const
 /** The same time, when that turn is the worker's answer to a reviewer's approval note. */
+/** The turn Jacob's message from the board opened (its turn.at), while it's open: its answer is his
+ *  to read, never put aside as waiting on another issue (DEV-14988). */
+export const TURN_JACOB = "turn.jacob" as const
 export const TURN_NOTE = "turn.note" as const
 /** A delivery to its agent the runner last called failed, while what that failure did stands:
  *  `<what>@<turn>@<failed>[@<reply>]` once pasted (UNDELIVEREDS; src/undelivered.ts, Mark), else `unpasted`.
@@ -134,10 +137,12 @@ export const PR_TRIES = "pr.tries" as const
  *  message is only in the runner's memory, so a restarted runner gives the issue back (unstick). */
 export const PR_SENT = "pr.sent" as const
 /** A landing's tests failed and its worker has it (DEV-14988): MERGE_HEAD the branch's commit they
- *  failed on, MERGE_BY who approved it (jacob, agent, none). A turn that ends with the branch still
- *  there lands it again (MERGE_AGAIN, that commit: once per commit). */
+ *  failed on, MERGE_BY who approved it (jacob, agent, none), MERGE_TURN the turn the merge error
+ *  opened. That turn ending with the branch still there lands it again; MERGE_AGAIN once it has, so
+ *  it's done once between hand-offs. */
 export const MERGE_HEAD = "merge.head" as const
 export const MERGE_BY = "merge.by" as const
+export const MERGE_TURN = "merge.turn" as const
 export const MERGE_AGAIN = "merge.again" as const
 /** Jacob's approval while it stands through a fix (src/approval.ts): `jacob`, when, how many
  *  landings failed since, the needs he said to drop. */
@@ -319,7 +324,7 @@ export const REBASE_LABELS = [APPROVED_HEAD, APPROVED_BASE] as const
 /** A pull request's opening while the worker writes its description (src/runner/pr.ts). */
 export const PR_OPENING = [PR_TEXT, PR_SENT, PR_TRIES] as const
 export const TESTS_LABELS = [TESTS_PASSED, TESTS_AT] as const
-export const MERGE_RETRY_LABELS = [MERGE_HEAD, MERGE_BY] as const
+export const MERGE_RETRY_LABELS = [MERGE_HEAD, MERGE_BY, MERGE_TURN] as const
 /** A Done issue's afterlife, gone once it's cleared up (src/leftover.ts). */
 export const AFTER_DONE = [BACK, SEEN, LEFTOVER, LEFTOVER_AT] as const
 /** What ties an issue to a Linear issue, as an import or `issue edit --linear` writes it at once. */

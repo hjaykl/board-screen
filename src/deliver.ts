@@ -52,29 +52,42 @@ export function personText(line: string): string | null {
   return parts.length ? parts.join("\n") : null
 }
 
-/** The message that started the agent's latest turn, from its transcript lines: the last person's
- *  message (personText) that a person typed, not one Claude Code wrote itself: a skill's text or a
- *  hook's (isMeta), or a notice of its own in angle brackets (a background task done, a command's
- *  output). Null when there is none. The runner reads it at a turn's end to tell an answer to the
- *  lead from one to Jacob (DEV-14988). */
+/** How Claude Code records a person's message sent while the agent was working: as text beside a
+ *  tool result, after this line. */
+const MID_TURN = /^The user sent a new message while you were working:\s*/
+/** How a long paste into the agent's prompt (`rex send`) may reach its transcript: wrapped in a tag. */
+const PASTED = /^\s*<pasted_content[^>]*>\s*/
+/** The transcript lines a person's message is in: Claude Code's user lines and queued messages,
+ *  pi's messages. Not a copy of a request Claude Code keeps (api-request-blob: a compaction's
+ *  summary was one). */
+const SAID = ["user", "queue-operation", "message"]
+
+/** The message that started the agent's latest turn, or reached it during that turn, from its
+ *  transcript lines: the last person's message (personText) that a person typed, not one Claude Code
+ *  wrote itself: a skill's text or a hook's (isMeta), a compaction's summary (isCompactSummary, or
+ *  a request's copy), an interruption's marker, or a notice of its own in angle brackets (a background task done, a command's output). A message sent
+ *  mid-turn loses the line Claude Code puts before it (MID_TURN), and a long paste its wrapper (PASTED). Null when there is none. The runner
+ *  reads it when a turn opens and ends to tell a turn of the lead's from one of Jacob's (DEV-14988). */
 export function turnPrompt(lines: string[]): string | null {
   for (let k = lines.length - 1; k >= 0; k--) {
-    const t = personText(lines[k]!)
-    if (t === null || t.trimStart().startsWith("<")) continue
+    const t = personText(lines[k]!)?.replace(MID_TURN, "").replace(PASTED, "") ?? null
+    if (t === null || !t.trim() || t.trimStart().startsWith("<") || t.startsWith("[Request interrupted")) continue
     try {
-      if (JSON.parse(lines[k]!)?.isMeta === true) continue
+      const e = JSON.parse(lines[k]!)
+      if (e?.isMeta === true || e?.isCompactSummary === true || !SAID.includes(e?.type)) continue
     } catch {}
     return t
   }
   return null
 }
 
-/** turnPrompt of the agent in `row`, from the end of its transcript; null when it can't be read. */
+/** turnPrompt of the agent in `row`, from its whole transcript (a worker's turn often runs past
+ *  800 lines); null when it can't be read. */
 export function lastPrompt(row: agents.AgentRow): string | null {
   const f = agents.sessionFile(row)
   if (!f) return null
   try {
-    return turnPrompt(readFileSync(f, "utf8").trimEnd().split("\n").slice(-400))
+    return turnPrompt(readFileSync(f, "utf8").trimEnd().split("\n"))
   } catch {
     return null
   }

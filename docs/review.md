@@ -232,14 +232,17 @@ Tests can fail for a reason that isn't the code's: on DEV-14137 the machine hit 
 (EAGAIN) during the landing's test run. The worker reran them, they passed, and with nothing to
 change it ended its turn without handing off, so the issue sat In Progress, where `a` can't act
 (DEV-14988). Now, when a landing's tests fail and its running worker gets the error, the runner keeps
-the branch's commit they failed on and who approved it (`merge.head`, `merge.by`), and the worker's
-note says what to do: if the tests pass with nothing changed, leave the branch and end the turn.
-When a turn of that worker ends asking Jacob nothing, and its branch is still on that commit, the
-runner lands it again (its tests run again in the landing), as the same approver: the reviewer, or
-Jacob while his approval stands; when it no longer stands it goes to his review to approve again.
-The thread says which (`kind=land-again`). Once per commit (`merge.again`): a second failure on the
-same commit is the worker's to fix and hand off. A hand-off, or a message from Jacob, ends it: the
-hand-off is reviewed as any other, and his message is his say.
+the branch's commit they failed on, who approved it and the turn the error opened (`merge.head`,
+`merge.by`, `merge.turn`), and the worker's note says what to do: if the tests pass with nothing
+changed, leave the branch and end the turn. When that turn, and only that one, ends asking Jacob
+nothing, with the branch still on that commit, the runner lands it again (its tests run again in
+the landing), as the same approver: the reviewer, or Jacob while his approval stands; when it no
+longer stands it goes to his review to approve again. The thread says which (`kind=land-again`).
+Any other turn ending (one he started by typing in its tab, the lead's, a re-assigned agent's) ends
+the chance, since what came after may have said not to land it; so does a hand-off or a message
+from him. Once between hand-offs (`merge.again`): a landing leaves the branch rebased, so with main
+moving each failure is on a new commit, and only the count stops a test that always fails from
+looping. A second failure is the worker's to fix and hand off.
 
 ### After a rebase
 

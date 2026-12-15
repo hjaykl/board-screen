@@ -37,18 +37,21 @@ Only what needs Jacob (`needsYou` in `src/model.ts`, DEV-14988):
 
 And not:
 
-- **an issue waiting on another issue.** A worker whose turn ends waiting on an unfinished issue it
-  needs, asking him nothing, is labelled `waiting=needs`: its card shows `⊘ DEV-14824` and its
-  thread `⊘ waits on DEV-14824 · claude is told when it lands`. When its needs have all landed the
-  runner tells the agent so (a message that opens its turn) and notes it in the thread. Waiting only
-  on his to-do, or on a canceled issue or one this board doesn't hold, it's his.
+- **an issue waiting on another issue.** A worker whose turn ends naming an unfinished issue it
+  needs (`DEV-14824`, or `14824`), asking him nothing, is labelled `waiting=needs`: its card shows
+  `⊘ DEV-14824` and its thread `⊘ waits on DEV-14824 · claude is told when it lands`. When its needs
+  have all landed the runner tells the agent so (a message that opens its turn) and notes it in the
+  thread. Waiting only on his to-do, or on a canceled issue or one this board doesn't hold, it's
+  his; so is a turn his own message started (he asked, so he reads the answer), and one whose needs
+  he dropped. Moved out of In Progress, it waits on nothing.
 - **an answer to the lead.** A turn whose prompt came from the lead (it starts `[lead]`, read from
-  the agent's transcript when the turn ends) is the lead's to read: the reply is posted to the
-  thread, and the issue doesn't wait for Jacob.
-- **an agent at work.** A turn opening always takes `waiting=you` away; its end says whose move it is.
-- **a landing whose tests failed, with nothing changed.** When the worker's turn ends without a
-  hand-off and its branch is still the commit the tests failed on, the runner lands it again (once
-  per commit; [Landing](review.md#a-landing-that-failed-outside-the-code)).
+  the agent's transcript when the turn opens and ends, a message sent mid-turn or pasted long
+  included) changes nothing of his: the reply is posted to the thread, an issue in his review stays
+  there, and a question of the worker's he hasn't answered stays in Needs you.
+- **an agent at work.** Any other turn opening takes `waiting=you` away; its end says whose move it is.
+- **a landing whose tests failed, with nothing changed.** When the turn its merge error opened ends
+  without a hand-off and its branch is still the commit the tests failed on, the runner lands it
+  again (once between hand-offs; [Landing](review.md#a-landing-that-failed-outside-the-code)).
 
 Either way, a reply that starts its last paragraph with "Jacob:" ("For Jacob:" works too) is his.
 The worker's brief says so.

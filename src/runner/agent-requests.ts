@@ -19,7 +19,7 @@ import { evidenceOf, testsLabels } from "./evidence"
 import { logEntryFor, logHandOff } from "./log-entries"
 import { AGENT_ENTRIES, AGENT_ENTRY_MAX, agentEntry } from "../log"
 import { branchFor, checkout } from "./worktree"
-import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SCOPE, SENT_UPTO, STATUS, TURN, WAITING_LABELS, WHY, REBASE_LABELS, PR_OPENING, PR_TEXT, REVIEW_BY, MERGE_RETRY_LABELS, labelText } from "../labels"
+import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SCOPE, SENT_UPTO, STATUS, TURN, WAITING_LABELS, WHY, REBASE_LABELS, PR_OPENING, PR_TEXT, REVIEW_BY, MERGE_RETRY_LABELS, labelText, MERGE_AGAIN } from "../labels"
 
 /** An agent's request, answered (answer). */
 export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" | "log" }>) {
@@ -140,8 +140,9 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   // A pass of the project's tests the board saw on exactly this code goes on the issue (DEV-14206).
   const tests = testsLabels(await evidenceOf(c, issue))
   // A hand-off is the worker's answer to a landing whose tests failed: never landed again by itself
-  // after this (landAgain, DEV-14988), whatever its review asks.
-  await c.label(issue.id, { [STATUS]: "review", ...tests.set }, [...tests.unset, ...MERGE_RETRY_LABELS, ...(writing !== null ? [...PR_OPENING, REVIEW_BY] : [])])
+  // after this (landAgain, DEV-14988), whatever its review asks; a landing of this hand-off that
+  // fails may be landed again once more.
+  await c.label(issue.id, { [STATUS]: "review", ...tests.set }, [...tests.unset, ...MERGE_RETRY_LABELS, MERGE_AGAIN, ...(writing !== null ? [...PR_OPENING, REVIEW_BY] : [])])
   await logHandOff(c, issue, text, turn ?? req.id)
   const handedOff = "handed off; it is In Review with your summary on its thread"
   c.log(`${issue.key} is ready for review`)

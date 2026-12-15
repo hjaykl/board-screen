@@ -154,7 +154,8 @@ opens, as an earlier one that failed meanwhile may have put it back. Nothing is 
 While an agent works, its steps show under the thread (read from its session file, never stored);
 when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob,
 unless the turn answered the lead or ends waiting on an issue it needs ([What is in Needs
-you](screen.md#what-is-in-needs-you), DEV-14988). Any turn opening takes `waiting=you` away. A message of
+you](screen.md#what-is-in-needs-you), DEV-14988). Any turn opening takes `waiting=you` away, but one the lead
+started, which changes nothing of Jacob's. A message of
 Jacob's called undelivered after the turn before it had already ended (closing the message's turn as its
 own) has nothing to give back, but is still marked, so arriving late moves `sent.upto` and tells him
 (DEV-14988, was DEV-14285).

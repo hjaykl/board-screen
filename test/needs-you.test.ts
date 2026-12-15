@@ -40,18 +40,25 @@ test("a reply is for Jacob when its last paragraph starts with his name", () => 
 })
 
 test("whose move a turn's end is: Jacob's, the lead's, or the issue it waits on", () => {
-  const end = (text: string, lead = false, needs: ("issue" | "other")[] = []) => turnEnd({ text, lead, needs })
+  const dev = (key: string, kind: "issue" | "other" = "issue") => ({ kind, key })
+  const end = (text: string, lead = false, needs = [] as ReturnType<typeof dev>[], jacob = false) => turnEnd({ text, lead, jacob, needs })
   expect(end("All done.")).toBe("you")
   expect(end("Should I go ahead?")).toBe("you")
   // DEV-14206: its agent ended a turn saying it waits for DEV-14824 to land.
-  expect(end("Committed. Once DEV-14824 has landed I'll rebase and hand off.", false, ["issue"])).toBe("needs")
-  expect(end("DEV-14824 isn't in yet. Should I work around it?", false, ["issue"])).toBe("you") // asks him
-  expect(end("Waiting on your to-do.", false, ["other"])).toBe("you") // he's the one it waits on
+  expect(end("Committed. Once DEV-14824 has landed I'll rebase and hand off.", false, [dev("DEV-14824")])).toBe("needs")
+  expect(end("Committed; waiting on 14824 before I hand off.", false, [dev("DEV-14824")])).toBe("needs") // by number
+  expect(end("DEV-14824 isn't in yet. Should I work around it?", false, [dev("DEV-14824")])).toBe("you") // asks him
+  expect(end("Waiting on your to-do DEV-20.", false, [dev("DEV-20", "other")])).toBe("you") // he's the one it waits on
+  // A reply that doesn't say it waits on the need isn't waiting on it (review 1).
+  expect(end("Yes: the flag is gone and the tests pass.", false, [dev("DEV-14824")])).toBe("you")
+  expect(end("Done in 148245 ms.", false, [dev("DEV-14824")])).toBe("you")
+  // The answer to Jacob's own message is his, whatever it says (review 1).
+  expect(end("Still waiting on DEV-14824.", false, [dev("DEV-14824")], true)).toBe("you")
   // DEV-14137 and DEV-14206: a report to the lead.
   expect(end("Done. Want me to hand off?", true)).toBe("lead")
-  expect(end("Done, and waiting on DEV-14824 before I hand off.", true, ["issue"])).toBe("needs")
+  expect(end("Done, and waiting on DEV-14824 before I hand off.", true, [dev("DEV-14824")])).toBe("needs")
   expect(end("Done.\n\nJacob: the remote needs your token. Can you add it?", true)).toBe("you")
-  expect(end("Waiting on DEV-1.\n\nJacob: or should I drop it?", false, ["issue"])).toBe("you")
+  expect(end("Waiting on DEV-1.\n\nJacob: or should I drop it?", false, [dev("DEV-1")])).toBe("you")
 })
 
 test("a turn's prompt is the last message a person sent, not a skill's text or a notice of Claude Code's", () => {
@@ -66,6 +73,24 @@ test("a turn's prompt is the last message a person sent, not a skill's text or a
   expect(turnPrompt(lines)).toBe("[lead] report back")
   expect(turnPrompt([...lines, user([{ type: "text", text: "now this" }])])).toBe("now this")
   expect(turnPrompt([])).toBeNull()
+})
+
+// Review 1: replayed over the real transcripts, 5 of 12 turns after a [lead] message were missed.
+test("a [lead] message is found when sent mid-turn, pasted long, after a compaction, an interruption, or far back", () => {
+  const user = (content: unknown, o = {}) => JSON.stringify({ type: "user", message: { role: "user", content }, ...o })
+  const midTurn = user([{ type: "tool_result", content: "ok" }, { type: "text", text: "The user sent a new message while you were working:\n[lead] Change of plan." }])
+  expect(fromLead(turnPrompt([user("Jacob's brief"), midTurn]))).toBe(true)
+  const pasted = user('\n\n<pasted_content id="ec69">\n[lead] STOP running the test suite.\n</pasted_content id="ec69">')
+  expect(fromLead(turnPrompt([pasted]))).toBe(true)
+  const compacted = [
+    pasted,
+    user("This session is being continued from a previous conversation that ran out of context.", { isCompactSummary: true }),
+    JSON.stringify({ type: "api-request-blob", message: { role: "user", content: "This session is being continued from a previous conversation" } }),
+    user("[Request interrupted by user for tool use]\n\n<system-reminder>a notification</system-reminder>"),
+  ]
+  expect(fromLead(turnPrompt(compacted))).toBe(true)
+  const long = Array.from({ length: 900 }, () => JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "…" }] } }))
+  expect(fromLead(turnPrompt([pasted, ...long]))).toBe(true)
 })
 
 // ---- the runner
@@ -194,4 +219,91 @@ test("a message that fails after the turn before it ended is marked, so arriving
   await until(() => store.labels("7")["sent.upto"] === "2")
   expect(store.labels("7").undelivered).toBeUndefined()
   expect(store.posted.some((p) => p.text.startsWith("Your message reached the agent after all"))).toBe(true)
+})
+
+// ---- review 1
+
+/** DEV-7 with no turn open, its agent starting work on a message whose transcript says `prompt`. */
+function opening(labels: Labels, prompt: string | null, reply: string) {
+  const c = ended(reply, { prompt, labels: { ...labels, "turn.at": "" } })
+  c.store.relabel("7", { "turn.at": undefined })
+  c.setRows([{ block_id: "block:a", session_id: "s", state: "working", since: new Date().toISOString(), agent: "claude" }])
+  const finish = async () => {
+    c.setRows([{ block_id: "block:a", session_id: "s", state: "done", since: new Date(Date.now() + 5000).toISOString(), agent: "claude" }])
+    await c.look()
+    await until(() => !c.store.labels("7")["turn.at"])
+  }
+  return { ...c, finish }
+}
+
+test("the lead asking for status leaves a question for Jacob in Needs you, before, during and after its turn", async () => {
+  const { store, look, finish } = opening({ waiting: "you", "waiting.at": at, asked: "yes" }, "[lead] Where are you up to?", "Waiting on Jacob's answer about the flag.")
+  await look()
+  await until(() => !!store.labels("7")["turn.at"])
+  expect(store.labels("7")).toMatchObject({ waiting: "you", "waiting.at": at })
+  await finish()
+  expect(store.labels("7")).toMatchObject({ waiting: "you", "waiting.at": at })
+  expect(needsYou(store.issues()).map((n) => n.kind)).toEqual(["reply"])
+})
+
+test("the lead asking an issue in Jacob's review something leaves it in his review", async () => {
+  const { store, look, finish } = opening({ status: "review", review: "you", waiting: "you", "waiting.at": at }, "[lead] Did you run the full suite?", "Yes, all pass.")
+  await look()
+  await until(() => !!store.labels("7")["turn.at"])
+  expect(store.labels("7")).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  await finish()
+  expect(store.labels("7")).toMatchObject({ status: "review", review: "you", waiting: "you" })
+})
+
+test("the answer to Jacob's own message is his, though the issue waits on another", async () => {
+  const c = ended("Committed. Once DEV-8 has landed I'll rebase.", { needs: ["8"] })
+  c.store.relabel("7", { "turn.jacob": at })
+  await c.look()
+  await until(() => !c.store.labels("7")["turn.at"])
+  expect(c.store.labels("7").waiting).toBe("you")
+  expect(c.store.labels("7")["turn.jacob"]).toBeUndefined()
+})
+
+test("what it waited on dropped by Jacob, or the issue moved out of In Progress, tells the agent nothing", async () => {
+  const dropped = ended("", { labels: { "turn.at": "", waiting: "needs", "waiting.at": at }, needs: ["8"] })
+  dropped.store.relabel("7", { "turn.at": undefined })
+  dropped.setRows([{ block_id: "block:a", session_id: "s", state: "done", since: at, agent: "claude" }])
+  await dropped.store.dropNeeds("7")
+  await dropped.look()
+  await until(() => dropped.store.labels("7").waiting === "you")
+  expect(dropped.sent).toEqual([])
+
+  const moved = ended("", { labels: { "turn.at": "", waiting: "needs", "waiting.at": at, status: "backlog" }, needs: ["8"] })
+  moved.store.relabel("7", { "turn.at": undefined })
+  moved.setRows([{ block_id: "block:a", session_id: "s", state: "done", since: at, agent: "claude" }])
+  moved.store.relabel("8", { status: "done" })
+  await moved.store.completeTask("8")
+  await moved.look()
+  await until(() => moved.store.labels("7").waiting === undefined)
+  await moved.look()
+  expect(moved.sent).toEqual([])
+  expect(moved.store.labels("7")["turn.at"]).toBeUndefined()
+})
+
+test("a nudge that fails after Jacob's message opened a turn doesn't leave his move beside it", async () => {
+  const gate = Promise.withResolvers<void>()
+  const store = new FakeStore([task("7", { status: "progress", agent: "claude", "rex.block": "block:a", waiting: "needs", "waiting.at": at }, { task: { needs: ["8"] } }), task("8", { status: "done" })])
+  const r = new Runner(store, CONFIG, stateDir(), undefined, {
+    listAgents: async () => [{ block_id: "block:a", session_id: "s", state: "done", since: at, agent: "claude" }],
+    answer: async () => "",
+    prompt: () => null,
+    deliver: async () => {
+      await gate.promise
+      throw new Undelivered("something stayed typed in the agent's prompt for 10 minutes, so it was never pasted")
+    },
+    waits: [],
+  })
+  await store.completeTask("8")
+  await r.tick()
+  // Meanwhile Jacob's message opens a turn.
+  store.relabel("7", { "turn.at": new Date().toISOString(), waiting: undefined, "waiting.at": undefined })
+  gate.resolve()
+  await until(() => store.posted.some((p) => p.labels?.kind === "need-landed"))
+  expect(store.labels("7").waiting).toBeUndefined()
+  expect(store.labels("7")["turn.at"]).toBeString()
 })

@@ -596,18 +596,20 @@ test("tests that failed outside the code land again by themselves when the worke
   expect(b.labels["merge.head"]).toBeUndefined()
 }, GIT_TIMEOUT)
 
-test("a landing again that fails on the same commit isn't tried a third time: the worker's next turn waits for Jacob", async () => {
+test("a landing again that fails isn't tried a third time, though main moved and the commit with it: the worker's next turn waits for Jacob", async () => {
   const b = board({ test: "echo 'fork: Resource temporarily unavailable'; exit 1" })
   resolve()
   await b.approve()
-  const head = b.labels["merge.head"]!
+  expect(b.labels["merge.head"]).toBeString()
+  commit(repo, "c", "main moved\n") // the next landing rebases onto it: a new commit
   b.worker("done", "Nothing to change.")
   await b.runner.tick()
   await until(() => b.posted.filter((p) => p.labels?.kind === "merge-failed").length === 2)
   await b.runner.landed()
-  expect(b.labels).toMatchObject({ status: "progress", "merge.again": head })
-  expect(b.labels["merge.head"]).toBeUndefined() // once per commit
+  expect(b.labels).toMatchObject({ status: "progress", "merge.again": "1" })
+  expect(b.labels["merge.head"]).toBeUndefined() // once between hand-offs
   expect(b.sent.at(-1)).not.toContain("lands it again by itself")
+  commit(repo, "d", "main moved again\n")
   b.worker("done", "Still nothing to change.")
   await b.runner.tick()
   await until(() => !b.labels["turn.at"])
@@ -627,4 +629,27 @@ test("a branch changed after its landing's tests failed isn't landed again: it's
   expect(b.labels).toMatchObject({ status: "progress", waiting: "you" })
   expect(b.labels.merge).toBeUndefined()
   expect(b.posted.some((p) => p.labels?.kind === "land-again")).toBe(false)
+}, GIT_TIMEOUT)
+
+test("only the turn the merge error opened lands it again: a later turn, typed in its tab, doesn't (review 1)", async () => {
+  const b = board({ test: "exit 1" })
+  resolve()
+  await b.approve()
+  expect(b.labels["merge.head"]).toBeString()
+  // The worker asks Jacob, so that turn doesn't land it, and the chance is gone.
+  b.worker("done", "The tests fail on the machine's process limit. Should I wait for it to calm down?")
+  await b.runner.tick()
+  await until(() => !b.labels["turn.at"])
+  expect(b.labels).toMatchObject({ status: "progress", waiting: "you" })
+  expect(b.labels["merge.head"]).toBeUndefined()
+  // Jacob answers in its tab; its next turn ends with the branch untouched.
+  b.worker("working")
+  await b.runner.tick()
+  await until(() => !!b.labels["turn.at"])
+  b.worker("done", "OK, I won't land it. Leaving the branch alone until you've decided.")
+  await b.runner.tick()
+  await until(() => !b.labels["turn.at"])
+  await b.runner.landed()
+  expect(b.labels.status).toBe("progress")
+  expect(b.posted.some((p) => p.labels?.kind === "land-again" || p.labels?.kind === "merged")).toBe(false)
 }, GIT_TIMEOUT)

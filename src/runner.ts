@@ -212,7 +212,7 @@ export class Runner {
     await this.step("work through the queue", () => this.queue())
     await this.step("clear up after Done issues", () => clearLeftover(this.c, now))
     await this.step("export the log", () => exportLog(this.c, now))
-    await this.step("check gh for pull requests", () => checkGitHub(this.c))
+    await this.step("check gh for pull requests", () => checkGitHub(this.c, now))
   }
 
   /** One step of a look. What it throws is its own failure, by its name, and the steps after it still

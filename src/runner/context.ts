@@ -117,10 +117,12 @@ export class Ctx {
   error: string | null = null
   errorAt: number | null = null
   missing: string[] = [] // what it calls in the dotfiles and they lacked when it started (src/dotfiles.ts)
-  // GitHub's start check (src/runner/github.ts): each repo with pull requests on, by folder (its
-  // GitHub repo, or why it has none), and each host's `gh auth status` (what's missing, or null).
-  ghRepos = new Map<string, Repo | string>()
-  ghHosts = new Map<string, string | null>()
+  // GitHub's start check (src/runner/github.ts), by folder and by host: what it found (a repo's
+  // GitHub repo, or why it has none; a host's `gh auth status`, what's missing or null), and when to
+  // look again (never, once all is well).
+  ghRepos = new Map<string, { found: Repo | string; again: number }>()
+  ghHosts = new Map<string, { found: string | null; again: number }>()
+  ghAgain = new Map<string, number>() // hosts gh couldn't reach: when to ask again
   ghChecking = new Set<string>() // folders and hosts being looked at now
 
   constructor(

@@ -41,7 +41,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **Starting** | `src/starting.ts` | When an issue's agent may start (Todo, assigned, unblocked, under the project's limit), what the status line says, and the brief (pure). |
 | **Agents** | `src/agents.ts`, `src/deliver.ts`, `rex/*.lua` | Rex: list panes, open a tab, close it, focus it, read a pane's last reply and live steps. `deliver.ts` sends one message at a time per pane and checks it arrived. |
 | **Worktrees** | `src/worktrees.ts`, `src/git.ts` | An issue's git worktree on `issue-<n>`: made, reused, removed; its diff's size. |
-| **GitHub** | `src/github.ts`, `src/runner/github.ts` | Pull requests through the `gh` CLI (DEV-12611): list by branch, open a draft, ready and back, view, the poll (one GraphQL query a repo), re-run failed checks, a run's failed log; the required checks, read once a repo; the back-off from an SSO 403 or a rate limit. Taken through `RunnerDeps.github`. Nothing calls it yet but the start check of `gh`'s login (below); the pull-request flow (DEV-12564) builds on it. |
+| **GitHub** | `src/github.ts`, `src/runner/github.ts` | Pull requests through the `gh` CLI (DEV-12611): list by branch, open a draft, ready and back, view, the tracked PRs by number (one GraphQL query for up to 100), the open PRs paged and the recently merged (to find new ones), re-run failed checks, a run's failed log; the required checks, read once a repo; the back-off from an SSO 403 (per org) or a rate limit (per host). Taken through `RunnerDeps.github`. Nothing calls it yet but the start check of `gh`'s login (below); the pull-request flow (DEV-12564) builds on it. |
 | **Hooks** | `src/hooks.ts`, `.board/worktree-setup` | A repo's own setup, run in a new worktree before the agent starts. |
 | **Review** | `src/review.ts` | The reviewer's brief, reading its verdict, the stages (agent, you), the `prs` setting (pull requests on or off: where approved work goes) and where a verdict sends the issue (pure). |
 | **Landing** | `src/land.ts`, `src/notes.ts`, `src/approval.ts` | An approved branch: rebase, tests, fast-forward `main`, push. One at a time per repo. `notes.ts` is what the thread says about it; `approval.ts` is when Jacob's approval stands through a fix (pure). |
@@ -209,23 +209,35 @@ dotfiles and board-screen land separately. That fallback goes once the dotfiles 
 Pull requests go through the `gh` CLI (`src/github.ts`), logged in as Jacob: no token in our config,
 no new dependency. For each repo that an open issue of a project with pull requests on names (today
 `review.team`; `prs=on` after DEV-12608), the runner reads the repo's `origin` once and asks
-`gh auth status --hostname <its host>` once, in the background (`src/runner/github.ts`). What's
-missing (a login, the token's `repo` scope, a GitHub origin) is said once in its tab and kept in its
-heartbeat (`github`), each with its fix, which the screen's top line shows after what the dotfiles
-lack and a failing runner's error (`◌ gh isn't logged in to github.com · gh auth login`). It isn't
-the runner's error. `gr` restarts the runner, which looks again.
+`gh auth status --hostname <its host>`, in the background (`src/runner/github.ts`). What's missing
+(a login, the token's `repo` scope, a GitHub origin) is said in its tab and kept in its heartbeat
+(`github`), each with its fix, which the screen's top line shows after what the dotfiles lack and a
+failing runner's error (`◌ gh isn't logged in to github.com · gh auth login`). It isn't the runner's
+error. What's missing is looked at again every 5 minutes, so a login made meanwhile clears the line
+by itself; once all is well it isn't asked again. A host `gh` can't reach (the network down at
+start: `gh auth status` then calls the token invalid) is called nothing, and asked again 30 s later,
+as the dotfiles' check does when Rex can't answer.
 
-An SSO 403 (the org wants the token authorised again) or a rate limit backs `gh` off for that host:
-calls in the meantime throw at once without running it, the first call that meets it has `first`
-set so its caller says it once, and the heartbeat lists it while it lasts (`gh can't reach acme: SSO
-needs you · gh auth refresh`). A rate limit waits for its reset (asked of `rate_limit`, which costs
-nothing); an SSO block 5 min, doubling to an hour. Never a loop of retries.
+An SSO 403 (the org wants the token authorised again) backs `gh` off for that org (host and owner),
+a rate limit for the whole host: calls in the meantime throw at once without running it, the one call
+that set the block has `first` set so its caller says it once, and the heartbeat lists it (`gh can't
+reach acme: SSO needs you · gh auth refresh`): an SSO block until a call to that org works again, a
+rate limit while it lasts. A rate limit waits for its reset (asked of `rate_limit`, which costs
+nothing); an SSO block 5 min, doubling to an hour while it's met again. Never a loop of retries.
+
+The PRs the runner tracks are read by number (`track`: aliases, `p14: pullRequest(number: 14)`, in
+one query for up to 100, with the newest review, PR comment and line comment IDs, one per kind),
+never as a page of the most recently updated, which a busy repo would push its PR off. New PRs are
+found apart: `openPrs` (every open PR, paged to the end) and `mergedSince` (merged, newest update
+first, back to a time). A number with no PR is left out (`gh` exits 1 then, with the rest on stdout).
 
 What is read is stdout only (`gh` prints hints on stderr); checks per name, the latest run only
 (one commit holds a run per event: opened, ready, labeled); reviews per reviewer from
 `latestReviews` (`reviewDecision` is null without required reviews); `mergeable` UNKNOWN as "ask
-again". The required checks are read once per repo and branch from its rules and protection, and
-kept in memory; a repo with none counts every check. Under test, `test/preload.ts` puts a `gh` that
+again"; `gh`'s unset time (`0001-01-01T00:00:00Z`) as none. The required checks are read once per
+repo and branch from its rules and protection, and kept in memory; a repo with none counts every
+check. Only an answer is kept (a 404, or a 403 for the plan or a permission): GitHub out of reach or
+a 5xx throws, and they're read again next time. Under test, `test/preload.ts` puts a `gh` that
 fails on the PATH; tests pass a `GitHub` over a fake `GhRun`.
 
 ## What the runner loads, and why it matters

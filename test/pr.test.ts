@@ -14,6 +14,7 @@ import { enqueue, takeAnswer } from "../src/requests"
 import { Runner } from "../src/runner"
 import { ensure } from "../src/worktrees"
 import { toItem } from "../src/events"
+import { needsYou } from "../src/model"
 import { FakeStore, message, GIT_TIMEOUT, project, reply, task, type Labels } from "./fakes"
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" }
@@ -214,6 +215,26 @@ test("a runner stopped between opening the PR and labelling finds it on GitHub, 
   expect(again.labels).toMatchObject({ review: "pr", pr: "14", "pr.state": "draft", "pr.head": git(origin, "rev-parse", BRANCH) })
   // The event went up before the labels the first time (keyed pr:9:14), so it's there once.
   expect(again.store.posted.filter((p) => p.labels?.kind === "pr")).toHaveLength(1)
+}, GIT_TIMEOUT)
+
+test("after its PR closed and its branch was deleted on GitHub, approving again opens a new PR", async () => {
+  // Its first PR (#13) was pushed, then closed, and GitHub deleted the branch: pr.head names a commit
+  // on a ref that's gone.
+  git(wt, "push", "-q", "origin", BRANCH)
+  const old = git(wt, "rev-parse", "HEAD")
+  git(repo, "push", "-q", "origin", `:refs/heads/${BRANCH}`)
+  const b = board({ pr: "13", "pr.state": "closed", "pr.at": "2026-12-15T09:00:00Z", "pr.head": old })
+  await b.approve()
+  // The closed PR is over: its row goes while the new description is written.
+  for (const k of ["pr", "pr.state", "pr.at"] as const) expect(b.labels[k]).toBeUndefined()
+  expect(b.labels).toMatchObject({ review: "pr", "pr.head": old })
+  expect(needsYou([b.store.issue("9")])).toEqual([])
+  await b.writes(TEXT)
+  const head = git(wt, "rev-parse", "HEAD")
+  expect(git(origin, "rev-parse", BRANCH)).toBe(head)
+  expect(b.gh.creates()).toHaveLength(1)
+  expect(b.labels).toMatchObject({ review: "pr", pr: "14", "pr.state": "draft", "pr.head": head })
+  expect(b.labels["pr.at"]).toBeDefined()
 }, GIT_TIMEOUT)
 
 test("a push the remote refuses (someone else pushed to the branch) opens nothing and is Jacob's", async () => {

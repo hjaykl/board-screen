@@ -12,7 +12,7 @@ import type { MessageView } from "@vercel/board"
 import type { Profile } from "./agents"
 import { answered } from "./leftover"
 import { asKind, type Stuck } from "./stuck"
-import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, DONE_AT, KIND, KINDS, LEFTOVER, LEFTOVER_AT, LINEAR_ASK, LINEAR_ASK_AT, LINEAR_ASKS, MERGE, MILESTONE, ORDER, PARENT, PR, PR_STATE, PROJECT, REPO, REVIEW, REVIEW_DUE, REVIEWS_OLD, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TARGET, TURN, VERDICT, WAITING, WAITING_AT } from "./labels"
+import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, DONE_AT, KIND, KINDS, LEFTOVER, LEFTOVER_AT, LINEAR_ASK, LINEAR_ASK_AT, LINEAR_ASKS, MERGE, MILESTONE, ORDER, PARENT, PR, PR_AT, PR_STATE, PROJECT, REPO, REVIEW, REVIEW_DUE, REVIEWS_OLD, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TARGET, TURN, VERDICT, WAITING, WAITING_AT } from "./labels"
 
 export type Status = (typeof STATUSES)[number]
 export type LinearAsk = (typeof LINEAR_ASKS)[number]
@@ -45,7 +45,7 @@ export type Issue = {
   review: string | null // who has its review (label review): agent (a reviewer), you, pr (approved, with pull requests on: its PR has it; `team` read as pr), handoff: cleared to land, once its agent's turn ends
   reviewDue: string | null // its reviewer waits for one of its project's agents to finish, since when (label review.due, DEV-13287): only while In Review with review=agent
   merging: boolean // approved, and the runner is landing it (label merge)
-  pr: { number: number; state: string | null } | null // its pull request, with pull requests on (labels pr, pr.state: DEV-12682, DEV-12691)
+  pr: { number: number; state: string | null; at: string | null } | null // its pull request, with pull requests on (labels pr, pr.state, pr.at: DEV-12682, DEV-12691)
   approved: string | null // when Jacob approved it, while that stands (labels approved, approved.at; src/approval.ts)
   stuck: Stuck | null // its agent stopped making progress, and why (labels stuck, stuck.at, stuck.msg; src/stuck.ts)
   turnAt: string | null // when its agent's open turn started (label turn.at)
@@ -109,7 +109,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     review: l[REVIEW] ? (REVIEWS_OLD[l[REVIEW]] ?? l[REVIEW]) : null,
     reviewDue: (status === "review" && l[REVIEW] === "agent" && l[REVIEW_DUE]) || null,
     merging: !!l[MERGE],
-    pr: Number.parseInt(l[PR] ?? "", 10) > 0 ? { number: Number.parseInt(l[PR]!, 10), state: l[PR_STATE] ?? null } : null,
+    pr: Number.parseInt(l[PR] ?? "", 10) > 0 ? { number: Number.parseInt(l[PR]!, 10), state: l[PR_STATE] ?? null, at: l[PR_AT] ?? null } : null,
     approved: l[APPROVED] ? (l[APPROVED_AT] ?? m.createdAt) : null,
     stuck: asKind(l[STUCK] ?? null) ? { kind: asKind(l[STUCK]!)!, at: l[STUCK_AT] ?? m.createdAt, msg: l[STUCK_MSG] ?? null } : null,
     turnAt: l[TURN] ?? null,
@@ -198,7 +198,8 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
     // Its pull request has it: his while it's a draft or closed unmerged (DEV-12691), else the team's.
     else if (i.status === "review" && i.review === "pr") {
       const what = prWhat(i.pr)
-      if (what) out.push({ issue: i, kind: "pr", since: i.waitingSince ?? i.createdAt, msg: what })
+      // Since it became his (pr.at): the issue's own age says nothing of its PR's.
+      if (what) out.push({ issue: i, kind: "pr", since: i.pr?.at ?? i.waitingSince ?? i.createdAt, msg: what })
     }
     else if (i.status === "review" && i.review === "handoff") continue // lands once its agent's turn ends
     else if (i.waitingYou) out.push({ issue: i, kind: i.status === "review" ? "review" : "reply", since: i.waitingSince ?? i.createdAt })

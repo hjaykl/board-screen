@@ -360,7 +360,8 @@ issue is.
 4. **The push**: `git push --force-with-lease=refs/heads/<branch>:<pr.head> origin <sha>:refs/heads/<branch>`,
    the lease naming what the runner pushed last (none the first time: the branch mustn't be there),
    never a plain lease, which a fetch fools. A branch already at that commit isn't pushed again (a
-   runner stopped after pushing). Refused (someone else pushed) is Jacob's, never a forced push.
+   runner stopped after pushing); one origin hasn't (deleted on GitHub when its PR closed) is pushed
+   with an empty lease, as the first time. Refused (someone else pushed) is Jacob's, never a forced push.
    The commit it is about to push is written first (`pr.push`), and `pr.head` as soon as it's
    pushed: a runner stopped between them finds that commit on origin and takes it as the lease, so
    the next push isn't refused as someone else's even once a new rebase makes a new commit. Found
@@ -374,7 +375,7 @@ issue is.
    landing in its thread: one moved to Done with `>` isn't there), when there are any. gh failing
    is Jacob's (the branch is pushed; `a` again finds what's there).
 6. **Event and labels**, the event first, so a stop between them keeps the PR's address: `review=pr`
-   (only while it's still in review: a status he changed meanwhile stays), `pr=<n>`, `pr.state=draft`, `pr.head=<sha>`, his approval's
+   (only while it's still in review: a status he changed meanwhile stays), `pr=<n>`, `pr.state=draft`, `pr.at=<now>`, `pr.head=<sha>`, his approval's
    labels gone; the event `◇ draft PR #14 opened · 3 commits`, the address folded under it
    (`kind=pr`, keyed `pr:<issue>:<n>`).
 
@@ -398,12 +399,13 @@ the board (`pr.state`, keyed events) is what it compares with, so a restart only
 | a draft | `pr.state=draft`: Jacob's, a Needs-you row (`draft PR #14: mark it ready`) |
 | ready for review | `pr.state=ready`: the team's, out of Needs you. Event `◇ PR #14 marked ready for review by sam: the team's` |
 | back to a draft (by anyone) | his again; event `● PR #14 is a draft again (lee): yours` |
-| merged (the PR's state, never git's: a rebase or squash merge writes new commits) | event `✓ PR #14 merged by sam into main · 3 commits` (`kind=merged`, `into`, `by`, `pr`, `url`), then Done as a landing's (`pr.state=merged` in the same write): the task completes on the next look, its tab and worktree are cleared up (the branch stays). Then `git fetch` and the main checkout's main fast-forwarded to origin's, only when it's on main with no uncommitted changes, never forced or merged; otherwise left alone, said in the runner's tab |
-| closed without merging | `pr.state=closed`, a Needs-you row (`PR #14 closed without merging`); **nothing moves** (Jacob, 2026-12-15): its worker, worktree and status stay. He can write to the worker (once approved again, a new PR opens), `>` it to Done, or cancel it. Event `✕ PR #14 closed without merging by sam` |
+| merged (the PR's state, never git's; also when the board had no `pr.state` for it: a rebase or squash merge writes new commits) | event `✓ PR #14 merged by sam into main · 3 commits` (`kind=merged`, `into`, `by`, `pr`, `url`), then Done as a landing's (`pr.state=merged` in the same write): the task completes on the next look, its tab and worktree are cleared up (the branch stays). Then `git fetch` and the main checkout's main fast-forwarded to origin's, only when it's on main with no uncommitted changes, never forced or merged; otherwise left alone, said in the runner's tab |
+| closed without merging | `pr.state=closed`, a Needs-you row (`PR #14 closed without merging`); **nothing moves** (Jacob, 2026-12-15): its worker, worktree and status stay. He can write to the worker (once approved again, a new PR opens: that approval drops `pr`, `pr.state` and `pr.at`, so the row goes and the old PR is no longer followed; a branch GitHub deleted with the PR is pushed again with an empty lease), `>` it to Done, or cancel it. Event `✕ PR #14 closed without merging by sam` |
 | reopened | `pr.state` follows (draft or ready); event `◇ PR #14 reopened by sam` |
 | `mergeable` UNKNOWN | not a conflict: the repo is read again 15 s later |
 
-`pr.state` is written only when it changes. Each event names who did it (from the PR's timeline) and
+`pr.state` is written only when it changes, with `pr.at` (when it changed, from the PR's timeline;
+the opening writes it too), which dates a draft's or closed PR's Needs-you row. Each event names who did it (from the PR's timeline) and
 is keyed `pr:<issue>:<n>:<what>`, with the timeline event's ID for what can happen again (ready, a
 draft again, closed, reopened): it is posted before the label, so a runner stopped between them posts
 it again harmlessly and then labels, and a PR marked ready a second time is a new event.

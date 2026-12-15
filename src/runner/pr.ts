@@ -35,7 +35,7 @@ import { originRepo } from "./github"
 import { pollSoon } from "./pr-poll"
 import { notLanded, startLanding } from "./landing"
 import { toAgent } from "./messages"
-import { APPROVED, APPROVED_LABELS, AUTHOR, BRANCH, LINEAR, MERGE, MERGE_AT, PR, PR_HEAD, PR_PUSH, PR_STATE, PR_TEXT, PR_TRIES, REVIEW, REVIEW_ASKED, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_REBASE, REVIEW_SKIP, STATUS, TEST, TURN, TURN_NOTE, UNDELIVERED_LABELS, WAITING_LABELS, KINDS, PR_OPENING, PR_SENT, type Label } from "../labels"
+import { APPROVED, APPROVED_LABELS, AUTHOR, BRANCH, LINEAR, MERGE, MERGE_AT, PR, PR_AT, PR_HEAD, PR_PUSH, PR_STATE, PR_TEXT, PR_TRIES, REVIEW, REVIEW_ASKED, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_REBASE, REVIEW_SKIP, STATUS, TEST, TURN, TURN_NOTE, UNDELIVERED_LABELS, WAITING_LABELS, KINDS, PR_OPENING, PR_SENT, type Label } from "../labels"
 
 /** Where the worker writes the PR's description: in its worktree's git folder (a worktree's `.git` is
  *  a file), so nothing it writes there is committed. */
@@ -144,9 +144,12 @@ async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worke
   const approval = fresh && keeps ? approvedLabels(now, drop) : {}
   const unapprove = typeof by === "object" || (by === "you" && keeps && !fresh) ? [] : APPROVED_LABELS.filter((k) => !(k in approval))
   const set = { [REVIEW]: "pr", [STATUS]: "review", [REVIEW_BY]: byLabel(by), [PR_TEXT]: now, [TURN]: now, ...approval, ...o.set }
+  // A PR closed without merging (DEV-12691) is over once he approves again: its row goes, the poll
+  // stops following it, and a new PR opens (its event stays in the thread). pr.head stays: the lease.
+  const closed = c.store.labelOf(issue.id, PR_STATE) === "closed" ? [PR, PR_STATE, PR_AT] : []
   // An earlier delivery's failure mark (DEV-13936) is old news once this turn opens, as in every
   // write that opens one: left, a late arrival of that message would redate this turn.
-  const off = [...WAITING_LABELS, ...UNDELIVERED_LABELS, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, TURN_NOTE, PR_SENT, ...(leaked ? [] : [PR_TRIES]), ...unapprove, ...(o.off ?? [])]
+  const off = [...WAITING_LABELS, ...UNDELIVERED_LABELS, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, TURN_NOTE, PR_SENT, ...(leaked ? [] : [PR_TRIES]), ...unapprove, ...closed, ...(o.off ?? [])]
   // Until it has arrived (pr.sent) the message is only in memory: c.prAsking says this runner has it
   // on its way, from before pr.text is written, and a restarted runner, which hasn't, gives the issue
   // back (unasked).
@@ -332,7 +335,7 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   await c.note(issue, prOpenedText({ number: pr.number, url: pr.url, branch, onto: prepared.onto, commits: prepared.commits, test: prepared.test, found, by }), prLabels("opened", pr.number, pr.url, prepared.commits), `pr:${id}:${pr.number}`)
   // A status he changed while it pushed stays his: only an issue still in review is put at review=pr.
   const still = c.store.find(id)?.status === "review"
-  await c.label(id, { ...(still ? { [REVIEW]: "pr", [STATUS]: "review" } : {}), [PR]: String(pr.number), [PR_STATE]: pr.draft ? "draft" : "ready", [PR_HEAD]: prepared.head }, [MERGE, MERGE_AT, REVIEW_SKIP, REVIEW_REBASE, REVIEW_BY, ...PR_OPENING, REVIEW_FIX, REVIEW_DUE, ...(still ? WAITING_LABELS : []), ...APPROVED_LABELS])
+  await c.label(id, { ...(still ? { [REVIEW]: "pr", [STATUS]: "review" } : {}), [PR]: String(pr.number), [PR_STATE]: pr.draft ? "draft" : "ready", [PR_AT]: new Date().toISOString(), [PR_HEAD]: prepared.head }, [MERGE, MERGE_AT, REVIEW_SKIP, REVIEW_REBASE, REVIEW_BY, ...PR_OPENING, REVIEW_FIX, REVIEW_DUE, ...(still ? WAITING_LABELS : []), ...APPROVED_LABELS])
   c.log(`${found ? "found" : "opened"} ${issue.key}'s draft PR #${pr.number}`)
   pollSoon(c, repo)
 }

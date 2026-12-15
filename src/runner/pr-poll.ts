@@ -28,7 +28,7 @@ import { nextPoll, prChange, PR_POLL, type PrChange } from "../pr-state"
 import { catchUpMain } from "../worktrees"
 import type { Ctx } from "./context"
 import { toDone } from "./landing"
-import { PR, PR_STATE } from "../labels"
+import { PR, PR_AT, PR_STATE } from "../labels"
 
 /** The PR an issue holds: the first number of its pr label (pr=14, or later pr=14,17). */
 const prNumber = (c: Ctx, id: string): number | null => {
@@ -121,11 +121,12 @@ async function follow(c: Ctx, id: string, folder: string, pr: Pr) {
   if (!issue || !follows(c, issue) || prNumber(c, id) !== pr.number) return
   const change = prChange(id, c.store.labelOf(id, PR_STATE), pr)
   if (!change) return
-  if (change.move === null) return c.label(id, { [PR_STATE]: change.to })
+  const at = change.at ?? new Date().toISOString()
+  if (change.move === null) return c.label(id, { [PR_STATE]: change.to, [PR_AT]: at })
   if (change.move === "merged") return merged(c, issue, folder, pr, change)
   // The event first, keyed: a runner stopped before the label says it again harmlessly, then labels.
   await c.reply(id, prMovedText(change.move, { number: pr.number, url: pr.url, by: change.by, draft: pr.draft }), prLabels(change.move, pr.number, pr.url, change.by), change.key)
-  await c.label(id, { [PR_STATE]: change.to })
+  await c.label(id, { [PR_STATE]: change.to, [PR_AT]: at })
   c.log(`${issue.key}'s PR #${pr.number}: ${change.move}${change.by ? ` by ${change.by}` : ""}`)
 }
 

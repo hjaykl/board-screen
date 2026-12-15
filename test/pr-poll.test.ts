@@ -14,6 +14,7 @@ import { GitHub, movesOf, prOf, type GhRun } from "../src/github"
 import { needsYou } from "../src/model"
 import { nextPoll, prChange, PR_POLL } from "../src/pr-state"
 import { Runner } from "../src/runner"
+import { pollSoon } from "../src/runner/pr-poll"
 import { Watcher } from "../src/watch"
 import { ensure } from "../src/worktrees"
 import { FakeStore, GIT_TIMEOUT, project, reply, task, type Labels } from "./fakes"
@@ -98,6 +99,7 @@ function board(extra: Labels = {}, gh = fakeGh(), store?: FakeStore) {
   let t = Date.parse("2026-12-15T12:00:00Z")
   return {
     store: s, runner, gh,
+    now: () => t,
     closed: () => closed,
     get labels() {
       return s.labels("9")
@@ -128,6 +130,7 @@ test("pr.state follows GitHub: ready is the team's, a draft again is Jacob's, ea
   b.gh.pr = node({ isDraft: false, timelineItems: { nodes: [move("ReadyForReviewEvent", "RFR_1", "sam")] } })
   await b.look()
   expect(b.labels["pr.state"]).toBe("ready")
+  expect(b.labels["pr.at"]).toBe("2026-12-15T11:00:00Z") // when it moved, as GitHub says
   const ready = b.prEvents().at(-1)!
   expect(ready.key).toBe("pr:9:14:ready:RFR_1")
   expect(ready.labels).toMatchObject({ kind: "pr", event: "ready", pr: "14", by: "sam", url: PR_URL })
@@ -230,7 +233,7 @@ test("closed without merging: Jacob's, nothing moves; reopened, it follows again
   expect(b.prEvents().at(-1)!.key).toBe("pr:9:14:reopened:RE_1")
 }, GIT_TIMEOUT)
 
-test("once a minute; UNKNOWN is asked again 15 s later; a PR the runner just opened is read soon", async () => {
+test("once a minute; UNKNOWN is asked again 15 s later; a PR the runner just opened is read at once, then every 15 s for a minute", async () => {
   const b = board()
   await b.look()
   expect(b.gh.reads).toBe(1)
@@ -245,6 +248,21 @@ test("once a minute; UNKNOWN is asked again 15 s later; a PR the runner just ope
   await b.look(PR_POLL.fast + 1)
   expect(b.gh.reads).toBe(4) // asked again soon, nothing said
   expect(b.prEvents()).toHaveLength(0)
+
+  // The runner opens a PR in the repo: read at once, then every 15 s for a minute, then once a minute.
+  const c = (b.runner as any).c
+  pollSoon(c, repo, b.now())
+  await b.look(1000)
+  expect(b.gh.reads).toBe(5)
+  b.gh.pr = node()
+  await b.look(PR_POLL.fast + 1)
+  expect(b.gh.reads).toBe(6)
+  await b.look(PR_POLL.fast + 1)
+  expect(b.gh.reads).toBe(7)
+  await b.look(PR_POLL.fastFor) // its minute over
+  expect(b.gh.reads).toBe(8)
+  await b.look(PR_POLL.fast + 1)
+  expect(b.gh.reads).toBe(8)
 
   expect(nextPoll(0, 0, false)).toBe(PR_POLL.every)
   expect(nextPoll(0, 1, false)).toBe(PR_POLL.fast)
@@ -312,6 +330,9 @@ test("what changed, from the board's pr.state and GitHub's PR", () => {
   expect(prChange("9", "draft", pr({ state: "CLOSED" }))).toMatchObject({ to: "closed", move: "closed" })
   expect(prChange("9", "closed", pr({ isDraft: true }))).toMatchObject({ to: "draft", move: "reopened" })
   expect(prChange("9", "merged", pr({ state: "OPEN" }))).toBeNull()
+  // No state the board knows: an open PR is written down; merged and closed are still told and acted on.
+  expect(prChange("9", null, pr({ state: "MERGED", mergedBy: { login: "sam" } }))).toMatchObject({ to: "merged", move: "merged" })
+  expect(prChange("9", null, pr({ state: "CLOSED" }))).toMatchObject({ to: "closed", move: "closed" })
   expect(movesOf([move("ReadyForReviewEvent", "a", "x"), move("ReadyForReviewEvent", "b", "y"), { __typename: "LabeledEvent", id: "c" }])).toEqual({ ready: { id: "b", by: "y", at: "2026-12-15T11:00:00Z" } })
   expect(pr({}).commits).toBe(3)
 })

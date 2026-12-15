@@ -290,7 +290,9 @@ export async function remoteHead(repo: string, branch: string): Promise<string> 
  *  passes over someone else's push (tried on the sandbox, DEV-12564). Already there at `head` (a
  *  runner stopped after pushing, before it labelled): nothing to push. `mine`: a commit an earlier
  *  push of the runner's may have left there before it could label it (pr.push); found there, it is
- *  the lease, so a stop between a push and its label never blocks the next one. Throws step `push`
+ *  the lease, so a stop between a push and its label never blocks the next one. A branch origin hasn't
+ *  (deleted on GitHub after its PR closed, DEV-12691) is pushed with an empty lease: it must still not
+ *  be there, and an old pr.head would name a commit on a ref that's gone, which git refuses. Throws step `push`
  *  when the push is refused, someone else having pushed among the reasons. */
 export async function pushBranch(o: { repo: string; branch: string; head: string; lease: string | null; mine?: string | null }): Promise<"pushed" | "already"> {
   const { repo, branch } = o
@@ -298,7 +300,8 @@ export async function pushBranch(o: { repo: string; branch: string; head: string
   const env = { ...withoutBoard(process.env), GIT_TERMINAL_PROMPT: "0" }
   const at = await remoteHead(repo, branch)
   if (at === o.head) return "already"
-  const lease = at && at === o.mine ? at : o.lease
+  // Not on origin (deleted there, as GitHub offers when a PR is closed): nothing to lease against.
+  const lease = !at ? null : at === o.mine ? at : o.lease
   const r = await run("git", ["push", "--porcelain", `--force-with-lease=${ref}:${lease ?? ""}`, "origin", `${o.head}:${ref}`], repo, { timeout: 120000, env })
   if (r.code === 0) return "pushed"
   const stale = /stale info|fetch first|rejected/i.test(r.out)

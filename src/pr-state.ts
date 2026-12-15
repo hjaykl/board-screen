@@ -28,9 +28,9 @@ export function prLabelOf(pr: Pr): PrLabel {
   return pr.draft ? "draft" : "ready"
 }
 
-/** A change to tell: what pr.state becomes, what happened, who did it (null when GitHub doesn't say),
- *  and the event's key. `move` null: pr.state is written with nothing to say (the board had no state
- *  it knows, so there is no "from"). */
+/** A change to tell: what pr.state becomes, what happened, who did it and when (null when GitHub
+ *  doesn't say), and the event's key. `move` null: pr.state is written with nothing to say (the board
+ *  had no state it knows for an open PR, so there is no "from"). */
 export type PrChange = { to: PrLabel; move: PrMove | null; by: string | null; at: string | null; key: string }
 
 /** What changed between the board's pr.state (`had`) and the PR GitHub describes, for issue `id`; null
@@ -39,7 +39,10 @@ export function prChange(id: string, had: string | null, pr: Pr): PrChange | nul
   const to = prLabelOf(pr)
   if (had === to || had === "merged") return null
   const key = (move: PrMove, unique: string | null) => `pr:${id}:${pr.number}:${move}${unique ? `:${unique}` : ""}`
-  if (!(PR_STATES as readonly string[]).includes(had ?? "")) return { to, move: null, by: null, at: null, key: key(to, null) }
+  const known = (PR_STATES as readonly string[]).includes(had ?? "")
+  // With no state the board knows (a PR linked some other way, DEV-12726), an open one is only
+  // written down; merged or closed still are what they are: Done, or his.
+  if (!known && to !== "merged" && to !== "closed") return { to, move: null, by: null, at: null, key: key(to, null) }
   if (to === "merged") return { to, move: "merged", by: pr.mergedBy, at: null, key: key("merged", null) }
   const move: PrMove = to === "closed" ? "closed" : had === "closed" ? "reopened" : to
   const m = pr.moved?.[move]

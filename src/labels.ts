@@ -119,6 +119,9 @@ export const MERGE_AT = "merge.at" as const
 export const PR = "pr" as const
 export const PR_STATE = "pr.state" as const
 export const PR_HEAD = "pr.head" as const
+/** When pr.state last changed (the PR opened, or the poll saw it move, DEV-12691): how long its
+ *  Needs-you row has waited. */
+export const PR_AT = "pr.at" as const
 /** The commit it is about to push, written just before the push and gone with pr.head's write after
  *  it: a runner stopped between them knows that commit on origin as its own push. */
 export const PR_PUSH = "pr.push" as const

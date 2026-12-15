@@ -1368,6 +1368,27 @@ test("a Done issue's answer says answered, and one not cleared up says why; open
   expect(home).toContain("DEV-8")
 })
 
+// DEV-12691: a draft PR and one closed without merging are his, on old issues: the rows say so in
+// full and are as old as the PR's move (pr.at), not the issue.
+test("a draft or closed PR's row says so in full, as old as its PR's move", async () => {
+  const made = filled()
+  const PR = { project: "screen", status: "review", review: "pr", agent: "claude" }
+  made.store.put(
+    old("7", "Retry the fetch", { ...PR, pr: "14", "pr.state": "draft", "pr.at": ago(120e3) }, { createdAt: ago(12 * 24 * HOUR) }),
+    old("8", "Parse dates", { ...PR, pr: "15", "pr.state": "closed", "pr.at": ago(300e3) }, { createdAt: ago(12 * 24 * HOUR) }),
+  )
+  for (const width of [80, 120]) {
+    const f = await frame(width, 18, [], made)
+    expect(f).toMatch(/DEV-7\s+Retry the fetch\s+● draft PR #14: mark it ready\s+2m/)
+    expect(f).toMatch(/DEV-8\s+Parse dates\s+● PR #15 closed without merging\s+5m/)
+    // Oldest first: DEV-3's reply has waited an hour, longer than either.
+    const lines = f.split("\n")
+    const row = (key: string) => lines.findIndex((l) => l.includes(key))
+    expect(row("DEV-3")).toBeLessThan(row("DEV-8"))
+    expect(row("DEV-8")).toBeLessThan(row("DEV-7"))
+  }
+})
+
 test("an answer that comes while its thread is open is seen at the next key, not before", async () => {
   const made = answeredDone()
   made.store.relabel("7", { waiting: undefined, "waiting.at": undefined, "turn.at": new Date().toISOString() })

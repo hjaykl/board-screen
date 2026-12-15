@@ -54,13 +54,14 @@ What a project can set (its review stages, tests, push, how many agents): [docs/
 
 | Where | Keys |
 | --- | --- |
-| anywhere | `b` board · `gh` home · `/` search · `?` keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit · `gr` restart the runner · drag over text to copy it |
-| home | `j/k` · `enter` open · `c` new issue · on a Needs-you row, every key of "an issue" below (`a`, `A`, `B`, `gd`, `gt`…) |
-| a project | its view: its description and branch, its latest update (the keeper's) and its age, then its board with the board's keys |
-| board | `h/j/k/l` · `gg/G` · `enter` the thread · `[` `]` its tabs: Board, Backlog · `/` search, `esc` drops it · `f` filter by team, project, repo · `s` the stacked split · `tab` between its panes · `c` new issue (in the backlog tab, a backlog issue) · `zo` `zc` `za` open, close or toggle a parent's sub-issues · `zR` all open · `zM` all closed |
-| an issue | `y` copy its key and title · `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer (In Progress or In Review, with commits) · `B` what it waits on · `C` a new sub-issue of it · `<` `>` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` the agent's tab |
-| thread | `i` write (in your review, a question: it stays there) · `x` request changes (back to In Progress) · `j/k` scroll, `ctrl+d` `ctrl+u` half a page · `enter` send · `shift+enter`, `alt+enter` or `ctrl+j` a new line · `ctrl+g` `$EDITOR` · `[` `]` previous or next issue · `r` walks its Part of / Sub-issues / Blocked by / Blocks lines, `enter` opens one · `{` `}` focus the previous or next message, `y` copies it (the newest when none is focused) |
-| writing | `↑` `↓` earlier messages · `@` an issue or agent · `/` a command · `tab` or `enter` takes a suggestion · `esc` closes the list |
+| Anywhere | `b` the board: all issues · `gh` Home · `/` search issues (esc drops the search) · `?` these keys · `esc` back · `q` back, or quit at Home · `ctrl+c` quit · `gr` restart the runner · `drag` copy the text you drag over |
+| Home | `j k` move · `gg G` first, last row · `enter` open the issue or project · `c` new issue · `a A B gd …` on a Needs-you row: every key of an issue, below |
+| Board | `h j k l` move · `gg G` first, last card of the column · `enter` open the thread · `[ ]` switch tabs: Board, Backlog · `f` filter by team, project, repo · `s` the stacked split: board above, thread below · `tab` switch between the split's panes · `c` new issue (in the Backlog tab, a backlog issue) · `zo zc za` open, close, toggle a parent's sub-issues · `zR zM` open all, close all |
+| An issue | `y` copy its key and title (in a thread: a message) · `A` assign an agent (it starts in Todo, once nothing blocks it) · `R` ask the reviewer (In Progress or In Review, with commits) · `B` what it waits on · `C` new sub-issue · `< >` move a column (never out of Done) · `a` approve a review (merges) · `gd` its diff in Hunk · `gt` its agent's tab |
+| Thread | `i` write (in your review: a question, it stays there) · `x` request changes (back to In Progress) · `j k` scroll · `ctrl+d/u` scroll half a page down, up · `[ ]` previous, next issue · `{ }` focus the previous, next message · `y` copy the focused message (else the newest) · `r` walk its Part of, Sub-issues, Blocked by and Blocks lines · `enter` open the highlighted line's issue, or unfold the focused event; else write |
+| Writing | `enter` send · `shift+enter` new line (also alt+enter, ctrl+j) · `ctrl+g` write in $EDITOR · `↑ ↓` earlier, later messages · `@` mention an issue or agent · `/` a command: /agent /move /edit /review /changes; the agent's own (/model, /compact…) go to it; /tmp is full is a message · `tab` take a suggestion (enter does too) · `esc` close the suggestions, or stop typing |
+
+A project's view is its board under the project's head: its description and branch, its latest update (the keeper's) and its age.
 
 `?` shows these in the screen, one per line over the whole of it: `j/k` scroll, any other key closes. More on each view: [docs/screen.md](docs/screen.md).
 

@@ -1,0 +1,89 @@
+// The one table of keys (src/ui/keys.ts, DEV-10482): what the handler dispatches, the hints and
+// the README's Keys table all come from it.
+import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { HELP, hintLine, hints, lookup, press, readmeKeys, type Line } from "../src/ui/keys"
+
+const key = (name: string, mods: { ctrl?: boolean; shift?: boolean } = {}) => ({ name, ...mods })
+
+test("the README's Keys table is the table's", () => {
+  const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8")
+  // On a failure, paste the expected table over the README's.
+  expect(readme).toContain(readmeKeys())
+})
+
+test("every line of hints offers only keys dispatched where it is shown", () => {
+  const lines: Line[] = ["home", "board", "backlog", "thread", "changes", "insert", "new", "pick", "blockers", "search", "filter", "help", "confirm"]
+  for (const line of lines) for (const split of [false, true]) expect(hintLine(line, split)).not.toBe("")
+})
+
+test("the hints say what they said before the table", () => {
+  const home = { kind: "home" } as const
+  const board = { kind: "board", project: null, tab: "board" } as const
+  const backlog = { kind: "board", project: null, tab: "backlog" } as const
+  expect(hints(home, "normal", false, false)).toBe("j/k move · enter open · a approve · gd diff · b board · / search · c new issue · ? keys · q quit")
+  expect(hints(board, "normal", false, false)).toBe("h/j/k/l move · enter open · za fold · / search · f filter · [ ] tabs · s split · c new · C sub-issue · A assign · < > move · ? keys")
+  expect(hints(backlog, "normal", true, false)).toBe("j/k move · enter open · za fold · / search · f filter · [ ] tabs · tab thread · s zoom · c new · C sub-issue · A assign · > to todo · ? keys")
+  expect(hints(board, "normal", true, true)).toBe("i write · j/k scroll · { } messages · y copy · [ ] prev/next · r sub-issues & blockers, enter opens · B blockers · C sub-issue · a approve · x request changes · gd diff · A assign · R review · < > move · gt agent's tab · esc back")
+  expect(hints(board, "insert", false, false, true)).toBe("write what to change · enter sends it (back to In Progress) · ctrl+g editor · esc cancel")
+  expect(hints(board, "insert", false, false)).toBe("enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing")
+  expect(hints(board, "filter", false, false)).toBe("j/k choose · h/l team, project, repo · x all · enter done")
+  expect(hintLine("help")).toBe("j/k scroll · any other key closes")
+  expect(hintLine("confirm")).toBe("y yes · any other key no")
+})
+
+test("Help shows the sections the README does, ending with writing", () => {
+  expect(HELP.map((s) => s.where)).toEqual(["Anywhere", "Home", "Board", "An issue", "Thread", "Writing"])
+  expect(HELP.at(-1)!.keys.at(-1)).toEqual(["esc", "close the suggestions, or stop typing"])
+})
+
+test("the first map that binds a key has it: a thread's [ is the previous issue, a board's a tab", () => {
+  expect(lookup(["anywhere", "thread", "issue"], key("["))).toBe("prevIssue")
+  expect(lookup(["anywhere", "boardview", "board", "issue"], key("["))).toBe("tabBack")
+  expect(lookup(["anywhere", "thread", "issue"], key("[", { shift: true }))).toBe("prevMessage")
+  expect(lookup(["anywhere", "thread", "issue"], key("y"))).toBe("copyMessage")
+  expect(lookup(["anywhere", "board", "issue"], key("y"))).toBe("copyIssue")
+  expect(lookup(["anywhere", "board"], key("a"))).toBeNull() // no issue at hand
+  expect(lookup(["anywhere", "issue"], key("a", { shift: true }))).toBe("assign")
+  expect(lookup(["anywhere", "issue"], key(".", { shift: true }))).toBe("moveOn")
+})
+
+test("ctrl+c quits in every mode; ctrl+d pages a thread; a plain key still matches with ctrl", () => {
+  expect(lookup(["always"], key("c", { ctrl: true }))).toBe("quit")
+  expect(lookup(["always"], key("c"))).toBeNull()
+  expect(lookup(["anywhere", "thread"], key("d", { ctrl: true }))).toBe("pageDown")
+  expect(lookup(["anywhere", "thread"], key("d"))).toBeNull()
+  expect(lookup(["anywhere", "thread"], key("j", { ctrl: true }))).toBe("scrollDown")
+})
+
+test("a question is yes only for a plain y; any other key is no", () => {
+  expect(lookup(["confirm"], key("y"))).toBe("yes")
+  expect(lookup(["confirm"], key("y", { ctrl: true }))).toBe("no")
+  expect(lookup(["confirm"], key("n"))).toBe("no")
+  expect(lookup(["confirm"], key("escape"))).toBe("no")
+})
+
+test("the overlays match a key by its name, so a shifted letter is the same key", () => {
+  expect(lookup(["filter"], key("x", { shift: true }))).toBe("filterAll")
+  expect(lookup(["pick"], key("j", { shift: true }))).toBe("pickDown")
+  expect(lookup(["blockers"], key("n", { ctrl: true }))).toBe("blockerDown")
+  expect(lookup(["blockers"], key("n"))).toBeNull() // a letter of the search
+  expect(lookup(["stopped"], key("a", { shift: true }))).toBe("reassign")
+  expect(lookup(["stopped"], key("a"))).toBe("leaveStopped")
+})
+
+test("g and z start a sequence; after g a key that makes none is itself, after z it is nothing", () => {
+  const board = ["anywhere", "boardview", "board", "issue"] as const
+  const thread = ["anywhere", "thread", "issue"] as const
+  expect(press(board, key("g"), "")).toEqual({ pending: "g" })
+  expect(press(board, key("g"), "g")).toEqual({ action: "boardFirst" })
+  expect(press(board, key("b"), "g")).toEqual({ action: "allIssues" })
+  expect(press(board, key("j"), "g")).toEqual({ action: "boardDown" })
+  expect(press(board, key("z"), "")).toEqual({ pending: "z" })
+  expect(press(board, key("a"), "z")).toEqual({ action: "foldToggle" })
+  expect(press(board, key("r", { shift: true }), "z")).toEqual({ action: "foldAll" })
+  expect(press(thread, key("a"), "z")).toBeNull() // no folds in a thread
+  expect(press(thread, key("d", { ctrl: true }), "z")).toBeNull()
+  expect(press(thread, key("escape"), "z")).toEqual({ action: "escape" })
+})

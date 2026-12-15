@@ -1,0 +1,343 @@
+// Every key of the screen, in one table (DEV-10482): where it applies, the key, what it does, its
+// help text. The App's key handler dispatches from it, Help (overlays.tsx) and the bottom line's
+// hints are drawn from it, and test/keys.test.ts checks the README's Keys table against it. They
+// were three lists that had drifted apart; a key added here is in all of them.
+
+import type { Mode, View } from "./view"
+
+/** A key as the terminal reports it. */
+export type KeyEvent = { name: string; ctrl?: boolean; shift?: boolean }
+
+/** A key map. A view has its own (`home`, `board`, `thread`), and so does each mode (`insert` and the
+ *  overlays). `anywhere` is every view's; `boardview` a board's, whichever of the split's panes has
+ *  the keys; `issue` an issue's keys wherever one is at hand (a card, a thread, a Needs-you row);
+ *  `always` works in every mode. */
+export type MapName = "always" | "anywhere" | "home" | "boardview" | "board" | "thread" | "issue" | Exclude<Mode, "normal">
+
+/** A bottom line of hints: one per view, and one per mode. */
+export type Line = "home" | "board" | "backlog" | "thread" | "changes" | Exclude<Mode, "normal" | "stopped">
+
+type Row = {
+  /** The key as Help and the README show it. */
+  label: string
+  /** What it does, as Help and the README say it. */
+  does: string
+  /** What the key handler dispatches: a key → an action. A key is its name (`j`, `return`, `escape`);
+   *  in the view maps a shifted letter is its capital (`A`), and two keys are a sequence (`gg`, `zo`).
+   *  `ctrl+d` and `shift+[` need the modifier; `*` is any other key. A row without keys is one the
+   *  field or the terminal handles (enter sends, drag copies). */
+  keys?: Record<string, string>
+  /** The map its keys are in, when it isn't its section's. */
+  on?: MapName
+  /** Its name in a line of hints (`LINES`). */
+  id?: string
+  /** What it says in that line: short, the key first. Null leaves it out of that line. */
+  hint?: string | ((c: { line: Line; split: boolean }) => string | null)
+}
+type Section = {
+  map: MapName
+  /** Its heading in Help and the README; without one it is shown only in its own line of hints. */
+  title?: string
+  /** `name`: a key is its name as the terminal gives it, so shift+j is still `j` (the overlays have
+   *  always matched that way). Otherwise a shifted letter is its capital. */
+  by?: "name"
+  /** A plain key doesn't match with ctrl held: ctrl+y isn't a yes. */
+  ctrlExact?: boolean
+  rows: readonly Row[]
+}
+
+export const KEYS = [
+  {
+    map: "anywhere",
+    title: "Anywhere",
+    rows: [
+      { id: "board", label: "b", does: "the board: all issues", hint: "b board", keys: { b: "allIssues", gb: "allIssues" } },
+      { label: "gh", does: "Home", keys: { gh: "home" } },
+      { id: "search", label: "/", does: "search issues (esc drops the search)", hint: "/ search", keys: { "/": "search" } },
+      { id: "help", label: "?", does: "these keys", hint: "? keys", keys: { "?": "help" } },
+      { id: "back", label: "esc", does: "back", hint: "esc back", keys: { escape: "escape" } },
+      { id: "quit", label: "q", does: "back, or quit at Home", hint: "q quit", keys: { q: "q" } },
+      { label: "ctrl+c", does: "quit", on: "always", keys: { "ctrl+c": "quit" } },
+      { label: "gr", does: "restart the runner", keys: { gr: "restartRunner" } },
+      { label: "drag", does: "copy the text you drag over" },
+    ],
+  },
+  {
+    map: "home",
+    title: "Home",
+    rows: [
+      { id: "home.move", label: "j k", does: "move", hint: "j/k move", keys: { j: "homeDown", down: "homeDown", k: "homeUp", up: "homeUp" } },
+      { label: "gg G", does: "first, last row", keys: { gg: "homeFirst", G: "homeLast" } },
+      { id: "home.open", label: "enter", does: "open the issue or project", hint: "enter open", keys: { return: "homeOpen" } },
+      { id: "home.new", label: "c", does: "new issue", hint: "c new issue", keys: { c: "newIssue" } },
+      { label: "a A B gd …", does: "on a Needs-you row: every key of an issue, below" },
+    ],
+  },
+  {
+    map: "board",
+    title: "Board",
+    rows: [
+      {
+        id: "board.move",
+        label: "h j k l",
+        does: "move",
+        hint: ({ line }) => (line === "backlog" ? "j/k move" : "h/j/k/l move"),
+        keys: { h: "boardLeft", left: "boardLeft", l: "boardRight", right: "boardRight", j: "boardDown", down: "boardDown", k: "boardUp", up: "boardUp" },
+      },
+      { label: "gg G", does: "first, last card of the column", keys: { gg: "boardFirst", G: "boardLast" } },
+      { id: "board.open", label: "enter", does: "open the thread", hint: "enter open", keys: { return: "boardOpen" } },
+      { id: "tabs", label: "[ ]", does: "switch tabs: Board, Backlog", hint: "[ ] tabs", keys: { "[": "tabBack", "]": "tabOn" } },
+      { id: "filter", label: "f", does: "filter by team, project, repo", hint: "f filter", keys: { f: "filter" } },
+      { id: "split", label: "s", does: "the stacked split: board above, thread below", on: "boardview", hint: ({ split }) => (split ? "s zoom" : "s split"), keys: { s: "split" } },
+      { id: "panes", label: "tab", does: "switch between the split's panes", on: "boardview", hint: ({ split }) => (split ? "tab thread" : null), keys: { tab: "panes" } },
+      { id: "board.new", label: "c", does: "new issue (in the Backlog tab, a backlog issue)", hint: "c new", keys: { c: "newIssue" } },
+      { id: "fold", label: "zo zc za", does: "open, close, toggle a parent's sub-issues", hint: "za fold", keys: { zo: "foldOpen", zc: "foldClose", za: "foldToggle" } },
+      { label: "zR zM", does: "open all, close all", keys: { zR: "foldAll", zM: "foldNone" } },
+    ],
+  },
+  {
+    map: "issue",
+    title: "An issue",
+    rows: [
+      { label: "y", does: "copy its key and title (in a thread: a message)", keys: { y: "copyIssue" } },
+      { id: "assign", label: "A", does: "assign an agent (it starts in Todo, once nothing blocks it)", hint: "A assign", keys: { A: "assign" } },
+      { id: "review", label: "R", does: "ask the reviewer (In Progress or In Review, with commits)", hint: "R review", keys: { R: "review" } },
+      { id: "blockers", label: "B", does: "what it waits on", hint: "B blockers", keys: { B: "blockers" } },
+      { id: "sub", label: "C", does: "new sub-issue", hint: "C sub-issue", keys: { C: "subIssue" } },
+      {
+        id: "move",
+        label: "< >",
+        does: "move a column (never out of Done)",
+        hint: ({ line }) => (line === "backlog" ? "> to todo" : "< > move"),
+        keys: { "<": "moveBack", "shift+,": "moveBack", ">": "moveOn", "shift+.": "moveOn" },
+      },
+      { id: "approve", label: "a", does: "approve a review (merges)", hint: "a approve", keys: { a: "approve" } },
+      { id: "diff", label: "gd", does: "its diff in Hunk", hint: "gd diff", keys: { gd: "diff" } },
+      { id: "tab", label: "gt", does: "its agent's tab", hint: "gt agent's tab", keys: { gt: "agentTab" } },
+    ],
+  },
+  {
+    map: "thread",
+    title: "Thread",
+    rows: [
+      { id: "write", label: "i", does: "write (in your review: a question, it stays there)", hint: "i write", keys: { i: "write" } },
+      { id: "changes", label: "x", does: "request changes (back to In Progress)", hint: "x request changes", keys: { x: "requestChanges" } },
+      { id: "scroll", label: "j k", does: "scroll", hint: "j/k scroll", keys: { j: "scrollDown", down: "scrollDown", k: "scrollUp", up: "scrollUp" } },
+      { label: "ctrl+d/u", does: "scroll half a page down, up", keys: { "ctrl+d": "pageDown", "ctrl+u": "pageUp" } },
+      { id: "step", label: "[ ]", does: "previous, next issue", hint: "[ ] prev/next", keys: { "[": "prevIssue", "]": "nextIssue" } },
+      { id: "messages", label: "{ }", does: "focus the previous, next message", hint: "{ } messages", keys: { "{": "prevMessage", "shift+[": "prevMessage", "}": "nextMessage", "shift+]": "nextMessage" } },
+      { id: "copy", label: "y", does: "copy the focused message (else the newest)", hint: "y copy", keys: { y: "copyMessage" } },
+      { id: "relations", label: "r", does: "walk its Part of, Sub-issues, Blocked by and Blocks lines", hint: "r sub-issues & blockers, enter opens", keys: { r: "relation" } },
+      { label: "enter", does: "open the highlighted line's issue, or unfold the focused event; else write", keys: { return: "threadEnter" } },
+    ],
+  },
+  {
+    map: "insert",
+    title: "Writing",
+    rows: [
+      { id: "send", label: "enter", does: "send", hint: ({ line }) => (line === "changes" ? "enter sends it (back to In Progress)" : "enter send") },
+      { label: "shift+enter", does: "new line (also alt+enter, ctrl+j)" },
+      { id: "editor", label: "ctrl+g", does: "write in $EDITOR", hint: "ctrl+g editor", keys: { "ctrl+g": "editor" } },
+      { id: "history", label: "↑ ↓", does: "earlier, later messages", hint: "↑ earlier" },
+      { id: "mention", label: "@", does: "mention an issue or agent", hint: "@ mention" },
+      { id: "command", label: "/", does: "a command: /agent /move /edit /review /changes; the agent's own (/model, /compact…) go to it; /tmp is full is a message", hint: "/ command" },
+      { label: "tab", does: "take a suggestion (enter does too)" },
+      { id: "stop", label: "esc", does: "close the suggestions, or stop typing", hint: ({ line }) => (line === "changes" ? "esc cancel" : "esc stop typing"), keys: { escape: "stopTyping" } },
+    ],
+  },
+  // The overlays: each says its keys on the bottom line while it is open.
+  {
+    map: "new",
+    rows: [
+      { id: "new.create", label: "enter", does: "create", hint: "enter create" },
+      { id: "new.cancel", label: "esc", does: "cancel", hint: "esc cancel", keys: { escape: "closeNew" } },
+    ],
+  },
+  {
+    map: "pick",
+    by: "name",
+    rows: [
+      { id: "pick.choose", label: "j k", does: "choose", hint: "j/k choose", keys: { j: "pickDown", down: "pickDown", k: "pickUp", up: "pickUp" } },
+      { id: "pick.assign", label: "enter", does: "assign", hint: "enter assigns (it starts in Todo, once nothing blocks it)", keys: { return: "pickAssign" } },
+      { id: "pick.cancel", label: "esc", does: "cancel", hint: "esc cancel", keys: { escape: "closePick" } },
+    ],
+  },
+  {
+    map: "blockers",
+    by: "name",
+    rows: [
+      { id: "blockers.choose", label: "↑ ↓", does: "choose", hint: "↑↓ choose", keys: { down: "blockerDown", "ctrl+n": "blockerDown", up: "blockerUp", "ctrl+p": "blockerUp" } },
+      { id: "blockers.toggle", label: "enter", does: "add or remove", hint: "enter adds or removes" },
+      { id: "blockers.done", label: "esc", does: "done", hint: "esc done", keys: { escape: "closeBlockers" } },
+    ],
+  },
+  {
+    map: "search",
+    by: "name",
+    rows: [
+      { id: "search.keep", label: "enter", does: "keep the search", hint: "enter keeps it" },
+      { id: "search.drop", label: "esc", does: "drop the search", hint: "esc drops it", keys: { escape: "dropSearch" } },
+    ],
+  },
+  {
+    map: "filter",
+    by: "name",
+    rows: [
+      { id: "filter.choose", label: "j k", does: "choose a value", hint: "j/k choose", keys: { j: "filterDown", down: "filterDown", k: "filterUp", up: "filterUp" } },
+      { id: "filter.field", label: "h l", does: "team, project, repo", hint: "h/l team, project, repo", keys: { h: "filterLeft", left: "filterLeft", l: "filterRight", right: "filterRight", tab: "filterRight" } },
+      { id: "filter.all", label: "x", does: "all", hint: "x all", keys: { x: "filterAll" } },
+      { id: "filter.done", label: "enter", does: "done", hint: "enter done", keys: { return: "closeFilter", escape: "closeFilter", f: "closeFilter" } },
+    ],
+  },
+  {
+    map: "help",
+    by: "name",
+    rows: [
+      { id: "help.scroll", label: "j k", does: "scroll", hint: "j/k scroll", keys: { j: "helpDown", down: "helpDown", k: "helpUp", up: "helpUp", "ctrl+d": "helpPageDown", "ctrl+u": "helpPageUp" } },
+      { id: "help.close", label: "any other key", does: "closes", hint: "any other key closes", keys: { "*": "closeHelp" } },
+    ],
+  },
+  {
+    map: "confirm",
+    by: "name",
+    ctrlExact: true,
+    rows: [
+      { id: "confirm.yes", label: "y", does: "yes", hint: "y yes", keys: { y: "yes" } },
+      { id: "confirm.no", label: "any other key", does: "no", hint: "any other key no", keys: { "*": "no" } },
+    ],
+  },
+  {
+    // Its question says these itself (src/resurrect.ts).
+    map: "stopped",
+    rows: [
+      { label: "r", does: "resurrect the same conversation", keys: { r: "resurrect" } },
+      { label: "A", does: "assign an agent: a new conversation", keys: { A: "reassign" } },
+      { label: "any other key", does: "leave it stopped", keys: { "*": "leaveStopped" } },
+    ],
+  },
+] as const satisfies readonly Section[]
+
+type RowOf<S> = S extends { rows: readonly (infer R)[] } ? R : never
+type ActionsOf<R> = R extends { keys: infer K } ? K[keyof K] : never
+/** Every action a key can be bound to: the App gives each one its code. */
+export type Action = ActionsOf<RowOf<(typeof KEYS)[number]>>
+
+const sections: readonly Section[] = KEYS
+// How each map matches a key: its section's way; a map that only rows of other sections bind
+// (`always`, `boardview`) the views' way.
+const styleOf = new Map<MapName, Style>(sections.map((s) => [s.map, s]))
+// Each map's keys, as the handler looks them up.
+const bound = new Map<MapName, Map<string, Action>>()
+for (const s of sections)
+  for (const r of s.rows)
+    for (const [key, action] of Object.entries(r.keys ?? {})) {
+      const on = r.on ?? s.map
+      const m = bound.get(on) ?? bound.set(on, new Map()).get(on)!
+      if (m.has(key)) throw new Error(`keys: ${key} is bound twice in ${on}`)
+      m.set(key, action as Action)
+    }
+
+/** The first key of a two-key sequence (gg, gd, zo…). After `z`, a letter that makes no sequence
+ *  does nothing; after `g`, it is a key of its own. */
+const PREFIXES = new Set(["g", "z"])
+const dropsAlone = (pending: string) => pending === "z"
+
+type Style = Pick<Section, "by" | "ctrlExact">
+
+// A key as the view maps name it: a shifted letter as its capital.
+const asKey = (key: KeyEvent) => (key.shift && key.name.length === 1 ? key.name.toUpperCase() : key.name)
+
+/** The action of the first map in `maps` that binds `key`, or null. `pending` is the first key of a
+ *  sequence: the two together come first, then a modified key (ctrl+d), then the key alone, then
+ *  `*`, each tried in every map before the next. After `z` only the sequence is tried. */
+export function lookup(maps: readonly MapName[], key: KeyEvent, pending = ""): Action | null {
+  const seq = (s: Style) => (pending ? pending + (s.by === "name" ? key.name : asKey(key)) : null)
+  const tries: ((s: Style) => string | null)[] = [
+    seq,
+    () => (key.ctrl ? `ctrl+${key.name}` : null),
+    () => (key.shift ? `shift+${key.name}` : null),
+    (s) => (key.ctrl && s.ctrlExact ? null : s.by === "name" ? key.name : asKey(key)),
+    () => "*",
+  ]
+  for (const name of pending && dropsAlone(pending) && asKey(key).length === 1 ? [seq] : tries)
+    for (const m of maps) {
+      const n = name(styleOf.get(m) ?? {})
+      const a = n === null ? undefined : bound.get(m)?.get(n)
+      if (a) return a
+    }
+  return null
+}
+
+/** What a key does in the views, where keys can be sequences: start one (the new `pending`), run an
+ *  action, or nothing. */
+export function press(maps: readonly MapName[], key: KeyEvent, pending: string): { pending: string } | { action: Action } | null {
+  const seq = pending + asKey(key)
+  if (PREFIXES.has(seq)) return { pending: seq }
+  const action = lookup(maps, key, pending)
+  return action ? { action } : null
+}
+
+// ---- the bottom line
+
+// Each line's hints, in order: a row's `id`, or words that name no key.
+const LINES: Record<Line, readonly (string | { say: string })[]> = {
+  home: ["home.move", "home.open", "approve", "diff", "board", "search", "home.new", "help", "quit"],
+  thread: ["write", "scroll", "messages", "copy", "step", "relations", "blockers", "sub", "approve", "changes", "diff", "assign", "review", "move", "tab", "back"],
+  board: ["board.move", "board.open", "fold", "search", "filter", "tabs", "panes", "split", "board.new", "sub", "assign", "move", "help"],
+  backlog: ["board.move", "board.open", "fold", "search", "filter", "tabs", "panes", "split", "board.new", "sub", "assign", "move", "help"],
+  insert: ["send", "history", "mention", "command", "editor", "stop"],
+  changes: [{ say: "write what to change" }, "send", "editor", "stop"],
+  new: ["new.create", "new.cancel"],
+  pick: ["pick.choose", "pick.assign", "pick.cancel"],
+  blockers: [{ say: "type to search" }, "blockers.choose", "blockers.toggle", "blockers.done"],
+  search: [{ say: "type to search by number or title" }, "search.keep", "search.drop"],
+  filter: ["filter.choose", "filter.field", "filter.all", "filter.done"],
+  help: ["help.scroll", "help.close"],
+  confirm: ["confirm.yes", "confirm.no"],
+}
+
+/** The maps whose keys a line may offer: the ones the handler dispatches from there. */
+function linesMaps(line: Line, split: boolean): MapName[] {
+  if (line === "home") return ["anywhere", "home", "issue"]
+  if (line === "board" || line === "backlog") return ["anywhere", "boardview", "board", "issue"]
+  if (line === "thread") return ["anywhere", ...(split ? (["boardview"] as const) : []), "thread", "issue"]
+  if (line === "changes") return ["insert"]
+  return [line]
+}
+
+const rowsById = new Map(sections.flatMap((s) => s.rows.filter((r) => r.id).map((r) => [r.id!, { row: r, map: r.on ?? s.map }] as const)))
+
+/** One line of hints. A row it names that isn't in a map dispatched there throws: a hint for a key
+ *  that does nothing (test/keys.test.ts draws every line). */
+export function hintLine(line: Line, split = false): string {
+  const maps = linesMaps(line, split)
+  const said = LINES[line].map((item) => {
+    if (typeof item !== "string") return item.say
+    const it = rowsById.get(item)
+    if (!it) throw new Error(`keys: no row ${item}`)
+    if (!maps.includes(it.map)) throw new Error(`keys: the ${line} line offers ${item}, which isn't dispatched there`)
+    const h = it.row.hint
+    return typeof h === "function" ? h({ line, split }) : (h ?? null)
+  })
+  return said.filter((s) => s !== null).join(" · ")
+}
+
+/** The line for where Jacob is and what he is doing. */
+export function hints(view: View, mode: Mode, split: boolean, focusThread: boolean, changes = false): string {
+  if (mode === "insert") return hintLine(changes ? "changes" : "insert")
+  if (mode === "new" || mode === "pick" || mode === "blockers" || mode === "search" || mode === "filter") return hintLine(mode)
+  if (view.kind === "home") return hintLine("home")
+  if (view.kind === "thread" || (split && focusThread)) return hintLine("thread", split && view.kind === "board")
+  return hintLine(view.tab === "backlog" ? "backlog" : "board", split)
+}
+
+// ---- Help and the README
+
+/** The sections Help and the README show, with their rows. */
+export const HELP: { where: string; keys: [key: string, does: string][] }[] = sections.filter((s) => s.title).map((s) => ({ where: s.title!, keys: s.rows.map((r) => [r.label, r.does]) }))
+
+/** The README's Keys table, as test/keys.test.ts expects to find it. */
+export function readmeKeys(): string {
+  const rows = HELP.map(({ where, keys }) => `| ${where} | ${keys.map(([k, does]) => `\`${k}\` ${does}`).join(" · ")} |`)
+  return ["| Where | Keys |", "| --- | --- |", ...rows].join("\n")
+}

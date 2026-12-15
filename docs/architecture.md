@@ -34,7 +34,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 
 | Piece | Code | What it does |
 | --- | --- | --- |
-| **Screen** | `src/main.tsx`, `src/ui/`, `src/watch.ts` | The App holds where Jacob is and what the keys do; `home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` draw the views. The Watcher lists agent panes once a second for their live state and steps, shows the runner's health, and turns Jacob's actions into board writes and requests. |
+| **Screen** | `src/main.tsx`, `src/ui/`, `src/watch.ts` | The App holds where Jacob is and what each key does; which key does what, where, is the table in `keys.ts`, which Help, the hints and the README's Keys table come from; `home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` draw the views. The Watcher lists agent panes once a second for their live state and steps, shows the runner's health, and turns Jacob's actions into board writes and requests. |
 | **Store** | `src/store.ts`, `src/model.ts` | The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `setNeeds`, `completeTask`). `model.ts` turns messages into issues, projects and Needs-you rows (pure). |
 | **Queue** | `src/requests.ts` | Files in the state folder: `queue/` (what the screen and agents ask), `answers/` (what the runner tells an agent's `issue`), the lock, the heartbeat. |
 | **Runner** | `src/runner.ts`, `src/runner-main.ts` | One class that looks once a second: lists the panes, ends turns and posts replies, judges agents stuck, completes Done issues, starts waiting agents, moves reviews on, then works through the queue. |

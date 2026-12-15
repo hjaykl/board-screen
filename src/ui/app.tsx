@@ -1,6 +1,6 @@
 // The screen: Home (needs you + projects) → a project's board → an issue's thread, with the
-// stacked split as the other layout. One App holds where Jacob is (src/ui/view.ts), what the keys
-// do and how the views are laid out; the views themselves are home.tsx, board.tsx, thread.tsx and
+// stacked split as the other layout. One App holds where Jacob is (src/ui/view.ts), what each key
+// does (which key, where, is src/ui/keys.ts) and how the views are laid out; the views themselves are home.tsx, board.tsx, thread.tsx and
 // overlays.tsx. The board and the agents come from the Store and the Watcher, which tell it when
 // they change.
 
@@ -28,11 +28,9 @@ import { MSG, TITLE, copiedNote, copyText, selectionText } from "./copy"
 import { Board, ProjectHead, PROJECT_HEAD, Tabs, BACKLOG } from "./board"
 import { Home, noteLine, runnerMark, type Note, type ReviewRow } from "./home"
 import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, Help, NEW_ISSUE, NewIssue, Picker, SearchField } from "./overlays"
+import { hintLine, hints, lookup, press, type Action, type KeyEvent, type MapName } from "./keys"
 import { Thread } from "./thread"
 import { TABS, type BoardView, type Mode, type Relation, type Tab, type View } from "./view"
-
-// A key as the screen names it: a shifted letter as its capital.
-const k0 = (key: { name: string; shift?: boolean }) => (key.shift && key.name.length === 1 ? key.name.toUpperCase() : key.name)
 
 /** `clipboard` puts copied text on the clipboard (tests pass their own); true if it took it. */
 export function App({ store, watcher, config, history, clipboard }: { store: Store; watcher: Watcher; config: Config; history?: History; clipboard?: (text: string) => boolean }) {
@@ -583,154 +581,116 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     if (f !== "project") return setFilt((x) => ({ ...x, [f]: value }))
     setStack((s) => s.map((v, k) => (k === s.length - 1 && v.kind === "board" ? { ...v, project: value } : v)))
   }
-  const filterKey = (key: { name: string; ctrl?: boolean }) => {
+  // f: up and down the field's values, which apply as they're passed; left and right the fields.
+  const filterMove = (dir: 1 | -1) => {
     const f = FILTER_FIELDS[filtering.field]!
     const values = fieldValues(f)
-    if (key.name === "escape" || key.name === "return" || key.name === "f") return setMode("normal")
-    if (key.name === "j" || key.name === "down" || key.name === "k" || key.name === "up") {
-      const at = Math.max(0, Math.min(values.length - 1, filtering.at + (key.name === "j" || key.name === "down" ? 1 : -1)))
-      setFiltering({ field: filtering.field, at })
-      return setField(f, values[at]!.value)
-    }
-    if (key.name === "h" || key.name === "l" || key.name === "left" || key.name === "right" || key.name === "tab") {
-      const next = (filtering.field + (key.name === "h" || key.name === "left" ? -1 : 1) + FILTER_FIELDS.length) % FILTER_FIELDS.length
-      const g = FILTER_FIELDS[next]!
-      return setFiltering({ field: next, at: Math.max(0, fieldValues(g).findIndex((v) => v.value === fieldNow(g))) })
-    }
-    if (key.name === "x") {
-      setFiltering({ field: filtering.field, at: 0 })
-      return setField(f, null)
-    }
+    const at = Math.max(0, Math.min(values.length - 1, filtering.at + dir))
+    setFiltering({ field: filtering.field, at })
+    setField(f, values[at]!.value)
+  }
+  const filterField = (dir: 1 | -1) => {
+    const next = (filtering.field + dir + FILTER_FIELDS.length) % FILTER_FIELDS.length
+    const g = FILTER_FIELDS[next]!
+    setFiltering({ field: next, at: Math.max(0, fieldValues(g).findIndex((v) => v.value === fieldNow(g))) })
   }
 
-  useKeyboard((key) => {
-    sawAnswer()
-    if (key.ctrl && key.name === "c") return quit()
-    if (mode === "search") {
-      // The search field has the keys; enter (its submit) keeps the search, esc drops it.
-      if (key.name === "escape") return (setQuery(""), setMode("normal"))
-      return
-    }
-    if (mode === "filter") return filterKey(key)
-    if (mode === "insert") {
-      // The next key clears what was wrong with a command (`✕ move to what?`), and the line has its
-      // hints back. Only that: a message the board refused may say so while he types the next one.
-      if (note?.typing) setNote(null)
-      if (msg.onKey(key)) return
-      if (key.name === "escape") {
-        field.current?.blur()
-        setChanges(false)
-        setMode("normal")
-      } else if (key.ctrl && key.name === "g") void editField()
-      return
-    }
-    if (mode === "new") {
-      if (key.name === "escape") setMode("normal")
-      return
-    }
-    if (mode === "blockers") {
-      // The search field has the keys; these move through the list. Enter is the field's submit.
-      const n = choices.length
-      if (key.name === "escape") return (setMode("normal"), setBlocking(null))
-      if (key.name === "down" || (key.ctrl && key.name === "n")) setBlocking((x) => x && { ...x, at: Math.min(n - 1, x.at + 1) })
-      if (key.name === "up" || (key.ctrl && key.name === "p")) setBlocking((x) => x && { ...x, at: Math.max(0, x.at - 1) })
-      return
-    }
-    if (mode === "help") {
-      const h = helpScroll.current
-      if (key.name === "j" || key.name === "down") return h?.scrollBy(1)
-      if (key.name === "k" || key.name === "up") return h?.scrollBy(-1)
-      if (key.ctrl && key.name === "d") return h?.scrollBy(0.5, "viewport")
-      if (key.ctrl && key.name === "u") return h?.scrollBy(-0.5, "viewport")
-      return setMode("normal")
-    }
-    if (mode === "confirm") {
-      setMode("normal")
-      setAsk(null)
-      if (key.name === "y" && !key.ctrl) ask?.yes()
-      return
-    }
-    if (mode === "stopped") {
-      const i = revive ? (byId.get(revive.id) ?? null) : null
-      setMode("normal")
-      setRevive(null)
-      if (!i) return
-      if (k0(key) === "r" && revive!.resurrect) return resurrect(i)
-      if (k0(key) === "A") return startPick(i)
-      return setNote({ text: `your message is on the board; ${revive!.resurrect ? "r resurrects" : "A re-assigns"} ${i.key}'s agent` })
-    }
-    if (mode === "pick") {
-      if (key.name === "escape") setMode("normal")
-      else if (key.name === "j" || key.name === "down") setPick((p) => p && { ...p, at: Math.min(profiles.length - 1, p.at + 1) })
-      else if (key.name === "k" || key.name === "up") setPick((p) => p && { ...p, at: Math.max(0, p.at - 1) })
-      else if (key.name === "return") {
-        setMode("normal")
-        const i = pick && byId.get(pick.id)
-        if (i) assign(i, profiles[pick.at]!)
-      }
-      return
-    }
+  // ---- what each key does: which key, where, is src/ui/keys.ts
 
-    if (status) clearErr()
-    const k = k0(key)
-    const seq = pending.current + k
-    pending.current = ""
-    const onThread = view.kind === "thread" || (view.kind === "board" && split && focusThread)
-    const target = onThread ? threadIssue : view.kind === "board" ? selected : view.kind === "home" ? needs[homeRow]?.issue : null
-
-    // keys anywhere
-    if (k === "g" && !seq.startsWith("gg")) {
-      if (seq === "g") return void (pending.current = "g")
-    }
-    if (seq === "gh") return setStack([{ kind: "home" }])
-    if (seq === "gb" || k === "b") return setStack((s) => [...s.filter((v) => v.kind === "home"), { kind: "board", project: null, tab: "board" }])
-    if (seq === "gt") return target ? void watcher.goTo(target) : undefined
-    if (seq === "gd") return target && !noRepo(target, "show a diff") ? void watcher.openDiff(target, cwdFor(target)) : undefined
-    if (seq === "gr") return restartRunner()
-    // z: folds, on a board (zo open, zc close, za toggle, zR all open, zM all closed).
-    if (seq === "z") return void (pending.current = "z")
-    if (seq.length === 2 && seq[0] === "z") return view.kind === "board" && !onThread ? fold(seq[1]!) : undefined
-    if (k === "?") return setMode("help")
-    if (k === "escape" && renderer.hasSelection) return renderer.clearSelection()
-    if (k === "escape" && relAt !== null) return setRel(null)
-    if (k === "escape" && view.kind === "board" && filt.query && mode === "normal") return setQuery("")
-    if (k === "escape" && msgFocus !== null && onThread) return setMsgAt(null)
-    if (k === "escape") return back()
-    if (k === "/") return startSearch()
-    if (k === "q") return stack.length > 1 ? back() : quit()
-
-    if (view.kind === "home") {
-      if (k === "j" || k === "down") return setHomeRow((r) => r + 1)
-      if (k === "k" || k === "up") return setHomeRow((r) => r - 1)
-      if (seq === "gg") return setHomeRow(() => 0)
-      if (k === "G") return setHomeRow(() => homeIds.length - 1)
-      if (k === "return") {
-        if (homeRow < needs.length) go({ kind: "thread", id: needs[homeRow]!.issue.id })
-        else if (rows[homeRow - needs.length]) go({ kind: "board", project: rows[homeRow - needs.length]!.project.slug, tab: "board" })
-        return
-      }
-      if (k === "c") return startNew()
-      // The rest are the issue keys, below: a Needs-you row takes them all (a project row has no issue).
-    }
-
-    if (split && view.kind === "board" && k === "tab") return setFocusThread((f) => !f)
-    if (view.kind === "board" && k === "s") return (setSplit((s) => !s), setFocusThread(false))
-
-    if (onThread) {
-      if (k === "return" && relAt !== null) {
+  const onThread = view.kind === "thread" || (view.kind === "board" && split && focusThread)
+  // What an issue's keys act on: the thread's issue, the board's card, Home's Needs-you row.
+  const target = onThread ? threadIssue : view.kind === "board" ? selected : view.kind === "home" ? (needs[homeRow]?.issue ?? null) : null
+  const keyMaps: MapName[] = [
+    "anywhere",
+    ...(view.kind === "home" ? (["home"] as const) : []),
+    ...(view.kind === "board" ? (["boardview"] as const) : []),
+    ...(onThread ? (["thread"] as const) : view.kind === "board" ? (["board"] as const) : []),
+    ...(target ? (["issue"] as const) : []),
+  ]
+  // A question on the bottom line is answered by the next key, whatever it is.
+  const endConfirm = () => (setMode("normal"), setAsk(null))
+  const endStopped = () => {
+    setMode("normal")
+    setRevive(null)
+    return revive ? (byId.get(revive.id) ?? null) : null
+  }
+  const leftStopped = (i: Issue) => setNote({ text: `your message is on the board; ${revive!.resurrect ? "r resurrects" : "A re-assigns"} ${i.key}'s agent` })
+  const write = () => (setChanges(false), setMode("insert"))
+  const act: Record<Action, (key: KeyEvent) => void> = {
+    quit,
+    // anywhere
+    allIssues: () => setStack((s) => [...s.filter((v) => v.kind === "home"), { kind: "board", project: null, tab: "board" }]),
+    home: () => setStack([{ kind: "home" }]),
+    search: startSearch,
+    help: () => setMode("help"),
+    // esc lets go of the innermost thing first: a selection, a relation line, the search, a message.
+    escape: () => {
+      if (renderer.hasSelection) return renderer.clearSelection()
+      if (relAt !== null) return setRel(null)
+      if (view.kind === "board" && filt.query) return setQuery("")
+      if (msgFocus !== null && onThread) return setMsgAt(null)
+      back()
+    },
+    q: () => (stack.length > 1 ? back() : quit()),
+    restartRunner,
+    // Home
+    homeDown: () => setHomeRow((r) => r + 1),
+    homeUp: () => setHomeRow((r) => r - 1),
+    homeFirst: () => setHomeRow(() => 0),
+    homeLast: () => setHomeRow(() => homeIds.length - 1),
+    homeOpen: () => {
+      if (homeRow < needs.length) go({ kind: "thread", id: needs[homeRow]!.issue.id })
+      else if (rows[homeRow - needs.length]) go({ kind: "board", project: rows[homeRow - needs.length]!.project.slug, tab: "board" })
+    },
+    newIssue: () => startNew(),
+    // a board, either of the split's panes
+    split: () => (setSplit((s) => !s), setFocusThread(false)),
+    panes: () => void (split && setFocusThread((f) => !f)),
+    // the board
+    boardLeft: () => moveSel(-1, 0),
+    boardRight: () => moveSel(1, 0),
+    boardDown: () => moveSel(0, 1),
+    boardUp: () => moveSel(0, -1),
+    boardFirst: () => moveSel(0, -Infinity),
+    boardLast: () => moveSel(0, Infinity),
+    boardOpen: () => void (selected && (split ? setFocusThread(true) : go({ kind: "thread", id: selected.id }))),
+    tabBack: () => switchTab(-1),
+    tabOn: () => switchTab(1),
+    filter: startFilter,
+    foldOpen: () => fold("o"),
+    foldClose: () => fold("c"),
+    foldToggle: () => fold("a"),
+    foldAll: () => fold("R"),
+    foldNone: () => fold("M"),
+    // a thread
+    write,
+    requestChanges: () => {
+      if (!threadIssue) return
+      if (!hisReview(threadIssue)) return setNote({ text: `${threadIssue.key} isn't in your review: x requests changes on one that is` })
+      setChanges(true)
+      setMode("insert")
+    },
+    scrollDown: () => scroll.current?.scrollBy(1),
+    scrollUp: () => scroll.current?.scrollBy(-1),
+    pageDown: () => scroll.current?.scrollBy(0.5, "viewport"),
+    pageUp: () => scroll.current?.scrollBy(-0.5, "viewport"),
+    prevIssue: () => step(-1),
+    nextIssue: () => step(1),
+    prevMessage: () => stepMessage(-1),
+    nextMessage: () => stepMessage(1),
+    copyMessage: () => {
+      const m = messages[msgFocus ?? messages.length - 1]
+      if (m) copy(m.text)
+    },
+    relation: nextRelation,
+    // enter: the highlighted relation's thread, else the focused event's fold, else writing.
+    threadEnter: () => {
+      if (relAt !== null) {
         const r = relations[relAt]!
         setRel(null)
         return byId.has(r.id) ? go({ kind: "thread", id: r.id }) : setNote({ text: `${store.keyOf(r.id)} isn't on this board`, bad: true })
       }
-      if (k === "r") return nextRelation()
-      if (k === "{" || (key.shift && k === "[")) return stepMessage(-1)
-      if (k === "}" || (key.shift && k === "]")) return stepMessage(1)
-      if (k === "y") {
-        const m = messages[msgFocus ?? messages.length - 1]
-        return m ? copy(m.text) : undefined
-      }
-      // enter on an event line with something folded under it opens (or folds) it.
-      if (k === "return" && msgFocus !== null && messages[msgFocus]?.fold) {
+      if (msgFocus !== null && messages[msgFocus]?.fold) {
         const id = messages[msgFocus]!.id
         const opening = !unfolded.has(id)
         setUnfolded((s) => {
@@ -743,39 +703,89 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
         if (opening) scroll.current?.scrollChildIntoView(MSG + id, { align: "start" })
         return
       }
-      if (k === "i" || k === "return") return (setChanges(false), setMode("insert"))
-      if (k === "x" && threadIssue) {
-        if (!hisReview(threadIssue)) return setNote({ text: `${threadIssue.key} isn't in your review: x requests changes on one that is` })
-        return (setChanges(true), setMode("insert"))
-      }
-      if (k === "j" || k === "down") return scroll.current?.scrollBy(1)
-      if (k === "k" || k === "up") return scroll.current?.scrollBy(-1)
-      if (key.ctrl && k === "d") return scroll.current?.scrollBy(0.5, "viewport")
-      if (key.ctrl && k === "u") return scroll.current?.scrollBy(-0.5, "viewport")
-      if (k === "[") return step(-1)
-      if (k === "]") return step(1)
-    } else if (view.kind === "board") {
-      if (k === "h" || k === "left") return moveSel(-1, 0)
-      if (k === "l" || k === "right") return moveSel(1, 0)
-      if (k === "j" || k === "down") return moveSel(0, 1)
-      if (k === "k" || k === "up") return moveSel(0, -1)
-      if (seq === "gg") return moveSel(0, -Infinity)
-      if (k === "G") return moveSel(0, Infinity)
-      if (k === "return" && selected) return split ? setFocusThread(true) : go({ kind: "thread", id: selected.id })
-      if (k === "c") return startNew()
-      if (k === "f") return startFilter()
-      if (k === "[") return switchTab(-1)
-      if (k === "]") return switchTab(1)
+      write()
+    },
+    // an issue's (only dispatched when there is one)
+    copyIssue: () => copy(issueText(target!)),
+    assign: () => startPick(target!),
+    review: () => void review(target!),
+    blockers: () => startBlockers(target!),
+    subIssue: () => startNew(target!),
+    moveBack: () => move(target!, -1),
+    moveOn: () => move(target!, 1),
+    approve: () => (target!.status === "review" ? void approve(target!) : setNote({ text: `${target!.key} isn't in review: a approves one that is` })),
+    diff: () => void (!noRepo(target!, "show a diff") && watcher.openDiff(target!, cwdFor(target!))),
+    agentTab: () => void watcher.goTo(target!),
+    // writing
+    editor: () => void editField(),
+    stopTyping: () => {
+      field.current?.blur()
+      setChanges(false)
+      setMode("normal")
+    },
+    // the overlays
+    closeNew: () => setMode("normal"),
+    pickDown: () => setPick((p) => p && { ...p, at: Math.min(profiles.length - 1, p.at + 1) }),
+    pickUp: () => setPick((p) => p && { ...p, at: Math.max(0, p.at - 1) }),
+    pickAssign: () => {
+      setMode("normal")
+      const i = pick && byId.get(pick.id)
+      if (i) assign(i, profiles[pick.at]!)
+    },
+    closePick: () => setMode("normal"),
+    blockerDown: () => setBlocking((x) => x && { ...x, at: Math.min(choices.length - 1, x.at + 1) }),
+    blockerUp: () => setBlocking((x) => x && { ...x, at: Math.max(0, x.at - 1) }),
+    closeBlockers: () => (setMode("normal"), setBlocking(null)),
+    dropSearch: () => (setQuery(""), setMode("normal")),
+    filterDown: () => filterMove(1),
+    filterUp: () => filterMove(-1),
+    filterLeft: () => filterField(-1),
+    filterRight: () => filterField(1),
+    filterAll: () => {
+      setFiltering({ field: filtering.field, at: 0 })
+      setField(FILTER_FIELDS[filtering.field]!, null)
+    },
+    closeFilter: () => setMode("normal"),
+    helpDown: () => helpScroll.current?.scrollBy(1),
+    helpUp: () => helpScroll.current?.scrollBy(-1),
+    helpPageDown: () => helpScroll.current?.scrollBy(0.5, "viewport"),
+    helpPageUp: () => helpScroll.current?.scrollBy(-0.5, "viewport"),
+    closeHelp: () => setMode("normal"),
+    yes: () => (endConfirm(), ask?.yes()),
+    no: endConfirm,
+    resurrect: () => {
+      const i = endStopped()
+      if (i) revive!.resurrect ? resurrect(i) : leftStopped(i)
+    },
+    reassign: () => {
+      const i = endStopped()
+      if (i) startPick(i)
+    },
+    leaveStopped: () => {
+      const i = endStopped()
+      if (i) leftStopped(i)
+    },
+  }
+
+  useKeyboard((key) => {
+    sawAnswer()
+    const always = lookup(["always"], key)
+    if (always) return act[always](key)
+    if (mode === "insert") {
+      // The next key clears what was wrong with a command (`✕ move to what?`), and the line has its
+      // hints back. Only that: a message the board refused may say so while he types the next one.
+      if (note?.typing) setNote(null)
+      if (msg.onKey(key)) return
     }
-    if (!target) return
-    if (k === "y") return copy(issueText(target))
-    if (k === "A") return startPick(target)
-    if (k === "R") return void review(target)
-    if (k === "B") return startBlockers(target)
-    if (k === "C") return startNew(target)
-    if (k === ">" || (key.shift && k === ".")) return move(target, 1)
-    if (k === "<" || (key.shift && k === ",")) return move(target, -1)
-    if (k === "a") return target.status === "review" ? void approve(target) : setNote({ text: `${target.key} isn't in review: a approves one that is` })
+    // In a mode its map has the keys, and the rest go to its field (if it has one).
+    if (mode !== "normal") {
+      const a = lookup([mode], key)
+      return void (a && act[a](key))
+    }
+    if (status) clearErr()
+    const r = press(keyMaps, key, pending.current)
+    pending.current = r && "pending" in r ? r.pending : ""
+    if (r && "action" in r) act[r.action](key)
   })
 
   useEffect(() => {
@@ -814,7 +824,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   const footer = (
     <box height={1} paddingLeft={1}>
       {mode === "confirm" && ask ? (
-        <text fg={t.you} selectable={false}>{fit(`? ${ask.text}  y yes · any other key no`, width - 2)}</text>
+        <text fg={t.you} selectable={false}>{fit(`? ${ask.text}  ${hintLine("confirm")}`, width - 2)}</text>
       ) : mode === "stopped" && revive ? (
         <text fg={t.you} selectable={false}>{fit(`? ${revive.text}`, width - 2)}</text>
       ) : (
@@ -939,17 +949,3 @@ function crumbs(view: View, projects: Project[], byId: Map<string, Issue>, width
   return i ? `${i.key}  ${i.title}` : `#${view.id}`
 }
 
-function hints(view: View, mode: Mode, split: boolean, focusThread: boolean, changes = false): string {
-  if (mode === "insert" && changes) return "write what to change · enter sends it (back to In Progress) · ctrl+g editor · esc cancel"
-  if (mode === "insert") return "enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing"
-  if (mode === "new") return "enter create · esc cancel"
-  if (mode === "pick") return "j/k choose · enter assigns (it starts in Todo, once nothing blocks it) · esc cancel"
-  if (mode === "blockers") return "type to search · ↑↓ choose · enter adds or removes · esc done"
-  if (mode === "search") return "type to search by number or title · enter keeps it · esc drops it"
-  if (mode === "filter") return "j/k choose · h/l team, project, repo · x all · enter done"
-  if (view.kind === "home") return "j/k move · enter open · a approve · gd diff · b board · / search · c new issue · ? keys · q quit"
-  if (view.kind === "thread" || (split && focusThread)) return "i write · j/k scroll · { } messages · y copy · [ ] prev/next · r sub-issues & blockers, enter opens · B blockers · C sub-issue · a approve · x request changes · gd diff · A assign · R review · < > move · gt agent's tab · esc back"
-  const tabs = "[ ] tabs"
-  if (view.kind === "board" && view.tab === "backlog") return `j/k move · enter open · za fold · / search · f filter · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · C sub-issue · A assign · > to todo · ? keys`
-  return `h/j/k/l move · enter open · za fold · / search · f filter · ${tabs} · ${split ? "tab thread · s zoom" : "s split"} · c new · C sub-issue · A assign · < > move · ? keys`
-}

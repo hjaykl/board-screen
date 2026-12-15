@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { MessageView } from "@vercel/board"
-import { ancestorIs, andList, blockedMark, columnOf, family, inLoop, parentCantMove, foldRows, parentId, repoOf, subIssues, blockerChoices, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, toProject, type Issue, type Status, type TaskState } from "../src/model"
+import { ancestorIs, andList, blockedMark, columnOf, family, inLoop, parentCantMove, foldRows, parentBranch, parentId, repoOf, subIssues, blockerChoices, branchName, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, titleSlug, toProject, type Issue, type Status, type TaskState } from "../src/model"
 import { DEV as team, issue as make, message, project, task, type Labels } from "./fakes"
 
 test("a task root in a team's channel is an issue; others are not", () => {
@@ -124,9 +124,51 @@ test("an issue's agent works in its project's Rex session, else its parent's pro
   expect(sessionName(issue({}))).toBe("dev")
 })
 
-test("an issue's branch is issue-<n>, from an id or a key", () => {
-  expect(branchOf("94")).toBe("issue-94")
-  expect(branchOf("DEV-94")).toBe("issue-94")
+// ---- DEV-12673: the branch label is the only source of a branch's name
+
+test("an issue's branch is its label, else issue-<n> for one started before", () => {
+  const labels: Record<string, string> = { "94": "add-a-retry" }
+  const label = (id: string) => labels[id] ?? null
+  expect(branchOf("94", label)).toBe("add-a-retry")
+  expect(branchOf("95", label)).toBe("issue-95")
+})
+
+test("a sub-issue's parent branch is the parent's label, whether the parent is named by id or key", () => {
+  const label = (id: string) => (id === "90" ? "jacob/eng-482-add-a-retry" : null)
+  expect(parentBranch({ parent: "90" }, label)).toBe("jacob/eng-482-add-a-retry")
+  expect(parentBranch({ parent: "DEV-90" }, label)).toBe("jacob/eng-482-add-a-retry")
+  expect(parentBranch({ parent: "91" }, label)).toBe("issue-91")
+  expect(parentBranch({ parent: null }, label)).toBeNull()
+})
+
+test("a title's slug: lower case, words joined by -, at most 40 characters cut at a word", () => {
+  expect(titleSlug("Add a retry to the GitHub poll")).toBe("add-a-retry-to-the-github-poll")
+  expect(titleSlug("  Café: naïve résumé (v2)!  ")).toBe("cafe-naive-resume-v2")
+  const long = titleSlug("Branch names by the project's rule: the branch label is the only source")
+  expect(long).toBe("branch-names-by-the-project-s-rule-the")
+  expect(long.length).toBeLessThanOrEqual(40)
+  expect(titleSlug("a".repeat(50))).toBe("a".repeat(40))
+  expect(titleSlug(`${"a".repeat(40)} b`)).toBe("a".repeat(40))
+  expect(titleSlug("!!!")).toBe("")
+})
+
+test("pull requests off: issue-<n>, as before, whatever the prefix, key or branches taken", () => {
+  expect(branchName({ id: "94", title: "Add a retry", prs: false, linear: "ENG-482", prefix: "jacob/" }, () => true)).toBe("issue-94")
+})
+
+test("pull requests on: the Linear key and the slug, else the slug, after the prefix; never the board's key", () => {
+  expect(branchName({ id: "94", title: "Add a retry", prs: true, linear: "ENG-482" })).toBe("eng-482-add-a-retry")
+  expect(branchName({ id: "94", title: "Add a retry", prs: true })).toBe("add-a-retry")
+  expect(branchName({ id: "94", title: "Add a retry", prs: true, linear: "ENG-482", prefix: "jacob/" })).toBe("jacob/eng-482-add-a-retry")
+  expect(branchName({ id: "94", title: "Add a retry", prs: true, prefix: "jacob/" })).toBe("jacob/add-a-retry")
+  expect(branchName({ id: "94", title: "???", prs: true })).toBe("change")
+  expect(branchName({ id: "94", title: "Add a retry", prs: true })).not.toContain("94")
+})
+
+test("pull requests on: -2, -3 while the name is taken", () => {
+  const taken = new Set(["jacob/add-a-retry", "jacob/add-a-retry-2"])
+  expect(branchName({ id: "94", title: "Add a retry", prs: true, prefix: "jacob/" }, (n) => taken.has(n))).toBe("jacob/add-a-retry-3")
+  expect(branchName({ id: "94", title: "Add a retry", prs: true }, (n) => taken.has(n))).toBe("add-a-retry")
 })
 
 test("blocked: ⊘ and the one issue it waits on, or how many; nothing once done", () => {

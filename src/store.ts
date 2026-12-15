@@ -4,11 +4,11 @@
 // doesn't take throws its own WriteError (src/writes.ts), to whoever asked for it.
 
 import { board, type MessageView } from "@vercel/board"
-import { andList, newest, toIssue, toProject, toReply, type Issue, type Project, type Reply, type TaskState, type Team } from "./model"
+import { andList, branchOf, newest, parentBranch, toIssue, toProject, toReply, type Issue, type Project, type Reply, type TaskState, type Team } from "./model"
 import { WriteError } from "./writes"
 import { dayRoot } from "./log"
 import { JACOB, toTodo, type Todo } from "./todos"
-import { ASSIGNEE, DAY, DUE, FROM, KIND, KINDS, PROJECT, STATUS, type Label } from "./labels"
+import { ASSIGNEE, BRANCH, DAY, DUE, FROM, KIND, KINDS, PROJECT, STATUS, type Label } from "./labels"
 
 type Listener = () => void
 
@@ -132,6 +132,18 @@ export class Store {
   labelOf(id: string, key: string): string | null {
     return this.roots.get(id)?.labels?.[key] ?? null
   }
+
+  /** An issue's branch, from its `branch` label (issue-<n> for one started before DEV-12673). */
+  branchOf(id: string): string {
+    return branchOf(id, this.branchLabel)
+  }
+
+  /** A sub-issue's parent's branch, from the parent's `branch` label; null with no parent. */
+  parentBranchOf(issue: Pick<Issue, "parent">): string | null {
+    return parentBranch(issue, this.branchLabel)
+  }
+
+  private branchLabel = (id: string) => this.labelOf(id, BRANCH)
 
   /** A label on a project's root (its settings: prs, push, test), by its slug; null when
    *  there's no such project or label. */

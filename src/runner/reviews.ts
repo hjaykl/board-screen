@@ -8,7 +8,7 @@
 // the next; past the last it lands (src/runner/landing.ts), or, with pull requests on (prs), waits
 // for its pull request (toPr). src/review.ts has the rules and the words.
 
-import { branchOf, parentBranch, sessionName, type Issue } from "../model"
+import { sessionName, type Issue } from "../model"
 import type { Approver } from "../notes"
 import { approvalNoteForWorker, cantReview, findingsForWorker, next, parseVerdict, reviewBrief, reviewNumber, stageAfter, verdictText, type Stage, type Verdict } from "../review"
 import { judge } from "../turns"
@@ -120,7 +120,7 @@ function filedIn(c: Ctx, issue: Issue): { key: string; title: string }[] {
  *  changed since it asked. */
 export async function askedReview(c: Ctx, issue: Issue, repo: string) {
   c.mustHaveRepo(issue)
-  const why = cantReview(issue, await worktrees.work(repo, c.store.labelOf(issue.id, BRANCH) ?? branchOf(issue.id), parentBranch(issue), c.stagesFor(issue).prs))
+  const why = cantReview(issue, await worktrees.work(repo, c.store.branchOf(issue.id), c.store.parentBranchOf(issue), c.stagesFor(issue).prs))
   if (why) throw new Error(why)
   return review(c, issue, 1, repo, null, true)
 }
@@ -134,8 +134,8 @@ export async function review(c: Ctx, issue: Issue, round: number, repo: string, 
   const profile = c.config.profiles[name]
   if (!profile) throw new Error(`no agent profile named ${name} to review`)
   c.mustHaveRepo(issue)
-  const parent = parentBranch(issue)
-  const branch = c.store.labelOf(issue.id, BRANCH) ?? branchOf(issue.id)
+  const parent = c.store.parentBranchOf(issue)
+  const branch = c.store.branchOf(issue.id)
   const wt = await checkout(c, issue, repo, branch, parent, "the reviewer")
   if (!wt) throw new Error(`${repo} isn't a git repo, so there's no diff to review`)
   const base = await worktrees.baseOf(repo, parent, c.stagesFor(issue).prs)

@@ -34,6 +34,8 @@ export const RESUME = "resume" as const
 export const SENT_UPTO = "sent.upto" as const
 /** Its branch, checked out in its agent's worktree; on a project's root, the project's branch. */
 export const BRANCH = "branch" as const
+/** The Linear issue it comes from (`ENG-482`): a project with pull requests on names its branch by it. */
+export const LINEAR = "linear" as const
 /** `you` while it waits for Jacob's move; WAITING_AT since when. */
 export const WAITING = "waiting" as const
 export const WAITING_AT = "waiting.at" as const

@@ -112,7 +112,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
 }
 
 /** A parent label as the parent's id: `DEV-90` and `90` both name task 90 (ids are unique across
- *  teams, as `branchOf` relies on). */
+ *  teams, as `issueBranch` relies on). */
 export const parentId = (label: string | undefined | null): string | null => (label ? label.trim().replace(/^[A-Za-z]+-(?=\d+$)/, "") || null : null)
 
 export function toProject(root: MessageView, last: MessageView | null): Project | null {
@@ -249,13 +249,52 @@ export function sessionName(issue: Issue, parent?: Issue | null): string {
   return issue.project ?? parent?.project ?? issue.team.key.toLowerCase()
 }
 
-/** An issue's branch: issue-94 for DEV-94 (board message ids are unique across teams). A parent
- *  label may be an id or a key. */
-export const branchOf = (id: string | number) => `issue-${String(id).match(/(\d+)$/)?.[1] ?? id}`
+/** The branch of an issue started before its branch was named by its project's rule, and of every
+ *  issue in a project with pull requests off: issue-94 for DEV-94 (board message ids are unique
+ *  across teams). Takes an id or a key. */
+export const issueBranch = (id: string | number) => `issue-${String(id).match(/(\d+)$/)?.[1] ?? id}`
 
-/** The branch above a sub-issue's: its parent's (where it starts from, is diffed against and
- *  lands). Null for an issue with no parent. */
-export const parentBranch = (i: Pick<Issue, "parent">) => (i.parent ? branchOf(i.parent) : null)
+/** An issue's branch: its `branch` label, the only source of the name since DEV-12673 (written when
+ *  its agent starts, by branchName), else issue-<n> for one started before. `label` reads an
+ *  issue's branch label by its id. */
+export const branchOf = (id: string, label: (id: string) => string | null) => label(id) ?? issueBranch(id)
+
+/** The branch above a sub-issue's: its parent's, from the parent's label (where it starts from, is
+ *  diffed against and lands). Null for an issue with no parent. */
+export const parentBranch = (i: Pick<Issue, "parent">, label: (id: string) => string | null) => {
+  const id = parentId(i.parent)
+  return id ? branchOf(id, label) : null
+}
+
+const SLUG_MAX = 40
+
+/** A title as a branch's words: lower case, accents dropped, anything but letters and digits
+ *  between words a single `-`, at most 40 characters cut at a word (a first word longer than that
+ *  is cut where it reaches 40). */
+export function titleSlug(title: string): string {
+  const s = title.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+  if (s.length <= SLUG_MAX) return s
+  const cut = s.slice(0, SLUG_MAX + 1).lastIndexOf("-")
+  return cut > 0 ? s.slice(0, cut) : s.slice(0, SLUG_MAX)
+}
+
+/** The name a new issue's branch gets when its agent starts, by its project's rule
+ *  (docs/proposals/pr-stage.md, "The board stays private"; DEV-12673). Pull requests off:
+ *  issue-<n>, as before. On, the team sees the branch, so it never names the board's key: with a
+ *  Linear key (`linear=ENG-482`), `eng-482-<slug>`, what Linear's "copy git branch name" makes and
+ *  which links the PR to the Linear issue; without, the slug alone. Either after the config's
+ *  `branchPrefix` (`jacob/`), and `-2`, `-3` while `taken` says the name is a branch already
+ *  (here or on the remote). A title with no letters or digits names it `change`. */
+export function branchName(o: { id: string; title: string; prs: boolean; linear?: string | null; prefix?: string | null }, taken: (name: string) => boolean = () => false): string {
+  if (!o.prs) return issueBranch(o.id)
+  const key = o.linear?.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+  const words = [key, titleSlug(o.title)].filter(Boolean).join("-") || "change"
+  const name = `${o.prefix ?? ""}${words}`
+  for (let n = 1; ; n++) {
+    const it = n === 1 ? name : `${name}-${n}`
+    if (!taken(it)) return it
+  }
+}
 
 /** A profile as the screen describes it: its harness, then its model and effort when it names
  *  them (`claude · opus · high`). */

@@ -1,7 +1,8 @@
 // `issue` (bin/issue): the board from a shell. Two sides:
 //
 // The agents' own, about the issue they work on (its pane, $REX_BLOCK, the issue's rex.block, else
-// its branch issue-<n>). These never talk to the board: they ask the runner through the queue
+// its branch when that is issue-<n>; a branch named from the title, with pull requests on, isn't
+// read: DEV-12673). These never talk to the board: they ask the runner through the queue
 // (src/requests.ts), wait a little for its answer (answers/<id>.json) and print that.
 //   issue ready "what changed"   the work is finished: the summary is posted to the issue's thread
 //                                and the issue moves to In Review (`-` reads the summary from stdin)

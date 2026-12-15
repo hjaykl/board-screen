@@ -4,7 +4,7 @@
 // `log` adds an entry to today's daily log (`issue log`, DEV-12640).
 // Each is answered in answers/<id>.json, which its `issue` prints.
 
-import { branchOf, parentBranch, splitText, type Issue } from "../model"
+import { splitText, type Issue } from "../model"
 import { writeAnswer, type Request } from "../requests"
 import { followUpText } from "../resurrect"
 import { lastVerdict } from "../review"
@@ -15,7 +15,7 @@ import { type Ctx } from "./context"
 import { onward, review, reviewerDidntStart } from "./reviews"
 import { logEntryFor, logHandOff } from "./log-entries"
 import { AGENT_ENTRIES, AGENT_ENTRY_MAX, agentEntry } from "../log"
-import { checkout } from "./worktree"
+import { branchFor, checkout } from "./worktree"
 import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SENT_UPTO, STATUS, TURN, WAITING_LABELS } from "../labels"
 
 /** An agent's request, answered (answer). */
@@ -216,8 +216,8 @@ async function followUp(c: Ctx, req: Extract<Request, { kind: "followUp" }>): Pr
         ),
       c.deps.waits,
     ))
-  const branch = keep ? old! : branchOf(follow.id)
-  const wt = await checkout(c, follow, repo, branch, parentBranch(done), "the follow-up")
+  const branch = keep ? old! : await branchFor(c, follow, repo)
+  const wt = await checkout(c, follow, repo, branch, c.store.parentBranchOf(done), "the follow-up")
   const block = l(REX_BLOCK)
   // The agent and its open turn move over: its turn's reply goes on the follow-up's thread.
   await c.label(follow.id, { [BRANCH]: branch, ...(block ? { [REX_BLOCK]: block, [TURN]: l(TURN) ?? new Date().toISOString() } : {}) })

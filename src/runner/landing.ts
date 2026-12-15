@@ -10,7 +10,7 @@
 
 import { afterFailure, approvedLabels, dropsOf } from "../approval"
 import { land, LandError, tail, type Landed } from "../land"
-import { andList, isOn, parentBranch, type Issue } from "../model"
+import { andList, isOn, type Issue } from "../model"
 import { afterNotLanded, approvedBy, landedLabels, landedText, notLandedForWorker, type Approver } from "../notes"
 import { stateDir } from "../requests"
 import { defaultSlots, slotsDir } from "../slots"
@@ -100,7 +100,7 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
   let r: Landed
   try {
     c.log(`landing ${issue.key} (${branch})`)
-    const parent = parentBranch(issue) // a sub-issue lands on its parent's branch
+    const parent = c.store.parentBranchOf(issue) // a sub-issue lands on its parent's branch
     r = await land({ repo, branch, parent, push: isOn(c.store.projectLabel(project, PUSH)), test: c.store.projectLabel(project, TEST), slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() } })
   } catch (err) {
     const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
@@ -152,7 +152,7 @@ async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by:
   if (!running) return c.label(issue.id, { ...set, ...waitsForYou(now) }, unset)
   await c.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING_LABELS])
   try {
-    await toAgent(c, worker!, notLandedForWorker(issue.key, branch, parentBranch(issue) ?? "main", e, ISSUE_CLI, stands))
+    await toAgent(c, worker!, notLandedForWorker(issue.key, branch, c.store.parentBranchOf(issue) ?? "main", e, ISSUE_CLI, stands))
     c.log(`sent ${issue.key}'s merge error to its agent`)
   } catch (err) {
     c.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)

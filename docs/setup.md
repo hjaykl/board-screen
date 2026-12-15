@@ -123,7 +123,8 @@ his team sees: PR titles and bodies, branch names, commit messages, code comment
 
 What keeps to it today, without pull requests:
 
-- Branches are `issue-<n>` and stay local: landing fast-forwards local `main`, and only `push=true`
+- Branches are `issue-<n>` (in a project with pull requests on, a name from the title or the Linear
+  key, never the board's: the `branch` label in [board.md](board.md)) and stay local: landing fast-forwards local `main`, and only `push=true`
   pushes, and only `main`.
 - Agents have no board secret, and their worktree setup runs without the runner's `BOARD_*`.
 - Agents' tabs, worktrees, logs and the board itself are on this machine only.
@@ -133,8 +134,8 @@ What doesn't, yet:
 - **The worker's brief opens `You're working on DEV-31: <title>`** (`src/starting.ts`) and says
   nothing about commits, so an agent may copy the key into a commit message or a comment. Read the
   diff (`gd`) for one before approving, and keep `push` off, until the briefs carry the rule and a
-  check runs before each push. With PRs on, that's DEV-12676 (and DEV-12673 names branches by
-  Linear key or title); for a work repo before PRs, DEV-12806.
+  check runs before each push. With PRs on, that's DEV-12676 (branches there are already named by
+  Linear key or title, DEV-12673); for a work repo before PRs, DEV-12806.
 - **Board-screen's own convention** (`DEV-n: …` commits, comments naming the issue) is this repo's,
   in its `CLAUDE.md` and skill: a work repo doesn't have them, so agents there don't learn it.
 - **A committed `.board/worktree-setup`** would name the tool: use `worktreeSetup` instead (above).

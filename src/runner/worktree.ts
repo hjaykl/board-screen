@@ -4,13 +4,13 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
 import { runHook } from "../hooks"
-import type { Issue } from "../model"
+import { branchName, issueBranch, type Issue } from "../model"
 import { setupFailedText } from "../notes"
 import { stateDir } from "../requests"
 import { whyOf } from "../writes"
 import * as worktrees from "../worktrees"
 import { waitsForYou, type Ctx } from "./context"
-import { AUTHOR, KIND, KINDS } from "../labels"
+import { AUTHOR, BRANCH, KIND, KINDS, LINEAR } from "../labels"
 
 /** The issue's worktree (null when `repo` isn't a git checkout), made if need be. With pull requests
  *  on, a new one starts from the remote's main (origin/main), fetched first unless it starts from
@@ -54,4 +54,20 @@ async function fetched(c: Ctx, repo: string) {
     c.unfetched.add(repo)
     c.fail(`couldn't fetch origin in ${repo}, so its issues are compared with origin/main as last fetched: ${whyOf(err)}`)
   }
+}
+
+/** The branch a new agent on the issue works on (DEV-12673): its `branch` label when it has one, so
+ *  a branch is named once and renaming the issue doesn't rename it; else named by its project's rule
+ *  (branchName: issue-<n> with pull requests off, a slug of its title with them on, a sub-issue by
+ *  its own project's or its parent's) and labelled before anything is made on it, so a runner
+ *  stopped between the two doesn't find its own branch taken and name it again with -2. When `repo`
+ *  isn't a git checkout there's no branch to name: issue-<n>, unlabelled, as checkout() makes none. */
+export async function branchFor(c: Ctx, issue: Issue, repo: string): Promise<string> {
+  const have = c.store.labelOf(issue.id, BRANCH)
+  if (have) return have
+  const taken = await worktrees.branches(repo)
+  if (!taken) return issueBranch(issue.id)
+  const name = branchName({ id: issue.id, title: issue.title, prs: c.stagesFor(issue).prs, linear: c.store.labelOf(issue.id, LINEAR), prefix: c.config.branchPrefix }, (n) => taken.has(n))
+  await c.label(issue.id, { [BRANCH]: name })
+  return name
 }

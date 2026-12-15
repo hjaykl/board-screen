@@ -45,9 +45,12 @@ the issue and its thread. It is a background tab named after the issue (`DEV-221
 the issue's project (`board-screen`; a sub-issue with no project of its own takes its parent's), or
 its team (`dev`) when it has none; the screen finds that session or makes it, and keeps its own.
 
-When the issue's folder is a git repo, the agent gets its own worktree on the branch `issue-<n>`
-(`src/worktrees.ts`, plain `git worktree`), so several agents can work on one repo at once. It goes
-in `~/Dev/.worktrees/<repo>/<branch>` (`$WT_ROOT` moves it), the dotfiles' `wt` layout, so `wt open`
+When the issue's folder is a git repo, the agent gets its own worktree on its own branch
+(`src/worktrees.ts`, plain `git worktree`), so several agents can work on one repo at once. The branch
+is named when the agent starts and kept in the issue's `branch` label, the only place it is read from
+afterwards: `issue-<n>`, or with pull requests on a name from the title that never says the board's key
+([board.md](board.md), the `branch` label; DEV-12673). It goes
+in `~/Dev/.worktrees/<repo>/<branch>` (a `/` in the branch is `-` in the folder) (`$WT_ROOT` moves it), the dotfiles' `wt` layout, so `wt open`
 still opens one by hand; the screen never calls `wt`. A sub-issue's branch starts from its parent's
 when that exists, any other from the repo checkout's HEAD; starting again reuses the worktree, and
 so does a branch already checked out elsewhere. In a project with pull requests on, an issue that
@@ -225,7 +228,8 @@ In Review, where the reviewer takes it ([review.md](review.md)). Once it is In R
 what comes next fails (a landing is refused, the board doesn't take its next stage), the answer says so and that it
 needn't hand off again, and Jacob is told (DEV-11390). A turn that ends without it is only a turn, and the
 issue stays In Progress. `issue` needs no board secret: it finds its issue from the pane it runs in
-(`$REX_BLOCK`, the issue's `rex.block`), else from its branch `issue-<n>`, and asks the runner
+(`$REX_BLOCK`, the issue's `rex.block`), else from its branch when that is `issue-<n>` (a branch named from
+the title, with pull requests on, isn't read: the pane is needed there), and asks the runner
 through the queue, then waits a few seconds to say whether the runner did it (or that it is queued,
 when no runner runs).
 
@@ -281,5 +285,5 @@ the screen does every second, and refuse rather than guess when Rex doesn't answ
 These read and write the board as Jacob, with the screen's credentials: `bin/issue` finds them as
 `bin/board-screen` does (`bin/board-env`: `~/.config/vb/settings`, or `VB_SETTINGS`, and its callers
 file), unless `BOARD_URL` and `BOARD_TOKEN` are set. The agents' commands above need neither. `issue
-new` is the agent's in an issue's worktree (on `issue-<n>`) or an issue's agent's or reviewer's pane,
+new` is the agent's in an issue's worktree (on its branch) or an issue's agent's or reviewer's pane,
 and Jacob's anywhere else.

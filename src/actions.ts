@@ -14,7 +14,7 @@ import { focus, mySession, hasTab, type AgentRow } from "./agents"
 import { verdictMark } from "./events"
 import { forAgent } from "./field"
 import { answered } from "./leftover"
-import { andList, branchOf, cantMove, hisReview, inLoop, parentBranch, parentCantMove, repoOf, subIssues, type Issue, type Status, type Team } from "./model"
+import { andList, cantMove, hisReview, inLoop, parentCantMove, repoOf, subIssues, type Issue, type Status, type Team } from "./model"
 import { enqueue } from "./requests"
 import { onWrite, parseResume, type Choice } from "./resurrect"
 import { cantReview, stagesOf } from "./review"
@@ -78,11 +78,11 @@ export class Actions {
     if (!branch) return say(`${issue.key} has no branch to diff`)
     const remote = this.prsOn(issue)
     let unfetched: string | null = null
-    const parent = parentBranch(issue)
+    const parent = this.store.parentBranchOf(issue)
     if (remote && !(parent && (await worktrees.hasBranch(repo, parent)))) await worktrees.fetchOrigin(repo).catch((err) => (unfetched = `couldn't fetch origin (${(err as Error).message}), so this is from origin/main as last fetched`))
     let base: string, dir: string
     try {
-      base = await worktrees.baseOf(repo, parentBranch(issue), remote)
+      base = await worktrees.baseOf(repo, parent, remote)
       dir = (await worktrees.list(repo)).find((c) => c.branch === branch)?.path ?? repo
     } catch (err) {
       return say(`couldn't diff ${issue.key}: ${(err as Error).message}`)
@@ -148,7 +148,7 @@ export class Actions {
     const branch = this.store.labelOf(issue.id, BRANCH)
     if (branch) {
       // A branch that can't be compared doesn't land either: the landing says why.
-      const u = await worktrees.unmerged(repo, branch, parentBranch(issue)).catch(() => null)
+      const u = await worktrees.unmerged(repo, branch, this.store.parentBranchOf(issue)).catch(() => null)
       if (!u || u.commits) return null
     }
     try {
@@ -194,7 +194,7 @@ export class Actions {
     if (block && this.watcher.listed(block)) return no(`${issue.key} is already being reviewed${issue.approved ? ": your approval no longer stands, so it comes to you after" : ""}`)
     const back = issue.approved ? "; your approval no longer stands" : ""
     try {
-      const why = cantReview(issue, await worktrees.work(repo, this.store.labelOf(issue.id, BRANCH) ?? branchOf(issue.id), parentBranch(issue), this.prsOn(issue)))
+      const why = cantReview(issue, await worktrees.work(repo, this.store.branchOf(issue.id), this.store.parentBranchOf(issue), this.prsOn(issue)))
       if (why) return no(why + back)
     } catch (err) {
       return no(`couldn't tell whether ${issue.key} has work to review: ${(err as Error).message}${back}`)

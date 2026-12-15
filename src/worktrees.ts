@@ -1,4 +1,4 @@
-// Each issue's own git checkout: a worktree on branch issue-<n>, so several agents can work on one
+// Each issue's own git checkout: a worktree on its own branch (its `branch` label), so several agents can work on one
 // repo at once. Plain `git worktree`, in the dotfiles' wt layout (~/Dev/.worktrees/<repo>/<branch>,
 // $WT_ROOT to move it) so `wt open` still finds them by hand; nothing here calls wt, and nothing here
 // knows about Rex.
@@ -157,6 +157,24 @@ export async function tip(repo: string, branch: string): Promise<string | null> 
   const at = (await list(repo)).find((c) => c.branch === branch)
   const dirty = !!at && existsSync(at.path) && !!(await git(at.path, ["status", "--porcelain"]))
   return dirty ? `${sha}+dirty` : sha
+}
+
+/** Every branch name the repo knows: its own, its remote-tracking ones (origin/ dropped) and what
+ *  `origin` has now when it can be asked (a repo with no `origin`, or offline, goes by the
+ *  remote-tracking ones). For naming a new branch that isn't taken (DEV-12673). Null when `repo`
+ *  isn't a git checkout. */
+export async function branches(repo: string): Promise<Set<string> | null> {
+  if (!existsSync(repo) || !(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
+  const out = new Set<string>()
+  for (const ref of (await git(repo, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"])).split("\n"))
+    if (ref.startsWith("refs/heads/")) out.add(ref.slice(11))
+    else if (ref.startsWith("refs/remotes/origin/") && ref !== "refs/remotes/origin/HEAD") out.add(ref.slice(20))
+  const remote = await git(repo, ["ls-remote", "--heads", "origin"], 15000).catch(() => "")
+  for (const line of remote.split("\n")) {
+    const at = line.indexOf("refs/heads/")
+    if (at >= 0) out.add(line.slice(at + 11))
+  }
+  return out
 }
 
 /** Whether the repo has a local branch named `branch` (false when `repo` isn't a git checkout). */

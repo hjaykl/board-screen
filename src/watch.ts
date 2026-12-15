@@ -7,7 +7,7 @@
 
 import { listAgents, steps, type AgentRow, type Step } from "./agents"
 import { git } from "./git"
-import { parentBranch, sessionName, type Issue } from "./model"
+import { sessionName, type Issue } from "./model"
 import { maxAgents, startNote, working } from "./starting"
 import { failing, readDown, readStatus, readUpdate, runnerPidAsync } from "./requests"
 import { ensureRunner, restartRunner } from "./start"
@@ -287,7 +287,7 @@ export class Watcher {
     const branch = this.store.labelOf(issue.id, BRANCH)
     if (branch) {
       void (async () => {
-        const base = await worktrees.baseOf(repo, parentBranch(issue), this.prsOn(issue)).catch(() => null)
+        const base = await worktrees.baseOf(repo, this.store.parentBranchOf(issue), this.prsOn(issue)).catch(() => null)
         const d = base ? await worktrees.diffStat(repo, branch, base) : null
         this.diffs.set(issue.id, { text: d ? worktrees.diffText(d) : null, at: Date.now() })
         this.changed()

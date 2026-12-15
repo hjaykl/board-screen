@@ -82,7 +82,7 @@ A project's view is its board under the project's head: its description and bran
 
 1. Jacob moves an issue to Todo and assigns a profile (`A`). The screen writes labels to the board.
 2. The runner, looking once a second, sees an assigned Todo issue with nothing blocking it, makes
-   its worktree (`issue-<n>`), runs the repo's setup, and opens the agent in a background Rex tab,
+   its worktree (on `issue-<n>`, or with pull requests on a branch named from the title), runs the repo's setup, and opens the agent in a background Rex tab,
    briefed with the issue and its thread.
 3. When the agent's turn ends, the runner posts its last reply to the thread and the issue waits
    for Jacob. What he writes in the thread goes to the board, and the runner delivers it to the

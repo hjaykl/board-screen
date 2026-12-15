@@ -147,7 +147,9 @@ test("a sub-issue lands on its parent's branch, never on main with the parent's 
 test("approving a sub-issue lands it on its parent's branch", async () => {
   const sub = (await ensure(repo, "issue-2", "issue-1", root))!.path
   commit(sub, "s", "sub\n")
-  const b = board({ branch: "issue-2", parent: "1" }, { test: "none" }) // parent label 1: branch issue-1
+  // The parent, DEV-5, is on issue-1 by its branch label (DEV-12673: the label, not its number, names it).
+  const b = board({ branch: "issue-2", parent: "5" }, { test: "none" })
+  b.put(task("5", { status: "progress", branch: "issue-1", project: "p" }))
   const r = new Runner(b, CONFIG(repo))
   const main = git(repo, "rev-parse", "main")
   await r.approve(b.issue("1"), repo)

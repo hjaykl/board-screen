@@ -6,7 +6,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { parentBranch, sessionName, type Issue } from "../model"
+import { sessionName, type Issue } from "../model"
 import { stateDir } from "../requests"
 import { catchUp as catchUpText, doneBrief, doneWhere, inPane, isShell, parseResume, resumeShell, unsent } from "../resurrect"
 import { forGood } from "../writes"
@@ -82,7 +82,7 @@ async function resurrectAgent(c: Ctx, issue: Issue, repo: string) {
   // A Done issue's (DEV-828) comes back on its branch while that's there, else in the main checkout.
   const done = issue.status === "done"
   const where = done ? doneWhere(!!branch && (await worktrees.hasBranch(repo, branch))) : branch ? "worktree" : null
-  const wt = where === "worktree" ? await checkout(c, issue, repo, branch!, parentBranch(issue), "the agent") : null
+  const wt = where === "worktree" ? await checkout(c, issue, repo, branch!, c.store.parentBranchOf(issue), "the agent") : null
   const home = where === "main" ? await worktrees.mainCheckout(repo).catch(() => repo) : repo
   const replies = await c.store.thread(issue.id)
   const missed = unsent(replies, c.store.labelOf(issue.id, SENT_UPTO))

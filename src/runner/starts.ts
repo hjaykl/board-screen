@@ -3,12 +3,12 @@
 // open it waits on, a few per project at once (its root's label agents, default 3), oldest first,
 // briefed with what its finished blockers did. src/starting.ts has the rule and the brief.
 
-import { branchOf, parentBranch, sessionName, type Issue } from "../model"
+import { sessionName, type Issue } from "../model"
 import { landedCommits, maxAgents, toStart, workerBrief, type BlockerWork, type StartFacts } from "../starting"
 import { whyOf } from "../writes"
 import * as worktrees from "../worktrees"
 import { ISSUE_CLI, onceStarted, waitsForYou, type Ctx } from "./context"
-import { checkout } from "./worktree"
+import { branchFor, checkout } from "./worktree"
 import { AGENT, AGENTS, BRANCH, KINDS, RESUME, REX_BLOCK, SENT_UPTO, START, STATUS, TURN, WAITING_LABELS } from "../labels"
 
 /** What the start rule (src/starting.ts) reads of the board and Rex. */
@@ -75,7 +75,7 @@ async function assign(c: Ctx, issue: Issue, profileName: string, repo: string) {
   if (!profile) throw new Error(`no agent profile named ${profileName}`)
   await c.refuseNoRepo(issue, "start", waitsForYou())
   // Its own worktree on its own branch (a sub-issue's starts from its parent's), set up.
-  const wt = await checkout(c, issue, repo, branchOf(issue.id), parentBranch(issue), "the agent")
+  const wt = await checkout(c, issue, repo, await branchFor(c, issue, repo), c.store.parentBranchOf(issue), "the agent")
   const replies = await c.store.thread(issue.id)
   const brief = workerBrief({ issue, replies, blockers: await blockerWork(c, issue), worktree: wt, cli: ISSUE_CLI })
   const started = new Date().toISOString()

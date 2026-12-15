@@ -11,6 +11,8 @@
 //                   each night (none unless it says; made, and made a git repo, when it isn't one)
 //   testSlots       how many heavy test runs the machine runs at once (src/slots.ts): about a third
 //                   of the cores unless it says
+//   branchPrefix    what a branch in a project with pull requests on starts with (`jacob/`; none
+//                   unless it says): src/model.ts branchName
 import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -23,7 +25,7 @@ import { defaultSlots } from "./slots"
 
 /** `repos`: each repo's folder, by name. `hooks`: the hooks a repo's config entry names, by its
  *  folder (the repo's own .board scripts come first: src/hooks.ts). */
-export type Config = { teams: Team[]; profiles: Record<string, Profile>; defaultProfile: string; reviewer: string; repos: Record<string, string>; hooks?: Record<string, RepoHooks>; cwd: string; log: LogConfig; testSlots: number }
+export type Config = { teams: Team[]; profiles: Record<string, Profile>; defaultProfile: string; reviewer: string; repos: Record<string, string>; hooks?: Record<string, RepoHooks>; cwd: string; log: LogConfig; testSlots: number; branchPrefix?: string }
 
 /** The daily log's channel, and the folder its nightly export goes to (null: no export). */
 export type LogConfig = { channel: string; export: string | null }
@@ -54,7 +56,8 @@ export function loadConfig(): Config {
   const defaultProfile = c.defaultProfile ?? Object.keys(profiles)[0]!
   const reviewer = c.reviewer ?? (profiles.reviewer ? "reviewer" : defaultProfile)
   if (!profiles[reviewer]) throw new Error(`${path}: reviewer names no profile (${reviewer})`)
-  return { teams: c.teams, profiles, defaultProfile, reviewer, repos, hooks, cwd: tilde(c.cwd ?? "~"), log: readLog(c.log ?? {}, c.teams, path), testSlots: readSlots(c.testSlots, path) }
+  if (c.branchPrefix !== undefined && (typeof c.branchPrefix !== "string" || /\s/.test(c.branchPrefix))) throw new Error(`${path}: branchPrefix isn't the start of a branch name`)
+  return { teams: c.teams, profiles, defaultProfile, reviewer, repos, hooks, cwd: tilde(c.cwd ?? "~"), log: readLog(c.log ?? {}, c.teams, path), testSlots: readSlots(c.testSlots, path), ...(c.branchPrefix ? { branchPrefix: c.branchPrefix } : {}) }
 }
 
 /** The config's `testSlots`: a whole number from 1, else the default (about a third of the cores). */

@@ -268,16 +268,16 @@ export class Watcher {
   }
 
   /** The size of an issue's work ("+120 −3 · 4 files"), read from git now and then (every 30s at
-   *  most) and kept here; null until read, or when it has no branch. `cwd` is the issue's repo. */
-  diffSize(issue: Issue, cwd: string): string | null {
+   *  most) and kept here; null until read, or when it has no branch. `repo` is the issue's repo folder. */
+  diffSize(issue: Issue, repo: string): string | null {
     const had = this.diffs.get(issue.id)
     if (had && Date.now() - had.at < 30000) return had.text
     this.diffs.set(issue.id, { text: had?.text ?? null, at: Date.now() })
     const branch = this.store.labelOf(issue.id, BRANCH)
     if (branch) {
       void (async () => {
-        const base = await worktrees.baseOf(cwd, parentBranch(issue)).catch(() => null)
-        const d = base ? await worktrees.diffStat(cwd, branch, base) : null
+        const base = await worktrees.baseOf(repo, parentBranch(issue)).catch(() => null)
+        const d = base ? await worktrees.diffStat(repo, branch, base) : null
         this.diffs.set(issue.id, { text: d ? worktrees.diffText(d) : null, at: Date.now() })
         this.changed()
       })()

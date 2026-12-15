@@ -126,7 +126,9 @@ label the board refuses goes back to what it was. `forGood` tells the two kinds 
 | an agent's `issue` | `ready`, `thread`, `file` (`issue new`), `followUp` |
 
 An agent's requests are each answered in `answers/<id>.json` (what was done, or why not), which
-`issue` prints and deletes.
+`issue` prints and deletes. The screen's that act on an issue's worktree carry `repo`, the issue's repo
+folder; it was `cwd` until DEV-10486, so for one release they carry both and either is read
+(DEV-12243 drops `cwd`).
 
 ## The state folder
 

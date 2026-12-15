@@ -31,21 +31,21 @@ export class Actions {
 
   /** Opens the issue's diff in Hunk (hunk-open: the "hunk" tab of this Rex session). Jacob's notes
    *  go to the issue's agent (HUNK_AGENT, read by the dotfiles' agent-send), which starts a turn,
-   *  so the runner moves it back to In Progress. `cwd` is the issue's repo. Resolves once the screen
+   *  so the runner moves it back to In Progress. `repo` is the issue's repo folder. Resolves once the screen
    *  has said what went wrong, if anything.
    *  hunk-open finds the session from $REX_SESSION, which Rex doesn't set in a pane; without it,
    *  it runs hunk inline, printing the diff into our pipe and exiting 0 (DEV-10181). So the screen
    *  gives it the session its own pane is in, and takes output on its stdout (it prints nothing when
    *  it opens a tab) or no tab afterwards as Hunk not shown. Hunk in its tab exits at once on an
    *  empty diff, taking the tab with it, so that is checked first and said as it is (DEV-11046). */
-  async openDiff(issue: Issue, cwd: string): Promise<void> {
+  async openDiff(issue: Issue, repo: string): Promise<void> {
     const say = (e: string) => void this.watcher.say(e)
     const branch = this.store.labelOf(issue.id, BRANCH)
     if (!branch) return say(`${issue.key} has no branch to diff`)
     let base: string, dir: string
     try {
-      base = await worktrees.baseOf(cwd, parentBranch(issue))
-      dir = (await worktrees.list(cwd)).find((c) => c.branch === branch)?.path ?? cwd
+      base = await worktrees.baseOf(repo, parentBranch(issue))
+      dir = (await worktrees.list(repo)).find((c) => c.branch === branch)?.path ?? repo
     } catch (err) {
       return say(`couldn't diff ${issue.key}: ${(err as Error).message}`)
     }
@@ -71,8 +71,8 @@ export class Actions {
 
   /** Jacob approves an issue in review. The runner lands it (or hands it to the team stage), and
    *  the thread keeps his approval: one the board doesn't take isn't acted on. False, with the screen
-   *  saying why, when it isn't approved. `drop`: needs he said to drop. `cwd` is the issue's repo. */
-  async approve(issue: Issue, cwd: string, drop: string[] = []): Promise<boolean> {
+   *  saying why, when it isn't approved. `drop`: needs he said to drop. `repo` is the issue's repo folder. */
+  async approve(issue: Issue, repo: string, drop: string[] = []): Promise<boolean> {
     const no = (why: string) => (this.watcher.say(why), false)
     if (issue.status !== "review") return no(`${issue.key} isn't in review`)
     if (issue.merging) return no(`${issue.key} is already being merged`)
@@ -84,18 +84,18 @@ export class Actions {
     } catch (err) {
       return no(`${issue.key} isn't approved: ${whyOf(err)}`)
     }
-    enqueue({ kind: "approve", issue: issue.id, cwd, ...(drop.length ? { drop } : {}) })
+    enqueue({ kind: "approve", issue: issue.id, repo, ...(drop.length ? { drop } : {}) })
     return true
   }
 
   /** What stands in the way of approving: what the issue still waits on (a yes drops it once it
    *  lands), or that it would go to Done with nothing to land against the reviewer's verdict
    *  (DEV-10450), since Done can't be taken back. Unmerged commits don't: approving merges them.
-   *  `cwd` is the issue's repo. */
-  async beforeApprove(issue: Issue, cwd: string): Promise<{ question: string; drop: string[] } | null> {
+   *  `repo` is the issue's repo folder. */
+  async beforeApprove(issue: Issue, repo: string): Promise<{ question: string; drop: string[] } | null> {
     const drop = this.store.openNeeds(issue.id)
     const waits = drop.length ? `${issue.key} still waits on ${andList(drop.map((n) => this.store.keyOf(n)))}` : null
-    const empty = await this.nothingToLand(issue, cwd)
+    const empty = await this.nothingToLand(issue, repo)
     if (empty) return { question: `${waits ? `${waits}, there's ` : ""}nothing to land, and ${empty}: Done anyway?`, drop }
     return waits ? { question: `${waits}: approve and merge anyway?`, drop } : null
   }
@@ -104,13 +104,13 @@ export class Actions {
    *  nothing was handed off since (or its thread can't be read to tell). Null when it has commits to
    *  land, when approving hands it to the team rather than to Done, and when the reviewer had no
    *  objection: work that's already on main is simply Done (DEV-510). */
-  private async nothingToLand(issue: Issue, cwd: string): Promise<string | null> {
+  private async nothingToLand(issue: Issue, repo: string): Promise<string | null> {
     const project = issue.project ?? this.store.issues().find((i) => i.id === issue.parent)?.project ?? null
     if (stageAfter("you", stagesOf((k) => this.store.projectLabel(project, k))) === "team") return null
     const branch = this.store.labelOf(issue.id, BRANCH)
     if (branch) {
       // A branch that can't be compared doesn't land either: the landing says why.
-      const u = await worktrees.unmerged(cwd, branch, parentBranch(issue)).catch(() => null)
+      const u = await worktrees.unmerged(repo, branch, parentBranch(issue)).catch(() => null)
       if (!u || u.commits) return null
     }
     try {
@@ -123,8 +123,8 @@ export class Actions {
   /** Assigns an issue to a profile (DEV-366). In Backlog or Todo that's all it does: the runner
    *  starts the agent once the issue is in Todo and nothing blocks it. Further on (an issue whose
    *  agent is gone, or a new harness for it), the runner starts it now. Returns what the status line
-   *  says; null, with the screen saying why, when the board doesn't take it. `cwd` is the issue's repo. */
-  async assign(issue: Issue, profileName: string, cwd: string): Promise<string | null> {
+   *  says; null, with the screen saying why, when the board doesn't take it. `repo` is the issue's repo folder. */
+  async assign(issue: Issue, profileName: string, repo: string): Promise<string | null> {
     if (issue.status === "done" || issue.status === "canceled") return `${issue.key} is ${issue.status}: nothing to start`
     if (issue.status === "backlog" || issue.status === "todo") {
       try {
@@ -134,7 +134,7 @@ export class Actions {
       }
       return this.watcher.startNote({ ...issue, agent: profileName })
     }
-    enqueue({ kind: "assign", issue: issue.id, profile: profileName, cwd })
+    enqueue({ kind: "assign", issue: issue.id, profile: profileName, repo })
     return `starting ${profileName} on ${issue.key}`
   }
 
@@ -142,8 +142,8 @@ export class Actions {
    *  is Jacob's, so an approval of his that stood through a fix doesn't any more (src/approval.ts),
    *  even when a reviewer is already on it or this is refused: taken back before git is asked, so it
    *  can't land meanwhile (nothing is asked when the board won't take it back). False, with the screen saying why, when one is on it already or there's
-   *  nothing to review (cantReview). `cwd` is the issue's repo. */
-  async review(issue: Issue, cwd: string): Promise<boolean> {
+   *  nothing to review (cantReview). `repo` is the issue's repo folder. */
+  async review(issue: Issue, repo: string): Promise<boolean> {
     const no = (why: string) => (this.watcher.say(why), false)
     const block = this.store.labelOf(issue.id, REVIEW_BLOCK)
     if (issue.approved) {
@@ -156,21 +156,21 @@ export class Actions {
     if (block && this.watcher.listed(block)) return no(`${issue.key} is already being reviewed${issue.approved ? ": your approval no longer stands, so it comes to you after" : ""}`)
     const back = issue.approved ? "; your approval no longer stands" : ""
     try {
-      const why = cantReview(issue, await worktrees.work(cwd, this.store.labelOf(issue.id, BRANCH) ?? branchOf(issue.id), parentBranch(issue)))
+      const why = cantReview(issue, await worktrees.work(repo, this.store.labelOf(issue.id, BRANCH) ?? branchOf(issue.id), parentBranch(issue)))
       if (why) return no(why + back)
     } catch (err) {
       return no(`couldn't tell whether ${issue.key} has work to review: ${(err as Error).message}${back}`)
     }
-    enqueue({ kind: "review", issue: issue.id, cwd })
+    enqueue({ kind: "review", issue: issue.id, repo })
     return true
   }
 
   /** What stands in the way of moving an issue to Done, as a question for Jacob, and the needs a
    *  yes drops: its task still waits on others (DEV-15 still waits on DEV-12), or its branch has
    *  commits that aren't on main, so its work would be left on a branch nobody looks at. Null when
-   *  nothing does. `cwd` is the issue's repo; `noRepo`, why it isn't there (repoProblem), so the
+   *  nothing does. `repo` is the issue's repo folder; `noRepo`, why it isn't there (repoProblem), so the
    *  branch can't be read: asked about, not skipped without a word (DEV-9967). */
-  async beforeDone(issue: Issue, cwd: string, noRepo: string | null = null): Promise<{ question: string; drop: string[] } | null> {
+  async beforeDone(issue: Issue, repo: string, noRepo: string | null = null): Promise<{ question: string; drop: string[] } | null> {
     const why: string[] = []
     const drop = this.store.openNeeds(issue.id)
     if (drop.length) why.push(`${issue.key} still waits on ${andList(drop.map((n) => this.store.keyOf(n)))}`)
@@ -178,7 +178,7 @@ export class Actions {
     if (branch && noRepo) why.push(`couldn't tell whether ${branch} is on main (${noRepo})`)
     else if (branch) {
       try {
-        const u = await worktrees.unmerged(cwd, branch)
+        const u = await worktrees.unmerged(repo, branch)
         if (u?.commits) why.push(`${branch} has ${u.commits} commit${u.commits === 1 ? "" : "s"} not on ${u.base}`)
       } catch (err) {
         why.push(`couldn't tell whether ${branch} is on main (${(err as Error).message})`)
@@ -191,8 +191,8 @@ export class Actions {
    *  ready) and clears up after its agent: its tab closes and its worktree goes (the branch stays).
    *  `drop` are needs Jacob said to drop: they go first, and the thread says which. Out of done it
    *  can't: the screen says so. Whether it moved: not when the board doesn't take it, which the screen
-   *  says (DEV-10152). `cwd` is the issue's repo. */
-  async move(issue: Issue, status: Status, cwd: string, drop: string[] = []): Promise<boolean> {
+   *  says (DEV-10152). `repo` is the issue's repo folder. */
+  async move(issue: Issue, status: Status, repo: string, drop: string[] = []): Promise<boolean> {
     const no = (why: string) => (this.watcher.say(why), false)
     if (status === issue.status) return false
     const why = cantMove(issue.status, status)
@@ -214,7 +214,7 @@ export class Actions {
       return no(`${issue.key} stays where it is: ${whyOf(err)}`)
     }
     const leftover = this.blockOf(issue) || this.store.labelOf(issue.id, BRANCH) || this.store.labelOf(issue.id, REVIEW_BLOCK)
-    if (status === "done" && leftover) enqueue({ kind: "clearUp", issue: issue.id, cwd })
+    if (status === "done" && leftover) enqueue({ kind: "clearUp", issue: issue.id, repo })
     return true
   }
 
@@ -223,20 +223,20 @@ export class Actions {
    *  is a question: the issue stays In Review, waiting for him (DEV-830); requestChanges() is what
    *  sends it back. Writing to a Done issue brings its agent back (DEV-828): "revived". When the
    *  board doesn't take it, why (`refused`): the agent isn't told and nothing changes. Whatever he writes
-   *  takes back an approval of his standing through a fix (src/approval.ts). `cwd` is the issue's
+   *  takes back an approval of his standing through a fix (src/approval.ts). `repo` is the issue's
    *  repo. */
-  async message(issue: Issue, text: string, agentText = text, cwd?: string): Promise<Written> {
-    return this.write(issue, text, hisReview(issue) ? questionForWorker(agentText) : agentText, false, cwd)
+  async message(issue: Issue, text: string, agentText = text, repo?: string): Promise<Written> {
+    return this.write(issue, text, hisReview(issue) ? questionForWorker(agentText) : agentText, false, repo)
   }
 
   /** Jacob asks for changes (x, /changes): his words go on the board and to the same agent, and an
    *  issue in his review goes back to In Progress, its context intact. Elsewhere it's a message. */
-  async requestChanges(issue: Issue, text: string, agentText = text, cwd?: string): Promise<Written> {
-    if (!hisReview(issue)) return this.message(issue, text, agentText, cwd)
-    return this.write(issue, text, changesForWorker(agentText), true, cwd)
+  async requestChanges(issue: Issue, text: string, agentText = text, repo?: string): Promise<Written> {
+    if (!hisReview(issue)) return this.message(issue, text, agentText, repo)
+    return this.write(issue, text, changesForWorker(agentText), true, repo)
   }
 
-  private async write(issue: Issue, text: string, agentText: string, changes: boolean, cwd?: string): Promise<Written> {
+  private async write(issue: Issue, text: string, agentText: string, changes: boolean, repo?: string): Promise<Written> {
     let m: { id: string }
     try {
       m = await this.store.reply(issue.id, text, changes ? { [KIND]: KINDS.changes } : undefined)
@@ -262,7 +262,7 @@ export class Actions {
     // Its tab closed: the screen asks whether to resurrect it or re-assign it, and either gets this.
     if (what === "ask") return "stopped"
     // Done, its tab closed by the clear-up: it comes back, told so, with what he wrote (the runner).
-    if (what === "revive" && cwd) return enqueue({ kind: "resurrect", issue: issue.id, cwd }), "revived"
+    if (what === "revive" && repo) return enqueue({ kind: "resurrect", issue: issue.id, repo }), "revived"
     return null
   }
 
@@ -274,13 +274,13 @@ export class Actions {
 
   /** Brings back the issue's agent in the same conversation (queued: the runner does it): one still
    *  running is only brought into view (focused). Null, with the screen saying why, when it can't. */
-  resurrect(issue: Issue, cwd: string): "queued" | "focused" | null {
+  resurrect(issue: Issue, repo: string): "queued" | "focused" | null {
     if (this.watcher.running(issue)) return void this.goTo(issue), "focused"
     if (!parseResume(this.store.labelOf(issue.id, RESUME))) {
       this.watcher.say(`${issue.key}'s agent has no conversation to resume: A re-assigns it`)
       return null
     }
-    enqueue({ kind: "resurrect", issue: issue.id, cwd })
+    enqueue({ kind: "resurrect", issue: issue.id, repo })
     return "queued"
   }
 

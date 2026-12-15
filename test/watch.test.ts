@@ -125,7 +125,7 @@ test("writing to a Done issue (cleared up: no rex.block) queues its agent's resu
   const { watcher, actions, issue: done, queued } = doneWorld({ resume })
   expect(watcher.afterDone(done)?.line).toBe("✓ done · writing brings claude back (it stays Done)")
   expect(await actions.message(done, "merged now do the follow up dotfiles steps", undefined, "/repo")).toBe("revived")
-  expect(queued()).toEqual([{ kind: "resurrect", issue: "15", cwd: "/repo" }])
+  expect(queued()).toEqual([{ kind: "resurrect", issue: "15", repo: "/repo", cwd: "/repo" }])
 })
 
 test("a Done issue with no conversation, or whose agent moved to a follow-up, only takes the reply", async () => {

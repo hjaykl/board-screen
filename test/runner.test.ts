@@ -71,6 +71,21 @@ test("the queue keeps requests in order until done", () => {
   expect(pending(dir).map((x) => x.req.kind)).toEqual(["command"])
 })
 
+// The issue's repo was a request's `cwd` until DEV-10486: for one release a request carries both
+// names, so a runner or a screen one version behind still reads it (DEV-12243 drops `cwd`).
+test("a request names its repo both ways for an older runner, and one with only cwd is read as repo", () => {
+  const dir = mkdtempSync(join(tmpdir(), "runner-q-"))
+  const file = enqueue({ kind: "approve", issue: "1", repo: "/r" }, dir)
+  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ kind: "approve", issue: "1", repo: "/r", cwd: "/r" })
+  enqueue({ kind: "send", issue: "1", text: "a" }, dir)
+  writeFileSync(join(dir, "queue", "999999999999999-old.json"), JSON.stringify({ kind: "resurrect", issue: "2", cwd: "/old" }))
+  expect(pending(dir).map((q) => q.req)).toEqual([
+    { kind: "approve", issue: "1", repo: "/r" },
+    { kind: "send", issue: "1", text: "a" },
+    { kind: "resurrect", issue: "2", repo: "/old" },
+  ])
+})
+
 test("one runner at a time; a dead runner's lock is taken over", () => {
   const dir = mkdtempSync(join(tmpdir(), "runner-lock-"))
   expect(lock(dir)).toBe(true)
@@ -202,7 +217,7 @@ test("the runner copies a running agent's resume record onto its issue, once", a
 test("resurrecting an agent with no conversation to resume fails, saying re-assign", async () => {
   const store = new FakeStore([task("7", { status: "progress", agent: "pi", "rex.block": "block:gone" })])
   const r = new Runner(store, CONFIG, stateDir(), undefined, { paneExists: async () => false })
-  await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
+  await r.handle({ kind: "resurrect", issue: "7", repo: tmpdir() })
   await r.started()
   expect(r.lastError).toBe("couldn't resurrect DEV-7's agent: it has no conversation to resume (A re-assigns it)")
   expect(store.labels("7")["rex.block"]).toBe("block:gone")
@@ -232,7 +247,7 @@ test("resurrect opens the conversation in a new tab, told what Jacob wrote meanw
     typeInto: async (b, t) => (calls.typed.push([b, t]), false),
     focusBlock: async (b) => (calls.focused.push(b), true),
   })
-  await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
+  await r.handle({ kind: "resurrect", issue: "7", repo: tmpdir() })
   await r.started()
   expect(r.lastError).toBeNull()
   expect(calls.resume.length).toBe(1)
@@ -256,7 +271,7 @@ test("resurrect types the resume line into its pane when that's open at a shell"
     typeInto: async (b, t) => (calls.typed.push([b, t]), true),
     focusBlock: async (b) => (calls.focused.push(b), true),
   })
-  await r.handle({ kind: "resurrect", issue: "7", cwd: "/w/issue 7" })
+  await r.handle({ kind: "resurrect", issue: "7", repo: "/w/issue 7" })
   await r.started()
   expect(calls.typed).toEqual([["block:old", "\x15cd '/w/issue 7' && claude --resume conv-7\r"]])
   expect(calls.resume).toEqual([])
@@ -278,7 +293,7 @@ test("an open pane with anything but a shell in front, or that Rex can't tell, i
       typeInto: async (b, t) => (calls.typed.push([b, t]), true),
       focusBlock: async (b) => (calls.focused.push(b), true),
     })
-    await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
+    await r.handle({ kind: "resurrect", issue: "7", repo: tmpdir() })
     await r.started()
     expect(calls.typed).toEqual([])
     expect(calls.resume.length).toBe(1)
@@ -295,7 +310,7 @@ test("resurrecting an agent that's still running only brings it into view", asyn
     focusBlock: async (b) => (calls.focused.push(b), true),
   })
   await r.look([{ block_id: "block:old", session_id: "s", state: "idle", agent: "claude" }])
-  await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
+  await r.handle({ kind: "resurrect", issue: "7", repo: tmpdir() })
   await r.started()
   expect(calls).toEqual({ resume: [], typed: [], focused: ["block:old"] })
   expect(store.labels("7")["sent.upto"]).toBe("2")
@@ -515,7 +530,7 @@ test("an agent brought back waits its turn with the ones starting", async () => 
   store.relabel("4", { status: "progress", resume: JSON.stringify(["claude", "--resume", "conv-4"]) })
   const rex = slowRex()
   const r = new Runner(store, WITH_CLAUDE, stateDir(), undefined, rex.deps)
-  await r.handle({ kind: "resurrect", issue: "4", cwd: tmpdir() })
+  await r.handle({ kind: "resurrect", issue: "4", repo: tmpdir() })
   await r.tick()
   await r.started()
   expect(rex.seen.opened.toSorted()).toEqual(["DEV-1", "DEV-2", "DEV-3", "DEV-4"])
@@ -674,7 +689,7 @@ test("a resurrect into a new block while the old turn closes keeps the new block
     deps: { resume: async () => ({ block_id: "block:new", session_id: "s" }), foreground: async () => null, paneExists: async () => false },
   })
   await begin()
-  await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
+  await r.handle({ kind: "resurrect", issue: "7", repo: tmpdir() })
   await r.started()
   expect(store.labels("7")["rex.block"]).toBe("block:new")
   const opened = store.labels("7")["turn.at"]
@@ -690,7 +705,7 @@ test("a re-assign while the old turn closes keeps the new agent's turn open", as
     deps: { spawn: async () => ({ block_id: "block:new", session_id: "s" }), listAgents: async () => [], paneExists: async () => true, foreground: async () => null },
   })
   await begin()
-  await r.handle({ kind: "assign", issue: "7", profile: "claude", cwd: tmpdir() })
+  await r.handle({ kind: "assign", issue: "7", profile: "claude", repo: tmpdir() })
   await r.started()
   expect(store.labels("7")["rex.block"]).toBe("block:new")
   const opened = store.labels("7")["turn.at"]

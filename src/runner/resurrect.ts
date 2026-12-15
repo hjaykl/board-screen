@@ -22,12 +22,12 @@ const CATCH_UP_FOR = 120_000 // how long a brought-back agent's pane may take to
  *  (label resume) in a new tab named after the issue, in the project's session and the issue's
  *  worktree (made again, and set up, when it's gone), told what Jacob wrote while it was down.
  *  A pane that's still open is only brought into view. In the background, as a start is. */
-export function resurrect(c: Ctx, issue: Issue, cwd: string) {
+export function resurrect(c: Ctx, issue: Issue, repo: string) {
   // Jacob wrote again while it's coming back (a Done issue's agent comes back on every write,
   // DEV-828): that message goes to it once it's up (catchUp), not to a second one.
   // So does one written after it came back but before Rex lists its new pane.
   if (c.starts.has(issue.id) || c.catchUps.has(issue.id)) return void c.log(`${issue.key}'s agent is already coming back: what Jacob wrote meanwhile goes to it once it's up`)
-  const job = bringBack(c, issue, cwd)
+  const job = bringBack(c, issue, repo)
     .then(() => void c.catchUps.set(issue.id, Date.now()))
     .catch((err) => c.fail(`couldn't resurrect ${issue.key}'s agent: ${(err as Error).message}`))
     .finally(() => c.starts.delete(issue.id))
@@ -64,7 +64,7 @@ export async function catchUp(c: Ctx, now = Date.now()) {
   }
 }
 
-async function bringBack(c: Ctx, issue: Issue, cwd: string) {
+async function bringBack(c: Ctx, issue: Issue, repo: string) {
   const block = c.blockOf(issue)
   // Only a pane its agent still runs in is brought into view. One left at a shell (the agent
   // exited, or Rex restored the pane without it) gets the resume line typed in, below.
@@ -78,12 +78,12 @@ async function bringBack(c: Ctx, issue: Issue, cwd: string) {
   const branch = c.store.labelOf(issue.id, BRANCH)
   // A Done issue's (DEV-828) comes back on its branch while that's there, else in the main checkout.
   const done = issue.status === "done"
-  const where = done ? doneWhere(!!branch && (await worktrees.hasBranch(cwd, branch))) : branch ? "worktree" : null
-  const wt = where === "worktree" ? await checkout(c, issue, cwd, branch!, parentBranch(issue), "the agent") : null
-  const home = where === "main" ? await worktrees.mainCheckout(cwd).catch(() => cwd) : cwd
+  const where = done ? doneWhere(!!branch && (await worktrees.hasBranch(repo, branch))) : branch ? "worktree" : null
+  const wt = where === "worktree" ? await checkout(c, issue, repo, branch!, parentBranch(issue), "the agent") : null
+  const home = where === "main" ? await worktrees.mainCheckout(repo).catch(() => repo) : repo
   const replies = await c.store.thread(issue.id)
   const missed = unsent(replies, c.store.labelOf(issue.id, SENT_UPTO))
-  const unmerged = done && branch && where === "worktree" ? ((await worktrees.unmerged(cwd, branch).catch(() => null))?.commits ?? 0) : 0
+  const unmerged = done && branch && where === "worktree" ? ((await worktrees.unmerged(repo, branch).catch(() => null))?.commits ?? 0) : 0
   const text = done && missed.length ? doneBrief({ key: issue.key, branch, where: where!, dir: wt?.path ?? home, unmerged, messages: missed, cli: ISSUE_CLI }) : catchUpText(missed)
   let file: string | null = null
   if (text) {

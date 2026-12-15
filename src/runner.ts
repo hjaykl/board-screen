@@ -244,11 +244,11 @@ export class Runner {
     if (req.kind === "ready" || req.kind === "thread" || req.kind === "file" || req.kind === "followUp") return agentRequest(this.c, req)
     const issue = this.c.store.find(req.issue)
     if (!issue) throw new Error("no such issue on the board")
-    if (req.kind === "assign") return start(this.c, issue, req.profile, req.cwd)
-    if (req.kind === "clearUp") return clearUp(this.c, issue, req.cwd)
-    if (req.kind === "review") return askedReview(this.c, issue, req.cwd)
-    if (req.kind === "approve") return approve(this.c, issue, req.cwd, req.drop)
-    if (req.kind === "resurrect") return resurrect(this.c, issue, req.cwd)
+    if (req.kind === "assign") return start(this.c, issue, req.profile, req.repo)
+    if (req.kind === "clearUp") return clearUp(this.c, issue, req.repo)
+    if (req.kind === "review") return askedReview(this.c, issue, req.repo)
+    if (req.kind === "approve") return approve(this.c, issue, req.repo, req.drop)
+    if (req.kind === "resurrect") return resurrect(this.c, issue, req.repo)
     const block = this.c.blockOf(issue)
     if (!block || !this.c.rows.has(block)) {
       // A Done issue's, cleared up between his writing and now: it comes back with what he wrote,

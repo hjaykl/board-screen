@@ -306,7 +306,7 @@ test("a review Jacob asks for (R) takes the approval back, so its verdict is his
   const b = board()
   await b.approve()
   resolve()
-  enqueue({ kind: "review", issue: "9", cwd: repo }, state)
+  enqueue({ kind: "review", issue: "9", repo: repo }, state)
   await b.runner.tick()
   expect(b.labels["review.asked"]).toBe("1")
   expect(b.approvals()).toEqual([])

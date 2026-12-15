@@ -44,10 +44,10 @@ export function autostart(c: Ctx) {
 /** Starts an agent on an issue in the background, since a new worktree's setup can take minutes
  *  (npm ci) and the runner keeps looking meanwhile. One start per issue at a time. One that fails
  *  is marked start=failed, so the start rule doesn't try it again by itself. */
-export function start(c: Ctx, issue: Issue, profileName: string, cwd: string) {
+export function start(c: Ctx, issue: Issue, profileName: string, repo: string) {
   if (c.starts.has(issue.id)) throw new Error(`${issue.key}'s agent is already starting`)
   if (!c.config.profiles[profileName]) throw new Error(`no agent profile named ${profileName}`)
-  const job = assign(c, issue, profileName, cwd)
+  const job = assign(c, issue, profileName, repo)
     .catch((err) => {
       c.fail(`couldn't start ${profileName} on ${issue.key}: ${(err as Error).message}`)
       return startFailed(c, issue)
@@ -70,16 +70,16 @@ async function startFailed(c: Ctx, issue: Issue) {
 }
 
 /** Starts an agent on an issue, briefed with the issue and its thread so far. */
-async function assign(c: Ctx, issue: Issue, profileName: string, cwd: string) {
+async function assign(c: Ctx, issue: Issue, profileName: string, repo: string) {
   const profile = c.config.profiles[profileName]
   if (!profile) throw new Error(`no agent profile named ${profileName}`)
   await c.refuseNoRepo(issue, "start", waitsForYou())
   // Its own worktree on its own branch (a sub-issue's starts from its parent's), set up.
-  const wt = await checkout(c, issue, cwd, branchOf(issue.id), parentBranch(issue), "the agent")
+  const wt = await checkout(c, issue, repo, branchOf(issue.id), parentBranch(issue), "the agent")
   const replies = await c.store.thread(issue.id)
   const brief = workerBrief({ issue, replies, blockers: await blockerWork(c, issue), worktree: wt, cli: ISSUE_CLI })
   const started = new Date().toISOString()
-  const r = await c.openTab(() => c.deps.spawn({ profile, cwd: wt?.path ?? cwd, label: issue.key, brief, session: sessionName(issue, c.parentOf(issue)) }))
+  const r = await c.openTab(() => c.deps.spawn({ profile, cwd: wt?.path ?? repo, label: issue.key, brief, session: sessionName(issue, c.parentOf(issue)) }))
   const status = onceStarted(issue.status)
   const upto = replies.at(-1)?.id
   await c.attach(issue, r, { [AGENT]: profileName, [REX_BLOCK]: r.block_id, [TURN]: started, ...(wt ? { [BRANCH]: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), [STATUS]: status }, [...WAITING_LABELS, START, RESUME, ...(upto ? [] : [SENT_UPTO])])

@@ -61,7 +61,7 @@ test("writing to a Done issue resurrects its agent on its branch, its worktree m
   const calls = { resume: [] as { cwd: string; line: string; label: string }[] }
   const dir = mkdtempSync(join(tmpdir(), "runner-state-"))
   const r = runner(store, dir, calls)
-  await r.handle({ kind: "resurrect", issue: "620", cwd: repo })
+  await r.handle({ kind: "resurrect", issue: "620", repo: repo })
   await r.started()
   expect(r.lastError).toBeNull()
   const wt = join(root, "proj", "issue-620")
@@ -85,7 +85,7 @@ test("its branch merged and gone, it comes back in the repo's main checkout", as
   const store = world({ branch: "issue-621" }) // never existed here: as good as deleted
   const calls = { resume: [] as { cwd: string; line: string; label: string }[] }
   const r = runner(store, mkdtempSync(join(tmpdir(), "runner-state-")), calls)
-  await r.handle({ kind: "resurrect", issue: "620", cwd: repo })
+  await r.handle({ kind: "resurrect", issue: "620", repo: repo })
   await r.started()
   expect(calls.resume[0]!.cwd).toBe(repo)
   expect(firstMessage(calls.resume[0]!.line)).toStartWith(`DEV-620 is Done and merged. Its branch issue-621 is gone, so you're in the repo's main checkout, ${repo}: don't commit there.`)
@@ -165,13 +165,13 @@ test("what Jacob writes while its agent is coming back reaches it once its pane 
     focusBlock: async () => true,
     deliver: async (row, text) => void delivered.push([row.block_id, text]),
   })
-  await r.handle({ kind: "resurrect", issue: "620", cwd: repo })
+  await r.handle({ kind: "resurrect", issue: "620", repo: repo })
   while (!calls.resume.length) await Bun.sleep(1) // its first message is made: up to reply 4
   store.put(message("5", "620", "actually only the zsh part"))
-  await r.handle({ kind: "resurrect", issue: "620", cwd: repo }) // his second write, while it comes back
+  await r.handle({ kind: "resurrect", issue: "620", repo: repo }) // his second write, while it comes back
   open()
   await r.started()
-  await r.handle({ kind: "resurrect", issue: "620", cwd: repo }) // a third, before Rex lists its pane
+  await r.handle({ kind: "resurrect", issue: "620", repo: repo }) // a third, before Rex lists its pane
   await r.started()
   expect(calls.resume.length).toBe(1)
   expect(r.lastError).toBeNull()
@@ -239,7 +239,7 @@ test("a refused clear-up says why on the issue and once in its thread, and is tr
   const wt = addWorktree()
   writeFileSync(join(wt, "half-done"), "x")
   const { store, r, closed, l } = clearing({})
-  await r.handle({ kind: "clearUp", issue: "620", cwd: repo })
+  await r.handle({ kind: "clearUp", issue: "620", repo: repo })
   expect(closed).toEqual([])
   expect(l().leftover).toBe("its worktree has uncommitted changes")
   const at = l()["leftover.at"]
@@ -329,7 +329,7 @@ test("nothing is cleared up under a canceled issue the runner is starting an age
   // Bringing its agent back is a start in flight, held there: its pane never comes into view.
   const { store, r, closed } = clearing({}, { focusBlock: () => new Promise<boolean>(() => {}) })
   store.relabel("620", { status: "canceled" })
-  await r.handle({ kind: "resurrect", issue: "620", cwd: repo })
+  await r.handle({ kind: "resurrect", issue: "620", repo: repo })
   await r.clearLeftover()
   expect(closed).toEqual([])
 })

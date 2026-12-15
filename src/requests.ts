@@ -41,13 +41,13 @@ export const stateDir = () => process.env.BOARD_SCREEN_STATE || notUnderTest(def
 export const ownStateDir = (dir: string) => dir === (process.env.BOARD_SCREEN_STATE || defaultStateDir())
 
 export type Request =
-  | { kind: "assign"; issue: string; profile: string; cwd: string }
+  | { kind: "assign"; issue: string; profile: string; repo: string }
   | { kind: "send"; issue: string; text: string; upto?: string } // a message (upto: its reply's board ID): opens a turn
   // Bring back the issue's agent whose tab closed, in the same conversation (its `resume` label),
   // told what Jacob wrote meanwhile (DEV-96). A pane that's still open is only brought into view.
-  | { kind: "resurrect"; issue: string; cwd: string }
+  | { kind: "resurrect"; issue: string; repo: string }
   | { kind: "command"; issue: string; text: string } // one of the agent's own commands: no turn
-  | { kind: "clearUp"; issue: string; cwd: string } // the issue is done
+  | { kind: "clearUp"; issue: string; repo: string } // the issue is done
   // The agent says its work is finished (`issue ready`): its summary is posted and the issue moves
   // to In Review. Its issue is the one whose agent runs in `block`, else `issue` (from its branch).
   // Answered as `thread`: handed off, or why not.
@@ -62,12 +62,22 @@ export type Request =
   // follow-up issue linked to it, which the agent moves onto. Found as `ready` finds its issue;
   // answered as `thread` (where the agent works now).
   | { kind: "followUp"; issue: string; block?: string; text: string; id: string }
-  | { kind: "review"; issue: string; cwd: string } // ask the reviewer now (R): a first review
+  | { kind: "review"; issue: string; repo: string } // ask the reviewer now (R): a first review
   // Jacob approved (a): with no team stage, land the branch on main (rebase, tests, fast-forward,
   // push if the project says so), then Done; with one, hand it to the team. `drop`: needs he said
   // to drop, once it lands.
-  | { kind: "approve"; issue: string; cwd: string; drop?: string[] }
+  | { kind: "approve"; issue: string; repo: string; drop?: string[] }
 export type Queued = { file: string; req: Request }
+
+// The issue's repo folder was a request's `cwd` until DEV-10486. A screen and a runner can be
+// different versions for a moment after a merge, so for one release a request is written with both
+// names and read by either; then `cwd` goes (DEV-12243).
+const withOldName = (req: Request) => ("repo" in req ? { ...req, cwd: req.repo } : req)
+function fromOldName(req: Record<string, unknown> | null): Request {
+  if (!req || typeof req !== "object") return req as unknown as Request
+  const { cwd, ...rest } = req
+  return (typeof cwd === "string" && rest.repo === undefined ? { ...rest, repo: cwd } : rest) as Request
+}
 
 export function writeAtomic(path: string, data: string) {
   const tmp = `${path}.${process.pid}.tmp`
@@ -84,7 +94,7 @@ export function enqueue(req: Request, dir = stateDir()): string {
   // Time first and zero-padded, then this process's count, so a sorted listing is the order they
   // were asked in.
   const name = `${String(Date.now()).padStart(15, "0")}-${String(asked++).padStart(9, "0")}-${crypto.randomUUID().slice(0, 8)}.json`
-  writeAtomic(join(q, name), JSON.stringify(req))
+  writeAtomic(join(q, name), JSON.stringify(withOldName(req)))
   return join(q, name)
 }
 
@@ -96,7 +106,7 @@ export function pending(dir = stateDir()): Queued[] {
   for (const name of readdirSync(q).filter((n) => n.endsWith(".json")).sort()) {
     const file = join(q, name)
     try {
-      out.push({ file, req: JSON.parse(readFileSync(file, "utf8")) as Request })
+      out.push({ file, req: fromOldName(JSON.parse(readFileSync(file, "utf8"))) })
     } catch {
       rmSync(file, { force: true })
     }

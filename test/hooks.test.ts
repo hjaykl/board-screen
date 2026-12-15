@@ -110,7 +110,7 @@ test("a new worktree is set up before its agent starts", async () => {
   const w = world()
   writeFileSync(join(w.tmp, "ok"), "")
   const runner = new Runner(w.store, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root, rex)
-  enqueue({ kind: "assign", issue: "7", profile: "claude", cwd: w.repo }, w.state)
+  enqueue({ kind: "assign", issue: "7", profile: "claude", repo: w.repo }, w.state)
   await runner.tick()
   await runner.started()
   expect(spawned).toHaveLength(1)
@@ -140,7 +140,7 @@ test("a failing setup stops the start and says why in the thread; started again,
   const { enqueue } = await import("../src/requests")
   const w = world()
   const runner = new Runner(w.store, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root, rex)
-  enqueue({ kind: "assign", issue: "7", profile: "claude", cwd: w.repo }, w.state)
+  enqueue({ kind: "assign", issue: "7", profile: "claude", repo: w.repo }, w.state)
   await runner.tick()
   await runner.started()
   expect(spawned).toHaveLength(0)
@@ -154,7 +154,7 @@ test("a failing setup stops the start and says why in the thread; started again,
 
   // Fixed, and started again: the worktree is there now, but its setup never finished, so it runs.
   writeFileSync(join(w.tmp, "ok"), "")
-  enqueue({ kind: "assign", issue: "7", profile: "claude", cwd: w.repo }, w.state)
+  enqueue({ kind: "assign", issue: "7", profile: "claude", repo: w.repo }, w.state)
   await runner.tick()
   await runner.started()
   expect(spawned).toHaveLength(1)
@@ -168,7 +168,7 @@ test("a repo with no script uses its config entry's worktreeSetup", async () => 
   const w = world("")
   const hooks = { [w.repo]: { worktreeSetup: 'echo "$BOARD_BRANCH" > from-config' } }
   const runner = new Runner(w.store, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { proj: w.repo }, hooks, cwd: w.repo }, w.state, w.root, rex)
-  enqueue({ kind: "assign", issue: "7", profile: "claude", cwd: w.repo }, w.state)
+  enqueue({ kind: "assign", issue: "7", profile: "claude", repo: w.repo }, w.state)
   await runner.tick()
   await runner.started()
   expect(spawned).toHaveLength(1)

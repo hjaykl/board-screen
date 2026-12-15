@@ -49,16 +49,16 @@ export async function clearLeftover(c: Ctx, now = Date.now()) {
 /** The issue is done, so its agent's work is over: its tab closes (that one tab, never its
  *  session) and its worktree goes (the branch stays). A worktree with uncommitted changes stays,
  *  and so does its tab: the issue says why, and it's tried again (clearLeftover). Its labels go
- *  last, so a runner stopped half-way finishes it on its next look. `cwd` is the issue's repo.
+ *  last, so a runner stopped half-way finishes it on its next look. `repo` is the issue's repo folder.
  *  A canceled issue's agent is stopped all the same (DEV-10407): its tab closes first, and only a
  *  worktree with uncommitted changes stays. */
-export async function clearUp(c: Ctx, issue: Issue, cwd: string) {
+export async function clearUp(c: Ctx, issue: Issue, repo: string) {
   const block = c.blockOf(issue)
   const branch = c.store.labelOf(issue.id, BRANCH)
   if (branch && issue.status !== "canceled") {
     // Before the tab closes, so a worktree that can't go keeps its agent too.
     try {
-      await worktrees.removable(cwd, branch)
+      await worktrees.removable(repo, branch)
     } catch (err) {
       return staysBehind(c, issue, "its worktree couldn't be checked", err as Error)
     }
@@ -78,7 +78,7 @@ export async function clearUp(c: Ctx, issue: Issue, cwd: string) {
   }
   if (branch) {
     try {
-      await worktrees.remove(cwd, branch)
+      await worktrees.remove(repo, branch)
     } catch (err) {
       await drop([REX_BLOCK, TURN, ...REVIEW_LABELS]) // its tab is gone already
       return staysBehind(c, issue, "its worktree couldn't be removed", err as Error)

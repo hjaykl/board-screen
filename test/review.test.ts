@@ -123,7 +123,7 @@ test("R asks the reviewer now, in the issue's worktree", async () => {
   work(r)
   const runner = new Runner(store, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
-  enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
+  enqueue({ kind: "review", issue: "9", repo: r.dir }, dir)
   await runner.tick()
   expect(calls.spawn[0]).toMatchObject({ profile: { agent: "pi" }, label: "DEV-9 review" })
   expect(realpathSync(calls.spawn[0].cwd)).toBe(r.wt)
@@ -142,7 +142,7 @@ test("R with nothing to review, or on an issue that isn't being worked on, start
     const before = store.dev9
     const runner = new Runner(store, config, dir, undefined, rex)
     rows = []
-    enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
+    enqueue({ kind: "review", issue: "9", repo: r.dir }, dir)
     await runner.tick()
     expect(calls.spawn).toHaveLength(0)
     expect(store.dev9).toEqual(before)
@@ -312,7 +312,7 @@ test("a review Jacob asked for (R) is his, even with his review off; so is no ag
   store.settings({ "review.you": "off" })
   const runner = new Runner(store, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
-  enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
+  enqueue({ kind: "review", issue: "9", repo: r.dir }, dir)
   await runner.tick()
   expect(store.dev9["review.asked"]).toBe("1")
   rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
@@ -360,7 +360,7 @@ test("an R review that asks for changes stays Jacob's through its fix round, eve
   store.settings({ "review.agent": "off", "review.you": "off", test: "none" })
   const runner = new Runner(store, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
-  enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
+  enqueue({ kind: "review", issue: "9", repo: r.dir }, dir)
   await runner.tick()
   rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
   answers["block:rev1"] = "VERDICT: changes\n- wrong"

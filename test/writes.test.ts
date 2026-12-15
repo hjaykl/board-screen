@@ -146,7 +146,7 @@ test("a request the board will never take is said in its issue's thread, and not
   const store = new FakeStore([task("1", { status: "review", review: "you" })])
   store.board.refuse("label", "no such label")
   const w = runner(store)
-  enqueue({ kind: "approve", issue: "1", cwd: tmpdir() }, w.dir)
+  enqueue({ kind: "approve", issue: "1", repo: tmpdir() }, w.dir)
   await w.r.tick()
   await w.r.tick()
   expect(store.posted.map((p) => [p.text, p.labels?.kind])).toEqual([["Couldn't approve DEV-1: the board refused it (no such label). It isn't tried again.", "refused"]])
@@ -160,7 +160,7 @@ test("what Jacob wrote while an agent came back waits for a look that can label 
   const row: AgentRow = { block_id: "block:a", session_id: "s", state: "idle", agent: "claude" }
   const sent: string[] = []
   const w = runner(store, { listAgents: async () => [row], resume: async () => ({ block_id: "block:a", session_id: "s" }), foreground: async () => null, deliver: async (_r, text) => void sent.push(text) })
-  await w.r.handle({ kind: "resurrect", issue: "1", cwd: tmpdir() })
+  await w.r.handle({ kind: "resurrect", issue: "1", repo: tmpdir() })
   await w.r.started()
   store.put(message("3", "1", "also this"))
   store.board.refuse("label", "no answer", 502)

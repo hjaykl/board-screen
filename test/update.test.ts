@@ -119,12 +119,16 @@ test("a new version whose dotfiles check finds something missing still passes it
   const dir = fresh()
   expect(lock(dir)).toBe(true)
   const procs: { pid: number }[] = []
-  const r = await tryHandover({ dir, to: "new2", from: "old2", start: starter(dir, "lacking", "new2", procs), ...fast })
+  // The trial must outlast a heartbeat that carries the check's result, or it would pass before the
+  // fault could be judged (review 1 of the rebase): the check answers 300 ms in, and the real Runner
+  // writes a heartbeat once a second, so a 3 s trial sees two or more of them.
+  const r = await tryHandover({ dir, to: "new2", from: "old2", start: starter(dir, "lacking", "new2", procs), ...fast, settle: 3000 })
   expect(r.ok).toBe(true)
   expect(readStatus(dir)).toMatchObject({ error: null, missing: ["hunk-open on the PATH"] })
+  expect(readUpdate(dir)).toMatchObject({ to: "new2", phase: "passed" })
   process.kill(runnerPid(dir)!, "SIGTERM")
   for (const p of procs) await (p as unknown as { exited: Promise<number> }).exited
-})
+}, 20000)
 
 test("a tab that won't open: it fails at once, and the lock never left", async () => {
   const dir = fresh()

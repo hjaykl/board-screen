@@ -122,13 +122,14 @@ export function stuckText(s: Pick<Stuck, "kind" | "msg">, o: { turnAt: string | 
   return o.resurrect ? "tab gone · write to resurrect · A re-assign" : "tab gone · A re-assign"
 }
 
-/** The card's mark for it: short, since cards are narrow. */
-export function stuckMark(s: Pick<Stuck, "kind" | "msg">, o: { turnAt: string | null; now?: number }): string {
+/** The card's mark for it, and a shorter form for a narrow card that still says which kind of stuck
+ *  it is (DEV-10158: at 80 columns `⚠ trust…` said nothing). The message itself is in the thread. */
+export function stuckMark(s: Pick<Stuck, "kind" | "msg">, o: { turnAt: string | null; now?: number }): { s: string; short: string } {
   if (s.kind === "working") {
     const m = minutes(o.turnAt, o.now ?? Date.now())
-    return m === null ? "⚠ working long" : `⚠ working ${m}m`
+    return m === null ? { s: "⚠ working long", short: "⚠ working" } : { s: `⚠ working ${m}m`, short: `⚠ ${m}m` }
   }
-  if (s.kind === "blocked") return `⚠ ${s.msg ?? "waits in its tab"}`
-  if (s.kind === "stopped") return "⚠ no hand-off"
-  return "✕ tab gone"
+  if (s.kind === "blocked") return { s: `⚠ ${s.msg ?? "waits in its tab"}`, short: "⚠ prompt" }
+  if (s.kind === "stopped") return { s: "⚠ no hand-off", short: "⚠ idle" }
+  return { s: "✕ tab gone", short: "✕ gone" }
 }

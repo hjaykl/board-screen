@@ -878,12 +878,12 @@ test("home's keys keep a space before the title at four and five digits, and the
   }
 })
 
-test("a card's key keeps a space before its mark, and a tight mark still shows the verdict (DEV-1253)", async () => {
+test("a card's key keeps a space before its mark; a verdict with no room for all of it stays off (DEV-1253, DEV-10158)", async () => {
   const f = await frame(80, 24, ["b"], longKeys())
   console.log(f)
   expect(f).toMatch(/DEV-1103 ● you/)
-  expect(f).toMatch(/DEV-10219 ● you ✓/)
-  expect(f).toMatch(/DEV-10221 ⊘/)
+  expect(f).toMatch(/DEV-10219 ● you\s*$/m)
+  expect(f).toMatch(/DEV-10221 ⊘ 1103/)
 })
 
 test("the grouped list, the relation lines and the blocker picker keep a space after a long key (DEV-1253)", async () => {
@@ -1078,4 +1078,63 @@ test("the thread and the card of a Done issue that isn't cleared up say so", asy
   console.log(f)
   expect(f).toContain("not cleared up: its worktree has uncommitted changes")
   expect(await frame(120, 18, ["b"], answeredDone())).toContain("⚠ not cleared up")
+})
+
+// ---- DEV-10158: a mark that always fits and always reads
+
+// One issue per kind of mark, with four-digit keys as on the real board.
+function everyMark(msg = "Do you want to allow this very long command to run in this folder?") {
+  const at = ago(5 * 60e3)
+  const ids = ["1099", "1100", "1103", "1107", "1109", "1105", "1111", "1112", "1113", "1404"]
+  const store = new FakeStore([
+    project("1", "screen", {}, { text: "Board screen\nThe TUI" }),
+    old("1099", "Blocked by two", { project: "screen", status: "todo" }, { task: { needs: ["1100", "1103"] } }),
+    old("1100", "Blocked by one", { project: "screen", status: "todo" }, { task: { needs: ["1103"] } }),
+    old("1103", "Stuck at a prompt", { project: "screen", status: "progress", agent: "claude", stuck: "blocked", "stuck.at": at, "stuck.msg": msg }),
+    old("1107", "No hand-off yet", { project: "screen", status: "progress", agent: "claude", stuck: "stopped", "stuck.at": at }),
+    old("1109", "Its tab closed", { project: "screen", status: "progress", agent: "claude", "rex.block": "block:closed" }),
+    old("1105", "Waits for your review", { project: "screen", status: "review", review: "you", waiting: "you" }),
+    old("1111", "Merging now", { project: "screen", status: "review", review: "you", merge: "true" }),
+    old("1112", "Reviewer has it", { project: "screen", status: "review", review: "agent" }),
+    old("1113", "Waits to land", { project: "screen", status: "review", review: "handoff" }),
+    old("1404", "Left something behind", { project: "screen", status: "done", agent: "claude", leftover: "its worktree has uncommitted changes", "leftover.at": at }, { task: { state: "completed" } }),
+    message("40", "1105", "Done", { author: "claude", kind: "summary" }, { createdAt: ago(HOUR) }),
+    message("41", "1105", "**Approved** (review 1)", { author: "pi", kind: "review", verdict: "approve" }, { createdAt: ago(HOUR) }),
+  ])
+  store.open(...ids)
+  return { store, watcher: new Watcher(store) }
+}
+
+test("at 80 columns every card's mark reads whole: its short form, one mark, the key's prefix cut before the mark (DEV-10158)", async () => {
+  const f = await frame(80, 24, ["b"], everyMark())
+  console.log(f)
+  expect(f).toMatch(/DEV-1099 ⊘ 2/)
+  expect(f).toMatch(/DEV-1100 ⊘ 1103/)
+  expect(f).toMatch(/DEV-1103 ⚠ prompt/)
+  expect(f).toMatch(/DEV-1107 ⚠ idle/)
+  expect(f).toMatch(/ 1109 ✕ stopped/) // no room for DEV-1109 and the mark: the prefix goes
+  expect(f).toMatch(/DEV-1105 ● you\s/) // the reviewer's verdict is on Home and in the thread
+  expect(f).toMatch(/DEV-1111 . merge\b/)
+  expect(f).toMatch(/DEV-1112 ◇ review\b/)
+  expect(f).toMatch(/DEV-1113 ◌ merge\b/)
+  expect(f).toMatch(/ 1404 ⚠ cleanup/)
+  // Titles may be cut, but no second line is.
+  const lines = f.split("\n")
+  for (const [k, l] of lines.entries()) if (/\d{4} /.test(l)) expect(l, lines[k - 1]).not.toContain("…")
+  // With room, a card says it all.
+  const wide = await frame(200, 24, ["b"], everyMark("trust this folder"))
+  console.log(wide)
+  expect(wide).toMatch(/DEV-1100 ⊘ DEV-1103/)
+  expect(wide).toMatch(/DEV-1103 ⚠ trust this folder/)
+  expect(wide).toMatch(/DEV-1105 ● you ✓ pi/)
+  expect(wide).toMatch(/DEV-1113 ◌ to merge/)
+  expect(wide).toMatch(/DEV-1404 ⚠ not cleared up/)
+})
+
+test("in the narrow list a long mark keeps to its share: the key and the title keep theirs (DEV-10158)", async () => {
+  const f = await frame(60, 20, ["b"], everyMark())
+  console.log(f)
+  const row = f.split("\n").find((l) => l.includes("Stuck at a prompt"))!
+  expect(row).toMatch(/^\s+DEV-1103 Stuck at a prompt\s+⚠ prompt\s*$/)
+  for (const l of f.split("\n")) expect(Bun.stringWidth(l.trimEnd())).toBeLessThanOrEqual(60)
 })

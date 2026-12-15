@@ -16,6 +16,17 @@ for what a key opens (a picker, a new issue's title), so the row it acts on stay
 selection stays on its issue or project when rows above it come or go; when its own row goes (an
 approved review), the next one takes its place.
 
+## Cards
+
+A card is a title, its key and one mark (the board-design brief's table). Every mark reads whole or
+not at all (DEV-10158): with room it says it all (`⚠ trust this folder`, `⊘ DEV-1103`, `◌ to merge`);
+in a narrow column it says its short form, made for the card (`⚠ prompt`, `⊘ 1103`, `◌ merge`,
+`⠹ review`, `⚠ idle`, `✕ gone`), and the long text is one step in, in the thread. When even that
+doesn't fit beside the key, the key loses its team's prefix first (`1109 ✕ stopped`). The reviewer's
+verdict beside `● you`, and Jacob's standing approval (`✓ you`), show only when they fit whole after
+the mark; otherwise the card shows the mark alone. In the grouped list (below 80 columns) the mark
+keeps to the cells after the title, so a long one never takes the key's or the title's room.
+
 ## Sub-issues
 
 A sub-issue is an issue labelled `parent=<id>`. On the board its parent is one card, folded, whose

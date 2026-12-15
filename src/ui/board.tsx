@@ -75,8 +75,8 @@ export const statusName = (s: Status) => COLUMNS.find((c) => c.status === s)?.na
 const INDENT = 2 // columns per level a sub-issue hangs under its parent
 
 /** A card's mark: one, by rank (the board-design brief's table). In Review it may carry the
- *  reviewer's latest verdict as `v`, shown after it (`● you ✓ claude`), unless something live
- *  (a question, merging, stuck, a new review running) outranks it. While Jacob's approval stands
+ *  reviewer's latest verdict as `v`, shown after it when it fits whole (`● you ✓ claude`, fitMark),
+ *  unless something live (a question, merging, stuck, a new review running) outranks it. While Jacob's approval stands
  *  through a fix (src/approval.ts), a dim `✓ you` comes last (`⠹ reviewing ✓ you`). */
 export function mark(
   i: Issue,
@@ -91,28 +91,30 @@ export function mark(
   return stands ? { ...m, ok: "✓ you" } : m
 }
 
-// s: the mark; v: the reviewer's verdict after it; ok: Jacob's approval, still standing, last.
-type Mark = { s: string; c: string | undefined; v?: { s: string; c: string | undefined }; ok?: string }
+// s: the mark; short: what a narrow card says instead (DEV-10158), when it differs; v: the reviewer's
+// verdict after it; ok: Jacob's approval, still standing, last.
+type Mark = { s: string; short?: string; c: string | undefined; v?: { s: string; c: string | undefined }; ok?: string }
 
 function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | null, keyOf: (id: string) => string, verdict: { s: string; verdict: string } | null): Mark {
   const v = i.status === "review" && verdict ? { v: { s: verdict.s, c: verdict.verdict === "approve" ? t.working : t.you } } : {}
-  if (live?.state === "blocked") return { s: `⚠ ${live.msg ?? "asks"}`, c: t.you }
-  if (reviewing?.state === "blocked") return { s: `⚠ reviewer: ${reviewing.msg ?? "asks"}`, c: t.you }
-  if (i.merging) return { s: `${SPIN[frame % SPIN.length]} merging`, c: t.working }
+  const spin = SPIN[frame % SPIN.length]
+  if (live?.state === "blocked") return { s: `⚠ ${live.msg ?? "asks"}`, short: "⚠ prompt", c: t.you }
+  if (reviewing?.state === "blocked") return { s: `⚠ reviewer: ${reviewing.msg ?? "asks"}`, short: "⚠ reviewer", c: t.you }
+  if (i.merging) return { s: `${spin} merging`, short: `${spin} merge`, c: t.working }
   // Stuck (the runner's judgement, src/stuck.ts): the reason is its mark.
-  if (i.stuck && i.status !== "done" && i.status !== "canceled") return { s: stuckMark(i.stuck, { turnAt: i.turnAt }), c: i.stuck.kind === "gone" ? t.bad : t.you }
-  if (i.status === "done" && i.leftover && !i.turnAt && !i.waitingYou) return { s: "⚠ not cleared up", c: t.you }
+  if (i.stuck && i.status !== "done" && i.status !== "canceled") return { ...stuckMark(i.stuck, { turnAt: i.turnAt }), c: i.stuck.kind === "gone" ? t.bad : t.you }
+  if (i.status === "done" && i.leftover && !i.turnAt && !i.waitingYou) return { s: "⚠ not cleared up", short: "⚠ cleanup", c: t.you }
   if (i.waitingYou) return { s: "● you", c: t.you, ...v }
   if (i.status === "review" && i.review === "team") return { s: "◇ team", c: t.dim, ...v }
-  if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", c: t.dim, ...v }
-  if (reviewing) return { s: `${SPIN[frame % SPIN.length]} reviewing`, c: t.working }
+  if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", short: "◌ merge", c: t.dim, ...v }
+  if (reviewing) return { s: `${spin} reviewing`, short: `${spin} review`, c: t.working }
   // Who has its review, when nothing live says more.
   if (i.status === "review" && i.review === "you") return { s: "● you", c: t.you, ...v }
-  if (i.status === "review" && i.review === "agent") return { s: "◇ reviewer", c: t.dim }
+  if (i.status === "review" && i.review === "agent") return { s: "◇ reviewer", short: "◇ review", c: t.dim }
   if (live?.state === "working") return { s: `${SPIN[frame % SPIN.length]} ${i.agent ?? "agent"}`, c: t.working }
   if (live && (live.state === "error" || live.state === "gone") && i.status !== "done") return { s: "✕ stopped", c: t.bad }
   const blocked = blockedMark(i, keyOf)
-  if (blocked) return { s: blocked, c: t.dim }
+  if (blocked) return { s: blocked, short: bareKey(blocked), c: t.dim } // ⊘ 1103: the number is enough in one team
   if ("v" in v) return { s: "", c: t.dim, ...v } // in review, nothing else to say: the verdict alone
   if (i.agent) return { s: `◇ ${i.agent}`, c: t.dim }
   return { s: "", c: t.dim }
@@ -156,7 +158,7 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
               {kw ? <text fg={t.dim}>{pad(key, kw)}</text> : null}
               {fold ? <text fg={t.dim} selectable={false}>{fold}</text> : null}
               <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, titleW - 2), titleW)}</text>
-              <MarkText m={m} w={p.width} free={p.width - 1 - ind - kw - Bun.stringWidth(fold) - titleW} />
+              <MarkText f={fitMark(m, p.width - 1 - ind - kw - Bun.stringWidth(fold) - titleW)} />
             </box>
           )
         })}
@@ -192,10 +194,7 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
                       {fold ? <text fg={t.dim} selectable={false}>{fold}</text> : null}
                       <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, w - 3 - fw), w - 2 - fw)}</text>
                     </box>
-                    <box flexDirection="row" height={1}>
-                      <text fg={t.dim}>{pad(key, kw)}</text>
-                      <MarkText m={m} w={w - kw - 2} />
-                    </box>
+                    <CardFoot m={m} k={key} kw={kw} w={w - 2} />
                   </box>
                 </box>
               )
@@ -208,21 +207,52 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
   )
 }
 
-/** A card's mark and, after it, the verdict it carries: `● you ✓ claude`, cut to `w` cells. With
- *  room for one cell of the verdict, that is its ✓ or ✕, not an ellipsis. Jacob's standing approval
- *  comes last, only when it fits whole in the `free` cells (else `w`) after the rest of the row. */
-function MarkText({ m, w, free = w }: { m: Mark; w: number; free?: number }) {
-  const s = fit(m.s, w)
-  const gap = m.s && m.v ? " " : ""
-  const room = w - Bun.stringWidth(s) - gap.length
-  const v = m.v ? (room === 1 ? m.v.s.slice(0, 1) : fit(m.v.s, room)) : ""
-  const left = free - Bun.stringWidth(s + (v ? gap + v : ""))
-  const ok = m.ok && left > m.ok.length ? ` ${m.ok}` : ""
+/** A key without its team's prefix: `DEV-1103` → `1103`, `◐ DEV-12` → `◐ 12`. Inside one team the
+ *  number says which issue (DEV-10158). */
+const bareKey = (key: string) => key.replace(/\b[A-Z][A-Z0-9]*-(?=\d)/g, "")
+
+type Fitted = { s: string; c: string | undefined; v?: { s: string; c: string | undefined }; ok?: string }
+
+/** What of a mark to show in `w` cells, so it always reads (DEV-10158): its whole text, else its
+ *  short form; the verdict and Jacob's standing approval after it only when each fits whole. `null`
+ *  when even the short form doesn't fit, unless `cut`, which then cuts the short form to `w`. */
+function fitMark(m: Mark, w: number, cut = true): Fitted | null {
+  const width = Bun.stringWidth
+  const s = width(m.s) <= w ? m.s : m.short && width(m.short) <= w ? m.short : cut ? fit(m.short ?? m.s, w) : null
+  if (s === null) return null
+  let left = w - width(s)
+  const gap = s ? " " : ""
+  const v = m.v && width(gap + m.v.s) <= left ? { s: gap + m.v.s, c: m.v.c } : undefined
+  if (v) left -= width(v.s)
+  const ok = m.ok && width(` ${m.ok}`) <= left ? ` ${m.ok}` : undefined
+  return { s, c: m.c, ...(v ? { v } : {}), ...(ok ? { ok } : {}) }
+}
+
+/** A card's second line in `w` cells: its key padded to the column's `kw`, then its mark. When the
+ *  mark doesn't fit even short, the key loses its team's prefix before the mark loses its meaning
+ *  (`1109 ✕ stopped`, DEV-10158); only past that is the short form cut. */
+function CardFoot({ m, k, kw, w }: { m: Mark; k: string; kw: number; w: number }) {
+  let key = pad(k, kw)
+  let f = fitMark(m, w - kw, false)
+  if (!f) {
+    key = bareKey(k) + " "
+    f = fitMark(m, w - Bun.stringWidth(key))
+  }
+  return (
+    <box flexDirection="row" height={1}>
+      <text fg={t.dim}>{key}</text>
+      <MarkText f={f} />
+    </box>
+  )
+}
+
+function MarkText({ f }: { f: Fitted | null }) {
+  if (!f) return null
   return (
     <text selectable={false}>
-      <span fg={m.c}>{s}</span>
-      {v ? <span fg={m.v!.c}>{gap + v}</span> : null}
-      {ok ? <span fg={t.dim}>{ok}</span> : null}
+      <span fg={f.c}>{f.s}</span>
+      {f.v ? <span fg={f.v.c}>{f.v.s}</span> : null}
+      {f.ok ? <span fg={t.dim}>{f.ok}</span> : null}
     </text>
   )
 }

@@ -121,8 +121,8 @@ test("what the row and the card say", () => {
   expect(stuckText({ kind: "stopped", msg: null }, { turnAt: null, now })).toBe("stopped without handing off")
   expect(stuckText({ kind: "gone", msg: null }, { turnAt: null, resurrect: true, now })).toBe("tab gone · write to resurrect · A re-assign")
   expect(stuckText({ kind: "gone", msg: null }, { turnAt: null, resurrect: false, now })).toBe("tab gone · A re-assign")
-  expect(stuckMark({ kind: "working", msg: null }, { turnAt: ago(75 * MIN), now })).toBe("⚠ working 75m")
-  expect(stuckMark({ kind: "gone", msg: null }, { turnAt: null, now })).toBe("✕ tab gone")
+  expect(stuckMark({ kind: "working", msg: null }, { turnAt: ago(75 * MIN), now })).toEqual({ s: "⚠ working 75m", short: "⚠ 75m" })
+  expect(stuckMark({ kind: "gone", msg: null }, { turnAt: null, now })).toEqual({ s: "✕ tab gone", short: "✕ gone" })
 })
 
 // ---- Needs you

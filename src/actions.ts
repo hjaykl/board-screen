@@ -24,18 +24,22 @@ export class Actions {
   constructor(
     private store: Store,
     private watcher: Watcher,
+    private rex: HunkDeps = { mySession, hasTab, hunkOpen: "hunk-open" },
   ) {}
 
   private blockOf = (issue: Issue) => this.store.labelOf(issue.id, "rex.block")
 
   /** Opens the issue's diff in Hunk (hunk-open: the "hunk" tab of this Rex session). Jacob's notes
    *  go to the issue's agent (HUNK_AGENT, read by the dotfiles' agent-send), which starts a turn,
-   *  so the runner moves it back to In Progress. `cwd` is the issue's repo.
+   *  so the runner moves it back to In Progress. `cwd` is the issue's repo. Resolves once the screen
+   *  has said what went wrong, if anything.
    *  hunk-open finds the session from $REX_SESSION, which Rex doesn't set in a pane; without it,
    *  it runs hunk inline, printing the diff into our pipe and exiting 0 (DEV-10181). So the screen
-   *  gives it the session its own pane is in, and checks the tab is there afterwards. */
-  async openDiff(issue: Issue, cwd: string) {
-    const say = (e: string) => this.watcher.say(e)
+   *  gives it the session its own pane is in, and takes output on its stdout (it prints nothing when
+   *  it opens a tab) or no tab afterwards as Hunk not shown. Hunk in its tab exits at once on an
+   *  empty diff, taking the tab with it, so that is checked first and said as it is (DEV-11046). */
+  async openDiff(issue: Issue, cwd: string): Promise<void> {
+    const say = (e: string) => void this.watcher.say(e)
     const branch = this.store.labelOf(issue.id, "branch")
     if (!branch) return say(`${issue.key} has no branch to diff`)
     let base: string, dir: string
@@ -45,19 +49,24 @@ export class Actions {
     } catch (err) {
       return say(`couldn't diff ${issue.key}: ${(err as Error).message}`)
     }
-    const session = await mySession()
+    const stat = await worktrees.diffStat(dir, branch, base)
+    if (!stat) return say(`couldn't diff ${issue.key}: git can't compare ${branch} with ${base}`)
+    if (!stat.files) return say(`nothing to show: ${branch} has no changes since ${base}`)
+    const session = await this.rex.mySession()
     if (!session) return say("couldn't open Hunk: no Rex session for this screen")
     const block = this.blockOf(issue)
     const running = !!block && this.watcher.listed(block)
     const env = { ...process.env, REX_SESSION: session, ...(running ? { HUNK_AGENT: block! } : {}) }
-    const warn = notesWarning(issue, running, hunkOpenScript())
-    execFile("hunk-open", ["diff", `${base}...${branch}`], { cwd: dir, env, timeout: 20000 }, async (err, _o, stderr) => {
-      if (err) return say(`couldn't open Hunk: ${(stderr || err.message).trim().split("\n").pop()}`)
-      // A clean exit isn't proof (above): the review is open when its tab is.
-      const open = await hasTab(session, "hunk").catch(() => true) // Rex can't say: trust the exit
-      if (!open) say(`couldn't open Hunk: no "hunk" tab in this screen's session`)
-      else if (warn) say(warn)
-    })
+    const warn = notesWarning(issue, running, hunkOpenScript(this.rex.hunkOpen))
+    const ran = await new Promise<{ err: Error | null; stdout: string; stderr: string }>((resolve) =>
+      execFile(this.rex.hunkOpen, ["diff", `${base}...${branch}`], { cwd: dir, env, timeout: 20000 }, (err, stdout, stderr) => resolve({ err, stdout, stderr })),
+    )
+    if (ran.err) return say(`couldn't open Hunk: ${(ran.stderr || ran.err.message).trim().split("\n").pop()}`)
+    // A clean exit isn't proof (above): the review is open when its tab is.
+    if (ran.stdout.trim()) return say("couldn't open Hunk: hunk-open ran it here instead of in a tab")
+    const open = await this.rex.hasTab(session, "hunk").catch(() => true) // Rex can't say: trust the exit
+    if (!open) say(`Hunk closed straight away: its tab in this screen's session is gone`)
+    else if (warn) say(warn)
   }
 
   /** Jacob approves an issue in review. The runner lands it (or hands it to the team stage), and
@@ -303,11 +312,26 @@ export const questionForWorker = (text: string) => `${text}\n\n(Your work is in 
 /** What the worker gets when Jacob asks for changes in his review. */
 export const changesForWorker = (text: string) => `Jacob asks for changes:\n\n${text}`
 
-/** The installed hunk-open's text (the first on the PATH), or null when there is none. */
-function hunkOpenScript(): string | null {
+/** What openDiff asks of Rex, and the hunk-open it runs: a test passes its own (DEV-11046), since
+ *  no test reaches Rex and mock.module would replace src/agents.ts for every file after it. */
+export type HunkDeps = {
+  mySession: () => Promise<string | null>
+  hasTab: (session: string, label: string) => Promise<boolean>
+  hunkOpen: string
+}
+
+/** The text of hunk-open (`cmd`: a path, or a name found on the PATH), or null when there is none. */
+function hunkOpenScript(cmd: string): string | null {
+  if (cmd.includes("/")) {
+    try {
+      return readFileSync(cmd, "utf8")
+    } catch {
+      return null
+    }
+  }
   for (const d of (process.env.PATH ?? "").split(":")) {
     try {
-      return readFileSync(join(d, "hunk-open"), "utf8")
+      return readFileSync(join(d, cmd), "utf8")
     } catch {}
   }
   return null

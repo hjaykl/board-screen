@@ -76,10 +76,11 @@ const until = async (ok: () => boolean) => {
 
 /** An issue in Jacob's review with its worker idle in block:w, in the project `p` (its root's labels:
  *  its settings), and a runner over it. */
-function board(settings: Labels = {}, extra: Labels = {}) {
+function board(settings: Labels = {}, extra: Labels = {}, others: ReturnType<typeof task>[] = []) {
   const store = new FakeStore([
     project("1", "p", { test: "none", ...settings }),
     task("9", { project: "p", status: "review", review: "you", waiting: "you", agent: "claude", "rex.block": "block:w", branch: "issue-9", ...extra }),
+    ...others,
   ])
   const sent: string[] = []
   const briefs: string[] = []
@@ -201,6 +202,33 @@ test("an approval Jacob takes back while the landing waits lands nothing: it's i
   expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
   expect(b.labels["review.by"]).toBeUndefined()
   expect(git(repo, "show", "main:a")).toBe("main's")
+})
+
+test("an approval Jacob takes back while its landing waits behind another in the repo lands nothing: it's in his review", async () => {
+  // DEV-10: Jacob's to approve, its branch clear of main, its landing held in its tests until `go` exists.
+  const other = (await ensure(repo, "issue-10", null, root))!.path
+  commit(other, "b", "10's\n")
+  const go = join(state, "go")
+  const b = board({}, {}, [task("10", { project: "p", status: "review", review: "you", waiting: "you", branch: "issue-10" })])
+  await b.approve()
+  resolve()
+  await b.handOff()
+  await b.verdict("VERDICT: approve\nChecked the conflict in a.")
+  b.set({ test: `while [ ! -e '${go}' ]; do sleep 0.02; done` })
+  await b.runner.approve(b.store.issue("10"), repo)
+  b.worker("done", "Noted.") // the answer to the note: DEV-9's landing queues behind DEV-10's
+  await b.runner.tick()
+  await until(() => b.labels.review !== "handoff")
+  expect(b.labels).toMatchObject({ merge: "running", approved: "jacob" })
+  b.store.relabel("9", Object.fromEntries(APPROVED_LABELS.map((k) => [k, undefined]))) // what the screen does on his message
+  writeFileSync(go, "")
+  await b.runner.landed()
+  expect(b.store.labels("10").status).toBe("done")
+  expect(git(repo, "show", "main:b")).toBe("10's")
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(b.labels.merge).toBeUndefined()
+  expect(git(repo, "show", "main:a")).toBe("main's")
+  expect(b.posted.some((p) => p.labels?.kind === "merged" && p.text.includes("issue-9"))).toBe(false)
 })
 
 test("changes the worker then fixes keep the approval; changes after the last round, or no verdict, end it", async () => {

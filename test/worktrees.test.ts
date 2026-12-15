@@ -74,7 +74,7 @@ test("a branch checked out elsewhere is reused where it is", async () => {
 
 test("a folder in the way that isn't the branch's worktree is an error", async () => {
   mkdirSync(join(root, "proj", "issue-6"), { recursive: true })
-  expect(ensure(repo, "issue-6", null, root)).rejects.toThrow("exists but isn't issue-6's worktree")
+  await expect(ensure(repo, "issue-6", null, root)).rejects.toThrow("exists but isn't issue-6's worktree")
 })
 
 test("list: the main checkout first, then the worktrees with their branches", async () => {
@@ -94,12 +94,12 @@ test("remove: the worktree goes, its branch stays", async () => {
 test("remove refuses uncommitted changes and keeps the worktree", async () => {
   const path = join(root, "proj", "issue-2")
   writeFileSync(join(path, "dirty"), "x")
-  expect(remove(repo, "issue-2")).rejects.toThrow("uncommitted changes")
+  await expect(remove(repo, "issue-2")).rejects.toThrow("uncommitted changes")
   expect(existsSync(path)).toBe(true)
 })
 
 test("remove never touches the main checkout", async () => {
-  expect(remove(repo, "main")).rejects.toThrow("main checkout")
+  await expect(remove(repo, "main")).rejects.toThrow("main checkout")
   expect(existsSync(repo)).toBe(true)
 })
 
@@ -157,7 +157,7 @@ test("a worktree whose folder was deleted by hand is made again, on its branch (
 
 test("a folder that isn't there at all is an error, not \"not a git checkout\" (DEV-9967)", async () => {
   const gone = join(tmp, "moved")
-  expect(ensure(gone, "issue-1", null, root)).rejects.toThrow(`${gone} doesn't exist`)
+  await expect(ensure(gone, "issue-1", null, root)).rejects.toThrow(`${gone} doesn't exist`)
 })
 
 test("git's hooks never see the runner's board secret, even from a committed core.hooksPath (DEV-11013)", async () => {

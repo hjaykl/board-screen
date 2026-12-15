@@ -96,45 +96,87 @@ import {
   WAITINGS,
 } from "../labels"
 
-/** Everything the runner asks Rex, swappable in tests (which pass fakes here rather than mocking
- *  src/agents.ts for the whole test process). `pane`: its own pane ($REX_BLOCK), whose closing
- *  stops it; none when it runs outside Rex. */
+/** Everything the runner asks Rex, GitHub and Linear, and its own pane, swappable in tests (which pass
+ *  fakes here rather than mocking src/agents.ts for the whole test process): one a line, in name order. */
 export type RunnerDeps = {
-  pane: string | null
-  listAgents: () => Promise<AgentRow[]>
-  paneExists: (block: string) => Promise<boolean>
-  // A new agent's tab (a worker's or a reviewer's), a pane's last finished reply, a tab closed.
-  spawn: typeof spawn
+  /** A pane's last finished reply. */
   answer: (block: string) => Promise<string>
+  /** Closes an agent's tab. */
   closeTab: (block: string, hint?: string) => Promise<boolean>
-  // Resurrecting an agent (DEV-96): a new tab running a resume line, what runs in front in a pane
-  // (null when it's gone), a line typed into an open pane (false when it's gone), a pane brought into view.
-  resume: typeof resume
-  foreground: typeof foreground
-  typeInto: (block: string, text: string) => Promise<boolean>
-  focusBlock: (block: string) => Promise<boolean>
-  // Jacob's message, sent to the agent and checked to have arrived (throws Undelivered when not).
+  /** Jacob's message, sent to the agent and checked to have arrived (throws Undelivered when not). */
   deliver: (row: AgentRow, text: string, o?: { check?: boolean }) => Promise<void>
-  /** The messages a person sent the agent, from its transcript (null when it can't be read): which
-   *  opened a turn, the lead's or not (DEV-14988). */
-  prompts: (row: AgentRow) => Prompt[] | null
-  /** Whether it still holds the lock: one that lost it (a new version took over and then lost its
-   *  trial) stops. None in tests. */
-  ownsLock?: () => boolean
-  /** How long to wait before each further try of a write the board couldn't take just then. */
-  waits: readonly number[]
   /** What the runner calls in the dotfiles and they lack (src/dotfiles.ts); throws when Rex can't say. */
   dotfiles: () => Promise<string[]>
+  /** Brings a pane into view. */
+  focusBlock: (block: string) => Promise<boolean>
+  /** What runs in front in a pane: null when it's gone. */
+  foreground: typeof foreground
   /** GitHub, through gh (src/github.ts, DEV-12611): tests pass one over a fake gh. */
   github: GitHub
   /** Linear, read only (src/linear.ts, DEV-13108): tests pass one over a fake fetch. Called only when
    *  the config has a `linear` entry (linearOn). */
   linear: Linear
+  listAgents: () => Promise<AgentRow[]>
+  /** Whether it still holds the lock: one that lost it (a new version took over and then lost its
+   *  trial) stops. None in tests. */
+  ownsLock?: () => boolean
+  /** Its own pane ($REX_BLOCK), whose closing stops it; null when it runs outside Rex. */
+  pane: string | null
+  paneExists: (block: string) => Promise<boolean>
+  /** The messages a person sent the agent, from its transcript (null when it can't be read): which
+   *  opened a turn, the lead's or not (DEV-14988). */
+  prompts: (row: AgentRow) => Prompt[] | null
+  /** Resurrects an agent (DEV-96): a new tab running a resume line. */
+  resume: typeof resume
+  /** Opens a new agent's tab, a worker's or a reviewer's. */
+  spawn: typeof spawn
+  /** Types a line into an open pane: false when it's gone. */
+  typeInto: (block: string, text: string) => Promise<boolean>
+  /** How long to wait before each further try of a write the board couldn't take just then. */
+  waits: readonly number[]
 }
 
-export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, prompts: readPrompts, waits: WAITS, dotfiles: () => missingFromDotfiles(dotfilesProbe()), github: deps.github ?? new GitHub(), linear: deps.linear ?? new Linear(), ...deps })
+/** The real ones, with `deps` in place of theirs. */
+export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({
+  answer,
+  closeTab,
+  deliver,
+  dotfiles: () => missingFromDotfiles(dotfilesProbe()),
+  focusBlock,
+  foreground,
+  github: deps.github ?? new GitHub(),
+  linear: deps.linear ?? new Linear(),
+  listAgents,
+  pane: null,
+  paneExists,
+  prompts: readPrompts,
+  resume,
+  spawn,
+  typeInto,
+  waits: WAITS,
+  ...deps, // last, whatever its name: these win
+})
 
-export type RunnerConfig = Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks"> & Partial<Pick<Config, "log" | "testSlots" | "branchPrefix" | "keeper" | "linear" | "privateRepos">>
+/** The settings the runner reads, and those it can do without (a test's runner names few). */
+export type RunnerConfig = Pick<
+  Config,
+  | "cwd"
+  | "hooks"
+  | "profiles"
+  | "repos"
+  | "reviewer"
+> &
+  Partial<
+    Pick<
+      Config,
+      | "branchPrefix"
+      | "keeper"
+      | "linear"
+      | "log"
+      | "privateRepos"
+      | "testSlots"
+    >
+  >
 
 /** Whether the config turns Linear on: without its `linear` entry nothing reads Linear. */
 export const linearOn = (config: RunnerConfig) => config.linear !== undefined
@@ -165,7 +207,15 @@ export const yourReview = (at?: string) => ({ [REVIEW]: "you", [STATUS]: "review
 /** What a thread says of a write the board will never take, as a sentence of its own. */
 export const refusal = (err: unknown) => `the board refused it (${whyOf(err).replace(/\.$/, "")}).`
 /** What Jacob asked for, for a thread that says it couldn't be done. */
-export const ASKED_TO: Partial<Record<Request["kind"], string>> = { assign: "start an agent on", send: "send your message on", resurrect: "bring back the agent of", command: "send the command on", clearUp: "clear up after", review: "start a review of", approve: "approve" }
+export const ASKED_TO: Partial<Record<Request["kind"], string>> = {
+  approve: "approve",
+  assign: "start an agent on",
+  clearUp: "clear up after",
+  command: "send the command on",
+  resurrect: "bring back the agent of",
+  review: "start a review of",
+  send: "send your message on",
+}
 /** An issue's status once its agent runs: In Progress, unless it was further on. */
 export const onceStarted = (s: Status): Status => (s === "todo" || s === "backlog" ? "progress" : s)
 

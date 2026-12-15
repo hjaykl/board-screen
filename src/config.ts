@@ -1,25 +1,6 @@
 // The screen's settings: ~/.config/board-screen/config.json (or $BOARD_SCREEN_CONFIG).
-//   teams           the channels that are teams: { channel, key, name }
-//   profiles        how to start an agent: { agent: claude|pi, model?, effort? }, by name
-//   defaultProfile  the one `A` picks first
-//   reviewer        the profile that reviews (R): `reviewer` when there is one, else defaultProfile
-//   keeper          the profile that writes projects' updates (DEV-100, src/keeper.ts): `keeper` when
-//                   there is one, else the reviewer's
-//   repos           per repo name, its folder, or { path, worktreeSetup?, private? } (src/hooks.ts);
-//                   an issue's label repo=<name> picks where its agent works. private: true says
-//                   the repo is a team's, where the board stays private (src/leak.ts, DEV-12806)
-//   cwd             where an agent works when its issue names no repo
-//   log             the daily log (src/log.ts): { channel, export }: the channel its days are threads
-//                   in (`log` unless it says), and the folder the runner exports them to as Markdown
-//                   each night (none unless it says; made, and made a git repo, when it isn't one)
-//   testSlots       how many heavy test runs the machine runs at once (src/slots.ts): about a third
-//                   of the cores unless it says
-//   branchPrefix    what a branch in a project with pull requests on starts with (`jacob/`; none
-//                   unless it says): src/model.ts branchName
-//   linear          turns Linear on (src/linear.ts, DEV-13108): { teams, projects }, a Linear team's
-//                   key to the board team (and project) its issues land in, and a Linear project's
-//                   name to a board project. None: nothing reads Linear. The key isn't here: it is
-//                   in the keychain (docs/setup.md)
+// Each setting is a line of Config, in name order, which says what it is in the file; readers of the
+// nested ones (repos, log, linear) are below.
 import {
   existsSync,
   readFileSync,
@@ -39,12 +20,46 @@ import {
 } from "./model"
 import { defaultSlots } from "./slots"
 
-/** `repos`: each repo's folder, by name. `hooks`: the hooks a repo's config entry names, by its
- *  folder (the repo's own .board scripts come first: src/hooks.ts). `privateRepos`: the folders of the
- *  repos whose entry says `private: true`, a team's, where the board stays private (DEV-12806); by
- *  folder, as `hooks` is, so an issue with no repo label working in the same folder (the config's
- *  cwd) is private too. */
-export type Config = { teams: Team[]; profiles: Record<string, Profile>; defaultProfile: string; reviewer: string; keeper: string; repos: Record<string, string>; hooks?: Record<string, RepoHooks>; privateRepos?: string[]; cwd: string; log: LogConfig; testSlots: number; branchPrefix?: string; linear?: LinearConfig }
+/** The settings, as loadConfig gives them: one a line, in name order. */
+export type Config = {
+  /** What a branch in a project with pull requests on starts with (`jacob/`; none unless it says):
+   *  src/model.ts branchName. */
+  branchPrefix?: string
+  /** Where an agent works when its issue names no repo. */
+  cwd: string
+  /** The profile `A` picks first. */
+  defaultProfile: string
+  /** The hooks a repo's entry in `repos` names, by its folder (the repo's own .board scripts come first:
+   *  src/hooks.ts). */
+  hooks?: Record<string, RepoHooks>
+  /** The profile that writes projects' updates (DEV-100, src/keeper.ts): `keeper` when there is one, else
+   *  the reviewer's. */
+  keeper: string
+  /** Turns Linear on (src/linear.ts, DEV-13108): { teams, projects }, a Linear team's key to the board
+   *  team (and project) its issues land in, and a Linear project's name to a board project. None: nothing
+   *  reads Linear. The key isn't here: it is in the keychain (docs/setup.md). */
+  linear?: LinearConfig
+  /** The daily log (src/log.ts): { channel, export }: the channel its days are threads in (`log` unless it
+   *  says), and the folder the runner exports them to as Markdown each night (none unless it says; made,
+   *  and made a git repo, when it isn't one). */
+  log: LogConfig
+  /** The folders of the repos whose entry in `repos` says `private: true`, a team's, where the board stays
+   *  private (DEV-12806, src/leak.ts); by folder, as `hooks` is, so an issue with no repo label working in
+   *  the same folder (`cwd`) is private too. */
+  privateRepos?: string[]
+  /** How to start an agent: { agent: claude|pi, model?, effort? }, by name. */
+  profiles: Record<string, Profile>
+  /** Each repo's folder, by name: in the file its folder, or { path, worktreeSetup?, private? }
+   *  (src/hooks.ts). An issue's label repo=<name> picks where its agent works. */
+  repos: Record<string, string>
+  /** The profile that reviews (R): `reviewer` when there is one, else defaultProfile. */
+  reviewer: string
+  /** The channels that are teams: { channel, key, name }. */
+  teams: Team[]
+  /** How many heavy test runs the machine runs at once (src/slots.ts): about a third of the cores unless
+   *  it says. */
+  testSlots: number
+}
 
 /** Where Linear's issues land: by Linear team key, the board team's key and the project (if any);
  *  by Linear project name, the board project, which wins over the team's. */
@@ -82,7 +97,27 @@ export function loadConfig(): Config {
   const keeper = c.keeper ?? (profiles.keeper ? "keeper" : reviewer)
   if (!profiles[keeper]) throw new Error(`${path}: keeper names no profile (${keeper})`)
   if (c.branchPrefix !== undefined && (typeof c.branchPrefix !== "string" || /\s/.test(c.branchPrefix))) throw new Error(`${path}: branchPrefix isn't the start of a branch name`)
-  return { teams: c.teams, profiles, defaultProfile, reviewer, keeper, repos, hooks, ...(privateRepos.length ? { privateRepos } : {}), cwd: tilde(c.cwd ?? "~"), log: readLog(c.log ?? {}, c.teams, path), testSlots: readSlots(c.testSlots, path), ...(c.branchPrefix ? { branchPrefix: c.branchPrefix } : {}), ...(c.linear !== undefined ? { linear: readLinear(c.linear, c.teams, path) } : {}) }
+  // Read in this order, so a config with more than one fault always names the same one first.
+  const cwd = tilde(c.cwd ?? "~")
+  const log = readLog(c.log ?? {}, c.teams, path)
+  const testSlots = readSlots(c.testSlots, path)
+  const linear = c.linear !== undefined ? readLinear(c.linear, c.teams, path) : undefined
+  // One setting a line, in name order; one that's unset and has no default is left out.
+  return {
+    ...(c.branchPrefix ? { branchPrefix: c.branchPrefix } : {}),
+    cwd,
+    defaultProfile,
+    hooks,
+    keeper,
+    ...(linear ? { linear } : {}),
+    log,
+    ...(privateRepos.length ? { privateRepos } : {}),
+    profiles,
+    repos,
+    reviewer,
+    teams: c.teams,
+    testSlots,
+  }
 }
 
 const isRecord = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x)

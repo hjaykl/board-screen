@@ -86,6 +86,19 @@ test("what it can't read is left as it is, and named by the line it is on now", 
   expect(tidy(conflict).left).toEqual([expect.stringContaining("a.ts:1: can't read")])
 })
 
+test("an import that lost its closing brace is left as it is, and named", () => {
+  for (const broken of [
+    `import {\n  b,\n  a\n from "./x"\n`,
+    `import {\n  b,\n  a,\nimport { join } from "node:path"\n`,
+    `import {\n  b,\n  a,\nimport x from "./y"\n`,
+    `import {\n  b,\n  a,\nimport {\n  d,\n  c,\n} from "./y"\n`,
+    `export {\n  b,\n  a,\n from "./x"\n`,
+  ]) expect(tidy(broken)).toEqual({ path: "a.ts", text: broken, left: ["a.ts:1: no closing brace"] })
+  // With its `from` gone too it reads as an export of the file's own, which tidy doesn't look at.
+  const own = `export {\n  b,\n  a,\nexport { c } from "./y"\n`
+  expect(tidy(own).text).toBe(own)
+})
+
 test("bin/tidy writes the files that aren't tidy, names them, and changes nothing the second time", () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "board-screen-tidy-")))
   for (const d of ["bin", "src", "test"]) mkdirSync(join(dir, d))

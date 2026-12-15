@@ -41,7 +41,9 @@ export function tidyImports(path: string, text: string): Tidied {
     const braces = ts.isImportDeclaration(s) ? s.importClause?.namedBindings : ts.isExportDeclaration(s) && s.moduleSpecifier ? s.exportClause : undefined
     if (!braces || !(ts.isNamedImports(braces) || ts.isNamedExports(braces)) || braces.elements.length < 2) continue
     const start = braces.getStart(file)
-    const names = namesIn(text.slice(start + 1, braces.end - 1))
+    // The parser carries on past a brace that isn't there (a conflict resolved by hand can lose the line it
+    // was on), and what it takes for the last character is then a name's.
+    const names = text[braces.end - 1] === "}" ? namesIn(text.slice(start + 1, braces.end - 1)) : "no closing brace"
     if (typeof names === "string") {
       left.push(`${path}:${(out + text.slice(upto, start)).split("\n").length}: ${names}`)
       continue

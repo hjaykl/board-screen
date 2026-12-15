@@ -967,6 +967,31 @@ test("what C, A and B open on a full Home leaves the selected row and the count 
   }
 })
 
+test("Home scrolled to start on the Projects heading fills the lines it frees before ↓ n more (DEV-10630)", async () => {
+  // Two turns, then projects of two lines each: scrolled down to them, the window can start on the
+  // heading, which the top line says already, and the two lines it took go to the next project.
+  const all = ["T0", "T1", ...Array.from({ length: 8 }, (_, k) => `P${k}`)]
+  let starts = 0
+  for (const h of [12, 13, 14, 15, 16, 17]) {
+    for (let k = 2; k < all.length; k++) {
+      const f = await frame(80, h, Array(k).fill("j"), busy(0, 2, 8))
+      const r = homeRows(f)
+      expect(r.on).toBe(all[k]!)
+      expect(r.shown).toEqual(all.slice(r.up, all.length - r.down))
+      const down = r.lines.findIndex((l) => l.includes("↓"))
+      if (r.up === 2 && r.down) {
+        starts++
+        if (starts === 1) console.log(f)
+      }
+      // Home ends on ↓, so what it leaves unused is blank under it, over the keys line. A project is
+      // two lines: with one still out of sight, at most one line is left (and the gap over the keys).
+      const keys = r.lines.findIndex((l) => l.includes("j/k move"))
+      if (down >= 0) expect(keys - down - 1).toBeLessThanOrEqual(1)
+    }
+  }
+  expect(starts).toBeGreaterThan(0) // the case this is about came up
+})
+
 test("Home's selection stays on a row when rows go away (DEV-2384)", async () => {
   const made = busy(0, 3, 1)
   const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 80, height: 14 })

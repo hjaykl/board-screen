@@ -33,10 +33,13 @@ export function reviewWhat(f: ReviewRow): string {
 type Item = { lines: number; counts: boolean; at?: number; draw: () => React.ReactNode }
 
 /** The items that fit in `room` lines, as [from, to): the first ones, or as far down as it takes to
- *  show item `at` whole. A last item that would fit on the "↓ more" line is shown instead of it. */
-function windowOf(items: Item[], at: number, room: number): [number, number] {
+ *  show item `at` whole. A last item that would fit on the "↓ more" line is shown instead of it.
+ *  A window that would start on item `skip` (a heading the top line says already) starts after it,
+ *  and the lines that frees go to the items under it (DEV-10630). */
+function windowOf(items: Item[], at: number, room: number, skip: number): [number, number] {
   let from = at
   for (let used = items[at]?.lines ?? 0; from > 0 && used + items[from - 1]!.lines <= room; from--) used += items[from - 1]!.lines
+  if (from === skip && skip < at) from++
   let to = from
   for (let used = 0; to < items.length && used + items[to]!.lines <= room; to++) used += items[to]!.lines
   const rest = items.slice(from).reduce((n, x) => n + x.lines, 0)
@@ -143,8 +146,8 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, heig
   })
 
   // A gap and the heading above the list, and the "↓ more" line under it.
-  let [from, to] = windowOf(items, Math.max(0, items.findIndex((x) => x.at === row)), Math.max(2, height - 3))
-  if (from === heading) from++ // the top line says Projects already
+  // The top line says Projects already, so a window starting on the heading starts after it.
+  const [from, to] = windowOf(items, Math.max(0, items.findIndex((x) => x.at === row)), Math.max(2, height - 3), heading)
   const hidden = (xs: Item[]) => xs.filter((x) => x.counts).length
   const above = hidden(items.slice(0, from))
   const below = hidden(items.slice(to))

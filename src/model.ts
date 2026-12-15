@@ -138,6 +138,13 @@ export function newest(known: Map<string, MessageView>, views: MessageView[]): b
   return changed
 }
 
+/** Whether the issue waits on Jacob's own review: In Review, and nobody else has it (a reviewer
+ *  agent, the team) nor is it landing (cleared to land, or merging). Any other review label, or
+ *  none, is his, as Needs you shows it. The screen asks this of his message (a question, or changes)
+ *  and the runner of a worker that starts on its own (back to In Progress); DEV-10480 made the
+ *  runner's one, which named the values that are his instead, this one. */
+export const hisReview = (i: Issue) => i.status === "review" && i.review !== "agent" && i.review !== "team" && i.review !== "handoff" && !i.merging
+
 export type NeedsYou = { issue: Issue; kind: "reply" | "review" | "question" | "stuck" | "answer" | "leftover"; since: string; msg?: string }
 
 /** What waits for Jacob: an agent stopped at a question in its tab, a stuck agent (the runner's

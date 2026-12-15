@@ -11,7 +11,7 @@ import { APPROVED } from "./approval"
 import { focus, hasTab, listAgents, mySession, steps, type AgentRow, type Step } from "./agents"
 import { git } from "./git"
 import { verdictMark } from "./events"
-import { andList, branchOf, cantMove, parentBranch, sessionName, type Issue, type Status } from "./model"
+import { andList, branchOf, cantMove, hisReview, parentBranch, sessionName, type Issue, type Status } from "./model"
 import { cantReview, stageAfter, stagesOf } from "./review"
 import { maxAgents, startNote, working } from "./starting"
 import { enqueue, failing, readDown, readStatus, readUpdate, runnerPid } from "./requests"
@@ -554,10 +554,6 @@ export class Watcher {
  *  a Done issue's agent being brought back (DEV-828); the board didn't take it, and why, so nothing
  *  happened (DEV-10164); or nothing more (only posted). */
 export type Written = "sent" | "stopped" | "revived" | { refused: string } | null
-
-/** Whether the issue waits on Jacob's own review: In Review, past any reviewer agent, not handed
- *  to the team, not landing. */
-export const hisReview = (i: Issue) => i.status === "review" && i.review !== "agent" && i.review !== "team" && i.review !== "handoff" && !i.merging
 
 /** What the worker gets of a question Jacob asks while he has its review: answer it, and leave the
  *  work as it is, since he hasn't asked for changes. */

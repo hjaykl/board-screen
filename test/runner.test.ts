@@ -543,3 +543,31 @@ test("a step of the look that fails is named, and the steps after it still run",
   expect(pending(dir)).toEqual([])
   expect(store.issue("7").status).toBe("progress")
 })
+
+// ---- DEV-10480: a worker that starts on its own during Jacob's review asks for changes
+
+test("a worker that starts working on its own in Jacob's review goes back to In Progress; not where another has it or it lands", async () => {
+  const inReview = (id: string, labels: Labels) => task(id, { status: "review", agent: "claude", "rex.block": `block:${id}`, ...labels })
+  const store = new FakeStore([
+    inReview("1", {}),
+    inReview("2", { review: "you" }),
+    inReview("3", { review: "pr" }), // a stage this runner doesn't know: Needs you shows it as his, and so is it here
+    inReview("4", { review: "agent" }),
+    inReview("5", { review: "team" }),
+    inReview("6", { review: "handoff" }),
+    inReview("7", { review: "you", merge: "running" }),
+  ])
+  const r = new Runner(store, CONFIG, stateDir())
+  await r.look(["1", "2", "3", "4", "5", "6", "7"].map((id) => ({ block_id: `block:${id}`, session_id: "s", state: "working", agent: "claude" })))
+  await Bun.sleep(0)
+  expect(store.issues().map((i) => [i.key, i.status])).toEqual([
+    ["DEV-1", "progress"],
+    ["DEV-2", "progress"],
+    ["DEV-3", "progress"],
+    ["DEV-4", "review"],
+    ["DEV-5", "review"],
+    ["DEV-6", "review"],
+    ["DEV-7", "review"],
+  ])
+  expect(store.issues().every((i) => store.labelOf(i.id, "turn.at"))).toBe(true)
+})

@@ -4,7 +4,7 @@
 // turn, so a restarted runner posts it once) and the issue is marked waiting=you. It also keeps each
 // running agent's resume record on its issue (DEV-96), since Rex forgets it with the pane.
 
-import type { Issue } from "../model"
+import { hisReview, type Issue } from "../model"
 import { RESUME, resumeCommand } from "../resurrect"
 import { ASKED, asks } from "../stuck"
 import { judge, openedAt, replyKey, TURN } from "../turns"
@@ -36,11 +36,11 @@ export function turns(c: Ctx, now = Date.now()) {
     const what = judge({ turnAt, state: row ? (row.state ?? "idle") : "gone", since: row?.since, now })
     // The worker started on its own while Jacob has its review: his notes from Hunk (gd), or words
     // typed in its tab. That asks for changes, so the issue goes back to In Progress.
-    const hisReview = issue.status === "review" && (issue.review === null || issue.review === "you") && !issue.merging && !c.merging.has(issue.id)
+    const his = hisReview(issue) && !c.merging.has(issue.id)
     const opens = `turn-start:${issue.id}:${block}`
     const opening = `mark that ${issue.key}'s agent is working`
     const key = replyKey(block, turnAt ?? "")
-    if (what === "start" && hisReview) c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now), status: "progress" }, ["review", "review.fix", ...WAITING])
+    if (what === "start" && his) c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now), status: "progress" }, ["review", "review.fix", ...WAITING])
     else if (what === "start") c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now) })
     else if (what === "end" && !c.refused.has(key)) {
       c.posting.add(block)

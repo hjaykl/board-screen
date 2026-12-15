@@ -37,7 +37,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **Screen** | `src/main.tsx`, `src/ui/`, `src/watch.ts`, `src/actions.ts` | The App holds where Jacob is and what each key does; which key does what, where, is the table in `keys.ts`, which Help, the hints and the README's Keys table come from; `home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` draw the views. The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version. `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests. |
 | **Store** | `src/store.ts`, `src/model.ts` | The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `setNeeds`, `completeTask`). `model.ts` turns messages into issues, projects and Needs-you rows (pure). |
 | **Queue** | `src/requests.ts` | Files in the state folder: `queue/` (what the screen and agents ask), `answers/` (what the runner tells an agent's `issue`), the lock, the heartbeat. |
-| **Runner** | `src/runner.ts`, `src/runner/`, `src/runner-main.ts` | Looks once a second: lists the panes, ends turns and posts replies, judges agents stuck, completes Done issues, starts waiting agents, moves reviews on, then works through the queue. `runner.ts` is the core (the look, the queue); each concern is a module of `src/runner/` (`turns`, `stuck`, `done`, `starts`, `reviews`, `landing`, `resurrect`, `agent-requests`, `messages`, `worktree`, `clear-up`), functions of the context they share (`context.ts`: the store, Rex, the agents listed, the work in flight). |
+| **Runner** | `src/runner.ts`, `src/runner/`, `src/runner-main.ts` | Looks once a second: lists the panes, ends turns and posts replies, judges agents stuck, completes Done issues, starts waiting agents, moves reviews on, then works through the queue. `runner.ts` is the core (the look, the queue); each concern is a module of `src/runner/` (`turns`, `stuck`, `done`, `starts`, `reviews`, `landing`, `resurrect`, `agent-requests`, `messages`, `worktree`, `clear-up`, `log-export`), functions of the context they share (`context.ts`: the store, Rex, the agents listed, the work in flight). |
 | **Starting** | `src/starting.ts` | When an issue's agent may start (Todo, assigned, unblocked, under the project's limit), what the status line says, and the brief (pure). |
 | **Agents** | `src/agents.ts`, `src/deliver.ts`, `rex/*.lua` | Rex: list panes, open a tab, close it, focus it, read a pane's last reply and live steps. `deliver.ts` sends one message at a time per pane and checks it arrived. |
 | **Worktrees** | `src/worktrees.ts`, `src/git.ts` | An issue's git worktree on `issue-<n>`: made, reused, removed; its diff's size. |
@@ -93,6 +93,7 @@ step is a function of `src/runner/<module>`, named here):
 7. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
 8. the queue: each request in order (`Runner.handle`), deleted once handled.
 9. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
+10. `exportLog` (`log-export.ts`): on the first look of a day, export the last week of the daily log to Markdown, in the background ([log.md](log.md#the-export)).
 
 Then it writes its heartbeat (`runner.json`) with its latest error, which the screen shows. Slow
 work (a start, a landing, a delivery) runs in the background and is tracked in the runner's maps,
@@ -211,7 +212,7 @@ runner's imports to keep it true. So:
 
 ## Tests
 
-`npm test` runs `bun test` (39 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
+`npm test` runs `bun test` (40 files), then `test/frames.test.tsx` again with `NO_COLOR=1`, in a
 process of its own because `src/ui/theme.ts` reads the variable once, on load. Both run with no
 network, no Rex and none of your folders: `test/preload.ts` (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex` and `hunk-open` on the PATH that fail loudly. `src/guard.ts`
@@ -232,7 +233,7 @@ backend and on the fake, so a rule the fake gets wrong fails there.
 | `store.test.ts` | the store's reads and writes, completing a task, the live feed, the log's days and entries; and that the fake board keeps the board's rules |
 | `agents.test.ts` | an agent's session file and live steps, from transcripts as Claude Code and pi write them |
 | `issue-cli.test.ts` | `bin/issue` as a process, against a runner over the fake board |
-| `log-cli.test.ts` | `log` over the fake board, and the export with real git in a temporary folder |
+| `log-cli.test.ts`, `log-export.test.ts` | `log` over the fake board, and the export with real git in a temporary folder; the runner's nightly export |
 | `writes.test.ts` | a write the board doesn't take: which are for good, trying again, taking a label back, and what the runner does |
 | `runner.test.ts` | turns, the queue, the lock, picking a Rex session. Runner tests drive a look with `look(rows, now)` (or take the agents with `see(rows)` and call one step), never the runner's privates |
 | `review.test.ts`, `hooks.test.ts`, `done.test.ts`, `issue.test.ts` | the runner end to end over the fake board and fake Rex (`RunnerDeps`): reviews; worktree setup; Done and clear-up; `issue thread|new` |

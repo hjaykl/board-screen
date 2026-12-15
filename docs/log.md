@@ -55,6 +55,13 @@ One line per entry, so `grep decision ~/Notes/log/*` finds it with its day in th
 entry's further lines are indented under it. Deleted entries are left out, and a day with nothing
 logged has no file.
 
+**Nightly**, the runner exports it (`src/runner/log-export.ts`): its first look of each day writes the
+week before (yesterday back to seven days ago), so an entry added to a past day late, or a night the
+runner was down, still reaches the files. Today's day waits for tomorrow; `log --export` writes it
+now. A failed export is the runner's error (the screen's top line) and is tried again an hour later.
+A runner doesn't export in its first three minutes, so a new version's trial, which fails on any
+error, never fails for a fault of the machine's (a folder it can't write, no git identity).
+
 It is one way: the file is written again from the board whenever its day changed there, so an edit
 to the file is overwritten. The folder is made, and made a git repo (`git init`) when it isn't in one;
 only the day's own file is committed (`log: 2026-12-15`), whatever else is staged there.
@@ -65,7 +72,7 @@ only the day's own file is committed (`log: 2026-12-15`), whatever else is stage
 { "log": { "channel": "log", "export": "~/Notes/log" } }
 ```
 
-Both are optional: the channel is `log` unless it says.
+Both are optional: the channel is `log` unless it says, and with no `export` nothing is exported.
 
 ## Not built yet
 

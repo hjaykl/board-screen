@@ -406,10 +406,11 @@ export class Actions {
    *  then each unfinished issue that waits on it is told in its own thread (tellOfTodo); and only when
    *  every one was, the to-do's task completes, so those issues turn ready: an agent that starts on the
    *  completion has the note in its brief, and none starts without it. Pressed again after a refusal,
-   *  an issue told already isn't told twice, and a corrected note is posted (each note has its own
-   *  key). What became of each issue, and whether the to-do is done; the screen has said why when not. */
-  async finishTodo(todo: Todo, note: string): Promise<{ done: boolean; told: { key: string; how: "sent" | "posted" | "stopped" | "already" }[] }> {
-    const told: { key: string; how: "sent" | "posted" | "stopped" | "already" }[] = []
+   *  an issue isn't told the same thing twice, but a corrected or added note reaches it as it does the
+   *  to-do's thread (DEV-12950: each note has its own key). What became of each issue, and whether the
+   *  to-do is done; the screen has said why when not. */
+  async finishTodo(todo: Todo, note: string): Promise<{ done: boolean; told: { key: string; how: Told }[] }> {
+    const told: { key: string; how: Told }[] = []
     const no = (why: string) => (this.watcher.say(why), { done: false, told })
     const text = note.trim()
     if (text) {
@@ -433,23 +434,27 @@ export class Actions {
   }
 
   /** Tells an issue that a to-do it waits on is done, in its thread: a reply labelled todo=<the
-   *  to-do's ID>, so pressing x again after a refusal finds it there and doesn't tell it twice. Sent
-   *  on to its agent when that runs ("sent"); with its tab closed only posted, and said so ("stopped":
-   *  writing in its thread resurrects it, and nothing here clears its waiting=you, so it stays in
-   *  Needs you); with no agent yet, posted for the brief it starts with ("posted"). Unlike message(),
-   *  it changes no label: Jacob's standing approval stays, and a turn the message starts clears
-   *  waiting=you as any does (src/runner/turns.ts). */
-  private async tellOfTodo(issue: Issue, todo: Todo, note: string): Promise<"sent" | "posted" | "stopped" | "already" | { refused: string }> {
+   *  to-do's ID>. Pressing x again after a refusal finds one with this same text there and doesn't
+   *  tell it twice ("already", or "stopped" while its tab is still closed, so the bottom line keeps
+   *  saying so); a changed note is a new reply, keyed by its text, and sent on like the first
+   *  (DEV-12950: the agent would otherwise start with no note or the wrong one, since its brief leaves
+   *  to-dos out). Sent on to its agent when that runs ("sent"); with its tab closed only posted, and
+   *  said so ("stopped": writing in its thread resurrects it, and nothing here clears its waiting=you,
+   *  so it stays in Needs you); with no agent yet, posted for the brief it starts with ("posted").
+   *  Unlike message(), it changes no label: Jacob's standing approval stays, and a turn the message
+   *  starts clears waiting=you as any does (src/runner/turns.ts). */
+  private async tellOfTodo(issue: Issue, todo: Todo, note: string): Promise<Told | { refused: string }> {
+    const text = todoDoneText(todo, note)
+    const block = this.blockOf(issue)
+    const running = !!block && this.watcher.listed(block)
     let m: { id: string }
     try {
-      if ((await this.store.thread(issue.id)).some((r) => r.labels?.[TODO_DONE] === todo.id)) return "already"
-      m = await this.store.reply(issue.id, todoDoneText(todo, note), { [TODO_DONE]: todo.id }, `todo-done:${todo.id}:${issue.id}`)
+      if ((await this.store.thread(issue.id)).some((r) => r.labels?.[TODO_DONE] === todo.id && r.text.trim() === text)) return block && !running ? "stopped" : "already"
+      m = await this.store.reply(issue.id, text, { [TODO_DONE]: todo.id }, `todo-done:${todo.id}:${issue.id}:${Bun.hash(text).toString(36)}`)
     } catch (err) {
       return { refused: whyOf(err) }
     }
-    const block = this.blockOf(issue)
-    if (block && this.watcher.listed(block)) {
-      const text = todoDoneText(todo, note)
+    if (running) {
       enqueue({ kind: "send", issue: issue.id, text: hisReview(issue) ? questionForWorker(text) : text, upto: m.id })
       return "sent"
     }
@@ -489,6 +494,11 @@ export class Actions {
 /** Why `of` can't take a sub-issue, or null when it can: a done or canceled issue's work is over,
  *  so more is a follow-up issue (C, `issue new --parent`). */
 export const noSubIssue = (of: Issue): string | null => (of.status === "done" || of.status === "canceled" ? `${of.key} is ${of.status === "done" ? "done" : "canceled"}: more work is a follow-up issue, not a sub-issue` : null)
+
+/** What became of telling a waiting issue its to-do is done: sent to its running agent; posted, for
+ *  the brief an agent starts with; posted with its agent's tab closed; or nothing, since it had been
+ *  told this already (DEV-12950). */
+export type Told = "sent" | "posted" | "stopped" | "already"
 
 /** What became of a message to an issue's agent: sent; its tab closed (the screen asks what to do);
  *  a Done issue's agent being resurrected (DEV-828); the board didn't take it, and why, so nothing

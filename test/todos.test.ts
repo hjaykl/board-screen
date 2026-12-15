@@ -1,7 +1,11 @@
 // Jacob's to-dos (DEV-160): the model (src/todos.ts), the store's reads and writes, and finishing one
 // through Actions over the fake board.
 import { expect, test } from "bun:test"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Actions } from "../src/actions"
+import { pending } from "../src/requests"
 import { toIssue } from "../src/model"
 import { dueText, parseTodo, sortTodos, todoDoneText, todoWaiters, toTodo, waitsOnYou, type Todo } from "../src/todos"
 import { finishedText } from "../src/ui/use-todos"
@@ -81,7 +85,7 @@ test("x with a note: the note on the to-do, the waiting issue told, then the to-
   expect(await actions.finishTodo(store.todo("3")!, "  It's in 1Password under staging. ")).toEqual({ done: true, told: [{ key: "DEV-2", how: "posted" }] })
   expect(store.posted).toEqual([
     { id: "3", text: "It's in 1Password under staging.", key: expect.stringMatching(/^todo-note:3:/) },
-    { id: "2", text: "Done: Ask Sam for the API key\n\nIt's in 1Password under staging.", labels: { todo: "3" }, key: "todo-done:3:2" },
+    { id: "2", text: "Done: Ask Sam for the API key\n\nIt's in 1Password under staging.", labels: { todo: "3" }, key: expect.stringMatching(/^todo-done:3:2:/) },
   ])
   // Told before the task completes, so an agent that starts on it has the note in its brief.
   expect(store.board.writes.map((w) => w.kind)).toEqual(["reply", "reply", "claim", "complete"])
@@ -122,18 +126,68 @@ test("an issue the board won't tell stops the finish: the to-do stays open, so i
   expect(store.issue("2").blockedBy).toEqual(["3"])
 })
 
-test("x again after a refusal: an issue told already isn't told twice, and a corrected note is posted", async () => {
+test("x again after a refusal with a corrected note: the issue is told the new one, and the bottom line says so", async () => {
   const { store, actions } = waiting()
   store.board.refuse("claim", "not now")
   expect((await actions.finishTodo(store.todo("3")!, "wrong")).done).toBe(false)
   store.board.refuse("claim", null)
-  expect(await actions.finishTodo(store.todo("3")!, "right")).toEqual({ done: true, told: [{ key: "DEV-2", how: "already" }] })
+  const r = await actions.finishTodo(store.todo("3")!, "right")
+  expect(r).toEqual({ done: true, told: [{ key: "DEV-2", how: "posted" }] })
+  expect(finishedText(r.told)).toBe(" · DEV-2 was told")
   expect(store.posted.map((p) => [p.id, p.text])).toEqual([
     ["3", "wrong"],
     ["2", "Done: Ask Sam for the API key\n\nwrong"],
     ["3", "right"],
+    ["2", "Done: Ask Sam for the API key\n\nright"],
   ])
+  // Each note has its own key, so the board doesn't take the second for a repeat of the first.
+  expect(new Set(store.posted.map((p) => p.key)).size).toBe(4)
   expect(store.completed).toEqual(["3"])
+})
+
+test("x again after a refusal with the same note: no issue is told twice, and the bottom line says it was told already", async () => {
+  const { store, actions } = waiting()
+  store.board.refuse("claim", "not now")
+  expect((await actions.finishTodo(store.todo("3")!, "the key")).done).toBe(false)
+  store.board.refuse("claim", null)
+  const r = await actions.finishTodo(store.todo("3")!, " the key ")
+  expect(r).toEqual({ done: true, told: [{ key: "DEV-2", how: "already" }] })
+  expect(finishedText(r.told)).toBe(" · DEV-2 was told already")
+  expect(store.posted.map((p) => p.id)).toEqual(["3", "2"])
+})
+
+test("x again after a refusal: a running agent gets the corrected note, and a stopped one is still said to be stopped", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "todos-"))
+  const was = process.env.BOARD_SCREEN_STATE
+  process.env.BOARD_SCREEN_STATE = dir
+  try {
+    const store = new FakeStore(
+      [
+        task("3", TODO, { text: "Ask Sam" }),
+        task("2", { status: "progress", agent: "claude", "rex.block": "b1" }, { task: { needs: ["3"] } }),
+        task("4", { status: "progress", agent: "claude", "rex.block": "b2" }, { task: { needs: ["3"] } }),
+      ],
+      { nextId: 50 },
+    )
+    const watcher = new Watcher(store)
+    watcher.see([{ block_id: "b1", session_id: "s", state: "idle", agent: "claude" }])
+    const actions = new Actions(store, watcher)
+    store.board.refuse("claim", "not now")
+    expect(await actions.finishTodo(store.todo("3")!, "wrong")).toEqual({ done: false, told: [{ key: "DEV-2", how: "sent" }, { key: "DEV-4", how: "stopped" }] })
+    expect(await actions.finishTodo(store.todo("3")!, "right")).toEqual({ done: false, told: [{ key: "DEV-2", how: "sent" }, { key: "DEV-4", how: "stopped" }] })
+    expect(pending(dir).map((q) => q.req)).toMatchObject([
+      { kind: "send", issue: "2", text: "Done: Ask Sam\n\nwrong" },
+      { kind: "send", issue: "2", text: "Done: Ask Sam\n\nright" },
+    ])
+    // The same note a third time tells no one again, and DEV-4's closed tab is still news.
+    store.board.refuse("claim", null)
+    const again = await actions.finishTodo(store.todo("3")!, "right")
+    expect(again).toEqual({ done: true, told: [{ key: "DEV-2", how: "already" }, { key: "DEV-4", how: "stopped" }] })
+    expect(finishedText(again.told)).toBe(" · DEV-2 was told already · DEV-4's agent is stopped: it's in the thread, and writing there resurrects it")
+    expect(pending(dir)).toHaveLength(2)
+  } finally {
+    process.env.BOARD_SCREEN_STATE = was
+  }
 })
 
 test("a waiting issue whose agent runs gets the message; one whose tab closed is only posted to, and keeps its labels", async () => {

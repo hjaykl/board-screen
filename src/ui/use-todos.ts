@@ -138,14 +138,18 @@ export function useTodos(p: {
   }
 }
 
-/** What the bottom line adds about the issues a finished to-do told: who was told, and whose agent's
- *  tab is closed, so the message only waits in its thread (write there to resurrect it). */
+/** What the bottom line adds about the issues a finished to-do told: who was told now, who had been
+ *  told this already (x again after a refusal, DEV-12950), and whose agent's tab is closed, so the
+ *  message only waits in its thread (write there to resurrect it). */
 export function finishedText(told: { key: string; how: string }[]): string {
-  const keys = (how: (h: string) => boolean) => told.filter((t) => how(t.how)).map((t) => t.key)
-  const reached = keys((h) => h !== "stopped")
-  const stopped = keys((h) => h === "stopped")
+  const keys = (how: string[]) => told.filter((t) => how.includes(t.how)).map((t) => t.key)
+  const was = (n: number) => (n === 1 ? "was" : "were")
+  const reached = keys(["sent", "posted"])
+  const already = keys(["already"])
+  const stopped = keys(["stopped"])
   return [
-    reached.length ? ` · ${reached.join(", ")} ${reached.length === 1 ? "was" : "were"} told` : "",
+    reached.length ? ` · ${reached.join(", ")} ${was(reached.length)} told` : "",
+    already.length ? ` · ${already.join(", ")} ${was(already.length)} told already` : "",
     stopped.length ? ` · ${stopped.join(", ")}'s agent ${stopped.length === 1 ? "is" : "are"} stopped: it's in the thread, and writing there resurrects it` : "",
   ].join("")
 }

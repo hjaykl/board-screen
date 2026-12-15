@@ -56,7 +56,8 @@ does. An agent whose tab has closed isn't resurrected: the bottom line says so (
 stopped: it's in the thread, and writing there resurrects it`), and the issue stays in Needs you if
 it was. If the board refuses the note, a waiting issue's message or the completion, the to-do stays
 open (so no agent starts without the note), the bottom line says why and the field keeps the note:
-`x` again tells no issue twice, and a corrected note is posted. The form closes when the board
+`x` again tells no issue the same thing twice (`DEV-2 was told already`), and a corrected or added
+note is posted on the to-do and told to each waiting issue as the first was. The form closes when the board
 answers only if it is still open, so what he opened meanwhile stays open (the same for `t`, which
 keeps what he typed on as the next one's title). A to-do's row takes no issue keys: on it the bottom line offers `x done`, `t to-do`
 and `T all to-dos`.

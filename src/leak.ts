@@ -19,13 +19,18 @@ export type Leak = { where: string; found: string; text: string }
  *  host with its port, which the board's links all carry; a bare localhost or loopback address
  *  without a port says nothing about the board, and would be found in any code that serves
  *  something, so it isn't one. */
+/** The names one machine's own address goes by. */
+const LOOPBACK = ["127.0.0.1", "localhost", "[::1]"]
+
 export function leakRules(keys: string[], url: string | null | undefined): LeakRules {
   let host = ""
   try {
     host = url ? new URL(url).host : ""
   } catch {}
-  const loopback = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(host)
-  return { keys: [...new Set(keys.filter(Boolean))], names: BOARD_NAMES, addresses: host && !loopback ? [host] : [] }
+  const loop = host.match(/^(?:localhost|127\.0\.0\.1|\[::1\])(?::(\d+))?$/i)
+  // a loopback address is the board only with its port, and then by any of its names
+  const addresses = !host ? [] : !loop ? [host] : loop[1] ? LOOPBACK.map((h) => `${h}:${loop[1]}`) : []
+  return { keys: [...new Set(keys.filter(Boolean))], names: BOARD_NAMES, addresses }
 }
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -63,8 +68,8 @@ const unquote = (p: string) => (p.startsWith('"') && p.endsWith('"') ? p.slice(1
 
 /** One commit's patch (`git show -p -U0`, or `git diff -U0`): the lines it adds that name the board,
  *  by file and line, and the files it adds, renames or copies to a name that does (an empty or
- *  binary file has no lines, but its name is pushed; git shows no lines of a binary file, so its
- *  contents aren't searched). Removed lines don't count, nor the name of a
+ *  binary file has no lines, but its name is pushed; git shows no lines of a binary file, one with
+ *  a NUL in its first 8 KB, so its contents aren't searched). Removed lines don't count, nor the name of a
  *  file it only edits: neither is something it brings. Lines are counted by the hunk's header, so an
  *  added line that starts with `++` isn't taken for a header. `of`: the commit, for where. */
 export function diffLeaks(diff: string, r: LeakRules, of = ""): Leak[] {
@@ -109,7 +114,8 @@ export function diffLeaks(diff: string, r: LeakRules, of = ""): Leak[] {
     const moved = l.match(/^(?:rename|copy) to (.*)$/)
     if (moved) named((file = unquote(moved[1]!)))
     const to = l.match(/^\+\+\+ (.*)$/)
-    if (to && to[1] !== "/dev/null") file = unquote(to[1]!).replace(/^b\//, "")
+    // git ends the name with a tab when it has a space in it
+    if (to && to[1] !== "/dev/null") file = unquote(to[1]!.replace(/\t$/, "")).replace(/^b\//, "")
   }
   return out
 }

@@ -389,6 +389,19 @@ test("a binary file's bytes can't hide the rest of its commit, nor a text file's
   expect(e.output).not.toContain("\x00")
 })
 
+test("a text file the repo marks -diff or binary is searched all the same; a file with NULs isn't printed", async () => {
+  commit(repo, ".gitattributes", "*.lock -diff\n*.snap binary\n", "attributes")
+  git(wt, "rebase", "-q", "main")
+  writeFileSync(join(wt, "x.lock"), "// DEV-31\n")
+  writeFileSync(join(wt, "y.snap"), "exports[`OPS-2`] = 1\n")
+  writeFileSync(join(wt, "z.bin"), Buffer.from("DEV-4\0\x1e\x1d"))
+  git(wt, "add", ".")
+  git(wt, "commit", "-qm", "Lockfile and snapshot")
+  const sha = git(wt, "rev-parse", "--short=7", "HEAD")
+  const e = (await leakOf({ repo, branch: "issue-1" }))!
+  expect(e.output).toBe(`x.lock:1 in commit ${sha}: DEV-31 (// DEV-31)\ny.snap:1 in commit ${sha}: OPS-2 (exports[\`OPS-2\`] = 1)`)
+})
+
 test("a big binary file isn't read, and too much text is a plain sentence", async () => {
   writeFileSync(join(wt, "big.bin"), Buffer.alloc(40 << 20)) // all NULs: binary, and over what a command may print
   git(wt, "add", ".")

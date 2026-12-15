@@ -219,13 +219,16 @@ export async function leakCheck(o: { repo: string; branch: string; rules: LeakRu
 
 /** The leaks in each commit of `range`, read one commit at a time: its message, then (after a NUL,
  *  which a message can't hold) its patch, so nothing a file holds can be read as the next commit. A
- *  binary file shows as one line, not its bytes. A merge shows what its resolution changed
+ *  binary file shows as one line, not its bytes: one git finds a NUL in (in its first 8 KB), never
+ *  one the repo's `.gitattributes` call binary or `-diff`, which are read with an empty tree's
+ *  attributes and no global attributes file, so a lockfile marked so is searched. A merge shows what its resolution changed
  *  (`--remerge-diff`): what it merges in is checked as the commits that brought it. */
 async function readLeaks(repo: string, rules: LeakRules, ...range: string[]): Promise<Leak[]> {
   const shas = (await must("repo", "couldn't list its commits", git(repo, "rev-list", "--reverse", ...range))).split("\n").filter(Boolean)
   const out: Leak[] = []
+  const none = await must("repo", "couldn't name the empty tree", git(repo, "hash-object", "-t", "tree", "/dev/null"))
   for (const sha of shas) {
-    const r = await git(repo, "show", "--no-color", "--no-ext-diff", "--no-textconv", "--no-show-signature", "--remerge-diff", "-p", "-M", "-U0", "--format=%B%x00", sha)
+    const r = await git(repo, `--attr-source=${none}`, "-c", "core.attributesFile=/dev/null", "show", "--no-color", "--no-ext-diff", "--no-textconv", "--no-show-signature", "--remerge-diff", "-p", "-M", "-U0", "--format=%B%x00", sha)
     const short = sha.slice(0, 7)
     if (r.overflow) throw new LandError("repo", `commit ${short} changes more than ${MAX_OUTPUT >> 20} MB of text, too much to check for the board's keys: check it by hand, or split it`)
     if (r.code !== 0) throw new LandError("repo", `couldn't read commit ${short}: ${lastLine(r.out).slice(0, 300)}`, tail(r.out))

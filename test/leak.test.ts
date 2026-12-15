@@ -9,7 +9,10 @@ test("the rules: the teams' keys, the board's names, and its host with its port"
   expect(leakRules(["DEV", "DEV", ""], "https://board.example.dev/x").addresses).toEqual(["board.example.dev"])
   // a loopback address without a port says nothing about the board; with one it does
   expect(leakRules(["DEV"], "http://localhost/api").addresses).toEqual([])
-  expect(leakRules(["DEV"], "http://127.0.0.1:4123/api").addresses).toEqual(["127.0.0.1:4123"])
+  // and by any of its names: localhost:4123 is the same board as 127.0.0.1:4123
+  expect(leakRules(["DEV"], "http://127.0.0.1:4123/api").addresses).toEqual(["127.0.0.1:4123", "localhost:4123", "[::1]:4123"])
+  expect(leaksIn("served at http://LOCALHOST:4123/api and [::1]:4123", leakRules(["DEV"], "http://[::1]:4123"))).toEqual(["LOCALHOST:4123", "[::1]:4123"])
+  expect(leaksIn("localhost:41234", leakRules(["DEV"], "http://127.0.0.1:4123"))).toEqual([])
   expect(leakRules(["DEV"], null).addresses).toEqual([])
   expect(leakRules(["DEV"], "not a url").addresses).toEqual([])
 })
@@ -87,6 +90,11 @@ test("a patch: added lines by file and line, the names of files it adds or renam
     { where: "the file name art/DEV-7.png", found: "DEV-7", text: "art/DEV-7.png" },
   ])
   expect(diffLeaks("", rules)).toEqual([])
+})
+
+test("a file name with a space: git's tab after it isn't part of where", () => {
+  const diff = `diff --git a/a b.txt b/a b.txt\nnew file mode 100644\n--- /dev/null\n+++ b/a b.txt\t\n@@ -0,0 +1 @@\n+DEV-31\n`
+  expect(diffLeaks(diff, rules).map((l) => l.where)).toEqual(["a b.txt:1"])
 })
 
 test("one commit as git show prints it: the message up to the first NUL, then the patch", () => {

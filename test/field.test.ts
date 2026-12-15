@@ -5,9 +5,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { History, accept, command, forAgent, lengthNote, suggest, tokenAt, tooLong, type FieldContext } from "../src/field"
 import type { Issue } from "../src/model"
+import { issue as make } from "./fakes"
 
-const issue = (id: string, title: string, extra: Partial<Issue> = {}): Issue =>
-  ({ id, key: `DEV-${id}`, title, body: "", status: "todo", project: null, agent: null, parent: null, waitingYou: false, waitingSince: null, createdAt: "", version: 1, team: { channel: "dev", key: "DEV", name: "Dev" }, ...extra }) as Issue
+const issue = (id: string, title: string, o: Partial<Issue> = {}) => make(id, { title, ...o })
 const issues = [issue("3", "Message field keeps history", { agent: "claude" }), issue("12", "Backlog view"), issue("14", "Board loads", { status: "done" })]
 const ctx: FieldContext = { issues, profiles: ["claude", "opus", "pi"], issue: issues[0]!, harness: "claude" }
 

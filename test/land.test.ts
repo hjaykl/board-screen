@@ -6,12 +6,12 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { land, LandError, tail, testCommand } from "../src/land"
-import { isOn, needsYou, reviewFacts, type Issue, type Reply } from "../src/model"
+import { isOn, needsYou, reviewFacts } from "../src/model"
 import { landedText, notLandedForWorker } from "../src/notes"
 import { Runner } from "../src/runner"
-import type { Store } from "../src/store"
 import { notesWarning } from "../src/watch"
 import { diffStat, diffText, ensure, parseShortstat } from "../src/worktrees"
+import { FakeStore, issue, project, reply, task, type Labels } from "./fakes"
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" }
 process.env.GIT_CONFIG_GLOBAL = "/dev/null"
@@ -132,13 +132,12 @@ test("a sub-issue lands on its parent's branch, never on main with the parent's 
 test("approving a sub-issue lands it on its parent's branch", async () => {
   const sub = (await ensure(repo, "issue-2", "issue-1", root))!.path
   commit(sub, "s", "sub\n")
-  const b = board({ branch: "issue-2" }, { test: "none" })
-  b.store.issues = () => [{ ...b.toIssue(), parent: "1" }] as Issue[] // parent label 1: branch issue-1
-  const r = new Runner(b.store, CONFIG(repo))
+  const b = board({ branch: "issue-2", parent: "1" }, { test: "none" }) // parent label 1: branch issue-1
+  const r = new Runner(b, CONFIG(repo))
   const main = git(repo, "rev-parse", "main")
-  await r.approve({ ...b.toIssue(), parent: "1" }, repo)
+  await r.approve(b.issue("1"), repo)
   await r.landed()
-  expect(b.issue.labels.status).toBe("done")
+  expect(b.labels("1").status).toBe("done")
   expect(b.posted.at(-1)?.text).toContain("issue-2 rebased onto issue-1")
   expect(git(repo, "rev-parse", "main")).toBe(main)
   expect(git(repo, "rev-parse", "issue-1")).toBe(git(repo, "rev-parse", "issue-2"))
@@ -198,43 +197,19 @@ test("the diff's size", async () => {
 
 // ---- the runner's side
 
-const team = { channel: "dev", key: "DEV", name: "Dev" }
-type Labels = Record<string, string>
-function board(labels: Labels, project: Labels = {}) {
-  const issue = { id: "1", key: "DEV-1", status: "review", labels: { status: "review", review: "you", branch: "issue-1", project: "p", ...labels } as Labels }
-  const posted: { text: string; labels?: Labels }[] = []
-  const toIssue = (): Issue =>
-    ({ id: "1", key: "DEV-1", team, title: "x", body: "", status: issue.labels.status, project: "p", agent: "claude", parent: null, waitingYou: false, waitingSince: null, review: issue.labels.review ?? null, merging: !!issue.labels.merge, createdAt: "", version: 1 }) as Issue
-  const store = {
-    error: null,
-    issues: () => [toIssue()],
-    labelOf: (_id: string, k: string) => issue.labels[k] ?? null,
-    projectLabel: (slug: string | null, k: string) => (slug === "p" ? (project[k] ?? null) : null),
-    taskState: () => "ready",
-    openNeeds: () => [],
-    keyOf: (id: string) => `DEV-${id}`,
-    async reply(_id: string, text: string, l?: Labels) {
-      posted.push({ text, labels: l })
-      return { id: "m" }
-    },
-    async label(_id: string, set: Labels, unset: string[] = []) {
-      Object.assign(issue.labels, set)
-      for (const k of unset) delete issue.labels[k]
-    },
-  }
-  return { issue, toIssue, posted, store: store as unknown as Store }
-}
+// DEV-1 in Jacob's review, in project p (its root's labels: `settings`).
+const board = (labels: Labels = {}, settings: Labels = {}) => new FakeStore([project("90", "p", settings), task("1", { status: "review", review: "you", branch: "issue-1", project: "p", agent: "claude", ...labels })])
 const CONFIG = (cwd: string) => ({ profiles: {}, reviewer: "reviewer", repos: {}, cwd })
 
 test("approving lands it and moves it to Done, which clears up its worktree", async () => {
   const b = board({}, { test: "test -f b" })
-  const r = new Runner(b.store, CONFIG(repo))
-  await r.approve(b.toIssue(), repo)
-  expect(b.issue.labels.merge).toBe("running")
+  const r = new Runner(b, CONFIG(repo))
+  await r.approve(b.issue("1"), repo)
+  expect(b.labels("1").merge).toBe("running")
   await r.landed()
-  expect(b.issue.labels.status).toBe("done")
-  expect(b.issue.labels.merge).toBeUndefined()
-  expect(b.issue.labels.review).toBeUndefined()
+  expect(b.labels("1").status).toBe("done")
+  expect(b.labels("1").merge).toBeUndefined()
+  expect(b.labels("1").review).toBeUndefined()
   expect(b.posted.at(-1)?.text).toContain("**Approved and merged**")
   expect(git(repo, "rev-parse", "main")).toBe(git(repo, "rev-parse", "issue-1"))
   expect(existsSync(wt)).toBe(false) // cleared up; the branch stays
@@ -244,12 +219,12 @@ test("approving a branch already on main ends in Done, as a merge would", async 
   git(repo, "merge", "-q", "--ff-only", "issue-1") // its agent merged it
   const main = git(repo, "rev-parse", "main")
   const b = board({}, { test: "exit 1" }) // never run
-  const r = new Runner(b.store, CONFIG(repo))
-  await r.approve(b.toIssue(), repo)
+  const r = new Runner(b, CONFIG(repo))
+  await r.approve(b.issue("1"), repo)
   await r.landed()
-  expect(b.issue.labels.status).toBe("done")
-  expect(b.issue.labels.merge).toBeUndefined()
-  expect(b.issue.labels.waiting).toBeUndefined()
+  expect(b.labels("1").status).toBe("done")
+  expect(b.labels("1").merge).toBeUndefined()
+  expect(b.labels("1").waiting).toBeUndefined()
   expect(b.posted.some((p) => p.text.includes("didn't merge"))).toBe(false)
   expect(b.posted.find((p) => p.labels?.kind === "merged")?.text).toContain("issue-1 is already on main")
   expect(git(repo, "rev-parse", "main")).toBe(main)
@@ -258,13 +233,13 @@ test("approving a branch already on main ends in Done, as a merge would", async 
 
 test("tests that fail send it back to In Progress with the error in the thread", async () => {
   const b = board({}, { test: "echo broken; exit 1" })
-  const r = new Runner(b.store, CONFIG(repo))
+  const r = new Runner(b, CONFIG(repo))
   const main = git(repo, "rev-parse", "main")
-  await r.approve(b.toIssue(), repo)
+  await r.approve(b.issue("1"), repo)
   await r.landed()
-  expect(b.issue.labels.status).toBe("progress")
-  expect(b.issue.labels.review).toBeUndefined()
-  expect(b.issue.labels.waiting).toBe("you") // its agent isn't running here
+  expect(b.labels("1").status).toBe("progress")
+  expect(b.labels("1").review).toBeUndefined()
+  expect(b.labels("1").waiting).toBe("you") // its agent isn't running here
   expect(b.posted.at(-1)?.text).toContain("**Approved, but it didn't merge**")
   expect(b.posted.at(-1)?.text).toContain("broken")
   expect(git(repo, "rev-parse", "main")).toBe(main)
@@ -274,32 +249,32 @@ test("tests that fail send it back to In Progress with the error in the thread",
 test("main's checkout in the way is Jacob's to sort out: it stays in his review", async () => {
   writeFileSync(join(repo, "b"), "in the way\n")
   const b = board({}, { test: "none" })
-  const r = new Runner(b.store, CONFIG(repo))
-  await r.approve(b.toIssue(), repo)
+  const r = new Runner(b, CONFIG(repo))
+  await r.approve(b.issue("1"), repo)
   await r.landed()
-  expect(b.issue.labels.status).toBe("review")
-  expect(b.issue.labels.waiting).toBe("you")
-  expect(b.issue.labels.merge).toBeUndefined()
+  expect(b.labels("1").status).toBe("review")
+  expect(b.labels("1").waiting).toBe("you")
+  expect(b.labels("1").merge).toBeUndefined()
 })
 
 test("with the team stage on, approving hands it to the team instead", async () => {
   const b = board({}, { "review.team": "pr" })
-  const r = new Runner(b.store, CONFIG(repo))
+  const r = new Runner(b, CONFIG(repo))
   const main = git(repo, "rev-parse", "main")
-  await r.approve(b.toIssue(), repo)
+  await r.approve(b.issue("1"), repo)
   await r.landed()
-  expect(b.issue.labels).toMatchObject({ status: "review", review: "team" })
+  expect(b.labels("1")).toMatchObject({ status: "review", review: "team" })
   expect(git(repo, "rev-parse", "main")).toBe(main)
-  expect(needsYou([b.toIssue()])).toEqual([]) // a teammate has it now
+  expect(needsYou([b.issue("1")])).toEqual([]) // a teammate has it now
 })
 
 test("only an issue in review is approved, and not twice", async () => {
   const b = board({ status: "progress" })
-  const r = new Runner(b.store, CONFIG(repo))
-  expect(r.approve(b.toIssue(), repo)).rejects.toThrow("isn't in review")
+  const r = new Runner(b, CONFIG(repo))
+  expect(r.approve(b.issue("1"), repo)).rejects.toThrow("isn't in review")
   const c = board({ merge: "running" })
-  expect(new Runner(c.store, CONFIG(repo)).approve(c.toIssue(), repo)).rejects.toThrow("already being merged")
-  expect(needsYou([c.toIssue()])).toEqual([]) // while it merges, it isn't waiting for Jacob
+  expect(new Runner(c, CONFIG(repo)).approve(c.issue("1"), repo)).rejects.toThrow("already being merged")
+  expect(needsYou([c.issue("1")])).toEqual([]) // while it merges, it isn't waiting for Jacob
 })
 
 test("settings are on unless off", () => {
@@ -307,17 +282,17 @@ test("settings are on unless off", () => {
 })
 
 test("a review row's facts: the summary's first line and the latest verdict", () => {
-  const replies: Reply[] = [
-    { id: "1", who: "claude", agent: true, kind: "summary", text: "## Approve merges\n\nmore", at: "", version: 1, summary: true },
-    { id: "2", who: "pi", agent: true, kind: "review", text: "**Changes requested**", at: "", version: 1, verdict: "changes" },
-    { id: "3", who: "pi", agent: true, kind: "review", text: "**Approved**", at: "", version: 1, verdict: "approve" },
+  const replies = [
+    reply("1", "## Approve merges\n\nmore", { author: "claude", kind: "summary" }),
+    reply("2", "**Changes requested**", { author: "pi", kind: "review", verdict: "changes" }),
+    reply("3", "**Approved**", { author: "pi", kind: "review", verdict: "approve" }),
   ]
   expect(reviewFacts(replies)).toEqual({ summary: "Approve merges", verdict: "approve", reviewer: "pi" })
   expect(reviewFacts([])).toEqual({ summary: null, verdict: null, reviewer: null })
 })
 
 test("gd says when Hunk's notes won't reach the issue's agent", () => {
-  const i = { key: "DEV-1" } as Issue
+  const i = issue("1")
   expect(notesWarning(i, true, 'win=$(... env ${HUNK_AGENT:+HUNK_AGENT="$HUNK_AGENT"} ...)')).toBeNull()
   expect(notesWarning(i, true, "an older hunk-open")).toContain("needs the dotfiles' HUNK_AGENT change")
   expect(notesWarning(i, false, "HUNK_AGENT")).toContain("isn't running")

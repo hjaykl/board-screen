@@ -3,18 +3,16 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { Issue, Reply } from "../src/model"
+import type { Issue } from "../src/model"
 import { Runner } from "../src/runner"
 import { blockersText, landedCommits, maxAgents, startNote, toStart, workerBrief, type StartFacts } from "../src/starting"
-import type { Store } from "../src/store"
 import { commits } from "../src/worktrees"
 import { landedText } from "../src/notes"
+import { FakeStore, issue as make, message, task } from "./fakes"
 
-const team = { channel: "dev", key: "DEV", name: "Dev" }
+// Assigned, in Todo, each made a second after the one before.
 let n = 0
-function issue(id: string, o: Partial<Issue> = {}): Issue {
-  return { id, key: `DEV-${id}`, team, title: `#${id}`, body: "", status: "todo", project: "board", repo: null, agent: "claude", parent: null, waitingYou: false, waitingSince: null, back: false, leftover: null, review: null, merging: false, approved: null, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: `2026-12-14T10:00:${String(n++ % 60).padStart(2, "0")}.000Z`, version: 1, ...o }
-}
+const issue = (id: string, o: Partial<Issue> = {}): Issue => make(id, { project: "board", agent: "claude", createdAt: `2026-12-14T10:00:${String(n++ % 60).padStart(2, "0")}.000Z`, ...o })
 
 // A world for the rule: which issues have an agent, what each waits on, which starts failed.
 function facts(o: { agents?: string[]; needs?: Record<string, string[]>; failed?: string[]; max?: number } = {}): StartFacts {
@@ -162,21 +160,19 @@ test("a blocker's commits: what its landing put on main, else what its branch ha
 test("the runner reads a finished blocker's summary and commits for the brief; an open one isn't in it", async () => {
   const dir = repo()
   const tip = execFileSync("git", ["rev-parse", "issue-12"], { cwd: dir }).toString().trim()
-  const reply = (who: string, text: string, kind: string | null = null, agent = true): Reply => ({ id: String(n++), who, agent, kind, text, at: "", version: 1, ...(kind === "summary" ? { summary: true } : {}) })
-  const threads: Record<string, Reply[]> = {
-    "12": [reply("claude", "Added the field."), reply("claude", "The field, with tests.", "summary"), reply("runner", landedText("issue-12", { base: "main", to: tip, commits: 2, already: false, pushed: false, test: null } as never), "merged")],
-    "13": [reply("pi", "Last words, no hand-off.")],
-  }
-  const issues = [issue("12", { status: "done", title: "Message field" }), issue("13", { status: "done", title: "Other" }), issue("14", { status: "progress" }), issue("15", { needs: ["12", "13", "14"] })]
-  const store = {
-    error: null,
-    issues: () => issues,
-    taskState: (id: string) => (id === "14" ? "ready" : "completed"),
-    labelOf: (id: string, k: string) => (k === "branch" && id === "13" ? "issue-13" : null),
-    keyOf: (id: string) => `DEV-${id}`,
-    thread: async (id: string) => threads[id] ?? [],
-  } as unknown as Store
-  const work = await new Runner(store, { profiles: {}, reviewer: "r", repos: {}, cwd: dir }).blockerWork(issues[3]!)
+  const landed = landedText("issue-12", { base: "main", to: tip, commits: 2, already: false, pushed: false, test: null } as never)
+  const done = { state: "completed" } as const
+  const store = new FakeStore([
+    task("12", { status: "done" }, { text: "Message field", task: done }),
+    message("20", "12", "Added the field.", { author: "claude" }),
+    message("21", "12", "The field, with tests.", { author: "claude", kind: "summary" }),
+    message("22", "12", landed, { author: "runner", kind: "merged" }),
+    task("13", { status: "done", branch: "issue-13" }, { text: "Other", task: done }),
+    message("23", "13", "Last words, no hand-off.", { author: "pi" }),
+    task("14", { status: "progress" }),
+    task("15", {}, { task: { needs: ["12", "13", "14"] } }),
+  ])
+  const work = await new Runner(store, { profiles: {}, reviewer: "r", repos: {}, cwd: dir }).blockerWork(store.issue("15"))
   expect(work).toEqual([
     { key: "DEV-12", title: "Message field", summary: "The field, with tests.", commits: [expect.stringMatching(/ DEV-12: tests$/), expect.stringMatching(/ DEV-12: the field$/)] },
     { key: "DEV-13", title: "Other", summary: "Last words, no hand-off.", commits: [] },
@@ -184,21 +180,11 @@ test("the runner reads a finished blocker's summary and commits for the brief; a
 })
 
 test("the runner starts an assigned Todo issue whose blockers completed, and marks a failed start", async () => {
-  const issues = [issue("15", { needs: ["12"], agent: "ghost" })]
-  const labelled: Record<string, string>[] = []
-  const store = {
-    error: null,
-    issues: () => issues,
-    openNeeds: () => [],
-    taskState: () => "ready",
-    labelOf: () => null,
-    projectLabel: () => null,
-    label: async (_id: string, set: Record<string, string>) => void labelled.push(set),
-  } as unknown as Store
+  const store = new FakeStore([task("12", { status: "done" }, { task: { state: "completed" } }), task("15", { agent: "ghost" }, { task: { state: "ready", needs: ["12"] } })])
   const r = new Runner(store, { profiles: {}, reviewer: "r", repos: {}, cwd: tmpdir() }, mkdtempSync(join(tmpdir(), "starting-state-")), undefined, { listAgents: async () => [] })
   await r.tick()
   // no profile named ghost: it can't start, so it's marked and left alone
-  expect(labelled).toEqual([{ start: "failed" }])
+  expect(store.labelled).toEqual([{ id: "15", set: { start: "failed" }, unset: [] }])
 })
 
 test("the brief teaches issue thread and issue new next to issue ready (DEV-1280)", () => {

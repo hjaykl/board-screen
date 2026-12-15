@@ -2,43 +2,38 @@
 import { expect, test } from "bun:test"
 import { testRender } from "@opentui/react/test-utils"
 import { act } from "react"
-import type { MessageView } from "@vercel/board"
 import { App } from "../src/ui/app"
-import { Store } from "../src/store"
 import { Watcher } from "../src/watch"
 import type { Config } from "../src/config"
+import type { TaskState } from "../src/model"
+import { FakeStore, message, project, task, type Labels } from "./fakes"
 import { t } from "../src/ui/theme"
 import { RGBA } from "@opentui/core"
 
-process.env.BOARD_URL ??= "http://127.0.0.1:9/api/board"
-process.env.BOARD_TOKEN ??= "test"
 const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", repos: {}, cwd: "/tmp" }
 
+const HOUR = 3600e3
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+/** An issue's root, an hour old. */
+const old = (id: string, text: string, labels: Labels, o: Parameters<typeof task>[2] = {}) => task(id, labels, { text, createdAt: ago(HOUR), ...o })
+
+// The next issue made here is DEV-8.
 function filled() {
-  const store = new Store(config.teams)
-  let v = 1
-  const m = (id: string, text: string, labels: Record<string, string>, task = true) =>
-    ({ id, channel: "dev", text, re: null, labels, deleted: false, createdAt: new Date(Date.now() - 3600e3).toISOString(), version: v++, author: null, by: { actor: "x" }, ...(task ? { task: { state: "ready" } } : {}) }) as unknown as MessageView
-  const roots = (store as any).roots as Map<string, MessageView>
-  for (const x of [
-    m("1", "Board screen\nThe TUI", { kind: "project", project: "screen" }, false),
-    m("2", "Write the README", { project: "screen", status: "todo" }),
-    m("3", "Message field keeps history", { project: "screen", status: "progress", agent: "claude", waiting: "you" }),
-    m("4", "Empty states", { project: "screen", status: "review" }),
-    m("5", "Board loads", { project: "screen", status: "done" }),
-    m("6", "Backlog view", { project: "screen", status: "backlog" }),
-  ])
-    roots.set(x.id, x)
-  ;(store as any).threads.set("3", new Map())
-  // DEV-4 is in Jacob's review: the worker's summary and the reviewer's verdict.
-  const reply = (id: string, text: string, labels: Record<string, string>) => ({ ...m(id, text, labels, false), re: "4" }) as MessageView
-  ;(store as any).threads.set(
-    "4",
-    new Map([
-      ["40", reply("40", "Empty states for every view\n\nChecked at 60 and 120 columns.", { author: "claude", kind: "summary" })],
-      ["41", reply("41", "**Approved** (review 1)", { author: "pi", kind: "review", verdict: "approve" })],
-    ]),
+  const store = new FakeStore(
+    [
+      project("1", "screen", {}, { text: "Board screen\nThe TUI" }),
+      old("2", "Write the README", { project: "screen", status: "todo" }),
+      old("3", "Message field keeps history", { project: "screen", status: "progress", agent: "claude", waiting: "you" }),
+      old("4", "Empty states", { project: "screen", status: "review" }),
+      old("5", "Board loads", { project: "screen", status: "done" }),
+      old("6", "Backlog view", { project: "screen", status: "backlog" }),
+      // DEV-4 is in Jacob's review: the worker's summary and the reviewer's verdict.
+      message("40", "4", "Empty states for every view\n\nChecked at 60 and 120 columns.", { author: "claude", kind: "summary" }, { createdAt: ago(HOUR) }),
+      message("41", "4", "**Approved** (review 1)", { author: "pi", kind: "review", verdict: "approve" }, { createdAt: ago(HOUR) }),
+    ],
+    { nextId: 8 },
   )
+  store.open("3")
   return { store, watcher: new Watcher(store) }
 }
 
@@ -102,9 +97,8 @@ test("the board at 120 columns is four columns; at 60 it is one grouped list", a
 
 test("a project opens on its own view: description and branch, its latest update, then its board (DEV-88)", async () => {
   const made = filled()
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  roots.set("1", { ...roots.get("1")!, labels: { kind: "project", project: "screen", branch: "proj-screen" }, version: 99 } as MessageView)
-  ;(made.store as any).lastReply.set("1", { id: "9", re: "1", text: "## Field done\nDetails follow", deleted: false, createdAt: new Date(Date.now() - 2 * 3600e3).toISOString() })
+  made.store.relabel("1", { branch: "proj-screen" })
+  made.store.put(message("9", "1", "## Field done\nDetails follow", {}, { createdAt: ago(2 * HOUR) }))
   // Home lists the two that need Jacob first, then the project.
   const f = await frame(120, 20, ["j", "j", "return"], made)
   console.log(f)
@@ -136,8 +130,7 @@ test("A in a thread shows every profile and the highlighted one, as on the board
   // A full thread: its body and message field want all the room there is.
   const long = () => {
     const made = filled()
-    const roots = (made.store as any).roots as Map<string, MessageView>
-    roots.set("2", { ...roots.get("2")!, text: `Write the README\n${Array.from({ length: 40 }, (_, k) => `- line ${k}`).join("\n")}` } as MessageView)
+    made.store.put({ ...made.store.root("2"), text: `Write the README\n${Array.from({ length: 40 }, (_, k) => `- line ${k}`).join("\n")}` })
     return made
   }
   for (const [w, h] of [[60, 20], [80, 24], [100, 24], [120, 30]] as const) {
@@ -177,8 +170,7 @@ for (const [name, keys] of [["the board", ["b"]], ["a thread", ["b", "return"]],
 test("closing ? gives the view back as it was: the thread's scroll and the board (DEV-1255)", async () => {
   const long = () => {
     const made = filled()
-    const threads = (made.store as any).threads as Map<string, Map<string, MessageView>>
-    threads.set("3", new Map(Array.from({ length: 30 }, (_, n) => [`3${n}`, { id: `3${n}`, channel: "dev", text: `message ${n}`, re: "3", labels: { author: "claude" }, deleted: false, createdAt: new Date(Date.now() - 3600e3).toISOString(), version: 100 + n } as unknown as MessageView])))
+    made.store.put(...Array.from({ length: 30 }, (_, n) => message(`3${n}`, "3", `message ${n}`, { author: "claude" }, { createdAt: ago(HOUR) })))
     return made
   }
   const up = ["return", "i", ..."draft", "escape", ...Array(20).fill("k")]
@@ -230,7 +222,7 @@ test("a progress note on the bottom line is neutral; only a failure gets ✕ in 
   expect((await bottom(["j"])).text).not.toContain("approved") // a key clears it
   await act(async () => {
     store.error = "the board is unreachable"
-    ;(store as any).changed()
+    store["changed"]()
   })
   const fail = await bottom([])
   expect(fail.text).toBe("✕ the board is unreachable")
@@ -240,9 +232,7 @@ test("a progress note on the bottom line is neutral; only a failure gets ✕ in 
 
 test("a on an issue with nothing to land, after the reviewer asked for changes, asks before Done (DEV-10450)", async () => {
   const { store, watcher } = filled()
-  const replies = (store as any).threads.get("4") as Map<string, MessageView>
-  const verdict = replies.get("41")!
-  replies.set("41", { ...verdict, labels: { ...verdict.labels, verdict: "changes" } } as MessageView)
+  store.put(message("41", "4", "**Changes requested** (review 1)", { author: "pi", kind: "review", verdict: "changes" }, { createdAt: ago(HOUR) }))
   const approved: string[] = []
   watcher.approve = async (i) => void approved.push(i.key)
   const s = await testRender(<App store={store} watcher={watcher} config={config} />, { width: 80, height: 16 })
@@ -266,9 +256,7 @@ test("a on an issue with nothing to land, after the reviewer asked for changes, 
 // DEV-2 waits on DEV-3 (in progress).
 function blocked() {
   const made = filled()
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  const two = roots.get("2")!
-  roots.set("2", { ...two, task: { state: "waiting", needs: ["3"] }, version: two.version + 100 } as unknown as MessageView)
+  made.store.retask("2", { state: "waiting", needs: ["3"] })
   return made
 }
 
@@ -292,15 +280,7 @@ test("a thread says what blocks it and what it blocks; r and enter open one", as
 
 test("B opens the blocker picker: its blockers first, then the rest; enter removes or adds one", async () => {
   const made = blocked()
-  const set: string[][] = []
-  made.store.setNeeds = async (id, needs) => {
-    set.push(needs)
-    const roots = (made.store as any).roots as Map<string, MessageView>
-    const m = roots.get(id)!
-    roots.set(id, { ...m, task: { state: needs.length ? "waiting" : "ready", needs }, version: m.version + 1 } as unknown as MessageView)
-    ;(made.store as any).changed()
-    return null
-  }
+  const set = () => made.store.board.wrote("needs")
   const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 100, height: 24 })
   const press = async (k: string) => {
     await act(async () => (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
@@ -315,7 +295,7 @@ test("B opens the blocker picker: its blockers first, then the rest; enter remov
   expect(f).toMatch(/⊘ DEV-3\s+Message field keeps history/)
   await press("return") // removes DEV-3
   await act(async () => new Promise((r) => setTimeout(r, 10)))
-  expect(set).toEqual([[]])
+  expect(set()).toEqual([{ id: "2", needs: [] }])
   for (const k of "empty") await press(k)
   await act(async () => new Promise((r) => setTimeout(r, 10)))
   await s.renderOnce()
@@ -325,19 +305,14 @@ test("B opens the blocker picker: its blockers first, then the rest; enter remov
   expect(f).not.toMatch(/⊘ DEV-3/)
   await press("return") // adds DEV-4
   await act(async () => new Promise((r) => setTimeout(r, 10)))
-  expect(set).toEqual([[], ["4"]])
+  expect(set()).toEqual([{ id: "2", needs: [] }, { id: "2", needs: ["4"] }])
   s.renderer.destroy()
 })
 
 // DEV-3's agent tab was closed: its pane is on the board (rex.block), but Rex has no such agent.
 function stopped(resume: boolean) {
   const made = filled()
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  const three = roots.get("3")!
-  const labels: Record<string, string> = { ...three.labels, "rex.block": "block:closed" }
-  delete labels.waiting
-  if (resume) labels.resume = JSON.stringify(["claude", "--resume", "conv-3"])
-  roots.set("3", { ...three, labels } as MessageView)
+  made.store.relabel("3", { "rex.block": "block:closed", waiting: undefined, ...(resume ? { resume: JSON.stringify(["claude", "--resume", "conv-3"]) } : {}) })
   return made
 }
 
@@ -375,12 +350,8 @@ test("writing to a stopped agent asks r or A, even with its turn still open; r r
   const { tmpdir } = await import("node:os")
   const { join } = await import("node:path")
   const made = stopped(true)
-  const roots = (made.store as any).roots as Map<string, MessageView>
   // Its tab closed mid-turn: turn.at is still on the board, so its live state reads working.
-  const three = roots.get("3")!
-  roots.set("3", { ...three, labels: { ...three.labels, "turn.at": new Date().toISOString() } } as MessageView)
-  const posted: string[] = []
-  made.store.reply = (async (_id: string, text: string) => (posted.push(text), { id: "99" })) as any
+  made.store.relabel("3", { "turn.at": new Date().toISOString() })
   const dir = mkdtempSync(join(tmpdir(), "frames-state-"))
   const had = process.env.BOARD_SCREEN_STATE
   process.env.BOARD_SCREEN_STATE = dir
@@ -398,7 +369,7 @@ test("writing to a stopped agent asks r or A, even with its turn still open; r r
     for (const k of ["b", "l", "return", "i", { type: "are you there?" }, "return"]) await press(k)
     const asked = s.captureCharFrame()
     console.log(asked)
-    expect(posted).toEqual(["are you there?"])
+    expect(made.store.posted.map((p) => [p.id, p.text])).toEqual([["3", "are you there?"]])
     expect(asked).toContain("DEV-3's claude isn't running (its tab was closed); your message is on the board. r resurrect it · A re-assign")
     await press("r")
     expect(s.captureCharFrame()).toContain("resurrecting DEV-3's claude")
@@ -412,14 +383,10 @@ test("writing to a stopped agent asks r or A, even with its turn still open; r r
 })
 
 // DEV-624: the runner judged DEV-3's agent stuck (labels stuck, stuck.at).
-function stuck(labels: Record<string, string>, state: string | null = "idle") {
+function stuck(labels: Labels, state: string | null = "idle") {
   const made = filled()
-  if (state) (made.watcher as any).rows = new Map([["block:a", { block_id: "block:a", session_id: "s", agent: "claude", state }]]) // its pane, as Rex lists it
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  const three = roots.get("3")!
-  const l: Record<string, string> = { ...three.labels, "rex.block": "block:a", "stuck.at": new Date(Date.now() - 5 * 60e3).toISOString(), ...labels }
-  delete l.waiting
-  roots.set("3", { ...three, labels: l } as MessageView)
+  if (state) made.watcher["rows"] = new Map([["block:a", { block_id: "block:a", session_id: "s", agent: "claude", state }]]) // its pane, as Rex lists it
+  made.store.relabel("3", { "rex.block": "block:a", "stuck.at": ago(5 * 60e3), ...labels, waiting: undefined })
   return made
 }
 
@@ -475,10 +442,11 @@ test("the search says what it finds in the other tab", async () => {
   expect(f).toMatch(/0 found · 1 in the backlog/)
 })
 
+const LAB = () => old("7", "Lab backups", { project: "lab", status: "todo", repo: "lab" })
+
 test("f sets the project from the row's values, and j/k apply as they move", async () => {
   const made = filled()
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  roots.set("7", { ...roots.get("2")!, id: "7", text: "Lab backups", labels: { project: "lab", status: "todo", repo: "lab" }, version: 99 } as MessageView)
+  made.store.put(LAB())
   const f = await frame(100, 18, ["b", "f", "l", "j"], made)
   console.log(f)
   expect(f).toMatch(/project Board screen/)
@@ -492,35 +460,29 @@ test("f sets the project from the row's values, and j/k apply as they move", asy
   expect(repo).not.toContain("Write the README")
 })
 
-// c with a stand-in for the board's create: records the labels and puts the issue on the board.
+// The board with an issue in another repo, to make issues on (c).
 function creating() {
   const made = filled()
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  roots.set("7", { ...roots.get("2")!, id: "7", text: "Lab backups", labels: { project: "lab", status: "todo", repo: "lab" }, version: 99 } as MessageView)
-  const calls: { team: string; title: string; labels: Record<string, string> }[] = []
-  ;(made.store as any).createIssue = async (team: { key: string }, title: string, labels: Record<string, string>) => {
-    calls.push({ team: team.key, title, labels })
-    roots.set("8", { ...roots.get("2")!, id: "8", text: title, labels: { status: "todo", ...labels }, version: 100 } as MessageView)
-    ;(made.store as any).version++
-    return made.store.issues().find((i) => i.id === "8") ?? null
-  }
-  return { made, calls }
+  made.store.put(LAB())
+  return made
 }
+/** What was asked of the board's create. */
+const asked = ({ store }: { store: FakeStore }) => store.created.map(({ text, labels }) => ({ text, labels }))
 
 test("c on Home ignores the board's team and repo filter, which Home doesn't show", async () => {
-  const { made, calls } = creating()
+  const made = creating()
   await frame(100, 18, ["b", "f", "l", "l", "j", "return", "g", "h", "c", "N", "e", "w", "return"], made)
-  expect(calls).toEqual([{ team: "DEV", title: "New", labels: {} }])
+  expect(asked(made)).toEqual([{ text: "New", labels: { status: "todo" } }])
 })
 
 test("c on a board filtered by repo makes the issue in that repo", async () => {
-  const { made, calls } = creating()
+  const made = creating()
   await frame(100, 18, ["b", "f", "l", "l", "j", "return", "c", "N", "e", "w", "return"], made)
-  expect(calls).toEqual([{ team: "DEV", title: "New", labels: { repo: "lab" } }])
+  expect(asked(made)).toEqual([{ text: "New", labels: { status: "todo", repo: "lab" } }])
 })
 
 test("a new issue the kept search doesn't match drops the search, so it stays in sight", async () => {
-  const { made } = creating()
+  const made = creating()
   const f = await frame(100, 18, ["b", "/", "h", "i", "s", "t", "return", "c", "N", "e", "w", "return"], made)
   console.log(f)
   expect(f).toContain("DEV-8")
@@ -549,21 +511,18 @@ test("the runner's own trouble heads Needs you, and main ahead of the screen say
 // ---- DEV-608: events in the thread, the verdict on the card
 
 /** DEV-4's thread replaced by `replies` ([id, text, labels]), and its labels by `labels`. */
-function withThread(replies: [string, string, Record<string, string>][], labels: Record<string, string> = { project: "screen", status: "review", review: "you", waiting: "you" }) {
+type Said = [string, string, Labels]
+function withThread(replies: Said[], labels: Labels = { project: "screen", status: "review", review: "you", waiting: "you" }) {
   const made = filled()
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  const four = roots.get("4")!
-  roots.set("4", { ...four, labels, version: four.version + 100 } as MessageView)
-  const at = (k: number) => new Date(Date.now() - 3600e3 + k * 60e3).toISOString()
-  const view = ([id, text, l]: [string, string, Record<string, string>], k: number) =>
-    ({ id, channel: "dev", text, re: "4", labels: l, deleted: false, createdAt: at(k), version: 1, author: { handle: "jacob" }, by: { actor: "x" } }) as unknown as MessageView
-  ;(made.store as any).threads.set("4", new Map(replies.map((r, k) => [r[0], view(r, k)])))
+  made.store.board.replies.delete("4")
+  made.store.put(old("4", "Empty states", labels), ...replies.map(([id, text, l], k) => message(id, "4", text, l, { createdAt: ago(HOUR - k * 60e3) })))
+  made.store.open("4")
   return made
 }
 
-const HANDOFF: [string, string, Record<string, string>] = ["40", "Empty states for every view\n\nChecked at 60 and 120 columns.", { author: "claude", kind: "summary" }]
-const CHANGES: [string, string, Record<string, string>] = ["41", "**Changes requested** (review 1 of 2): sent to the worker\n\n- the backlog's empty state is missing (src/ui/app.tsx:900)", { author: "pi", kind: "review", verdict: "changes", round: "1", to: "worker" }]
-const APPROVE: [string, string, Record<string, string>] = ["43", "**Approved** (review 2)\n\nChecked the backlog and the tests.", { author: "pi", kind: "review", verdict: "approve", round: "2", to: "you" }]
+const HANDOFF: Said = ["40", "Empty states for every view\n\nChecked at 60 and 120 columns.", { author: "claude", kind: "summary" }]
+const CHANGES: Said = ["41", "**Changes requested** (review 1 of 2): sent to the worker\n\n- the backlog's empty state is missing (src/ui/app.tsx:900)", { author: "pi", kind: "review", verdict: "changes", round: "1", to: "worker" }]
+const APPROVE: Said = ["43", "**Approved** (review 2)\n\nChecked the backlog and the tests.", { author: "pi", kind: "review", verdict: "approve", round: "2", to: "you" }]
 
 // An event's time is `23:01` today and `14 Dec 23:01` before (src/events.ts clock), and these replies are
 // an hour old: the patterns take both, or the tests fail in the hour after midnight.
@@ -623,7 +582,7 @@ test("an In Review card shows the reviewer's verdict beside ● you: ✓ pi, ✕
   const approved = await frame(120, 16, ["b"], withThread([HANDOFF, APPROVE]))
   console.log(approved)
   expect(approved).toMatch(/DEV-4\s+● you ✓ pi/)
-  const last: [string, string, Record<string, string>] = ["43", "**Changes requested** (review 2 of 2): no agreement after 2 reviews, so it's yours\n\n- still missing", { author: "pi", kind: "review", verdict: "changes", round: "2", to: "you" }]
+  const last: Said = ["43", "**Changes requested** (review 2 of 2): no agreement after 2 reviews, so it's yours\n\n- still missing", { author: "pi", kind: "review", verdict: "changes", round: "2", to: "you" }]
   const changes = await frame(120, 16, ["b"], withThread([HANDOFF, CHANGES, last]))
   console.log(changes)
   expect(changes).toMatch(/DEV-4\s+● you ✕ pi 2\/2/)
@@ -639,7 +598,6 @@ test("an In Review card shows the reviewer's verdict beside ● you: ✓ pi, ✕
   expect(await frame(120, 16, ["b"], withThread([HANDOFF, APPROVE], { project: "screen", status: "progress", agent: "claude" }))).not.toContain("✓ pi")
 })
 
-// DEV-10 has three sub-issues (one done) and a canceled one; DEV-30 is in the backlog with one in Todo.
 test("an approval standing through a fix shows on the card and in the thread, until it's gone (DEV-10841)", async () => {
   const at = new Date().toISOString()
   const fixing = { project: "screen", status: "progress", agent: "claude", approved: "jacob", "approved.at": at }
@@ -660,11 +618,10 @@ test("an approval standing through a fix shows on the card and in the thread, un
   expect(await frame(120, 16, ["b"], withThread([HANDOFF, APPROVE], without))).not.toContain("✓ you")
 })
 
-function withSubs(extra: Record<string, Record<string, string>> = {}) {
+// DEV-10 has three sub-issues (one done) and a canceled one; DEV-30 is in the backlog with one in Todo.
+function withSubs(extra: Record<string, Labels> = {}) {
   const made = filled()
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  const add = (id: string, text: string, labels: Record<string, string>, state = "ready") =>
-    roots.set(id, { ...roots.get("2")!, id, text, labels: { ...labels, ...extra[id] }, task: { state }, version: 200 + Number(id) } as MessageView)
+  const add = (id: string, text: string, labels: Labels, state: TaskState = "ready") => made.store.put(old(id, text, { ...labels, ...extra[id] }, { task: { state } }))
   add("10", "Sub-issues and folds", { project: "screen", status: "progress" })
   add("11", "Parent label", { parent: "10", status: "done" }, "completed")
   add("12", "Fold keys", { parent: "DEV-10", status: "progress", agent: "claude" })
@@ -743,44 +700,31 @@ test("a parent's thread lists its sub-issues, a sub-issue's names its parent; en
 
 test("C makes a sub-issue: in its parent's team, labelled parent=, shown under its opened parent", async () => {
   const made = withSubs()
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  const calls: { team: string; title: string; labels: Record<string, string> }[] = []
-  ;(made.store as any).createIssue = async (team: { key: string }, title: string, labels: Record<string, string>) => {
-    calls.push({ team: team.key, title, labels })
-    roots.set("8", { ...roots.get("2")!, id: "8", text: title, labels: { status: "todo", ...labels }, version: 900 } as MessageView)
-    ;(made.store as any).version++
-    return made.store.issues().find((i) => i.id === "8") ?? null
-  }
   const f = await frame(120, 30, [...ON_PARENT, "C", "N", "e", "w", "return"], made)
   console.log(f)
-  expect(calls).toEqual([{ team: "DEV", title: "New", labels: { parent: "10" } }]) // DEV-10 names no repo
+  expect(asked(made)).toEqual([{ text: "New", labels: { status: "todo", parent: "10" } }]) // DEV-10 names no repo
   expect(f).toMatch(/▾ Sub-issues and folds/)
   expect(f).toMatch(/○ DEV-8/)
   expect(f).toContain("DEV-8 is a sub-issue of DEV-10")
   // A backlog parent's sub-issue waits in the backlog with it; a done one takes none.
-  calls.length = 0
   await frame(120, 30, ["b", "]", "C", "N", "e", "w", "return"], made)
-  expect(calls).toEqual([{ team: "DEV", title: "New", labels: { parent: "6", status: "backlog" } }])
+  expect(asked(made)[1]).toEqual({ text: "New", labels: { parent: "6", status: "backlog" } })
   const done = await frame(120, 30, ["b", "l", "l", "l", "C"], made)
   expect(done).toContain("DEV-5 is done: more work is a follow-up issue, not a sub-issue")
 })
 
 test("C copies the parent's repo, so the sub-issue's agent works where the parent's branch is", async () => {
   const made = withSubs({ "10": { repo: "lab" } })
-  const calls: Record<string, string>[] = []
-  ;(made.store as any).createIssue = async (_t: unknown, _title: string, labels: Record<string, string>) => (calls.push(labels), null)
   await frame(120, 30, [...ON_PARENT, "C", "N", "e", "w", "return"], made)
-  expect(calls).toEqual([{ parent: "10", repo: "lab" }])
+  expect(asked(made)).toEqual([{ text: "New", labels: { status: "todo", parent: "10", repo: "lab" } }])
 })
 
 test("C on a Home Needs-you row makes a sub-issue of its issue", async () => {
   const made = withSubs()
-  const calls: Record<string, string>[] = []
-  ;(made.store as any).createIssue = async (_t: unknown, _title: string, labels: Record<string, string>) => (calls.push(labels), null)
   const f = await frame(120, 30, ["C"], made)
   expect(f).toContain("New sub-issue of DEV-3 Message field keeps history")
   await frame(120, 30, ["C", "N", "e", "w", "return"], made)
-  expect(calls).toEqual([{ parent: "3" }])
+  expect(asked(made)).toEqual([{ text: "New", labels: { status: "todo", parent: "3" } }])
 })
 
 // ---- the issue keys on a Home Needs-you row (DEV-1249). Home's rows: DEV-3, DEV-4 (in review), then
@@ -808,13 +752,8 @@ async function acting(made = filled(), width = 100, height = 24) {
     return settle()
   }
   /** Changes a message's labels as the live feed would. */
-  const relabel = async (id: string, labels: Record<string, string>) => {
-    const roots = (made.store as any).roots as Map<string, MessageView>
-    const m = roots.get(id)!
-    await act(async () => {
-      roots.set(id, { ...m, labels: { ...m.labels, ...labels }, version: m.version + 100 } as MessageView)
-      ;(made.store as any).changed()
-    })
+  const relabel = async (id: string, labels: Labels) => {
+    await act(async () => made.store.relabel(id, labels))
     return settle()
   }
   return { did, press, relabel, end: () => s.renderer.destroy() }
@@ -833,9 +772,7 @@ test("a on a Home review row approves it; on one not in review it says so", asyn
 
 test("a on a Home review row that still waits on others asks first", async () => {
   const made = filled()
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  const four = roots.get("4")!
-  roots.set("4", { ...four, task: { state: "waiting", needs: ["3"] } } as unknown as MessageView)
+  made.store.retask("4", { state: "waiting", needs: ["3"] })
   const s = await acting(made)
   expect(await s.press("j", "a")).toContain("? DEV-4 still waits on DEV-3")
   expect(s.did).toEqual([])
@@ -886,19 +823,16 @@ test("Home's selection stays on its issue when a row above it goes; an approved 
 // DEV-1253: the board's numbers passed 999, then 9999. DEV-10221 waits on DEV-1103; DEV-10219 is in
 // Jacob's review, approved by claude.
 function longKeys() {
-  const made = filled()
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  const two = roots.get("2")!
-  const add = (id: string, text: string, labels: Record<string, string>, task: object = { state: "ready" }) =>
-    roots.set(id, { ...two, id, text, labels: { project: "screen", ...labels }, task, version: 300 + Number(id) } as unknown as MessageView)
-  for (const id of ["2", "3", "4", "5", "6"]) roots.delete(id)
-  add("1103", "Message field keeps history", { status: "progress", agent: "claude", waiting: "you" })
-  add("10219", "Add a sq function", { status: "review", review: "you" })
-  add("10221", "Document sq in the README", { status: "todo" }, { state: "waiting", needs: ["1103"] })
-  const reply = (id: string, text: string, labels: Record<string, string>) => [id, { ...two, id, text, labels, task: undefined, re: "10219", version: 400 + Number(id) }] as unknown as [string, MessageView]
-  ;(made.store as any).threads.set("1103", new Map())
-  ;(made.store as any).threads.set("10219", new Map([reply("40", "sq squares a number", { author: "claude", kind: "summary" }), reply("41", "**Approved** (review 1)", { author: "claude", kind: "review", verdict: "approve" })]))
-  return made
+  const store = new FakeStore([
+    project("1", "screen", {}, { text: "Board screen\nThe TUI" }),
+    old("1103", "Message field keeps history", { project: "screen", status: "progress", agent: "claude", waiting: "you" }),
+    old("10219", "Add a sq function", { project: "screen", status: "review", review: "you" }),
+    old("10221", "Document sq in the README", { project: "screen", status: "todo" }, { task: { needs: ["1103"] } }),
+    message("40", "10219", "sq squares a number", { author: "claude", kind: "summary" }, { createdAt: ago(HOUR) }),
+    message("41", "10219", "**Approved** (review 1)", { author: "claude", kind: "review", verdict: "approve" }, { createdAt: ago(HOUR) }),
+  ])
+  store.open("1103")
+  return { store, watcher: new Watcher(store) }
 }
 
 test("home's keys keep a space before the title at four and five digits, and the titles line up (DEV-1253)", async () => {
@@ -940,20 +874,15 @@ test("the grouped list, the relation lines and the blocker picker keep a space a
 /** A board with `reviews` issues in Jacob's review, then `turns` waiting on him, then projects of one
  *  open issue each. Oldest first, so Home lists them R0, R1, … T0, T1, … */
 function busy(reviews: number, turns: number, projects: number) {
-  const store = new Store(config.teams)
-  const roots = (store as any).roots as Map<string, MessageView>
   let n = 0
-  const add = (id: string, text: string, labels: Record<string, string>, task = true) =>
-    roots.set(id, { id, channel: "dev", text, re: null, labels, deleted: false, createdAt: new Date(Date.now() - 86400e3 + n * 60e3).toISOString(), version: ++n, author: null, by: { actor: "x" }, ...(task ? { task: { state: "ready" } } : {}) } as unknown as MessageView)
-  for (let k = 0; k < reviews; k++) {
-    add(`${100 + k}`, `Review R${k}.`, { status: "review", review: "you" })
-    ;(store as any).threads.set(`${100 + k}`, new Map()) // read already, so nothing asks the board
-  }
-  for (let k = 0; k < turns; k++) add(`${200 + k}`, `Turn T${k}.`, { status: "progress", waiting: "you" })
-  for (let k = 0; k < projects; k++) {
-    add(`${300 + k}`, `Project P${k}.\nAbout A${k}.`, { kind: "project", project: `p${k}` }, false)
-    add(`${400 + k}`, `Work ${k}`, { status: "todo", project: `p${k}` })
-  }
+  const o = (text: string) => ({ text, createdAt: ago(24 * HOUR - n++ * 60e3) })
+  const each = (count: number) => Array.from({ length: count }, (_, k) => k)
+  const store = new FakeStore([
+    ...each(reviews).map((k) => task(`${100 + k}`, { status: "review", review: "you" }, o(`Review R${k}.`))),
+    ...each(turns).map((k) => task(`${200 + k}`, { status: "progress", waiting: "you" }, o(`Turn T${k}.`))),
+    ...each(projects).flatMap((k) => [project(`${300 + k}`, `p${k}`, {}, o(`Project P${k}.\nAbout A${k}.`)), task(`${400 + k}`, { status: "todo", project: `p${k}` }, o(`Work ${k}`))]),
+  ])
+  store.open(...each(reviews).map((k) => `${100 + k}`)) // read already, with no summary
   return { store, watcher: new Watcher(store) }
 }
 
@@ -1014,10 +943,8 @@ test("Home's selection stays on a row when rows go away (DEV-2384)", async () =>
   await s.renderOnce()
   expect(homeRows(s.captureCharFrame()).on).toBe("P0")
   // Two are answered elsewhere: the list is one row and the project.
-  const roots = (made.store as any).roots as Map<string, MessageView>
   await act(async () => {
-    for (const id of ["201", "202"]) roots.delete(id)
-    ;(made.store as any).changed()
+    for (const id of ["201", "202"]) made.store.relabel(id, { waiting: undefined })
   })
   await s.renderOnce()
   expect(homeRows(s.captureCharFrame()).on).toBe("P0")
@@ -1028,19 +955,16 @@ test("Home's selection stays on a row when rows go away (DEV-2384)", async () =>
 })
 
 // DEV-10120: a Done issue's brought-back agent answered; DEV-8's clear-up was refused.
+const ANSWERED = { waiting: "you", "waiting.at": "2026-12-14T10:00:00Z" }
 function answeredDone() {
   const made = filled()
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  const done = (id: string, text: string, labels: Record<string, string>) => roots.set(id, { ...roots.get("5")!, id, text, labels: { project: "screen", status: "done", agent: "claude", ...labels }, version: 90 } as MessageView)
-  done("7", "Add a .gitignore", { back: "yes", waiting: "you", "waiting.at": "2026-12-14T10:00:00Z" })
-  done("8", "Combining marks", { leftover: "its worktree has uncommitted changes", "leftover.at": "2026-12-14T11:00:00Z" })
-  ;(made.store as any).threads.set("7", new Map([["70", { ...roots.get("5")!, id: "70", re: "7", task: undefined, text: "One line in .gitignore.", labels: { author: "claude" } }]]))
-  ;(made.store as any).threads.set("8", new Map())
-  const wrote: { id: string; set: Record<string, string>; unset: string[] }[] = []
-  const label = made.store.label.bind(made.store)
-  ;(made.store as any).team = { label: async () => {} }
-  made.store.label = async (id, set, unset = []) => (wrote.push({ id, set, unset }), label(id, set, unset))
-  return { ...made, wrote }
+  made.store.put(
+    old("7", "Add a .gitignore", { project: "screen", status: "done", agent: "claude", back: "yes", ...ANSWERED }),
+    old("8", "Combining marks", { project: "screen", status: "done", agent: "claude", leftover: "its worktree has uncommitted changes", "leftover.at": "2026-12-14T11:00:00Z" }),
+    message("70", "7", "One line in .gitignore.", { author: "claude" }, { createdAt: ago(HOUR) }),
+  )
+  made.store.open("8")
+  return made
 }
 
 test("a Done issue's answer says answered, and one not cleared up says why; opening the answer takes its row away", async () => {
@@ -1053,7 +977,7 @@ test("a Done issue's answer says answered, and one not cleared up says why; open
   const made = answeredDone()
   const thread = await frame(100, 18, ["return"], made)
   expect(thread).toContain("One line in .gitignore.")
-  expect(made.wrote).toEqual([{ id: "7", set: { "seen.at": expect.any(String) }, unset: ["waiting", "waiting.at"] }])
+  expect(made.store.labelled).toEqual([{ id: "7", set: { "seen.at": expect.any(String) }, unset: ["waiting", "waiting.at"] }])
   const home = await frame(100, 18, ["return", "escape"], made)
   expect(home).not.toContain("DEV-7")
   expect(home).toContain("DEV-8")
@@ -1061,29 +985,22 @@ test("a Done issue's answer says answered, and one not cleared up says why; open
 
 test("an answer that comes while its thread is open is seen at the next key, not before", async () => {
   const made = answeredDone()
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  const root = roots.get("7")!
-  roots.set("7", { ...root, labels: { project: "screen", status: "done", agent: "claude", back: "yes", "turn.at": new Date().toISOString() } } as MessageView)
+  made.store.relabel("7", { waiting: undefined, "waiting.at": undefined, "turn.at": new Date().toISOString() })
   const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 100, height: 18 })
   const press = (k: string) => act(async () => void (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
   for (const k of ["b", "l", "l", "l", "j", "return"]) (await press(k), await s.renderOnce())
   expect(s.captureCharFrame()).toContain("One line in .gitignore.")
-  await act(async () => {
-    roots.set("7", { ...root, version: 91 })
-    ;(made.store as any).changed()
-  })
+  await act(async () => made.store.relabel("7", { ...ANSWERED, "turn.at": undefined }))
   await s.renderOnce()
   expect(s.captureCharFrame()).toContain("claude answered")
-  expect(made.wrote).toEqual([])
+  expect(made.store.labelled).toEqual([])
   await press("j")
-  expect(made.wrote.map((w) => w.id)).toEqual(["7"])
+  expect(made.store.labelled.map((w) => w.id)).toEqual(["7"])
   s.renderer.destroy()
 })
 
 test("an answer that comes while help covers its thread is seen once help closes, not at a key that scrolls it", async () => {
   const made = answeredDone()
-  const roots = (made.store as any).roots as Map<string, MessageView>
-  const root = roots.get("7")!
   const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 100, height: 18 })
   const press = async (k: string) => {
     await act(async () => void (k === "return" ? s.mockInput.pressEnter() : s.mockInput.pressKey(k)))
@@ -1091,15 +1008,12 @@ test("an answer that comes while help covers its thread is seen once help closes
   }
   await press("return") // the answer there now is read
   await press("?")
-  made.wrote.length = 0
-  await act(async () => {
-    roots.set("7", { ...root, version: 99 })
-    ;(made.store as any).changed()
-  })
+  made.store.board.writes.length = 0
+  await act(async () => made.store.relabel("7", ANSWERED)) // it answered again
   await press("j")
-  expect(made.wrote).toEqual([])
+  expect(made.store.labelled).toEqual([])
   await press("q")
-  expect(made.wrote.map((w) => w.id)).toEqual(["7"])
+  expect(made.store.labelled.map((w) => w.id)).toEqual(["7"])
   s.renderer.destroy()
 })
 

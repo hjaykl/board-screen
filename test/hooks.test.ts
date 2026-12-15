@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readRepos } from "../src/config"
 import { findHook, runHook } from "../src/hooks"
-import type { Issue, Reply } from "../src/model"
+import { FakeStore, message, task } from "./fakes"
 
 const temp = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `${name}-`)))
 
@@ -72,25 +72,6 @@ const rex = {
   paneExists: async () => true,
 }
 
-const issue = { id: "7", key: "DEV-7", title: "Do it", body: "", status: "todo", project: null, agent: null, parent: null, waitingYou: false, waitingSince: null, review: null, needs: [], createdAt: "2026-12-14T10:00:00Z", version: 1, team: { channel: "dev", key: "DEV", name: "Dev" } } as unknown as Issue
-
-class FakeStore {
-  labels: Record<string, string> = {}
-  posted: { text: string; labels?: Record<string, string> }[] = []
-  error: string | null = null
-  issues = () => [issue]
-  labelOf = (_id: string, k: string) => this.labels[k] ?? null
-  taskState = () => "ready"
-  openNeeds = () => []
-  projectLabel = () => null
-  label = async (_id: string, set: Record<string, string>, unset: string[] = []) => {
-    Object.assign(this.labels, set)
-    for (const k of unset) delete this.labels[k]
-  }
-  reply = async (_id: string, text: string, labels?: Record<string, string>) => (this.posted.push({ text, labels }), { id: "r" })
-  thread = async (): Promise<Reply[]> => []
-}
-
 // A repo whose committed setup makes node_modules, once $BOARD_REPO/../ok exists.
 function world(script = '#!/bin/sh\n[ -e "$BOARD_REPO/../ok" ] || { echo "no packages for $BOARD_BRANCH"; exit 3; }\nmkdir node_modules\n') {
   const tmp = temp("hook-run")
@@ -105,7 +86,7 @@ function world(script = '#!/bin/sh\n[ -e "$BOARD_REPO/../ok" ] || { echo "no pac
   }
   git("commit", "-q", "--allow-empty", "-m", "first")
   spawned.length = 0
-  return { tmp, repo, state: join(tmp, "state"), root: join(tmp, "worktrees"), store: new FakeStore() }
+  return { tmp, repo, state: join(tmp, "state"), root: join(tmp, "worktrees"), store: new FakeStore([task("7", {}, { text: "Do it" })]) }
 }
 
 test("a new worktree is set up before its agent starts", async () => {
@@ -113,7 +94,7 @@ test("a new worktree is set up before its agent starts", async () => {
   const { enqueue } = await import("../src/requests")
   const w = world()
   writeFileSync(join(w.tmp, "ok"), "")
-  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root, rex)
+  const runner = new Runner(w.store, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root, rex)
   enqueue({ kind: "assign", issue: "7", profile: "claude", cwd: w.repo }, w.state)
   await runner.tick()
   await runner.started()
@@ -121,7 +102,7 @@ test("a new worktree is set up before its agent starts", async () => {
   expect(spawned[0]).toMatchObject({ cwd: join(w.root, "proj", "issue-7"), node_modules: true })
   expect(readFileSync(join(w.state, "worktrees/proj/issue-7.log"), "utf8")).toContain(".board/worktree-setup")
   expect(existsSync(join(w.state, "worktrees/proj/issue-7.unfinished"))).toBe(false)
-  expect(w.store.labels).toMatchObject({ "rex.block": "block:1", branch: "issue-7" })
+  expect(w.store.labels("7")).toMatchObject({ "rex.block": "block:1", branch: "issue-7" })
 })
 
 test("a sub-issue with no repo of its own starts in its parent's repo, from its parent's branch (DEV-90)", async () => {
@@ -129,13 +110,10 @@ test("a sub-issue with no repo of its own starts in its parent's repo, from its 
   const w = world()
   writeFileSync(join(w.tmp, "ok"), "")
   Bun.spawnSync(["git", "branch", "issue-6"], { cwd: w.repo })
-  const parent = { ...issue, id: "6", key: "DEV-6", status: "progress", repo: "proj" }
-  const sub = { ...issue, agent: "claude", parent: "6", repo: null, blockedBy: [] }
-  w.store.issues = () => [parent, sub] as unknown as Issue[]
-  w.store.labelOf = (id: string, k: string) => (id === "6" ? ((parent as any)[k] ?? null) : (w.store.labels[k] ?? null))
+  w.store.put(task("6", { status: "progress", repo: "proj" }), task("7", { agent: "claude", parent: "6" }))
   mkdirSync(w.state, { recursive: true })
   // cwd is elsewhere: a start there would be the wrong folder.
-  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { proj: w.repo }, cwd: temp("elsewhere") }, w.state, w.root, rex)
+  const runner = new Runner(w.store, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { proj: w.repo }, cwd: temp("elsewhere") }, w.state, w.root, rex)
   await runner.tick()
   await runner.started()
   expect(spawned).toHaveLength(1)
@@ -146,7 +124,7 @@ test("a failing setup stops the start and says why in the thread; started again,
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const w = world()
-  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root, rex)
+  const runner = new Runner(w.store, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root, rex)
   enqueue({ kind: "assign", issue: "7", profile: "claude", cwd: w.repo }, w.state)
   await runner.tick()
   await runner.started()
@@ -156,8 +134,8 @@ test("a failing setup stops the start and says why in the thread; started again,
   expect(w.store.posted[0]!.text).toContain("The agent didn't start")
   expect(w.store.posted[0]!.text).toContain("exit 3")
   expect(w.store.posted[0]!.text).toContain("no packages for issue-7")
-  expect(w.store.labels.waiting).toBe("you")
-  expect(w.store.labels["rex.block"]).toBeUndefined()
+  expect(w.store.labels("7").waiting).toBe("you")
+  expect(w.store.labels("7")["rex.block"]).toBeUndefined()
 
   // Fixed, and started again: the worktree is there now, but its setup never finished, so it runs.
   writeFileSync(join(w.tmp, "ok"), "")
@@ -166,7 +144,7 @@ test("a failing setup stops the start and says why in the thread; started again,
   await runner.started()
   expect(spawned).toHaveLength(1)
   expect(spawned[0].node_modules).toBe(true)
-  expect(w.store.labels.waiting).toBeUndefined()
+  expect(w.store.labels("7").waiting).toBeUndefined()
 })
 
 test("a repo with no script uses its config entry's worktreeSetup", async () => {
@@ -174,7 +152,7 @@ test("a repo with no script uses its config entry's worktreeSetup", async () => 
   const { enqueue } = await import("../src/requests")
   const w = world("")
   const hooks = { [w.repo]: { worktreeSetup: 'echo "$BOARD_BRANCH" > from-config' } }
-  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { proj: w.repo }, hooks, cwd: w.repo }, w.state, w.root, rex)
+  const runner = new Runner(w.store, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { proj: w.repo }, hooks, cwd: w.repo }, w.state, w.root, rex)
   enqueue({ kind: "assign", issue: "7", profile: "claude", cwd: w.repo }, w.state)
   await runner.tick()
   await runner.started()
@@ -186,18 +164,18 @@ test("an assigned issue in Todo starts by itself, briefed with what its finished
   const { Runner } = await import("../src/runner")
   const w = world()
   writeFileSync(join(w.tmp, "ok"), "")
-  const blocker = { ...issue, id: "6", key: "DEV-6", title: "The groundwork", status: "done" } as Issue
-  const mine = { ...issue, agent: "claude", needs: ["6"] } as Issue
-  w.store.issues = () => [blocker, mine]
-  w.store.taskState = () => "completed"
+  w.store.put(
+    task("6", { status: "done" }, { text: "The groundwork", task: { state: "completed" } }),
+    message("60", "6", "Laid the groundwork.", { author: "pi", kind: "summary" }),
+    task("7", { agent: "claude" }, { text: "Do it", task: { state: "ready", needs: ["6"] } }),
+  )
   mkdirSync(w.state, { recursive: true })
-  w.store.thread = async () => [{ id: "s", who: "pi", agent: true, kind: "summary", summary: true, text: "Laid the groundwork.", at: "", version: 1 }]
-  const runner = new Runner(w.store as any, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root, rex)
+  const runner = new Runner(w.store, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: {}, cwd: w.repo }, w.state, w.root, rex)
   await runner.tick()
   await runner.tick() // already starting: not started twice
   await runner.started()
   expect(spawned).toHaveLength(1)
   expect(spawned[0].brief).toContain("### DEV-6: The groundwork")
   expect(spawned[0].brief).toContain("Laid the groundwork.")
-  expect(w.store.labels).toMatchObject({ agent: "claude", status: "progress", "rex.block": "block:1" })
+  expect(w.store.labels("7")).toMatchObject({ agent: "claude", status: "progress", "rex.block": "block:1" })
 })

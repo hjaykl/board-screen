@@ -1,24 +1,19 @@
 import { describe, expect, test } from "bun:test"
 import type { MessageView } from "@vercel/board"
-import { ancestorIs, andList, blockedMark, family, foldRows, parentId, repoOf, subIssues, blockerChoices, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, toProject, type Issue, type Team } from "../src/model"
-
-const team: Team = { channel: "dev", key: "DEV", name: "Dev" }
-let v = 1
-const msg = (o: Partial<MessageView> & { id: string }): MessageView =>
-  ({ channel: "dev", text: "Title\nbody", re: null, labels: {}, deleted: false, createdAt: "2026-12-14T10:00:00Z", version: v++, author: null, by: { actor: "lab:user:jacob" }, ...o }) as unknown as MessageView
-const task = (id: string, labels: Record<string, string> = {}, state = "ready") => msg({ id, labels, task: { state } as any })
+import { ancestorIs, andList, blockedMark, family, foldRows, parentId, repoOf, subIssues, blockerChoices, branchOf, cantMove, filterValues, matchesQuery, needsCompleting, needsYou, newest, nextStatus, passes, projectRows, sessionName, splitText, toIssue, toProject, type Issue, type TaskState } from "../src/model"
+import { DEV as team, issue as make, message, project, task, type Labels } from "./fakes"
 
 test("a task root in a team's channel is an issue; others are not", () => {
-  expect(toIssue(task("1", { status: "progress", project: "screen" }), [team])).toMatchObject({ key: "DEV-1", title: "Title", body: "body", status: "progress", project: "screen" })
-  expect(toIssue(msg({ id: "2" }), [team])).toBeNull() // not a task
-  expect(toIssue({ ...task("3"), channel: "work" } as MessageView, [team])).toBeNull() // not a team
-  expect(toIssue({ ...task("4"), re: "1" } as MessageView, [team])).toBeNull() // a reply
+  expect(toIssue(task("1", { status: "progress", project: "screen" }, { text: "Title\nbody" }), [team])).toMatchObject({ key: "DEV-1", title: "Title", body: "body", status: "progress", project: "screen" })
+  expect(toIssue(project("2", "screen"), [team])).toBeNull() // not a task
+  expect(toIssue(task("3", {}, { channel: "elsewhere" }), [team])).toBeNull() // not a team
+  expect(toIssue(task("4", {}, { re: "1" }), [team])).toBeNull() // a reply
 })
 
 test("status: unknown labels fall back to todo; a canceled task is canceled", () => {
   expect(toIssue(task("1", { status: "weird" }), [team])!.status).toBe("todo")
-  expect(toIssue(task("1", { status: "progress" }, "canceled"), [team])!.status).toBe("canceled")
-  expect(toIssue(task("1", { status: "review" }, "completed"), [team])!.status).toBe("done")
+  expect(toIssue(task("1", { status: "progress" }, { task: { state: "canceled" } }), [team])!.status).toBe("canceled")
+  expect(toIssue(task("1", { status: "review" }, { task: { state: "completed" } }), [team])!.status).toBe("done")
 })
 
 test("done is final: a done issue moves back nowhere, In Review is the last column out", () => {
@@ -44,8 +39,8 @@ test("an issue in Done needs its task completed until it's completed (or cancele
 
 test("the newer view of a message wins, whatever order they arrive in", () => {
   const known = new Map<string, MessageView>()
-  const a = { ...task("1", { status: "todo" }), version: 5 } as MessageView
-  const b = { ...task("1", { status: "done" }), version: 9 } as MessageView
+  const a = task("1", { status: "todo" }, { version: 5 })
+  const b = task("1", { status: "done" }, { version: 9 })
   newest(known, [b])
   expect(newest(known, [a])).toBe(false)
   expect(known.get("1")!.labels.status).toBe("done")
@@ -53,8 +48,8 @@ test("the newer view of a message wins, whatever order they arrive in", () => {
 
 test("needs you: turns that ended and reviews, oldest first, never done work", () => {
   const issues = [
-    toIssue({ ...task("1", { waiting: "you" }), createdAt: "2026-12-14T12:00:00Z" } as MessageView, [team])!,
-    toIssue({ ...task("2", { status: "review" }), createdAt: "2026-12-14T09:00:00Z" } as MessageView, [team])!,
+    toIssue(task("1", { waiting: "you" }, { createdAt: "2026-12-14T12:00:00Z" }), [team])!,
+    toIssue(task("2", { status: "review" }, { createdAt: "2026-12-14T09:00:00Z" }), [team])!,
     toIssue(task("3", { status: "done", waiting: "you" }), [team])!,
     toIssue(task("4"), [team])!,
   ]
@@ -63,7 +58,7 @@ test("needs you: turns that ended and reviews, oldest first, never done work", (
 
 test("needs you: a Done issue's brought-back agent's answer (DEV-828), though it stays Done", () => {
   const issues = [
-    toIssue({ ...task("5", { status: "done", back: "yes", waiting: "you", "waiting.at": "2026-12-14T13:00:00Z" }) } as MessageView, [team])!,
+    toIssue(task("5", { status: "done", back: "yes", waiting: "you", "waiting.at": "2026-12-14T13:00:00Z" }), [team])!,
     toIssue(task("6", { status: "done", back: "yes" }), [team])!, // still working, or he answered
   ]
   expect(needsYou(issues).map((n) => [n.issue.id, n.kind, n.since])).toEqual([["5", "answer", "2026-12-14T13:00:00Z"]])
@@ -71,7 +66,7 @@ test("needs you: a Done issue's brought-back agent's answer (DEV-828), though it
 
 test("needs you: a Done issue whose clear-up was refused, until it goes; not while its agent is at it (DEV-10120)", () => {
   const left = { status: "done", leftover: "its worktree has uncommitted changes", "leftover.at": "2026-12-14T14:00:00Z" }
-  const rows = (labels: Record<string, string>) => needsYou([toIssue(task("7", labels), [team])!]).map((n) => [n.kind, n.since])
+  const rows = (labels: Labels) => needsYou([toIssue(task("7", labels), [team])!]).map((n) => [n.kind, n.since])
   expect(rows(left)).toEqual([["leftover", "2026-12-14T14:00:00Z"]])
   expect(rows({ ...left, "turn.at": "2026-12-14T15:00:00Z" })).toEqual([])
   expect(rows({ ...left, back: "yes", waiting: "you", "waiting.at": "2026-12-14T16:00:00Z" })).toEqual([["answer", "2026-12-14T16:00:00Z"]])
@@ -79,8 +74,8 @@ test("needs you: a Done issue whose clear-up was refused, until it goes; not whi
 })
 
 test("projects: counted from their top-level issues; finished ones drop out", () => {
-  const p1 = toProject(msg({ id: "10", text: "Board screen\nA TUI", labels: { kind: "project", project: "screen" } }), msg({ id: "11", re: "10", text: "Going well" }))!
-  const p2 = toProject(msg({ id: "20", text: "Old", labels: { kind: "project", project: "old" } }), null)!
+  const p1 = toProject(project("10", "screen", {}, { text: "Board screen\nA TUI" }), message("11", "10", "Going well"))!
+  const p2 = toProject(project("20", "old"), null)!
   expect(p1).toMatchObject({ name: "Board screen", about: "A TUI", update: "Going well" })
   const issues = [
     toIssue(task("1", { project: "screen", status: "done" }), [team])!,
@@ -100,7 +95,7 @@ test("moving between columns stops at the ends", () => {
 })
 
 test("an issue's agent works in its project's Rex session, else its parent's project's, else its team's", () => {
-  const issue = (labels: Record<string, string>) => toIssue(task("7", labels), [team])!
+  const issue = (labels: Labels) => toIssue(task("7", labels), [team])!
   expect(sessionName(issue({ project: "board-screen" }))).toBe("board-screen")
   expect(sessionName(issue({ parent: "3" }), issue({ project: "board-screen" }))).toBe("board-screen")
   expect(sessionName(issue({}))).toBe("dev")
@@ -112,23 +107,23 @@ test("an issue's branch is issue-<n>, from an id or a key", () => {
 })
 
 test("blocked: ⊘ and the one issue it waits on, or how many; nothing once done", () => {
-  const wait = (id: string, needs: string[], labels: Record<string, string> = {}) => toIssue(msg({ id, labels, task: { state: "waiting", needs } as any }), [team])!
+  const wait = (id: string, needs: string[], labels: Labels = {}) => toIssue(task(id, labels, { task: { needs } }), [team])!
   const key = (id: string) => `DEV-${id}`
   expect(blockedMark(wait("5", ["2"]), key)).toBe("⊘ DEV-2")
   expect(blockedMark(wait("5", ["2", "3"]), key)).toBe("⊘ 2")
   expect(blockedMark(wait("5", ["2"], { status: "done" }), key)).toBeNull()
   // A ready task's needs have all completed: it waits on nothing, though it keeps the list.
-  const ready = toIssue(msg({ id: "6", task: { state: "ready", needs: ["2"] } as any }), [team])!
+  const ready = toIssue(task("6", {}, { task: { state: "ready", needs: ["2"] } }), [team])!
   expect([ready.needs, ready.blockedBy, blockedMark(ready, key)]).toEqual([["2"], [], null])
 })
 
 test("the B picker offers its blockers first, then matches by number or title; never itself or canceled", () => {
-  const i = (id: string, text: string, state = "ready", labels: Record<string, string> = {}, needs: string[] = []) => toIssue(msg({ id, text, labels, task: { state, needs } as any }), [team])!
+  const i = (id: string, text: string, state: TaskState = "ready", needs: string[] = []) => toIssue(task(id, {}, { text, task: { state, needs } }), [team])!
   const issues = [
     i("12", "Message field"),
     i("13", "Board loads", "completed"),
     i("14", "Message history", "canceled"),
-    i("15", "Blockers mark", "waiting", {}, ["12"]),
+    i("15", "Blockers mark", "waiting", ["12"]),
     i("120", "Thread lines"),
   ]
   const self = issues[3]!
@@ -141,7 +136,7 @@ test("the B picker offers its blockers first, then matches by number or title; n
 
 describe("the filter row", () => {
   const teams = [{ channel: "dev", key: "DEV", name: "Dev" }, { channel: "home", key: "HOME", name: "Home" }]
-  const issue = (id: string, title: string, o: Partial<Issue> = {}): Issue => ({ id, key: `DEV-${id}`, team: teams[0]!, title, body: "", status: "todo", project: null, repo: null, agent: null, parent: null, waitingYou: false, waitingSince: null, back: false, leftover: null, review: null, merging: false, approved: null, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: "2026-12-14T10:00:00.000Z", version: 1, ...o })
+  const issue = (id: string, title: string, o: Partial<Issue> = {}) => make(id, { title, ...o })
   const none = { team: null, project: null, repo: null, query: "" }
 
   test("a search matches a number from the start, a key, or every word of the title", () => {
@@ -171,7 +166,7 @@ describe("the filter row", () => {
 })
 
 describe("sub-issues and folds", () => {
-  const issue = (id: string, o: Partial<Issue> = {}): Issue => ({ id, key: `DEV-${id}`, team, title: `Issue ${id}`, body: "", status: "todo", project: null, repo: null, agent: null, parent: null, waitingYou: false, waitingSince: null, back: false, leftover: null, review: null, merging: false, approved: null, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: "2026-12-14T10:00:00.000Z", version: 1, ...o })
+  const issue = (id: string, o: Partial<Issue> = {}) => make(id, { title: `Issue ${id}`, ...o })
   const parent = issue("10", { status: "progress" })
   const kids = [issue("13", { parent: "10" }), issue("11", { parent: "10", status: "done" }), issue("12", { parent: "10", status: "progress" }), issue("14", { parent: "10", status: "canceled" })]
   const all = [parent, ...kids, issue("20")]

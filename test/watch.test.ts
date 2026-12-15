@@ -1,104 +1,91 @@
 import { expect, test } from "bun:test"
-import type { MessageView } from "@vercel/board"
-import { toIssue, type Team } from "../src/model"
-import type { Store } from "../src/store"
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { changesForWorker, questionForWorker, Watcher } from "../src/watch"
+import { FakeStore, message, project, task, type Labels } from "./fakes"
 
-const team: Team = { channel: "dev", key: "DEV", name: "Dev" }
-const issue = toIssue({ id: "15", channel: "dev", text: "x", re: null, labels: { status: "review" }, deleted: false, createdAt: "", version: 1, task: { state: "waiting", needs: ["12"] } } as unknown as MessageView, [team])!
-
-function fake() {
-  const did: string[] = []
-  const store = {
-    openNeeds: () => ["12"],
-    keyOf: (id: string) => `DEV-${id}`,
-    labelOf: () => null,
-    dropNeeds: async () => void did.push("drop"),
-    reply: async (_id: string, text: string) => void did.push(`reply: ${text}`),
-    label: async (_id: string, set: Record<string, string>) => void did.push(`label: ${set.status}`),
-  } as unknown as Store
-  return { watcher: new Watcher(store), did }
+/** DEV-15, waiting on DEV-12, with a watcher; `did`: what the watcher wrote on the board, in order. */
+function world(labels: Labels) {
+  const store = new FakeStore([task("12"), task("15", labels, { task: { needs: ["12"] } }), task("901")])
+  const did = () =>
+    store.board.writes.map((w) => {
+      if (w.kind === "reply") return `reply${w.labels?.kind ? ` (${w.labels.kind})` : ""}: ${w.text}`
+      if (w.kind === "label") return `label: ${JSON.stringify(w.set)} -${w.unset.join(",")}`
+      return w.kind === "needs" ? `needs: ${w.needs.join(",") || "none"}` : w.kind
+    })
+  return { store, watcher: new Watcher(store), issue: store.issue("15"), did }
 }
 
 test("Done asks first while the issue still waits on others", async () => {
-  const { watcher } = fake()
+  const { watcher, issue } = world({ status: "review" })
   expect(await watcher.beforeDone(issue, "/nowhere")).toEqual({ question: "DEV-15 still waits on DEV-12: Done anyway?", drop: ["12"] })
 })
 
 test("a yes drops the needs, says which in the thread, then moves it", async () => {
-  const { watcher, did } = fake()
+  const { watcher, issue, did } = world({ status: "review" })
   await watcher.move(issue, "done", "/nowhere", ["12"])
-  expect(did).toEqual(["drop", "reply: Moved to Done while it still waited on DEV-12: that need was dropped, so its task completes.", "label: done"])
+  expect(did().slice(0, 2)).toEqual(["needs: none", "reply: Moved to Done while it still waited on DEV-12: that need was dropped, so its task completes."])
+  expect(did()[2]).toStartWith('label: {"status":"done"}')
 })
 
 // DEV-830: writing during Jacob's review is a question; asking for changes is explicit.
-function talking(refuse = false) {
+function talking(labels: Labels) {
   const state = mkdtempSync(join(tmpdir(), "board-screen-test-"))
   process.env.BOARD_SCREEN_STATE = state
-  const did: string[] = []
-  const store = {
-    labelOf: (_id: string, k: string) => (k === "rex.block" ? "b1" : null),
-    reply: async (_id: string, text: string, labels?: Record<string, string>) => (did.push(`reply${labels?.kind ? ` (${labels.kind})` : ""}: ${text}`), refuse ? null : { id: "m1" }),
-    label: async (_id: string, set: Record<string, string>, unset: string[] = []) => void did.push(`label: ${JSON.stringify(set)} -${unset.join(",")}`),
-  } as unknown as Store
-  const watcher = new Watcher(store)
-  ;(watcher as unknown as { rows: Map<string, unknown> }).rows.set("b1", { block_id: "b1" })
+  const w = world({ "rex.block": "b1", ...labels })
+  ;(w.watcher as unknown as { rows: Map<string, unknown> }).rows.set("b1", { block_id: "b1" })
   const sent = () => {
     const q = join(state, "queue")
     if (!existsSync(q)) return []
     return readdirSync(q).sort().map((f) => JSON.parse(readFileSync(join(q, f), "utf8")).text as string)
   }
-  return { watcher, did, sent }
+  return { ...w, sent }
 }
-const inReview = { ...issue, review: "you", waitingYou: true }
+const IN_REVIEW = { status: "review", review: "you", waiting: "you" }
 
 test("a question during Jacob's review reaches the worker and leaves the issue in review", async () => {
-  const { watcher, did, sent } = talking()
-  expect(await watcher.message(inReview, "what needs to happen in dotfiles?")).toBe("sent")
-  expect(did).toEqual(["reply: what needs to happen in dotfiles?", "label: {} -waiting,waiting.at"])
-  expect(did.join()).not.toContain("progress")
+  const { watcher, issue, did, sent } = talking(IN_REVIEW)
+  expect(await watcher.message(issue, "what needs to happen in dotfiles?")).toBe("sent")
+  expect(did()).toEqual(["reply: what needs to happen in dotfiles?", "label: {} -waiting,waiting.at"])
+  expect(did().join()).not.toContain("progress")
   expect(sent()).toEqual([questionForWorker("what needs to happen in dotfiles?")])
   expect(sent()[0]).toContain("not a request for changes")
 })
 
 test("asking for changes during Jacob's review sends it back to In Progress, to the same agent", async () => {
-  const { watcher, did, sent } = talking()
-  expect(await watcher.requestChanges(inReview, "keep the old flag too")).toBe("sent")
-  expect(did).toEqual(['reply (changes): keep the old flag too', 'label: {"status":"progress"} -review,review.fix,waiting,waiting.at'])
+  const { watcher, issue, did, sent } = talking(IN_REVIEW)
+  expect(await watcher.requestChanges(issue, "keep the old flag too")).toBe("sent")
+  expect(did()).toEqual(['reply (changes): keep the old flag too', 'label: {"status":"progress"} -review,review.fix,waiting,waiting.at'])
   expect(sent()).toEqual([changesForWorker("keep the old flag too")])
 })
 
 test("outside Jacob's review, writing and asking for changes are both plain messages", async () => {
-  const { watcher, did, sent } = talking()
-  const working = { ...issue, status: "progress" as const, waitingYou: false }
-  await watcher.message(working, "how's it going?")
-  await watcher.requestChanges({ ...issue, review: "agent" }, "also this")
-  expect(did).toEqual(["reply: how's it going?", "reply: also this"])
-  expect(sent()).toEqual(["how's it going?", "also this"])
+  const working = talking({ status: "progress" })
+  await working.watcher.message(working.issue, "how's it going?")
+  expect(working.did()).toEqual(["reply: how's it going?"])
+  expect(working.sent()).toEqual(["how's it going?"])
+  const reviewed = talking({ status: "review", review: "agent" })
+  await reviewed.watcher.requestChanges(reviewed.issue, "also this")
+  expect(reviewed.did()).toEqual(["reply: also this"])
+  expect(reviewed.sent()).toEqual(["also this"])
 })
 
 test("a message the board refuses changes nothing: no label, nothing to the agent (DEV-10164)", async () => {
   for (const ask of ["message", "requestChanges"] as const) {
-    const { watcher, did, sent } = talking(true)
-    expect(await watcher[ask](inReview, "keep the old flag too")).toBe("failed")
-    expect(did).toEqual([`reply${ask === "message" ? "" : " (changes)"}: keep the old flag too`])
+    const { store, watcher, issue, did, sent } = talking(IN_REVIEW)
+    store.board.refuse("reply", "not now")
+    expect(await watcher[ask](issue, "keep the old flag too")).toBe("failed")
+    expect(store.error).toContain("not now") // why, for the screen to say
+    expect(did()).toEqual([])
     expect(sent()).toEqual([])
   }
 })
 
 // DEV-828: writing in a Done issue's thread brings its agent back, with no question.
-function doneWorld(labels: Record<string, string>) {
+function doneWorld(labels: Labels) {
   const state = mkdtempSync(join(tmpdir(), "board-screen-test-"))
   process.env.BOARD_SCREEN_STATE = state
-  const store = {
-    labelOf: (_id: string, k: string) => labels[k] ?? null,
-    keyOf: (id: string) => `DEV-${id}`,
-    reply: async () => ({ id: "m1" }),
-    label: async () => {},
-  } as unknown as Store
   const queued = () => {
     const q = join(state, "queue")
     try {
@@ -107,25 +94,25 @@ function doneWorld(labels: Record<string, string>) {
       return []
     }
   }
-  return { watcher: new Watcher(store), queued }
+  return { ...world({ status: "done", agent: "claude", ...labels }), queued }
 }
-const done = { ...issue, status: "done" as const, agent: "claude" }
 const resume = JSON.stringify(["claude", "--resume", "c1"])
 
 test("writing to a Done issue (cleared up: no rex.block) queues its agent's resurrect", async () => {
-  const { watcher, queued } = doneWorld({ resume })
+  const { watcher, issue: done, queued } = doneWorld({ resume })
   expect(watcher.afterDone(done)?.line).toBe("✓ done · writing brings claude back (it stays Done)")
   expect(await watcher.message(done, "merged now do the follow up dotfiles steps", undefined, "/repo")).toBe("revived")
   expect(queued()).toEqual([{ kind: "resurrect", issue: "15", cwd: "/repo" }])
 })
 
 test("a Done issue with no conversation, or whose agent moved to a follow-up, only takes the reply", async () => {
-  for (const labels of [{}, { resume, followed: "901" }] as Record<string, string>[]) {
-    const { watcher, queued } = doneWorld(labels)
+  for (const labels of [{}, { resume, followed: "901" }] as Labels[]) {
+    const { watcher, issue: done, queued } = doneWorld(labels)
     expect(await watcher.message(done, "thanks", undefined, "/repo")).toBeNull()
     expect(queued()).toEqual([])
   }
-  expect(doneWorld({ resume, followed: "901" }).watcher.afterDone(done)?.line).toBe("✓ done · claude carries on in DEV-901: write there")
+  const moved = doneWorld({ resume, followed: "901" })
+  expect(moved.watcher.afterDone(moved.issue)?.line).toBe("✓ done · claude carries on in DEV-901: write there")
 })
 
 /** A real repo: main, `empty` (nothing main hasn't) and `branch`, one commit ahead. */
@@ -145,38 +132,36 @@ function repoWith(branch: string): string {
 // DEV-10841: whatever Jacob does takes back an approval standing through a fix.
 test("a message, a move or R takes back an approval that stands through a fix", async () => {
   const gone = "approved,approved.at,approved.fails,approved.drop"
-  const fixing = { ...issue, status: "progress" as const, waitingYou: false, approved: "2026-12-15T10:00:00.000Z" }
-  const said = talking()
-  await said.watcher.message(fixing, "also rename it")
-  expect(said.did).toEqual(["reply: also rename it", `label: {} -${gone}`])
-  const refused = talking(true) // not on the board, so nothing changed
-  await refused.watcher.message(fixing, "also rename it")
-  expect(refused.did).toEqual(["reply: also rename it"])
-  const moved = talking()
-  await moved.watcher.move(fixing, "todo", "/nowhere")
-  expect(moved.did).toEqual([`label: {"status":"todo"} -start,${gone}`])
-  const asked = talking()
-  expect(await asked.watcher.review(fixing, repoWith("issue-15"))).toBe(true)
-  expect(asked.did).toEqual([`label: {} -${gone}`])
-  const nothing = talking() // refused: still taken back, and it says so (DEV-10450)
-  expect(await nothing.watcher.review(fixing, repoWith("worked"))).toBe(false)
-  expect(nothing.did).toEqual([`label: {} -${gone}`])
+  const fixing = { status: "progress", approved: "jacob", "approved.at": "2026-12-15T10:00:00.000Z" }
+  const said = talking(fixing)
+  await said.watcher.message(said.issue, "also rename it")
+  expect(said.did()).toEqual(["reply: also rename it", `label: {} -${gone}`])
+  const refused = talking(fixing) // not on the board, so nothing changed
+  refused.store.board.refuse("reply", "not now")
+  await refused.watcher.message(refused.issue, "also rename it")
+  expect(refused.did()).toEqual([])
+  const moved = talking(fixing)
+  await moved.watcher.move(moved.issue, "todo", "/nowhere")
+  expect(moved.did()).toEqual([`label: {"status":"todo"} -start,${gone}`])
+  const asked = talking(fixing)
+  expect(await asked.watcher.review(asked.issue, repoWith("issue-15"))).toBe(true)
+  expect(asked.did()).toEqual([`label: {} -${gone}`])
+  const nothing = talking(fixing) // refused: still taken back, and it says so (DEV-10450)
+  expect(await nothing.watcher.review(nothing.issue, repoWith("worked"))).toBe(false)
+  expect(nothing.did()).toEqual([`label: {} -${gone}`])
   expect(nothing.watcher.error).toBe("DEV-15 has nothing to review yet (no commits on issue-15); your approval no longer stands")
 })
 
 // DEV-10450: approving with nothing to land, against the reviewer's verdict, asks before Done.
 function approving(o: { verdict?: string; branch?: string; team?: string; handedOff?: boolean; needs?: string[] }) {
-  const repo = repoWith("worked")
-  const r = (kind: string, extra = {}) => ({ id: kind, who: "pi", agent: true, kind, text: "", at: "", version: 1, ...extra })
-  const store = {
-    openNeeds: () => o.needs ?? [],
-    keyOf: (id: string) => `DEV-${id}`,
-    issues: () => [],
-    labelOf: (_id: string, k: string) => (k === "branch" ? (o.branch ?? null) : null),
-    projectLabel: (_p: string | null, k: string) => (k === "review.team" ? (o.team ?? null) : null),
-    thread: async () => [...(o.verdict ? [r("review", { verdict: o.verdict })] : []), ...(o.handedOff ? [r("summary")] : [])],
-  } as unknown as Store
-  return new Watcher(store).beforeApprove(inReview, repo)
+  const store = new FakeStore([
+    project("1", "screen", o.team ? { "review.team": o.team } : {}),
+    task("12"),
+    task("15", { ...IN_REVIEW, project: "screen", ...(o.branch ? { branch: o.branch } : {}) }, { task: { needs: o.needs ?? [] } }),
+    ...(o.verdict ? [message("20", "15", "", { author: "pi", kind: "review", verdict: o.verdict })] : []),
+    ...(o.handedOff ? [message("21", "15", "", { author: "claude", kind: "summary" })] : []),
+  ])
+  return new Watcher(store).beforeApprove(store.issue("15"), repoWith("worked"))
 }
 
 test("approving nothing after the reviewer asked for changes asks first; real work, or no objection, doesn't", async () => {
@@ -194,18 +179,20 @@ test("approving nothing after the reviewer asked for changes asks first; real wo
 
 // DEV-10120: a Done issue's answer is something to read: seeing it takes it out of Needs you.
 test("seeing a Done issue's answer clears waiting and says when; any other issue's turn stays his", async () => {
-  const { watcher, did } = talking()
-  await watcher.seen({ ...issue, status: "done", back: true, waitingYou: true })
-  expect(did.length).toBe(1)
-  expect(did[0]).toMatch(/^label: {"seen\.at":"\d{4}-[^"]+"} -waiting,waiting\.at$/)
-  await watcher.seen({ ...issue, status: "progress", waitingYou: true })
-  await watcher.seen({ ...issue, status: "done", back: true, waitingYou: false })
-  expect(did.length).toBe(1)
+  const answered = talking({ status: "done", back: "yes", waiting: "you" })
+  await answered.watcher.seen(answered.issue)
+  expect(answered.did().length).toBe(1)
+  expect(answered.did()[0]).toMatch(/^label: {"seen\.at":"\d{4}-[^"]+"} -waiting,waiting\.at$/)
+  for (const labels of [{ status: "progress", waiting: "you" }, { status: "done", back: "yes" }] as Labels[]) {
+    const other = talking(labels)
+    await other.watcher.seen(other.issue)
+    expect(other.did()).toEqual([])
+  }
 })
 
 test("writing again to a Done issue's agent counts as being there, so its tab doesn't go meanwhile", async () => {
-  const { watcher, did, sent } = talking()
-  expect(await watcher.message({ ...issue, status: "done", back: true, waitingYou: false }, "and the tests?")).toBe("sent")
-  expect(did[1]).toMatch(/^label: {"seen\.at":/)
+  const { watcher, issue, did, sent } = talking({ status: "done", back: "yes" })
+  expect(await watcher.message(issue, "and the tests?")).toBe("sent")
+  expect(did()[1]).toMatch(/^label: {"seen\.at":/)
   expect(sent()).toEqual(["and the tests?"])
 })

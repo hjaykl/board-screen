@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import type { Reply } from "../src/model"
 import { catchUp, choiceFor, doneBrief, doneHint, doneLine, doneWhere, followUpText, onWrite, parseResume, resumeCommand, resumeShell, stoppedLine, stoppedQuestion, unsent } from "../src/resurrect"
+import { reply } from "./fakes"
 
 test("a claude pane's resume record gives its command: the conversation, its model and effort", () => {
   expect(resumeCommand({ command: ["claude", "--resume", "56bb7a2c"] })).toEqual(["claude", "--resume", "56bb7a2c"])
@@ -41,7 +42,7 @@ test("the shell line quotes what needs it and reads the first message from its f
   expect(resumeShell(["claude", "--resume", "id1"], "/a b/p.md")).toBe(`claude --resume id1 "$(cat '/a b/p.md' && rm -f '/a b/p.md')"`)
 })
 
-const r = (id: string, text: string, agent = false): Reply => ({ id, who: agent ? "claude" : "jacob", agent, kind: null, text, at: `2026-12-14T10:00:${id.padStart(2, "0")}Z`, version: 1 })
+const r = (id: string, text: string, agent = false): Reply => reply(id, text, agent ? { author: "claude" } : {}, { at: `2026-12-14T10:00:${id.padStart(2, "0")}Z` })
 
 test("what Jacob wrote after the last message the agent got is unsent", () => {
   const thread = [r("1", "first"), r("2", "done that", true), r("3", "and this?"), r("4", "also that")]
@@ -122,10 +123,9 @@ test("a Done issue's agent comes back on its branch while it's there, else in th
   expect(doneWhere(false)).toBe("main")
 })
 
-const said = (id: string, text: string) => ({ id, who: "jacob", agent: false, kind: null, text, at: "", version: 1 })
 
 test("the resurrected agent's first message: Done and merged, where it is, Jacob's message, and the follow-up rule", () => {
-  const text = doneBrief({ key: "DEV-620", branch: "issue-620", where: "worktree", dir: "/w/issue-620", unmerged: 0, messages: [said("9", "merged now do the follow up dotfiles steps")], cli: "/b/bin/issue" })
+  const text = doneBrief({ key: "DEV-620", branch: "issue-620", where: "worktree", dir: "/w/issue-620", unmerged: 0, messages: [reply("9", "merged now do the follow up dotfiles steps")], cli: "/b/bin/issue" })
   expect(text).toBe(
     [
       "DEV-620 is Done and merged. Its worktree was cleared up at Done; you're back in one on issue-620, at /w/issue-620.",
@@ -137,10 +137,10 @@ test("the resurrected agent's first message: Done and merged, where it is, Jacob
 })
 
 test("in the main checkout it's told not to commit there; unmerged work is said", () => {
-  const main = doneBrief({ key: "DEV-620", branch: "issue-620", where: "main", dir: "/repo", unmerged: 0, messages: [said("9", "a"), said("10", "b")], cli: "issue" })
+  const main = doneBrief({ key: "DEV-620", branch: "issue-620", where: "main", dir: "/repo", unmerged: 0, messages: [reply("9", "a"), reply("10", "b")], cli: "issue" })
   expect(main).toStartWith("DEV-620 is Done and merged. Its branch issue-620 is gone, so you're in the repo's main checkout, /repo: don't commit there.\n\nJacob wrote these")
   expect(main).toContain("\n\na\n\nb\n\n")
-  const moved = doneBrief({ key: "DEV-7", branch: "issue-7", where: "worktree", dir: "/w", unmerged: 2, messages: [said("9", "a")], cli: "issue" })
+  const moved = doneBrief({ key: "DEV-7", branch: "issue-7", where: "worktree", dir: "/w", unmerged: 2, messages: [reply("9", "a")], cli: "issue" })
   expect(moved).toStartWith("DEV-7 is Done, but issue-7 has 2 commits that never reached main.")
 })
 

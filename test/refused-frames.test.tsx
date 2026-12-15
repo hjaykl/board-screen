@@ -7,28 +7,28 @@ import { existsSync, mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { act } from "react"
-import type { MessageView } from "@vercel/board"
 import { App } from "../src/ui/app"
-import { Store } from "../src/store"
 import { Watcher } from "../src/watch"
 import { History } from "../src/field"
 import type { Config } from "../src/config"
+import { FakeStore, task, type Labels } from "./fakes"
 
 const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", repos: {}, cwd: "/tmp" }
 
-/** A screen over a board nothing answers for (test/preload.ts), so every real write fails. DEV-3 is in
+/** A screen over a board that refuses new issues and replies, until told to take them. DEV-3 is in
  *  progress with an agent (its pane listed when `running`), DEV-4 in Jacob's review. */
 async function screen(o: { running?: boolean; width?: number } = {}) {
   const state = mkdtempSync(join(tmpdir(), "refused-state-"))
   const had = process.env.BOARD_SCREEN_STATE
   process.env.BOARD_SCREEN_STATE = state
-  const store = new Store(config.teams)
-  const roots = (store as any).roots as Map<string, MessageView>
-  const root = (id: string, text: string, labels: Record<string, string>) =>
-    roots.set(id, { id, channel: "dev", text, re: null, labels, deleted: false, createdAt: new Date(Date.now() - 3600e3).toISOString(), version: Number(id), author: null, by: { actor: "x" }, task: { state: "ready" } } as unknown as MessageView)
-  root("3", "Message field", { status: "progress", agent: "claude", "rex.block": "b3", waiting: "you" })
-  root("4", "Empty states", { status: "review", agent: "claude", "rex.block": "b4", review: "you" })
-  for (const id of ["3", "4"]) (store as any).threads.set(id, new Map())
+  const root = (id: string, text: string, labels: Labels) => task(id, labels, { text, createdAt: new Date(Date.now() - 3600e3).toISOString() })
+  const store = new FakeStore([
+    root("3", "Message field", { status: "progress", agent: "claude", "rex.block": "b3", waiting: "you" }),
+    root("4", "Empty states", { status: "review", agent: "claude", "rex.block": "b4", review: "you" }),
+  ])
+  store.open("3", "4")
+  const refuse = (why: string | null) => (store.board.refuse("create", why), store.board.refuse("reply", why))
+  refuse("no answer")
   const watcher = new Watcher(store)
   if (o.running) (watcher as any).rows = new Map(["b3", "b4"].map((b) => [b, { block_id: b, session_id: "s", agent: "claude", state: "idle" }]))
   const history = new History(null)
@@ -40,9 +40,18 @@ async function screen(o: { running?: boolean; width?: number } = {}) {
   return {
     store,
     history,
-    labels: (id: string) => roots.get(id)!.labels as Record<string, string>,
+    /** The board takes what it's sent from here on. */
+    takes: () => refuse(null),
+    /** Holds the board's answer to the next replies until the function returned is called. */
+    holdReplies: () => {
+      const answer = Promise.withResolvers<void>()
+      const reply = store.board.reply.bind(store.board)
+      store.board.reply = async (...a) => (await answer.promise, reply(...a))
+      return answer.resolve
+    },
     queued: () => existsSync(join(state, "queue")),
     frame: () => s.captureCharFrame(),
+    settle,
     press: async (...keys: (string | { type: string })[]) => {
       for (const k of keys) {
         await act(async () => {
@@ -58,7 +67,7 @@ async function screen(o: { running?: boolean; width?: number } = {}) {
       await act(async () => (s.renderer.currentFocusedRenderable as TextareaRenderable).setText(text))
       await settle()
     },
-    // Until the frame says it (the board's refusal is a real, failed request), or fails saying what it showed.
+    // Until the frame says it, or fails saying what it showed.
     until: async (text: string) => {
       for (let k = 0; k < 400 && !s.captureCharFrame().includes(text); k++) await settle()
       expect(s.captureCharFrame()).toContain(text)
@@ -83,10 +92,10 @@ test("a new issue the board refuses keeps its form open, with the title and why;
     expect(s.frame()).toContain("New issue in DEV")
     expect(s.frame()).toContain("Nightly backups")
     expect(s.frame()).not.toContain("couldn't create the issue")
-    const titles: string[] = []
-    ;(s.store as any).createIssue = async (_t: unknown, title: string) => (titles.push(title), s.store.issues()[0])
+    s.takes()
     await s.press("return")
-    expect(titles).toEqual(["Nightly backups"])
+    await s.settle()
+    expect(s.store.created.map((c) => c.text)).toEqual(["Nightly backups"])
     expect(s.frame()).not.toContain("New issue in DEV")
     expect(s.frame()).not.toContain("not created")
   } finally {
@@ -115,7 +124,7 @@ test("a message the board refuses stays in the field, and nothing else happens",
       console.log(s.frame())
       expect(s.frame()).toContain("▌use the old flag")
       expect(s.frame()).not.toContain("is on the board") // the stopped agent's question
-      expect(s.labels("3").waiting).toBe("you")
+      expect(s.store.labels("3").waiting).toBe("you")
       expect(s.queued()).toBe(false)
       expect(s.history.entries).toEqual(["use the old flag"])
     } finally {
@@ -130,14 +139,13 @@ test("changes the board refuses leave the issue in review and the field asking f
     await s.press(...THREAD4, "x", { type: "keep the flag" }, "return")
     await s.until("✕ not sent to DEV-4: ")
     expect(s.frame()).toContain("▌keep the flag")
-    expect(s.labels("4").status).toBe("review")
+    expect(s.store.labels("4").status).toBe("review")
     expect(s.queued()).toBe(false)
     // Sent again, it is still a request for changes.
-    const kinds: unknown[] = []
-    ;(s.store as any).reply = async (_id: string, text: string, labels: unknown) => (kinds.push([text, labels]), { id: "99" })
+    s.takes()
     await s.press("return")
     await s.until("asked for changes on DEV-4")
-    expect(kinds).toEqual([["keep the flag", { kind: "changes" }]])
+    expect(s.store.posted.map((p) => [p.text, p.labels?.kind])).toEqual([["keep the flag", "changes"]])
     expect(s.frame()).not.toContain("▌keep the flag")
   } finally {
     s.close()
@@ -147,10 +155,9 @@ test("changes the board refuses leave the issue in review and the field asking f
 test("leaving the thread before the refusal: ↑ brings the message back", async () => {
   const s = await screen({ running: true })
   try {
-    let refuse = () => {}
-    ;(s.store as any).reply = () => new Promise((r) => (refuse = () => ((s.store.error = "couldn't reply on #3: no answer"), r(null))))
+    const answer = s.holdReplies()
     await s.press(...THREAD3, "i", { type: "are you there?" }, "return", "escape", "escape")
-    refuse()
+    answer()
     await s.until("✕ not sent to DEV-3: no answer · ↑ in the field brings it back")
     expect(s.history.entries).toEqual(["are you there?"])
   } finally {
@@ -161,14 +168,13 @@ test("leaving the thread before the refusal: ↑ brings the message back", async
 test("while the board hasn't answered, a second enter sends nothing more, and what's typed on stays", async () => {
   const s = await screen({ running: true })
   try {
-    const posted: string[] = []
-    let answer = () => {}
-    ;(s.store as any).reply = (_id: string, text: string) => new Promise((r) => (posted.push(text), (answer = () => r({ id: "99" }))))
+    s.takes()
+    const answer = s.holdReplies()
     await s.press(...THREAD3, "i", { type: "first" }, "return", "return", { type: "next" })
     expect(s.frame()).toContain("› sending")
     await act(async () => answer())
     await s.until("▌next")
-    expect(posted).toEqual(["first"])
+    expect(s.store.posted.map((p) => p.text)).toEqual(["first"])
   } finally {
     s.close()
   }
@@ -197,15 +203,14 @@ test("a message over the limit isn't sent: the field counts it, and enter says w
 test("a /command with no running agent stays in the field; /tmp is full… is posted as a message", async () => {
   const s = await screen()
   try {
-    const posted: string[] = []
-    ;(s.store as any).reply = async (_id: string, text: string) => (posted.push(text), { id: "99" })
+    s.takes()
     await s.press(...THREAD3, "i", { type: "/model opus" }, "return")
     await s.until("✕ DEV-3 has no running agent for /model")
     expect(s.frame()).toContain("▌/model opus")
     await s.fill("/tmp is full, please clean it")
     await s.press("return")
     await s.until("your message is on the board")
-    expect(posted).toEqual(["/tmp is full, please clean it"])
+    expect(s.store.posted.map((p) => p.text)).toEqual(["/tmp is full, please clean it"])
   } finally {
     s.close()
   }
@@ -214,7 +219,6 @@ test("a /command with no running agent stays in the field; /tmp is full… is po
 test("a refusal stays on the bottom line while he types on: only a command's own note goes with the next key (DEV-10450)", async () => {
   const s = await screen({ running: true })
   try {
-    ;(s.store as any).reply = async () => ((s.store.error = "couldn't reply on #3: no answer"), null)
     await s.press(...THREAD3, "i", { type: "are you there?" }, "return")
     await s.until("✕ not sent to DEV-3: no answer")
     await s.press({ type: " still" })

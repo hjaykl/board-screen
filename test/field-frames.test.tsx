@@ -2,30 +2,21 @@
 import { expect, test } from "bun:test"
 import { testRender } from "@opentui/react/test-utils"
 import { act } from "react"
-import type { MessageView } from "@vercel/board"
 import { App } from "../src/ui/app"
-import { Store } from "../src/store"
 import { Watcher } from "../src/watch"
 import { History } from "../src/field"
 import type { Config } from "../src/config"
+import { FakeStore, task } from "./fakes"
 
-process.env.BOARD_URL ??= "http://127.0.0.1:9/api/board"
-process.env.BOARD_TOKEN ??= "test"
 const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" }, pi: { agent: "pi" } }, defaultProfile: "claude", reviewer: "claude", repos: {}, cwd: "/tmp" }
 
 function filled() {
-  const store = new Store(config.teams)
-  let v = 1
-  const m = (id: string, text: string, labels: Record<string, string>) =>
-    ({ id, channel: "dev", text, re: null, labels, deleted: false, createdAt: new Date(Date.now() - 3600e3).toISOString(), version: v++, author: null, by: { actor: "x" }, task: { state: "ready" } }) as unknown as MessageView
-  const roots = (store as any).roots as Map<string, MessageView>
-  for (const x of [
-    m("3", "Message field keeps history", { status: "todo", agent: "claude" }),
-    m("12", "Backlog view", { status: "todo" }),
-    m("14", "Board loads", { status: "done" }),
+  const store = new FakeStore([
+    task("3", { status: "todo", agent: "claude" }, { text: "Message field keeps history" }),
+    task("12", { status: "todo" }, { text: "Backlog view" }),
+    task("14", { status: "done" }, { text: "Board loads" }),
   ])
-    roots.set(x.id, x)
-  ;(store as any).threads.set("3", new Map())
+  store.open("3")
   return { store, watcher: new Watcher(store) }
 }
 

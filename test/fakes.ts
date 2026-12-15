@@ -82,7 +82,10 @@ export type Write =
   | { kind: "create"; id: string; text: string; labels: Labels; needs: string[]; key?: string }
   | { kind: "needs"; id: string; needs: string[] }
   | { kind: "assign"; id: string; to: string | null }
-  | { kind: "reopen" | "unblock" | "claim" | "complete"; id: string }
+  | { kind: "reopen"; id: string }
+  | { kind: "unblock"; id: string }
+  | { kind: "claim"; id: string }
+  | { kind: "complete"; id: string }
 type Kind = Write["kind"]
 type Of<K extends Kind> = Omit<Extract<Write, { kind: K }>, "kind">
 

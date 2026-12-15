@@ -2,35 +2,25 @@
 import { expect, test } from "bun:test"
 import { testRender } from "@opentui/react/test-utils"
 import { act } from "react"
-import type { MessageView } from "@vercel/board"
 import { App } from "../src/ui/app"
-import { Store } from "../src/store"
 import { Watcher } from "../src/watch"
 import type { Config } from "../src/config"
 import { copiedNote, tidy } from "../src/ui/copy"
+import { FakeStore, message, project, task } from "./fakes"
 
-process.env.BOARD_URL ??= "http://127.0.0.1:9/api/board"
-process.env.BOARD_TOKEN ??= "test"
 const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", repos: {}, cwd: "/tmp" }
 
 const LONG = "Empty states for every view, and this line is long enough that it has to wrap across the width of the pane at sixty."
 
 function filled() {
-  const store = new Store(config.teams)
-  let v = 1
-  const m = (id: string, text: string, labels: Record<string, string>, task = true) =>
-    ({ id, channel: "dev", text, re: null, labels, deleted: false, createdAt: new Date(Date.now() - 3600e3).toISOString(), version: v++, author: null, by: { actor: "x" }, ...(task ? { task: { state: "ready" } } : {}) }) as unknown as MessageView
-  const roots = (store as any).roots as Map<string, MessageView>
-  for (const x of [
-    m("1", "Board screen\nThe TUI", { kind: "project", project: "screen" }, false),
-    m("2", "Write the README", { project: "screen", status: "todo" }),
-    m("3", "Message field keeps history", { project: "screen", status: "progress", agent: "claude", waiting: "you" }),
-    m("4", "Empty states\nMake **every** view say something when empty.", { project: "screen", status: "review" }),
+  const store = new FakeStore([
+    project("1", "screen", {}, { text: "Board screen\nThe TUI" }),
+    task("2", { project: "screen", status: "todo" }, { text: "Write the README" }),
+    task("3", { project: "screen", status: "progress", agent: "claude", waiting: "you" }, { text: "Message field keeps history" }),
+    task("4", { project: "screen", status: "review" }, { text: "Empty states\nMake **every** view say something when empty." }),
+    message("40", "4", `${LONG}\n\n- one \`code\`\n- two`, { author: "claude" }),
   ])
-    roots.set(x.id, x)
-  const reply = (id: string, text: string, labels: Record<string, string>) => ({ ...m(id, text, labels, false), re: "4" }) as MessageView
-  ;(store as any).threads.set("3", new Map())
-  ;(store as any).threads.set("4", new Map([["40", reply("40", `${LONG}\n\n- one \`code\`\n- two`, { author: "claude" })]]))
+  store.open("3")
   return { store, watcher: new Watcher(store) }
 }
 

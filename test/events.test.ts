@@ -3,20 +3,10 @@ import { expect, test } from "bun:test"
 import { clock, isEvent, threadItems, verdictMark } from "../src/events"
 import type { Reply } from "../src/model"
 import { landedLabels } from "../src/notes"
+import { reply, type Labels } from "./fakes"
 
 let n = 0
-const r = (text: string, labels: Record<string, string> = {}, who = "jacob"): Reply => ({
-  id: String(++n),
-  who: labels.author ?? who,
-  agent: !!labels.author,
-  kind: labels.kind ?? null,
-  text,
-  at: new Date().toISOString(),
-  version: 1,
-  ...(labels.kind === "review" && labels.verdict ? { verdict: labels.verdict } : {}),
-  ...(labels.kind === "review" && labels.round ? { round: Number(labels.round) } : {}),
-  labels,
-})
+const r = (text: string, labels: Labels = {}): Reply => reply(String(++n), text, labels, { at: new Date().toISOString() })
 const lines = (rs: Reply[]) => threadItems(rs).map((it) => (it.type === "event" ? `${it.icon} ${it.line}` : `msg: ${it.reply.text}`))
 
 test("an old unlabelled Approved. stays a message; a labelled one is an event", () => {

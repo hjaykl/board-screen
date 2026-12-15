@@ -4,9 +4,9 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { Issue, Reply } from "../src/model"
-import { needsYou } from "../src/model"
+import { needsYou, type Issue } from "../src/model"
 import { askedNote, cantReview, next, parseVerdict, reviewBrief, stageAfter, stagesOf, verdictText } from "../src/review"
+import { FakeStore, issue as make, project, reply, task, type Labels } from "./fakes"
 
 test("a verdict is its VERDICT line; the rest are its findings", () => {
   expect(parseVerdict("VERDICT: approve\nTests pass.")).toEqual({ verdict: "approve", findings: "Tests pass." })
@@ -38,14 +38,10 @@ test("a project's stages: agent and you on unless off, team off unless on; off o
   expect(stageAfter(null, s({ "review.agent": "off", "review.you": "off" }))).toBe("land") // all off: straight to Done
 })
 
-const issue = (extra: Partial<Issue> = {}): Issue =>
-  ({ id: "9", key: "DEV-9", title: "Do the thing", body: "Details", status: "progress", project: null, agent: "claude", parent: null, waitingYou: false, waitingSince: null, review: null, createdAt: "2026-12-14T10:00:00Z", version: 1, team: { channel: "dev", key: "DEV", name: "Dev" }, ...extra }) as Issue
+const issue = (extra: Partial<Issue> = {}) => make("9", { title: "Do the thing", body: "Details", status: "progress", agent: "claude", ...extra })
 
 test("the reviewer's brief has the issue and Jacob's words, not the worker's replies", () => {
-  const replies: Reply[] = [
-    { id: "1", who: "jacob", agent: false, kind: null, text: "Use the runner.", at: "", version: 1 },
-    { id: "2", who: "claude", agent: true, kind: null, text: "Done, it's great.", at: "", version: 1 },
-  ]
+  const replies = [reply("1", "Use the runner."), reply("2", "Done, it's great.", { author: "claude" })]
   const b = reviewBrief({ issue: issue(), replies, branch: "issue-9", base: "main", round: 1 })
   expect(b).toContain("Details")
   expect(b).toContain("Use the runner.")
@@ -94,29 +90,23 @@ function work(r: { wt: string }) {
   Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "the work"], { cwd: r.wt, env })
 }
 
-class FakeStore {
-  labels: Record<string, string> = { status: "progress", agent: "claude", "rex.block": "block:w", branch: "issue-9" }
-  posted: { text: string; labels?: Record<string, string> }[] = []
-  error: string | null = null
-  issues = () => [issue({ status: this.labels.status as any, review: this.labels.review ?? null })]
-  project: Record<string, string> = {} // the project root's labels: its settings
-  labelOf = (_id: string, k: string) => this.labels[k] ?? null
-  projectLabel = (_slug: string | null, k: string) => this.project[k] ?? null
-  taskState = () => "ready"
-  openNeeds = () => []
-  label = async (_id: string, set: Record<string, string>, unset: string[] = []) => {
-    Object.assign(this.labels, set)
-    for (const k of unset) delete this.labels[k]
+// DEV-9, in progress with its worker in block:w, in the project `screen` (its root's
+// labels: `settings`). dev9: its labels as they stand.
+class Board extends FakeStore {
+  constructor() {
+    super([project("1", "screen"), task("9", { project: "screen", status: "progress", agent: "claude", "rex.block": "block:w", branch: "issue-9" }, { text: "Do the thing\nDetails" })])
   }
-  reply = async (_id: string, text: string, labels?: Record<string, string>) => (this.posted.push({ text, labels }), { id: "r" })
-  thread = async (): Promise<Reply[]> => this.posted.map((p, i) => ({ id: String(i), who: p.labels?.author ?? "jacob", agent: !!p.labels?.author, kind: p.labels?.kind ?? null, text: p.text, at: "", version: 1 }))
+  settings = (labels: Labels) => this.relabel("1", labels)
+  get dev9() {
+    return this.labels("9")
+  }
 }
 
 function setup() {
   calls.spawn.length = calls.send.length = calls.closed.length = 0
   answers = {}
   const dir = mkdtempSync(join(tmpdir(), "review-"))
-  const store = new FakeStore()
+  const store = new Board()
   const r = repo()
   return { dir, store, r, config: { profiles: { claude: { agent: "claude" }, reviewer: { agent: "pi" } }, reviewer: "reviewer", repos: {}, cwd: r.dir } }
 }
@@ -131,14 +121,14 @@ test("R asks the reviewer now, in the issue's worktree", async () => {
   const { enqueue } = await import("../src/requests")
   const { dir, store, r, config } = setup()
   work(r)
-  const runner = new Runner(store as any, config, dir, undefined, rex)
+  const runner = new Runner(store, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
   await runner.tick()
   expect(calls.spawn[0]).toMatchObject({ profile: { agent: "pi" }, label: "DEV-9 review" })
   expect(realpathSync(calls.spawn[0].cwd)).toBe(r.wt)
   expect(calls.spawn[0].brief).toContain("git diff main...HEAD")
-  expect(store.labels).toMatchObject({ review: "agent", "review.block": "block:rev1", "review.round": "1", status: "review", reviewer: "reviewer" })
+  expect(store.dev9).toMatchObject({ review: "agent", "review.block": "block:rev1", "review.round": "1", status: "review", reviewer: "reviewer" })
 })
 
 // DEV-10450: R on an issue nobody worked on moved it to In Review, and on a Done one back into review.
@@ -148,14 +138,15 @@ test("R with nothing to review, or on an issue that isn't being worked on, start
   const ask = async (status: string, o: { commit?: boolean; branch?: string } = {}) => {
     const { dir, store, r, config } = setup()
     if (o.commit) work(r)
-    store.labels = { status, ...(o.branch ? { branch: o.branch } : {}) }
-    const before = { ...store.labels }
-    const runner = new Runner(store as any, config, dir, undefined, rex)
+    store.relabel("9", { status, branch: o.branch, agent: undefined, "rex.block": undefined }) // nobody's
+    const before = store.dev9
+    const runner = new Runner(store, config, dir, undefined, rex)
     rows = []
     enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
     await runner.tick()
     expect(calls.spawn).toHaveLength(0)
-    expect(store.labels).toEqual(before)
+    expect(store.dev9).toEqual(before)
+    expect([store.labelled, store.posted]).toEqual([[], []])
     return readStatus(dir)?.error
   }
   expect(await ask("progress", { branch: "issue-9" })).toContain("DEV-9 has nothing to review yet (no commits on issue-9 that aren't on main)")
@@ -182,8 +173,8 @@ test("a hand-off starts the review; changes go to the worker; its next hand-off 
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, config } = setup()
-  const runner = new Runner(store as any, config, dir, undefined, rex)
-  store.labels["turn.at"] = new Date().toISOString()
+  const runner = new Runner(store, config, dir, undefined, rex)
+  store.relabel("9", { "turn.at": new Date().toISOString() })
 
   // The worker hands off during its turn: summary posted, review 1 starts.
   rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
@@ -192,14 +183,14 @@ test("a hand-off starts the review; changes go to the worker; its next hand-off 
   expect(store.posted.at(-1)).toMatchObject({ text: "Did the thing.", labels: { kind: "summary" } })
   expect(calls.spawn).toHaveLength(1)
   expect(calls.spawn[0].brief).not.toContain("Did the thing.") // a fresh context: not the worker's word
-  expect(store.labels).toMatchObject({ review: "agent", "review.round": "1", status: "review" })
+  expect(store.dev9).toMatchObject({ review: "agent", "review.round": "1", status: "review" })
 
   // Its turn ends while the reviewer has it: not Jacob's move.
   rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }, { block_id: "block:rev1", session_id: "s", state: "working", agent: "pi" }]
   answers["block:w"] = "Handed off."
   await runner.tick()
-  await until(() => !store.labels["turn.at"])
-  expect(store.labels.waiting).toBeUndefined()
+  await until(() => !store.dev9["turn.at"])
+  expect(store.dev9.waiting).toBeUndefined()
 
   // The reviewer finishes: changes, to the worker.
   rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
@@ -211,17 +202,17 @@ test("a hand-off starts the review; changes go to the worker; its next hand-off 
   expect(calls.send.at(-1)).toMatchObject({ b: "block:w" })
   expect(calls.send.at(-1).text).toContain("src/a.ts:1 wrong")
   expect(calls.send.at(-1).text).toContain("bin/issue ready")
-  expect(store.labels).toMatchObject({ status: "progress", "review.fix": "1" })
-  expect(store.labels["review.block"]).toBeUndefined()
+  expect(store.dev9).toMatchObject({ status: "progress", "review.fix": "1" })
+  expect(store.dev9["review.block"]).toBeUndefined()
 
   // A turn that ends without a hand-off is only a turn: no review.
   rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
   answers["block:w"] = "Should I also rename it?"
   await Bun.sleep(5)
   await runner.tick()
-  await until(() => store.labels.waiting === "you")
+  await until(() => store.dev9.waiting === "you")
   expect(calls.spawn).toHaveLength(1)
-  expect(store.labels["review.fix"]).toBe("1")
+  expect(store.dev9["review.fix"]).toBe("1")
 
   // It hands off again: review 2, told the findings and the worker's summary.
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Fixed src/a.ts.", id: "h2" }, dir)
@@ -229,18 +220,18 @@ test("a hand-off starts the review; changes go to the worker; its next hand-off 
   expect(calls.spawn).toHaveLength(2)
   expect(calls.spawn[1].brief).toContain("Fixed src/a.ts.")
   expect(calls.spawn[1].brief).toContain("src/a.ts:1 wrong")
-  expect(store.labels).toMatchObject({ review: "agent", "review.round": "2", status: "review" })
-  expect(store.labels["review.fix"]).toBeUndefined()
-  expect(store.labels.waiting).toBeUndefined()
+  expect(store.dev9).toMatchObject({ review: "agent", "review.round": "2", status: "review" })
+  expect(store.dev9["review.fix"]).toBeUndefined()
+  expect(store.dev9.waiting).toBeUndefined()
 
   // Still changes after two reviews: Jacob's, and nothing more to the worker.
   const sends = calls.send.length
   rows = [rows[0]!, { block_id: "block:rev2", session_id: "s", state: "done", since: later(), agent: "pi" }]
   answers["block:rev2"] = "VERDICT: changes\n- still wrong"
   await runner.tick()
-  await until(() => store.labels.review === "you")
+  await until(() => store.dev9.review === "you")
   expect(calls.send).toHaveLength(sends)
-  expect(store.labels).toMatchObject({ review: "you", status: "review", waiting: "you" })
+  expect(store.dev9).toMatchObject({ review: "you", status: "review", waiting: "you" })
   expect(store.posted.at(-1)!.text).toContain("no agreement after 2 reviews")
 })
 
@@ -250,32 +241,32 @@ test("with agent review off, a hand-off is Jacob's review straight away", async 
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, config } = setup()
-  store.project["review.agent"] = "off"
-  const runner = new Runner(store as any, config, dir, undefined, rex)
+  store.settings({ "review.agent": "off" })
+  const runner = new Runner(store, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "s1" }, dir)
   await runner.tick()
   expect(calls.spawn).toHaveLength(0)
-  expect(store.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you" })
 })
 
 test("with your review off, the reviewer's approval goes on to the team stage", async () => {
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, config } = setup()
-  Object.assign(store.project, { "review.you": "off", "review.team": "pr" })
-  const runner = new Runner(store as any, config, dir, undefined, rex)
+  store.settings({ "review.you": "off", "review.team": "pr" })
+  const runner = new Runner(store, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "s2" }, dir)
   await runner.tick()
-  expect(store.labels.review).toBe("agent")
+  expect(store.dev9.review).toBe("agent")
   rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
   answers["block:rev1"] = "VERDICT: approve\nLooks right."
   await runner.tick()
-  await until(() => store.labels.review === "team")
-  expect(store.labels).toMatchObject({ status: "review", review: "team" })
-  expect(store.labels.waiting).toBeUndefined()
-  expect(store.labels["review.block"]).toBeUndefined()
+  await until(() => store.dev9.review === "team")
+  expect(store.dev9).toMatchObject({ status: "review", review: "team" })
+  expect(store.dev9.waiting).toBeUndefined()
+  expect(store.dev9["review.block"]).toBeUndefined()
   expect(store.posted.at(-1)!.text).toContain("your review is off")
 })
 
@@ -284,44 +275,44 @@ test("a review Jacob asked for (R) is his, even with his review off; so is no ag
   const { enqueue } = await import("../src/requests")
   const { dir, store, r, config } = setup()
   work(r)
-  store.project["review.you"] = "off"
-  const runner = new Runner(store as any, config, dir, undefined, rex)
+  store.settings({ "review.you": "off" })
+  const runner = new Runner(store, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
   await runner.tick()
-  expect(store.labels["review.asked"]).toBe("1")
+  expect(store.dev9["review.asked"]).toBe("1")
   rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
   answers["block:rev1"] = "VERDICT: approve\nFine."
   await runner.tick()
-  await until(() => store.labels.review === "you")
-  expect(store.labels).toMatchObject({ review: "you", waiting: "you" })
-  expect(store.labels["review.asked"]).toBeUndefined()
+  await until(() => store.dev9.review === "you")
+  expect(store.dev9).toMatchObject({ review: "you", waiting: "you" })
+  expect(store.dev9["review.asked"]).toBeUndefined()
 })
 
 test("with every stage off, a hand-off lands it and it goes to Done", async () => {
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, r, config } = setup()
-  Object.assign(store.project, { "review.agent": "off", "review.you": "off", test: "none" })
+  store.settings({ "review.agent": "off", "review.you": "off", test: "none" })
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
   Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "the work"], { cwd: r.wt, env })
-  const runner = new Runner(store as any, config, dir, undefined, rex)
+  const runner = new Runner(store, config, dir, undefined, rex)
   // Handed off mid-turn: it waits for the turn to end (landing closes the worker's tab at Done).
-  store.labels["turn.at"] = new Date().toISOString()
+  store.relabel("9", { "turn.at": new Date().toISOString() })
   rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "s3" }, dir)
   await runner.tick()
   await runner.landed()
-  expect(store.labels).toMatchObject({ status: "review", review: "handoff" })
+  expect(store.dev9).toMatchObject({ status: "review", review: "handoff" })
   expect(needsYou([issue({ status: "review", review: "handoff" })])).toEqual([])
   rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
   answers["block:w"] = "Handed off."
   await runner.tick()
-  await until(() => store.labels.merge === "running" || store.labels.status === "done")
+  await until(() => store.dev9.merge === "running" || store.dev9.status === "done")
   await runner.landed()
   expect(store.posted.some((p) => p.text === "Handed off.")).toBe(true)
   expect(calls.spawn).toHaveLength(0)
-  expect(store.labels.status).toBe("done")
+  expect(store.dev9.status).toBe("done")
   expect(store.posted.at(-1)!.text).toContain("**Not reviewed (review is off for this project) and merged**")
   const head = (ref: string) => Bun.spawnSync(["git", "rev-parse", ref], { cwd: r.dir }).stdout.toString().trim()
   expect(head("main")).toBe(head("issue-9"))
@@ -332,8 +323,8 @@ test("an R review that asks for changes stays Jacob's through its fix round, eve
   const { enqueue } = await import("../src/requests")
   const { dir, store, r, config } = setup()
   work(r)
-  Object.assign(store.project, { "review.agent": "off", "review.you": "off", test: "none" })
-  const runner = new Runner(store as any, config, dir, undefined, rex)
+  store.settings({ "review.agent": "off", "review.you": "off", test: "none" })
+  const runner = new Runner(store, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   enqueue({ kind: "review", issue: "9", cwd: r.dir }, dir)
   await runner.tick()
@@ -341,50 +332,50 @@ test("an R review that asks for changes stays Jacob's through its fix round, eve
   answers["block:rev1"] = "VERDICT: changes\n- wrong"
   await runner.tick()
   await until(() => calls.send.length > 0)
-  expect(store.labels).toMatchObject({ status: "progress", "review.fix": "1", "review.asked": "1" })
+  expect(store.dev9).toMatchObject({ status: "progress", "review.fix": "1", "review.asked": "1" })
 
   // The fix hand-off goes back to the reviewer (review 2), still asked by Jacob.
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Fixed.", id: "f1" }, dir)
   await runner.tick()
   expect(calls.spawn).toHaveLength(2)
-  expect(store.labels).toMatchObject({ review: "agent", "review.round": "2", "review.asked": "1" })
+  expect(store.dev9).toMatchObject({ review: "agent", "review.round": "2", "review.asked": "1" })
 
   // Its approval is his, not a landing.
   rows = [rows[0]!, { block_id: "block:rev2", session_id: "s", state: "done", since: later(), agent: "pi" }]
   answers["block:rev2"] = "VERDICT: approve\nFixed."
   await runner.tick()
-  await until(() => store.labels.review === "you")
+  await until(() => store.dev9.review === "you")
   await runner.landed()
-  expect(store.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
-  expect(store.labels.merge).toBeUndefined()
+  expect(store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(store.dev9.merge).toBeUndefined()
 })
 
 test("the reviewer's approval waits for the worker's turn to end before landing", async () => {
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, r, config } = setup()
-  Object.assign(store.project, { "review.you": "off", test: "none" })
+  store.settings({ "review.you": "off", test: "none" })
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
   Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "the work"], { cwd: r.wt, env })
-  const runner = new Runner(store as any, config, dir, undefined, rex)
-  store.labels["turn.at"] = new Date().toISOString()
+  const runner = new Runner(store, config, dir, undefined, rex)
+  store.relabel("9", { "turn.at": new Date().toISOString() })
   rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "w1" }, dir)
   await runner.tick()
   rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
   answers["block:rev1"] = "VERDICT: approve\nGood."
   await runner.tick()
-  await until(() => store.labels.review === "handoff")
+  await until(() => store.dev9.review === "handoff")
   await runner.landed()
-  expect(store.labels).toMatchObject({ status: "review", review: "handoff", "review.by": "agent" })
-  expect(store.labels.merge).toBeUndefined()
+  expect(store.dev9).toMatchObject({ status: "review", review: "handoff", "review.by": "agent" })
+  expect(store.dev9.merge).toBeUndefined()
   rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
   answers["block:w"] = "Handed off."
   await runner.tick()
-  await until(() => store.labels.merge === "running" || store.labels.status === "done")
+  await until(() => store.dev9.merge === "running" || store.dev9.status === "done")
   await runner.landed()
-  expect(store.labels.status).toBe("done")
+  expect(store.dev9.status).toBe("done")
   expect(store.posted.at(-1)!.text).toContain("**Approved by the reviewer (your review is off) and merged**")
 })
 
@@ -392,21 +383,21 @@ test("a hand-off waiting to land still lands when the worker's tab closes mid-tu
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, r, config } = setup()
-  Object.assign(store.project, { "review.agent": "off", "review.you": "off", test: "none" })
+  store.settings({ "review.agent": "off", "review.you": "off", test: "none" })
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
   Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "the work"], { cwd: r.wt, env })
-  const runner = new Runner(store as any, config, dir, undefined, rex)
-  store.labels["turn.at"] = new Date(Date.now() - 20000).toISOString() // a gone pane ends a turn after 15s
+  const runner = new Runner(store, config, dir, undefined, rex)
+  store.relabel("9", { "turn.at": new Date(Date.now() - 20000).toISOString() }) // a gone pane ends a turn after 15s
   rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "g1" }, dir)
   await runner.tick()
-  expect(store.labels.review).toBe("handoff")
+  expect(store.dev9.review).toBe("handoff")
   rows = [] // its tab is gone, with no reply to read
   await runner.tick()
-  await until(() => store.labels.merge === "running" || store.labels.status === "done")
+  await until(() => store.dev9.merge === "running" || store.dev9.status === "done")
   await runner.landed()
-  expect(store.labels.status).toBe("done")
-  expect(store.labels.review).toBeUndefined()
+  expect(store.dev9.status).toBe("done")
+  expect(store.dev9.review).toBeUndefined()
 })
 
 test("R's note names what the reviewer runs, and says when it's the worker's own harness and model", () => {
@@ -426,47 +417,47 @@ test("the reviewer's approval note goes to the worker as information, and its an
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, config } = setup()
-  const runner = new Runner(store as any, config, dir, undefined, rex)
+  const runner = new Runner(store, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "n1" }, dir)
   await runner.tick()
   rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
   answers["block:rev1"] = "VERDICT: approve\nTests pass.\n- src/a.ts:9 could be a follow-up."
   await runner.tick()
-  await until(() => store.labels.review === "you")
+  await until(() => store.dev9.review === "you")
   expect(calls.send).toHaveLength(1)
   expect(calls.send[0]).toMatchObject({ b: "block:w" })
   expect(calls.send[0].text).toContain("approved your work on this issue (review 1), with a note:")
   expect(calls.send[0].text).toContain("src/a.ts:9 could be a follow-up.")
   expect(calls.send[0].text).toContain("not a request for changes")
   expect(calls.send[0].text).toContain("bin/issue new")
-  expect(store.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
-  expect(store.labels["turn.at"]).toBeDefined() // its answer is a turn the runner opened
+  expect(store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(store.dev9["turn.at"]).toBeDefined() // its answer is a turn the runner opened
 
   // The worker answers: still in Jacob's review, its reply on the thread.
   rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
   await runner.tick()
-  expect(store.labels).toMatchObject({ status: "review", review: "you" })
+  expect(store.dev9).toMatchObject({ status: "review", review: "you" })
   rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
   answers["block:w"] = "Noted; filed DEV-12 for it."
   await runner.tick()
-  await until(() => !store.labels["turn.at"])
+  await until(() => !store.dev9["turn.at"])
   expect(store.posted.at(-1)).toMatchObject({ text: "Noted; filed DEV-12 for it.", labels: { author: "claude" } })
-  expect(store.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you" })
 })
 
 test("an approval with nothing to say, or with no worker running, sends nothing", async () => {
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, config } = setup()
-  const runner = new Runner(store as any, config, dir, undefined, rex)
+  const runner = new Runner(store, config, dir, undefined, rex)
   rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "q1" }, dir)
   await runner.tick()
   rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
   answers["block:rev1"] = "VERDICT: approve"
   await runner.tick()
-  await until(() => store.labels.review === "you")
+  await until(() => store.dev9.review === "you")
   expect(calls.send).toHaveLength(0)
-  expect(store.labels["turn.at"]).toBeUndefined()
+  expect(store.dev9["turn.at"]).toBeUndefined()
 })

@@ -6,14 +6,12 @@ import { existsSync, mkdtempSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseNew, parseThread } from "../src/issue-args"
-import type { Reply, Team } from "../src/model"
 import { takeAnswer, writeAnswer } from "../src/requests"
 import { Runner } from "../src/runner"
-import type { Store } from "../src/store"
 import { threadMarkdown } from "../src/thread"
+import { FakeStore, message, reply, task, type Labels } from "./fakes"
 
 const CONFIG = { profiles: {}, reviewer: "reviewer", repos: {}, cwd: tmpdir() }
-const team: Team = { channel: "dev", key: "DEV", name: "Dev" }
 
 // ---- what the CLI is given
 
@@ -37,12 +35,12 @@ test("issue thread takes only --since", () => {
 
 // ---- the thread as Markdown
 
-const reply = (id: string, who: string, text: string, more: Partial<Reply> = {}): Reply => ({ id, who, agent: who !== "jacob", kind: null, text, at: "2026-12-14T10:0" + id.slice(-1) + ":00.000Z", version: 1, ...more })
-const replies = [
-  reply("11", "jacob", "Please also file two follow-ups."),
-  reply("12", "claude", "Done.", { kind: "summary", summary: true }),
-  reply("13", "reviewer", "**Approved** (review 1)\n\nA nit worth a ticket.", { kind: "review", verdict: "approve" }),
+const THREAD: { id: string; text: string; labels: Labels; at: string }[] = [
+  { id: "11", text: "Please also file two follow-ups.", labels: {}, at: "2026-12-14T10:01:00.000Z" },
+  { id: "12", text: "Done.", labels: { author: "claude", kind: "summary" }, at: "2026-12-14T10:02:00.000Z" },
+  { id: "13", text: "**Approved** (review 1)\n\nA nit worth a ticket.", labels: { author: "reviewer", kind: "review", verdict: "approve" }, at: "2026-12-14T10:03:00.000Z" },
 ]
+const replies = THREAD.map((r) => reply(r.id, r.text, r.labels, { at: r.at }))
 
 test("the thread is Markdown, each message under who wrote it, its ID, and what it is", () => {
   const md = threadMarkdown({ key: "DEV-7", title: "Do it", body: "The details.", status: "review" }, replies)
@@ -73,45 +71,23 @@ test("an answer is taken once, and one left unread for long is cleared", () => {
   expect(readdirSync(join(dir, "answers"))).toEqual(["new.json"])
 })
 
-type Labels = Record<string, string>
-type FakeIssue = { id: string; status: string; labels: Labels; title?: string }
-function fakeStore(issues: FakeIssue[], projects: Record<string, Labels> = {}) {
-  const made: { title: string; labels: Labels; o: { needs?: string[]; key?: string } }[] = []
-  const posted: { id: string; text: string; labels?: Labels; key: string }[] = []
-  const keys = new Set<string>()
-  const view = (i: FakeIssue) => ({ id: i.id, key: `DEV-${i.id}`, team, title: i.title ?? `Issue ${i.id}`, body: "", status: i.status, agent: i.labels.agent ?? null, project: i.labels.project ?? null, parent: i.labels.parent ?? null })
-  const store = {
-    error: null as string | null,
-    issues: () => issues.map(view),
-    labelOf: (id: string, k: string) => issues.find((i) => i.id === id)?.labels[k] ?? null,
-    projectLabel: (slug: string | null, k: string) => (slug ? (projects[slug]?.[k] ?? null) : null),
-    thread: async (id: string) => replies.map((r) => ({ ...r, text: `${r.text} (on #${id})` })),
-    async createIssue(_t: Team, title: string, labels: Labels, o: { needs?: string[]; key?: string } = {}) {
-      const again = made.find((m) => m.o.key === o.key)
-      if (!again) made.push({ title, labels, o })
-      const id = String(100 + made.findIndex((m) => m.o.key === o.key))
-      return { ...view({ id, status: labels.status!, labels }), key: `DEV-${id}` }
-    },
-    async reply(id: string, text: string, labels: Labels | undefined, key: string) {
-      if (!keys.has(key)) posted.push({ id, text, labels, key })
-      keys.add(key)
-      return { id: "m" }
-    },
-    async label() {},
-  }
-  return { store: store as unknown as Store, made, posted }
-}
-
-const ISSUES = (): FakeIssue[] => [
-  { id: "7", status: "progress", labels: { agent: "claude", "rex.block": "block:a", project: "board", repo: "board-screen" } },
-  { id: "8", status: "review", labels: { agent: "pi", "rex.block": "block:b", "review.block": "block:rev", reviewer: "opus" } },
-  { id: "9", status: "done", labels: { agent: "pi" } },
-  { id: "10", status: "progress", labels: { parent: "7" } }, // a sub-issue: its parent's project
-]
+// The board the runner answers from; the next message on it is #100. The threads hold the same three
+// replies, each saying which issue it's on.
+const world = () =>
+  new FakeStore(
+    [
+      task("7", { status: "progress", agent: "claude", "rex.block": "block:a", project: "board", repo: "board-screen" }),
+      task("8", { status: "review", agent: "pi", "rex.block": "block:b", "review.block": "block:rev", reviewer: "opus" }),
+      task("9", { status: "done", agent: "pi" }, { text: "Issue 9" }),
+      task("10", { status: "progress", parent: "7" }), // a sub-issue: its parent's project
+      ...["7", "8", "9"].flatMap((id) => THREAD.map((r) => message(r.id, id, `${r.text} (on #${id})`, r.labels, { createdAt: r.at }))),
+    ],
+    { nextId: 100 },
+  )
 
 test("issue thread: the issue is worked out from the agent's pane, its reviewer's, else its branch", async () => {
   const dir = mkdtempSync(join(tmpdir(), "thread-"))
-  const { store } = fakeStore(ISSUES())
+  const store = world()
   const r = new Runner(store, CONFIG, dir)
   await r.handle({ kind: "thread", issue: "", block: "block:a", id: "t1" })
   expect(takeAnswer("t1", dir)).toMatchObject({ ok: true, text: expect.stringContaining("(on #7)") })
@@ -128,30 +104,30 @@ test("issue thread: the issue is worked out from the agent's pane, its reviewer'
 
 test("issue new files in the issue's team and project, labelled from=, waiting on what it needs, noted in its thread, once", async () => {
   const dir = mkdtempSync(join(tmpdir(), "file-"))
-  const { store, made, posted } = fakeStore(ISSUES())
+  const store = world()
   const r = new Runner(store, CONFIG, dir)
   const req = { kind: "file" as const, issue: "", block: "block:a", id: "n1", title: "Follow  up\non it", body: " Why. ", status: "backlog" as const, needs: ["dev-8", "#10"] }
   await r.handle(req)
   await r.handle(req) // tried again: made once, noted once
-  expect(made).toEqual([{ title: "Follow up on it\n\nWhy.", labels: { status: "backlog", from: "DEV-7", project: "board", repo: "board-screen" }, o: { needs: ["8", "10"], key: "file:n1" } }])
-  expect(posted).toEqual([{ id: "7", text: "filed DEV-100: Follow up on it", labels: { author: "claude", kind: "filed", filed: "100" }, key: "filed:n1" }])
+  expect(store.created).toEqual([{ id: "100", text: "Follow up on it\n\nWhy.", labels: { status: "backlog", from: "DEV-7", project: "board", repo: "board-screen" }, needs: ["8", "10"], key: "file:n1" }])
+  expect(store.posted).toEqual([{ id: "7", text: "filed DEV-100: Follow up on it", labels: { author: "claude", kind: "filed", filed: "100" }, key: "filed:n1" }])
   expect(takeAnswer("n1", dir)).toEqual({ ok: true, text: "filed DEV-100: Follow up on it (Backlog, project board)" })
 })
 
 test("issue new from a sub-issue takes its parent's project; from the reviewer's pane it's the reviewer's note", async () => {
   const dir = mkdtempSync(join(tmpdir(), "file-"))
-  const { store, made, posted } = fakeStore(ISSUES())
+  const store = world()
   const r = new Runner(store, CONFIG, dir)
   await r.handle({ kind: "file", issue: "10", id: "n2", title: "Sub", status: "todo" })
-  expect(made[0]!.labels).toEqual({ status: "todo", from: "DEV-10", project: "board" })
+  expect(store.created[0]!.labels).toEqual({ status: "todo", from: "DEV-10", project: "board" })
   await r.handle({ kind: "file", issue: "", block: "block:rev", id: "n3", title: "A nit", status: "backlog" })
-  expect(made[1]!.labels).toEqual({ status: "backlog", from: "DEV-8" })
-  expect(posted.at(-1)).toMatchObject({ id: "8", labels: { author: "opus", kind: "filed" } })
+  expect(store.created[1]!.labels).toEqual({ status: "backlog", from: "DEV-8" })
+  expect(store.posted.at(-1)).toMatchObject({ id: "8", labels: { author: "opus", kind: "filed" } })
 })
 
 test("issue new is refused for a done issue, an unknown need, and no title", async () => {
   const dir = mkdtempSync(join(tmpdir(), "file-"))
-  const { store, made } = fakeStore(ISSUES())
+  const store = world()
   const r = new Runner(store, CONFIG, dir)
   await r.handle({ kind: "file", issue: "9", id: "d1", title: "Late", status: "backlog" })
   expect(takeAnswer("d1", dir)).toEqual({ ok: false, error: "DEV-9 is done, so nothing is filed from it" })
@@ -159,14 +135,14 @@ test("issue new is refused for a done issue, an unknown need, and no title", asy
   expect(takeAnswer("d2", dir)).toEqual({ ok: false, error: "no issue DEV-404 on the board" })
   await r.handle({ kind: "file", issue: "7", id: "d3", title: "  ", status: "backlog" })
   expect(takeAnswer("d3", dir)).toMatchObject({ ok: false })
-  expect(made).toEqual([])
+  expect(store.created).toEqual([])
   expect(existsSync(join(dir, "answers", "d1.json"))).toBe(false)
 })
 
 test("issue new says why when the board refuses it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "file-"))
-  const { store } = fakeStore(ISSUES())
-  ;(store as any).createIssue = async () => (((store as any).error = "couldn't create the issue: forbidden"), null)
+  const store = world()
+  store.board.refuse("create", "forbidden")
   const r = new Runner(store, CONFIG, dir)
   await r.handle({ kind: "file", issue: "7", id: "e1", title: "X", status: "backlog" })
   expect(takeAnswer("e1", dir)).toEqual({ ok: false, error: "couldn't create the issue: forbidden" })

@@ -73,7 +73,9 @@ export async function approve(c: Ctx, issue: Issue, repo: string, drop: string[]
  *  the reviewer, or nobody when no stage is on), which the thread says. Jacob's `a` is kept on the
  *  issue from here, so it can stand if this landing fails (src/approval.ts). `off`: labels that go
  *  in the same write. Throws, landing nothing, when the board doesn't take that. */
-export async function startLanding(c: Ctx, issue: Issue, repo: string, by: Approver, drop: string[] = [], off: readonly Label[] = []) {
+export async function startLanding(c: Ctx, issue: Issue, repo: string, by: Approver, drop: string[] = [], given: readonly Label[] = []) {
+  // A review that waited for room (DEV-13287) doesn't any more, whichever way this landing ends.
+  const off = c.store.labelOf(issue.id, REVIEW_DUE) !== null ? [...given, REVIEW_DUE] : given
   const his = yourReview()
   await c.refuseNoRepo(issue, "merge", his, off.filter((k) => !(k in his)))
   c.merging.add(issue.id)
@@ -97,7 +99,7 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
   const issue = c.store.find(id)
   if (!issue) return
   // He took his standing approval back while this waited for another landing in the repo.
-  if (typeof by === "object" && !c.standing(issue)) return c.label(id, yourReview(), [MERGE, MERGE_AT, ...APPROVED_LABELS])
+  if (typeof by === "object" && !c.standing(issue)) return c.label(id, yourReview(), [MERGE, MERGE_AT, REVIEW_DUE, ...APPROVED_LABELS])
   const branch = c.store.labelOf(id, BRANCH)
   if (!branch) {
     await c.note(issue, `${approvedBy(by)}. It has no branch, so there's nothing to merge.`, { [AUTHOR]: "runner" })
@@ -152,7 +154,7 @@ async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by:
   c.log(`${issue.key} didn't land: ${e.message}`)
   const now = new Date().toISOString()
   // His to sort out even where his review is off: there's no one else.
-  if (!workers || then === "too-often") return c.label(issue.id, yourReview(now), [MERGE, MERGE_AT, ...APPROVED_LABELS])
+  if (!workers || then === "too-often") return c.label(issue.id, yourReview(now), [MERGE, MERGE_AT, REVIEW_DUE, ...APPROVED_LABELS])
   const stands = then === "stands"
   const set = { [STATUS]: "progress", ...(stands ? { [APPROVED_FAILS]: String(fails) } : {}) }
   const unset = [REVIEW, REVIEW_FIX, REVIEW_ROUND, REVIEW_DUE, MERGE, MERGE_AT, ...(stands ? [] : APPROVED_LABELS)]

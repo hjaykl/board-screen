@@ -43,7 +43,7 @@ its agent is running already. While a waiting review's reviewer starts, a second
 starting (as does a hand-off while it waits: the waiting review stands, and one Jacob asked for stays his), an approval waits for it, and an issue moved to Done meanwhile has the new tab closed. One
 that doesn't start is Jacob's review (`review=you`); if the board won't take that either, the error says so and it isn't
 tried again until the issue changes, holding no room meanwhile. Leaving review any other way (a move, a landing, Jacob's `x`)
-takes `review.due` off, so a later wait starts at the back.
+takes `review.due` off, so a later wait starts at the back; a move out of review takes the waiting review's `review=agent` and `review.asked` with it, since no reviewer is behind them. A landing takes `review.due` off when it starts, however it ends.
 
 Findings that can't reach the worker (its tab is gone), and a reviewer that can't start, leave it
 with Jacob too. Moving the issue to done closes a reviewer still at work.

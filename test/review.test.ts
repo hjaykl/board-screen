@@ -880,13 +880,42 @@ test("a second hand-off while the waiting reviewer starts leaves it starting: no
   expect(s.store.dev9).toMatchObject({ "review.block": "block:rev1", "review.round": "2" })
 })
 
-test("a review that waited and left review another way doesn't keep its place", async () => {
+test("a review that waited and left review another way doesn't keep its place, nor hold the worker's turns", async () => {
+  const { Runner } = await import("../src/runner")
   const { Watcher } = await import("../src/watch")
   const { Actions } = await import("../src/actions")
+  const { hisReview } = await import("../src/model")
   const s = setup()
-  s.store.relabel("9", { status: "review", review: "agent", "review.due": "2026-12-01T10:00:00.000Z" })
+  s.store.relabel("9", { status: "review", review: "agent", "review.asked": "1", "review.due": "2026-12-01T10:00:00.000Z", "turn.at": new Date(Date.now() - 2000).toISOString() })
   const watcher = new Watcher(s.store)
-  await new Actions(s.store, watcher).move(s.store.issue("9"), "progress", s.r.dir)
+  const actions = new Actions(s.store, watcher)
+  await actions.move(s.store.issue("9"), "progress", s.r.dir)
+  for (const k of ["review.due", "review", "review.asked"] as const) expect(s.store.dev9[k]).toBeUndefined()
+  // its worker's next turn ends with a question: Jacob's move
+  rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
+  answers["block:w"] = "Which database should I use?"
+  const runner = new Runner(s.store, s.config, s.dir, undefined, rex)
+  await runner.tick()
+  await until(() => s.store.dev9.waiting === "you")
+  expect(s.store.dev9.waiting).toBe("you")
+  // back in review it's his review, not a reviewer's that never comes
+  await actions.move(s.store.issue("9"), "review", s.r.dir)
+  expect(hisReview(s.store.issue("9"))).toBe(true)
+})
+
+test("a landing that fails for Jacob to sort out takes the old review.due off", async () => {
+  const { Runner } = await import("../src/runner")
+  const s = setup()
+  work(s.r)
+  s.store.settings({ test: "none", push: "on" })
+  Bun.spawnSync(["git", "remote", "set-url", "origin", `${s.r.dir}-gone.git`], { cwd: s.r.dir })
+  s.store.relabel("9", { status: "review", review: "you", "review.due": "2026-12-01T10:00:00.000Z" })
+  rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  const runner = new Runner(s.store, s.config, s.dir, undefined, rex)
+  await runner.approve(s.store.issue("9"), s.r.dir)
+  await runner.landed()
+  expect(s.store.posted.some((p) => p.labels?.kind === "merge-failed")).toBe(true)
+  expect(s.store.dev9).toMatchObject({ status: "review", review: "you" })
   expect(s.store.dev9["review.due"]).toBeUndefined()
 })
 

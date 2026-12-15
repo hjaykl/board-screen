@@ -22,7 +22,7 @@ import type { Store } from "./store"
 import { todoDoneText, todoWaiters, type Todo } from "./todos"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
-import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, TODO_DONE, KIND, KINDS, PARENT, PROJECT, REPO, RESUME, REVIEW, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, TODO_DONE, KIND, KINDS, PARENT, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
 
 /** What Actions asks of whoever watches the agents' panes, and where it says what went wrong: the
  *  screen's Watcher (src/watch.ts), or `issue`'s one look (src/issue-main.ts), which prints it. */
@@ -352,8 +352,11 @@ export class Actions {
       await this.store.reply(issue.id, `Moved to Done while it still waited on ${them}: ${drop.length === 1 ? "that need was" : "those needs were"} dropped, so its task completes.`).catch((err) => this.watcher.say(`couldn't note in ${issue.key}'s thread what was dropped: ${whyOf(err)}`))
     }
     // Into Todo it may start (the runner's start rule): a start that failed before is tried again.
-    // Out of review a review waiting for room doesn't wait any more (DEV-13287): a later one starts afresh.
-    const due = status !== "review" && this.store.labelOf(issue.id, REVIEW_DUE) !== null ? [REVIEW_DUE] : []
+    // Out of review a review waiting for room doesn't wait any more (DEV-13287): a later one starts
+    // afresh. Its review=agent goes too, with no reviewer behind it to clear it: left, the worker's
+    // turns would be taken as the reviewer's (no waiting=you), and back in review nothing would start.
+    const waited = status !== "review" && this.store.labelOf(issue.id, REVIEW_DUE) !== null
+    const due = waited ? [REVIEW_DUE, ...(this.store.labelOf(issue.id, REVIEW) === "agent" && this.store.labelOf(issue.id, REVIEW_BLOCK) === null ? [REVIEW, REVIEW_ASKED] : [])] : []
     const unset = [...(status === "done" ? [...WAITING_LABELS, REVIEW, REVIEW_FIX] : status === "todo" ? [START] : []), ...due]
     try {
       await this.store.label(issue.id, { [STATUS]: status }, [...unset, ...(issue.approved ? APPROVED_LABELS : [])])

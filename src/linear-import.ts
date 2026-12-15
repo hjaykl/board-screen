@@ -16,6 +16,17 @@ import type { LinearComment, LinearIssue, LinearIssueRef } from "./linear"
 import { isBranchName, type Team } from "./model"
 import { labelFits, LINEAR, LINEAR_BRANCH, LINEAR_ID } from "./labels"
 
+/** What Linear is asked for, from what Jacob typed or pasted (`issue linear`, the screen's key): a
+ *  Linear link, a UUID or a key (ENG-482) as it is; anything else with a key in it (a branch name,
+ *  `jacob/eng-482-fix-checkout`, `eng-482/fix`, `jacob-eng-482-fix`) as the first key in it,
+ *  upper-cased. src/linear.ts says when it names no issue. */
+export function linearKeyOf(ref: string): string {
+  const s = ref.trim()
+  if (/^https?:\/\//.test(s) || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(s) || /^[A-Za-z][A-Za-z0-9]*-\d+$/.test(s)) return s
+  const key = s.match(/(?:^|[^A-Za-z0-9])([A-Za-z][A-Za-z0-9]*)-(\d+)(?![0-9])/)
+  return key ? `${key[1]!.toUpperCase()}-${key[2]}` : s
+}
+
 /** The most characters a board message holds (src/field.ts's limit). */
 const MAX = 10_000
 

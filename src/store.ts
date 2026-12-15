@@ -331,13 +331,19 @@ export class Store {
     this.changed()
   }
 
-  /** `o.needs`: the task IDs it waits for; `o.key`: an idempotency key, so a retry makes it once. */
+  /** `o.needs`: the task IDs it waits for; `o.key`: an idempotency key, so a retry makes it once.
+   *  The board hands back what a key first made for good, deleted or not: a key whose issue was
+   *  deleted makes a fresh one under a key named after it (as startDay does, DEV-13111), so it is
+   *  never an issue that isn't there. */
   async createIssue(team: Team, title: string, labels: Record<string, string>, o: { needs?: string[]; key?: string } = {}): Promise<Issue> {
-    const r = await this.write("couldn't create the issue", () =>
-      this.team.tasks.create(team.channel, { text: title, labels: { [STATUS]: "todo", ...labels }, ...(o.needs?.length ? { needs: o.needs } : {}), ...(o.key ? { id: o.key } : {}) }),
-    )
+    const create = (key: string | undefined) =>
+      this.write("couldn't create the issue", () => this.team.tasks.create(team.channel, { text: title, labels: { [STATUS]: "todo", ...labels }, ...(o.needs?.length ? { needs: o.needs } : {}), ...(key ? { id: key } : {}) }))
+    let r = await create(o.key)
+    for (let n = 0; r.task.deleted && o.key && n < DAY_RESTARTS; n++) r = await create(`${o.key}-after-${r.task.id}`)
+    const issue = toIssue(r.task, this.teams)
+    if (!issue) throw new WriteError("couldn't create the issue", new Error(r.task.deleted ? "the issue its key made was deleted each time" : "the board answered with something that isn't an issue"))
     this.take(r.task)
-    return toIssue(r.task, this.teams)!
+    return issue
   }
 
   /** A to-do for Jacob (DEV-160): a task labelled kind=todo and assignee=jacob, with no status (it has
@@ -523,8 +529,8 @@ export class Store {
   }
 }
 
-/** How many deleted threads of a day the log starts again after before it gives up: past one or two,
- *  someone is deleting them on purpose. */
+/** How many deleted threads of a day the log starts again after before it gives up, and deleted
+ *  issues a keyed createIssue makes again after: past one or two, someone is deleting them on purpose. */
 const DAY_RESTARTS = 5
 
 /** How many of a project's replies one read of the board takes, looking for its milestones. */

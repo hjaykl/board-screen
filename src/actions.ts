@@ -15,8 +15,8 @@ import { verdictMark } from "./events"
 import { forAgent } from "./field"
 import type { LinearConfig } from "./config"
 import { answered } from "./leftover"
-import { LinearError, type Linear, type LinearIssue } from "./linear"
-import { beforeText, importPlace, importText, linearAt, linearLabels, parentLine } from "./linear-import"
+import { LinearError, type Linear, type LinearIssue, type LinearIssueRef } from "./linear"
+import { beforeText, importPlace, importText, linearAt, linearKeyOf, linearLabels, parentLine } from "./linear-import"
 import { andList, cantMove, hisReview, inLoop, inOrder, milestoneRows, milestoneSlug, parentCantMove, projectOf, reorder, repoOf, subIssues, type Issue, type Milestone, type MilestoneRow, type Status, type Team } from "./model"
 import { enqueue } from "./requests"
 import { keeperWrites } from "./keeper"
@@ -260,28 +260,32 @@ export class Actions {
 
   /** Imports a Linear issue already read. Into Backlog unless `o.status`, with its text and labels
    *  (src/linear-import.ts), in the team and project `o` or the config says, by one createIssue keyed
-   *  `linear:<uuid>`, so a retry after a crash makes one. Then the comments so far, as one event keyed
-   *  under the board issue, and only then `linear.at` (finishImport), so an issue with `linear.id` and
-   *  no `linear.at` is an import that stopped and is finished by the next.
-   *  - An open board issue labelled with its `linear.id` is shown, not made again (and finished first
-   *    if it stopped). A Done or canceled one is a question (`o.yes` answers it): a follow-up, labelled
-   *    follows=<it>, keyed `linear:<uuid>:after:<its ID>`, since the board keeps a key for good and
-   *    hands back the post it first made, the closed issue.
-   *  - Its Linear parent on the board as an open issue: a sub-issue of it, in its team and project (`o.parent` wins). Not: an
-   *    issue of its own, whose text names its Linear parent.
+   *  `linear:<uuid>`, so a retry after a crash makes one. Then what it blocks on the board waits on it,
+   *  then the comments so far, as one event keyed under the board issue, and only then `linear.at`
+   *  (finishImport), so an issue with `linear.id` and no `linear.at` is an import that stopped, and the
+   *  next import redoes those steps (each harmless twice) before showing it.
+   *  - An open board issue labelled with its `linear.id` is shown, not made again. A Done or canceled
+   *    one is a question (`o.yes` answers it): a follow-up, labelled follows=<it>, keyed
+   *    `linear:<uuid>:after:<its ID>`, since the board keeps a key for good and hands back the post it
+   *    first made, the closed issue. The same when the key hands back an issue that isn't this Linear
+   *    issue's any more (tied to another by `issue edit --linear`): keyed after that one.
+   *  - Its Linear parent on the board as an open issue: a sub-issue of it, in its team and project
+   *    (`o.parent` wins). Not: an issue of its own, whose text names its Linear parent.
    *  - Its blockers on the board are what it waits on, and what it blocks there waits on it: at import
-   *    only, since Linear's relations change freely and the board's needs can't once claimed.
-   *  - Its sub-issues are listed, or with `o.withSubs` imported as its board sub-issues. */
+   *    only, since Linear's relations change freely and the board's needs can't once claimed. Never
+   *    between an issue and one above it on the board: a parent can't be Done while its sub-issue is
+   *    open, so a sub-issue waiting on it would wait for ever.
+   *  - Its sub-issues are listed, or with `o.withSubs` the open ones imported as its board sub-issues. */
   async importIssue(li: LinearIssue, o: ImportOptions): Promise<Imported> {
     const tied = this.linearIssues(li.id)
     const open = tied.find((i) => i.status !== "done" && i.status !== "canceled")
     const notes: string[] = []
     if (open) {
+      if (!this.store.labelOf(open.id, LINEAR_AT)) notes.push(...(await this.blocksOnBoard(open, li)))
       const finished = await this.finishImport(open, li)
       if (finished !== null && typeof finished === "object") return finished
-      if (finished) notes.push(finished)
-      if (o.withSubs) notes.push(...(await this.importSubs(li, o)))
-      else notes.push(...this.subsNote(li))
+      if (finished) notes.unshift(finished)
+      notes.push(...(o.withSubs ? await this.importSubs(li, o) : this.subsNote(li)))
       return { issue: open, made: false, text: [`${li.identifier} is ${open.key} already: ${open.title} (${STATUS_NAMES[open.status]})`, ...notes].join("\n") }
     }
     const closed = tied.at(-1) ?? null
@@ -292,25 +296,30 @@ export class Actions {
     const parent = o.parent ?? linearParent
     const why = parent ? noSubIssue(parent) : null
     if (why) return { refused: why }
-    const onBoard = (uuids: string[]) => uuids.flatMap((u) => this.linearIssues(u).filter((i) => i.status !== "canceled").slice(-1))
-    const needs = onBoard(li.blockedBy).map((i) => i.id)
+    const above = parent ? new Set([parent.id, ...this.ancestors(parent)]) : new Set<string>()
+    const blockers = this.onBoard(li.blockedBy)
+    const needs = blockers.filter((i) => !above.has(i.id)).map((i) => i.id)
+    const over = blockers.filter((i) => above.has(i.id))
+    if (over.length) notes.push(`${li.identifier} is blocked by ${andList(over.map((i) => i.key))} in Linear, above it here: it doesn't wait on ${over.length === 1 ? "it" : "them"}, since a parent can't be Done before its sub-issues`)
     const text = importText(li, li.parent && li.parent.id !== (parent && this.store.labelOf(parent.id, LINEAR_ID)) ? parentLine(li.parent) : null)
     const labels = { [STATUS]: o.status ?? "backlog", ...(place.project && !parent ? { [PROJECT]: place.project } : {}), ...linearLabels(li), ...(closed ? { [FOLLOWS]: closed.id } : {}) }
-    let made: Issue
+    let made: Issue | null = null
+    let key = closed ? `linear:${li.id}:after:${closed.id}` : `linear:${li.id}`
     try {
-      made = await this.create(text, { team: place.team, labels, parent, needs, key: closed ? `linear:${li.id}:after:${closed.id}` : `linear:${li.id}` })
+      for (let n = 0; n < KEY_TRIES && !made; n++) {
+        const got = await this.create(text, { team: place.team, labels, parent, needs, key })
+        if (this.store.labelOf(got.id, LINEAR_ID) === li.id) made = got
+        else key = `linear:${li.id}:after:${got.id}` // the key's issue is another Linear issue's now
+      }
     } catch (err) {
       return { refused: `${li.identifier} isn't imported: ${whyOf(err)}` }
     }
-    for (const b of onBoard(li.blocks).filter((i) => i.status !== "done" && !i.needs.includes(made.id))) {
-      const no = await this.store.setNeeds(b.id, [...b.needs, made.id])
-      notes.push(no ? `${b.key} is blocked by it in Linear, but couldn't wait on it here: ${no}` : `${b.key} waits on it, as in Linear`)
-    }
+    if (!made) return { refused: `${li.identifier} isn't imported: each key it tried was taken by an issue tied to another Linear issue` }
+    notes.push(...(await this.blocksOnBoard(made, li)))
     const finished = await this.finishImport(made, li)
     if (finished !== null && typeof finished === "object") return { refused: `${li.identifier} is ${made.key}, but ${finished.refused}: importing it again finishes it` }
     if (finished) notes.unshift(finished)
-    if (o.withSubs) notes.push(...(await this.importSubs(li, o)))
-    else notes.push(...this.subsNote(li))
+    notes.push(...(o.withSubs ? await this.importSubs(li, o) : this.subsNote(li)))
     const now = this.store.find(made.id) ?? made
     const where = [STATUS_NAMES[now.status], ...(now.project ? [`project ${now.project}`] : []), ...(parent ? [`a sub-issue of ${parent.key}`] : []), ...(closed ? [`a follow-up of ${closed.key}`] : []), ...(needs.length ? [`waits on ${andList(needs.map((n) => this.store.keyOf(n)))}`] : [])]
     return { issue: now, made: true, text: [`made ${now.key} from ${li.identifier}: ${now.title} (${where.join(", ")})`, ...notes].join("\n") }
@@ -319,7 +328,8 @@ export class Actions {
   /** Ties an issue to a Linear issue by hand (`issue edit --linear`): reads it as an import does, sets
    *  its labels, and takes off `linear.gone` so the look asks for it again. Tied to another Linear
    *  issue before, the time read goes with it; then the comments so far come in as an import's do
-   *  (finishImport). Refused when another open issue is that Linear issue's already. */
+   *  (finishImport, keyed by this Linear issue, so the first one's event doesn't stand in for them).
+   *  Refused when another open issue is that Linear issue's already. */
   async linkLinear(issue: Issue, ref: string, linear: LinearReader): Promise<Outcome> {
     const li = await readLinear(linear, ref)
     if ("refused" in li) return li
@@ -342,19 +352,55 @@ export class Actions {
     return this.store.issues().filter((i) => this.store.labelOf(i.id, LINEAR_ID) === uuid)
   }
 
+  /** The board issues these Linear issues are (the newest of each, not canceled). */
+  private onBoard(uuids: string[]): Issue[] {
+    return uuids.flatMap((u) => this.linearIssues(u).filter((i) => i.status !== "canceled").slice(-1))
+  }
+
+  /** The IDs above an issue on the board: its parent, its parent's, and so on (a loop stops it). */
+  private ancestors(issue: Issue): string[] {
+    const out: string[] = []
+    for (let p = issue.parent ? this.store.find(issue.parent) : null; p && !out.includes(p.id) && p.id !== issue.id; p = p.parent ? this.store.find(p.parent) : null) out.push(p.id)
+    return out
+  }
+
+  /** What `li` blocks on the board waits on its import `issue`, as in Linear: not one that's done, nor
+   *  one under it (a sub-issue it would hold up for good, as a parent can't be Done before it). Done
+   *  again by an import that finishes a stopped one: one that waits on it already is left as it is.
+   *  What it did, a line each. */
+  private async blocksOnBoard(issue: Issue, li: LinearIssue): Promise<string[]> {
+    const out: string[] = []
+    for (const b of this.onBoard(li.blocks).filter((i) => i.id !== issue.id && i.status !== "done" && !i.needs.includes(issue.id))) {
+      if (this.ancestors(b).includes(issue.id)) {
+        out.push(`${b.key} is blocked by it in Linear, but is under it here: it doesn't wait on it, since a parent can't be Done before its sub-issues`)
+        continue
+      }
+      const no = await this.store.setNeeds(b.id, [...b.needs, issue.id])
+      out.push(no ? `${b.key} is blocked by it in Linear, but couldn't wait on it here: ${no}` : `${b.key} waits on it, as in Linear`)
+    }
+    return out
+  }
+
   /** Finishes an import: an issue with no `linear.at` gets the comments so far, as one event keyed
-   *  `linear:<its ID>:before`, then `linear.at`, the newest time read. When the key hands back an event
-   *  posted before (an import that stopped after it, with comments added since), `linear.at` is that
-   *  event's time at most, so the look brings what came after. Null when there was nothing to finish;
-   *  else what it did, or why it couldn't. */
+   *  `linear:<its ID>:<Linear's UUID>:before` (an issue tied to another Linear issue by hand gets that
+   *  one's own), then `linear.at`, the newest time read. When the key hands back an event posted before
+   *  (an import that stopped after it, with comments added since), `linear.at` is that event's time at
+   *  most, so the look brings what came after. Null when there was nothing to finish; else what it did,
+   *  or why it couldn't. */
   private async finishImport(issue: Issue, li: LinearIssue): Promise<string | null | { refused: string }> {
     if (this.store.labelOf(issue.id, LINEAR_AT)) return null
     let at = linearAt(li)
     const text = beforeText(li)
+    let said: string | null = null
     if (text) {
       try {
-        const m = await this.store.reply(issue.id, text, { [KIND]: KINDS.linear }, `linear:${issue.id}:before`)
-        if (m.text !== text && Date.parse(m.createdAt) < Date.parse(at)) at = m.createdAt
+        const m = await this.store.reply(issue.id, text, { [KIND]: KINDS.linear }, `linear:${issue.id}:${li.id}:before`)
+        const n = li.comments.length
+        if (m.text === text) said = `${n} comment${n === 1 ? "" : "s"} from Linear in its thread`
+        else {
+          said = "its comments from Linear were in its thread already; those since come with the look"
+          if (Date.parse(m.createdAt) < Date.parse(at)) at = m.createdAt
+        }
       } catch (err) {
         return { refused: `its comments from Linear didn't go in its thread: ${whyOf(err)}` }
       }
@@ -364,28 +410,32 @@ export class Actions {
     } catch (err) {
       return { refused: `couldn't note what was read from Linear: ${whyOf(err)}` }
     }
-    const n = li.comments.length
-    return n ? `${n} comment${n === 1 ? "" : "s"} from Linear in its thread` : null
+    return said
   }
 
   /** What an import says of the issue's Linear sub-issues: which, which are on the board, and that
-   *  --with-subs brings the rest. */
+   *  --with-subs brings the open ones not there yet. */
   private subsNote(li: LinearIssue): string[] {
     if (!li.children.length) return []
     const kids = li.children.map((k) => {
       const on = this.linearIssues(k.id).at(-1)
-      return `${k.identifier} ${k.title}${on ? ` (${on.key})` : ""}`
+      return `${k.identifier} ${k.title}${on ? ` (${on.key})` : closedInLinear(k) ? ` (${k.state!.name.toLowerCase() || "closed"} in Linear)` : ""}`
     })
-    const left = li.children.filter((k) => !this.linearIssues(k.id).length).length
-    return [`${li.identifier} has ${li.children.length} sub-issue${li.children.length === 1 ? "" : "s"} in Linear: ${kids.join("; ")}${left ? `; --with-subs imports ${left === li.children.length ? "them" : "the rest"} as its sub-issues` : ""}`]
+    const left = li.children.filter((k) => !this.linearIssues(k.id).length && !closedInLinear(k)).length
+    return [`${li.identifier} has ${li.children.length} sub-issue${li.children.length === 1 ? "" : "s"} in Linear: ${kids.join("; ")}${left ? `; --with-subs imports ${left === li.children.length ? "them" : "the open ones not here"} as its sub-issues` : ""}`]
   }
 
-  /** Imports each Linear sub-issue of `li` not on the board yet, as a board sub-issue of its import
-   *  (it finds its parent by `linear.id`); one level: theirs are listed. What each import said. */
+  /** Imports each open Linear sub-issue of `li` not on the board yet, as a board sub-issue of its
+   *  import (it finds its parent by `linear.id`); one level: theirs are listed. One done or canceled in
+   *  Linear is named, not imported. What each import said. */
   private async importSubs(li: LinearIssue, o: ImportOptions): Promise<string[]> {
     const out: string[] = []
     for (const k of li.children) {
       if (this.linearIssues(k.id).some((i) => i.status !== "done" && i.status !== "canceled")) continue
+      if (closedInLinear(k)) {
+        out.push(`${k.identifier} isn't imported: it's ${k.state!.name.toLowerCase() || "closed"} in Linear`)
+        continue
+      }
       const r = await this.importLinear(k.id, { ...o, parent: undefined, withSubs: false, yes: false })
       out.push("refused" in r ? `${k.identifier}: ${r.refused}` : "question" in r ? `${k.identifier} isn't imported: ${r.question.replace(/: make a follow-up of it\?$/, "")}` : r.text)
     }
@@ -806,11 +856,17 @@ export type Imported = { issue: Issue; made: boolean; text: string } | { questio
 /** The Linear issue `ref` names, or why it can't be read, as Jacob reads it. */
 async function readLinear(linear: LinearReader, ref: string): Promise<LinearIssue | { refused: string }> {
   try {
-    return await linear.issue(ref)
+    return await linear.issue(linearKeyOf(ref))
   } catch (err) {
     return { refused: err instanceof LinearError ? err.message : `couldn't read it from Linear: ${(err as Error).message}` }
   }
 }
+
+/** How many keys an import tries when each hands back an issue tied to another Linear issue since. */
+const KEY_TRIES = 5
+
+/** Whether a Linear issue is done or canceled there: --with-subs leaves it be. */
+const closedInLinear = (k: LinearIssueRef) => k.state?.type === "completed" || k.state?.type === "canceled"
 
 const STATUS_NAMES: Record<Status, string> = { backlog: "Backlog", todo: "Todo", progress: "In Progress", review: "In Review", done: "Done", canceled: "Canceled" }
 

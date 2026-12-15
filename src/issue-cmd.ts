@@ -33,7 +33,7 @@
 import type { Actions, Eyes, LinearReader } from "./actions"
 import { cwdFor, repoProblem, type Config } from "./config"
 import { tooLong } from "./field"
-import { asKey, asStatus, linearKeyOf, parseNeeds, parseOptions } from "./issue-args"
+import { asKey, asStatus, parseNeeds, parseOptions } from "./issue-args"
 import { andList, hisReview, inOrder, milestoneKey, milestoneRank, milestoneText, needsYou, NO_MILESTONE, passes, projectOf, repoOf, subIssues, type Issue, type Milestone, type MilestoneRow, type NeedsYou, type Status } from "./model"
 import type { Store } from "./store"
 import { threadMarkdown } from "./thread"
@@ -272,7 +272,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     const edited = Object.keys(changes).length || !linear ? await c.actions.edit(i, changes) : null
     if (edited && "refused" in edited) return no(edited.refused)
     if (!linear) return done(edited!.text)
-    const tied = await c.actions.linkLinear(c.store.find(i.id) ?? i, linearKeyOf(linear), c.linear!())
+    const tied = await c.actions.linkLinear(c.store.find(i.id) ?? i, linear, c.linear!())
     if ("refused" in tied) return no(edited ? `${edited.text}; but ${tied.refused}` : tied.refused)
     return done(edited ? `${edited.text}\n${tied.text}` : tied.text)
   }
@@ -410,7 +410,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
       if (typeof p === "string") return no(p)
       parent = p
     }
-    const r = await c.actions.importLinear(linearKeyOf(o.words[0]!), {
+    const r = await c.actions.importLinear(o.words[0]!, {
       linear: c.linear!(),
       config: c.config,
       status,

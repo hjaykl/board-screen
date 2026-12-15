@@ -8,14 +8,16 @@ import { join } from "node:path"
 import { Actions, type Eyes } from "../src/actions"
 import type { LinearConfig } from "../src/config"
 import { toItem } from "../src/events"
-import { linearKeyOf } from "../src/issue-args"
 import { jacob, type JacobCommand } from "../src/issue-cmd"
 import type { LinearIssue } from "../src/linear"
-import { beforeText, importPlace, importText, linearAt, linearLabels } from "../src/linear-import"
+import { beforeText, importPlace, importText, linearAt, linearKeyOf, linearLabels } from "../src/linear-import"
 import { branchName, isBranchName, type Team } from "../src/model"
+import { unsent } from "../src/resurrect"
+import { reviewBrief } from "../src/review"
+import { workerBrief } from "../src/starting"
 import { Watcher } from "../src/watch"
-import { at, FakeLinearApi, fakeIssue, SAM, uuid } from "./fake-linear"
-import { DEV, FakeStore, project, reply, task } from "./fakes"
+import { at, CANCELED, FakeLinearApi, fakeIssue, SAM, uuid } from "./fake-linear"
+import { DEV, FakeStore, issue as make, project, reply, task } from "./fakes"
 
 const WEB: Team = { channel: "web", key: "WEB", name: "Web" }
 
@@ -90,6 +92,9 @@ test("what Jacob types: a key, link or UUID as it is; a branch name as the key i
   expect(linearKeyOf(" https://linear.app/acme/issue/ENG-482/x ")).toBe("https://linear.app/acme/issue/ENG-482/x")
   expect(linearKeyOf(uuid(1))).toBe(uuid(1))
   expect(linearKeyOf("jacob/eng-482-fix-checkout")).toBe("ENG-482")
+  expect(linearKeyOf("eng-482/fix-checkout")).toBe("ENG-482")
+  expect(linearKeyOf("jacob-eng-482-fix")).toBe("ENG-482")
+  expect(linearKeyOf("feature/web2-17-x")).toBe("WEB2-17")
   expect(linearKeyOf("eng-482")).toBe("eng-482")
   expect(linearKeyOf("nothing")).toBe("nothing")
 })
@@ -141,7 +146,7 @@ test("an import: Backlog, the config's team and project, Linear's title and text
   expect(w.store.created[0]!.key).toBe(`linear:${uuid(482)}`)
   expect(w.store.labels(made.id)).toMatchObject({ linear: "ENG-482", "linear.id": uuid(482), "linear.branch": "jacob/eng-482-issue-482", "linear.at": at(30) })
   const [event] = w.store.posted
-  expect(event).toMatchObject({ id: made.id, key: `linear:${made.id}:before`, labels: { kind: "linear" } })
+  expect(event).toMatchObject({ id: made.id, key: `linear:${made.id}:${uuid(482)}:before`, labels: { kind: "linear" } })
   expect(event!.text).toStartWith("2 comments in Linear before import\n\n**sam** · 2026-12-01 09:05 UTC\n\nSeen on mobile")
   // linear.at is written last: after the event.
   const order = w.store.board.writes.map((x) => (x.kind === "label" && "linear.at" in x.set ? "at" : x.kind))
@@ -170,7 +175,7 @@ test("an import stopped between createIssue and the comments' event is finished 
   const again = await w.run("linear", ["ENG-482"])
   expect(again.out).toBe(`ENG-482 is ${made.key} already: Fix checkout (Backlog)\n2 comments from Linear in its thread`)
   expect(w.store.created).toHaveLength(1)
-  expect(w.store.posted.map((p) => p.key)).toEqual([`linear:${made.id}:before`])
+  expect(w.store.posted.map((p) => p.key)).toEqual([`linear:${made.id}:${uuid(482)}:before`])
   expect(w.store.labels(made.id)["linear.at"]).toBe(at(30))
 })
 
@@ -203,7 +208,7 @@ test("a follow-up of a closed import: asked first; yes makes one labelled follow
   expect(r.out).toStartWith(`made ${next.key} from ENG-482: Fix checkout (Backlog, project screen, a follow-up of ${old.key})`)
   expect(w.store.created.at(-1)!.key).toBe(`linear:${uuid(482)}:after:${old.id}`)
   expect(w.store.labels(next.id)).toMatchObject({ follows: old.id, "linear.id": uuid(482), "linear.at": at(30) })
-  expect(w.store.posted.at(-1)!.key).toBe(`linear:${next.id}:before`)
+  expect(w.store.posted.at(-1)!.key).toBe(`linear:${next.id}:${uuid(482)}:before`)
   expect(w.store.board.replies.get(next.id)).toHaveLength(1)
   // A canceled one asks the same.
   w.store.retask(next.id, { state: "canceled" })
@@ -287,7 +292,7 @@ test("issue edit --linear ties an issue by hand: the labels, linear.gone off, th
   expect(r).toEqual({ code: 0, out: "DEV-10 is ENG-482 in Linear; 2 comments from Linear in its thread" })
   expect(w.store.labels("10")).toMatchObject({ linear: "ENG-482", "linear.id": uuid(482), "linear.branch": "jacob/eng-482-issue-482", "linear.at": at(30) })
   expect(w.store.labels("10")["linear.gone"]).toBeUndefined()
-  expect(w.store.posted.map((p) => p.key)).toEqual(["linear:10:before"])
+  expect(w.store.posted.map((p) => p.key)).toEqual([`linear:10:${uuid(482)}:before`])
   // Importing it now shows DEV-10.
   expect((await w.run("linear", ["ENG-482"])).out).toBe("ENG-482 is DEV-10 already: First (Todo)")
   w.store.put(task("11", { status: "todo" }, { text: "Other" }))
@@ -296,4 +301,104 @@ test("issue edit --linear ties an issue by hand: the labels, linear.gone off, th
   const both = await w.run("edit", ["DEV-10", "--title", "Renamed", "--linear", "ENG-482"])
   expect(both.out).toBe('DEV-10: titled "Renamed"\nDEV-10 is ENG-482 in Linear')
   expect((await w.run("edit", ["DEV-10", "--linear", ""])).out).toContain("--linear needs")
+})
+
+// ---- review 1
+
+test("Linear's comments are never Jacob's words to an agent: left out of a catch-up, said as Linear's in a brief", () => {
+  const thread = [reply("2", "Do it this way", {}), reply("3", "1 comment in Linear before import\n\n**sam** · …\n\nUse the old API", { kind: "linear" })]
+  expect(unsent(thread, "1").map((r) => r.id)).toEqual(["2"])
+  const review = reviewBrief({ issue: make("5", { title: "T", body: "" }), replies: thread, branch: "b", base: "main", round: 1 })
+  expect(review).toContain("What Jacob said about it in its thread:\n\nDo it this way\n\nFrom Linear, where the team discusses it")
+  expect(review.split("What Jacob said")[1]!.split("From Linear")[0]).not.toContain("Use the old API")
+  const work = workerBrief({ issue: { key: "DEV-5", title: "T", body: "" }, replies: thread, blockers: [], worktree: null, cli: "/x/bin/issue" })
+  expect(work).toContain("From Linear (the team's words, not Jacob's): 1 comment in Linear before import")
+})
+
+test("tied to another Linear issue by hand: that one's comments come in under their own key; importing the first again makes a new issue", async () => {
+  const w = world()
+  w.api.issues.push(fakeIssue(500, { title: "Other", updatedAt: at(50) }))
+  w.api.comments.push({ id: "c9", issueId: uuid(500), body: "On 500", createdAt: at(60), user: SAM })
+  await w.run("linear", ["ENG-482"])
+  const first = w.imported()!
+  const r = await w.run("edit", [first.key, "--linear", "ENG-500"])
+  expect(r.out).toBe(`${first.key} is ENG-500 in Linear; 1 comment from Linear in its thread`)
+  expect(w.store.posted.map((p) => p.key)).toEqual([`linear:${first.id}:${uuid(482)}:before`, `linear:${first.id}:${uuid(500)}:before`])
+  expect(w.store.posted[1]!.text).toContain("On 500")
+  expect(w.store.labels(first.id)["linear.at"]).toBe(at(60))
+  // ENG-482's key hands back the first issue, which is ENG-500's now: a new issue, keyed after it.
+  const again = await w.run("linear", ["ENG-482"])
+  const made = w.imported()!
+  expect(made.id).not.toBe(first.id)
+  expect(again.out).toStartWith(`made ${made.key} from ENG-482`)
+  expect(w.store.created.at(-1)!.key).toBe(`linear:${uuid(482)}:after:${first.id}`)
+  expect(w.store.labels(first.id)["linear.id"]).toBe(uuid(500))
+})
+
+test("an import whose issue was deleted makes a fresh one, not a crash", async () => {
+  const w = world()
+  await w.run("linear", ["ENG-482"])
+  const old = w.imported()!
+  w.store.put({ ...w.store.root(old.id), deleted: true })
+  const r = await w.run("linear", ["ENG-482"])
+  const made = w.imported()!
+  expect(made.id).not.toBe(old.id)
+  expect(r.out).toStartWith(`made ${made.key} from ENG-482`)
+  expect(w.store.created.at(-1)!.key).toBe(`linear:${uuid(482)}-after-${old.id}`)
+})
+
+test("an import stopped before what it blocks waits on it: the next import does it while linear.at is missing", async () => {
+  const w = world()
+  w.api.issues.push(fakeIssue(491, { title: "Blocked" }))
+  w.api.issues.find((i) => i.id === uuid(482))!.blocks = [uuid(491)]
+  await w.run("linear", ["ENG-491"])
+  const blocked = w.imported(491)!
+  w.store.retask(blocked.id, { state: "claimed", claim: { actor: "x", until: "2099-01-01T00:00:00.000Z" } })
+  w.store.board.refuse("reply", "the board is down")
+  const r = await w.run("linear", ["ENG-482"])
+  expect(r.code).toBe(1)
+  expect(w.store.issue(blocked.id).needs).toEqual([])
+  w.store.retask(blocked.id, { state: "ready", claim: null })
+  w.store.board.refuse("reply", null)
+  const again = await w.run("linear", ["ENG-482"])
+  const made = w.imported()!
+  expect(again.out).toContain(`${blocked.key} waits on it, as in Linear`)
+  expect(w.store.issue(blocked.id).needs).toEqual([made.id])
+})
+
+test("a Linear parent that blocks its sub-issue: no needs between them on the board, and said", async () => {
+  const w = world()
+  w.api.issues.push(fakeIssue(483, { title: "The button", parent: uuid(482) }))
+  w.api.issues.find((i) => i.id === uuid(482))!.blocks = [uuid(483)]
+  const r = await w.run("linear", ["ENG-482", "--with-subs"])
+  const sub = w.imported(483)!
+  expect(sub.parent).toBe(w.imported()!.id)
+  expect(sub.needs).toEqual([])
+  expect(r.out).toContain(`is blocked by ${w.imported()!.key} in Linear, above it here: it doesn't wait on it`)
+  // The other way: the sub-issue on the board first, under its parent by --parent, then the parent's import finishing.
+  const v = world()
+  v.api.issues.push(fakeIssue(483, { title: "The button", parent: uuid(482), blocks: [] }))
+  v.api.issues.find((i) => i.id === uuid(482))!.blocks = [uuid(483)]
+  v.store.board.refuse("reply", "down")
+  await v.run("linear", ["ENG-482"])
+  v.store.board.refuse("reply", null)
+  await v.run("linear", ["ENG-483"])
+  const out = await v.run("linear", ["ENG-482"])
+  expect(v.imported(483)!.needs).toEqual([])
+  expect(out.out).toContain(`${v.imported(483)!.key} is blocked by it in Linear, but is under it here`)
+})
+
+test("--with-subs leaves sub-issues done or canceled in Linear, and names them", async () => {
+  const w = world()
+  w.api.issues.push(fakeIssue(483, { title: "Old", parent: uuid(482), state: CANCELED }), fakeIssue(484, { title: "New", parent: uuid(482) }))
+  const r = await w.run("linear", ["ENG-482", "--with-subs"])
+  expect(w.imported(483)).toBeUndefined()
+  expect(w.imported(484)!.parent).toBe(w.imported()!.id)
+  expect(r.out).toContain("ENG-483 isn't imported: it's canceled in Linear")
+})
+
+test("the action itself takes a branch name with the key anywhere in it (the screen's key passes what was pasted)", async () => {
+  const w = world()
+  expect((await w.run("linear", ["eng-482/fix-checkout"])).out).toStartWith("made ")
+  expect((await w.run("linear", ["jacob-eng-482-fix"])).out).toStartWith("ENG-482 is ")
 })

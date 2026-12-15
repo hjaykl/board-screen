@@ -10,6 +10,7 @@
 
 import { privateRule, type Private } from "./leak"
 import { andList, type Issue } from "./model"
+import { KINDS } from "./labels"
 
 export const MAX_AGENTS = 3
 
@@ -243,15 +244,16 @@ export function issueCommand(cli: string, env: Record<string, string> = {}): str
 
 /** An agent's brief: the issue, its thread so far, what its blockers did, where it works, and how
  *  it hands off. Where the repo is a team's (`private`: pull requests on, or `private: true`), it doesn't open with the board's key, which
- *  agents copied into commits and comments: it gives the title and the Linear key, and the rule. */
-export function workerBrief(p: { issue: Pick<Issue, "key" | "title" | "body">; replies: { who: string; text: string }[]; blockers: BlockerWork[]; worktree: { branch: string; base: string | null } | null; cli: string; private?: Private | null }): string {
+ *  agents copied into commits and comments: it gives the title and the Linear key, and the rule.
+ *  What came from Linear (kind=linear, DEV-13111) is said to be Linear's, never as Jacob's words. */
+export function workerBrief(p: { issue: Pick<Issue, "key" | "title" | "body">; replies: { who: string; text: string; kind?: string | null }[]; blockers: BlockerWork[]; worktree: { branch: string; base: string | null } | null; cli: string; private?: Private | null }): string {
   const wt = p.worktree
   const priv = p.private
   return [
     priv ? `You're working on: ${p.issue.title}${priv.linear ? ` (Linear ${priv.linear})` : ""}` : `You're working on ${p.issue.key}: ${p.issue.title}`,
     priv ? privateRule(priv.keys, priv.linear) : "",
     p.issue.body,
-    p.replies.length ? "The thread so far:\n" + p.replies.map((r) => `${r.who}: ${r.text}`).join("\n\n") : "",
+    p.replies.length ? "The thread so far:\n" + p.replies.map((r) => `${r.kind === KINDS.linear ? "From Linear (the team's words, not Jacob's)" : r.who}: ${r.text}`).join("\n\n") : "",
     blockersText(p.blockers),
     wt ? `This folder is your own git worktree, on branch ${wt.branch}${wt.base ? ` (from ${wt.base})` : ""}: commit your work there. Other agents work in other worktrees of the repo.` : "",
     "Test runs share a queue on this machine: one that prints `waiting for a test slot (…)` is queued behind the runs it names, not stuck, so let it wait, and don't pass `--timeout` by hand to get past a busy machine.",

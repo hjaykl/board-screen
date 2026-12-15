@@ -19,8 +19,10 @@ issue linear ENG-482 --with-subs
 
 `issue linear <key | link | branch> [--team DEV] [--project p] [--parent DEV-n] [--status
 backlog|todo] [--with-subs] [--yes]` (`src/issue-cmd.ts`), through `Actions.importLinear`
-(`src/actions.ts`), which the screen's key calls too (DEV-13114). It reads the issue first, so a
-Linear that can't be read (no key, no such issue, a key that can't see its team) changes nothing.
+(`src/actions.ts`), which the screen's key calls too (DEV-13114) with whatever was pasted: a Linear
+link, a UUID, a key, or anything with a key in it (`jacob/eng-482-fix-checkout`, `eng-482/fix`), the
+first key found (`linearKeyOf`). It reads the issue first, so a Linear that can't be read (no key, no
+such issue, a key that can't see its team) changes nothing.
 
 It makes a board issue (`src/linear-import.ts`):
 
@@ -35,10 +37,15 @@ It makes a board issue (`src/linear-import.ts`):
   team), `linear.branch=<Linear's suggested branch name>` (left off when git wouldn't take it as a
   branch). The table is in [board.md](board.md).
 - **One write**: a single `createIssue` with the idempotency key `linear:<uuid>`, so a crash between
-  reading Linear and the board can't make two.
+  reading Linear and the board can't make two. The board hands back what a key first made for good:
+  an issue deleted since is made afresh under `linear:<uuid>-after-<its ID>`, and one tied to another
+  Linear issue since (`issue edit --linear`) under `linear:<uuid>:after:<its ID>`.
+- **What it blocks**: then the issues it blocks on the board wait on it (below).
 - **The discussion so far**: then the issue's comments, as one event in its thread, `◇ 4 comments in
   Linear before import`, each comment (oldest first, who and when) folded under it, cut to fit with
-  `…` and the link; keyed `linear:<board issue ID>:before`. None with no comments.
+  `…` and the link; keyed `linear:<board issue ID>:<uuid>:before`. None with no comments. They are
+  the team's words, not Jacob's: a resurrected agent's catch-up leaves them out, and a worker's or
+  reviewer's brief says them as Linear's, so nothing from Linear reaches an agent as his.
 - **Then `linear.at`**, last: the newest time the import read (the issue's `updatedAt`, or its newest
   comment's `createdAt`). The look (DEV-13125) takes what's newer as new.
 
@@ -50,7 +57,8 @@ thread about the same Linear issue.
 
 - **An open board issue labelled `linear.id=<uuid>`** is shown, not made again: `ENG-482 is DEV-40
   already`. If it has no `linear.at` (an import that stopped before its comments), the import finishes
-  it first: the comments' event, keyed, then `linear.at`. When that key hands back an event posted
+  it first: what it blocks waits on it, the comments' event, keyed, then `linear.at` (each harmless
+  twice). When that key hands back an event posted
   before the stop, `linear.at` is that event's time at most, so comments made since come with the look.
 - **A Done or canceled one** is a question: `ENG-482 was imported as DEV-40, which is done: make a
   follow-up of it?`; `--yes` answers yes. A board issue can't reopen, so it is a new issue labelled
@@ -65,11 +73,14 @@ thread about the same Linear issue.
 - **One whose parent isn't** is an issue of its own, its description naming the parent (`A sub-issue
   of ENG-480 in Linear: …`).
 - **An issue with sub-issues** lists them (and which are on the board already); `--with-subs` imports
-  those that aren't as its board sub-issues. One level: theirs are listed in turn.
+  those that aren't as its board sub-issues, but not one done or canceled in Linear, which it names.
+  One level: theirs are listed in turn.
 - **Blocked by**: a Linear `blocks` relation between issues both on the board becomes `needs`, at
   import only: the new issue waits on its blockers there, and what it blocks there waits on it (when
-  the board takes it: a claimed task's needs can't change, and the output says so). Linear's relations
-  change freely afterwards and aren't followed.
+  the board takes it: a claimed task's needs can't change, and the output says so). Never between an
+  issue and one above it on the board (its parent, its parent's): a parent can't be Done while its
+  sub-issue is open, so a sub-issue waiting on it would wait for ever; the output says it's left out.
+  Linear's relations change freely afterwards and aren't followed.
 
 A Linear project, or an issue that is really a project here, is Jacob's to make by hand
 ([the proposal](proposals/linear.md#3-how-a-linear-issue-maps-to-a-board-level)).
@@ -79,7 +90,8 @@ A Linear project, or an issue that is really a project here, is Jacob's to make 
 `issue edit DEV-n --linear ENG-482` ties an existing issue to a Linear issue: it reads it as an import
 does, sets `linear`, `linear.id` and `linear.branch`, takes off `linear.gone`, and brings the
 comments so far as an import's do (then `linear.at`). Tied to another Linear issue before, its
-`linear.at` goes first. Refused when another open issue has that Linear issue already.
+`linear.at` goes first, and the new one's comments come in under their own key (it names the Linear
+UUID), not the first one's event. Refused when another open issue has that Linear issue already.
 
 ## The branch
 

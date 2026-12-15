@@ -82,9 +82,11 @@ export function isShell(fg: { name?: string; argv0?: string } | null | undefined
 export const inPane = (dir: string, line: string) => `\x15cd ${quote(dir)} && ${line}\r`
 
 /** Jacob's replies the agent never got: after `upto` (the last it has), else, for an agent started
- *  before the board kept that, after its own last reply. His approval isn't a message to it. */
+ *  before the board kept that, after its own last reply. His approval isn't a message to it, and
+ *  what came from Linear (kind=linear) isn't his words: nothing from Linear reaches an agent without
+ *  his go (DEV-13111). */
 export function unsent(replies: Reply[], upto: string | null): Reply[] {
-  const mine = (r: Reply) => !r.agent && r.kind !== KINDS.approval && r.text.trim() !== "Approved."
+  const mine = (r: Reply) => !r.agent && r.kind !== KINDS.approval && r.kind !== KINDS.linear && r.text.trim() !== "Approved."
   if (upto !== null) return replies.filter((r) => mine(r) && Number(r.id) > Number(upto))
   const last = replies.findLastIndex((r) => r.agent)
   return replies.slice(last + 1).filter(mine)

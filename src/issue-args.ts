@@ -88,15 +88,6 @@ export function parseOptions(args: string[], valued: readonly string[], flags: r
   return { words, opts, on }
 }
 
-/** What `issue linear` passes Linear for what Jacob typed: a key, link or UUID as it is; a branch
- *  name (Linear's `jacob/eng-482-fix-it`) as the key in it, ENG-482. src/linear.ts says when it's none. */
-export function linearKeyOf(ref: string): string {
-  const s = ref.trim()
-  if (/^https?:\/\//.test(s) || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(s) || /^[A-Za-z][A-Za-z0-9]*-\d+$/.test(s)) return s
-  const key = s.split("/").at(-1)!.match(/^([A-Za-z][A-Za-z0-9]*)-(\d+)(?:-|$)/)
-  return key ? `${key[1]!.toUpperCase()}-${key[2]}` : s
-}
-
 /** An issue key as typed (`DEV-12`, `dev-12`, `#12`, `12`), as the store finds it: `DEV-12` or `12`. */
 export const asKey = (k: string) => k.trim().replace(/^#/, "").toUpperCase()
 

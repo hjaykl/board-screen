@@ -10,6 +10,12 @@
 // What a value may hold is here too (labelText, labelFits): the board refuses one over 256 characters
 // or with a line break, so text from elsewhere is made to fit where it becomes a label (DEV-11367).
 //
+// Every feature adds to this file, so a new name goes where its name puts it, not at the end
+// (DEV-15399): in each section the constants are in name order, each under a comment of its own (those
+// that share one stay together, placed by the first), and a list has one entry a line, in name order.
+// Case doesn't count, as in the imports. Where an order means something, its comment says so.
+// test/labels.test.ts checks the constants and KINDS, and says where one that's out of place goes.
+//
 // Pure, and imported by the runner and the screen alike, so it imports nothing.
 
 // ---- an issue's labels

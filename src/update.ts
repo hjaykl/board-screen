@@ -168,15 +168,16 @@ export class SelfUpdate {
     }
   }
 
-  /** Whether the change from..to touches what the runner loads; a commit git doesn't know counts as
-   *  a change. */
-  private async touches(from: string, to: string): Promise<boolean> {
+  /** Whether the change from..to touches what the runner loads. A git error throws (check() skips the
+   *  look), unless `unknownIsChange`: for a failed try's commit, which git may not know, it counts as a
+   *  change. */
+  private async touches(from: string, to: string, unknownIsChange = false): Promise<boolean> {
     const key = `${from}..${to}`
-    let t = this.checked.get(key)
-    if (t === undefined) {
-      t = await changedFiles(this.o.code, from, to).then(touchesRunner, () => true)
-      this.checked.set(key, t)
-    }
+    const seen = this.checked.get(key)
+    if (seen !== undefined) return seen
+    const files = changedFiles(this.o.code, from, to)
+    const t = await (unknownIsChange ? files.then(touchesRunner, () => true) : files.then(touchesRunner))
+    this.checked.set(key, t)
     return t
   }
 
@@ -209,7 +210,7 @@ export class SelfUpdate {
     }
     // Tried and failed: not again, nor when main differs from that commit only in what the runner
     // doesn't load (it would fail the same way, DEV-10114). A later runner change is tried.
-    if (last?.phase === "failed" && (last.to === main || !(await this.touches(last.to, main)))) return
+    if (last?.phase === "failed" && (last.to === main || !(await this.touches(last.to, main, true)))) return
     const short = main.slice(0, 7)
     this.o.log(`main moved to ${short}, which changes the runner: moving to it`)
     let next: string

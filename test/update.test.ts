@@ -3,7 +3,7 @@
 // when it doesn't.
 import { expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
 import { checkoutAt, pin, pinned, prepareNext, slots } from "../src/checkout"
@@ -350,6 +350,33 @@ test("a runner holding the lock, outside a hand-over, moves a link left on the o
   await u.check()
   expect(pinned(dir)).toBe(b)
   unlock(dir)
+})
+
+test("a failed try on a commit git doesn't know counts as a change: the runner change on main is tried (DEV-11079)", async () => {
+  const { r, dir, a } = await setUp()
+  commit(r, "src/runner.ts", "DEV-20: runner change")
+  writeUpdate({ to: "0123456789abcdef0123456789abcdef01234567", from: "x", phase: "failed", at: Date.now(), old: 1, oldBlock: null, error: "boom" }, dir)
+  const { r: runner } = fakeRunner()
+  let prepared = 0
+  const u = new SelfUpdate(runner, { code: a, dir, log: () => {}, prepare: async () => { prepared++; throw new Error("no slot") }, start: async () => null, trial: fast })
+  await u.check()
+  expect(prepared).toBe(1)
+})
+
+test("git failing to diff what the runner runs against main skips the look; it doesn't start a move (DEV-11079)", async () => {
+  const { r, dir, a } = await setUp()
+  const sha = commit(r, "src/runner.ts", "DEV-21: runner change")
+  // The new commit's src tree goes missing: git still knows main is ahead, but can't diff it.
+  const tree = git(r, "rev-parse", `${sha}:src`)
+  rmSync(join(r, ".git/objects", tree.slice(0, 2), tree.slice(2)))
+  const { r: runner, calls } = fakeRunner()
+  const logs: string[] = []
+  let prepared = 0
+  const u = new SelfUpdate(runner, { code: a, dir, log: (l) => logs.push(l), prepare: async () => (prepared++, a), start: async () => null, trial: fast })
+  await u.check()
+  expect(prepared).toBe(0)
+  expect(calls).toEqual([])
+  expect(logs.some((l) => l.startsWith("couldn't look for a new version"))).toBe(true)
 })
 
 test("a failed move leaves Needs you once main no longer changes the runner past what it runs; a docs-only merge on top doesn't retry it (DEV-10114)", async () => {

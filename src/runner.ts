@@ -119,7 +119,7 @@ export class Runner {
     const issue = keys.map((k) => this.c.store.find(k)).find((i): i is Issue => !!i)
     this.c.fail(`the runner didn't move to ${to.slice(0, 7)}: ${why}`)
     if (!issue) return null
-    const text = `**The runner didn't move to ${to.slice(0, 7)}**, which this merge brought: ${why}. The old version is still running, so nothing stopped; it tries again when main next moves, or on \`issue runner restart\`.`
+    const text = `**The runner didn't move to ${to.slice(0, 7)}**, which this merge brought: ${why}. The old version is still running, so nothing stopped; it tries again when main next changes the runner, or on \`issue runner restart\`.`
     return (await this.c.note(issue, text, { author: "runner", kind: "update-failed" }, `update-failed:${to}`)) ? issue.key : null
   }
 

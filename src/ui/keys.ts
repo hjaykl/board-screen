@@ -81,6 +81,7 @@ export const KEYS = [
       { id: "home.new", label: "c", does: "new issue", hint: "c new issue", keys: { c: "newIssue" } },
       { id: "todo.done", label: "x", does: "on a to-do: finish it, with a note if you like (an issue waiting on it is told)", hint: "x done", keys: { x: "finishTodo" } },
       { id: "todo.all", label: "T", does: "all your to-dos, or only the first 5", hint: "T all to-dos", keys: { T: "allTodos" } },
+      { label: "u", does: "on a project: the keeper writes its update now (it's posted in the project's thread)", keys: { u: "keeper" } },
       { label: "a A B gd …", does: "on a Needs-you row: every key of an issue, below" },
     ],
   },
@@ -104,6 +105,7 @@ export const KEYS = [
       { id: "board.new", label: "c", does: "new issue (in the Backlog tab, a backlog issue)", hint: ({ split }) => (split ? null : "c new"), keys: { c: "newIssue" } },
       { id: "fold", label: "zo zc za", does: "open, close, toggle a parent's sub-issues", hint: "za fold", keys: { zo: "foldOpen", zc: "foldClose", za: "foldToggle" } },
       { label: "zR zM", does: "open all, close all", keys: { zR: "foldAll", zM: "foldNone" } },
+      { label: "u", does: "in a project's view: the keeper writes its update now", keys: { u: "keeper" } },
     ],
   },
   {

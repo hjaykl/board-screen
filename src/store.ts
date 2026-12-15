@@ -71,11 +71,7 @@ export class Store {
         if (!m || !channels.has(m.channel)) continue
         if (m.re === null) newest(this.roots, [m])
         else {
-          const root = this.roots.get(m.re)
-          if (root?.labels?.[KIND] === KINDS.project) {
-            const had = this.lastReply.get(m.re)
-            if (!had || had.createdAt <= m.createdAt) this.lastReply.set(m.re, m)
-          }
+          this.heard(m)
           const open = this.threads.get(m.re)
           if (open) newest(open, [m])
         }
@@ -249,9 +245,18 @@ export class Store {
 
   // ---- writes. Each takes the board's answer straight away rather than waiting for the feed.
 
+  /** A reply in a project's thread is its latest, if it is: the line Home shows (DEV-100: a reply
+   *  this store posts too, the keeper's update, so the runner's next look sees it without the feed). */
+  private heard(m: MessageView) {
+    if (m.re === null || this.roots.get(m.re)?.labels?.[KIND] !== KINDS.project) return
+    const had = this.lastReply.get(m.re)
+    if (!had || had.createdAt <= m.createdAt) this.lastReply.set(m.re, m)
+  }
+
   private take(m: MessageView) {
     if (m.re === null) newest(this.roots, [m])
     else {
+      this.heard(m)
       const open = this.threads.get(m.re)
       if (open) newest(open, [m])
     }

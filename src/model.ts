@@ -12,7 +12,7 @@ import type { MessageView } from "@vercel/board"
 import type { Profile } from "./agents"
 import { answered } from "./leftover"
 import { asKind, type Stuck } from "./stuck"
-import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, MERGE, PARENT, PROJECT, REPO, REVIEW, REVIEW_DUE, REVIEWS_OLD, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TURN, VERDICT, WAITING, WAITING_AT } from "./labels"
+import { AGENT, APPROVED, APPROVED_AT, AUTHOR, BACK, BRANCH, DONE_AT, KIND, KINDS, LEFTOVER, LEFTOVER_AT, MERGE, PARENT, PROJECT, REPO, REVIEW, REVIEW_DUE, REVIEWS_OLD, ROUND, STATUS, STATUSES, STUCK, STUCK_AT, STUCK_MSG, TURN, VERDICT, WAITING, WAITING_AT } from "./labels"
 
 export type Status = (typeof STATUSES)[number]
 // The board columns, in order. Backlog and canceled are out of sight on the board.
@@ -46,6 +46,7 @@ export type Issue = {
   approved: string | null // when Jacob approved it, while that stands (labels approved, approved.at; src/approval.ts)
   stuck: Stuck | null // its agent stopped making progress, and why (labels stuck, stuck.at, stuck.msg; src/stuck.ts)
   turnAt: string | null // when its agent's open turn started (label turn.at)
+  doneAt: string | null // when the runner completed its task, Done (label done.at, DEV-100): none before that label
   needs: string[] // the task IDs its task waits for (blocked by), done or not
   blockedBy: string[] // those that haven't completed: none unless the board says it's waiting (the store refines it)
   createdAt: string
@@ -106,6 +107,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     approved: l[APPROVED] ? (l[APPROVED_AT] ?? m.createdAt) : null,
     stuck: asKind(l[STUCK] ?? null) ? { kind: asKind(l[STUCK]!)!, at: l[STUCK_AT] ?? m.createdAt, msg: l[STUCK_MSG] ?? null } : null,
     turnAt: l[TURN] ?? null,
+    doneAt: l[DONE_AT] ?? null,
     needs: m.task.needs ?? [],
     blockedBy: m.task.state === "waiting" ? (m.task.needs ?? []) : [],
     createdAt: m.createdAt,
@@ -178,13 +180,24 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
   return out.sort((a, b) => a.since.localeCompare(b.since))
 }
 
-export type ProjectRow = { project: Project; done: number; total: number; youCount: number; working: number }
+/** `stale`: its update is over a day old and issues have landed since (DEV-100): Home dims it. */
+export type ProjectRow = { project: Project; done: number; total: number; youCount: number; working: number; stale: boolean }
+
+/** How old an update may get, while issues land after it, before Home calls it stale (DEV-100). */
+export const STALE_AFTER = 24 * 3600_000
+
+/** Whether a project's update is stale: older than STALE_AFTER, and an issue of the project has
+ *  landed (done.at) since it was written. One with no update isn't: Home says there's none. */
+export function staleUpdate(updateAt: string | null, doneAts: (string | null)[], now: number): boolean {
+  if (!updateAt || now - Date.parse(updateAt) <= STALE_AFTER) return false
+  return doneAts.some((d) => d !== null && d > updateAt)
+}
 
 /** The home view's projects: counted from their issues. Progress counts the top-level ones (a
  *  parent by its sub-issues' column, columnOf); the marks count sub-issues too, a sub-issue with
  *  no project of its own being its parent's (DEV-10063), so a sub-issue that waits for Jacob or has
  *  an agent at work shows on its project's row. Projects with nothing open drop out. */
-export function projectRows(projects: Project[], issues: Issue[], working: Set<string>, blocked: Map<string, { msg: string; since: string }> = new Map()): ProjectRow[] {
+export function projectRows(projects: Project[], issues: Issue[], working: Set<string>, blocked: Map<string, { msg: string; since: string }> = new Map(), now = Date.now()): ProjectRow[] {
   const byId = new Map(issues.map((i) => [i.id, i]))
   const kids = subIssues(issues)
   const isKid = new Set([...kids.values()].flat().map((k) => k.id))
@@ -198,6 +211,7 @@ export function projectRows(projects: Project[], issues: Issue[], working: Set<s
         total: mine.length,
         youCount: needsYou(all, blocked).length,
         working: all.filter((i) => working.has(i.id)).length,
+        stale: staleUpdate(project.updateAt, all.map((i) => i.doneAt), now),
       }
     })
     .filter((r) => r.total > r.done)

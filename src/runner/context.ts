@@ -60,7 +60,7 @@ export type RunnerDeps = {
 
 export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({ pane: null, listAgents, paneExists, spawn, answer, closeTab, resume, foreground, typeInto, focusBlock, deliver, waits: WAITS, dotfiles: () => missingFromDotfiles(dotfilesProbe()), github: deps.github ?? new GitHub(), ...deps })
 
-export type RunnerConfig = Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks"> & Partial<Pick<Config, "log" | "testSlots" | "branchPrefix">>
+export type RunnerConfig = Pick<Config, "profiles" | "reviewer" | "repos" | "cwd" | "hooks"> & Partial<Pick<Config, "log" | "testSlots" | "branchPrefix" | "keeper">>
 
 // What agents are told to run to hand off: by the link to the runner's own checkout when it runs from
 // there (DEV-1071), so a brief stays right after the runner moves to a new version. A runner with a
@@ -116,6 +116,7 @@ export class Ctx {
   catchUps = new Map<string, number>()
   sends = new Map<string, Promise<void>>() // the last message queued per agent pane: one at a time there
   messageTurns = new Map<string, Opened>() // the turn of the last message on its way, per issue: a failed one before it hands on what it gives back (DEV-12333)
+  keeperStarts = new Map<string, Promise<void>>() // project keepers being started, by the project's slug (src/runner/keeper.ts)
   logExport: Promise<void> | null = null // the daily log's export under way (src/runner/log-export.ts)
   logExported: string | null = null // the day whose nightly export ran
   logExportAt: number | null = null // no export before then (ms): set by the first look, and after a failed one

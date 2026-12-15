@@ -1,6 +1,6 @@
 // Jacob's actions (DEV-10480, out of src/watch.ts): assign, move, what an issue waits on, a new
 // issue, edit, cancel, approve, message, ask for changes, ask for a review, resurrect, a /command, go
-// to an agent's tab, open the diff. Each writes his own change to the board and, for anything that
+// to an agent's tab, open the diff, ask the keeper for a project's update. Each writes his own change to the board and, for anything that
 // touches an agent, queues a request the runner does (src/requests.ts). The screen's keys call them,
 // and so does `issue` (src/issue-cmd.ts, DEV-334), so a change made from a shell is the same change
 // as the key's: a move to Done completes the task and clears up, as `>` does. What they need to know
@@ -22,7 +22,7 @@ import type { Store } from "./store"
 import { todoDoneText, todoWaiters, type Todo } from "./todos"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
-import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, TODO_DONE, KIND, KINDS, PARENT, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KEEPER_BLOCK, TODO_DONE, KIND, KINDS, PARENT, PROJECT, REPO, RESUME, REVIEW, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
 
 /** What Actions asks of whoever watches the agents' panes, and where it says what went wrong: the
  *  screen's Watcher (src/watch.ts), or `issue`'s one look (src/issue-main.ts), which prints it. */
@@ -505,6 +505,17 @@ export class Actions {
     }
     enqueue({ kind: "command", issue: issue.id, text })
     return true
+  }
+
+  /** Asks the project keeper for the project's update now (`u`, `issue keeper`, DEV-100): queued, the
+   *  runner starts it, whatever the hour since its last run. Refused while one writes it already. */
+  keeper(slug: string): Outcome {
+    const project = this.store.projects().find((p) => p.slug === slug)
+    if (!project) return { refused: `no project ${slug} on the board` }
+    const block = this.store.labelOf(project.id, KEEPER_BLOCK)
+    if (block && this.watcher.listed(block)) return { refused: `the keeper is already writing ${project.name}'s update` }
+    enqueue({ kind: "keeper", issue: project.id, project: slug })
+    return { text: `asked the keeper for ${project.name}'s update: it's posted in the project's thread` }
   }
 
   async goTo(issue: Issue) {

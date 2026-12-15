@@ -231,8 +231,9 @@ test("R with nothing to review, or on an issue that isn't being worked on, start
     enqueue({ kind: "review", issue: "9", repo: r.dir }, dir)
     await runner.tick()
     expect(calls.spawn).toHaveLength(0)
-    expect(store.dev9).toEqual(before)
-    expect([store.labelled, store.posted]).toEqual([[], []])
+    // A Done one's task completes, labelled with when (done.at, DEV-100): nothing else is written.
+    expect(store.dev9).toEqual(status === "done" ? { ...before, "done.at": expect.any(String) } : before)
+    expect([store.labelled.filter((w) => !("done.at" in w.set)), store.posted]).toEqual([[], []])
     return readStatus(dir)?.error
   }
   expect(await ask("progress", { branch: "issue-9" })).toContain("DEV-9 has nothing to review yet (no commits on issue-9 that aren't on main)")

@@ -1,0 +1,132 @@
+// The project keeper, step 1 (DEV-100; board-design brief: "The project keeper", 2026-12-14): an
+// agent that keeps a project's update current. Home's line for a project is its thread's latest reply,
+// and nobody wrote one: board-screen's said "First slice works…" for a day and about 120 issues.
+//
+// The runner (src/runner/keeper.ts) starts the keeper, a profile like the reviewer (the config's
+// `keeper`), as a short turn in a tab of its own with no worktree, briefed with the project as the board
+// has it. Its final reply is the update: the runner posts it in the project's thread (author=keeper,
+// kind=update, keyed by the run) and closes its tab. In this step it writes the update and nothing else:
+// it starts no work, moves nothing and edits no issue (agreed 2026-12-14). It runs:
+//   - after issues of the project land or move to Done (their done.at), once a burst has gone quiet
+//     (KEEPER_QUIET without another), and at most once every KEEPER_EVERY;
+//   - when Jacob asks (`u` on a project, `issue keeper <project>`), whenever no keeper is writing.
+// It isn't an issue's agent, so it doesn't count against the project's `agents` limit.
+//
+// On the project's root: keeper.block (its pane, while it writes) and keeper.at (when its last run
+// started, kept after it). Pure: the rule, the facts and the brief; the runner acts on them.
+
+import { columnOf, needsYou, projectOf, subIssues, type Issue, type Project, type Reply } from "./model"
+import { KINDS } from "./labels"
+
+/** How long after the last landing of a burst the keeper waits, so a burst gets one run. */
+export const KEEPER_QUIET = 10 * 60_000
+/** The least time between two of a project's runs that weren't asked for. */
+export const KEEPER_EVERY = 3600_000
+/** How long a run may take before the runner gives up on it and closes its tab: a short turn. */
+export const KEEPER_LIMIT = 30 * 60_000
+
+/** What the keeper's last update covered up to: when its last run started (it was briefed then), else
+ *  the project's latest reply (an update written by hand, before there was a keeper). */
+export const keeperSince = (lastRun: string | null, updateAt: string | null) => lastRun ?? updateAt
+
+/** Whether a project's keeper should run now, unasked: an issue of the project landed since its last
+ *  update, the last landing was KEEPER_QUIET ago (so a burst of landings gets one run), its last run
+ *  was KEEPER_EVERY ago, and none is writing now. `doneAts`: its issues' done.at labels. */
+export function keeperDue(o: { lastRun: string | null; updateAt: string | null; doneAts: (string | null)[]; running: boolean; now: number }): boolean {
+  if (o.running) return false
+  const since = keeperSince(o.lastRun, o.updateAt)
+  const landed = o.doneAts.filter((d): d is string => d !== null && (since === null || d > since))
+  if (!landed.length) return false
+  const last = Math.max(...landed.map((d) => Date.parse(d)))
+  if (o.now - last < KEEPER_QUIET) return false
+  return o.lastRun === null || o.now - Date.parse(o.lastRun) >= KEEPER_EVERY
+}
+
+type Line = { key: string; title: string; at?: string }
+
+/** The project as the keeper is briefed with it, counted from its issues (never by the agent):
+ *  progress as Home counts it (top-level issues, a parent by its sub-issues), what landed since its
+ *  last update, what's in flight and with whom, what waits on Jacob, and what starts next. */
+export type KeeperFacts = {
+  done: number
+  total: number
+  since: string | null
+  landed: Line[]
+  inFlight: (Line & { where: string })[]
+  waiting: (Line & { why: string })[]
+  next: Line[]
+  todo: number
+  backlog: number
+}
+
+const LIST_MAX = 15
+
+const WHERE: Record<string, string> = { agent: "agent review", you: "your review", pr: "its pull request", handoff: "landing" }
+const WHY: Record<string, string> = { reply: "its agent asked you something", review: "your review", question: "a question in its tab", stuck: "its agent is stuck", answer: "an answer to read", leftover: "not cleared up" }
+
+/** The facts for project `slug` from every issue on the board. `since`: what its last update covered
+ *  (keeperSince). */
+export function keeperFacts(slug: string, issues: Issue[], since: string | null): KeeperFacts {
+  const byId = new Map(issues.map((i) => [i.id, i]))
+  const kids = subIssues(issues)
+  const isKid = new Set([...kids.values()].flat().map((k) => k.id))
+  const all = issues.filter((i) => i.status !== "canceled" && projectOf(i, byId) === slug)
+  const top = all.filter((i) => !isKid.has(i.id))
+  const line = (i: Issue): Line => ({ key: i.key, title: i.title })
+  const landed = all
+    .filter((i) => i.status === "done" && i.doneAt !== null && (since === null || i.doneAt > since))
+    .sort((a, b) => b.doneAt!.localeCompare(a.doneAt!))
+    .map((i) => ({ ...line(i), at: i.doneAt! }))
+  const todo = all.filter((i) => i.status === "todo")
+  return {
+    done: top.filter((i) => columnOf(i, kids) === "done").length,
+    total: top.length,
+    since,
+    landed,
+    inFlight: all.filter((i) => i.status === "progress" || i.status === "review").map((i) => ({ ...line(i), where: i.status === "progress" ? "In Progress" : `In Review, ${WHERE[i.review ?? "you"] ?? "your review"}` })),
+    waiting: needsYou(all).map((n) => ({ ...line(n.issue), why: WHY[n.kind] ?? n.kind })),
+    next: todo.filter((i) => !i.blockedBy.length).map(line),
+    todo: todo.length,
+    backlog: all.filter((i) => i.status === "backlog").length,
+  }
+}
+
+const list = <T extends Line>(xs: T[], say: (x: T) => string) => (xs.length ? [...xs.slice(0, LIST_MAX).map((x) => `  - ${say(x)}`), ...(xs.length > LIST_MAX ? [`  - and ${xs.length - LIST_MAX} more`] : [])].join("\n") : "  - none")
+
+/** The keeper's brief: its job and limits, the project counted from its issues, its thread's last
+ *  update and recent replies, and the shape of the update. `cli`: the `issue` command, for reading. */
+export function keeperBrief(o: { project: Project; facts: KeeperFacts; replies: Reply[]; cli: string }): string {
+  const f = o.facts
+  const p = o.project
+  const last = o.replies.findLast((r) => r.kind === KINDS.update) ?? null
+  const recent = o.replies.filter((r) => r !== last).slice(-5)
+  return [
+    `You're the project keeper for ${p.name} (project ${p.slug}). Your one job: write the project's update. The runner posts your final message as it is in the project's thread, and its first line is what Jacob's Home shows for the project.`,
+    `Your limits: you write the update and nothing else. Don't change the board: no \`issue move\`, \`reply\`, \`new\`, \`edit\`, \`assign\`, \`needs\`, \`cancel\`, \`send\`, \`resurrect\` or \`log\`. Don't edit, commit, stash or check out anything in this folder, and start no agent. Reading is fine: \`${o.cli} show DEV-n\` prints an issue's thread with its hand-off, \`${o.cli} list --project ${p.slug} --all\` its issues, and \`git log\` here what landed.`,
+    [
+      "The project as the board has it now, counted by the runner. Use these numbers and keys as they are; never count or make up your own:",
+      `- Progress: ${f.done}/${f.total} done (top-level issues; a parent counts by its sub-issues)`,
+      `- Landed since the last update${f.since ? ` (${f.since.slice(0, 16).replace("T", " ")} UTC)` : ""}:\n${list(f.landed, (x) => `${x.key} ${x.title}`)}`,
+      `- In flight:\n${list(f.inFlight, (x) => `${x.key} ${x.title} · ${x.where}`)}`,
+      `- Waiting on Jacob:\n${list(f.waiting, (x) => `${x.key} ${x.title} · ${x.why}`)}`,
+      `- Todo: ${f.todo}; next to start, oldest first:\n${list(f.next, (x) => `${x.key} ${x.title}`)}`,
+      `- Backlog: ${f.backlog}`,
+    ].join("\n"),
+    last ? `The last update in the project's thread (${last.at.slice(0, 10)}, by ${last.who}):\n\n${last.text}` : "The project has no update yet.",
+    recent.length ? "Lately in the project's thread:\n\n" + recent.map((r) => `${r.who} (${r.at.slice(0, 10)}): ${r.text.slice(0, 600)}`).join("\n\n") : "",
+    [
+      "Write the update in Jacob's plain style: short sentences, plain words, issue keys rather than links, no headings with #, no emoji, no praise or filler. Under 20 lines. Its shape:",
+      "",
+      "One first line that stands alone on Home: where the project is now, in a sentence (no key, no count).",
+      "",
+      "**Built**: what landed since the last update, one line each, things that belong together on one line.",
+      "**In flight**: what's being worked on or reviewed, and by whom where it matters.",
+      "**Next**: what starts next from Todo.",
+      "**Waiting on you**: what needs Jacob, by key. Say \"Nothing.\" under any heading with nothing in it.",
+      "",
+      "Your final message is the update itself: nothing before or after it.",
+    ].join("\n"),
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+}

@@ -10,7 +10,7 @@ import type { Config } from "../src/config"
 import { copiedNote, MSG, MSG_HEAD, selectionText, tidy, TITLE } from "../src/ui/copy"
 import { FakeStore, message, project, task } from "./fakes"
 
-const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null }, testSlots: 3 }
+const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", keeper: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null }, testSlots: 3 }
 
 const LONG = "Empty states for every view, and this line is long enough that it has to wrap across the width of the pane at sixty."
 

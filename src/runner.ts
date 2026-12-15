@@ -22,6 +22,7 @@
 //   clear-up.ts        what a Done or canceled issue leaves behind: its tab and worktree
 //   log-export.ts      the daily log's nightly export to Markdown (DEV-133)
 //   log-entries.ts     the daily log's `done` entries, from an issue done or handed off (DEV-12637)
+//   keeper.ts          the project keeper: a project's update after its issues land, or on `u` (DEV-100)
 //
 // It runs in a Rex tab, and stops (lock released) when that tab is gone (DEV-449): a runner whose
 // pane closed is no use to anyone looking for it, and runner-main starts its replacement in a new tab. Its rex calls
@@ -63,6 +64,7 @@ import { autostart, blockerWork, start, startFacts } from "./runner/starts"
 import { stuck } from "./runner/stuck"
 import { keepResume, turns } from "./runner/turns"
 import { exportLog } from "./runner/log-export"
+import { askedKeeper, keepers } from "./runner/keeper"
 import { checkGitHub, githubProblems } from "./runner/github"
 import { AUTHOR, FOLLOWED, KIND, KINDS, RESUME } from "./labels"
 
@@ -121,7 +123,7 @@ export class Runner {
    *  message being delivered, a task completing, the log's export) and nothing queued: a moment it can hand over to a new version without cutting
    *  anything off. */
   idle(): boolean {
-    return !this.c.merging.size && !this.landingsBusy && !this.c.starts.size && !this.c.reviewStarts.size && !this.c.posting.size && !this.c.completing.size && !this.c.sends.size && !this.c.logExport && pending(this.c.stateDir).length === 0
+    return !this.c.merging.size && !this.landingsBusy && !this.c.starts.size && !this.c.reviewStarts.size && !this.c.keeperStarts.size && !this.c.posting.size && !this.c.completing.size && !this.c.sends.size && !this.c.logExport && pending(this.c.stateDir).length === 0
   }
   private get landingsBusy() {
     return this.c.store.issues().some((i) => i.merging)
@@ -210,6 +212,7 @@ export class Runner {
     await this.step("start waiting reviews", () => startWaiting(this.c))
     await this.step("start waiting agents", () => autostart(this.c))
     await this.step("follow the reviews", () => reviews(this.c, now))
+    await this.step("keep the projects' updates", () => keepers(this.c, now))
     await this.step("catch up agents brought back", () => catchUp(this.c, now))
     await this.step("work through the queue", () => this.queue())
     await this.step("clear up after Done issues", () => clearLeftover(this.c, now))
@@ -235,9 +238,9 @@ export class Runner {
     for (const q of pending(this.c.stateDir)) {
       const { kind, issue } = q.req
       await this.handle(q.req).catch(async (err) => {
-        const on = this.c.store.find(issue)
+        const on = q.req.kind === "keeper" ? null : this.c.store.find(issue)
         if (on && forGood(err)) await this.c.notTaken(on, `request:${basename(q.file)}`, `${ASKED_TO[kind] ?? kind} ${on.key}`, err)
-        else this.c.fail(`couldn't ${kind} on #${issue}: ${(err as Error).message}`)
+        else this.c.fail(q.req.kind === "keeper" ? `couldn't start the keeper for ${q.req.project}: ${(err as Error).message}` : `couldn't ${kind} on #${issue}: ${(err as Error).message}`)
       })
       done(q)
     }
@@ -250,6 +253,7 @@ export class Runner {
    *  other throws why it couldn't be done. */
   async handle(req: Request) {
     if (req.kind === "ready" || req.kind === "thread" || req.kind === "file" || req.kind === "followUp" || req.kind === "log") return agentRequest(this.c, req)
+    if (req.kind === "keeper") return askedKeeper(this.c, req.project)
     const issue = this.c.store.find(req.issue)
     if (!issue) throw new Error("no such issue on the board")
     if (req.kind === "assign") return start(this.c, issue, req.profile, req.repo)

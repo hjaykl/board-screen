@@ -16,6 +16,13 @@ sub-issues put it in), and all its issues for its mark (`● 2 you`, `⠹ 1`): a
 project of its own is its parent's, so one that waits for Jacob or has an agent at work shows on
 the row (DEV-10063).
 
+Under the name, a project's row shows its update: the first line of its thread's latest reply, which
+the keeper writes to stand alone there ([The project keeper](agents.md#the-project-keeper)), and its
+age (`2h`). Once that update is over a day old and an issue of the project has landed since (its
+`done.at`), the line is fainter and says so: `Reviews are in.  1d · stale`. A day old with nothing
+landed since isn't stale: there was nothing new to say. `u` on the row asks the keeper for an update
+now, as `u` does in the project's view (DEV-100).
+
 A Needs-you row takes every issue key (`a`, `A`, `B`, `<` `>`…), acting on that row's issue, so a
 review can be approved from its row; `a` on one that isn't in review says so. The list makes room
 for what a key opens (a picker, a new issue's title), so the row it acts on stays in sight. The

@@ -2,7 +2,7 @@
 // other to-dos, then his projects. And the two lines the screen keeps around every view: the
 // runner's state at the top, a note at the bottom.
 
-import { ago, projectRows, type NeedsYou } from "../model"
+import { ago, firstLine, projectRows, type NeedsYou } from "../model"
 import { dueText, type Todo, type Waited } from "../todos"
 import type { RunnerAlert } from "../watch"
 import { BOLD, SPIN, fit, keyWidth, pad, t } from "./theme"
@@ -244,7 +244,9 @@ export function Home({ needs, alerts = [], waited = [], todos = [], todoCount = 
                 <span fg={mark.c}>{mark.s}</span>
               </text>
             </box>
-            <text height={1} fg={t.dim}>{"  " + fit(r.project.update ?? r.project.about ?? "", w - 10) + (r.project.updateAt ? `  ${ago(r.project.updateAt)}` : "")}</text>
+            {/* Its update's first line, which the keeper writes to stand alone here (DEV-100), and its age;
+                fainter, and saying stale, once it's over a day old and issues have landed since. */}
+            <text height={1} fg={r.stale ? t.faint : t.dim}>{"  " + fit(r.project.update ? firstLine(r.project.update) : (r.project.about ?? ""), w - (r.stale ? 17 : 10)) + (r.project.updateAt ? `  ${ago(r.project.updateAt)}` : "") + (r.stale ? " · stale" : "")}</text>
           </box>
         )
       },

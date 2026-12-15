@@ -584,6 +584,13 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     newTodo: () => (field.current?.blur(), todos.start()),
     finishTodo: () => todos.startFinish(homeTodo),
     allTodos: todos.toggleAll,
+    // u: the project keeper writes the project's update now (DEV-100): Home's project row, or a project's view.
+    keeper: () => {
+      const slug = view.kind === "home" ? (homeProject?.project.slug ?? null) : view.kind === "board" ? boardProject : null
+      if (!slug) return setNote({ text: view.kind === "home" ? "u asks the keeper for a project's update: on a project's row" : "u asks the keeper for a project's update: in a project's view" })
+      const r = actions.keeper(slug)
+      setNote("refused" in r ? { text: r.refused, bad: true } : { text: r.text })
+    },
     // a board, either of the split's panes
     split: () => {
       if (!split && bodyH < SPLIT_ROWS) return setNote({ text: `the split needs ${SPLIT_ROWS} rows for the board and the thread; this view has ${Math.max(0, bodyH)}`, bad: true })

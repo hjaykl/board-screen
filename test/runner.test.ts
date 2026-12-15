@@ -97,7 +97,17 @@ test("completing a done issue's task leaves what needs it where it is", async ()
   expect(store.completed).toEqual(["1"])
   expect(store.taskState("2")).toBe("ready")
   expect(store.issue("2").status).toBe("backlog") // nothing leaves it by itself
+  // Labelled only with when it was done (DEV-100), before its task completed: none on what needs it.
+  expect(store.labelled.map((w) => [w.id, Object.keys(w.set)])).toEqual([["1", ["done.at"]]])
+  expect(store.issue("1").doneAt).not.toBeNull()
+})
+
+test("an issue already labelled done.at keeps its time when its task completes", async () => {
+  const store = new FakeStore([task("1", { status: "done", "done.at": "2026-12-14T09:00:00.000Z" })])
+  await new Runner(store, CONFIG).complete(store.issue("1"))
+  expect(store.completed).toEqual(["1"])
   expect(store.labelled).toEqual([])
+  expect(store.issue("1").doneAt).toBe("2026-12-14T09:00:00.000Z")
 })
 
 test("a done issue whose task still waits is left open, and its thread told once", async () => {

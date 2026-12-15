@@ -8,6 +8,7 @@
   "profiles": { "claude": { "agent": "claude" }, "opus": { "agent": "claude", "model": "opus" }, "pi": { "agent": "pi" } },
   "defaultProfile": "claude",
   "reviewer": "pi",
+  "keeper": "pi",
   "repos": { "board-screen": "~/Dev/board-screen" },
   "cwd": "~/Dev",
   "log": { "channel": "log", "export": "~/Notes/log" },
@@ -28,6 +29,10 @@ the issue's worker's own harness and model (its own profile, or both name the sa
 When only one names a model, the other's is its harness's default, which the screen can't know, so it
 doesn't say: `claude` and `claude · opus` aren't flagged, though with Claude Code defaulting to Opus
 they're the same.
+
+`keeper` is the profile that writes projects' updates (DEV-100, [The project keeper](agents.md#the-project-keeper));
+left out, a profile named `keeper`, else the reviewer's. A short turn that only reads, so a cheaper
+model does; `issue keeper <project>` tries a new one at once.
 
 Only the channels named as teams are read or written, and the log's. Never name `work`: the
 dispatcher acts on its tasks.

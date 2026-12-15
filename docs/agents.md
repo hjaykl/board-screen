@@ -229,6 +229,42 @@ clears when the agent moves on: its turn ends, Jacob writes to it (a new turn), 
 its tab, it's resurrected, it hands off, or the issue leaves In Progress. A turn that ended before
 the runner kept `asked` isn't judged `stopped`. The rules are `src/stuck.ts` (`test/stuck.test.ts`).
 
+## The project keeper
+
+Home's line for a project is its thread's latest reply, and nobody wrote one: board-screen's said
+"First slice works…" for a day and about 120 issues. The keeper is an agent that keeps it current
+(DEV-100, step 1 of the brief's keeper; `src/keeper.ts`, `src/runner/keeper.ts`).
+
+- **Who:** the config's `keeper` profile, chosen as the reviewer's is: a profile named `keeper`, else
+  the reviewer's ([config.md](config.md)).
+- **When:** after issues of a project land or move to Done (the runner labels each `done.at` as it
+  completes its task), once that burst has gone quiet for 10 minutes, and at most once an hour: one
+  run after a burst, not one per landing. And whenever Jacob asks: `u` on the project's row on Home
+  or in its view, or `issue keeper <project>` (refused while one is writing it).
+- **What it's told:** the project as the runner counts it from the issues: progress as Home counts
+  it, what landed since its last run (or the last update, before it ever ran), what's in flight and
+  with whom, what waits on Jacob, what starts next, the backlog's size; the thread's last update and
+  its recent replies. It may read more (`issue show`, `issue list`, `git log`); the counts are the
+  runner's, and it's told never to make up its own.
+- **What it writes:** its final message, which the runner posts in the project's thread, labelled
+  `author=keeper`, `kind=update` and keyed `update:<slug>:<run>`, so a retry doesn't post it twice. A
+  first line that stands alone on Home, then **Built**, **In flight**, **Next** and **Waiting on
+  you**, short. Nothing else: in this step it starts no work, moves nothing and edits no issue (agreed
+  2026-12-14), and its brief says so. It has no board secret of its own beyond what any agent's pane
+  has, so the limit is its brief's, like the reviewer's "never edit".
+- **How it runs:** a short turn in a background tab of its own (`<project> keeper`, in the project's
+  Rex session), in the repo most of the project's issues name, with no worktree: it reads main as it
+  is and changes nothing there. When its turn ends the update is posted and its tab closes; with no
+  reply (its tab gone, an error) or past 30 minutes nothing is posted and the runner says why. Its
+  pane and when its run started are labels on the project's root (`keeper.block`, `keeper.at`), so a
+  restarted runner follows it.
+- **The agents limit:** it doesn't count against a project's `agents`. It isn't an issue's agent, there
+  is at most one per project and it runs a few minutes at most once an hour. DEV-13287 makes the limit
+  count reviewers, not every agent, so that doesn't change it.
+
+Later steps, filed in Backlog: hygiene and blocker checks as Needs-you suggestions, label and link
+fixes, and a morning run on a schedule.
+
 ## The `issue` command
 
 Finishing is said on purpose. The brief teaches the agent `bin/issue ready "what changed"` (by
@@ -285,6 +321,7 @@ through the screen's own `Actions` (`src/actions.ts`), so it is the same change 
 | `issue send DEV-n "/model opus"` | an agent's own `/command`: typed into its pane by the runner, never posted. Only a `/command`: words are `issue reply`, which is posted and checked to arrive |
 | `issue assign DEV-n [--profile p]` | `A` (the config's default profile when none is named) |
 | `issue resurrect DEV-n` | `r` on a stopped agent; one that runs is left as it is (the screen would bring its tab into view) |
+| `issue keeper <project>` | `u`: the keeper writes the project's update now ([The project keeper](#the-project-keeper)) |
 
 Each takes `--json` (`{"ok": true, "text": …}`, with the issues where it reads them, or `{"ok":
 false, "error": …}`). A refusal goes to stderr with exit 1, a usage error exit 2. What touches an

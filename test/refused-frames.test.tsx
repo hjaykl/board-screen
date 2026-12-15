@@ -14,7 +14,7 @@ import { History } from "../src/field"
 import type { Config } from "../src/config"
 import { FakeStore, task, type Labels } from "./fakes"
 
-const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null }, testSlots: 3 }
+const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", keeper: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null }, testSlots: 3 }
 
 /** A screen over a board that refuses new issues and replies, until told to take them. DEV-3 is in
  *  progress with an agent (its pane listed when `running`), DEV-4 in Jacob's review. */

@@ -73,6 +73,9 @@ export type Request =
   // push if the project says so), then Done; with them on, it waits for its pull request. `drop`: needs he said
   // to drop, once it lands.
   | { kind: "approve"; issue: string; repo: string; drop?: string[] }
+  // Jacob asked for a project's update now (`u`, `issue keeper`, DEV-100): the keeper writes it,
+  // unless one is writing already. `issue` is the project's root, `project` its slug.
+  | { kind: "keeper"; issue: string; project: string }
 export type Queued = { file: string; req: Request }
 
 export function writeAtomic(path: string, data: string) {

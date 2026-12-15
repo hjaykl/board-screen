@@ -18,6 +18,7 @@
 //                              board; words go by reply, which posts them and checks they arrive
 //   assign DEV-n [--profile p]
 //   resurrect DEV-n
+//   keeper <project>           the project's update, written now by the keeper (DEV-100), as `u` asks
 // Every one takes --json. This module never exits or prints: src/issue-main.ts does, so tests run
 // it over the fake board (test/issue-cmd.test.ts).
 
@@ -33,7 +34,7 @@ import { REPO, REX_BLOCK, STATUS } from "./labels"
 
 /** Jacob's commands, beside the agents' own (ready, thread, follow-up, runner) and `new`, which is the
  *  agent's when it's run in an agent's worktree or pane (src/issue-main.ts). */
-export const JACOB_COMMANDS = ["list", "show", "next", "new", "edit", "move", "needs", "cancel", "reply", "send", "assign", "resurrect"] as const
+export const JACOB_COMMANDS = ["list", "show", "next", "new", "edit", "move", "needs", "cancel", "reply", "send", "assign", "resurrect", "keeper"] as const
 export type JacobCommand = (typeof JACOB_COMMANDS)[number]
 export const isJacobCommand = (c: string | undefined): c is JacobCommand => (JACOB_COMMANDS as readonly string[]).includes(c ?? "")
 
@@ -75,6 +76,7 @@ export const USAGE_JACOB = [
   '       issue send DEV-n "/model opus"       (typed into its agent\'s pane, not posted)',
   "       issue assign DEV-n [--profile p]",
   "       issue resurrect DEV-n",
+  "       issue keeper <project>               (its update, written now by the keeper)",
   "       any of these with --json",
 ].join("\n")
 
@@ -353,6 +355,14 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     const r = await c.actions.assign(i, profile, folder(i))
     if (r === null) return no(said(`${profile} isn't assigned to ${i.key}`))
     return done(why && i.status !== "done" && i.status !== "canceled" ? `assigned ${profile}, but ${i.key} won't start: ${why}` : r)
+  }
+
+  if (cmd === "keeper") {
+    const o = parseOptions(args, [])
+    if (typeof o === "string") return usage(o)
+    if (o.words.length !== 1) return usage(`keeper takes a project: ${andList(c.store.projects().map((p) => p.slug)) || "the board has none"}`)
+    const r = c.actions.keeper(o.words[0]!)
+    return "refused" in r ? no(r.refused) : done(r.text)
   }
 
   // resurrect

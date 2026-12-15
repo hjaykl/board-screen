@@ -87,6 +87,9 @@ export const FOLLOWS = "follows" as const
 export const FOLLOWS_REQ = "follows.req" as const
 /** On a Done issue: its follow-up, which its agent moved onto. */
 export const FOLLOWED = "followed" as const
+/** When the runner saw it Done and completed its task (DEV-100): what the keeper's runs and Home's
+ *  stale update count landings by. Issues done before it have none. */
+export const DONE_AT = "done.at" as const
 
 // ---- a to-do's root (KINDS.todo, DEV-160); PROJECT and FROM too
 
@@ -112,6 +115,10 @@ export const PUSH = "push" as const
 export const TEST = "test" as const
 export const AGENTS = "agents" as const
 export const WORKING_LIMIT = "working.limit" as const
+/** The keeper writing the project's update (DEV-100, src/keeper.ts): its pane while it writes, and
+ *  when its last run started (kept after it, for the hour between runs). */
+export const KEEPER_BLOCK = "keeper.block" as const
+export const KEEPER_AT = "keeper.at" as const
 
 // ---- a reply's labels; KIND too
 
@@ -186,6 +193,7 @@ export const KINDS = {
   undelivered: "undelivered",
   filed: "filed",
   followUp: "follow-up",
+  update: "update", // a project's update, in its thread: the keeper's (author=keeper), or one written by hand
   log: "log", // a day's root in the log channel (DEV-133)
 } as const
 

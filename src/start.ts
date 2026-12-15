@@ -10,7 +10,7 @@ import { mkdirSync, openSync } from "node:fs"
 import { join } from "node:path"
 import { closeTab } from "./agents"
 import { ensurePinned } from "./checkout"
-import { alive, claimStart, clearDown, clearStart, clearUpdate, holds, lock, readDown, readStatus, readUpdate, runnerPid, stateDir, takeLock, unlock, writeUpdate } from "./requests"
+import { alive, claimStart, clearDown, clearStart, clearUpdate, holds, lock, readDown, readStatus, readUpdate, runnerPid, stateDir, takeLock, unlock, writeDownSh, writeUpdate } from "./requests"
 
 /** The Rex session the runner's tab goes in, made when there is none ($BOARD_RUNNER_SESSION moves it). */
 export const RUNNER_SESSION = () => process.env.BOARD_RUNNER_SESSION || "board"
@@ -88,18 +88,41 @@ export function runnerSession(sessions: { session_id: string; label?: string }[]
   return sessions.find((s) => s.label === label)?.session_id ?? null
 }
 
+// What a runner's tab runs around its command (DEV-11354). A command that fails before its supervisor
+// says why itself (bin/board-screen finds no board or no caller and exits 2, src/supervise.ts doesn't
+// load in a broken checkout, the supervisor throws) would otherwise close its tab, or leave the screen
+// opening a new one every 20 s: so the tab stays open to show the error, and runner.down.json says it
+// on the screen until gr. A clean exit, and one stopped by a signal (HUP, INT, KILL, TERM: its tab
+// closed, ctrl+c, `issue runner restart`), end it as before. A runner on trial writes nothing: the old
+// runner is still there, and reports and closes it (src/update.ts). `$1` is the state folder.
+const KEEP_OPEN = [
+  `d=$1; shift`,
+  `"$@" && exit 0`,
+  `c=$?`,
+  `case $c in 129|130|137|143) exit $c ;; esac`,
+  `if [ -z "$BOARD_RUNNER_TRIAL" ]; then case $c in 2) why="bin/board-screen found no board_url or no caller secret (exit 2)" ;; *) why="the runner's tab exited with $c before its supervisor could say why: its tab shows the error" ;; esac; ${writeDownSh}; fi`,
+  `echo >&2`,
+  `echo "board-screen: the runner's tab exited with $c, so it stays open to show why; gr closes it" >&2`,
+  `exec sleep 2147483647`,
+].join("; ") // one line: it goes through rex's argv, and its log in the tests
+
 /** The command a runner's tab runs: its supervisor (src/supervise.ts), from the checkout `code`, with
- *  `env` set (a new version on trial). */
-export const runnerCommand = (code: string, env: Record<string, string> = {}) => [
+ *  `env` set (a new version on trial), kept open on a failure (KEEP_OPEN) that it writes to `dir`. */
+export const runnerCommand = (code: string, env: Record<string, string> = {}, dir = stateDir()) => [
   ...(Object.keys(env).length ? ["env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`)] : []),
+  "sh",
+  "-c",
+  KEEP_OPEN,
+  "sh",
+  dir,
   join(code, "bin/board-screen"),
   join(code, "src/supervise.ts"),
 ]
 
 /** Opens a runner's tab, labelled `runner`, in the Rex session `board` (made with this tab as its first
  *  when there is none), without moving Jacob's view. Its block, when Rex says. */
-export async function openRunnerTab(code: string, env: Record<string, string> = {}): Promise<string | null> {
-  const cmd = runnerCommand(code, env)
+export async function openRunnerTab(code: string, env: Record<string, string> = {}, dir = stateDir()): Promise<string | null> {
+  const cmd = runnerCommand(code, env, dir)
   const { sessions } = JSON.parse(await rexRun(["ls", "--json"])) as { sessions: { session_id: string; label?: string }[] }
   const id = runnerSession(sessions)
   const out = id
@@ -123,7 +146,7 @@ export async function startRunner(dir = stateDir()): Promise<void> {
   } catch (err) {
     console.error(`board: the runner's own checkout couldn't be made, so it runs from ${here}: ${(err as Error).message}`)
   }
-  await openRunnerTab(code)
+  await openRunnerTab(code, {}, dir)
 }
 
 /** Stops the running runner (TERM, then KILL after 5 s) and closes its tab, which --keep-open

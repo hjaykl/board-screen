@@ -6,10 +6,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pin } from "../src/checkout"
 import { alive, claimStart, lock, processInfo, readDown, readUpdate, runnerPid, START_GRACE, unlock, writeDown, writeStatus, writeUpdate } from "../src/requests"
-import { ensureRunner, handOver, openRunnerTab, restartRunner, runnerSession, stopRunner, waitForRex } from "../src/start"
+import { ensureRunner, handOver, openRunnerTab, restartRunner, runnerCommand, runnerSession, stopRunner, waitForRex } from "../src/start"
 import { runnerMark } from "../src/ui/home"
 
 const fresh = () => mkdtempSync(join(tmpdir(), "board-start-"))
+/** A rex call with the shell that keeps a failing runner's tab open (runnerCommand) shortened. */
+const shown = (call: string) => call.replace(/ sh -c .*?; exec sleep 2147483647 sh \S+ /, " <kept open> ")
 
 test("a running runner is left alone: nothing is started", async () => {
   const dir = fresh()
@@ -72,6 +74,77 @@ test("the top line: down, starting and failing everywhere; up only on Home", () 
 
 // A closed tab sends the runner SIGHUP and Rex kills it within seconds, so it can't wait to notice
 // its pane is gone: it releases the lock and leaves a detached starter behind (DEV-620 review 1).
+describe("a runner's tab whose command fails (DEV-11354)", () => {
+  const kids: { kill: (sig?: NodeJS.Signals) => void }[] = []
+  afterEach(() => {
+    for (const p of kids.splice(0)) p.kill("SIGKILL")
+  })
+
+  /** Runs what a runner's tab runs, on the state folder `dir`, from a checkout whose bin/board-screen
+   *  runs `body` (sh), as the pane block:t. */
+  function tab(body: string, env: Record<string, string> = {}, dir = fresh()) {
+    const code = fresh()
+    mkdirSync(join(code, "bin"))
+    writeFileSync(join(code, "bin/board-screen"), `#!/bin/sh\n${body}\n`)
+    chmodSync(join(code, "bin/board-screen"), 0o755)
+    const p = Bun.spawn(runnerCommand(code, env, dir), { env: { PATH: process.env.PATH, REX_BLOCK: "block:t" }, stdout: "ignore", stderr: "pipe" })
+    kids.push(p)
+    return { dir, p }
+  }
+  /** Its error output, up to the line that says it stays open (or its end). */
+  async function said(p: ReturnType<typeof tab>["p"]) {
+    const reader = p.stderr.getReader()
+    const dec = new TextDecoder()
+    let out = ""
+    while (!out.includes("stays open")) {
+      const { done, value } = await reader.read()
+      if (done) break
+      out += dec.decode(value)
+    }
+    return out
+  }
+
+  test("one that fails before its supervisor runs stays open, and the screen is told why instead of retrying", async () => {
+    const { dir, p } = tab(`echo "board-screen: no board_url" >&2; exit 2`)
+    const out = await said(p)
+    expect(out).toContain("board-screen: no board_url") // the error, still on screen
+    expect(out).toContain("the runner's tab exited with 2, so it stays open to show why; gr closes it")
+    expect(p.exitCode).toBeNull() // still open
+    expect(readDown(dir)).toMatchObject({ error: "bin/board-screen found no board_url or no caller secret (exit 2)", crashes: 0, block: "block:t" })
+    expect(await ensureRunner(dir, async () => {})).toBe("down") // no new tab every 20 s
+  })
+
+  test("any other failure too, and a supervisor that gave up keeps its own reason", async () => {
+    const other = tab(`echo "SyntaxError: Unexpected token" >&2; exit 1`)
+    await said(other.p)
+    expect(other.p.exitCode).toBeNull()
+    expect(readDown(other.dir)?.error).toBe("the runner's tab exited with 1 before its supervisor could say why: its tab shows the error")
+    const dir = fresh()
+    writeDown({ error: "TypeError", at: 1, crashes: 3, block: "block:t" }, dir)
+    const gaveUp = tab("exit 1", {}, dir)
+    await said(gaveUp.p)
+    expect(gaveUp.p.exitCode).toBeNull()
+    expect(readDown(dir)).toEqual({ error: "TypeError", at: 1, crashes: 3, block: "block:t" })
+  })
+
+  test("a clean exit, or one stopped by a signal, closes it as before, and says nothing", async () => {
+    const clean = tab("exit 0")
+    expect(await clean.p.exited).toBe(0)
+    expect(readDown(clean.dir)).toBeNull()
+    const stopped = tab("kill -TERM $$")
+    expect(await stopped.p.exited).toBe(143)
+    expect(await said(stopped.p)).not.toContain("stays open")
+    expect(readDown(stopped.dir)).toBeNull()
+  })
+
+  test("a runner on trial stays open but writes nothing: the old runner reports it and closes its tab", async () => {
+    const { dir, p } = tab("exit 1", { BOARD_RUNNER_TRIAL: "abc" })
+    await said(p)
+    expect(p.exitCode).toBeNull()
+    expect(readDown(dir)).toBeNull()
+  })
+})
+
 test("a runner whose tab closes (SIGHUP) releases the lock and leaves a starter that outlives it", async () => {
   const dir = fresh()
   const mark = join(dir, "starter-ran")
@@ -236,7 +309,7 @@ describe("the runner's process and its tab", () => {
     claimStart(dir) // even straight after another start
     expect(await restartRunner(dir)).toBe(p.pid)
     const calls = rex.calls()
-    expect(calls.at(-1)).toBe(`--autostart=false run --json -s s:2 --focus=false --keep-open --cwd ${code} --label runner -- ${code}/bin/board-screen ${code}/src/supervise.ts`)
+    expect(shown(calls.at(-1)!)).toBe(`--autostart=false run --json -s s:2 --focus=false --keep-open --cwd ${code} --label runner -- <kept open> ${code}/bin/board-screen ${code}/src/supervise.ts`)
     expect(calls.indexOf("window close w:9 -s s:2")).toBeLessThan(calls.length - 1) // the old tab first
     expect(claimStart(dir)).toBe(false) // claimed, so no other starter opens a second
   })
@@ -262,10 +335,10 @@ describe("the runner's process and its tab", () => {
   test("its tab goes in the runner's session, else a new one named for it, and its pane is what Rex says", async () => {
     const rex = fakeRex()
     expect(await openRunnerTab("/code", { BOARD_RUNNER_TRIAL: "abc" })).toBe("block:new")
-    expect(rex.calls().at(-1)).toBe("--autostart=false run --json -s s:2 --focus=false --keep-open --cwd /code --label runner -- env BOARD_RUNNER_TRIAL=abc /code/bin/board-screen /code/src/supervise.ts")
+    expect(shown(rex.calls().at(-1)!)).toBe("--autostart=false run --json -s s:2 --focus=false --keep-open --cwd /code --label runner -- env BOARD_RUNNER_TRIAL=abc <kept open> /code/bin/board-screen /code/src/supervise.ts")
     const none = fakeRex({ sessions: [{ session_id: "s:1", label: "dev" }], opens: "opened a tab" })
     expect(await openRunnerTab("/code")).toBeNull() // it opened, but Rex didn't say where
-    expect(none.calls().at(-1)).toBe(`--autostart=false session new ${SESSION} --window runner --keep-open --cwd /code -- /code/bin/board-screen /code/src/supervise.ts`)
+    expect(shown(none.calls().at(-1)!)).toBe(`--autostart=false session new ${SESSION} --window runner --keep-open --cwd /code -- <kept open> /code/bin/board-screen /code/src/supervise.ts`)
   })
 
   test("waiting for Rex: at once when it answers, once it comes up, and not for ever; never starting it", async () => {

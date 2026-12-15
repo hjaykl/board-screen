@@ -5,6 +5,9 @@
 // `issue runner restart` (gr) starts one again after that: ensureRunner leaves a runner that gave up
 // alone.
 //
+// The supervisor failing itself writes runner.down.json too, and the tab stays open on any failure,
+// even one before this file loads (src/start.ts: runnerCommand, DEV-11354).
+//
 // A clean exit (0: stopped by hand, by `issue runner restart`, its tab closed, handed over to a new
 // version, or another runner holds the lock) ends the supervisor too.
 //
@@ -139,6 +142,15 @@ if (import.meta.main) {
   const here = new URL("..", import.meta.url).pathname
   const dir = stateDir()
   clearDown(dir)
-  const code = await supervise({ argv: [process.execPath, join(here, "src/runner-main.ts")], dir, trial: process.env.BOARD_RUNNER_TRIAL || null })
-  process.exit(code)
+  const trial = process.env.BOARD_RUNNER_TRIAL || null
+  try {
+    process.exit(await supervise({ argv: [process.execPath, join(here, "src/runner-main.ts")], dir, trial }))
+  } catch (err) {
+    // The supervisor itself failed (DEV-11354): the screen says why, and its tab stays open to show
+    // the rest (runnerCommand). A trial's old runner reports it instead.
+    const why = `the runner's supervisor failed: ${(err as Error).message}`.slice(0, 300)
+    if (!trial) writeDown({ error: why, at: Date.now(), crashes: 0, block: process.env.REX_BLOCK || null }, dir)
+    console.error(err)
+    process.exit(1)
+  }
 }

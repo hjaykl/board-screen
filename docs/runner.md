@@ -35,6 +35,13 @@ restarts`, and nothing starts it again by itself (not the screen, not Rex's conf
 `issue runner restart`, so a crash loop can't spam the board. A clean exit (stopped by hand, a
 restart, its tab closed, another runner holding the lock) ends the supervisor with it.
 
+**A tab that fails before that** (DEV-11354): `bin/board-screen` finds no board or caller, the
+supervisor doesn't load in a broken checkout, or the supervisor itself throws. The tab's command is
+wrapped (`runnerCommand` in `src/start.ts`) so any other non-zero exit keeps the tab open with the
+error on it, and writes `runner.down.json` (unless the supervisor already did), so Needs you says
+`runner failing: …` and the screen stops opening a new tab every 20 s until `gr`. A runner on trial
+writes nothing: the old runner reports it and closes its tab.
+
 **Its own checkout.** It runs from `<state>/runner-checkout`, a link to one of two detached git
 worktrees of the repo (`<state>/runner/a`, `<state>/runner/b`), pinned to the last version known
 good, never from the main checkout: a merge, or work in progress there, can't change what it runs.

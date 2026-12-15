@@ -228,7 +228,7 @@ export class SelfUpdate {
       this.runner.resume() // something started meanwhile: next time
       return
     }
-    const start = this.o.start ?? openRunnerTab
+    const start = this.o.start ?? ((code: string, env: Record<string, string>) => openRunnerTab(code, env, dir))
     const r = await tryHandover({
       dir,
       to: main,

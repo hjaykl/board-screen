@@ -11,7 +11,8 @@
 //   runner.lock.break       held for a moment by a starter taking over a stale lock
 //   runner.json             the runner's heartbeat and its latest error, which the screen shows
 //   runner.starting         when a starter last started one (a short claim, so two don't race)
-//   runner.down.json        the runner crashed too often and its supervisor gave up (src/supervise.ts)
+//   runner.down.json        the runner crashed too often and its supervisor gave up (src/supervise.ts),
+//                           or its tab's command failed before that (src/start.ts: runnerCommand)
 //   runner.update.json      the runner's move to a new version: trying, passed or failed (src/update.ts)
 //   runner.trial-error.json why a new version on trial crashed, for the old runner to report
 // Others keep their own files there: the runner's checkouts (src/checkout.ts: runner/a, runner/b,
@@ -338,6 +339,11 @@ export function readDown(dir = stateDir()): Down | null {
 }
 
 export const writeDown = (d: Down, dir = stateDir()) => writeAtomic(join(dir, "runner.down.json"), JSON.stringify(d))
+/** Shell for a runner's tab whose command failed before its supervisor could say so (DEV-11354):
+ *  writes runner.down.json, unless one is there already, in the state folder `$d`, with the error
+ *  `$why` and the tab's own pane ($REX_BLOCK, which gr closes). The screen then says why instead of
+ *  opening a new tab every 20 s. Here so this file stays the only writer of the runner's files. */
+export const writeDownSh = `[ -e "$d/runner.down.json" ] || { b=null; [ -n "$REX_BLOCK" ] && b="\\"$REX_BLOCK\\""; printf '{"error":"%s","at":%s000,"crashes":0,"block":%s}' "$why" "$(date +%s)" "$b" >"$d/runner.down.json.$$.tmp" && mv "$d/runner.down.json.$$.tmp" "$d/runner.down.json"; }`
 /** A runner runs, or is being started again: whatever gave up before is over. */
 export const clearDown = (dir = stateDir()) => rmSync(join(dir, "runner.down.json"), { force: true })
 

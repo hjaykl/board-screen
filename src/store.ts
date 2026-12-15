@@ -6,7 +6,7 @@
 import { board, type MessageView } from "@vercel/board"
 import { andList, newest, toIssue, toProject, toReply, type Issue, type Project, type Reply, type TaskState, type Team } from "./model"
 import { WriteError } from "./writes"
-import { KIND, KINDS, PROJECT, STATUS } from "./labels"
+import { KIND, KINDS, PROJECT, STATUS, type Label } from "./labels"
 
 type Listener = () => void
 
@@ -247,10 +247,10 @@ export class Store {
   /** Labels a root. `label` answers no message, so the change shows at once here, and the feed's
    *  newer view of the message (a higher version) replaces it. One the board refuses is taken back
    *  here too (DEV-10152), and throws. */
-  async label(id: string, set: Record<string, string>, unset: string[] = []): Promise<void> {
+  async label(id: string, set: Record<string, string>, unset: readonly Label[] = []): Promise<void> {
     const mine = this.showLabels(id, set, unset)
     try {
-      await this.write(`couldn't label #${id}`, () => this.team.label(id, { set, unset }))
+      await this.write(`couldn't label #${id}`, () => this.team.label(id, { set, unset: [...unset] }))
     } catch (err) {
       if (mine) this.labelDone(id, mine, false)
       throw err
@@ -259,7 +259,7 @@ export class Store {
   }
 
   /** Shows a label write here before the board has answered it. */
-  private showLabels(id: string, set: Record<string, string>, unset: string[]): Labelling | null {
+  private showLabels(id: string, set: Record<string, string>, unset: readonly Label[]): Labelling | null {
     const root = this.roots.get(id)
     if (!root) return null
     const now: Labelling["now"] = { ...set, ...Object.fromEntries(unset.map((k) => [k, undefined])) }

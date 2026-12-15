@@ -14,7 +14,7 @@
 // Pure: test/stuck.test.ts.
 
 import type { Status } from "./model"
-import { STUCK, STUCK_AT, STUCK_KINDS, STUCK_LABELS, STUCK_MSG } from "./labels"
+import { STUCK, STUCK_AT, STUCK_KINDS, STUCK_LABELS, STUCK_MSG, type Label } from "./labels"
 
 export type StuckKind = (typeof STUCK_KINDS)[number]
 export type Stuck = { kind: StuckKind; at: string; msg: string | null }
@@ -82,7 +82,7 @@ export function stuckNow(f: StuckFacts): { kind: StuckKind; msg?: string } | nul
 
 /** The labels to write so the issue says what `now` says, or null when it already does. stuck.at
  *  stays while the kind does (a question's words may change under it). */
-export function stuckLabels(had: { kind: string | null; msg: string | null }, now: { kind: StuckKind; msg?: string } | null, at: string): { set: Record<string, string>; unset: string[] } | null {
+export function stuckLabels(had: { kind: string | null; msg: string | null }, now: { kind: StuckKind; msg?: string } | null, at: string): { set: Record<string, string>; unset: readonly Label[] } | null {
   if (!now) return had.kind !== null ? { set: {}, unset: STUCK_LABELS } : null
   const msg = now.msg ?? null
   if (had.kind === now.kind && had.msg === msg) return null

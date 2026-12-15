@@ -15,14 +15,13 @@
 // once, as put() brings it, where the live feed would bring it a moment later.
 
 import { BoardError, type Board, type ClaimedTask, type MessageView } from "@vercel/board"
-import * as L from "../src/labels"
+import type { Label } from "../src/labels"
 import { toIssue, toReply, type Issue, type Reply, type Team } from "../src/model"
 import { Store } from "../src/store"
 
 export const DEV: Team = { channel: "dev", key: "DEV", name: "Dev" }
-/** A label name the board knows (src/labels.ts), so a test's typo is tsc's error rather than a test
- *  that passes for nothing; the tests spell them out, which pins what the board holds. */
-export type Label = Extract<(typeof L)[keyof typeof L], string>
+/** Labels by names the board knows (src/labels.ts), so a test's typo is tsc's error rather than a
+ *  test that passes for nothing; the tests spell them out, which pins what the board holds. */
 export type Labels = Partial<Record<Label, string>>
 type Task = NonNullable<MessageView["task"]>
 

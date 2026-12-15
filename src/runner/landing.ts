@@ -18,7 +18,7 @@ import { ISSUE_CLI, waitsForYou, yourReview, type Ctx } from "./context"
 import { clearUp } from "./clear-up"
 import { toAgent } from "./messages"
 import { toTeam } from "./reviews"
-import { APPROVED_DROP, APPROVED_FAILS, APPROVED_LABELS, AUTHOR, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, WAITING_LABELS, WHY } from "../labels"
+import { APPROVED_DROP, APPROVED_FAILS, APPROVED_LABELS, AUTHOR, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, WAITING_LABELS, WHY, type Label } from "../labels"
 
 /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
  *  over, its reply posted or its tab gone. One cleared by Jacob's standing approval is his again
@@ -65,7 +65,7 @@ export async function approve(c: Ctx, issue: Issue, repo: string, drop: string[]
  *  the reviewer, or nobody when no stage is on), which the thread says. Jacob's `a` is kept on the
  *  issue from here, so it can stand if this landing fails (src/approval.ts). `off`: labels that go
  *  in the same write. Throws, landing nothing, when the board doesn't take that. */
-export async function startLanding(c: Ctx, issue: Issue, repo: string, by: Approver, drop: string[] = [], off: string[] = []) {
+export async function startLanding(c: Ctx, issue: Issue, repo: string, by: Approver, drop: string[] = [], off: readonly Label[] = []) {
   const his = yourReview()
   await c.refuseNoRepo(issue, "merge", his, off.filter((k) => !(k in his)))
   c.merging.add(issue.id)

@@ -18,7 +18,7 @@ import type { Store } from "./store"
 import type { Watcher } from "./watch"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
-import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KIND, KINDS, RESUME, REVIEW, REVIEW_BLOCK, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS } from "./labels"
+import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KIND, KINDS, RESUME, REVIEW, REVIEW_BLOCK, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
 
 export class Actions {
   constructor(
@@ -248,7 +248,7 @@ export class Actions {
     const block = this.blockOf(issue)
     const back = issue.approved ? APPROVED_LABELS : []
     // His words are on the board, so the agent gets them whether or not the labels follow.
-    const label = (set: Record<string, string>, unset: string[]) => this.store.label(issue.id, set, unset).catch((err) => this.watcher.say(`your message is on the board, but ${issue.key}'s labels didn't change: ${whyOf(err)}`))
+    const label = (set: Record<string, string>, unset: readonly Label[]) => this.store.label(issue.id, set, unset).catch((err) => this.watcher.say(`your message is on the board, but ${issue.key}'s labels didn't change: ${whyOf(err)}`))
     if (changes) await label({ [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, ...WAITING_LABELS, ...back])
     // Writing to a Done issue's agent is being there too: its tab doesn't go for being quiet now.
     else if (issue.status === "done" && block) await label({ [SEEN]: new Date().toISOString() }, [...WAITING_LABELS, ...back])

@@ -3,115 +3,119 @@
 // part of the on-disk format. A name typed out at each use made a typo a silent bug; every one is
 // named here instead, and test/labels.test.ts checks docs/board.md names each of them.
 //
+// Each name is `as const`, so an array of them stays an array of Labels: the store's writes take
+// only Labels to unset, so a group spelt as one label (`...APPROVED` for `...APPROVED_LABELS`, which
+// unsets labels `a`, `p`, …) doesn't compile.
+//
 // Pure, and imported by the runner and the screen alike, so it imports nothing.
 
 // ---- an issue's labels
 
 /** Its column (STATUSES). A canceled task is canceled, a completed one done, whatever this says. */
-export const STATUS = "status"
+export const STATUS = "status" as const
 /** Its project's slug; on a project's root, the project's own. */
-export const PROJECT = "project"
+export const PROJECT = "project" as const
 /** Its parent issue: a sub-issue takes its parent's project, repo and Rex session. */
-export const PARENT = "parent"
+export const PARENT = "parent" as const
 /** Where its agent works: a folder from the config's `repos`. */
-export const REPO = "repo"
+export const REPO = "repo" as const
 /** Its assignee, a profile. */
-export const AGENT = "agent"
+export const AGENT = "agent" as const
 /** Its agent's Rex pane, once started. */
-export const REX_BLOCK = "rex.block"
+export const REX_BLOCK = "rex.block" as const
 /** `failed` when its last start failed. */
-export const START = "start"
+export const START = "start" as const
 /** The command that resumes its agent's conversation (src/resurrect.ts). */
-export const RESUME = "resume"
+export const RESUME = "resume" as const
 /** The board ID of the last of Jacob's replies its agent was sent. */
-export const SENT_UPTO = "sent.upto"
+export const SENT_UPTO = "sent.upto" as const
 /** Its branch, checked out in its agent's worktree; on a project's root, the project's branch. */
-export const BRANCH = "branch"
+export const BRANCH = "branch" as const
 /** `you` while it waits for Jacob's move; WAITING_AT since when. */
-export const WAITING = "waiting"
-export const WAITING_AT = "waiting.at"
+export const WAITING = "waiting" as const
+export const WAITING_AT = "waiting.at" as const
 /** A Done issue's agent was resurrected (Jacob wrote to it); SEEN when he last saw its answer. */
-export const BACK = "back"
-export const SEEN = "seen.at"
+export const BACK = "back" as const
+export const SEEN = "seen.at" as const
 /** A Done or canceled issue isn't cleared up, and why (src/leftover.ts). */
-export const LEFTOVER = "leftover"
-export const LEFTOVER_AT = "leftover.at"
+export const LEFTOVER = "leftover" as const
+export const LEFTOVER_AT = "leftover.at" as const
 /** When its agent's open turn started (src/turns.ts). */
-export const TURN = "turn.at"
+export const TURN = "turn.at" as const
 /** The same time, when that turn is the worker's answer to a reviewer's approval note. */
-export const TURN_NOTE = "turn.note"
+export const TURN_NOTE = "turn.note" as const
 /** Whether its agent's last turn ended asking Jacob something: yes or no, written when it ended. */
-export const ASKED = "asked"
+export const ASKED = "asked" as const
 /** Its agent is stuck (STUCK_KINDS), since when, and the question waiting in its tab (src/stuck.ts). */
-export const STUCK = "stuck"
-export const STUCK_AT = "stuck.at"
-export const STUCK_MSG = "stuck.msg"
+export const STUCK = "stuck" as const
+export const STUCK_AT = "stuck.at" as const
+export const STUCK_MSG = "stuck.msg" as const
 /** Its review (src/review.ts): who has it (REVIEWS), who cleared it to land (REVIEW_BYS), the
  *  reviewer's profile, which round, the reviewer's pane and when it started, the commit it read,
  *  the worker answering findings, Jacob asking for it (`R`). */
-export const REVIEW = "review"
-export const REVIEW_BY = "review.by"
-export const REVIEWER = "reviewer"
-export const REVIEW_ROUND = "review.round"
-export const REVIEW_BLOCK = "review.block"
-export const REVIEW_AT = "review.at"
-export const REVIEW_HEAD = "review.head"
-export const REVIEW_FIX = "review.fix"
-export const REVIEW_ASKED = "review.asked"
+export const REVIEW = "review" as const
+export const REVIEW_BY = "review.by" as const
+export const REVIEWER = "reviewer" as const
+export const REVIEW_ROUND = "review.round" as const
+export const REVIEW_BLOCK = "review.block" as const
+export const REVIEW_AT = "review.at" as const
+export const REVIEW_HEAD = "review.head" as const
+export const REVIEW_FIX = "review.fix" as const
+export const REVIEW_ASKED = "review.asked" as const
 /** The runner is landing it, since when. */
-export const MERGE = "merge"
-export const MERGE_AT = "merge.at"
+export const MERGE = "merge" as const
+export const MERGE_AT = "merge.at" as const
 /** Jacob's approval while it stands through a fix (src/approval.ts): `jacob`, when, how many
  *  landings failed since, the needs he said to drop. */
-export const APPROVED = "approved"
-export const APPROVED_AT = "approved.at"
-export const APPROVED_FAILS = "approved.fails"
-export const APPROVED_DROP = "approved.drop"
+export const APPROVED = "approved" as const
+export const APPROVED_AT = "approved.at" as const
+export const APPROVED_FAILS = "approved.fails" as const
+export const APPROVED_DROP = "approved.drop" as const
 /** Filed by an agent (`issue new`): the key of the issue it was filed from. */
-export const FROM = "from"
+export const FROM = "from" as const
 /** A follow-up (`issue follow-up`): the Done issue it follows, and the request that made it. */
-export const FOLLOWS = "follows"
-export const FOLLOWS_REQ = "follows.req"
+export const FOLLOWS = "follows" as const
+export const FOLLOWS_REQ = "follows.req" as const
 /** On a Done issue: its follow-up, which its agent moved onto. */
-export const FOLLOWED = "followed"
+export const FOLLOWED = "followed" as const
 
 // ---- a project's root (Project settings in docs/board.md); PROJECT and BRANCH too
 
 /** `project` on a project's root (KINDS.project); on a reply, what kind of event it is (KINDS). */
-export const KIND = "kind"
-export const REVIEW_AGENT = "review.agent"
-export const REVIEW_YOU = "review.you"
-export const REVIEW_TEAM = "review.team"
-export const APPROVAL = "approval"
-export const PUSH = "push"
-export const TEST = "test"
-export const AGENTS = "agents"
-export const WORKING_LIMIT = "working.limit"
+export const KIND = "kind" as const
+export const REVIEW_AGENT = "review.agent" as const
+export const REVIEW_YOU = "review.you" as const
+export const REVIEW_TEAM = "review.team" as const
+export const APPROVAL = "approval" as const
+export const PUSH = "push" as const
+export const TEST = "test" as const
+export const AGENTS = "agents" as const
+export const WORKING_LIMIT = "working.limit" as const
 
 // ---- a reply's labels; KIND too
 
 /** Who wrote it: an agent's profile, a reviewer's, or `runner`. */
-export const AUTHOR = "author"
+export const AUTHOR = "author" as const
 /** A verdict (VERDICTS), its round, and where it sent the issue: worker or you. */
-export const VERDICT = "verdict"
-export const ROUND = "round"
+export const VERDICT = "verdict" as const
+export const ROUND = "round" as const
 /** Which review this is through the issue's life (ROUND starts again after Jacob's changes). */
-export const NUMBER = "number"
-export const TO = "to"
+export const NUMBER = "number" as const
+export const TO = "to" as const
 /** Who approved: jacob, a reviewer's profile, or none. */
-export const BY = "by"
+export const BY = "by" as const
 /** A landing: the branch it went into, how many commits, already there, pushed, and when Jacob's
  *  standing approval was given; a failed one, why. */
-export const INTO = "into"
-export const COMMITS = "commits"
-export const ALREADY = "already"
-export const PUSHED = "pushed"
-export const STANDS = "stands"
-export const WHY = "why"
+export const INTO = "into" as const
+export const COMMITS = "commits" as const
+export const ALREADY = "already" as const
+export const PUSHED = "pushed" as const
+export const STANDS = "stands" as const
+export const WHY = "why" as const
 /** The issue an agent filed (`issue new`). */
-export const FILED = "filed"
+export const FILED = "filed" as const
 /** On a hand-off, the turn it was posted in (its TURN), so the same one isn't posted twice in it. */
-export const REPLY_TURN = "turn"
+export const REPLY_TURN = "turn" as const
 
 // ---- values, where a label has few
 
@@ -149,9 +153,12 @@ export const KINDS = {
 
 // ---- groups that come and go together
 
-export const WAITING_LABELS = [WAITING, WAITING_AT]
-export const STUCK_LABELS = [STUCK, STUCK_AT, STUCK_MSG]
-export const REVIEW_LABELS = [REVIEW, REVIEW_BLOCK, REVIEW_AT, REVIEW_ROUND, REVIEW_FIX, REVIEW_ASKED, REVIEW_BY, REVIEW_HEAD, REVIEWER]
-export const APPROVED_LABELS = [APPROVED, APPROVED_AT, APPROVED_FAILS, APPROVED_DROP]
+export const WAITING_LABELS = [WAITING, WAITING_AT] as const
+export const STUCK_LABELS = [STUCK, STUCK_AT, STUCK_MSG] as const
+export const REVIEW_LABELS = [REVIEW, REVIEW_BLOCK, REVIEW_AT, REVIEW_ROUND, REVIEW_FIX, REVIEW_ASKED, REVIEW_BY, REVIEW_HEAD, REVIEWER] as const
+export const APPROVED_LABELS = [APPROVED, APPROVED_AT, APPROVED_FAILS, APPROVED_DROP] as const
 /** A Done issue's afterlife, gone once it's cleared up (src/leftover.ts). */
-export const AFTER_DONE = [BACK, SEEN, LEFTOVER, LEFTOVER_AT]
+export const AFTER_DONE = [BACK, SEEN, LEFTOVER, LEFTOVER_AT] as const
+
+/** A label's name, as the store's writes take it to unset. */
+export type Label = typeof import("./labels") extends infer M ? Extract<M[keyof M], string> : never

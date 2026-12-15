@@ -23,7 +23,7 @@ import { issueCommand, repoRefusedText, type RepoRefused } from "../starting"
 import type { Store } from "../store"
 import { forGood, persist, WAITS, whyOf } from "../writes"
 import * as worktrees from "../worktrees"
-import { APPROVAL, APPROVED, APPROVED_AT, AUTHOR, KIND, KINDS, REPO, REVIEW, REX_BLOCK, STATUS, WAITING, WAITING_AT } from "../labels"
+import { APPROVAL, APPROVED, APPROVED_AT, AUTHOR, KIND, KINDS, REPO, REVIEW, REX_BLOCK, STATUS, WAITING, WAITING_AT, type Label } from "../labels"
 
 /** Everything the runner asks Rex, swappable in tests (which pass fakes here rather than mocking
  *  src/agents.ts for the whole test process). `pane`: its own pane ($REX_BLOCK), whose closing
@@ -139,7 +139,7 @@ export class Ctx {
 
   /** Labels an issue, tried again a moment later when the board couldn't be reached: for a step that
    *  no later look would do again. */
-  label = (id: string, set: Record<string, string>, unset: string[] = []) => persist(() => this.store.label(id, set, unset), this.deps.waits)
+  label = (id: string, set: Record<string, string>, unset: readonly Label[] = []) => persist(() => this.store.label(id, set, unset), this.deps.waits)
   /** The same for a reply, with one key for every try, so it's posted once. */
   reply = (id: string, text: string, labels: Record<string, string>, key: string = crypto.randomUUID()) => persist(() => this.store.reply(id, text, labels, key), this.deps.waits)
 
@@ -154,7 +154,7 @@ export class Ctx {
 
   /** A label a look writes in passing: the next look writes it again if the board couldn't take it.
    *  `key` names it, so one the board never will take isn't tried for ever; `what` finishes "couldn't". */
-  mark(issue: Issue, key: string, what: string, set: Record<string, string>, unset: string[] = []) {
+  mark(issue: Issue, key: string, what: string, set: Record<string, string>, unset: readonly Label[] = []) {
     if (this.refused.has(key)) return
     void this.store.label(issue.id, set, unset).catch((err) => this.notTaken(issue, key, what, err))
   }
@@ -194,7 +194,7 @@ export class Ctx {
   }
   /** The same, for a start or a landing, whose failure otherwise shows only in the runner's errors:
    *  its thread says why too, and it's Jacob's (`set`, and `unset` in the same write). */
-  async refuseNoRepo(issue: Issue, what: RepoRefused, set: Record<string, string>, unset: string[] = []) {
+  async refuseNoRepo(issue: Issue, what: RepoRefused, set: Record<string, string>, unset: readonly Label[] = []) {
     const why = await this.noteNoRepo(issue, what)
     if (!why) return
     await this.label(issue.id, set, unset)
@@ -233,7 +233,7 @@ export class Ctx {
 
   /** Labels an issue with the agent whose tab has just opened for it. When the board doesn't take that,
    *  nobody would follow the agent, so its tab closes again. Throws why. */
-  async attach(issue: Issue, tab: { block_id: string; session_id?: string }, set: Record<string, string>, unset: string[]) {
+  async attach(issue: Issue, tab: { block_id: string; session_id?: string }, set: Record<string, string>, unset: readonly Label[]) {
     try {
       await this.label(issue.id, set, unset)
     } catch (err) {

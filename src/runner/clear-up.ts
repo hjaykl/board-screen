@@ -7,7 +7,7 @@ import { leftoverText, mayClear, RETRY_EVERY } from "../leftover"
 import { firstLine, type Issue } from "../model"
 import * as worktrees from "../worktrees"
 import { type Ctx } from "./context"
-import { AFTER_DONE, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, REVIEW_BLOCK, REVIEW_LABELS, REX_BLOCK, SEEN, TURN, TURN_NOTE, WAITING, WAITING_LABELS } from "../labels"
+import { AFTER_DONE, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, REVIEW_BLOCK, REVIEW_LABELS, REX_BLOCK, SEEN, TURN, TURN_NOTE, WAITING, WAITING_LABELS, type Label } from "../labels"
 
 /** Clears up after a Done issue that still holds its agent's tab, or whose clear-up was refused,
  *  and after a canceled one that still holds an agent's or a reviewer's tab (DEV-10407)
@@ -72,7 +72,7 @@ export async function clearUp(c: Ctx, issue: Issue, repo: string) {
   }
   const reviewer = c.store.labelOf(issue.id, REVIEW_BLOCK)
   if (reviewer) await c.deps.closeTab(reviewer, c.rows.get(reviewer)?.session_id).catch((err) => c.fail(`${issue.key} is done, but its reviewer's tab didn't close: ${(err as Error).message}`))
-  const drop = (keys: string[]) => {
+  const drop = (keys: readonly Label[]) => {
     const had = keys.filter((k) => c.store.labelOf(issue.id, k) !== null)
     return had.length ? c.label(issue.id, {}, had) : undefined
   }

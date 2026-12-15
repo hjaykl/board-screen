@@ -38,7 +38,9 @@ export async function landWaiting(c: Ctx, issue: Issue) {
   const takenBack = (who === "jacob" && !stands) || (who === "you" && c.store.labelOf(issue.id, APPROVED) !== "jacob")
   if (takenBack) return c.store.label(issue.id, yourReview(), [REVIEW_BY, TURN, TURN_NOTE, REVIEW_SKIP, ...APPROVED_LABELS])
   const by: Approver = who === "jacob" ? { stands: stands! } : who === "you" ? "you" : who === "agent" ? "agent" : "none"
-  if (c.stagesFor(issue).prs) return toPr(c, issue, "", by, [], [TURN, TURN_NOTE, REVIEW_BY])
+  // His `a` given mid-turn saved the needs he said to drop (toPr): they go on with it.
+  const drop = who === "you" ? dropsOf(c.store.labelOf(issue.id, APPROVED_DROP), c.store.openNeeds(issue.id)) : []
+  if (c.stagesFor(issue).prs) return toPr(c, issue, "", by, drop, [TURN, TURN_NOTE, REVIEW_BY])
   await startLanding(c, issue, c.repoOf(issue), by, [], [REVIEW, REVIEW_BY, REVIEW_DUE, TURN])
 }
 

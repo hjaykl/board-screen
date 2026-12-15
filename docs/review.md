@@ -239,11 +239,12 @@ issue is.
    --absolute-git-dir`: never committed). That turn is marked (`pr.text`, its `turn.at`), so its
    answer is posted but isn't a hand-off, more work, or a reply waiting for Jacob; the issue is
    `review=pr` meanwhile. `issue ready` in that turn is refused (it isn't a hand-off: no review
-   starts). A worker mid-turn (the turn it handed off in, a reviewer's approval note) is waited for
+   starts); in a turn Jacob's message opened since, it is a hand-off like any other, and ends the
+   opening. A worker mid-turn (the turn it handed off in, a reviewer's approval note) is waited for
    first (`review=handoff`), a sub-issue's landing too, so its tab isn't closed mid-turn. His own `a`
    given then keeps its `approved` label until the turn ends, even with `approval=each-time`, so a
    message or `x` meanwhile, which take it off, make it his review again rather than opening a PR
-   with work nobody reviewed. The turn closes in the same write as what follows it, so a runner
+   with work nobody reviewed; the needs he said to drop go on with it. The turn closes in the same write as what follows it, so a runner
    stopped in between finds the turn still open and starts again. With no worker running nobody can
    write the description: it's Jacob's review, saying so. A second `a` meanwhile is the same
    approval; a message from him meanwhile opens a turn of its own, and the PR isn't opened: it's his

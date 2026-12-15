@@ -18,7 +18,7 @@ import { checkText } from "../rebase"
 import { logEntryFor, logHandOff } from "./log-entries"
 import { AGENT_ENTRIES, AGENT_ENTRY_MAX, agentEntry } from "../log"
 import { branchFor, checkout } from "./worktree"
-import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SCOPE, SENT_UPTO, STATUS, TURN, WAITING_LABELS, WHY, REBASE_LABELS, PR_TEXT, labelText } from "../labels"
+import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SCOPE, SENT_UPTO, STATUS, TURN, WAITING_LABELS, WHY, REBASE_LABELS, PR_TEXT, PR_TRIES, REVIEW_BY, labelText } from "../labels"
 
 /** An agent's request, answered (answer). */
 export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" | "log" }>) {
@@ -122,7 +122,9 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   if (issue.status === "canceled") throw new Error(`${issue.key} is already canceled`)
   // Its turn of writing its pull request's description (DEV-12682): approved and reviewed already, so
   // not a hand-off; taken as one, a new review would start and the description be dropped.
-  if (c.store.labelOf(issue.id, PR_TEXT) !== null) throw new Error(`${issue.key} isn't handed off: it's approved, and its pull request opens once you've written the description to the file you were told and replied in a line. Don't change or commit anything else`)
+  // Only that turn: one Jacob's message opened since is real work, and a real hand-off.
+  const writing = c.store.labelOf(issue.id, PR_TEXT)
+  if (writing !== null && writing === c.store.labelOf(issue.id, TURN)) throw new Error(`${issue.key} isn't handed off: it's approved, and its pull request opens once you've written the description to the file you were told and replied in a line. Don't change or commit anything else`)
   const text = req.text.trim()
   if (!text) throw new Error("ready needs a summary of what changed")
   const turn = c.store.labelOf(issue.id, TURN)
@@ -131,7 +133,9 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
     c.log(`${issue.key} was handed off again with nothing new since its review: it stays in your review`)
     return "nothing changed since its review, so it stays in Jacob's review, with your summary on its thread"
   }
-  await c.label(issue.id, { [STATUS]: "review" })
+  // A real hand-off after a description's turn Jacob's message cut short: that opening is over, so
+  // a later approval asks for the description afresh rather than taking itself for the same one.
+  await c.label(issue.id, { [STATUS]: "review" }, writing !== null ? [PR_TEXT, PR_TRIES, REVIEW_BY] : [])
   await logHandOff(c, issue, text, turn ?? req.id)
   const handedOff = "handed off; it is In Review with your summary on its thread"
   c.log(`${issue.key} is ready for review`)

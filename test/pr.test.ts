@@ -121,9 +121,16 @@ function board(extra: Labels = {}, gh = fakeGh(), store?: FakeStore) {
       return s.labels("9")
     },
     /** Jacob's `a`. */
-    async approve() {
+    async approve(drop: string[] = []) {
       await runner.tick()
-      await runner.approve(s.issue("9"), repo)
+      await runner.approve(s.issue("9"), repo, drop)
+    },
+    /** Its worker's tab closes with no reply to read; what follows settles. */
+    async gone() {
+      rows = []
+      await runner.tick()
+      await until(() => runner.idle())
+      await runner.landed()
     },
     /** The file the worker was told to write its description to. */
     file: () => sent.at(-1)!.match(/Write it to `([^`]+)`/)![1]!,
@@ -415,6 +422,51 @@ test("approved with its PR open already, by anyone but Jacob, is his review with
   expect(b.labels["turn.at"]).toBeUndefined()
   expect(b.store.posted.at(-1)!.text).toContain("PR #14 is open already")
   await expect(b.runner.approve(b.store.issue("9"), repo)).rejects.toThrow("its PR #14 is open already")
+}, GIT_TIMEOUT)
+
+// ---- review 2
+
+test("after Jacob writes during the description turn, issue ready is a real hand-off: reviewed, the opening over", async () => {
+  const b = board()
+  await b.approve()
+  b.store.relabel("9", { "turn.at": new Date(Date.now() + 50).toISOString() }) // his "also rename it" opened a turn
+  commit(wt, "rename", "renamed\n", "Rename it")
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Renamed it.", id: "r2" }, state)
+  await b.runner.tick()
+  await until(() => b.runner.idle())
+  expect(takeAnswer("r2", state)).toMatchObject({ ok: true })
+  expect(b.spawned()).toBe(1) // its reviewer
+  expect(b.store.posted.some((p) => p.labels?.kind === "summary" && p.text === "Renamed it.")).toBe(true)
+  for (const k of ["pr.text", "pr.tries", "review.by"] as const) expect(b.labels[k]).toBeUndefined()
+}, GIT_TIMEOUT)
+
+test("after Jacob writes during the description turn, a tab that closes with no reply leaves it his, not stranded", async () => {
+  const b = board()
+  await b.approve()
+  // His message's turn, opened long enough ago that a pane gone now has ended it (TURN_ENDS_AFTER_GONE).
+  b.store.relabel("9", { "turn.at": new Date(Date.now() - 60_000).toISOString() })
+  await b.gone()
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  for (const k of ["pr.text", "review.by", "turn.at"] as const) expect(b.labels[k]).toBeUndefined()
+}, GIT_TIMEOUT)
+
+test("a sub-issue approved mid-turn drops the needs Jacob said to drop when it lands", async () => {
+  const store = new FakeStore([
+    project("1", "p", { test: "none", prs: "on" }),
+    task("8", { project: "p", status: "progress", branch: BRANCH }, { text: "Parent" }),
+    task("9", { status: "review", review: "you", waiting: "you", agent: "claude", "rex.block": "block:w", branch: "sub", parent: "8" }, { text: "Sub", task: { needs: ["7"] } }),
+  ])
+  git(repo, "branch", "sub", BRANCH)
+  const sub = (await ensure(repo, "sub", null, root))!.path
+  commit(sub, "s", "sub\n", "Sub's work")
+  const b = board({}, fakeGh(), store)
+  b.working()
+  await b.approve(["7"])
+  expect(b.labels["approved.drop"]).toBe('["7"]')
+  await b.writes(null)
+  expect(b.labels.status).toBe("done")
+  expect(b.store.board.wrote("needs")).toEqual([{ id: "9", needs: [] }])
+  expect(b.store.posted.some((p) => p.text.includes("dropped"))).toBe(true)
 }, GIT_TIMEOUT)
 
 // ---- the pieces

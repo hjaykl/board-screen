@@ -14,7 +14,7 @@ import { refusal, waitsForYou, type Ctx } from "./context"
 import { landWaiting } from "./landing"
 import { tookBack } from "./late"
 import { opening } from "./pr"
-import { ASKED, AUTHOR, PR, PR_TEXT, PR_TRIES, RESUME, REVIEW, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS } from "../labels"
+import { ASKED, AUTHOR, PR, PR_TEXT, PR_TRIES, RESUME, REVIEW, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS, type Label } from "../labels"
 
 /** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
  *  once the pane closes, and that's when it's needed (DEV-96). */
@@ -103,6 +103,9 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
     if (moved()) return
     if (writing === turnAt) return opening(c, issue) // its tab closed: what it wrote, if anything, is read
     if (c.store.labelOf(issue.id, REVIEW) === "handoff") return landWaiting(c, issue) // its tab closed mid-turn: what was handed off still lands
+    // Jacob wrote while it wrote the description, and its tab has gone: the PR isn't opened, and
+    // the issue is his, waiting for him, so it isn't left at review=pr with nothing pending.
+    if (writing !== null) return notOpening(c, issue, waitsForYou(), [TURN])
     return c.store.label(issue.id, {}, [TURN])
   }
   if (!text) c.fail(`couldn't read ${issue.key}'s reply from its transcript; gt shows its tab`)
@@ -120,10 +123,7 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   if (writing === turnAt) return opening(c, issue)
   // A turn of another kind came between (Jacob wrote to it meanwhile): the PR isn't opened, and an
   // issue still waiting for that is his review again.
-  if (writing !== null) {
-    const his = c.store.labelOf(issue.id, REVIEW) === "pr" && c.store.labelOf(issue.id, PR) === null
-    await c.store.label(issue.id, his ? { [REVIEW]: "you", [STATUS]: "review" } : {}, [PR_TEXT, PR_TRIES, REVIEW_BY])
-  }
+  if (writing !== null) await notOpening(c, issue)
   // Handed off during the turn, and a reviewer or its pull request has it now (review=pr, with
   // pull requests on and both review stages off: DEV-12775): not Jacob's move yet.
   const stage = c.store.labelOf(issue.id, REVIEW)
@@ -135,4 +135,12 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   // Whether it asked him anything: a turn that ended In Progress with neither that nor a hand-off
   // is stuck after a while (src/stuck.ts).
   await c.store.label(issue.id, { ...waitsForYou(), [ASKED]: text && asks(text) ? "yes" : "no" }, [TURN, ...(c.store.labelOf(issue.id, TURN_NOTE) !== null ? [TURN_NOTE] : [])])
+}
+
+/** A pull request's opening that won't happen (DEV-12682): a turn of another kind came between the
+ *  description's turn and its end (Jacob wrote meanwhile). Its labels go, and an issue still
+ *  waiting for the PR is his review again; `his` and `off` go in the same write when it is. */
+function notOpening(c: Ctx, issue: Issue, his: Record<string, string> = {}, off: readonly Label[] = []) {
+  const waiting = c.store.labelOf(issue.id, REVIEW) === "pr" && c.store.labelOf(issue.id, PR) === null
+  return c.store.label(issue.id, waiting ? { [REVIEW]: "you", [STATUS]: "review", ...his } : {}, [PR_TEXT, PR_TRIES, REVIEW_BY, ...off])
 }

@@ -59,20 +59,13 @@ export const stateDir = () => process.env.BOARD_SCREEN_STATE || notUnderTest(def
 export const ownStateDir = (dir: string) => dir === (process.env.BOARD_SCREEN_STATE || defaultStateDir())
 
 export type Request =
+  // Jacob approved (a): with pull requests off, land the branch on main (rebase, tests, fast-forward,
+  // push if the project says so), then Done; with them on, it waits for its pull request. `drop`: needs he said
+  // to drop, once it lands.
+  | { kind: "approve"; issue: string; repo: string; drop?: string[] }
   | { kind: "assign"; issue: string; profile: string; repo: string }
-  | { kind: "send"; issue: string; text: string; upto?: string } // a message (upto: its reply's board ID): opens a turn
-  // Resurrect the issue's agent whose tab closed, in the same conversation (its `resume` label),
-  // told what Jacob wrote meanwhile (DEV-96). A pane that's still open is only brought into view.
-  | { kind: "resurrect"; issue: string; repo: string }
-  | { kind: "command"; issue: string; text: string } // one of the agent's own commands: no turn
   | { kind: "clearUp"; issue: string; repo: string } // the issue is done
-  // The agent says its work is finished (`issue ready`): its summary is posted and the issue moves
-  // to In Review. Its issue is the one whose agent runs in `block`, else `issue` (from its branch).
-  // Answered as `thread`: handed off, or why not.
-  | { kind: "ready"; issue: string; block?: string; text: string; id: string }
-  // An agent reads its issue's thread (`issue thread`, DEV-1280): the runner answers in
-  // answers/<id>.json (writeAnswer), as Markdown, only the messages after `since` when given.
-  | { kind: "thread"; issue: string; block?: string; id: string; since?: string }
+  | { kind: "command"; issue: string; text: string } // one of the agent's own commands: no turn
   // An agent files an issue (`issue new`): in its issue's team and project, labelled from=<its key>,
   // noted in its thread. `needs`: keys (DEV-12) of what the new one waits for. Answered as `thread`.
   | { kind: "file"; issue: string; block?: string; id: string; title: string; body?: string; status: "backlog" | "todo"; needs?: string[] }
@@ -80,18 +73,25 @@ export type Request =
   // follow-up issue linked to it, which the agent moves onto. Found as `ready` finds its issue;
   // answered as `thread` (where the agent works now).
   | { kind: "followUp"; issue: string; block?: string; text: string; id: string }
+  // Jacob asked for a project's update now (`u`, `issue keeper`, DEV-100): the keeper writes it,
+  // unless one is writing already. `issue` is the project's root, `project` its slug.
+  | { kind: "keeper"; issue: string; project: string }
   // An agent adds an entry to today's daily log (`issue log`, DEV-12640): a note or a decision, under
   // its issue, as its author (author=<profile>, project= its issue's), posted once by its id.
   // Answered as `thread`.
   | { kind: "log"; issue: string; block?: string; id: string; text: string; entry: AgentEntry }
+  // The agent says its work is finished (`issue ready`): its summary is posted and the issue moves
+  // to In Review. Its issue is the one whose agent runs in `block`, else `issue` (from its branch).
+  // Answered as `thread`: handed off, or why not.
+  | { kind: "ready"; issue: string; block?: string; text: string; id: string }
+  // Resurrect the issue's agent whose tab closed, in the same conversation (its `resume` label),
+  // told what Jacob wrote meanwhile (DEV-96). A pane that's still open is only brought into view.
+  | { kind: "resurrect"; issue: string; repo: string }
   | { kind: "review"; issue: string; repo: string } // ask the reviewer now (R): a first review
-  // Jacob approved (a): with pull requests off, land the branch on main (rebase, tests, fast-forward,
-  // push if the project says so), then Done; with them on, it waits for its pull request. `drop`: needs he said
-  // to drop, once it lands.
-  | { kind: "approve"; issue: string; repo: string; drop?: string[] }
-  // Jacob asked for a project's update now (`u`, `issue keeper`, DEV-100): the keeper writes it,
-  // unless one is writing already. `issue` is the project's root, `project` its slug.
-  | { kind: "keeper"; issue: string; project: string }
+  | { kind: "send"; issue: string; text: string; upto?: string } // a message (upto: its reply's board ID): opens a turn
+  // An agent reads its issue's thread (`issue thread`, DEV-1280): the runner answers in
+  // answers/<id>.json (writeAnswer), as Markdown, only the messages after `since` when given.
+  | { kind: "thread"; issue: string; block?: string; id: string; since?: string }
 export type Queued = { file: string; req: Request }
 
 export function writeAtomic(path: string, data: string) {

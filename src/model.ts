@@ -260,10 +260,13 @@ export const issueBranch = (id: string | number) => `issue-${String(id).match(/(
 export const branchOf = (id: string, label: (id: string) => string | null) => label(id) ?? issueBranch(id)
 
 /** The branch above a sub-issue's: its parent's, from the parent's label (where it starts from, is
- *  diffed against and lands). Null for an issue with no parent. */
-export const parentBranch = (i: Pick<Issue, "parent">, label: (id: string) => string | null) => {
+ *  diffed against and lands). Null for an issue with no parent, or whose parent label loops
+ *  (inLoop): the screen shows such an issue as a card of its own, so it starts from, is diffed
+ *  against and lands on main, rather than 110 landing on issue-111 and 111 then counting as
+ *  already on issue-110, with main getting neither (DEV-12532). */
+export const parentBranch = (i: Pick<Issue, "id" | "parent">, label: (id: string) => string | null, byId: ById) => {
   const id = parentId(i.parent)
-  return id ? branchOf(id, label) : null
+  return id && !inLoop({ id: i.id, parent: id }, byId) ? branchOf(id, label) : null
 }
 
 const SLUG_MAX = 40
@@ -481,7 +484,7 @@ export function projectOf(i: Issue, byId: ById): string | null {
 
 /** Whether an issue's chain of parents leads back to itself (`parent=111` on 110, `parent=110` on
  *  111, or its own id): a slip when labelling by hand. Such a parent label counts as none. */
-export function inLoop(i: Issue, byId: ById): boolean {
+export function inLoop(i: Pick<Issue, "id" | "parent">, byId: ById): boolean {
   const seen = new Set<string>()
   for (let id = i.parent; id && !seen.has(id); id = byId.get(id)?.parent ?? null) {
     if (id === i.id) return true

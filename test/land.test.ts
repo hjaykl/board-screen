@@ -160,6 +160,25 @@ test("approving a sub-issue lands it on its parent's branch", async () => {
   expect(git(repo, "rev-parse", "issue-1")).toBe(git(repo, "rev-parse", "issue-2"))
 })
 
+test("two issues whose parent labels name each other both land on main, as the screen shows them cards of their own (DEV-12532)", async () => {
+  // 1 says its parent is 5 and 5 says its parent is 1, a slip when labelling by hand; both have work.
+  const other = (await ensure(repo, "issue-5", null, root))!.path
+  commit(other, "o", "other\n", "5's work")
+  const b = board({ parent: "5" }, { test: "none" })
+  b.put(task("5", { status: "review", review: "you", branch: "issue-5", project: "p", agent: "claude", parent: "DEV-1" }))
+  const r = new Runner(b, CONFIG(repo))
+  await r.approve(b.issue("1"), repo)
+  await r.landed()
+  expect(b.labels("1").status).toBe("done")
+  expect(b.posted.at(-1)?.text).toContain("issue-1 rebased onto main")
+  expect(git(repo, "rev-parse", "issue-5")).not.toBe(git(repo, "rev-parse", "issue-1")) // not landed on 5's branch
+  await r.approve(b.issue("5"), repo)
+  await r.landed()
+  expect(b.labels("5").status).toBe("done")
+  expect(b.posted.at(-1)?.text).toContain("issue-5 rebased onto main")
+  expect(git(repo, "ls-tree", "--name-only", "main").split("\n")).toEqual(["a", "b", "o"]) // main has both
+})
+
 test("its tests take a test slot ahead of the agents' runs waiting, and give it back (DEV-13285)", async () => {
   const dir = join(tmp, `slots-${n}`)
   const agent = enter(dir, "issue-12333", false) // a run that holds the one slot (this process: it runs)

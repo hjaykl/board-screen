@@ -138,9 +138,10 @@ export class Store {
     return branchOf(id, this.branchLabel)
   }
 
-  /** A sub-issue's parent's branch, from the parent's `branch` label; null with no parent. */
-  parentBranchOf(issue: Pick<Issue, "parent">): string | null {
-    return parentBranch(issue, this.branchLabel)
+  /** A sub-issue's parent's branch, from the parent's `branch` label; null with no parent or a
+   *  parent label that loops (DEV-12532: then main, as the screen shows it a card of its own). */
+  parentBranchOf(issue: Pick<Issue, "id" | "parent">): string | null {
+    return parentBranch(issue, this.branchLabel, { get: (id) => this.find(id) ?? undefined })
   }
 
   private branchLabel = (id: string) => this.labelOf(id, BRANCH)

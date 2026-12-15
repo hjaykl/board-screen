@@ -135,10 +135,25 @@ test("an issue's branch is its label, else issue-<n> for one started before", ()
 
 test("a sub-issue's parent branch is the parent's label, whether the parent is named by id or key", () => {
   const label = (id: string) => (id === "90" ? "jacob/eng-482-add-a-retry" : null)
-  expect(parentBranch({ parent: "90" }, label)).toBe("jacob/eng-482-add-a-retry")
-  expect(parentBranch({ parent: "DEV-90" }, label)).toBe("jacob/eng-482-add-a-retry")
-  expect(parentBranch({ parent: "91" }, label)).toBe("issue-91")
-  expect(parentBranch({ parent: null }, label)).toBeNull()
+  const none = { get: () => undefined }
+  expect(parentBranch({ id: "95", parent: "90" }, label, none)).toBe("jacob/eng-482-add-a-retry")
+  expect(parentBranch({ id: "95", parent: "DEV-90" }, label, none)).toBe("jacob/eng-482-add-a-retry")
+  expect(parentBranch({ id: "95", parent: "91" }, label, none)).toBe("issue-91")
+  expect(parentBranch({ id: "95", parent: null }, label, none)).toBeNull()
+})
+
+test("a parent label that loops names no parent branch: such an issue is on main, as on the screen (DEV-12532)", () => {
+  const label = (id: string) => `issue-${id}`
+  const byId = new Map([
+    ["110", make("110", { parent: "111" })],
+    ["111", make("111", { parent: "110" })],
+    ["112", make("112", { parent: "110" })],
+  ])
+  expect(parentBranch(byId.get("110")!, label, byId)).toBeNull()
+  expect(parentBranch({ id: "111", parent: "DEV-110" }, label, byId)).toBeNull()
+  expect(parentBranch({ id: "7", parent: "7" }, label, byId)).toBeNull() // its own parent
+  // 112 hangs under the loop without being in it: its parent's branch is still where it lands.
+  expect(parentBranch(byId.get("112")!, label, byId)).toBe("issue-110")
 })
 
 test("a title's slug: lower case, words joined by -, at most 40 characters cut at a word", () => {

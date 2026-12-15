@@ -59,6 +59,7 @@ import { clearLeftover, clearUp } from "./runner/clear-up"
 import { ASKED_TO, Ctx, defaultDeps, type RunnerConfig, type RunnerDeps } from "./runner/context"
 import { complete, settle } from "./runner/done"
 import { approve, unstick } from "./runner/landing"
+import { unasked } from "./runner/pr"
 import { send } from "./runner/messages"
 import { catchUp, resurrect } from "./runner/resurrect"
 import { askedReview, reviews, startWaiting } from "./runner/reviews"
@@ -126,7 +127,7 @@ export class Runner {
    *  message being delivered, a task completing, the log's export, a look in Linear) and nothing queued: a moment it can hand over to a new version without cutting
    *  anything off. */
   idle(): boolean {
-    return !this.c.merging.size && !this.landingsBusy && !this.c.starts.size && !this.c.reviewStarts.size && !this.c.keeperStarts.size && !this.c.posting.size && !this.c.completing.size && !this.c.sends.size && !this.c.logExport && !this.c.linearLook && pending(this.c.stateDir).length === 0
+    return !this.c.merging.size && !this.c.prAsking.size && !this.landingsBusy && !this.c.starts.size && !this.c.reviewStarts.size && !this.c.keeperStarts.size && !this.c.posting.size && !this.c.completing.size && !this.c.sends.size && !this.c.logExport && !this.c.linearLook && pending(this.c.stateDir).length === 0
   }
   private get landingsBusy() {
     return this.c.store.issues().some((i) => i.merging)
@@ -211,6 +212,7 @@ export class Runner {
     await this.step("follow the agents' turns", () => turns(this.c, now))
     await this.step("tell which agents are stuck", () => stuck(this.c, now))
     await this.step("free merges that were cut off", () => unstick(this.c))
+    await this.step("give back descriptions never asked for", () => unasked(this.c))
     await this.step("complete Done issues", () => settle(this.c, now))
     await this.step("start waiting reviews", () => startWaiting(this.c))
     await this.step("start waiting agents", () => autostart(this.c))

@@ -14,7 +14,7 @@ import { enqueue, takeAnswer } from "../src/requests"
 import { Runner } from "../src/runner"
 import { ensure } from "../src/worktrees"
 import { toItem } from "../src/events"
-import { FakeStore, GIT_TIMEOUT, project, reply, task, type Labels } from "./fakes"
+import { FakeStore, message, GIT_TIMEOUT, project, reply, task, type Labels } from "./fakes"
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" }
 for (const k of ["GIT_CONFIG_GLOBAL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const) process.env[k] = env[k]
@@ -411,6 +411,7 @@ test("a runner stopped between the turn's end and asking for the description lea
 test("issue ready during the description turn isn't a hand-off: no review, the description still awaited", async () => {
   const b = board()
   await b.approve()
+  await until(() => b.labels["pr.sent"] !== undefined) // its message arrived
   const before = { ...b.labels }
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Wrote it.", id: "r1" }, state)
   await b.runner.tick()
@@ -665,6 +666,87 @@ test("two failures in a row after a stop between push and pr.head still know the
   await again.writes(TEXT)
   expect(git(origin, "rev-parse", BRANCH)).not.toBe(a)
   expect(again.labels).toMatchObject({ pr: "14", "pr.head": git(origin, "rev-parse", BRANCH) })
+}, GIT_TIMEOUT)
+
+// ---- review 5
+
+test("a runner stopped before the description's message arrived gives the issue back, and a new a asks again", async () => {
+  const gh = fakeGh()
+  const first = board({}, gh)
+  first.hold(new Promise<void>(() => {})) // text in the worker's prompt: it never arrives
+  await first.approve()
+  expect(first.labels["pr.text"]).toBeDefined()
+  expect(first.labels["pr.sent"]).toBeUndefined()
+  await first.runner.tick()
+  expect(first.labels.review).toBe("pr") // this runner still has it on its way
+
+  const again = board({}, gh, first.store)
+  await again.runner.tick()
+  await until(() => again.labels.review === "you")
+  expect(again.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(again.labels["pr.text"]).toBeUndefined()
+  expect(again.store.posted.at(-1)!.text).toContain("approve again")
+  await again.approve()
+  expect(again.sent.at(-1)).toContain("write the pull request's description")
+  await until(() => again.labels["pr.sent"] === again.labels["pr.text"])
+  await again.runner.tick()
+  expect(again.labels.review).toBe("pr") // asked: nothing to give back
+}, GIT_TIMEOUT)
+
+test("moved back to In Progress during the opening, it drops review=pr, so its worker's next turn reaches Jacob", async () => {
+  // during the description's turn
+  const b = board()
+  await b.approve()
+  b.store.relabel("9", { status: "progress" })
+  await b.writes(TEXT)
+  expect(b.labels.status).toBe("progress")
+  expect(b.labels.review).toBeUndefined()
+  expect(b.gh.prCalls()).toHaveLength(0)
+  b.store.relabel("9", { "turn.at": new Date().toISOString() })
+  await b.writes(null)
+  expect(b.labels.waiting).toBe("you")
+
+  // queued behind another landing
+  const q = board()
+  let go!: () => void
+  await q.approve()
+  q.ahead(new Promise<void>((y) => (go = y)))
+  await q.writes(TEXT, () => q.labels.merge === "running", false)
+  q.store.relabel("9", { status: "progress" })
+  go()
+  await until(() => q.runner.idle())
+  await q.runner.landed()
+  expect(q.labels.status).toBe("progress")
+  expect(q.labels.review).toBeUndefined()
+}, GIT_TIMEOUT)
+
+test("Jacob's a after his message took the first one back is a new approval: the description is asked for once that turn ends", async () => {
+  const b = board()
+  await b.approve()
+  b.store.relabel("9", { "turn.at": new Date(Date.now() + 50).toISOString() }) // his message opened a turn of its own
+  const sent = b.sent.length
+  await b.runner.approve(b.store.issue("9"), repo)
+  expect(b.labels).toMatchObject({ review: "handoff", "review.by": "you" })
+  expect(b.labels["pr.text"]).toBeUndefined()
+  await b.writes(null) // his message's turn ends
+  expect(b.sent.length).toBe(sent + 1)
+  expect(b.labels.review).toBe("pr")
+  await b.writes(TEXT)
+  expect(b.labels.pr).toBe("14")
+}, GIT_TIMEOUT)
+
+test("Closes names a Done sub-issue only when it landed on the branch, not one moved to Done with >", async () => {
+  const b = board({}, fakeGh(), new FakeStore([
+    project("1", "p", { test: "none", prs: "on" }),
+    task("9", { project: "p", status: "review", review: "you", waiting: "you", agent: "claude", "rex.block": "block:w", branch: BRANCH, linear: "ENG-482" }, { text: "Add a retry" }),
+    task("20", { parent: "9", status: "done", linear: "ENG-490" }, { text: "Landed" }),
+    message("21", "20", "Merged.", { author: "runner", kind: "merged", into: BRANCH }),
+    task("22", { parent: "9", status: "done", linear: "ENG-491" }, { text: "Moved with >" }),
+  ]))
+  await b.approve()
+  expect(b.sent.at(-1)).toContain("Closes ENG-482, ENG-490")
+  await b.writes(TEXT)
+  expect(b.gh.creates()[0]!.input).toBe(`${TEXT}\n\nCloses ENG-482, ENG-490`)
 }, GIT_TIMEOUT)
 
 // ---- the pieces

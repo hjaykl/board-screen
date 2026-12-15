@@ -18,7 +18,7 @@ import { checkText } from "../rebase"
 import { logEntryFor, logHandOff } from "./log-entries"
 import { AGENT_ENTRIES, AGENT_ENTRY_MAX, agentEntry } from "../log"
 import { branchFor, checkout } from "./worktree"
-import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SCOPE, SENT_UPTO, STATUS, TURN, WAITING_LABELS, WHY, REBASE_LABELS, PR_TEXT, PR_TRIES, REVIEW_BY, labelText } from "../labels"
+import { AFTER_DONE, AGENT, APPROVED_LABELS, AUTHOR, BRANCH, FILED, FOLLOWED, FOLLOWS, FOLLOWS_REQ, FROM, KIND, KINDS, PARENT, PROJECT, REPLY_TURN, REPO, RESUME, REVIEW, REVIEWER, REVIEW_ASKED, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REVIEW_HEAD, REVIEW_ROUND, REX_BLOCK, SCOPE, SENT_UPTO, STATUS, TURN, WAITING_LABELS, WHY, REBASE_LABELS, PR_OPENING, PR_TEXT, REVIEW_BY, labelText } from "../labels"
 
 /** An agent's request, answered (answer). */
 export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" | "log" }>) {
@@ -135,7 +135,7 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   }
   // A real hand-off after a description's turn Jacob's message cut short: that opening is over, so
   // a later approval asks for the description afresh rather than taking itself for the same one.
-  await c.label(issue.id, { [STATUS]: "review" }, writing !== null ? [PR_TEXT, PR_TRIES, REVIEW_BY] : [])
+  await c.label(issue.id, { [STATUS]: "review" }, writing !== null ? [...PR_OPENING, REVIEW_BY] : [])
   await logHandOff(c, issue, text, turn ?? req.id)
   const handedOff = "handed off; it is In Review with your summary on its thread"
   c.log(`${issue.key} is ready for review`)

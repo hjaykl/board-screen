@@ -121,6 +121,9 @@ export const PR_TEXT = "pr.text" as const
 /** How many times the worker has been asked to write the PR's description again since the approval,
  *  because the last one named the board. */
 export const PR_TRIES = "pr.tries" as const
+/** The description's turn (its PR_TEXT) whose message has reached the worker: until then the
+ *  message is only in the runner's memory, so a restarted runner gives the issue back (unstick). */
+export const PR_SENT = "pr.sent" as const
 /** Jacob's approval while it stands through a fix (src/approval.ts): `jacob`, when, how many
  *  landings failed since, the needs he said to drop. */
 export const APPROVED = "approved" as const
@@ -291,6 +294,8 @@ export const REVIEW_LABELS = [REVIEW, REVIEW_BLOCK, REVIEW_AT, REVIEW_ROUND, REV
 export const APPROVED_LABELS = [APPROVED, APPROVED_AT, APPROVED_FAILS, APPROVED_DROP, APPROVED_HEAD, APPROVED_BASE] as const
 /** What a failed rebase keeps of the approval, for the hand-off after it (DEV-14231). */
 export const REBASE_LABELS = [APPROVED_HEAD, APPROVED_BASE] as const
+/** A pull request's opening while the worker writes its description (src/runner/pr.ts). */
+export const PR_OPENING = [PR_TEXT, PR_SENT, PR_TRIES] as const
 /** A Done issue's afterlife, gone once it's cleared up (src/leftover.ts). */
 export const AFTER_DONE = [BACK, SEEN, LEFTOVER, LEFTOVER_AT] as const
 /** What ties an issue to a Linear issue, as an import or `issue edit --linear` writes it at once. */

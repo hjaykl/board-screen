@@ -13,8 +13,8 @@ import { forGood, whyOf } from "../writes"
 import { refusal, waitsForYou, type Ctx } from "./context"
 import { landWaiting } from "./landing"
 import { tookBack } from "./late"
-import { opening } from "./pr"
-import { ASKED, AUTHOR, PR, PR_TEXT, PR_TRIES, RESUME, REVIEW, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS, type Label } from "../labels"
+import { giveBack, opening } from "./pr"
+import { ASKED, AUTHOR, PR_OPENING, PR_TEXT, RESUME, REVIEW, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS, type Label } from "../labels"
 
 /** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
  *  once the pane closes, and that's when it's needed (DEV-96). */
@@ -105,7 +105,7 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
     if (c.store.labelOf(issue.id, REVIEW) === "handoff") return landWaiting(c, issue) // its tab closed mid-turn: what was handed off still lands
     // Jacob wrote while it wrote the description, and its tab has gone: the PR isn't opened, and
     // the issue is his, waiting for him, so it isn't left at review=pr with nothing pending.
-    if (writing !== null) return notOpening(c, issue, waitsForYou(), [TURN])
+    if (writing !== null) return notOpening(c, issue, [TURN])
     return c.store.label(issue.id, {}, [TURN])
   }
   if (!text) c.fail(`couldn't read ${issue.key}'s reply from its transcript; gt shows its tab`)
@@ -138,9 +138,10 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
 }
 
 /** A pull request's opening that won't happen (DEV-12682): a turn of another kind came between the
- *  description's turn and its end (Jacob wrote meanwhile). Its labels go, and an issue still
- *  waiting for the PR is his review again; `his` and `off` go in the same write when it is. */
-function notOpening(c: Ctx, issue: Issue, his: Record<string, string> = {}, off: readonly Label[] = []) {
-  const waiting = c.store.labelOf(issue.id, REVIEW) === "pr" && c.store.labelOf(issue.id, PR) === null
-  return c.store.label(issue.id, waiting ? { [REVIEW]: "you", [STATUS]: "review", ...his } : {}, [PR_TEXT, PR_TRIES, REVIEW_BY, ...off])
+ *  description's turn and its end (Jacob wrote meanwhile). Its labels go, and so does its review=pr
+ *  (giveBack): his review again while it's in review, the status he gave it otherwise. `off` goes
+ *  in the same write. */
+function notOpening(c: Ctx, issue: Issue, off: readonly Label[] = []) {
+  const back = giveBack(c, issue.id)
+  return c.store.label(issue.id, back.set, [...PR_OPENING, REVIEW_BY, ...back.unset, ...off])
 }

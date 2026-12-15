@@ -21,8 +21,8 @@ import { ISSUE_CLI, waitsForYou, yourReview, type Ctx } from "./context"
 import { clearUp } from "./clear-up"
 import { marked, watchLate } from "./late"
 import { toAgent } from "./messages"
-import { toPr } from "./pr"
-import { APPROVED, APPROVED_BASE, APPROVED_DROP, APPROVED_FAILS, APPROVED_HEAD, APPROVED_LABELS, AUTHOR, REBASE_LABELS, REVIEW_REBASE, REVIEW_SKIP, SCOPE, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PR, PR_TEXT, PR_TRIES, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, TURN_NOTE, UNDELIVERED_LABELS, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
+import { giveBack, toPr } from "./pr"
+import { APPROVED, APPROVED_BASE, APPROVED_DROP, APPROVED_FAILS, APPROVED_HEAD, APPROVED_LABELS, AUTHOR, REBASE_LABELS, REVIEW_REBASE, REVIEW_SKIP, SCOPE, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PR_OPENING, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, TURN_NOTE, UNDELIVERED_LABELS, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
 
 /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
  *  over, its reply posted or its tab gone; with pull requests on, its worker is then asked for its
@@ -52,9 +52,9 @@ export function unstick(c: Ctx) {
     if (!issue.merging || c.merging.has(issue.id) || c.refused.has(key)) continue
     c.merging.add(issue.id) // until the labels are written, so it's done once
     // A pull request's opening cut off (src/runner/pr.ts) is his review again, as a landing's is.
-    const his: Record<string, string> = c.store.labelOf(issue.id, REVIEW) === "pr" && c.store.labelOf(issue.id, PR) === null ? { [REVIEW]: "you" } : {}
+    const back = giveBack(c, issue.id)
     void c.store
-      .label(issue.id, { ...waitsForYou(), ...his }, [MERGE, MERGE_AT, REVIEW_BY, PR_TEXT, PR_TRIES, REVIEW_SKIP, ...APPROVED_LABELS])
+      .label(issue.id, { ...waitsForYou(), ...back.set }, [MERGE, MERGE_AT, REVIEW_BY, ...PR_OPENING, ...back.unset, REVIEW_SKIP, ...APPROVED_LABELS])
       .then(() => c.fail(`${issue.key}'s merge was cut off (the runner stopped): approve it again`))
       .catch((err) => c.notTaken(issue, key, `give ${issue.key} back to you after its merge was cut off`, err))
       .finally(() => c.merging.delete(issue.id))
@@ -189,7 +189,7 @@ export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandErr
   const now = new Date().toISOString()
   // His to sort out even where his review is off: there's no one else.
   // A pull request's opening (src/runner/pr.ts), over, and what its caller closes in the same write.
-  const pending = [REVIEW_BY, PR_TEXT, PR_TRIES, ...off.filter((k) => k !== TURN)]
+  const pending = [REVIEW_BY, ...PR_OPENING, ...off.filter((k) => k !== TURN)]
   if (!workers || then === "too-often") return c.label(issue.id, yourReview(now), [MERGE, MERGE_AT, REVIEW_DUE, REVIEW_SKIP, ...pending, ...(off.includes(TURN) ? [TURN] : []), ...APPROVED_LABELS])
   const stands = then === "stands"
   const light = !!e.approved && lighterAfter({ step: e.step, then, reviewer: by === "agent" && c.stagesFor(issue).agent, fails })

@@ -34,7 +34,7 @@ import { yourReview, type Ctx } from "./context"
 import { originRepo } from "./github"
 import { notLanded, startLanding } from "./landing"
 import { toAgent } from "./messages"
-import { APPROVED, APPROVED_LABELS, AUTHOR, BRANCH, LINEAR, MERGE, MERGE_AT, PR, PR_HEAD, PR_PUSH, PR_STATE, PR_TEXT, PR_TRIES, REVIEW, REVIEW_ASKED, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_REBASE, REVIEW_SKIP, STATUS, TEST, TURN, TURN_NOTE, WAITING_LABELS, type Label } from "../labels"
+import { APPROVED, APPROVED_LABELS, AUTHOR, BRANCH, LINEAR, MERGE, MERGE_AT, PR, PR_HEAD, PR_PUSH, PR_STATE, PR_TEXT, PR_TRIES, REVIEW, REVIEW_ASKED, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_REBASE, REVIEW_SKIP, STATUS, TEST, TURN, TURN_NOTE, WAITING_LABELS, KINDS, PR_OPENING, PR_SENT, type Label } from "../labels"
 
 /** Where the worker writes the PR's description: in its worktree's git folder (a worktree's `.git` is
  *  a file), so nothing it writes there is committed. */
@@ -56,8 +56,10 @@ const byLabel = (by: Approver) => (typeof by === "object" ? "jacob" : by)
  *  isn't mid-turn), so a runner stopped before that write finds the turn still open and does it all
  *  again. */
 export async function toPr(c: Ctx, issue: Issue, why: string, by: Approver, drop: string[] = [], off: readonly Label[] = []) {
-  // Approved again while its description is written (a second screen's `a`): the same approval.
-  if (c.store.labelOf(issue.id, PR_TEXT) !== null) return c.log(`${issue.key} was approved again while its pull request's description is written: nothing more to do`)
+  // Approved again while its description is written (a second screen's `a`): the same approval. Not
+  // once a message of his has opened a turn since: that opening is over, and this approval is new.
+  const writing = c.store.labelOf(issue.id, PR_TEXT)
+  if (writing !== null && writing === c.store.labelOf(issue.id, TURN)) return c.log(`${issue.key} was approved again while its pull request's description is written: nothing more to do`)
   const his = (note: string) => c.note(issue, note, { [AUTHOR]: "runner" }).then(() => c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, ...off, ...APPROVED_LABELS]))
   const open = c.store.labelOf(issue.id, PR)
   if (open && (c.store.labelOf(issue.id, PR_STATE) === "draft" || c.store.labelOf(issue.id, PR_STATE) === "ready")) {
@@ -73,7 +75,7 @@ export async function toPr(c: Ctx, issue: Issue, why: string, by: Approver, drop
   // approved label until then whatever the project's approval setting, so landWaiting sees it taken back.
   if (running && !off.includes(TURN) && c.store.labelOf(issue.id, TURN) !== null) {
     const approval = by === "you" ? approvedLabels(new Date().toISOString(), drop) : {}
-    return c.label(issue.id, { [REVIEW]: "handoff", [REVIEW_BY]: byLabel(by), [STATUS]: "review", ...approval }, [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...WAITING_LABELS, ...(typeof by === "object" ? [] : APPROVED_LABELS.filter((k) => !(k in approval)))])
+    return c.label(issue.id, { [REVIEW]: "handoff", [REVIEW_BY]: byLabel(by), [STATUS]: "review", ...approval }, [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...WAITING_LABELS, ...PR_OPENING, ...(typeof by === "object" ? [] : APPROVED_LABELS.filter((k) => !(k in approval)))])
   }
   const parent = c.store.parentBranchOf(issue)
   if (parent && (await worktrees.hasBranch(repo, parent))) return startLanding(c, issue, repo, by, drop, off.length ? [REVIEW, REVIEW_DUE, ...off] : [])
@@ -104,10 +106,12 @@ function templateIn(dir: string): string | null {
   return null
 }
 
-/** The Linear keys its PR closes: its own, and each sub-issue's that landed on its branch (Done). */
-function closesOf(c: Ctx, issue: Issue): string[] {
-  const subs = c.store.issues().filter((i) => i.parent === issue.id && i.status === "done")
-  const keys = [issue, ...subs].map((i) => c.store.labelOf(i.id, LINEAR)).filter((k): k is string => !!k)
+/** The Linear keys its PR closes: its own, and each sub-issue's that landed on its branch: Done,
+ *  with a landing in its thread (`>` moves one to Done without landing it, and its work isn't here). */
+async function closesOf(c: Ctx, issue: Issue): Promise<string[]> {
+  const subs = c.store.issues().filter((i) => i.parent === issue.id && i.status === "done" && c.store.labelOf(i.id, LINEAR))
+  const landed = await Promise.all(subs.map(async (i) => ((await c.store.thread(i.id)).some((r) => r.kind === KINDS.merged || r.kind === KINDS.mergedOld) ? i : null)))
+  const keys = [issue, ...landed.filter((i): i is Issue => !!i)].map((i) => c.store.labelOf(i.id, LINEAR)).filter((k): k is string => !!k)
   return [...new Set(keys)]
 }
 
@@ -135,21 +139,36 @@ async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worke
   const approval = fresh && keeps ? approvedLabels(now, drop) : {}
   const unapprove = typeof by === "object" || (by === "you" && keeps && !fresh) ? [] : APPROVED_LABELS.filter((k) => !(k in approval))
   const set = { [REVIEW]: "pr", [STATUS]: "review", [REVIEW_BY]: byLabel(by), [PR_TEXT]: now, [TURN]: now, ...approval, ...o.set }
-  const off = [...WAITING_LABELS, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, TURN_NOTE, ...(leaked ? [] : [PR_TRIES]), ...unapprove, ...(o.off ?? [])]
-  await c.label(issue.id, set, off.filter((k) => !(k in set)))
+  const off = [...WAITING_LABELS, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, TURN_NOTE, PR_SENT, ...(leaked ? [] : [PR_TRIES]), ...unapprove, ...(o.off ?? [])]
+  // Until it has arrived (pr.sent) the message is only in memory: c.prAsking says this runner has it
+  // on its way, from before pr.text is written, and a restarted runner, which hasn't, gives the issue
+  // back (unasked).
+  c.prAsking.add(issue.id)
+  try {
+    await c.label(issue.id, set, off.filter((k) => !(k in set)))
+  } catch (err) {
+    c.prAsking.delete(issue.id)
+    throw err
+  }
   const title = prTitle(issue.title, c.store.labelOf(issue.id, LINEAR))
   // In the background: delivering waits while someone types in its prompt (up to deliver's
   // DRAFT_WAIT), and Jacob's `a` comes through the runner's queue, which no look may wait on (as
   // send() doesn't). A message that doesn't arrive leaves it his, unless its turn has moved on.
-  const ask = prTextForWorker({ file, title, template: templateIn(dir), closes: closesOf(c, issue), priv: c.privateFor(issue)!, leaked })
-  void toAgent(c, worker, ask).then(
-    () => c.log(`asked ${issue.key}'s agent for its pull request's description`),
-    async (err) => {
-      c.fail(`couldn't ask ${issue.key}'s agent for its pull request's description, so it's yours: ${(err as Error).message}`)
-      if (c.store.labelOf(issue.id, PR_TEXT) !== now) return
-      await c.label(issue.id, yourReview(), [PR_TEXT, PR_TRIES, TURN, REVIEW_BY, ...APPROVED_LABELS]).catch((e) => c.fail(`couldn't give ${issue.key} back to you: ${(e as Error).message}`))
-    },
-  )
+  const ask = prTextForWorker({ file, title, template: templateIn(dir), closes: await closesOf(c, issue), priv: c.privateFor(issue)!, leaked })
+  void toAgent(c, worker, ask)
+    .then(
+      async () => {
+        c.log(`asked ${issue.key}'s agent for its pull request's description`)
+        if (c.store.labelOf(issue.id, PR_TEXT) === now) await c.label(issue.id, { [PR_SENT]: now })
+      },
+      async (err) => {
+        c.fail(`couldn't ask ${issue.key}'s agent for its pull request's description, so it's yours: ${(err as Error).message}`)
+        if (c.store.labelOf(issue.id, PR_TEXT) !== now) return
+        await c.label(issue.id, yourReview(), [...PR_OPENING, TURN, REVIEW_BY, ...APPROVED_LABELS])
+      },
+    )
+    .catch((e) => c.fail(`couldn't label ${issue.key} after asking its agent for its pull request's description: ${(e as Error).message}`))
+    .finally(() => c.prAsking.delete(issue.id))
 }
 
 /** The worker's turn writing the PR's description has ended (its reply posted): the PR is opened in
@@ -160,11 +179,12 @@ async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worke
 export async function opening(c: Ctx, issue: Issue) {
   const who = c.store.labelOf(issue.id, REVIEW_BY)
   const stands = c.standing(issue)
-  const off = [TURN, TURN_NOTE, PR_TEXT]
+  const off = [TURN, TURN_NOTE, PR_TEXT, PR_SENT]
   // Moved on meanwhile (a move of Jacob's: Done, canceled, back to work): nothing to open.
   if (issue.status !== "review" || c.store.labelOf(issue.id, REVIEW) !== "pr") {
     c.log(`${issue.key} moved on while its pull request's description was written: none is opened`)
-    return c.store.label(issue.id, {}, [...off, REVIEW_BY, PR_TRIES])
+    const back = giveBack(c, issue.id)
+    return c.store.label(issue.id, back.set, [...off, REVIEW_BY, PR_TRIES, ...back.unset])
   }
   if (who === "jacob" && !stands) return c.store.label(issue.id, yourReview(), [...off, REVIEW_BY, PR_TRIES, ...APPROVED_LABELS])
   const by: Approver = who === "jacob" ? { stands: stands! } : who === "you" ? "you" : who === "agent" ? "agent" : "none"
@@ -202,7 +222,35 @@ function withdrawn(c: Ctx, id: string, by: Approver): string | null {
 async function stop(c: Ctx, issue: Issue, why: string) {
   c.log(`${issue.key}'s pull request isn't opened: ${why}`)
   const still = c.store.find(issue.id)?.status === "review"
-  await c.label(issue.id, still ? yourReview() : {}, [MERGE, MERGE_AT, REVIEW_BY, PR_TRIES, ...(still ? APPROVED_LABELS : [])])
+  const back = giveBack(c, issue.id)
+  await c.label(issue.id, still ? yourReview() : back.set, [MERGE, MERGE_AT, REVIEW_BY, PR_TRIES, ...back.unset, ...(still ? APPROVED_LABELS : [])])
+}
+
+/** What gives an issue back once its opening is over without a PR: review=pr, with no PR behind it,
+ *  would keep it from Jacob for good (finished takes the worker's turns as the PR's, out of Needs
+ *  you). In review, it's his review again; moved elsewhere, its review=pr goes and the status he gave
+ *  stays. Nothing when it has a PR, or isn't at review=pr. */
+export function giveBack(c: Ctx, id: string): { set: Record<string, string>; unset: Label[] } {
+  if (c.store.labelOf(id, REVIEW) !== "pr" || c.store.labelOf(id, PR) !== null) return { set: {}, unset: [] }
+  return c.store.find(id)?.status === "review" ? { set: yourReview(), unset: [] } : { set: {}, unset: [REVIEW] }
+}
+
+/** A description's turn whose message never reached the worker because the runner stopped first
+ *  (pr.text without pr.sent, and not on its way from this runner): its turn would never end, so
+ *  the issue would wait at review=pr for nothing. It's Jacob's review again, saying so; `a` asks
+ *  afresh. Each look (as unstick frees a cut-off landing). */
+export function unasked(c: Ctx) {
+  for (const issue of c.store.issues()) {
+    const at = c.store.labelOf(issue.id, PR_TEXT)
+    const key = `unasked:${issue.id}:${at}`
+    if (at === null || c.store.labelOf(issue.id, PR_SENT) === at || c.prAsking.has(issue.id) || c.merging.has(issue.id) || c.refused.has(key)) continue
+    c.merging.add(issue.id) // until the labels are written, so it's done once
+    void c
+      .note(issue, "The runner stopped before its agent was asked for the pull request's description, so it's in your review: approve again to ask.", { [AUTHOR]: "runner" }, key)
+      .then(() => c.store.label(issue.id, giveBack(c, issue.id).set, [...PR_OPENING, TURN, REVIEW_BY, ...APPROVED_LABELS]))
+      .catch((err) => c.notTaken(issue, key, `give ${issue.key} back to you after the runner stopped`, err))
+      .finally(() => c.merging.delete(issue.id))
+  }
 }
 
 async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
@@ -241,7 +289,7 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   if (late) return stop(c, issue, late)
   if (failed || !prepared) return fail(failed)
   const title = prTitle(issue.title, c.store.labelOf(id, LINEAR))
-  const body = prBody(text, closesOf(c, issue))
+  const body = prBody(text, await closesOf(c, issue))
   const leaks = prLeaks({ title, body }, c.leakRules())
   if (leaks.length) return textLeaked(c, issue, repo, branch, by, leaks.some((l) => l.where === "the PR's title"), leakSummary(leaks), leakList(leaks), prepared.onto)
   let lease = c.store.labelOf(id, PR_HEAD)
@@ -279,7 +327,7 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   await c.note(issue, prOpenedText({ number: pr.number, url: pr.url, branch, onto: prepared.onto, commits: prepared.commits, test: prepared.test, found, by }), prLabels("opened", pr.number, pr.url, prepared.commits), `pr:${id}:${pr.number}`)
   // A status he changed while it pushed stays his: only an issue still in review is put at review=pr.
   const still = c.store.find(id)?.status === "review"
-  await c.label(id, { ...(still ? { [REVIEW]: "pr", [STATUS]: "review" } : {}), [PR]: String(pr.number), [PR_STATE]: pr.draft ? "draft" : "ready", [PR_HEAD]: prepared.head }, [MERGE, MERGE_AT, REVIEW_SKIP, REVIEW_REBASE, REVIEW_BY, PR_TEXT, PR_TRIES, REVIEW_FIX, REVIEW_DUE, ...(still ? WAITING_LABELS : []), ...APPROVED_LABELS])
+  await c.label(id, { ...(still ? { [REVIEW]: "pr", [STATUS]: "review" } : {}), [PR]: String(pr.number), [PR_STATE]: pr.draft ? "draft" : "ready", [PR_HEAD]: prepared.head }, [MERGE, MERGE_AT, REVIEW_SKIP, REVIEW_REBASE, REVIEW_BY, ...PR_OPENING, REVIEW_FIX, REVIEW_DUE, ...(still ? WAITING_LABELS : []), ...APPROVED_LABELS])
   c.log(`${found ? "found" : "opened"} ${issue.key}'s draft PR #${pr.number}`)
 }
 

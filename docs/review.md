@@ -238,7 +238,9 @@ issue is.
    the board's keys or links, to `board-pr.md` in its worktree's git folder (`git rev-parse
    --absolute-git-dir`: never committed). The message goes in the background, as Jacob's own do, so
    one held up by text in the worker's prompt never holds up the runner's looks; one that doesn't
-   arrive leaves it his review. That turn is marked (`pr.text`, its `turn.at`), so its
+   arrive leaves it his review. Until it arrives (`pr.sent`, written then) it is only in the
+   runner's memory: a restarted runner that finds `pr.text` without it gives the issue back to his
+   review, saying so, since the worker was never asked and its turn would never end. That turn is marked (`pr.text`, its `turn.at`), so its
    answer is posted but isn't a hand-off, more work, or a reply waiting for Jacob; the issue is
    `review=pr` meanwhile. `issue ready` in that turn is refused (it isn't a hand-off: no review
    starts); in a turn Jacob's message opened since, it is a hand-off like any other, and ends the
@@ -250,7 +252,10 @@ issue is.
    stopped in between finds the turn still open and starts again. With no worker running nobody can
    write the description: it's Jacob's review, saying so. A second `a` meanwhile is the same
    approval; a message from him meanwhile opens a turn of its own, and the PR isn't opened: it's his
-   review again. With its PR open already, his `a` is refused and anyone else's approval (a fix the
+   review again, and an `a` given after that message is a new approval, waiting for that turn
+   (`review=handoff`). Every way an opening ends without a PR drops `review=pr`: in review, it's his
+   review again; moved elsewhere (back to work), it keeps the status he gave it, so its worker's next
+   turns reach him as any other's do. With its PR open already, his `a` is refused and anyone else's approval (a fix the
    reviewer passed) is his review with a note: pushing to that PR is DEV-12697's.
 3. **As a landing, up to the fast-forward, against the remote**, once that turn ends, under
    `merge=running` (one at a time per repo): fetch origin, rebase the branch onto `origin/main` in its
@@ -275,7 +280,8 @@ issue is.
    opening and labelling finds its open PR rather than opening a second (only one whose head is a
    commit the runner pushed: a fork's PR from a branch of the same name isn't its own); else `gh pr create --draft
    --base main`. Title: `ENG-482 <title>` with a `linear` label, else the title; body: the worker's
-   text, then `Closes ENG-482` and each Done sub-issue's Linear key, when there are any. gh failing
+   text, then `Closes ENG-482` and the Linear key of each Done sub-issue that landed on the branch (a
+   landing in its thread: one moved to Done with `>` isn't there), when there are any. gh failing
    is Jacob's (the branch is pushed; `a` again finds what's there).
 6. **Event and labels**, the event first, so a stop between them keeps the PR's address: `review=pr`
    (only while it's still in review: a status he changed meanwhile stays), `pr=<n>`, `pr.state=draft`, `pr.head=<sha>`, his approval's

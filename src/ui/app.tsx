@@ -142,11 +142,14 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   useEffect(sawAnswer, [reading])
   const logger = useLog({ store, log: config.log, field: logField, setNote, setMode })
   const mpick = useMilestonePick({ actions, byId, setNote, setMode })
+  // Where Jacob is as of the last render, for an answer that comes later (I's follow-up).
+  const here = useRef({ view, mode })
+  here.current = { view, mode }
   const importer = useLinearImport({
     actions,
     config,
     linear,
-    busy,
+    where: () => here.current,
     setNote,
     setMode,
     ask: (text, yes) => (setAsk({ text, yes }), setMode("confirm")),

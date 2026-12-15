@@ -2148,12 +2148,15 @@ test("at 80 columns, a milestone filter and a search keep the search's count who
 
 /** The filled board, a Linear with ENG-482 (one comment), and the screen with I's Linear; `linear`:
  *  the config's map (null: none). The next issue made is DEV-8. */
-async function importing(o: { linear?: boolean; reader?: boolean } = {}) {
+async function importing(o: { linear?: boolean; reader?: boolean; slow?: boolean } = {}) {
   const made = filled()
   const api = new FakeLinearApi()
   api.issues.push(fakeIssue(482, { title: "Fix checkout", description: "It breaks.", updatedAt: at(20) }))
   api.comments.push({ id: "c1", issueId: uuid(482), body: "Seen on mobile", createdAt: at(5), user: SAM })
-  const reader = api.linear()
+  const real = api.linear()
+  // slow: each read waits for `answer()`, as a Linear that takes its time.
+  let waiting: (() => void)[] = []
+  const reader = o.slow ? { issue: (ref: string) => new Promise<void>((r) => waiting.push(r)).then(() => real.issue(ref)) } : real
   const conf: Config = { ...config, ...(o.linear === false ? {} : { linear: { teams: { ENG: { team: "DEV", project: "screen" } }, projects: {} } }) }
   const s = await testRender(<App store={made.store} watcher={made.watcher} actions={made.actions} config={conf} {...(o.reader === false ? {} : { linear: () => reader })} />, { width: 100, height: 24 })
   const settle = async () => {
@@ -2178,7 +2181,13 @@ async function importing(o: { linear?: boolean; reader?: boolean } = {}) {
     await act(async () => s.mockInput.pasteBracketedText(text))
     return settle()
   }
-  return { ...made, api, press, paste, end: () => s.renderer.destroy() }
+  const answer = async () => {
+    const go = waiting
+    waiting = []
+    await act(async () => go.forEach((r) => r()))
+    return settle()
+  }
+  return { ...made, api, press, paste, answer, end: () => s.renderer.destroy() }
 }
 
 test("I on the board opens a field for a Linear key or link; a paste and enter import it into Backlog and open its thread (DEV-13114)", async () => {
@@ -2251,5 +2260,64 @@ test("I on an issue whose import is done asks, and y makes a follow-up of it and
   const next = s.store.issues().find((i) => s.store.labelOf(i.id, "follows") === "8")!
   expect(f).toMatch(new RegExp(`${next.key} +Fix checkout`))
   expect(f).toContain(`made ${next.key} from ENG-482: Fix checkout (Backlog, project screen, a follow-up of DEV-8)`)
+  s.end()
+})
+
+test("a slow import, after esc: Jacob writes and sends elsewhere meanwhile, and its answer is a note that leaves him there (DEV-13114 review 1)", async () => {
+  const s = await importing({ slow: true })
+  await s.press("b", "I", ..."ENG-482", "return")
+  expect(await s.press()).toContain("reading ENG-482 from Linear")
+  // esc, DEV-2's thread, a message sent while Linear is still read: the import doesn't hold enter.
+  await s.press("escape", "return", "i", ..."hello two", "return")
+  expect(s.store.replies("2")?.some((r) => r.text === "hello two")).toBe(true)
+  await s.press(..."draft") // the field stays open after a send
+  const f = await s.answer()
+  console.log(f)
+  expect(f).toMatch(/DEV-2 +Write the README/)
+  expect(f).toMatch(/made DEV-\d+ from ENG-482: Fix checkout/)
+  expect(f).toMatch(/▌draft +\n/) // still in his field
+  s.end()
+})
+
+test("a second I while one is read says so, and imports nothing more (DEV-13114 review 1)", async () => {
+  const s = await importing({ slow: true })
+  await s.press("b", "I", ..."ENG-482", "return", "escape", "I", ..."ENG-482")
+  const f = await s.press("return")
+  console.log(f)
+  expect(f).toContain("still reading ENG-482 from Linear: enter again once it answers")
+  await s.answer()
+  expect(s.store.issues().filter((i) => s.store.labelOf(i.id, "linear") === "ENG-482")).toHaveLength(1)
+  s.end()
+})
+
+test("y to a follow-up, then Jacob moves on while Linear is read: the answer is a note, and his message goes where he wrote it (DEV-13114 review 1)", async () => {
+  const s = await importing({ slow: true })
+  await s.press("b", "I", ..."ENG-482", "return")
+  await s.answer()
+  await act(async () => s.store.relabel("8", { status: "done" }))
+  await s.press("escape", "I", ..."ENG-482", "return")
+  expect(await s.answer()).toContain("make a follow-up of it?")
+  // y, then DEV-2's thread and a draft while the follow-up is read.
+  await s.press("y", "return", "i", ..."hello two")
+  const f = await s.answer()
+  console.log(f)
+  expect(f).toMatch(/DEV-2 +Write the README/)
+  expect(f).toMatch(/made DEV-\d+ from ENG-482: .*a follow-up of DEV-8/)
+  await s.press(..." more", "return")
+  expect(s.store.replies("2")?.some((r) => r.text === "hello two more")).toBe(true)
+  s.end()
+})
+
+test("y to a follow-up, staying put while Linear is read: its thread opens (DEV-13114 review 1)", async () => {
+  const s = await importing({ slow: true })
+  await s.press("b", "I", ..."ENG-482", "return")
+  await s.answer()
+  await act(async () => s.store.relabel("8", { status: "done" }))
+  await s.press("escape", "I", ..."ENG-482", "return")
+  await s.answer()
+  await s.press("y")
+  const f = await s.answer()
+  const next = s.store.issues().find((i) => s.store.labelOf(i.id, "follows") === "8")!
+  expect(f).toMatch(new RegExp(`${next.key} +Fix checkout`))
   s.end()
 })

@@ -9,16 +9,17 @@ import type { Config } from "../config"
 import { linearNotSetUp } from "../linear-import"
 import type { Issue } from "../model"
 import type { Note } from "./home"
-import type { Mode } from "./view"
+import type { Mode, View } from "./view"
 
 /** The I field and what its enter does. `linear` reads Linear (made on the first import: the key is
- *  read then); `open` shows an issue's thread; `ask` puts a yes/no question on the bottom line. `busy`
- *  is the App's, so a second enter while Linear or the board hasn't answered doesn't import twice. */
+ *  read then); `open` shows an issue's thread; `ask` puts a yes/no question on the bottom line;
+ *  `where` is the view and mode on screen now, so an answer that comes after Jacob has moved on
+ *  leaves him there. */
 export function useLinearImport(p: {
   actions: Actions
   config: Config
   linear: (() => LinearReader) | undefined
-  busy: React.RefObject<boolean>
+  where: () => { view: View; mode: Mode }
   setNote: (n: Note | null) => void
   setMode: React.Dispatch<React.SetStateAction<Mode>>
   ask: (text: string, yes: () => void) => void
@@ -30,9 +31,12 @@ export function useLinearImport(p: {
   // Each form opened or cancelled counts one, so an answer knows whether its form is still the one
   // open: after esc, the import's answer is a note, and the screen stays where he went meanwhile.
   const opened = useRef(0)
+  // An import being read: a second waits for it. Its own flag, not the App's `busy` (DEV-13114 review
+  // 1): a Linear read can take 30 s a request, and after esc Jacob sends and creates meanwhile.
+  const reading = useRef<string | null>(null)
 
   const run = async (ref: string, yes: boolean): Promise<Imported | null> => {
-    p.busy.current = true
+    reading.current = ref
     setNote({ text: `reading ${ref} from Linear` })
     try {
       return await p.actions.importLinear(ref, { linear: p.linear!(), config: p.config, status: "backlog", yes })
@@ -40,7 +44,7 @@ export function useLinearImport(p: {
       setNote({ text: `not imported: ${(err as Error).message}`, bad: true })
       return null
     } finally {
-      p.busy.current = false
+      reading.current = null
     }
   }
 
@@ -55,8 +59,15 @@ export function useLinearImport(p: {
       if (!go) return setNote({ text: `not imported: ${r.question.replace(/: make a follow-up of it\?$/, "")}`, bad: true })
       opened.current++
       setNote(null)
-      // A yes can't be asked again: the follow-up is made, or refused.
-      return p.ask(r.question, async () => answered(ref, await run(ref, true), true))
+      // y puts the screen back in normal mode, and he can move on while Linear is read again: the
+      // follow-up's thread opens only if he is where he answered (review 1), else it is a note. A
+      // yes can't be asked again: the follow-up is made, or refused.
+      return p.ask(r.question, async () => {
+        const from = p.where().view
+        const made = await run(ref, true)
+        const now = p.where()
+        answered(ref, made, now.view === from && now.mode === "normal")
+      })
     }
     if (go) {
       opened.current++
@@ -69,7 +80,7 @@ export function useLinearImport(p: {
   /** I's enter. */
   const submit = async () => {
     const ref = field.current?.plainText.trim() ?? ""
-    if (p.busy.current) return
+    if (reading.current) return setNote({ text: `still reading ${reading.current} from Linear: enter again once it answers` })
     if (!ref) return setMode("normal")
     p.clearErr()
     const mine = opened.current

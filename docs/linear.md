@@ -29,8 +29,10 @@ one-line field for the key or link, a paste being the usual case; enter imports 
 (`issue linear`'s defaults: the team and project come from the config's map, not from the board on
 screen) and opens its thread, with what the import said on the bottom line. An issue imported already
 opens the same way. A closed import's question is asked on the bottom line, `y` making the follow-up.
-When Linear refuses, the bottom line says why and the field keeps what was typed. After esc, an answer
-still on its way is a note, and the screen stays where Jacob went. With no `linear` in the config, `I`
+When Linear refuses, the bottom line says why and the field keeps what was typed. After esc, or after
+`y` once he has moved on, an answer still on its way is a note, and the screen stays where Jacob went.
+While Linear is read he can send and create elsewhere (the import has its own in-flight flag, not the
+screen's); a second import then waits, and says so. With no `linear` in the config, `I`
 says so and opens nothing. The screen reads Linear itself, with the keychain key, read on the first `I`
 (`src/main.tsx`). `--with-subs`, `--parent` and `--status todo` are the command's only.
 

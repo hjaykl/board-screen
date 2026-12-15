@@ -1,5 +1,5 @@
-// `npm run tidy` (src/tidy.ts, bin/tidy, DEV-15391): the rule for imports, on plain strings, and the
-// command on a small repo of its own.
+// `npm run tidy` (src/tidy.ts, bin/tidy, DEV-15391): the rule for imports, on plain strings; the
+// command on a small repo of its own; and that this repo is tidy.
 
 import {
   expect,
@@ -16,7 +16,10 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { tidyImports } from "../src/tidy"
+import {
+  SOURCES,
+  tidyImports,
+} from "../src/tidy"
 
 const root = join(import.meta.dir, "..")
 const tidy = (text: string) => tidyImports("a.ts", text)
@@ -98,4 +101,12 @@ test("bin/tidy writes the files that aren't tidy, names them, and changes nothin
   expect(run()).toBe("left alone: test/b.tsx:5: a comment inside the braces\ntidied test/b.tsx\n")
   expect(readFileSync(join(dir, "test/b.tsx"), "utf8")).toBe(`import {\n  a,\n  b,\n} from "./x"\nimport { d, /* why */ c } from "./y"\n`)
   expect(run()).toBe("left alone: test/b.tsx:5: a comment inside the braces\nalready tidy\n")
+})
+
+test("every file in src/ and test/ is tidy", () => {
+  const untidy = [...new Bun.Glob(SOURCES).scanSync(root)].sort().filter((path) => {
+    const text = readFileSync(join(root, path), "utf8")
+    return tidyImports(path, text).text !== text
+  })
+  if (untidy.length) throw new Error(`imports out of order in ${untidy.join(", ")}: run \`npm run tidy\``)
 })

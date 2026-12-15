@@ -42,3 +42,24 @@ test("a test that loses its override throws instead of reaching the real folder"
 test("rex and hunk-open fail when a test reaches them", () => {
   for (const cmd of ["rex", "hunk-open"]) expect(() => execFileSync(cmd, ["ls"], { stdio: "pipe" })).toThrow()
 })
+
+// DEV-10480: run under `git rebase -x` in a linked worktree, the tests inherited GIT_DIR and their
+// git reached the real repo (it made it bare and moved main). Started with GIT_DIR, they don't run.
+test("a test's git works only on repos under the temporary folder", () => {
+  expect(process.env.GIT_DIR).toBeUndefined()
+  const here = import.meta.dir + "/.."
+  expect(() => execFileSync("git", ["rev-parse", "HEAD"], { cwd: here, stdio: "pipe" })).toThrow(/outside .* \(test\/preload\.ts\)/)
+  expect(() => execFileSync("git", ["-C", here, "status"], { cwd: tmpdir(), stdio: "pipe" })).toThrow(/outside/)
+  expect(() => execFileSync("git", ["--git-dir", here + "/.git", "status"], { cwd: tmpdir(), stdio: "pipe" })).toThrow(/aren't allowed/)
+  expect(Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: here }).stderr.toString()).toContain("test/preload.ts") // Bun.spawn too
+  const { mkdtempSync } = require("node:fs") as typeof import("node:fs")
+  const dir = mkdtempSync(tmpdir() + "/guard-git-")
+  execFileSync("git", ["init", "-q", dir], { stdio: "pipe" })
+  expect(execFileSync("git", ["-C", dir, "rev-parse", "--is-bare-repository"], { encoding: "utf8" }).trim()).toBe("false")
+})
+
+test("the tests refuse to start with GIT_DIR set", () => {
+  const r = Bun.spawnSync([process.execPath, "test", "test/guard.test.ts", "-t", "rex and hunk-open"], { cwd: import.meta.dir + "/..", env: { ...process.env, GIT_DIR: tmpdir() + "/nowhere" } })
+  expect(r.exitCode).not.toBe(0)
+  expect(r.stderr.toString()).toContain("GIT_DIR would point the tests' git at a real repo")
+})

@@ -5,7 +5,7 @@
 // a default path throw under test, in case a test unsets one of these.
 
 import { afterAll } from "bun:test"
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -30,5 +30,59 @@ for (const cmd of ["rex", "hunk-open"]) {
   writeFileSync(join(bin, cmd), `#!/bin/sh\necho "${cmd} isn't reachable from tests (test/preload.ts)" >&2\nexit 1\n`)
   chmodSync(join(bin, cmd), 0o755)
 }
+
+// git only ever reaches a test's own temporary repos (DEV-10480). Tests run under `git rebase -x` in a
+// linked worktree inherited GIT_DIR, the worktree's own: every test's git went to the real repo, its
+// `git init` of a temporary folder made the real one bare, and its commits moved main. So the tests
+// don't start with a variable that says which repo git works on (Bun.spawn would hand a child the
+// environment the process started with, whatever this file changes), and a git shim refuses any
+// command whose repo isn't under the temporary folder, before running it, and any GIT_DIR or
+// --git-dir a test sets. init and clone are let through: they make a repo where they're told.
+const located = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"].filter((k) => process.env[k] !== undefined)
+if (located.length) throw new Error(`test/preload.ts: ${located.join(", ")} would point the tests' git at a real repo (set by git rebase -x or a hook): run them without, e.g. \`env -u ${located.join(" -u ")} npm test\``)
+for (const k of ["GIT_PREFIX", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"]) delete process.env[k]
+const git = Bun.which("git")
+if (!git) throw new Error("test/preload.ts: no git on PATH")
+const tmp = realpathSync(tmpdir())
+writeFileSync(
+  join(bin, "git"),
+  `#!/bin/sh
+# test/preload.ts: git, but only on a repo under ${tmp}.
+real='${git}'
+if [ -n "$GIT_DIR$GIT_WORK_TREE" ]; then echo "git: GIT_DIR/GIT_WORK_TREE aren't allowed in tests (test/preload.ts)" >&2; exit 1; fi
+dir=.
+sub=
+n=$#
+i=0
+while [ $i -lt $n ]; do
+  a=$1; shift; i=$((i + 1)); set -- "$@" "$a"
+  case "$a" in
+    -C) b=$1; shift; i=$((i + 1)); set -- "$@" "$b"; case "$b" in /*) dir=$b ;; *) dir=$dir/$b ;; esac ;;
+    -c|--exec-path|--namespace) b=$1; shift; i=$((i + 1)); set -- "$@" "$b" ;;
+    --git-dir=*|--work-tree=*|--git-dir|--work-tree) echo "git: --git-dir/--work-tree aren't allowed in tests (test/preload.ts)" >&2; exit 1 ;;
+    -*) ;;
+    *) sub=$a; break ;;
+  esac
+done
+while [ $i -lt $n ]; do a=$1; shift; i=$((i + 1)); set -- "$@" "$a"; done
+case "$sub" in init|clone) exec "$real" "$@" ;; esac # they make a repo where they're told
+repo=$(cd "$dir" 2>/dev/null && "$real" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+if [ -n "$repo" ]; then
+  repo=$(cd "$repo" && pwd -P)
+  case "$repo" in
+    '${tmp}'/*) ;;
+    *) echo "git: a test's git reached $repo, outside ${tmp} (test/preload.ts): $*" >&2; exit 1 ;;
+  esac
+fi
+exec "$real" "$@"
+`,
+)
+chmodSync(join(bin, "git"), 0o755)
 process.env.PATH = `${bin}:${process.env.PATH}`
+// Bun.spawn's default environment is the one the process started with, not process.env: without
+// this, a test's Bun.spawn skipped the shims above, and the overrides at the top.
+const { spawn, spawnSync } = Bun
+type Spawn = (cmd: unknown, opts?: object) => unknown
+const withEnv = (f: Spawn): Spawn => (cmd, opts) => (Array.isArray(cmd) ? f(cmd, { env: process.env, ...opts }) : f({ env: process.env, ...(cmd as object) }))
+Object.assign(Bun, { spawn: withEnv(spawn as Spawn), spawnSync: withEnv(spawnSync as Spawn) })
 process.env.REX_BIN = join(bin, "rex")

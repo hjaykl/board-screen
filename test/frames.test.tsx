@@ -1396,8 +1396,8 @@ test("/move todo on a Done issue says why it stays; /changes outside his review 
 })
 
 test("a draft in the split's thread survives the terminal getting too short for both panes, and back", async () => {
-  const { store, watcher } = filled()
-  const s = await testRender(<App store={store} watcher={watcher} config={config} />, { width: 80, height: 20 })
+  const { store, watcher, actions } = filled()
+  const s = await testRender(<App store={store} watcher={watcher} actions={actions} config={config} />, { width: 80, height: 20 })
   const step = async (f: () => unknown) => {
     await act(async () => void (await f()))
     await s.renderOnce()

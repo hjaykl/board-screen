@@ -9,9 +9,10 @@ import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { withoutBoard } from "./hooks"
 import { take } from "./slots"
+import { commitLeaks, diffLeaks, leakList, leakSummary, type Leak, type LeakRules } from "./leak"
 import * as worktrees from "./worktrees"
 
-export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push"
+export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push" | "leak"
 
 /** Why an issue didn't land: which step, in a sentence, and the output that says more (the test
  *  run's, a rebase's conflicts). */
@@ -171,4 +172,30 @@ export async function land(o: { repo: string; branch: string; push: boolean; tes
   if (at) await must("main", `couldn't fast-forward ${base} in ${at.path}${push ? ` (it is pushed to ${remote}: pull it there by hand)` : ""}`, git(at.path, "merge", "--ff-only", "--quiet", to))
   else await must("main", `couldn't move ${base}`, git(repo, "update-ref", `refs/heads/${base}`, to, was))
   return { base, from, to, was, commits, test, pushed: push, already: false }
+}
+
+/** The leak check (DEV-12676, src/leak.ts), before what would be pushed is pushed, in a project with
+ *  pull requests on: the commit messages of `branch` that the remote's main hasn't
+ *  (`git log origin/<main>..<branch>`) and the lines its diff from there adds. Local main when the
+ *  remote has none (never fetched, or no remote). Throws a LandError, step `leak`, naming each commit
+ *  or line that names the board, its output the whole list; step `repo` when git can't say. */
+export async function leakCheck(o: { repo: string; branch: string; rules: LeakRules; remote?: string }): Promise<void> {
+  const { repo, branch } = o
+  const remote = o.remote ?? "origin"
+  if ((await git(repo, "rev-parse", "--show-toplevel")).code !== 0) throw new LandError("repo", `${repo} isn't a git repo`)
+  const main = await worktrees.mainBranch(repo)
+  if (!main) throw new LandError("repo", `${repo} has no main (or master) branch`)
+  const theirs = `refs/remotes/${remote}/${main}`
+  const base = (await git(repo, "rev-parse", "--verify", "--quiet", theirs)).code === 0 ? theirs : `refs/heads/${main}`
+  const head = `refs/heads/${branch}`
+  await must("repo", `there's no branch ${branch}`, git(repo, "rev-parse", "--verify", "--quiet", head))
+  const log = await must("repo", "couldn't read its commits", git(repo, "log", "--no-color", "--format=%H%x1f%B%x1e", `${base}..${head}`))
+  const commits = log
+    .split("\x1e")
+    .map((c) => c.trim())
+    .filter(Boolean)
+    .map((c) => ({ sha: c.split("\x1f")[0]!, message: c.split("\x1f").slice(1).join("\x1f") }))
+  const diff = await must("repo", "couldn't diff it", git(repo, "diff", "--no-color", "--no-ext-diff", "-M", "-U0", `${base}...${head}`))
+  const leaks: Leak[] = [...commitLeaks(commits, o.rules), ...diffLeaks(diff, o.rules)]
+  if (leaks.length) throw new LandError("leak", leakSummary(leaks), leakList(leaks))
 }

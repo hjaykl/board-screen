@@ -21,7 +21,7 @@ import { judge } from "../turns"
 import { forGood, whyOf } from "../writes"
 import * as worktrees from "../worktrees"
 import { ISSUE_CLI, refusal, waitsForYou, yourReview, type Ctx } from "./context"
-import { startLanding } from "./landing"
+import { startLanding, toPrChecked } from "./landing"
 import { toAgent } from "./messages"
 import { startFacts } from "./starts"
 import { checkout } from "./worktree"
@@ -100,7 +100,7 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
   await c.label(issue.id, { [STATUS]: "progress", [REVIEW_FIX]: "1", [TURN]: now }, [REVIEW, REVIEW_BLOCK, REVIEW_AT, REVIEW_DUE, ...WAITING_LABELS])
   await close()
   try {
-    await toAgent(c, worker!, findingsForWorker(reviewer, round, v.findings, ISSUE_CLI))
+    await toAgent(c, worker!, findingsForWorker(reviewer, round, v.findings, ISSUE_CLI, c.privateFor(issue)))
     c.log(`sent ${issue.key}'s findings to its agent`)
   } catch (err) {
     c.fail(`couldn't send ${issue.key}'s findings to its agent, so they're yours: ${(err as Error).message}`)
@@ -222,7 +222,7 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
   const base = await worktrees.baseOf(repo, parent, c.stagesFor(issue).prs)
   const replies = await c.store.thread(issue.id)
   const fixOf = !asked && c.standing(issue) ? (replies.findLast((r) => r.kind === KINDS.mergeFailed)?.labels?.[WHY] ?? "landing it failed") : null
-  const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, last, fixOf })
+  const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, last, fixOf, private: c.privateFor(issue) })
   const at = new Date().toISOString()
   // What it reads, so a second hand-off of the same work doesn't start another (ready).
   const head = await worktrees.tip(repo, wt.branch).catch(() => null)
@@ -252,7 +252,7 @@ export async function reviewerDidntStart(c: Ctx, issue: Issue, err: unknown) {
 
 /** Past stage `from` (null: just handed off), to the project's next stage that's on: the reviewer,
  *  Jacob, or, when none is left, landing (then Done), or with pull requests on (prs) its pull
- *  request. The thread says what was skipped.
+ *  request, once the leak check passes (toPrChecked). The thread says what was skipped.
  *  Past the reviewer with Jacob's approval standing, his stage is passed too; with no reviewer
  *  nobody checked the fix, so it doesn't stand. */
 export async function onward(c: Ctx, issue: Issue, from: Stage | null) {
@@ -263,8 +263,8 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null) {
   if (to === "agent") return (hasRoom(c, issue) ? review(c, issue, 1, c.repoOf(issue)) : waitForRoom(c, issue, "first")).catch((err) => reviewerDidntStart(c, issue, err))
   if (to === "you") return c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...APPROVED_LABELS])
   const why = stands ? "The reviewer passed the fix, and your approval stands" : from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
-  if (s.prs) return toPr(c, issue, why)
   const by: Approver = stands ? { stands } : from === "agent" ? "agent" : "none"
+  if (s.prs) return toPrChecked(c, issue, why, by)
   // Landing clears up at Done, closing the worker's tab: while the worker is still in a turn (the
   // one it handed off in), it waits for that turn to end (finished, landWaiting).
   const block = c.blockOf(issue)

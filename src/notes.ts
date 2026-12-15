@@ -7,6 +7,7 @@ import { RETRIES } from "./approval"
 import { dated } from "./events"
 import type { HookRun } from "./hooks"
 import { tail, type LandError, type Landed } from "./land"
+import { privateRule, type Private } from "./leak"
 import { ALREADY, AUTHOR, BY, COMMITS, INTO, KIND, KINDS, PUSHED, STANDS } from "./labels"
 
 /** Who let it land: Jacob (`a`), the reviewer (his review off), or no one (every stage off). Jacob's
@@ -50,19 +51,25 @@ export function afterNotLanded(then: "stands" | "too-often" | "none", agent: str
 
 /** What the worker is told when Jacob's approval didn't land because of its branch. `onto`: the
  *  branch it was landing on (main, or a sub-issue's parent's); `stands`: whether his approval stands
- *  through the fix, so the reviewer's is all it needs. */
-export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string, stands = false): string {
+ *  through the fix, so the reviewer's is all it needs. A leak (DEV-12676) stops it before its pull
+ *  request: nothing was pushed, and the note names what to change. With pull requests on (`priv`),
+ *  the rule again, since it asks for commits. */
+export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string, stands = false, priv: Private | null = null): string {
+  const leak = e.step === "leak"
   const fix =
     e.step === "rebase"
       ? `Rebase your branch onto ${onto} yourself (\`git rebase ${onto}\`), resolve the conflicts, and check the tests still pass.`
       : e.step === "tests"
         ? `Your branch is now rebased onto ${onto} (the rebase worked), and the tests fail there. Fix them on ${branch}.`
-        : "Commit (or drop) your uncommitted changes."
+        : leak
+          ? `Take the board out of each of them: edit those lines, and rewrite those commits' messages (reword them in a rebase onto ${onto}, or squash the branch into commits with clean messages), so that no commit on ${branch} and no line it adds names the board, its keys, its name or its links.`
+          : "Commit (or drop) your uncommitted changes."
   return [
-    `Jacob approved your work on ${key}, but it didn't merge: ${e.message}. Nothing landed on ${onto}.`,
-    e.output ? "The output:\n\n" + tail(e.output) : "",
+    leak ? `Jacob approved your work on ${key}, but it can't go to a pull request: ${e.message}. Nothing was pushed.` : `Jacob approved your work on ${key}, but it didn't merge: ${e.message}. Nothing landed on ${onto}.`,
+    e.output ? `${leak ? "What names it:" : "The output:"}\n\n${tail(e.output)}` : "",
     fix,
-    `Then commit and hand off again with \`${cli} ready "what you changed"\`: ${stands ? "the reviewer reads the fix, and when it passes it merges (Jacob's approval stands). Change only what the fix needs." : "it goes through review again."}`,
+    priv ? privateRule(priv.keys, priv.linear) : "",
+    `Then commit and hand off again with \`${cli} ready "what you changed"\`: ${stands ? `the reviewer reads the fix, and when it passes it ${leak ? "goes on to its pull request" : "merges"} (Jacob's approval stands). Change only what the fix needs.` : "it goes through review again."}`,
   ]
     .filter(Boolean)
     .join("\n\n")

@@ -8,6 +8,7 @@
 //
 // Pure: test/resurrect.test.ts.
 
+import { privateRule, type Private } from "./leak"
 import type { Reply } from "./model"
 import { KINDS, labelFits } from "./labels"
 
@@ -154,10 +155,12 @@ export type DoneFacts = {
   unmerged: number // the branch's commits not on main: 0 once it landed (or it's gone)
   messages: Reply[] // what Jacob wrote that it never got
   cli: string // the board's issue command
+  private?: Private | null // pull requests on: the board stays private (DEV-12676)
 }
 
 /** A Done issue's resurrected agent's first message: the issue is Done (and merged), where it is
- *  now, what Jacob wrote, and how work that needs another landing goes (a follow-up issue). */
+ *  now, what Jacob wrote, and how work that needs another landing goes (a follow-up issue). With
+ *  pull requests on, the rule again, since it may commit (DEV-12676). */
 export function doneBrief(f: DoneFacts): string {
   const merged = f.unmerged ? `Done, but ${f.branch} has ${f.unmerged} commit${f.unmerged === 1 ? "" : "s"} that never reached main` : "Done and merged"
   const where =
@@ -170,7 +173,10 @@ export function doneBrief(f: DoneFacts): string {
     `Jacob wrote ${one ? "this" : "these"} in its thread after that:`,
     ...f.messages.map((m) => m.text.trim()),
     `If it needs no change that lands, just answer: the issue stays Done. If your work needs another landing, first run \`${f.cli} follow-up "what's left"\`: it opens a follow-up issue linked to ${f.key} (a Done issue can't reopen), moves you onto it and says where to work. Commit there and hand off with \`${f.cli} ready "what changed"\` as usual: it goes through review.`,
-  ].join("\n\n")
+    f.private ? privateRule(f.private.keys, f.private.linear) : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n")
 }
 
 /** The follow-up issue's text: its title, that it follows the Done one, and what else was said. */

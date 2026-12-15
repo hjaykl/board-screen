@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { needsYou, type Issue } from "../src/model"
-import { approvalNoteForWorker, askedNote, cantReview, next, parseVerdict, reviewBrief, stageAfter, stagesOf, verdictText } from "../src/review"
+import { approvalNoteForWorker, askedNote, cantReview, findingsForWorker, next, parseVerdict, reviewBrief, stageAfter, stagesOf, verdictText } from "../src/review"
 import { FakeStore, issue as make, project, reply, task, type Labels } from "./fakes"
 
 test("a verdict is its VERDICT line; the rest are its findings", () => {
@@ -62,6 +62,18 @@ test("the reviewer's brief has the issue and Jacob's words, not the worker's rep
   const b2 = reviewBrief({ issue: issue(), replies, branch: "issue-9", base: "main", round: 2, last: { findings: "- fix a", answer: "fixed a" } })
   expect(b2).toContain("review 2 of 2")
   expect(b2).toContain("fixed a")
+})
+
+test("with pull requests on, the reviewer is told the rule, and a break of it is a finding (DEV-12676)", () => {
+  const b = reviewBrief({ issue: issue(), replies: [], branch: "issue-9", base: "main", round: 1, private: { keys: ["DEV"], linear: "ENG-482" } })
+  expect(b).toStartWith(`You're reviewing: ${issue().title} (Linear ENG-482)`)
+  expect(b).not.toContain(issue().key)
+  expect(b).toContain("Never write the board, its keys (DEV-…)")
+  expect(b).toContain("A commit message (`git log main..HEAD`) or a line the diff adds that names the board, its keys, its name or its links is a finding")
+  expect(reviewBrief({ issue: issue(), replies: [], branch: "issue-9", base: "main", round: 1 })).not.toContain("Never write the board")
+  // the findings ask for commits: the rule again
+  expect(findingsForWorker("pi", 1, "- x", "/x/bin/issue", { keys: ["DEV"], linear: null })).toContain("Never write the board")
+  expect(findingsForWorker("pi", 1, "- x", "/x/bin/issue")).not.toContain("Never write the board")
 })
 
 test("an issue a reviewer has isn't Jacob's review yet", () => {

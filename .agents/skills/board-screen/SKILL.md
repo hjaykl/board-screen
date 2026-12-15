@@ -104,7 +104,7 @@ needs something there, say so in your hand-off. A new call into it goes in that 
 
 | You are changing | It belongs in | Tested by |
 | --- | --- | --- |
-| a rule (when something starts, ends, counts as stuck; where a verdict goes) | a pure module: `starting`, `turns`, `stuck`, `review`, `approval`, `resurrect`, `leftover`, `model` | that module's own test, with plain values |
+| a rule (when something starts, ends, counts as stuck; where a verdict goes) | a pure module: `starting`, `turns`, `stuck`, `review`, `approval`, `leak`, `resurrect`, `leftover`, `model` | that module's own test, with plain values |
 | words the runner posts or tells an agent | `notes.ts`, `review.ts`, `starting.ts`, `resurrect.ts`, `stuck.ts` (pure) | the same |
 | how the runner acts on a rule | the concern's module in `src/runner/` (`turns`, `reviews`, `landing`, `starts`, …), calling the pure module; `src/runner.ts` only for the look and the queue | a runner test over `FakeStore` (`test/fakes.ts`) and `RunnerDeps`, driven by `runner.look(rows)` |
 | a new request from the screen or `issue` | `Request` in `src/requests.ts`, `Runner.handle` (an agent's: `src/runner/agent-requests.ts`), then `src/actions.ts` or `src/issue-main.ts` | `test/runner.test.ts`, `test/issue.test.ts` |

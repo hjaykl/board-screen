@@ -64,7 +64,8 @@ skipped, and past the last one that's on the issue lands. The card's mark says w
 
 Where it lands is the project's other setting, **pull requests** on or off (`prs=on` on its root;
 off when unset, DEV-12608). Off, it lands on main, below. On, approved work goes to a pull request
-instead (`review=pr`, the mark `◇ PR`, out of Needs you); nothing opens the pull request yet
+instead (`review=pr`, the mark `◇ PR`, out of Needs you), once the leak check passes
+([The board stays private](#the-board-stays-private)); nothing opens the pull request yet
 (DEV-188), so the issue waits there and its thread says so. With pull requests on, an issue's work
 is compared with `origin/main` (the remote's main as last fetched), not local main, which only
 moves when one of the board's own PRs merges (DEV-12755): the reviewer's diff, `gd`, the diff's
@@ -145,12 +146,13 @@ The thread's review line says so: `a approve · x request changes · gd diff · 
   to Done without asking.
 
   Where pull requests are on, `a` gives it to its pull request instead (`review=pr`, `◇ PR`, out
-  of Needs you); opening the pull request is DEV-188's.
+  of Needs you), once the leak check passes ([below](#the-board-stays-private)); opening the pull
+  request is DEV-188's.
 
 ### An approval stands through a fix
 
 Jacob approves once (DEV-10841, `src/approval.ts`). When landing fails at a step that is the
-worker's to fix (conflicts, failing tests, uncommitted work), his approval stays on the issue
+worker's to fix (conflicts, failing tests, uncommitted work, a leak), his approval stays on the issue
 (`approved=jacob`, `approved.at`) while the worker fixes it. The fix is handed off and reviewed as
 any hand-off is, from review 1, the reviewer told what failed and to check the fix above all. When it
 approves, the branch lands straight away, never waiting in Jacob's review: `Your approval from 15 Dec
@@ -174,3 +176,34 @@ runner can't tell that from the agent carrying on by itself.
 
 `>` still moves an issue to Done without merging (asking first when its branch has unmerged
 commits).
+
+## The board stays private
+
+Jacob: the board is internal only, his own organising tool (DEV-12676, from
+`docs/proposals/pr-stage.md`). In a project with pull requests on (`prs=on`; the rule has no
+setting of its own) its keys (`DEV-31`), its name and its address must never reach what the team
+sees: commit messages, code, comments, branch names, PR titles and bodies.
+
+- **The briefs.** The worker's opens `You're working on: <title> (Linear ENG-482)` rather than with
+  the board's key, the Linear key from the issue's `linear` label when it has one, and says the rule:
+  never write the board, its keys, its name or its links in commits, code, comments, branch names or
+  anything pushed; the Linear key or nothing. The `issue` command stays as it is: it talks to the
+  board, not the repo. The reviewer's brief says the same, and makes a commit message or an added
+  line that breaks it a finding. The notes that ask the worker for commits (the reviewer's findings,
+  a failed landing, a resurrected Done issue's brief) say it again; they may still name the key,
+  since they reach only the agent.
+- **The leak check** (`src/leak.ts`, pure; `leakCheck` in `src/land.ts` reads git for it): the
+  branch's commit messages (`git log origin/<main>..<branch>`, local main when the remote has none)
+  and the lines its diff from there adds are searched for any team key of the config
+  (`\b(DEV|OPS)-\d+\b`, so not `DEVELOP-2` or `dev-31`), the board's names (`Vercel Board`,
+  `board-screen`) and its address (the host and port of the runner's `BOARD_URL`; a loopback address
+  without a port isn't one). Lines it removes don't count. `prLeaks` checks a PR's title and body the
+  same way, for the PR flow.
+- **When it runs**: before approved work goes to its pull request (`toPrChecked`,
+  `src/runner/landing.ts`), from `a` or the reviewer's approval; the PR flow (DEV-12682) will run it
+  before every push. A hit pushes nothing: it is a failed landing that is the worker's to fix, back
+  to In Progress (`**Approved, but it can't go to a pull request**: it names the board: DEV-31 in
+  src/a.ts:3, and 2 more. Nothing was pushed.`, `kind=merge-failed`), the note to the worker naming
+  each commit and line and what to change. Jacob's approval stands through the fix, as for any
+  failed landing ([above](#an-approval-stands-through-a-fix)). A check git can't make (no such
+  branch, not a repo) is his, in his review.

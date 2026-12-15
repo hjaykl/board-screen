@@ -131,11 +131,12 @@ What keeps to it today, without pull requests:
 
 What doesn't, yet:
 
-- **The worker's brief opens `You're working on DEV-31: <title>`** (`src/starting.ts`) and says
-  nothing about commits, so an agent may copy the key into a commit message or a comment. Read the
-  diff (`gd`) for one before approving, and keep `push` off, until the briefs carry the rule and a
-  check runs before each push. With PRs on, that's DEV-12676 (branches there are already named by
-  Linear key or title, DEV-12673); for a work repo before PRs, DEV-12806.
+- **Without PRs, the worker's brief opens `You're working on DEV-31: <title>`** (`src/starting.ts`)
+  and says nothing about commits, so an agent may copy the key into a commit message or a comment.
+  Read the diff (`gd`) for one before approving, and keep `push` off. With PRs on (`prs=on`) the
+  briefs carry the rule and the leak check runs before the work goes to its pull request
+  (DEV-12676, [The board stays private](review.md#the-board-stays-private)); branches there are already named
+  by Linear key or title (DEV-12673). For a work repo before PRs, DEV-12806.
 - **Board-screen's own convention** (`DEV-n: …` commits, comments naming the issue) is this repo's,
   in its `CLAUDE.md` and skill: a work repo doesn't have them, so agents there don't learn it.
 - **A committed `.board/worktree-setup`** would name the tool: use `worktreeSetup` instead (above).

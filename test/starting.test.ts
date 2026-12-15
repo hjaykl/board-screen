@@ -275,6 +275,24 @@ test("the brief says a waiting test run is queued, and not to pass --timeout by 
   expect(brief).toContain("don't pass `--timeout` by hand")
 })
 
+// ---- DEV-12676: with pull requests on, the board stays private
+
+test("with pull requests on, the brief gives the title and Linear key, not the board's, and the rule", () => {
+  const p = { issue: { key: "DEV-15", title: "Retry the fetch", body: "Body." }, replies: [], blockers: [], worktree: { branch: "issue-15", base: null }, cli: "/x/bin/issue" }
+  const brief = workerBrief({ ...p, private: { keys: ["DEV", "OPS"], linear: "ENG-482" } })
+  expect(brief).toStartWith("You're working on: Retry the fetch (Linear ENG-482)\n\n")
+  expect(brief).not.toContain("DEV-15")
+  expect(brief).toContain("Never write the board, its keys (DEV-…, OPS-…), its name or its links in commits, code, comments, branch names or anything pushed")
+  expect(brief).toContain("use the Linear key, ENG-482, or nothing")
+  expect(brief).toContain("`/x/bin/issue ready") // the issue command stays: it talks to the board, not the repo
+  const none = workerBrief({ ...p, private: { keys: ["DEV"], linear: null } })
+  expect(none).toStartWith("You're working on: Retry the fetch\n\n")
+  expect(none).toContain("write nothing: this issue has no Linear key")
+  // off: as before
+  expect(workerBrief(p)).toStartWith("You're working on DEV-15: Retry the fetch")
+  expect(workerBrief(p)).not.toContain("Never write the board")
+})
+
 // ---- a repo it names that isn't there (DEV-9967)
 
 test("repoProblem: none named is fine; a name the config hasn't, or a folder that's gone, says why", () => {

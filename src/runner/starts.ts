@@ -81,7 +81,7 @@ async function assign(c: Ctx, issue: Issue, profileName: string, repo: string) {
   // Its own worktree on its own branch (a sub-issue's starts from its parent's), set up.
   const wt = await checkout(c, issue, repo, await branchFor(c, issue, repo), c.store.parentBranchOf(issue), "the agent")
   const replies = await c.store.thread(issue.id)
-  const brief = workerBrief({ issue, replies, blockers: await blockerWork(c, issue), worktree: wt, cli: ISSUE_CLI })
+  const brief = workerBrief({ issue, replies, blockers: await blockerWork(c, issue), worktree: wt, cli: ISSUE_CLI, private: c.privateFor(issue) })
   const started = new Date().toISOString()
   const r = await c.openTab(() => c.deps.spawn({ profile, cwd: wt?.path ?? repo, label: issue.key, brief, session: sessionName(issue, c.parentOf(issue)) }))
   const status = onceStarted(issue.status)

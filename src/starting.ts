@@ -7,6 +7,7 @@
 // (label review.due), and goes first when an agent finishes, so finished work moves on.
 // Pure functions, so the rule, the screen's note and the brief are tested without a board.
 
+import { privateRule, type Private } from "./leak"
 import { andList, type Issue } from "./model"
 
 export const MAX_AGENTS = 3
@@ -208,11 +209,14 @@ export function issueCommand(cli: string, env: Record<string, string> = {}): str
 }
 
 /** An agent's brief: the issue, its thread so far, what its blockers did, where it works, and how
- *  it hands off. */
-export function workerBrief(p: { issue: Pick<Issue, "key" | "title" | "body">; replies: { who: string; text: string }[]; blockers: BlockerWork[]; worktree: { branch: string; base: string | null } | null; cli: string }): string {
+ *  it hands off. With pull requests on (`private`), it doesn't open with the board's key, which
+ *  agents copied into commits and comments: it gives the title and the Linear key, and the rule. */
+export function workerBrief(p: { issue: Pick<Issue, "key" | "title" | "body">; replies: { who: string; text: string }[]; blockers: BlockerWork[]; worktree: { branch: string; base: string | null } | null; cli: string; private?: Private | null }): string {
   const wt = p.worktree
+  const priv = p.private
   return [
-    `You're working on ${p.issue.key}: ${p.issue.title}`,
+    priv ? `You're working on: ${p.issue.title}${priv.linear ? ` (Linear ${priv.linear})` : ""}` : `You're working on ${p.issue.key}: ${p.issue.title}`,
+    priv ? privateRule(priv.keys, priv.linear) : "",
     p.issue.body,
     p.replies.length ? "The thread so far:\n" + p.replies.map((r) => `${r.who}: ${r.text}`).join("\n\n") : "",
     blockersText(p.blockers),

@@ -5,7 +5,8 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { land, LandError, tail, testCommand } from "../src/land"
+import { land, LandError, leakCheck, tail, testCommand } from "../src/land"
+import { leakRules } from "../src/leak"
 import { isOn, needsYou, reviewFacts } from "../src/model"
 import { enter, release, tryTake } from "../src/slots"
 import { landedText, notLandedForWorker } from "../src/notes"
@@ -329,6 +330,64 @@ test("with pull requests on, approving gives it to its pull request instead of m
     expect(git(repo, "rev-parse", "main")).toBe(main)
     expect(needsYou([b.issue("1")])).toEqual([]) // its pull request has it now
   }
+})
+
+// ---- DEV-12676: the leak check, before what would be pushed is
+
+const RULES = leakRules(["DEV", "OPS"], "https://board.example.dev/api")
+const leakOf = (o: { repo: string; branch: string }) => leakCheck({ ...o, rules: RULES }).then(() => null, (e: LandError) => e)
+
+test("the leak check reads the branch's commit messages and the lines it adds, not what it removes", async () => {
+  expect(await leakOf({ repo, branch: "issue-1" })).toBeNull()
+  commit(repo, "old", "// DEV-3 from before\n", "DEV-3: on main already") // main's own history isn't the branch's
+  writeFileSync(join(wt, "old"), "")
+  commit(wt, "c", "x\n", "ENG-482 Retry the fetch")
+  expect(await leakOf({ repo, branch: "issue-1" })).toBeNull()
+  git(wt, "rm", "-q", "old")
+  git(wt, "commit", "-qm", "drop old") // a removed line that named the board isn't a leak
+  expect(await leakOf({ repo, branch: "issue-1" })).toBeNull()
+  commit(wt, "d", "one\n// see DEV-31\n", "Retry, as OPS-7 asked")
+  const e = (await leakOf({ repo, branch: "issue-1" }))!
+  expect(e).toBeInstanceOf(LandError)
+  expect(e.step).toBe("leak")
+  expect(e.message).toMatch(/^it names the board: OPS-7 in commit [0-9a-f]{7}, and 1 more$/)
+  expect(e.output).toContain("d:2: DEV-31 (// see DEV-31)")
+})
+
+test("the leak check compares with the remote's main when there is one", async () => {
+  const origin = join(tmp, `origin-${n}`)
+  git(tmp, "init", "-q", "--bare", "-b", "main", origin)
+  git(repo, "remote", "add", "origin", origin)
+  git(repo, "push", "-q", "origin", "main")
+  git(repo, "fetch", "-q", "origin")
+  commit(repo, "local", "x\n", "DEV-9: on local main, never pushed") // it would go with the branch
+  git(wt, "rebase", "-q", "main")
+  expect((await leakOf({ repo, branch: "issue-1" }))?.message).toMatch(/DEV-9 in commit/)
+  expect((await leakOf({ repo, branch: "issue-9" }))?.step).toBe("repo")
+})
+
+test("with pull requests on, work that names the board goes back to its worker, nothing pushed, his approval standing", async () => {
+  commit(wt, "c", "// DEV-31\n", "Retry the fetch")
+  const b = board({}, { prs: "on" })
+  const r = new Runner(b, CONFIG(repo))
+  await r.approve(b.issue("1"), repo)
+  expect(b.labels("1")).toMatchObject({ status: "progress", approved: "jacob", "approved.fails": "1", waiting: "you" }) // its agent isn't running here
+  expect(b.labels("1").review).toBeUndefined()
+  const note = b.posted.at(-1)!
+  expect(note.text).toStartWith("**Approved, but it can't go to a pull request**: it names the board: DEV-31 in c:1. Nothing was pushed.")
+  expect(note.text).toContain("Your approval stands")
+  expect(note.labels).toMatchObject({ kind: "merge-failed" })
+})
+
+test("a worker told its work names the board is told what to change, and the rule again", () => {
+  const e = new LandError("leak", "it names the board: DEV-31 in c:1", "c:1: DEV-31 (// DEV-31)")
+  const text = notLandedForWorker("DEV-1", "issue-1", "main", e, "/x/bin/issue", true, { keys: ["DEV"], linear: "ENG-482" })
+  expect(text).toStartWith("Jacob approved your work on DEV-1, but it can't go to a pull request: it names the board: DEV-31 in c:1. Nothing was pushed.")
+  expect(text).toContain("What names it:\n\nc:1: DEV-31 (// DEV-31)")
+  expect(text).toContain("rewrite those commits' messages")
+  expect(text).toContain("use the Linear key, ENG-482, or nothing")
+  expect(text).toContain("when it passes it goes on to its pull request")
+  expect(notLandedForWorker("DEV-1", "issue-1", "main", new LandError("tests", "the tests failed"), "/x/bin/issue")).not.toContain("Linear")
 })
 
 test("an issue labelled review=team (before DEV-12608) reads as review=pr", () => {

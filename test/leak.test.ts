@@ -1,0 +1,96 @@
+// The board stays private with pull requests on (DEV-12676): the leak check's rules, plain values.
+import { expect, test } from "bun:test"
+import { commitLeaks, diffLeaks, leakList, leakRules, leaksIn, leakSummary, prLeaks, privateRule } from "../src/leak"
+
+const rules = leakRules(["DEV", "OPS"], "https://board.example.dev:8443/api/board")
+
+test("the rules: the teams' keys, the board's names, and its host with its port", () => {
+  expect(rules).toEqual({ keys: ["DEV", "OPS"], names: ["Vercel Board", "board-screen"], addresses: ["board.example.dev:8443"] })
+  expect(leakRules(["DEV", "DEV", ""], "https://board.example.dev/x").addresses).toEqual(["board.example.dev"])
+  // a loopback address without a port says nothing about the board; with one it does
+  expect(leakRules(["DEV"], "http://localhost/api").addresses).toEqual([])
+  expect(leakRules(["DEV"], "http://127.0.0.1:4123/api").addresses).toEqual(["127.0.0.1:4123"])
+  expect(leakRules(["DEV"], null).addresses).toEqual([])
+  expect(leakRules(["DEV"], "not a url").addresses).toEqual([])
+})
+
+test("a key, the board's name or its address is found", () => {
+  expect(leaksIn("DEV-31: retry the fetch", rules)).toEqual(["DEV-31"])
+  expect(leaksIn("fixes OPS-7 (and DEV-31, DEV-31)", rules)).toEqual(["OPS-7", "DEV-31"])
+  expect(leaksIn("see [DEV-2](x) and fix/DEV-9-retry", rules)).toEqual(["DEV-2", "DEV-9"])
+  expect(leaksIn("// planned on the Vercel board", rules)).toEqual(["Vercel board"])
+  expect(leaksIn("cd ~/.local/state/board-screen/runner-checkout", rules)).toEqual(["board-screen"])
+  expect(leaksIn("https://board.example.dev:8443/t/31", rules)).toEqual(["board.example.dev:8443"])
+  expect(leaksIn("BOARD.EXAMPLE.DEV:8443", rules)).toEqual(["BOARD.EXAMPLE.DEV:8443"])
+})
+
+test("near misses aren't leaks", () => {
+  for (const s of ["DEVELOP-2", "dev-31", "ADEV-3", "DEV_3", "DEV-", "DEVOPS-4", "the board", "a dev board", "screen", "board.example.dev:84430", "sub.board.example.dev:8443x", "boardscreen"]) expect([s, leaksIn(s, rules)]).toEqual([s, []])
+  expect(leaksIn("DEV-31", leakRules([], null))).toEqual([])
+})
+
+test("commits: each that names the board, by its short hash and subject", () => {
+  const leaks = commitLeaks(
+    [
+      { sha: "a".repeat(40), message: "Retry the fetch\n\nAsked in DEV-31." },
+      { sha: "b".repeat(40), message: "ENG-482 Retry the fetch" },
+    ],
+    rules,
+  )
+  expect(leaks).toEqual([{ where: "commit aaaaaaa", found: "DEV-31", text: "Retry the fetch" }])
+})
+
+const diff = `diff --git a/src/a.ts b/src/a.ts
+index 1..2 100644
+--- a/src/a.ts
++++ b/src/a.ts
+@@ -3 +3,2 @@ export function a() {
+-  // DEV-12: old, removed
++  // retries (DEV-31)
++++ DEV-40 a line that starts with two pluses
+@@ -10,0 +12 @@
++const ok = "ENG-482"
+diff --git a/docs/DEV-5.md b/docs/DEV-5.md
+new file mode 100644
+--- /dev/null
++++ b/docs/DEV-5.md
+@@ -0,0 +1 @@
++notes
+diff --git a/gone.ts b/gone.ts
+deleted file mode 100644
+--- a/gone.ts
++++ /dev/null
+@@ -1 +0,0 @@
+-// OPS-1
+`
+
+test("the diff: added lines by file and line, a file's new name, never removed lines", () => {
+  expect(diffLeaks(diff, rules)).toEqual([
+    { where: "src/a.ts:3", found: "DEV-31", text: "// retries (DEV-31)" },
+    { where: "src/a.ts:4", found: "DEV-40", text: "++ DEV-40 a line that starts with two pluses" },
+    { where: "the file name docs/DEV-5.md", found: "DEV-5", text: "docs/DEV-5.md" },
+  ])
+  expect(diffLeaks("", rules)).toEqual([])
+})
+
+test("a PR's title and body", () => {
+  expect(prLeaks({ title: "ENG-482 Retry the fetch", body: "What changed.\n\nCloses ENG-482" }, rules)).toEqual([])
+  expect(prLeaks({ title: "DEV-31: Retry", body: "Fine.\nTracked on board.example.dev:8443/t/31" }, rules)).toEqual([
+    { where: "the PR's title", found: "DEV-31", text: "DEV-31: Retry" },
+    { where: "the PR's body, line 2", found: "board.example.dev:8443", text: "Tracked on board.example.dev:8443/t/31" },
+  ])
+})
+
+test("the summary names the first and counts the rest; the list has each", () => {
+  const leaks = diffLeaks(diff, rules)
+  expect(leakSummary(leaks)).toBe("it names the board: DEV-31 in src/a.ts:3, and 2 more")
+  expect(leakSummary(leaks.slice(0, 1))).toBe("it names the board: DEV-31 in src/a.ts:3")
+  expect(leakList(leaks).split("\n")[0]).toBe("src/a.ts:3: DEV-31 (// retries (DEV-31))")
+})
+
+test("the rule as agents are told it: the keys, and the Linear key or nothing", () => {
+  const r = privateRule(["DEV", "OPS"], "ENG-482")
+  expect(r).toContain("never write the board, its keys (DEV-…, OPS-…), its name or its links in commits, code, comments, branch names or anything pushed".replace(/^n/, "N"))
+  expect(r).toContain("use the Linear key, ENG-482, or nothing")
+  expect(privateRule(["DEV"], null)).toContain("write nothing: this issue has no Linear key")
+})

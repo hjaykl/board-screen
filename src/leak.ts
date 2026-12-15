@@ -1,0 +1,128 @@
+// The board stays private (DEV-12676, docs/proposals/pr-stage.md "The board stays private"). Jacob:
+// the board is internal only, his own organising tool. In a project with pull requests on (prs=on, no
+// setting of its own) its keys (DEV-31), its name and its address must never reach what the team
+// sees: commit messages, code, comments, branch names, PR titles and bodies. Agents are told the rule
+// (privateRule, in the worker's and reviewer's briefs and the notes that ask for commits), and the
+// leak check reads what would be pushed before it is: a branch's commit messages and the lines its
+// diff adds, and a PR's text. Pure: src/land.ts reads git for it, src/runner/landing.ts acts on a hit.
+
+/** What gives the board away: the config's team keys (DEV, OPS), its names, and its address. */
+export type LeakRules = { keys: string[]; names: string[]; addresses: string[] }
+
+/** What the board is called, in words or as this repo (its own folder and command paths say it). */
+export const BOARD_NAMES = ["Vercel Board", "board-screen"]
+
+/** Where a leak is (a commit, a file's line, a file's name, the PR's title or body), and what it says. */
+export type Leak = { where: string; found: string; text: string }
+
+/** The rules for a board at `url` (the runner's BOARD_URL) with these team keys. Its address is the
+ *  host with its port, which the board's links all carry; a bare localhost or loopback address
+ *  without a port says nothing about the board, and would be found in any code that serves
+ *  something, so it isn't one. */
+export function leakRules(keys: string[], url: string | null | undefined): LeakRules {
+  let host = ""
+  try {
+    host = url ? new URL(url).host : ""
+  } catch {}
+  const loopback = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(host)
+  return { keys: [...new Set(keys.filter(Boolean))], names: BOARD_NAMES, addresses: host && !loopback ? [host] : [] }
+}
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/** The expressions for all of it. Keys are as the board writes them (`DEV-31`, not `DEVELOP-2` or
+ *  `dev-31`); names and addresses in any case; none as part of a longer word (`ADEV-3`), nor an address as part of a
+ *  longer host or port. */
+function patterns(r: LeakRules): RegExp[] {
+  const out: RegExp[] = []
+  if (r.keys.length) out.push(new RegExp(`(?<!\\w)(?:${r.keys.map(esc).join("|")})-\\d+\\b`, "g"))
+  const loose = [...r.names.map((n) => `(?<!\\w)${esc(n).replace(/ /g, "[\\s_-]?")}(?!\\w)`), ...r.addresses.map((a) => `(?<![\\w.-])${esc(a)}(?![\\w-])`)]
+  if (loose.length) out.push(new RegExp(loose.join("|"), "gi"))
+  return out
+}
+
+/** Everything in `text` that gives the board away, each once. */
+export function leaksIn(text: string, r: LeakRules): string[] {
+  return [...new Set(patterns(r).flatMap((re) => [...text.matchAll(re)].map((m) => m[0])))]
+}
+
+/** A commit's or line's text, short enough for a list. */
+const short = (s: string, n = 120) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+
+/** The commits that name the board, by their messages. `commits`: each one's hash and message. */
+export function commitLeaks(commits: { sha: string; message: string }[], r: LeakRules): Leak[] {
+  return commits.flatMap((c) => {
+    const found = leaksIn(c.message, r)
+    return found.length ? [{ where: `commit ${c.sha.slice(0, 7)}`, found: found.join(", "), text: short(c.message.trim().split("\n")[0] ?? "") }] : []
+  })
+}
+
+/** The added lines of a unified diff (`git diff -U0`) that name the board, by file and line, and the
+ *  files whose new name does. Removed lines don't count: taking a key out is the fix. Lines are
+ *  counted by the hunk's header, so an added line that starts with `++` isn't taken for a header. */
+export function diffLeaks(diff: string, r: LeakRules): Leak[] {
+  const out: Leak[] = []
+  let file = ""
+  let line = 0
+  let left = { old: 0, new: 0 } // lines still to come in the current hunk
+  for (const l of diff.split("\n")) {
+    if (left.old > 0 || left.new > 0) {
+      if (l.startsWith("+")) {
+        const found = leaksIn(l.slice(1), r)
+        if (found.length) out.push({ where: `${file}:${line}`, found: found.join(", "), text: short(l.slice(1).trim()) })
+        line++
+        left.new--
+      } else if (l.startsWith("-")) left.old--
+      else if (l.startsWith(" ")) {
+        line++
+        left = { old: left.old - 1, new: left.new - 1 }
+      }
+      continue
+    }
+    const hunk = l.match(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/)
+    if (hunk) {
+      left = { old: hunk[1] === undefined ? 1 : Number(hunk[1]), new: hunk[3] === undefined ? 1 : Number(hunk[3]) }
+      line = Number(hunk[2])
+      continue
+    }
+    const to = l.match(/^\+\+\+ (?:"?b\/)?(.*?)"?$/)
+    if (to && to[1] !== "/dev/null") {
+      file = to[1]!
+      const found = leaksIn(file, r)
+      if (found.length) out.push({ where: `the file name ${file}`, found: found.join(", "), text: file })
+    }
+  }
+  return out
+}
+
+/** A PR's title and body that name the board (the PR flow checks them before they're sent). */
+export function prLeaks(pr: { title: string; body: string }, r: LeakRules): Leak[] {
+  const t = leaksIn(pr.title, r)
+  const b = pr.body.split("\n").flatMap((l, n) => {
+    const found = leaksIn(l, r)
+    return found.length ? [{ where: `the PR's body, line ${n + 1}`, found: found.join(", "), text: short(l.trim()) }] : []
+  })
+  return [...(t.length ? [{ where: "the PR's title", found: t.join(", "), text: short(pr.title) }] : []), ...b]
+}
+
+/** The check's verdict in a sentence, for the thread's note and the worker (the list follows it). */
+export function leakSummary(leaks: Leak[]): string {
+  const [first] = leaks
+  if (!first) return "nothing names the board"
+  const more = leaks.length - 1
+  return `it names the board: ${first.found} in ${first.where}${more ? `, and ${more} more` : ""}`
+}
+
+/** Each leak on a line: where, what, and the text it's in. */
+export const leakList = (leaks: Leak[]) => leaks.map((l) => `${l.where}: ${l.found} (${l.text})`).join("\n")
+
+/** In a project with pull requests on, the board stays private: the board's team keys and the
+ *  issue's Linear key (label `linear`), if it has one, for what tells an agent the rule. */
+export type Private = { keys: string[]; linear: string | null }
+
+/** The rule as agents are told it, in a project with pull requests on. `keys`: the board's team keys;
+ *  `linear`: the issue's Linear key, the only one it may use. */
+export function privateRule(keys: string[], linear: string | null): string {
+  const k = keys.length ? keys.map((x) => `${x}-…`).join(", ") : "DEV-…"
+  return `This project's pull requests are on: the repo is shared with a team, and the board is private. Never write the board, its keys (${k}), its name or its links in commits, code, comments, branch names or anything pushed. ${linear ? `Where a reference helps, use the Linear key, ${linear}, or nothing.` : "Where a reference would help, write nothing: this issue has no Linear key."} The \`issue\` command is fine to use: it talks to the board, not the repo. Every push is checked, and one that names the board is refused.`
+}

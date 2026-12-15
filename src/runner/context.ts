@@ -16,6 +16,7 @@ import { cwdFor, repoProblem, type Config } from "../config"
 import { deliver } from "../deliver"
 import { dotfilesProbe, missingFromDotfiles } from "../dotfiles"
 import { GitHub, type Repo } from "../github"
+import { leakRules, type LeakRules, type Private } from "../leak"
 import { repoOf, type Issue, type Status } from "../model"
 import { stateDir, type Request } from "../requests"
 import { stagesOf, type Stages } from "../review"
@@ -25,7 +26,7 @@ import { issueCommand, repoRefusedText, type RepoRefused } from "../starting"
 import type { Store } from "../store"
 import { forGood, persist, WAITS, whyOf } from "../writes"
 import * as worktrees from "../worktrees"
-import { APPROVAL, APPROVED, APPROVED_AT, AUTHOR, KIND, KINDS, REPO, REVIEW, REX_BLOCK, STATUS, WAITING, WAITING_AT, type Label } from "../labels"
+import { APPROVAL, APPROVED, APPROVED_AT, AUTHOR, KIND, KINDS, LINEAR, REPO, REVIEW, REX_BLOCK, STATUS, WAITING, WAITING_AT, type Label } from "../labels"
 
 /** Everything the runner asks Rex, swappable in tests (which pass fakes here rather than mocking
  *  src/agents.ts for the whole test process). `pane`: its own pane ($REX_BLOCK), whose closing
@@ -230,6 +231,14 @@ export class Ctx {
 
   /** The project's review stages (its root's labels; a sub-issue with no project, its parent's). */
   stagesFor = (issue: Issue): Stages => stagesOf((k) => this.store.projectLabel(this.projectOf(issue), k))
+
+  /** With the project's pull requests on, the board stays private (DEV-12676): the keys of the
+   *  board's teams and the issue's Linear key, for the briefs and notes that tell an agent the rule.
+   *  Null with them off. */
+  privateFor = (issue: Issue): Private | null => (this.stagesFor(issue).prs ? { keys: this.store.teams.map((t) => t.key), linear: this.store.labelOf(issue.id, LINEAR) } : null)
+  /** What the leak check looks for: the teams' keys and the board's address (the one this runner
+   *  reaches it at). */
+  leakRules = (): LeakRules => leakRules(this.store.teams.map((t) => t.key), process.env.BOARD_URL)
 
   /** When Jacob approved it, if that approval stands (src/approval.ts): not taken back, and the
    *  project keeps approvals. Null otherwise. */

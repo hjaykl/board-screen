@@ -155,6 +155,12 @@ test("in the main checkout it's told not to commit there; unmerged work is said"
   expect(moved).toStartWith("DEV-7 is Done, but issue-7 has 2 commits that never reached main.")
 })
 
+test("with pull requests on, a resurrected agent that may commit is told the rule again (DEV-12676)", () => {
+  const f = { key: "DEV-7", branch: "issue-7", where: "worktree" as const, dir: "/w", unmerged: 0, messages: [reply("9", "a")], cli: "issue" }
+  expect(doneBrief({ ...f, private: { keys: ["DEV"], linear: null } })).toEndWith("Every push is checked, and one that names the board is refused.")
+  expect(doneBrief(f)).not.toContain("Never write the board")
+})
+
 test("a follow-up's text says which issue it follows", () => {
   expect(followUpText("Dotfiles steps", "", "DEV-620")).toBe("Dotfiles steps\n\nFollows DEV-620, which is Done.")
   expect(followUpText("Dotfiles steps", "Run install.", "DEV-620")).toBe("Dotfiles steps\n\nFollows DEV-620, which is Done.\n\nRun install.")

@@ -10,9 +10,9 @@
 // last one that's on, the issue lands, so with both off a hand-off goes straight there. Where it
 // lands is the project's `prs` setting (DEV-12608, pull requests on or off; off unless on): off, the
 // branch lands on main (src/land.ts) and the issue goes to Done; on, it waits for its pull request
-// (review=pr), which isn't built yet (DEV-188). Only an approval moves past the agent stage: changes
-// after the last round, no clear verdict or a reviewer that can't start bring it to Jacob whatever
-// the settings.
+// (review=pr) once the leak check passes (src/leak.ts, DEV-12676); the pull request itself isn't
+// built yet (DEV-188). Only an approval moves past the agent stage: changes after the last round,
+// no clear verdict or a reviewer that can't start bring it to Jacob whatever the settings.
 //
 // On the issue, while it lasts:
 //   review         who has it: agent (a reviewer), you (Jacob), pr (its pull request, prs on);
@@ -30,6 +30,7 @@
 // life it is, which the thread shows (DEV-10160).
 
 import type { Profile } from "./agents"
+import { privateRule, type Private } from "./leak"
 import { isOn, profileText, type Issue, type Reply } from "./model"
 import type { Work } from "./worktrees"
 import { KINDS, PRS, PRS_OLD, REVIEW_AGENT, REVIEW_YOU, STAGES } from "./labels"
@@ -125,13 +126,17 @@ export function verdictText(v: Verdict, round: number, to: "worker" | "you", num
 }
 
 /** What the worker is sent: the findings, to fix or answer, then hand off again (`issue ready`),
- *  which is the next review. */
-export function findingsForWorker(reviewer: string, round: number, findings: string, cli: string): string {
+ *  which is the next review. With pull requests on (`priv`), the rule again: it asks for commits
+ *  (DEV-12676). */
+export function findingsForWorker(reviewer: string, round: number, findings: string, cli: string, priv: Private | null = null): string {
   return [
     `A reviewer (${reviewer}) read your work on this issue with a fresh context and asks for changes (review ${round} of ${ROUNDS}):`,
     findings,
     `Fix what you agree with, and say why for anything you don't. When you're done, commit and hand off again with \`${cli} ready "what you changed, and what you declined and why"\`: the reviewer looks again.`,
-  ].join("\n\n")
+    priv ? privateRule(priv.keys, priv.linear) : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n")
 }
 
 /** What the worker is sent when the reviewer approves with a note: information, not a request for
@@ -153,7 +158,8 @@ export function approvalNoteForWorker(reviewer: string, round: number, note: str
 
 /** The reviewer's brief: the issue and what Jacob said about it (not the worker's replies: a fresh
  *  context), where the work is, and how to answer. On a later round, the last findings and the
- *  worker's answer, so it checks those rather than starting over. */
+ *  worker's answer, so it checks those rather than starting over. With pull requests on, it doesn't
+ *  open with the board's key, and it tells the rule and makes a break of it a finding (DEV-12676). */
 export function reviewBrief(o: {
   issue: Issue
   replies: Reply[]
@@ -162,11 +168,16 @@ export function reviewBrief(o: {
   round: number
   last?: { findings: string; answer: string } | null
   fixOf?: string | null // Jacob approved it, but it didn't merge, for this reason: this is the fix (src/approval.ts)
+  private?: Private | null // pull requests are on: the board stays private (DEV-12676)
 }): string {
   const said = o.replies.filter((r) => !r.agent && r.kind !== KINDS.review && r.kind !== KINDS.approval)
+  const priv = o.private
   return [
-    `You're reviewing ${o.issue.key}: ${o.issue.title}`,
+    priv ? `You're reviewing: ${o.issue.title}${priv.linear ? ` (Linear ${priv.linear})` : ""}` : `You're reviewing ${o.issue.key}: ${o.issue.title}`,
     "Another agent did the work. You read it with a fresh context and give findings only: never edit, commit, stash, check out or otherwise change files or git state here; the worker owns this folder.",
+    priv
+      ? `${privateRule(priv.keys, priv.linear)} Your verdict stays on the board, so it may name it; the work may not. A commit message (\`git log ${o.base}..HEAD\`) or a line the diff adds that names the board, its keys, its name or its links is a finding: say which commit or file:line, and what to write instead.`
+      : "",
     o.issue.body ? `The issue:\n\n${o.issue.body}` : "",
     said.length ? "What Jacob said about it in its thread:\n\n" + said.map((r) => r.text).join("\n\n") : "",
     `The work is on branch ${o.branch}, checked out in this folder. Its changes: \`git diff ${o.base}...HEAD\` (${o.base} is where it started), plus anything uncommitted (\`git status\`).`,

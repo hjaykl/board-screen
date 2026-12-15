@@ -857,3 +857,95 @@ test("the grouped list, the relation lines and the blocker picker keep a space a
   expect(picker).toMatch(/⊘ DEV-1103  Message/)
   expect(picker).toMatch(/DEV-10219 Add a sq/)
 })
+
+// ---- DEV-2384: Home longer than the screen
+
+/** A board with `reviews` issues in Jacob's review, then `turns` waiting on him, then projects of one
+ *  open issue each. Oldest first, so Home lists them R0, R1, … T0, T1, … */
+function busy(reviews: number, turns: number, projects: number) {
+  const store = new Store(config.teams)
+  const roots = (store as any).roots as Map<string, MessageView>
+  let n = 0
+  const add = (id: string, text: string, labels: Record<string, string>, task = true) =>
+    roots.set(id, { id, channel: "dev", text, re: null, labels, deleted: false, createdAt: new Date(Date.now() - 86400e3 + n * 60e3).toISOString(), version: ++n, author: null, by: { actor: "x" }, ...(task ? { task: { state: "ready" } } : {}) } as unknown as MessageView)
+  for (let k = 0; k < reviews; k++) {
+    add(`${100 + k}`, `Review R${k}.`, { status: "review", review: "you" })
+    ;(store as any).threads.set(`${100 + k}`, new Map()) // read already, so nothing asks the board
+  }
+  for (let k = 0; k < turns; k++) add(`${200 + k}`, `Turn T${k}.`, { status: "progress", waiting: "you" })
+  for (let k = 0; k < projects; k++) {
+    add(`${300 + k}`, `Project P${k}.\nAbout A${k}.`, { kind: "project", project: `p${k}` }, false)
+    add(`${400 + k}`, `Work ${k}`, { status: "todo", project: `p${k}` })
+  }
+  return { store, watcher: new Watcher(store) }
+}
+
+/** What a Home frame shows: its rows by name, the selected one, and how many it says are hidden. */
+function homeRows(f: string) {
+  const lines = f.split("\n")
+  const name = (l: string) => l.match(/\b([RTP]\d+)\./)?.[1]
+  const more = (arrow: string) => Number(f.match(new RegExp(`${arrow} (\\d+) more`))?.[1] ?? 0)
+  return { shown: lines.map(name).filter(Boolean) as string[], on: lines.filter((l) => l.includes("▌")).map(name).find(Boolean), up: more("↑"), down: more("↓"), lines }
+}
+
+test("Home longer than the screen scrolls with the selection and says how many rows are out of sight (DEV-2384)", async () => {
+  const all = [...Array.from({ length: 8 }, (_, k) => `R${k}`), ...Array.from({ length: 12 }, (_, k) => `T${k}`), "P0", "P1", "P2"]
+  for (const [w, h] of [[80, 24], [120, 30], [60, 13]] as const) {
+    for (let k = 0; k < all.length; k++) {
+      const f = await frame(w, h, Array(k).fill("j"), busy(8, 12, 3))
+      if (w === 80 && [0, 12, all.length - 1].includes(k)) console.log(f)
+      const r = homeRows(f)
+      expect(r.on).toBe(all[k]!)
+      // The rows shown are a run of the list with none missing, and the counts are the rest of it.
+      expect(r.shown).toEqual(all.slice(r.up, all.length - r.down))
+      // Each review has its summary line, each project its about line, and the last line is whole.
+      expect(r.lines.filter((l) => l.includes("(no summary")).length).toBe(r.shown.filter((x) => x[0] === "R").length)
+      expect(r.lines.filter((l) => /About A\d/.test(l)).length).toBe(r.shown.filter((x) => x[0] === "P").length)
+      expect(f).toContain(" j/k move · enter open")
+      // The heading over the first row is that row's.
+      expect(r.lines[2]).toContain(r.shown[0]![0] === "P" ? "Projects" : "Needs you")
+    }
+  }
+})
+
+test("a Home that fits has no more lines, down to the last line of the screen (DEV-2384)", async () => {
+  // 2 reviews (4 lines), 3 turns, the Projects heading (2) and 2 projects (4) under 2 lines of heading.
+  const r = homeRows(await frame(80, 17, [], busy(2, 3, 2)))
+  expect(r.shown).toEqual(["R0", "R1", "T0", "T1", "T2", "P0", "P1"])
+  expect([r.up, r.down]).toEqual([0, 0])
+  expect(homeRows(await frame(80, 16, [], busy(2, 3, 2))).down).toBe(1)
+})
+
+test("what C, A and B open on a full Home leaves the selected row and the count in sight above it (DEV-2384)", async () => {
+  for (const [key, opens] of [["C", "New sub-issue of DEV-207"], ["A", "Assign to which agent?"], ["B", "What DEV-207 waits on"]] as const) {
+    const all = [...Array.from({ length: 8 }, (_, k) => `R${k}`), ...Array.from({ length: 12 }, (_, k) => `T${k}`), "P0", "P1", "P2"]
+    const f = await frame(80, 24, [...Array(15).fill("j"), key], busy(8, 12, 3))
+    console.log(f)
+    const [home] = f.split(opens) as [string]
+    expect(f).toContain(opens)
+    const r = homeRows(home)
+    expect(r.on).toBe("T7")
+    expect(r.down).toBeGreaterThan(0)
+    expect(r.shown).toEqual(all.slice(r.up, all.length - r.down))
+  }
+})
+
+test("Home's selection stays on a row when rows go away (DEV-2384)", async () => {
+  const made = busy(0, 3, 1)
+  const s = await testRender(<App store={made.store} watcher={made.watcher} config={config} />, { width: 80, height: 14 })
+  await act(async () => void s.mockInput.pressKey("G"))
+  await s.renderOnce()
+  expect(homeRows(s.captureCharFrame()).on).toBe("P0")
+  // Two are answered elsewhere: the list is one row and the project.
+  const roots = (made.store as any).roots as Map<string, MessageView>
+  await act(async () => {
+    for (const id of ["201", "202"]) roots.delete(id)
+    ;(made.store as any).changed()
+  })
+  await s.renderOnce()
+  expect(homeRows(s.captureCharFrame()).on).toBe("P0")
+  await act(async () => void s.mockInput.pressKey("k"))
+  await s.renderOnce()
+  expect(homeRows(s.captureCharFrame()).on).toBe("T0")
+  s.renderer.destroy()
+})

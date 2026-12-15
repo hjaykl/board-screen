@@ -26,7 +26,7 @@ import { useField } from "./field"
 import { MSG, TITLE, copiedNote, copyText, selectionText } from "./copy"
 import { Board, ProjectHead, PROJECT_HEAD, Tabs, BACKLOG } from "./board"
 import { Home, noteLine, runnerMark, type Note, type ReviewRow } from "./home"
-import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, Help, NewIssue, Picker, SearchField } from "./overlays"
+import { BlockerPicker, FilterPicker, FilterRow, FILTER_ROWS, Help, NEW_ISSUE, NewIssue, Picker, SearchField } from "./overlays"
 import { Thread } from "./thread"
 import { TABS, type BoardView, type Mode, type Relation, type Tab, type View } from "./view"
 
@@ -772,6 +772,8 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   // The search field and the filter picker sit under the board, which shrinks to make room, so it
   // stays whole while they change it.
   const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, fieldValues(FILTER_FIELDS[filtering.field]!).length) : 0
+  // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
+  const homeOverlayH = mode === "new" ? NEW_ISSUE : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : 0
   const bodyH = height - 2 - (head ? PROJECT_HEAD : 0) - (row ? 1 : 0) - overlayH
   // The open issue's thread: the whole body when zoomed, the lower half of the split.
   const thread = (i: Issue) => (
@@ -802,7 +804,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   )
   let body: React.ReactNode
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
-  else if (view.kind === "home") body = <Home needs={needs} alerts={watcher.alerts} facts={facts} reason={reason} rows={rows} row={homeRow} width={width} frame={frame} />
+  else if (view.kind === "home") body = <Home needs={needs} alerts={watcher.alerts} facts={facts} reason={reason} rows={rows} row={homeRow} width={width} height={Math.max(0, bodyH - homeOverlayH)} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
     body = thread(threadIssue)
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>

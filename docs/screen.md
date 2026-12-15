@@ -4,10 +4,17 @@ The keys are in the [README](../README.md#keys). This is what the views do beyon
 
 ## Home
 
-Needs you, then the open projects. A Needs-you row takes every issue key (`a`, `A`, `B`, `<` `>`…),
-acting on that row's issue, so a review can be approved from its row; `a` on one that isn't in review
-says so. The selection stays on its issue or project when rows above it come or go; when its own row
-goes (an approved review), the next one takes its place.
+Home is one list: Needs you (the runner's own trouble first), then the projects under it. When it is
+taller than the screen it scrolls with the selected row, and nothing goes missing quietly: `↑ 5 more`
+beside the heading and `↓ 14 more` under the list count the rows out of sight. The heading is always
+that of the first row shown (`Projects ↑ 24 more` once every Needs-you row is above). A review's two
+lines, and a project's, show together or not at all.
+
+A Needs-you row takes every issue key (`a`, `A`, `B`, `<` `>`…), acting on that row's issue, so a
+review can be approved from its row; `a` on one that isn't in review says so. The list makes room
+for what a key opens (a picker, a new issue's title), so the row it acts on stays in sight. The
+selection stays on its issue or project when rows above it come or go; when its own row goes (an
+approved review), the next one takes its place.
 
 ## Sub-issues
 

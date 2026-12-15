@@ -28,7 +28,25 @@ export function reviewWhat(f: ReviewRow): string {
   return ["review", v, f.diff].filter(Boolean).join(" · ")
 }
 
-export function Home({ needs, alerts = [], facts, reason, rows, row, width, frame }: { needs: NeedsYou[]; alerts?: RunnerAlert[]; facts: (n: NeedsYou) => ReviewRow | null; reason: (n: NeedsYou) => string; rows: ReturnType<typeof projectRows>; row: number; width: number; frame: number }) {
+/** One thing in Home's list: its lines, whether it counts as a row out of sight (a note doesn't), and
+ *  its place in j/k's order when it can be selected. */
+type Item = { lines: number; counts: boolean; at?: number; draw: () => React.ReactNode }
+
+/** The items that fit in `room` lines, as [from, to): the first ones, or as far down as it takes to
+ *  show item `at` whole. A last item that would fit on the "↓ more" line is shown instead of it. */
+function windowOf(items: Item[], at: number, room: number): [number, number] {
+  let from = at
+  for (let used = items[at]?.lines ?? 0; from > 0 && used + items[from - 1]!.lines <= room; from--) used += items[from - 1]!.lines
+  let to = from
+  for (let used = 0; to < items.length && used + items[to]!.lines <= room; to++) used += items[to]!.lines
+  const rest = items.slice(from).reduce((n, x) => n + x.lines, 0)
+  return [from, rest <= room + 1 ? items.length : to]
+}
+
+/** Home is one list, Needs you then Projects, in `height` lines: when they don't all fit it scrolls
+ *  with the selected row, and says how many rows are out of sight each way (DEV-2384). The top line
+ *  is always the heading of the first row shown, so a scrolled list still says what it lists. */
+export function Home({ needs, alerts = [], facts, reason, rows, row, width, height, frame }: { needs: NeedsYou[]; alerts?: RunnerAlert[]; facts: (n: NeedsYou) => ReviewRow | null; reason: (n: NeedsYou) => string; rows: ReturnType<typeof projectRows>; row: number; width: number; height: number; frame: number }) {
   const w = width - 4
   const rowFacts = needs.map(facts)
   // A review's "what" is longer (verdict, diff size): with one in the list, every row gives it room.
@@ -36,56 +54,76 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, fram
   const keyW = keyWidth(needs.map((n) => n.issue.key))
   const titleW = w - 12 - keyW - whatW
   const besideAge = keyW + titleW + whatW + 1 // a row between its mark and its age
-  return (
-    <box flexDirection="column">
-      <box height={1} />
-      <text fg={t.you} attributes={BOLD}>
-        Needs you
-      </text>
-      {needs.length + alerts.length === 0 ? <text fg={t.dim}>  Nothing. Agents are working or idle.</text> : null}
-      {/* The runner's own trouble (DEV-1071): first, and not a row to open (it has no issue). */}
-      {alerts.map((a) => (
+  const items: Item[] = []
+  if (needs.length + alerts.length === 0) items.push({ lines: 1, counts: false, draw: () => <text key="nothing" height={1} fg={t.dim}>  Nothing. Agents are working or idle.</text> })
+  // The runner's own trouble (DEV-1071): first, and not a row to open (it has no issue).
+  for (const a of alerts) {
+    items.push({
+      lines: 1,
+      counts: true,
+      draw: () => (
         <box key={a.text} flexDirection="row" height={1}>
           <text fg={t.bad} selectable={false}>{" ✕ "}</text>
           <text fg={t.bad}>{pad(fit(a.text, besideAge - 2), besideAge)}</text>
           <text fg={t.dim} selectable={false}>{ago(a.since)}</text>
         </box>
-      ))}
-      {needs.map((n, k) => {
+      ),
+    })
+  }
+  needs.forEach((n, k) => {
+    const f = rowFacts[k]
+    items.push({
+      lines: f ? 2 : 1,
+      counts: true,
+      at: k,
+      draw: () => {
         const on = row === k
-        const f = rowFacts[k]
         const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : n.kind === "stuck" ? reason(n) : f ? reviewWhat(f) : "your turn"
         const whatC = n.kind === "question" || n.kind === "stuck" ? (n.issue.stuck?.kind === "gone" ? t.bad : t.you) : t.dim
-        const line = (
-          <box flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
-            <text selectable={false}>
-              <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
-              <span fg={t.you}>● </span>
-            </text>
-            <text fg={t.dim}>{pad(n.issue.key, keyW)}</text>
-            <text id={TITLE + n.issue.id} fg={t.text}>{pad(fit(n.issue.title, titleW - 2), titleW)}</text>
-            <text fg={whatC}>{pad(fit(what, whatW), whatW + 1)}</text>
-            <text fg={t.dim} selectable={false}>{ago(n.since)}</text>
-          </box>
-        )
-        if (!f) return <box key={n.issue.id}>{line}</box>
         return (
-          <box key={n.issue.id} flexDirection="column" backgroundColor={on ? t.selBg : undefined}>
-            {line}
-            <text fg={t.dim}>{" ".repeat(3 + keyW) + fit(f.summary ?? "(no summary: it reached review without issue ready)", w - 4 - keyW)}</text>
+          <box key={n.issue.id} flexDirection="column" height={f ? 2 : 1} backgroundColor={on ? t.selBg : undefined}>
+            <box flexDirection="row" height={1}>
+              <text selectable={false}>
+                <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+                <span fg={t.you}>● </span>
+              </text>
+              <text fg={t.dim}>{pad(n.issue.key, keyW)}</text>
+              <text id={TITLE + n.issue.id} fg={t.text}>{pad(fit(n.issue.title, titleW - 2), titleW)}</text>
+              <text fg={whatC}>{pad(fit(what, whatW), whatW + 1)}</text>
+              <text fg={t.dim} selectable={false}>{ago(n.since)}</text>
+            </box>
+            {f ? <text height={1} fg={t.dim}>{" ".repeat(3 + keyW) + fit(f.summary ?? "(no summary: it reached review without issue ready)", w - 4 - keyW)}</text> : null}
           </box>
         )
-      })}
-      <box height={1} />
-      <text fg={t.text} attributes={BOLD}>
-        Projects
+      },
+    })
+  })
+  const heading = items.length // where the Projects heading is, the gap over it included
+  items.push({
+    lines: 2,
+    counts: false,
+    draw: () => (
+      <text key="projects" height={2} fg={t.text} attributes={BOLD}>
+        {"\nProjects"}
       </text>
-      {rows.length === 0 ? <text fg={t.dim}>  No open projects. A project is a thread labelled kind=project.</text> : null}
-      {rows.map((r, k) => {
-        const on = row === needs.length + k
+    ),
+  })
+  if (rows.length === 0) {
+    const none = "  No open projects. A project is a thread labelled kind=project."
+    const lines = none.length > width - 2 ? 2 : 1 // it wraps on a narrow screen
+    items.push({ lines, counts: false, draw: () => <text key="none" height={lines} fg={t.dim}>{none}</text> })
+  }
+  rows.forEach((r, k) => {
+    const at = needs.length + k
+    items.push({
+      lines: 2,
+      counts: true,
+      at,
+      draw: () => {
+        const on = row === at
         const mark = r.youCount ? { s: `● ${r.youCount} you`, c: t.you } : r.working ? { s: `${SPIN[frame % SPIN.length]} ${r.working}`, c: t.working } : { s: "", c: t.dim }
         return (
-          <box key={r.project.id} flexDirection="column" backgroundColor={on ? t.selBg : undefined}>
+          <box key={r.project.id} flexDirection="column" height={2} backgroundColor={on ? t.selBg : undefined}>
             <box flexDirection="row" height={1}>
               <text fg={on ? t.accent : t.faint} selectable={false}>{on ? "▌" : " "}</text>
               <text fg={t.text} attributes={BOLD}>
@@ -96,10 +134,28 @@ export function Home({ needs, alerts = [], facts, reason, rows, row, width, fram
                 <span fg={mark.c}>{mark.s}</span>
               </text>
             </box>
-            <text fg={t.dim}>{"  " + fit(r.project.update ?? r.project.about ?? "", w - 10) + (r.project.updateAt ? `  ${ago(r.project.updateAt)}` : "")}</text>
+            <text height={1} fg={t.dim}>{"  " + fit(r.project.update ?? r.project.about ?? "", w - 10) + (r.project.updateAt ? `  ${ago(r.project.updateAt)}` : "")}</text>
           </box>
         )
-      })}
+      },
+    })
+  })
+
+  // A gap and the heading above the list, and the "↓ more" line under it.
+  let [from, to] = windowOf(items, Math.max(0, items.findIndex((x) => x.at === row)), Math.max(2, height - 3))
+  if (from === heading) from++ // the top line says Projects already
+  const hidden = (xs: Item[]) => xs.filter((x) => x.counts).length
+  const above = hidden(items.slice(0, from))
+  const below = hidden(items.slice(to))
+  return (
+    <box flexDirection="column" height={height} overflow="hidden">
+      <box height={1} />
+      <box flexDirection="row" height={1}>
+        <text fg={from > heading ? t.text : t.you} attributes={BOLD}>{from > heading ? "Projects" : "Needs you"}</text>
+        {above ? <text fg={t.faint} selectable={false}>{`  ↑ ${above} more`}</text> : null}
+      </box>
+      {items.slice(from, to).map((x) => x.draw())}
+      {below ? <text height={1} fg={t.faint} selectable={false}>{`  ↓ ${below} more`}</text> : null}
     </box>
   )
 }

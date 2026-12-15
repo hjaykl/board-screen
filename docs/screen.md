@@ -22,10 +22,14 @@ A card is a title, its key and one mark (the board-design brief's table). Every 
 not at all (DEV-10158): with room it says it all (`⚠ trust this folder`, `⊘ DEV-1103`, `◌ to merge`);
 in a narrow column it says its short form, made for the card (`⚠ prompt`, `⊘ 1103`, `◌ merge`,
 `⠹ review`, `⚠ idle`, `✕ gone`), and the long text is one step in, in the thread. When even that
-doesn't fit beside the key, the key loses its team's prefix first (`1109 ✕ stopped`). The reviewer's
-verdict beside `● you`, and Jacob's standing approval (`✓ you`), show only when they fit whole after
-the mark; otherwise the card shows the mark alone. In the grouped list (below 80 columns) the mark
-keeps to the cells after the title, so a long one never takes the key's or the title's room.
+doesn't fit beside the key, the key loses its team's prefix first (`1109 ✕ stopped`). In review the
+reviewer's verdict is the mark only when nothing else is: beside `● you`, `◇ team` or `◌ to merge` it
+was a second mark, so it is on the Home row and in the thread instead. The one exception is Jacob's
+approval standing through a fix (DEV-10841): a dim `✓ you` after the mark, since it says the issue
+will merge without asking him again once the reviewer passes it. It shows only when it fits whole.
+
+In the grouped list (below 80 columns) the mark keeps to the cells after the title, so a long one
+never takes the key's or the title's room.
 
 ## Sub-issues
 

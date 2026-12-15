@@ -74,10 +74,10 @@ const statusIcon = (s: Status) => COLUMNS.find((c) => c.status === s)?.icon ?? (
 export const statusName = (s: Status) => COLUMNS.find((c) => c.status === s)?.name ?? s[0]!.toUpperCase() + s.slice(1)
 const INDENT = 2 // columns per level a sub-issue hangs under its parent
 
-/** A card's mark: one, by rank (the board-design brief's table). In Review it may carry the
- *  reviewer's latest verdict as `v`, shown after it when it fits whole (`● you ✓ claude`, fitMark),
- *  unless something live (a question, merging, stuck, a new review running) outranks it. While Jacob's approval stands
- *  through a fix (src/approval.ts), a dim `✓ you` comes last (`⠹ reviewing ✓ you`). */
+/** A card's mark: one, by rank (the board-design brief's table). In Review the reviewer's latest
+ *  verdict is the mark only when nothing else is (DEV-10158). The one exception to one mark: while
+ *  Jacob's approval stands through a fix (src/approval.ts, DEV-10841), a dim `✓ you` comes last
+ *  (`⠹ reviewing ✓ you`), and only when it fits whole (fitMark). */
 export function mark(
   i: Issue,
   live: Live | null,
@@ -91,12 +91,11 @@ export function mark(
   return stands ? { ...m, ok: "✓ you" } : m
 }
 
-// s: the mark; short: what a narrow card says instead (DEV-10158), when it differs; v: the reviewer's
-// verdict after it; ok: Jacob's approval, still standing, last.
-type Mark = { s: string; short?: string; c: string | undefined; v?: { s: string; c: string | undefined }; ok?: string }
+// s: the mark; short: what a narrow card says instead (DEV-10158), when it differs; ok: Jacob's
+// approval, still standing, after it.
+type Mark = { s: string; short?: string; c: string | undefined; ok?: string }
 
 function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | null, keyOf: (id: string) => string, verdict: { s: string; verdict: string } | null): Mark {
-  const v = i.status === "review" && verdict ? { v: { s: verdict.s, c: verdict.verdict === "approve" ? t.working : t.you } } : {}
   const spin = SPIN[frame % SPIN.length]
   if (live?.state === "blocked") return { s: `⚠ ${live.msg ?? "asks"}`, short: "⚠ prompt", c: t.you }
   if (reviewing?.state === "blocked") return { s: `⚠ reviewer: ${reviewing.msg ?? "asks"}`, short: "⚠ reviewer", c: t.you }
@@ -104,18 +103,20 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   // Stuck (the runner's judgement, src/stuck.ts): the reason is its mark.
   if (i.stuck && i.status !== "done" && i.status !== "canceled") return { ...stuckMark(i.stuck, { turnAt: i.turnAt }), c: i.stuck.kind === "gone" ? t.bad : t.you }
   if (i.status === "done" && i.leftover && !i.turnAt && !i.waitingYou) return { s: "⚠ not cleared up", short: "⚠ cleanup", c: t.you }
-  if (i.waitingYou) return { s: "● you", c: t.you, ...v }
-  if (i.status === "review" && i.review === "team") return { s: "◇ team", c: t.dim, ...v }
-  if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", short: "◌ merge", c: t.dim, ...v }
+  if (i.waitingYou) return { s: "● you", c: t.you }
+  if (i.status === "review" && i.review === "team") return { s: "◇ team", c: t.dim }
+  if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", short: "◌ merge", c: t.dim }
   if (reviewing) return { s: `${spin} reviewing`, short: `${spin} review`, c: t.working }
   // Who has its review, when nothing live says more.
-  if (i.status === "review" && i.review === "you") return { s: "● you", c: t.you, ...v }
+  if (i.status === "review" && i.review === "you") return { s: "● you", c: t.you }
   if (i.status === "review" && i.review === "agent") return { s: "◇ reviewer", short: "◇ review", c: t.dim }
   if (live?.state === "working") return { s: `${SPIN[frame % SPIN.length]} ${i.agent ?? "agent"}`, c: t.working }
   if (live && (live.state === "error" || live.state === "gone") && i.status !== "done") return { s: "✕ stopped", c: t.bad }
   const blocked = blockedMark(i, keyOf)
   if (blocked) return { s: blocked, short: bareKey(blocked), c: t.dim } // ⊘ 1103: the number is enough in one team
-  if ("v" in v) return { s: "", c: t.dim, ...v } // in review, nothing else to say: the verdict alone
+  // In review with nothing else to say: the reviewer's verdict is the mark. Beside another it was a
+  // second mark, which the brief rules out (DEV-10158); Home and the thread still show it.
+  if (i.status === "review" && verdict) return { s: verdict.s, c: verdict.verdict === "approve" ? t.working : t.you }
   if (i.agent) return { s: `◇ ${i.agent}`, c: t.dim }
   return { s: "", c: t.dim }
 }
@@ -211,21 +212,17 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
  *  number says which issue (DEV-10158). */
 const bareKey = (key: string) => key.replace(/\b[A-Z][A-Z0-9]*-(?=\d)/g, "")
 
-type Fitted = { s: string; c: string | undefined; v?: { s: string; c: string | undefined }; ok?: string }
+type Fitted = { s: string; c: string | undefined; ok?: string }
 
 /** What of a mark to show in `w` cells, so it always reads (DEV-10158): its whole text, else its
- *  short form; the verdict and Jacob's standing approval after it only when each fits whole. `null`
+ *  short form; Jacob's standing approval after it only when it fits whole. `null`
  *  when even the short form doesn't fit, unless `cut`, which then cuts the short form to `w`. */
 function fitMark(m: Mark, w: number, cut = true): Fitted | null {
   const width = Bun.stringWidth
   const s = width(m.s) <= w ? m.s : m.short && width(m.short) <= w ? m.short : cut ? fit(m.short ?? m.s, w) : null
   if (s === null) return null
-  let left = w - width(s)
-  const gap = s ? " " : ""
-  const v = m.v && width(gap + m.v.s) <= left ? { s: gap + m.v.s, c: m.v.c } : undefined
-  if (v) left -= width(v.s)
-  const ok = m.ok && width(` ${m.ok}`) <= left ? ` ${m.ok}` : undefined
-  return { s, c: m.c, ...(v ? { v } : {}), ...(ok ? { ok } : {}) }
+  const ok = m.ok && width(` ${m.ok}`) <= w - width(s) ? ` ${m.ok}` : undefined
+  return { s, c: m.c, ...(ok ? { ok } : {}) }
 }
 
 /** A card's second line in `w` cells: its key padded to the column's `kw`, then its mark. When the
@@ -251,7 +248,6 @@ function MarkText({ f }: { f: Fitted | null }) {
   return (
     <text selectable={false}>
       <span fg={f.c}>{f.s}</span>
-      {f.v ? <span fg={f.v.c}>{f.v.s}</span> : null}
       {f.ok ? <span fg={t.dim}>{f.ok}</span> : null}
     </text>
   )

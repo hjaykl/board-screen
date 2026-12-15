@@ -589,24 +589,18 @@ test("a failed merge is an error line saying why; the approval before it stays i
   expect(f).toMatch(/✕ didn't merge: main moved while it was tested · (?:\d+ \w+ )?\d\d:\d\d/)
 })
 
-test("an In Review card shows the reviewer's verdict beside ● you: ✓ pi, ✕ pi 2/2 (DEV-608)", async () => {
-  const approved = await frame(120, 16, ["b"], withThread([HANDOFF, APPROVE]))
-  console.log(approved)
-  expect(approved).toMatch(/DEV-4\s+● you ✓ pi/)
+test("an In Review card says ● you alone: the reviewer's verdict is on Home and in the thread (DEV-608, DEV-10158)", async () => {
+  const approved = withThread([HANDOFF, APPROVE])
+  const card = await frame(200, 16, ["b"], approved)
+  console.log(card)
+  expect(card).toMatch(/DEV-4\s+● you\s/)
+  expect(card).not.toContain("✓ pi")
+  expect(await frame(120, 24, [], withThread([HANDOFF, APPROVE]))).toContain("✓ pi approved")
   const last: Said = ["43", "**Changes requested** (review 2 of 2): no agreement after 2 reviews, so it's yours\n\n- still missing", { author: "pi", kind: "review", verdict: "changes", round: "2", to: "you" }]
-  const changes = await frame(120, 16, ["b"], withThread([HANDOFF, CHANGES, last]))
-  console.log(changes)
-  expect(changes).toMatch(/DEV-4\s+● you ✕ pi 2\/2/)
-  // Round 1 has no count; narrow, the list shows it the same way.
-  const first = await frame(60, 20, ["b"], withThread([HANDOFF, { ...CHANGES }].map((r) => (r[0] === "41" ? (["41", r[1], { ...r[2], to: "you" }] as typeof CHANGES) : r))))
-  console.log(first)
-  expect(first).toMatch(/Empty states\s+● you ✕ pi\s*$/m)
-  // Handed off again since: the old verdict says nothing, so no verdict mark.
-  const stale = await frame(120, 16, ["b"], withThread([HANDOFF, CHANGES, ["42", "Fixed.", { author: "claude", kind: "summary" }]]))
-  expect(stale).toMatch(/DEV-4\s+● you\s/)
-  expect(stale).not.toContain("✕ pi")
-  // Nothing on a card that isn't in review.
-  expect(await frame(120, 16, ["b"], withThread([HANDOFF, APPROVE], { project: "screen", status: "progress", agent: "claude" }))).not.toContain("✓ pi")
+  expect(await frame(200, 16, ["b"], withThread([HANDOFF, CHANGES, last]))).not.toContain("✕ pi")
+  expect(await frame(60, 20, ["b"], withThread([HANDOFF, CHANGES, last]))).toMatch(/Empty states\s+● you\s*$/m)
+  // In review with nothing else to say, the verdict is the one mark.
+  expect(await frame(120, 16, ["b"], withThread([HANDOFF, last], { project: "screen", status: "review" }))).toMatch(/DEV-4\s+✕ pi 2\/2/)
 })
 
 test("an approval standing through a fix shows on the card and in the thread, until it's gone (DEV-10841)", async () => {
@@ -615,10 +609,10 @@ test("an approval standing through a fix shows on the card and in the thread, un
   expect(await frame(120, 16, ["b"], withThread([HANDOFF, APPROVE], fixing))).toMatch(/DEV-4\s+◇ claude ✓ you/)
   // Beside the reviewer's verdict, while the landing waits for the worker's turn to end.
   const passed = { ...fixing, status: "review", review: "handoff" }
-  expect(await frame(160, 16, ["b"], withThread([HANDOFF, APPROVE], passed))).toMatch(/DEV-4\s+◌ to merge ✓ pi 2\/2 ✓ you/)
-  // The narrow list has room for the mark alone; the verdict leaves none, and nothing is squeezed.
+  expect(await frame(160, 16, ["b"], withThread([HANDOFF, APPROVE], passed))).toMatch(/DEV-4\s+◌ to merge ✓ you\s/)
+  // The narrow list too.
   expect(await frame(60, 20, ["b"], withThread([HANDOFF, APPROVE], fixing))).toMatch(/DEV-4 Empty states\s+◇ claude ✓ you/)
-  expect(await frame(60, 20, ["b"], withThread([HANDOFF, APPROVE], passed))).toMatch(/DEV-4 Empty states\s+◌ to merge ✓ pi 2\S*\s*\n/)
+  expect(await frame(60, 20, ["b"], withThread([HANDOFF, APPROVE], passed))).toMatch(/DEV-4 Empty states\s+◌ to merge ✓ you\s*\n/)
   // The thread says it on its state line.
   for (const width of [80, 120]) {
     const thread = await frame(width, 30, ["j", "return"], withThread([HANDOFF, APPROVE], { ...fixing, waiting: "you" }))
@@ -878,7 +872,7 @@ test("home's keys keep a space before the title at four and five digits, and the
   }
 })
 
-test("a card's key keeps a space before its mark; a verdict with no room for all of it stays off (DEV-1253, DEV-10158)", async () => {
+test("a card's key keeps a space before its mark (DEV-1253)", async () => {
   const f = await frame(80, 24, ["b"], longKeys())
   console.log(f)
   expect(f).toMatch(/DEV-1103 ● you/)
@@ -1126,7 +1120,7 @@ test("at 80 columns every card's mark reads whole: its short form, one mark, the
   console.log(wide)
   expect(wide).toMatch(/DEV-1100 ⊘ DEV-1103/)
   expect(wide).toMatch(/DEV-1103 ⚠ trust this folder/)
-  expect(wide).toMatch(/DEV-1105 ● you ✓ pi/)
+  expect(wide).toMatch(/DEV-1105 ● you\s/)
   expect(wide).toMatch(/DEV-1113 ◌ to merge/)
   expect(wide).toMatch(/DEV-1404 ⚠ not cleared up/)
 })

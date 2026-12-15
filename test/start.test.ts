@@ -1,11 +1,12 @@
 // Starting the runner (DEV-620): every starter (Rex's config, the screen, a runner whose pane is gone)
 // goes through ensureRunner, and only one of them starts a tab at a time.
-import { expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { afterEach, describe, expect, test } from "bun:test"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { claimStart, lock, runnerPid, START_GRACE, unlock } from "../src/requests"
-import { ensureRunner, runnerSession } from "../src/start"
+import { pin } from "../src/checkout"
+import { alive, claimStart, lock, readDown, readUpdate, runnerPid, START_GRACE, unlock, writeDown, writeStatus, writeUpdate } from "../src/requests"
+import { ensureRunner, handOver, openRunnerTab, restartRunner, runnerSession, stopRunner, waitForRex } from "../src/start"
 import { runnerMark } from "../src/ui/home"
 
 const fresh = () => mkdtempSync(join(tmpdir(), "board-start-"))
@@ -99,4 +100,201 @@ test("TERM and INT stop a runner without a starter: restart starts the next one 
     expect(existsSync(mark)).toBe(false)
     expect(runnerPid(dir)).toBeNull()
   }
+})
+
+// ---- stopping, restarting and opening its tab, with a fake Rex (REX_BIN, and `rex` on the PATH) that
+// keeps what it was asked. Nothing here starts a runner: the fake opens no tab.
+
+const SESSION = "board-screen-tests" // test/preload.ts
+
+/** A fake `rex`: `sessions` and, by its ID, the `panes` it has open (each its tab). `calls`: what it
+ *  was asked, one line a call; while `down`, it fails as Rex does with no server. */
+function fakeRex(o: { sessions?: { session_id: string; label?: string }[]; panes?: Record<string, { session: string; window?: string }>; opens?: string } = {}) {
+  const dir = fresh()
+  mkdirSync(join(dir, "panes"))
+  writeFileSync(join(dir, "ls"), JSON.stringify({ sessions: o.sessions ?? [{ session_id: "s:1", label: "dev" }, { session_id: "s:2", label: SESSION }] }))
+  writeFileSync(join(dir, "opened"), o.opens ?? '{"block_ids":["block:new"]}')
+  for (const [id, p] of Object.entries(o.panes ?? {})) writeFileSync(join(dir, "panes", `${id}@${p.session}`), JSON.stringify({ session_id: p.session, block: { window_id: p.window } }))
+  writeFileSync(
+    join(dir, "rex"),
+    `#!/bin/sh
+d='${dir}'
+echo "$*" >> "$d/calls"
+[ -e "$d/down" ] && { echo "Error: no Rex server is running" >&2; exit 1; }
+[ "$1" = --autostart=false ] && shift
+case "$1 $2" in
+  "ls "*) cat "$d/ls" ;;
+  "run "*|"session new") cat "$d/opened" ;;
+  "block inspect") cat "$d/panes/$3@$5" 2>/dev/null || { echo "Error: block not found" >&2; exit 1; } ;;
+esac
+`,
+  )
+  chmodSync(join(dir, "rex"), 0o755)
+  process.env.REX_BIN = join(dir, "rex")
+  process.env.PATH = `${dir}:${process.env.PATH}`
+  return {
+    calls: () => (existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8").trimEnd().split("\n") : []),
+    down: (yes: boolean) => (yes ? writeFileSync(join(dir, "down"), "") : rmSync(join(dir, "down"))),
+  }
+}
+
+/** A state folder whose runner's own checkout is already there, so starting one makes no worktree of
+ *  this repo. */
+function pinnedState() {
+  const dir = fresh()
+  const code = join(dir, "runner", "a")
+  mkdirSync(join(code, "src"), { recursive: true })
+  writeFileSync(join(code, "src", "runner-main.ts"), "")
+  pin(dir, code)
+  return { dir, code: realpathSync(code) }
+}
+
+describe("the runner's process and its tab", () => {
+  const env = { PATH: process.env.PATH, REX_BIN: process.env.REX_BIN }
+  const started: { kill: (sig?: NodeJS.Signals) => void }[] = []
+  afterEach(() => {
+    Object.assign(process.env, env)
+    for (const p of started.splice(0)) p.kill("SIGKILL")
+  })
+
+  /** A process holding the runner's lock on `dir` (test/fixtures/hold.ts), its heartbeat naming `block`. */
+  async function holding(dir: string, block: string | null) {
+    const p = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures/hold.ts"), dir, join(dir, "starter-ran")], { stdout: "pipe" })
+    started.push(p)
+    await p.stdout.getReader().read()
+    writeStatus({ pid: p.pid, beat: Date.now(), error: null, errorAt: null, block }, dir)
+    return p
+  }
+  /** One that runs until it's killed; with `stubborn`, only KILL does it. */
+  async function running(stubborn = false) {
+    const p = Bun.spawn(["/bin/sh", "-c", `${stubborn ? 'trap "" TERM; ' : ""}echo up; while :; do sleep 0.1; done`], { stdout: "pipe" })
+    started.push(p)
+    await p.stdout.getReader().read()
+    return p
+  }
+
+  test("stopping it ends its process, releases the lock and closes its tab, nothing else", async () => {
+    const rex = fakeRex({ panes: { "block:runner": { session: "s:2", window: "w:9" } } })
+    const dir = fresh()
+    const p = await holding(dir, "block:runner")
+    expect(await stopRunner(dir)).toBe(p.pid)
+    expect(await p.exited).toBe(0) // TERM was enough
+    expect(runnerPid(dir)).toBeNull()
+    expect(existsSync(join(dir, "runner.lock"))).toBe(false)
+    expect(rex.calls().filter((c) => c.includes("close"))).toEqual(["window close w:9 -s s:2"])
+    expect(existsSync(join(dir, "starter-ran"))).toBe(false) // it wasn't its tab closing: no replacement
+  })
+
+  test("with none running there's nothing to stop, and Rex isn't asked", async () => {
+    const rex = fakeRex()
+    expect(await stopRunner(fresh())).toBeNull()
+    expect(rex.calls()).toEqual([])
+  })
+
+  test("a runner whose tab is gone, or whose heartbeat is another's, is still stopped", async () => {
+    const rex = fakeRex() // no pane block:runner
+    const dir = fresh()
+    const p = await holding(dir, "block:runner")
+    expect(await stopRunner(dir)).toBe(p.pid)
+    const q = await holding(dir, null)
+    writeStatus({ pid: p.pid, beat: 0, error: null, errorAt: null, block: "block:old" }, dir) // the last one's
+    const asked = rex.calls().length
+    expect(await stopRunner(dir)).toBe(q.pid)
+    expect(rex.calls()).toHaveLength(asked) // block:old isn't this runner's to close
+    expect(rex.calls().some((c) => c.includes("close"))).toBe(false)
+  })
+
+  test("one that ignores TERM is killed, and its lock goes with it", async () => {
+    fakeRex()
+    const dir = fresh()
+    const p = await running(true)
+    lock(dir, p.pid)
+    expect(await stopRunner(dir)).toBe(p.pid)
+    await p.exited
+    expect(p.signalCode).toBe("SIGKILL")
+    expect(existsSync(join(dir, "runner.lock"))).toBe(false)
+  }, 20000) // it's given 5 s to stop by itself
+
+  test("stopping a new version on trial stops the old runner waiting behind it too", async () => {
+    const rex = fakeRex({ panes: { "block:new": { session: "s:2", window: "w:2" }, "block:old": { session: "s:2", window: "w:1" } } })
+    const dir = fresh()
+    const old = await running()
+    const p = await holding(dir, "block:new")
+    writeUpdate({ to: "b", from: "a", phase: "trying", at: 1, old: old.pid, oldBlock: "block:old" }, dir)
+    expect(await stopRunner(dir)).toBe(p.pid)
+    await old.exited
+    expect(alive(old.pid)).toBe(false)
+    expect(readUpdate(dir)).toMatchObject({ phase: "failed", error: "stopped by `issue runner restart`" })
+    expect(rex.calls().filter((c) => c.includes("close"))).toEqual(["window close w:2 -s s:2", "window close w:1 -s s:2"])
+  })
+
+  test("a restart stops the one running and opens the next one's tab, from its own checkout", async () => {
+    const rex = fakeRex({ panes: { "block:runner": { session: "s:2", window: "w:9" } } })
+    const { dir, code } = pinnedState()
+    const p = await holding(dir, "block:runner")
+    claimStart(dir) // even straight after another start
+    expect(await restartRunner(dir)).toBe(p.pid)
+    const calls = rex.calls()
+    expect(calls.at(-1)).toBe(`--autostart=false run --json -s s:2 --focus=false --keep-open --cwd ${code} --label runner -- ${code}/bin/board-screen ${code}/src/supervise.ts`)
+    expect(calls.indexOf("window close w:9 -s s:2")).toBeLessThan(calls.length - 1) // the old tab first
+    expect(claimStart(dir)).toBe(false) // claimed, so no other starter opens a second
+  })
+
+  test("a restart after it gave up closes the tab that shows why, and forgets a failed move", async () => {
+    const rex = fakeRex({ panes: { "block:down": { session: "s:2", window: "w:7" } } })
+    const { dir } = pinnedState()
+    writeDown({ error: "TypeError", at: 1, crashes: 5, block: "block:down" }, dir)
+    writeUpdate({ to: "b", from: "a", phase: "failed", at: 1, old: 1, oldBlock: null, error: "x" }, dir)
+    expect(await ensureRunner(dir)).toBe("down") // only a restart starts it again
+    expect(await restartRunner(dir)).toBeNull()
+    expect(readDown(dir)).toBeNull()
+    expect(readUpdate(dir)).toBeNull()
+    expect(rex.calls().filter((c) => /close|run --json/.test(c)).map((c) => c.split(" -- ")[0]!.split(" --cwd")[0])).toEqual(["window close w:7 -s s:2", "--autostart=false run --json -s s:2 --focus=false --keep-open"])
+  })
+
+  test("a restart that can't open a tab says Rex's reason", async () => {
+    const rex = fakeRex()
+    rex.down(true)
+    await expect(restartRunner(pinnedState().dir)).rejects.toThrow("no Rex server is running")
+  })
+
+  test("its tab goes in the runner's session, else a new one named for it, and its pane is what Rex says", async () => {
+    const rex = fakeRex()
+    expect(await openRunnerTab("/code", { BOARD_RUNNER_TRIAL: "abc" })).toBe("block:new")
+    expect(rex.calls().at(-1)).toBe("--autostart=false run --json -s s:2 --focus=false --keep-open --cwd /code --label runner -- env BOARD_RUNNER_TRIAL=abc /code/bin/board-screen /code/src/supervise.ts")
+    const none = fakeRex({ sessions: [{ session_id: "s:1", label: "dev" }], opens: "opened a tab" })
+    expect(await openRunnerTab("/code")).toBeNull() // it opened, but Rex didn't say where
+    expect(none.calls().at(-1)).toBe(`--autostart=false session new ${SESSION} --window runner --keep-open --cwd /code -- /code/bin/board-screen /code/src/supervise.ts`)
+  })
+
+  test("waiting for Rex: at once when it answers, once it comes up, and not for ever; never starting it", async () => {
+    const rex = fakeRex()
+    expect(await waitForRex(0)).toBe(true)
+    rex.down(true)
+    expect(await waitForRex(0)).toBe(false)
+    const waiting = waitForRex(30000)
+    while (rex.calls().length < 3) await Bun.sleep(10) // it has been told no
+    rex.down(false)
+    expect(await waiting).toBe(true)
+    expect(new Set(rex.calls())).toEqual(new Set(["--autostart=false ls --json"]))
+  })
+
+  test("handing over releases its own lock and leaves a starter, which sees the state folder and no pane", async () => {
+    const dir = fresh()
+    lock(dir)
+    process.env.REX_BLOCK = "block:closing"
+    try {
+      expect(handOver(dir, ["/bin/sh", "-c", 'echo "state=$BOARD_SCREEN_STATE block=[$REX_BLOCK]"; echo "said on stderr" >&2'])).toBeNumber()
+    } finally {
+      delete process.env.REX_BLOCK
+    }
+    expect(runnerPid(dir)).toBeNull()
+    const log = join(dir, "start.log")
+    for (let i = 0; i < 100 && !readFileSync(log, "utf8").includes("stderr"); i++) await Bun.sleep(20)
+    expect(readFileSync(log, "utf8")).toBe(`state=${dir} block=[]\nsaid on stderr\n`)
+    // Another runner's lock stays.
+    lock(dir, process.ppid)
+    handOver(dir, ["/usr/bin/true"])
+    expect(runnerPid(dir)).toBe(process.ppid)
+  })
 })

@@ -19,10 +19,10 @@ import { enqueue } from "./requests"
 import { onWrite, parseResume, type Choice } from "./resurrect"
 import { cantReview, stagesOf } from "./review"
 import type { Store } from "./store"
-import { todoDoneText, type Todo } from "./todos"
+import { todoDoneText, todoWaiters, type Todo } from "./todos"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
-import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, KIND, KINDS, PARENT, PROJECT, REPO, RESUME, REVIEW, REVIEW_BLOCK, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, TODO_DONE, KIND, KINDS, PARENT, PROJECT, REPO, RESUME, REVIEW, REVIEW_BLOCK, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
 
 /** What Actions asks of whoever watches the agents' panes, and where it says what went wrong: the
  *  screen's Watcher (src/watch.ts), or `issue`'s one look (src/issue-main.ts), which prints it. */
@@ -402,32 +402,58 @@ export class Actions {
     if (answered(issue)) await this.store.label(issue.id, { [SEEN]: new Date().toISOString() }, WAITING_LABELS).catch((err) => this.watcher.say(`couldn't mark ${issue.key}'s answer read: ${whyOf(err)}`))
   }
 
-  /** Jacob finished a to-do (x, DEV-160), with an optional note. The note goes on the to-do's thread,
-   *  then each open issue that waits on it is told in its own thread, which reaches its agent as any
-   *  message of his does (or its brief, when it starts later), and last the to-do's task completes, so
-   *  those issues turn ready: told before, an agent that starts on the completion has it already.
-   *  False, with the screen saying why, when the task doesn't complete; the issues told stay told,
-   *  since what he wrote is true either way. */
-  async finishTodo(todo: Todo, note: string): Promise<boolean> {
-    const no = (why: string) => (this.watcher.say(why), false)
-    if (note.trim()) {
+  /** Jacob finished a to-do (x, DEV-160), with an optional note. The note goes on the to-do's thread;
+   *  then each unfinished issue that waits on it is told in its own thread (tellOfTodo); and only when
+   *  every one was, the to-do's task completes, so those issues turn ready: an agent that starts on the
+   *  completion has the note in its brief, and none starts without it. Pressed again after a refusal,
+   *  an issue told already isn't told twice, and a corrected note is posted (each note has its own
+   *  key). What became of each issue, and whether the to-do is done; the screen has said why when not. */
+  async finishTodo(todo: Todo, note: string): Promise<{ done: boolean; told: { key: string; how: "sent" | "posted" | "stopped" | "already" }[] }> {
+    const told: { key: string; how: "sent" | "posted" | "stopped" | "already" }[] = []
+    const no = (why: string) => (this.watcher.say(why), { done: false, told })
+    const text = note.trim()
+    if (text) {
       try {
-        await this.store.reply(todo.id, note.trim(), undefined, `todo-note:${todo.id}`)
+        await this.store.reply(todo.id, text, undefined, `todo-note:${todo.id}:${Bun.hash(text).toString(36)}`)
       } catch (err) {
         return no(`${todo.key} isn't finished: your note didn't go on the board: ${whyOf(err)}`)
       }
     }
-    const waiting = this.store.dependents(todo.id).map((id) => this.store.find(id)).filter((i): i is Issue => i !== null)
-    for (const i of waiting) {
-      const r = await this.message(i, todoDoneText(todo, note))
-      if (r !== null && typeof r === "object") this.watcher.say(`${i.key} wasn't told ${todo.key} is done: ${r.refused}`)
+    for (const i of todoWaiters(this.store, todo.id)) {
+      const how = await this.tellOfTodo(i, todo, text)
+      if (typeof how === "object") return no(`${todo.key} isn't finished, so ${i.key} doesn't start without your note: it wasn't told: ${how.refused}`)
+      told.push({ key: i.key, how })
     }
     try {
       await this.store.completeTask(todo.id, "done")
     } catch (err) {
       return no(`${todo.key} isn't finished: ${(err as Error).message}`)
     }
-    return true
+    return { done: true, told }
+  }
+
+  /** Tells an issue that a to-do it waits on is done, in its thread: a reply labelled todo=<the
+   *  to-do's ID>, so pressing x again after a refusal finds it there and doesn't tell it twice. Sent
+   *  on to its agent when that runs ("sent"); with its tab closed only posted, and said so ("stopped":
+   *  writing in its thread resurrects it, and nothing here clears its waiting=you, so it stays in
+   *  Needs you); with no agent yet, posted for the brief it starts with ("posted"). Unlike message(),
+   *  it changes no label: Jacob's standing approval stays, and a turn the message starts clears
+   *  waiting=you as any does (src/runner/turns.ts). */
+  private async tellOfTodo(issue: Issue, todo: Todo, note: string): Promise<"sent" | "posted" | "stopped" | "already" | { refused: string }> {
+    let m: { id: string }
+    try {
+      if ((await this.store.thread(issue.id)).some((r) => r.labels?.[TODO_DONE] === todo.id)) return "already"
+      m = await this.store.reply(issue.id, todoDoneText(todo, note), { [TODO_DONE]: todo.id }, `todo-done:${todo.id}:${issue.id}`)
+    } catch (err) {
+      return { refused: whyOf(err) }
+    }
+    const block = this.blockOf(issue)
+    if (block && this.watcher.listed(block)) {
+      const text = todoDoneText(todo, note)
+      enqueue({ kind: "send", issue: issue.id, text: hisReview(issue) ? questionForWorker(text) : text, upto: m.id })
+      return "sent"
+    }
+    return block ? "stopped" : "posted"
   }
 
   /** Resurrects the issue's agent in the same conversation (queued: the runner does it): one still

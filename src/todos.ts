@@ -8,6 +8,7 @@
 
 import type { MessageView } from "@vercel/board"
 import { splitText, teamOf, type Issue, type Team } from "./model"
+import type { Store } from "./store"
 import { ASSIGNEE, DUE, FROM, KIND, KINDS, PROJECT } from "./labels"
 
 /** Who a to-do is for: only Jacob has them. */
@@ -51,6 +52,16 @@ export function toTodo(m: MessageView, teams: Team[]): Todo | null {
 }
 
 const asDate = (s: string | undefined) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s.trim()) && !Number.isNaN(Date.parse(s.trim())) ? s.trim() : null)
+
+/** The issues a to-do's finishing tells: those held here whose tasks wait on it, but not a Done or
+ *  canceled one (by its label too: a Done issue's task may not have completed yet). */
+export function todoWaiters(store: Pick<Store, "dependents" | "find">, id: string): Issue[] {
+  return store.dependents(id).flatMap((d) => store.find(d) ?? []).filter((i) => i.status !== "done" && i.status !== "canceled")
+}
+
+/** Whether a waiting issue puts its to-do in Needs you: one in Todo, In Progress or In Review, which an
+ *  agent has or is about to. Backlog is for refining, and waits on nobody yet (as needsYou has it). */
+export const waitsOnYou = (i: Issue) => i.status === "todo" || i.status === "progress" || i.status === "review"
 
 /** An open to-do and the open issues that wait on it (their tasks need it), oldest first. */
 export type Waited = { todo: Todo; issues: Issue[] }

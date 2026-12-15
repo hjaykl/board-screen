@@ -129,6 +129,8 @@ export const STANDS = "stands" as const
 export const WHY = "why" as const
 /** The issue an agent filed (`issue new`). */
 export const FILED = "filed" as const
+/** On the reply telling an issue a to-do it waited on is done: the to-do's ID (DEV-160). */
+export const TODO_DONE = "todo" as const
 /** On a hand-off, the turn it was posted in (its TURN), so the same one isn't posted twice in it. */
 export const REPLY_TURN = "turn" as const
 

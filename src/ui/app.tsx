@@ -113,7 +113,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const { columns, flat, selected } = board
   const threadIssue = view.kind === "thread" ? (byId.get(view.id) ?? null) : split && view.kind === "board" ? selected : null
   // Jacob's to-dos (DEV-160): those an open issue waits on are in Needs you, the rest under it.
-  const todos = useTodos({ store, actions, config, view, thread: threadIssue, byId, boardProject, team: filter.team, busy, setNote, setMode, clearErr: () => clearErr() })
+  const todos = useTodos({ store, actions, config, view, thread: view.kind === "thread" || (view.kind === "board" && split && focusThread) ? threadIssue : null, byId, boardProject, team: filter.team, busy, setNote, setMode, clearErr: () => clearErr() })
   const { waited, shown: shownTodos } = todos
   const home = useHomeSelection([...needs.map((n) => n.issue.id), ...waited.map((x) => `todo:${x.todo.id}`), ...shownTodos.map((x) => `todo:${x.id}`), ...rows.map((r) => r.project.id)])
   // The to-do on Home's selected row, if it is one's.

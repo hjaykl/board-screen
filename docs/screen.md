@@ -39,15 +39,26 @@ A to-do is something only Jacob can do ("ask Sam for the API key"), a task label
   issue it came from, if any; else the bottom line gives its first line of why.
 
 `t` makes one from anywhere: its title, ending in `due 2026-12-20` (or `due today`, `due tomorrow`)
-for a date. In an issue's thread it is in that issue's team and project and says it came from it
+for a date. In an issue's thread (zoomed, or the split's when it has the keys) it is in that issue's team and project and says it came from it
 (`from=`); on a project's board, the project's; else the first team's. Making one doesn't make an
 issue wait on it.
 
+Only an issue in Todo, In Progress or In Review puts its to-do in Needs you: one in Backlog is still
+being refined, and waits on nobody yet, so its to-do is in Your to-dos.
+
 `x` on a to-do's row finishes it, with a note if he types one (enter alone finishes it without).
-The note goes on the to-do's thread, and each issue waiting on it is told in its own thread
-(`Done: <title>`, then the note), which reaches its agent as any message of his does; then the
-to-do's task completes, so those issues turn ready, and one assigned in Todo starts with the note
-in its brief. A to-do's row takes no issue keys: on it the bottom line offers `x done`, `t to-do`
+The note goes on the to-do's thread, and each issue waiting on it (any but a Done or canceled one)
+is told in its own thread (`Done: <title>`, then the note): sent on to its agent when that runs,
+only posted when it has none yet (it starts with the note in its brief). Then the to-do's task
+completes, so those issues turn ready. Telling changes no label of the issue: an approval of his
+that stands through a fix still stands, and a turn the message starts clears `waiting=you` as any
+does. An agent whose tab has closed isn't resurrected: the bottom line says so (`DEV-4's agent is
+stopped: it's in the thread, and writing there resurrects it`), and the issue stays in Needs you if
+it was. If the board refuses the note, a waiting issue's message or the completion, the to-do stays
+open (so no agent starts without the note), the bottom line says why and the field keeps the note:
+`x` again tells no issue twice, and a corrected note is posted. The form closes when the board
+answers only if it is still open, so what he opened meanwhile stays open (the same for `t`, which
+keeps what he typed on as the next one's title). A to-do's row takes no issue keys: on it the bottom line offers `x done`, `t to-do`
 and `T all to-dos`.
 
 ## Cards

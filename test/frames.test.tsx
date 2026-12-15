@@ -1049,7 +1049,14 @@ async function acting(made = filled(), width = 100, height = 24) {
   }
   const press = async (...keys: string[]) => {
     for (const k of keys) {
-      await act(async () => (k === "return" ? s.mockInput.pressEnter() : k === "tab" ? s.mockInput.pressTab() : s.mockInput.pressKey(k)))
+      await act(async () => {
+        if (k === "escape") {
+          s.mockInput.pressEscape()
+          await new Promise((r) => setTimeout(r, 50)) // a lone escape is told from a sequence after a wait
+        } else if (k === "return") s.mockInput.pressEnter()
+        else if (k === "tab") s.mockInput.pressTab()
+        else s.mockInput.pressKey(k)
+      })
       await s.renderOnce()
     }
     return settle()
@@ -1766,4 +1773,37 @@ test("enter on a to-do opens the issue it came from (DEV-160)", async () => {
   expect(await frame(100, 24, ["j", "j", "j", "j", "return"], made)).toContain("DEV-4  Empty states")
   expect(await frame(100, 24, ["j", "j", "return"], withTodos())).toContain("DEV-2  Write the README")
   expect(await frame(100, 24, ["j", "j", "j", "return"], withTodos())).toContain("› Renew the domain: x when it's done")
+})
+
+test("x that fails says why on the bottom line, and keeps the note (DEV-160 review 1)", async () => {
+  const made = withTodos()
+  made.store.board.refuse("claim", "the board is read-only today")
+  const s = await acting(made)
+  const f = await s.press("j", "j", "x", ...letters("the key"), "return")
+  console.log(f)
+  expect(f).toContain("✕ DEV-9 isn't finished: the board is read-only today")
+  expect(f).not.toContain("finishing")
+  expect(f).toContain("the key") // still in the field, to try again
+  s.end()
+})
+
+test("a to-do the board makes slowly doesn't close what was opened meanwhile (DEV-160 review 1)", async () => {
+  const made = withTodos()
+  let answer = () => {}
+  const real = made.store.createTodo.bind(made.store)
+  made.store.createTodo = (...a) => new Promise((r) => (answer = () => r(real(...a))))
+  const s = await acting(made)
+  await s.press("t", ...letters("Slow"), "return", "escape", "c", ...letters("New"))
+  await act(async () => answer())
+  const f = await s.press()
+  console.log(f)
+  expect(f).toContain("New issue in DEV")
+  expect(f).toMatch(/\n New +\n/)
+  s.end()
+})
+
+test("t in the split's focused thread says the to-do came from its issue (DEV-160 review 1)", async () => {
+  const f = await frame(100, 24, ["b", "l", "s", "tab", "t"])
+  console.log(f)
+  expect(f).toContain("New to-do for you in DEV · screen · from DEV-3: what to do")
 })

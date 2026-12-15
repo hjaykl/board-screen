@@ -3,7 +3,8 @@
 import { expect, test } from "bun:test"
 import { Actions } from "../src/actions"
 import { toIssue } from "../src/model"
-import { dueText, parseTodo, sortTodos, todoDoneText, toTodo, type Todo } from "../src/todos"
+import { dueText, parseTodo, sortTodos, todoDoneText, todoWaiters, toTodo, waitsOnYou, type Todo } from "../src/todos"
+import { finishedText } from "../src/ui/use-todos"
 import { Watcher } from "../src/watch"
 import { AT, DEV, FakeStore, issue, task, type Labels } from "./fakes"
 
@@ -77,10 +78,10 @@ function waiting() {
 test("x with a note: the note on the to-do, the waiting issue told, then the to-do done and the issue ready", async () => {
   const { store, actions } = waiting()
   expect(store.issue("2").blockedBy).toEqual(["3"])
-  expect(await actions.finishTodo(store.todo("3")!, "  It's in 1Password under staging. ")).toBe(true)
+  expect(await actions.finishTodo(store.todo("3")!, "  It's in 1Password under staging. ")).toEqual({ done: true, told: [{ key: "DEV-2", how: "posted" }] })
   expect(store.posted).toEqual([
-    { id: "3", text: "It's in 1Password under staging.", key: "todo-note:3" },
-    { id: "2", text: "Done: Ask Sam for the API key\n\nIt's in 1Password under staging.", key: expect.any(String) },
+    { id: "3", text: "It's in 1Password under staging.", key: expect.stringMatching(/^todo-note:3:/) },
+    { id: "2", text: "Done: Ask Sam for the API key\n\nIt's in 1Password under staging.", labels: { todo: "3" }, key: "todo-done:3:2" },
   ])
   // Told before the task completes, so an agent that starts on it has the note in its brief.
   expect(store.board.writes.map((w) => w.kind)).toEqual(["reply", "reply", "claim", "complete"])
@@ -91,7 +92,7 @@ test("x with a note: the note on the to-do, the waiting issue told, then the to-
 
 test("x with no note: nothing on the to-do, the waiting issue told what was done", async () => {
   const { store, actions } = waiting()
-  expect(await actions.finishTodo(store.todo("3")!, "")).toBe(true)
+  expect((await actions.finishTodo(store.todo("3")!, "")).done).toBe(true)
   expect(store.posted.map((p) => [p.id, p.text])).toEqual([["2", todoDoneText({ title: "Ask Sam for the API key" }, "")]])
   expect(store.completed).toEqual(["3"])
 })
@@ -99,7 +100,7 @@ test("x with no note: nothing on the to-do, the waiting issue told what was done
 test("a to-do the board won't complete isn't finished, and the screen says why", async () => {
   const { store, watcher, actions } = waiting()
   store.board.refuse("claim", "the board is read-only today")
-  expect(await actions.finishTodo(store.todo("3")!, "")).toBe(false)
+  expect((await actions.finishTodo(store.todo("3")!, "")).done).toBe(false)
   expect(watcher.error).toBe("DEV-3 isn't finished: the board is read-only today")
   expect(store.todo("3")!.done).toBe(false)
 })
@@ -107,7 +108,66 @@ test("a to-do the board won't complete isn't finished, and the screen says why",
 test("a note the board refuses finishes nothing and tells no one", async () => {
   const { store, watcher, actions } = waiting()
   store.board.refuse("reply", "no replies today")
-  expect(await actions.finishTodo(store.todo("3")!, "the key")).toBe(false)
+  expect((await actions.finishTodo(store.todo("3")!, "the key")).done).toBe(false)
   expect(watcher.error).toMatch(/^DEV-3 isn't finished: your note didn't go on the board/)
   expect(store.board.writes).toEqual([])
+})
+
+test("an issue the board won't tell stops the finish: the to-do stays open, so its agent can't start without the note", async () => {
+  const { store, watcher, actions } = waiting()
+  store.board.refuse("reply", "no replies today")
+  expect(await actions.finishTodo(store.todo("3")!, "")).toEqual({ done: false, told: [] })
+  expect(watcher.error).toBe("DEV-3 isn't finished, so DEV-2 doesn't start without your note: it wasn't told: no replies today")
+  expect(store.completed).toEqual([])
+  expect(store.issue("2").blockedBy).toEqual(["3"])
+})
+
+test("x again after a refusal: an issue told already isn't told twice, and a corrected note is posted", async () => {
+  const { store, actions } = waiting()
+  store.board.refuse("claim", "not now")
+  expect((await actions.finishTodo(store.todo("3")!, "wrong")).done).toBe(false)
+  store.board.refuse("claim", null)
+  expect(await actions.finishTodo(store.todo("3")!, "right")).toEqual({ done: true, told: [{ key: "DEV-2", how: "already" }] })
+  expect(store.posted.map((p) => [p.id, p.text])).toEqual([
+    ["3", "wrong"],
+    ["2", "Done: Ask Sam for the API key\n\nwrong"],
+    ["3", "right"],
+  ])
+  expect(store.completed).toEqual(["3"])
+})
+
+test("a waiting issue whose agent runs gets the message; one whose tab closed is only posted to, and keeps its labels", async () => {
+  const store = new FakeStore(
+    [
+      task("3", TODO, { text: "Ask Sam" }),
+      task("2", { status: "progress", agent: "claude", "rex.block": "b1" }, { task: { needs: ["3"] } }),
+      task("4", { status: "progress", agent: "claude", "rex.block": "b2", waiting: "you", "waiting.at": AT, approved: "jacob", "approved.at": AT }, { task: { needs: ["3"] } }),
+    ],
+    { nextId: 50 },
+  )
+  const watcher = new Watcher(store)
+  watcher.see([{ block_id: "b1", session_id: "s", state: "idle", agent: "claude" }])
+  const r = await new Actions(store, watcher).finishTodo(store.todo("3")!, "")
+  expect(r).toEqual({ done: true, told: [{ key: "DEV-2", how: "sent" }, { key: "DEV-4", how: "stopped" }] })
+  // Telling changes no label: DEV-4 still waits for Jacob, his approval stands.
+  expect(store.labelled).toEqual([])
+  expect(store.issue("4").waitingYou).toBe(true)
+  expect(store.issue("4").approved).toBe(AT)
+})
+
+test("Done, canceled and Backlog issues don't put a to-do in Needs you; only Done and canceled ones go untold", () => {
+  const store = new FakeStore([
+    task("3", TODO),
+    task("5", { status: "done" }, { task: { needs: ["3"] } }),
+    task("6", { status: "backlog" }, { task: { needs: ["3"] } }),
+    task("7", {}, { task: { needs: ["3"], state: "canceled" } }),
+  ])
+  expect(todoWaiters(store, "3").map((i) => i.key)).toEqual(["DEV-6"])
+  expect(sortTodos(store.todos(), (id) => todoWaiters(store, id).filter(waitsOnYou))).toMatchObject({ waited: [], yours: [{ id: "3" }] })
+})
+
+test("the bottom line after x: who was told, and whose agent is stopped", () => {
+  expect(finishedText([])).toBe("")
+  expect(finishedText([{ key: "DEV-2", how: "sent" }, { key: "DEV-5", how: "posted" }])).toBe(" · DEV-2, DEV-5 were told")
+  expect(finishedText([{ key: "DEV-4", how: "stopped" }])).toBe(" · DEV-4's agent is stopped: it's in the thread, and writing there resurrects it")
 })

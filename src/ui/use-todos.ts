@@ -7,14 +7,14 @@ import type { Actions } from "../actions"
 import type { Config } from "../config"
 import type { Issue, Team } from "../model"
 import type { Store } from "../store"
-import { parseTodo, sortTodos, TODOS_SHOWN, type Todo } from "../todos"
+import { parseTodo, sortTodos, todoWaiters, TODOS_SHOWN, waitsOnYou, type Todo } from "../todos"
 import { tooLong } from "../field"
 import { whyOf } from "../writes"
 import type { Note } from "./home"
 import type { Mode, View } from "./view"
 
-/** The to-dos and their keys. `thread`: the issue whose thread is open (a to-do made there came from
- *  it); `boardProject` and `team`: the board view's project and the filter row's team. `busy` is the
+/** The to-dos and their keys. `thread`: the issue whose thread has the keys, zoomed or the split's
+ *  focused pane (a to-do made there came from it), else null; `boardProject` and `team`: the board view's project and the filter row's team. `busy` is the
  *  App's, so a second enter while the board hasn't answered doesn't make or finish twice. */
 export function useTodos(p: {
   store: Store
@@ -27,7 +27,7 @@ export function useTodos(p: {
   team: string | null
   busy: React.RefObject<boolean>
   setNote: (n: Note | null) => void
-  setMode: (m: Mode) => void
+  setMode: React.Dispatch<React.SetStateAction<Mode>>
   clearErr: () => void
 }) {
   const { store, byId, setNote, setMode } = p
@@ -36,15 +36,18 @@ export function useTodos(p: {
   const [finishing, setFinishing] = useState<string | null>(null) // x: the to-do being finished
   const [all, setAll] = useState(false) // T: every one of Your to-dos, not the first few
   // Those an open issue waits on are in Needs you, the rest under it.
-  const { waited, yours } = useMemo(() => sortTodos(store.todos(), (id) => store.dependents(id).flatMap((d) => byId.get(d) ?? [])), [store.version])
+  const { waited, yours } = useMemo(() => sortTodos(store.todos(), (id) => todoWaiters(store, id).filter(waitsOnYou)), [store.version])
   const shown = all ? yours : yours.slice(0, TODOS_SHOWN)
-  /** The keys of the open issues waiting on a to-do. */
-  const waitingKeys = (id: string) => store.dependents(id).flatMap((d) => byId.get(d)?.key ?? [])
+  /** The keys of the issues finishing a to-do tells (todoWaiters). */
+  const waitingKeys = (id: string) => todoWaiters(store, id).map((i) => i.key)
+  /** Leaves `mode` once the board has answered, if Jacob is still in it: after esc and another key
+   *  (c, a new issue's title) the answer must not close what he opened since. */
+  const leave = (mode: Mode) => setMode((m) => (m === mode ? "normal" : m))
 
   /** Where `t` makes one: in a thread, its issue's team and project (a sub-issue's parent's), saying
    *  it came from it; on a board, the filter's team and the board's project; else the first team. */
   const place = (): { team: Team; project: string | null; from: Issue | null } => {
-    const from = p.view.kind === "thread" ? p.thread : null
+    const from = p.thread
     const project = from ? (from.project ?? (from.parent ? (byId.get(from.parent)?.project ?? null) : null)) : p.view.kind === "board" ? p.boardProject : null
     const team = from?.team ?? (p.view.kind === "board" ? p.config.teams.find((x) => x.key === p.team) : undefined) ?? p.config.teams[0]!
     return { team, project, from }
@@ -71,7 +74,12 @@ export function useTodos(p: {
     } finally {
       p.busy.current = false
     }
-    setMode("normal")
+    // He typed on meanwhile: that is the next one's, so the field stays open with it.
+    const ta = newField.current
+    if (ta && ta.plainText !== raw && ta.plainText.startsWith(raw)) {
+      ta.setText(ta.plainText.slice(raw.length))
+      ta.gotoBufferEnd()
+    } else leave("todo")
     setNote({ text: `a to-do for you: ${made.title}${p.view.kind === "home" ? "" : " · gh shows it on Home"}` })
   }
 
@@ -80,15 +88,15 @@ export function useTodos(p: {
     const todo = finishing ? store.todo(finishing) : null
     if (p.busy.current) return
     if (!todo) return setMode("normal")
-    const told = waitingKeys(todo.id)
     p.clearErr()
     p.busy.current = true
     setNote({ text: `finishing ${todo.title}` })
-    const ok = await p.actions.finishTodo(todo, finishField.current?.plainText ?? "").finally(() => (p.busy.current = false))
-    if (!ok) return // the watcher's error says why
-    setMode("normal")
+    const r = await p.actions.finishTodo(todo, finishField.current?.plainText ?? "").finally(() => (p.busy.current = false))
+    // Not done: the watcher's error says why (the note would hide it), and the field keeps the note.
+    if (!r.done) return setNote(null)
+    leave("finish")
     setFinishing(null)
-    setNote({ text: `done: ${todo.title}${told.length ? ` · ${told.join(", ")} ${told.length === 1 ? "was" : "were"} told` : ""}` })
+    setNote({ text: `done: ${todo.title}${finishedText(r.told)}` })
   }
 
   return {
@@ -118,4 +126,16 @@ export function useTodos(p: {
       setAll((a) => !a)
     },
   }
+}
+
+/** What the bottom line adds about the issues a finished to-do told: who was told, and whose agent's
+ *  tab is closed, so the message only waits in its thread (write there to resurrect it). */
+export function finishedText(told: { key: string; how: string }[]): string {
+  const keys = (how: (h: string) => boolean) => told.filter((t) => how(t.how)).map((t) => t.key)
+  const reached = keys((h) => h !== "stopped")
+  const stopped = keys((h) => h === "stopped")
+  return [
+    reached.length ? ` · ${reached.join(", ")} ${reached.length === 1 ? "was" : "were"} told` : "",
+    stopped.length ? ` · ${stopped.join(", ")}'s agent ${stopped.length === 1 ? "is" : "are"} stopped: it's in the thread, and writing there resurrects it` : "",
+  ].join("")
 }

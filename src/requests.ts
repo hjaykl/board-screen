@@ -11,6 +11,7 @@
 //   runner.lock.break       held for a moment by a starter taking over a stale lock
 //   runner.json             the runner's heartbeat and its latest error, which the screen shows
 //   runner.starting         when a starter last started one (a short claim, so two don't race)
+//   runner.supervisor       the live supervisor's process id and tab: one per state folder (src/supervise.ts)
 //   runner.down.json        the runner crashed too often and its supervisor gave up (src/supervise.ts),
 //                           or its tab's command failed before that (src/start.ts: runnerCommand)
 //   runner.update.json      the runner's move to a new version: trying, passed or failed (src/update.ts)
@@ -324,6 +325,53 @@ export function claimStart(dir = stateDir(), now = Date.now()): boolean {
 /** Drops the start claim: a runner calls it once it holds the lock, so a replacement it starts soon
  *  after (its tab closed within the grace) isn't held back by its own start's claim. */
 export const clearStart = (dir = stateDir()) => rmSync(join(dir, "runner.starting"), { force: true })
+
+// ---- the runner's supervisor (src/supervise.ts)
+
+/** The supervisor in charge of the runner: its process and its tab. While it lives (waiting to start
+ *  the runner again after a crash, too), nothing else starts one (DEV-10109). */
+export type Supervisor = { pid: number; block: string | null }
+
+/** The live supervisor, or null when none is (its file gone, unreadable, or its process dead). */
+export function readSupervisor(dir = stateDir()): Supervisor | null {
+  try {
+    const s = JSON.parse(readFileSync(join(dir, "runner.supervisor"), "utf8")) as Supervisor
+    return s.pid > 0 && alive(s.pid) ? s : null
+  } catch {
+    return null
+  }
+}
+
+/** Makes `me` the supervisor: false when another live one is (and `force` isn't given). One whose
+ *  process is gone is taken over. `force`: a new version's supervisor, once its runner is the runner,
+ *  takes over from the old one's, which then stands down. */
+export function claimSupervisor(me: Supervisor, dir = stateDir(), force = false): boolean {
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, "runner.supervisor")
+  const other = readSupervisor(dir)
+  if (other?.pid === me.pid) return true
+  if (force) return writeAtomic(path, JSON.stringify(me)), true
+  for (let i = 0; i < 2; i++) {
+    try {
+      writeFileSync(path, JSON.stringify(me), { flag: "wx" })
+      return true
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err
+      if (readSupervisor(dir)) return false
+      rmSync(path, { force: true })
+    }
+  }
+  return false
+}
+
+/** Drops the supervisor's file if it names `pid`: the supervisor as it ends, or its runner handing
+ *  over to a replacement (its supervisor ends with it), so the replacement isn't held back. */
+export function dropSupervisor(pid: number, dir = stateDir()) {
+  const path = join(dir, "runner.supervisor")
+  try {
+    if ((JSON.parse(readFileSync(path, "utf8")) as Supervisor).pid === pid) rmSync(path, { force: true })
+  } catch {}
+}
 
 // ---- a runner that gave up, and moving to a new version
 

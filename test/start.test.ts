@@ -309,7 +309,7 @@ describe("the runner's process and its tab", () => {
     claimStart(dir) // even straight after another start
     expect(await restartRunner(dir)).toBe(p.pid)
     const calls = rex.calls()
-    expect(shown(calls.at(-1)!)).toBe(`--autostart=false run --json -s s:2 --focus=false --keep-open --cwd ${code} --label runner -- <kept open> ${code}/bin/board-screen ${code}/src/supervise.ts`)
+    expect(shown(calls.at(-1)!)).toBe(`--autostart=false run --json -s s:2 --focus=false --cwd ${code} --label runner -- <kept open> ${code}/bin/board-screen ${code}/src/supervise.ts`)
     expect(calls.indexOf("window close w:9 -s s:2")).toBeLessThan(calls.length - 1) // the old tab first
     expect(claimStart(dir)).toBe(false) // claimed, so no other starter opens a second
   })
@@ -323,7 +323,7 @@ describe("the runner's process and its tab", () => {
     expect(await restartRunner(dir)).toBeNull()
     expect(readDown(dir)).toBeNull()
     expect(readUpdate(dir)).toBeNull()
-    expect(rex.calls().filter((c) => /close|run --json/.test(c)).map((c) => c.split(" -- ")[0]!.split(" --cwd")[0])).toEqual(["window close w:7 -s s:2", "--autostart=false run --json -s s:2 --focus=false --keep-open"])
+    expect(rex.calls().filter((c) => /close|run --json/.test(c)).map((c) => c.split(" -- ")[0]!.split(" --cwd")[0])).toEqual(["window close w:7 -s s:2", "--autostart=false run --json -s s:2 --focus=false"])
   })
 
   test("a restart that can't open a tab says Rex's reason", async () => {
@@ -335,10 +335,10 @@ describe("the runner's process and its tab", () => {
   test("its tab goes in the runner's session, else a new one named for it, and its pane is what Rex says", async () => {
     const rex = fakeRex()
     expect(await openRunnerTab("/code", { BOARD_RUNNER_TRIAL: "abc" })).toBe("block:new")
-    expect(shown(rex.calls().at(-1)!)).toBe("--autostart=false run --json -s s:2 --focus=false --keep-open --cwd /code --label runner -- env BOARD_RUNNER_TRIAL=abc <kept open> /code/bin/board-screen /code/src/supervise.ts")
+    expect(shown(rex.calls().at(-1)!)).toBe("--autostart=false run --json -s s:2 --focus=false --cwd /code --label runner -- env BOARD_RUNNER_TRIAL=abc <kept open> /code/bin/board-screen /code/src/supervise.ts")
     const none = fakeRex({ sessions: [{ session_id: "s:1", label: "dev" }], opens: "opened a tab" })
     expect(await openRunnerTab("/code")).toBeNull() // it opened, but Rex didn't say where
-    expect(shown(none.calls().at(-1)!)).toBe(`--autostart=false session new ${SESSION} --window runner --keep-open --cwd /code -- <kept open> /code/bin/board-screen /code/src/supervise.ts`)
+    expect(shown(none.calls().at(-1)!)).toBe(`--autostart=false session new ${SESSION} --window runner --cwd /code -- <kept open> /code/bin/board-screen /code/src/supervise.ts`)
   })
 
   test("waiting for Rex: at once when it answers, once it comes up, and not for ever; never starting it", async () => {

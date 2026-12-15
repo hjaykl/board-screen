@@ -10,7 +10,7 @@ import { mkdirSync, openSync } from "node:fs"
 import { join } from "node:path"
 import { closeTab } from "./agents"
 import { ensurePinned } from "./checkout"
-import { alive, claimStart, clearDown, clearStart, clearUpdate, holds, lock, readDown, readStatus, readUpdate, runnerPid, stateDir, takeLock, unlock, writeDownSh, writeUpdate } from "./requests"
+import { alive, claimStart, clearDown, clearStart, clearUpdate, dropSupervisor, holds, lock, readDown, readStatus, readSupervisor, readUpdate, runnerPid, stateDir, takeLock, unlock, writeDownSh, writeUpdate } from "./requests"
 
 /** The Rex session the runner's tab goes in, made when there is none ($BOARD_RUNNER_SESSION moves it). */
 export const RUNNER_SESSION = () => process.env.BOARD_RUNNER_SESSION || "board"
@@ -18,9 +18,12 @@ export const RUNNER_SESSION = () => process.env.BOARD_RUNNER_SESSION || "board"
 /** The runner's tab was closed (SIGHUP): Rex kills it within seconds, too soon to notice its pane is
  *  gone on a tick. So it releases the lock and starts `issue runner start --wait` detached (its own
  *  session, so the hangup doesn't reach it), which starts the replacement in a new tab of `board`.
- *  Its output goes to <state>/start.log. `argv` replaces the starter in tests. Returns its pid. */
+ *  Its output goes to <state>/start.log. Its supervisor (the hangup reaches it too) ends with it, so it
+ *  stops naming itself first, or the starter would wait on it. `argv` replaces the starter in tests.
+ *  Returns its pid. */
 export function handOver(dir = stateDir(), argv = [join(new URL("..", import.meta.url).pathname, "bin/issue"), "runner", "start", "--wait"]): number | undefined {
   unlock(dir)
+  dropSupervisor(process.ppid, dir)
   mkdirSync(dir, { recursive: true })
   const log = openSync(join(dir, "start.log"), "a")
   const child = spawn(argv[0]!, argv.slice(1), { detached: true, stdio: ["ignore", log, log], env: { ...process.env, BOARD_SCREEN_STATE: dir, REX_BLOCK: "", REX_SESSION: "" } })
@@ -48,14 +51,15 @@ export function holdLock(dir = stateDir(), starter?: string[], from?: number): b
 }
 
 /** Starts a runner when none runs: "running" when one already does, "starting" when another starter
- *  has just started one, "started" when this call did, "down" when the last one crashed too often and
- *  its supervisor gave up (only a restart starts it again). Every starter goes through here: Rex's
+ *  has just started one or its supervisor is waiting to start it again after a crash (DEV-10109),
+ *  "started" when this call did, "down" when the last one crashed too often and its supervisor gave
+ *  up (only a restart starts it again). Every starter goes through here: Rex's
  *  config when its server starts (`issue runner start --wait`), the screen, and a runner whose pane is
  *  gone. */
 export async function ensureRunner(dir = stateDir(), start: () => Promise<void> = () => startRunner(dir)): Promise<"running" | "starting" | "started" | "down"> {
   if (runnerPid(dir) !== null) return "running"
   if (readDown(dir)) return "down"
-  if (!claimStart(dir)) return "starting"
+  if (readSupervisor(dir) || !claimStart(dir)) return "starting"
   await start()
   return "started"
 }
@@ -120,14 +124,16 @@ export const runnerCommand = (code: string, env: Record<string, string> = {}, di
 ]
 
 /** Opens a runner's tab, labelled `runner`, in the Rex session `board` (made with this tab as its first
- *  when there is none), without moving Jacob's view. Its block, when Rex says. */
+ *  when there is none), without moving Jacob's view. Its block, when Rex says. Not --keep-open: a tab
+ *  whose supervisor ended cleanly closes; one that failed (it gave up, or never got going) is kept
+ *  open by its command (runnerCommand). */
 export async function openRunnerTab(code: string, env: Record<string, string> = {}, dir = stateDir()): Promise<string | null> {
   const cmd = runnerCommand(code, env, dir)
   const { sessions } = JSON.parse(await rexRun(["ls", "--json"])) as { sessions: { session_id: string; label?: string }[] }
   const id = runnerSession(sessions)
   const out = id
-    ? await rexRun(["run", "--json", "-s", id, "--focus=false", "--keep-open", "--cwd", code, "--label", "runner", "--", ...cmd])
-    : await rexRun(["session", "new", RUNNER_SESSION(), "--window", "runner", "--keep-open", "--cwd", code, "--", ...cmd])
+    ? await rexRun(["run", "--json", "-s", id, "--focus=false", "--cwd", code, "--label", "runner", "--", ...cmd])
+    : await rexRun(["session", "new", RUNNER_SESSION(), "--window", "runner", "--cwd", code, "--", ...cmd])
   try {
     return (JSON.parse(out) as { block_ids?: string[] }).block_ids?.[0] ?? null
   } catch {
@@ -149,30 +155,55 @@ export async function startRunner(dir = stateDir()): Promise<void> {
   await openRunnerTab(code, {}, dir)
 }
 
-/** Stops the running runner (TERM, then KILL after 5 s) and closes its tab, which --keep-open
- *  would leave behind. Its process id, or null when none ran. Only a process that holds the lock is
- *  signalled: a leftover lock whose pid now names another process isn't a runner (DEV-1359), and the
- *  next runner takes that lock over. */
+/** Stops the running runner (TERM, then KILL after 5 s), and its supervisor, waiting to restart it or
+ *  not (DEV-10109), and closes their tab (one opened with --keep-open before DEV-10109 would stay).
+ *  The runner's process id, or null when none ran. Only a process that holds the lock is signalled:
+ *  a leftover lock whose pid now names another process isn't a runner (DEV-1359), and the next
+ *  runner takes that lock over. */
 export async function stopRunner(dir = stateDir()): Promise<number | null> {
+  const sup = readSupervisor(dir) // read first: it stops naming itself as it ends
   const pid = runnerPid(dir)
-  if (pid === null) return null
-  const block = readStatus(dir)?.pid === pid ? readStatus(dir)?.block : null
-  process.kill(pid, "SIGTERM")
-  for (let i = 0; i < 50 && alive(pid); i++) await Bun.sleep(100)
-  if (alive(pid)) {
-    process.kill(pid, "SIGKILL")
-    for (let i = 0; i < 20 && alive(pid); i++) await Bun.sleep(100)
+  const closed: string[] = []
+  const close = async (block: string | null | undefined) => {
+    if (!block || closed.includes(block)) return
+    closed.push(block)
+    await closeTab(block).catch(() => false)
   }
-  unlock(dir, pid) // a killed runner can't release its own lock
-  if (block) await closeTab(block).catch(() => false)
+  if (pid !== null) {
+    const block = readStatus(dir)?.pid === pid ? readStatus(dir)?.block : null
+    await stop(pid)
+    unlock(dir, pid) // a killed runner can't release its own lock
+    await close(block)
+  }
+  if (sup && sup.pid !== process.pid) {
+    await stop(sup.pid)
+    dropSupervisor(sup.pid, dir) // a killed one can't
+    await close(sup.block)
+  }
   // A new version on trial: the old runner waits, paused, behind it. It goes too.
   const u = readUpdate(dir)
-  if (u?.phase === "trying" && u.old !== pid && holds(u.old, u.at)) {
+  if (pid !== null && u?.phase === "trying" && u.old !== pid && holds(u.old, u.at)) {
     writeUpdate({ ...u, phase: "failed", error: "stopped by `issue runner restart`" }, dir)
     process.kill(u.old, "SIGTERM")
-    if (u.oldBlock) await closeTab(u.oldBlock).catch(() => false)
+    await close(u.oldBlock)
   }
   return pid
+}
+
+/** TERM, then KILL after 5 s; back once `pid` is gone (a supervisor whose runner just stopped may
+ *  already have). */
+async function stop(pid: number) {
+  const kill = (sig: NodeJS.Signals) => {
+    try {
+      process.kill(pid, sig)
+    } catch {}
+  }
+  kill("SIGTERM")
+  for (let i = 0; i < 50 && alive(pid); i++) await Bun.sleep(100)
+  if (alive(pid)) {
+    kill("SIGKILL")
+    for (let i = 0; i < 20 && alive(pid); i++) await Bun.sleep(100)
+  }
 }
 
 /** Stops the runner, if one runs, and starts a new one: `issue runner restart`, gr on the screen. */

@@ -4,7 +4,7 @@ import { expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { readDown, writeUpdate } from "../src/requests"
+import { readDown, readSupervisor, writeUpdate } from "../src/requests"
 import { ensureRunner } from "../src/start"
 import { afterCrash, BACKOFF, crashLine, onTrial, supervise, WINDOW } from "../src/supervise"
 import { runnerAlerts } from "../src/watch"
@@ -52,8 +52,8 @@ test("the error it shows is the line that names it", () => {
 test("three crashes in a row: it stops trying and says why, and nothing starts it again but a restart", async () => {
   const dir = fresh()
   const logs: string[] = []
-  const code = await supervise({ argv: [process.execPath, crasher, dir, "0"], dir, backoff: [10, 10, 10], log: (l) => logs.push(l), tee: () => {} })
-  expect(code).toBe(1)
+  const outcome = await supervise({ argv: [process.execPath, crasher, dir, "0"], dir, backoff: [10, 10, 10], log: (l) => logs.push(l), tee: () => {} })
+  expect(outcome).toBe("down")
   expect(runs(dir)).toBe(3)
   const down = readDown(dir)!
   expect(down.error).toBe("couldn't read the board at http://x: run 3 failed")
@@ -69,21 +69,21 @@ test("three crashes in a row: it stops trying and says why, and nothing starts i
 
 test("a crash then a clean run: restarted once, and a clean exit ends the supervisor", async () => {
   const dir = fresh()
-  expect(await supervise({ argv: [process.execPath, crasher, dir, "2"], dir, backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe(0)
+  expect(await supervise({ argv: [process.execPath, crasher, dir, "2"], dir, backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe("stopped")
   expect(runs(dir)).toBe(2)
   expect(readDown(dir)).toBeNull()
 })
 
 test("a clean exit (stopped, or another runner holds the lock) isn't restarted", async () => {
   const dir = fresh()
-  expect(await supervise({ argv: [process.execPath, crasher, dir, "1"], dir, backoff: [10], log: () => {}, tee: () => {} })).toBe(0)
+  expect(await supervise({ argv: [process.execPath, crasher, dir, "1"], dir, backoff: [10], log: () => {}, tee: () => {} })).toBe("stopped")
   expect(runs(dir)).toBe(1)
 })
 
 test("a new version on trial isn't restarted: its crash is left for the old runner to report", async () => {
   const dir = fresh()
   writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: process.pid, oldBlock: null }, dir) // the old runner waits on it
-  expect(await supervise({ argv: [process.execPath, crasher, dir, "0"], dir, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe(1)
+  expect(await supervise({ argv: [process.execPath, crasher, dir, "0"], dir, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe("trial")
   expect(runs(dir)).toBe(1)
   expect(JSON.parse(readFileSync(join(dir, "runner.trial-error.json"), "utf8")).error).toContain("run 1 failed")
   expect(readDown(dir)).toBeNull()
@@ -93,20 +93,20 @@ test("a runner whose trial passed is restarted after a crash even once a later m
   const dir = fresh()
   // It moved to abc123; then its own try of def456 failed, and the file says so.
   writeUpdate({ to: "def456", from: "abc123", phase: "failed", at: Date.now(), old: process.pid, oldBlock: null, error: "boom" }, dir)
-  expect(await supervise({ argv: [process.execPath, crasher, dir, "2"], dir, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe(0)
+  expect(await supervise({ argv: [process.execPath, crasher, dir, "2"], dir, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe("stopped")
   expect(runs(dir)).toBe(2)
   expect(existsSync(join(dir, "runner.trial-error.json"))).toBe(false)
   // And one that crashes on: it gives up and says so, as any runner does.
   const again = fresh()
   writeUpdate({ to: "def456", from: "abc123", phase: "trying", at: Date.now(), old: process.pid, oldBlock: null }, again)
-  expect(await supervise({ argv: [process.execPath, crasher, again, "0"], dir: again, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe(1)
+  expect(await supervise({ argv: [process.execPath, crasher, again, "0"], dir: again, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe("down")
   expect(readDown(again)?.crashes).toBe(3)
 })
 
 test("once its trial has passed it's the runner, and is restarted like any other", async () => {
   const dir = fresh()
   writeUpdate({ to: "abc123", from: "000", phase: "passed", at: Date.now(), old: 1, oldBlock: null }, dir)
-  expect(await supervise({ argv: [process.execPath, crasher, dir, "2"], dir, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe(0)
+  expect(await supervise({ argv: [process.execPath, crasher, dir, "2"], dir, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe("stopped")
   expect(runs(dir)).toBe(2)
 })
 
@@ -114,13 +114,13 @@ test("a new runner whose old runner died mid-hand-over is restarted after a cras
   const dir = fresh()
   // The old runner died after the new one took the lock: nothing moved the file on from trying.
   writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: deadPid(), oldBlock: null }, dir)
-  expect(await supervise({ argv: [process.execPath, crasher, dir, "2"], dir, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe(0)
+  expect(await supervise({ argv: [process.execPath, crasher, dir, "2"], dir, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe("stopped")
   expect(runs(dir)).toBe(2)
   expect(existsSync(join(dir, "runner.trial-error.json"))).toBe(false)
   // One that crashes on gives up and says so, so Needs you shows it.
   const again = fresh()
   writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: deadPid(), oldBlock: null }, again)
-  expect(await supervise({ argv: [process.execPath, crasher, again, "0"], dir: again, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe(1)
+  expect(await supervise({ argv: [process.execPath, crasher, again, "0"], dir: again, trial: "abc123", backoff: [10, 10, 10], log: () => {}, tee: () => {} })).toBe("down")
   expect(runs(again)).toBe(3)
   expect(readDown(again)?.crashes).toBe(3)
   expect(existsSync(join(again, "runner.trial-error.json"))).toBe(false)
@@ -134,6 +134,35 @@ test("a new runner is on trial only while its old runner is there: not once its 
   try {
     writeUpdate({ to: "abc123", from: "000", phase: "trying", at: Date.now(), old: other.pid, oldBlock: null }, dir)
     expect(onTrial(dir, "abc123")).toBe(false)
+  } finally {
+    other.kill("SIGKILL")
+  }
+})
+
+test("while it waits to restart a crashed runner, no starter starts another, and it ends as the one in charge (DEV-10109)", async () => {
+  const dir = fresh()
+  const seen: string[] = []
+  let started = 0
+  const outcome = await supervise({
+    argv: [process.execPath, crasher, dir, "2"], dir, backoff: [200], tee: () => {},
+    log: (l) => void (l.includes("starting it again") && ensureRunner(dir, async () => void started++).then((how) => seen.push(how))),
+  })
+  expect(outcome).toBe("stopped")
+  expect(seen).toEqual(["starting"])
+  expect(started).toBe(0)
+  expect(runs(dir)).toBe(2)
+  expect(readSupervisor(dir)).toBeNull() // gone with it
+})
+
+test("a second supervisor beside a live one starts nothing (DEV-10109)", async () => {
+  const dir = fresh()
+  const other = Bun.spawn(["/bin/sh", "-c", "sleep 30"])
+  try {
+    const { claimSupervisor } = await import("../src/requests")
+    expect(claimSupervisor({ pid: other.pid, block: "block:first" }, dir)).toBe(true)
+    expect(await supervise({ argv: [process.execPath, crasher, dir, "0"], dir, backoff: [10], log: () => {}, tee: () => {} })).toBe("stopped")
+    expect(runs(dir)).toBe(0)
+    expect(readSupervisor(dir)?.pid).toBe(other.pid)
   } finally {
     other.kill("SIGKILL")
   }

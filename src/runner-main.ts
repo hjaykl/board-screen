@@ -10,7 +10,7 @@
 // BOARD_RUNNER_TAKEOVER=<pid>: it's a new version, started by the old runner <pid> to take over from
 // it, which waits to see it run cleanly (src/update.ts); it takes the lock over from that one.
 import { loadConfig } from "./config"
-import { runnerPid, stateDir, unlock } from "./requests"
+import { dropSupervisor, runnerPid, stateDir, unlock } from "./requests"
 import { ensureRunner, holdLock } from "./start"
 import { Runner } from "./runner"
 import { Store } from "./store"
@@ -53,8 +53,10 @@ if (update?.handedOver) {
 }
 if (runner.orphaned) {
   // Nobody can see a runner whose pane is gone, so it hands over to one in a new tab (DEV-620): the
-  // lock goes first, so the new one can take it.
+  // lock goes first, so the new one can take it, and its supervisor (which ends with it) stops
+  // naming itself, or ensureRunner would wait on it (DEV-10109).
   unlock()
+  dropSupervisor(process.ppid)
   const how = await ensureRunner().catch((err: Error) => `not started: ${err.message}`)
   console.log(`board-runner: its pane is gone, so it stopped; its replacement: ${how}`)
 }

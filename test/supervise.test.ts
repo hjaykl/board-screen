@@ -1,5 +1,6 @@
 // The runner's supervisor (DEV-1071): it starts the runner again after a crash, 2 s, then 10 s, then
-// 60 s, and gives up after three crashes within 5 minutes, saying why (runner.down.json).
+// 60 s, and gives up after three crashes within 5 minutes, saying why (runner.down.json). The runners are
+// real processes from test/fixtures/.
 import {
   expect,
   test,

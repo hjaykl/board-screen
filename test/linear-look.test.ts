@@ -1,3 +1,6 @@
+// The look's rule (DEV-13125, src/linear-look.ts) with plain values: src/runner/linear.ts posts what it
+// gives.
+
 import {
   expect,
   test,
@@ -18,8 +21,6 @@ import {
 } from "../src/linear-look"
 import { needsYou } from "../src/model"
 import { issue } from "./fakes"
-
-// The look's rule (DEV-13125) with plain values: src/runner/linear.ts posts what it gives.
 
 const at = (n: number) => new Date(Date.UTC(2026, 11, 1, 9, 0) + n * 60_000).toISOString()
 const ME = "u-jacob"

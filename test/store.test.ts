@@ -1,4 +1,5 @@
-// The store itself: what it reads out of the board's messages, its writes, and completing a task.
+// The store itself: what it reads out of the board's messages, its writes, completing a task, the live
+// feed, and the log's days and entries.
 // Every test runs twice: on the board's own code, kept in memory (@vercel/board/backend-local), and on
 // the fake the other tests use (test/fakes.ts), which is what keeps the fake true to the board.
 import {

@@ -1,4 +1,5 @@
-// What a failed write means (src/writes.ts), and what the runner does when one of its own fails (DEV-10484).
+// What a failed write means (src/writes.ts, DEV-10484): which are for good, trying again, taking a label
+// back, and what the runner does when one of its own fails.
 import {
   expect,
   test,

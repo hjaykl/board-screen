@@ -1,3 +1,6 @@
+// What is read from Linear (src/linear.ts), paged, the key, and the back-off, over a fake API
+// (test/fake-linear.ts).
+
 import {
   expect,
   test,

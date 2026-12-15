@@ -1,5 +1,5 @@
 // The project keeper (DEV-100): when it runs, what it's briefed with, and that the runner posts its
-// update in the project's thread, labelled and keyed, and writes nothing else.
+// update in the project's thread, labelled and keyed, once for a burst of landings, and writes nothing else.
 
 import {
   expect,

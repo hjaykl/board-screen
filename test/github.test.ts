@@ -1,7 +1,7 @@
 // GitHub through gh (DEV-12611): what is read from gh's stdout (checks per name, latest run only;
-// reviews per reviewer; mergeable UNKNOWN as "ask again"), the required checks read once, the back-off
-// from an SSO 403 or a rate limit, and the runner's start check of gh's login. Every gh here is a fake
-// GhRun: test/preload.ts puts a gh on the PATH that fails.
+// reviews per reviewer; mergeable UNKNOWN as "ask again"; the poll), the required checks read once,
+// the back-off from an SSO 403 or a rate limit, and the runner's start check of gh's login. Every gh
+// here is a fake GhRun: test/preload.ts puts a gh on the PATH that fails.
 
 import {
   expect,

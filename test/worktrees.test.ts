@@ -1,3 +1,6 @@
+// An issue's worktree (src/worktrees.ts), with real git in a temporary repo: made, reused, listed,
+// removed, and the commits its branch has that its base hasn't.
+
 import {
   afterAll,
   beforeAll,

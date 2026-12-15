@@ -1,3 +1,6 @@
+// When an issue's agent may start, what the status line says about it, and the brief (src/starting.ts,
+// pure, tested directly); then the runner starting one, or refusing to, over the fake board.
+
 import {
   expect,
   test,

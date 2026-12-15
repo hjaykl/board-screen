@@ -1,3 +1,7 @@
+// The runner over the fake board and fake Rex: turns, the queue, the lock, picking a Rex session. Runner
+// tests, here and in the other files, drive a look with `look(rows, now)` (or take the agents with
+// `see(rows)` and call one step), never the runner's privates.
+
 import {
   expect,
   test,

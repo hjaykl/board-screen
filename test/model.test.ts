@@ -1,3 +1,7 @@
+// The board's messages as issues and projects, and the rules read from them (src/model.ts, pure, tested
+// directly): columns, what needs Jacob, projects' progress, branch names, blockers, the filter row,
+// sub-issues and folds.
+
 import {
   describe,
   expect,

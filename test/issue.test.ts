@@ -1,5 +1,5 @@
 // DEV-1280: an agent reads its issue's thread (`issue thread`) and files issues (`issue new`),
-// through the runner, with no board secret.
+// through the runner, with no board secret: the runner end to end over the fake board and fake Rex.
 
 import {
   expect,

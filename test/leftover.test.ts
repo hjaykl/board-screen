@@ -1,4 +1,5 @@
-// DEV-10120: when what a Done issue left behind (its agent's tab, its worktree) may go.
+// DEV-10120: when what a Done issue left behind (its agent's tab, its worktree) may go (src/leftover.ts,
+// pure, tested directly).
 import {
   expect,
   test,

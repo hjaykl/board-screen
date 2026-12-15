@@ -1,6 +1,8 @@
 // Importing one Linear issue (DEV-13111): the pure rules (src/linear-import.ts, branchName's
 // linear.branch), and `issue linear` / `issue edit --linear` over the fake board and a fake Linear
-// (test/fake-linear.ts), through the same Actions the screen's key calls.
+// (test/fake-linear.ts), through the same Actions the screen's key calls: an import's text, labels and
+// place, the same import twice, a stop between the issue and its comments, a follow-up of a closed
+// import, sub-issues, needs.
 import {
   expect,
   test,

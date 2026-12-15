@@ -1,6 +1,6 @@
 // The runner moves itself to new code after a merge (DEV-1071): only for a change to what it loads,
 // and only once the new version has taken the lock and run cleanly beside the old one, which stays
-// when it doesn't.
+// when it doesn't. The new versions are real processes from test/fixtures/.
 import {
   expect,
   test,

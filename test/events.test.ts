@@ -1,4 +1,4 @@
-// A thread's events and the card's verdict mark (DEV-608).
+// A thread's events and the card's verdict mark (DEV-608; src/events.ts, pure, tested directly).
 import {
   expect,
   test,

@@ -1,3 +1,7 @@
+// Bringing a stopped agent back in the same conversation (src/resurrect.ts, pure, tested directly): its
+// resume command and label, what Jacob wrote that it hasn't had, and what it's told, a Done issue's
+// included. The runner's side is in test/runner.test.ts and test/done.test.ts.
+
 import {
   expect,
   test,

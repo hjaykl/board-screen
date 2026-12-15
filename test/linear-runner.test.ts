@@ -1,3 +1,9 @@
+// The look in Linear (DEV-13125, src/runner/linear.ts) end to end, over the fake board and a fake Linear,
+// driven by runner.look(rows, now): a look in Linear starts when one is due, and runner.linearLooked()
+// waits for it. A restart between an event and `linear.at`, a no not asked again, a withdrawn question, a
+// grouped entry that grows, more than 50 imports, a missing one, a follow-up's own keys, Linear
+// unreachable.
+
 import {
   expect,
   test,
@@ -30,9 +36,6 @@ import {
   type Labels,
   task,
 } from "./fakes"
-
-// The look in Linear (DEV-13125, src/runner/linear.ts) over the fake board and a fake Linear, driven by
-// runner.look(rows, now): a look in Linear starts when one is due, and runner.linearLooked() waits for it.
 
 // The clock when the file loads: only times from it matter, and tick() (the heartbeat) reads the clock.
 const T = Date.now()

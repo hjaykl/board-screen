@@ -496,29 +496,7 @@ answer `Store` forgets to take fails on the fake as it would on the real board. 
 the model's issues and replies. `store.test.ts` runs the same tests on `@vercel/board`'s own in-memory
 backend and on the fake, so a rule the fake gets wrong fails there.
 
-| Tests | Cover |
-| --- | --- |
-| `model`, `todos`, `field`, `events`, `stuck`, `starting`, `resurrect`, `leftover`, `markdown`, `log` | the pure modules, directly (`todos.test.ts` also finishes a to-do through `Actions` over the fake board) |
-| `labels.test.ts` | that `docs/board.md` names every label and reply kind in `src/labels.ts` |
-| `store.test.ts` | the store's reads and writes, completing a task, the live feed, the log's days and entries; and that the fake board keeps the board's rules |
-| `agents.test.ts` | an agent's session file and live steps, from transcripts as Claude Code and pi write them |
-| `tidy.test.ts` | `npm run tidy` (`src/tidy.ts`, `bin/tidy`): its rule for imports, on plain strings, the command (imports and `docs/keys.md`) in a temporary repo, and that every file in `src/` and `test/` is tidy |
-| `issue-cli.test.ts` | `bin/issue` as a process, against a runner over the fake board |
-| `log-cli.test.ts`, `log-export.test.ts`, `log-entries.test.ts`, `agent-log.test.ts` | `log` over the fake board, and the export with real git in a temporary folder; the runner's nightly export; its `done` entries from board events; an agent's own (`issue log`) |
-| `issue-cmd.test.ts` | Jacob's `issue` commands over the fake board, through `Actions`; a move to Done followed through a runner's look |
-| `writes.test.ts` | a write the board doesn't take: which are for good, trying again, taking a label back, and what the runner does |
-| `keeper.test.ts` | the project keeper: when it's due, its brief, and the runner end to end (one run for a burst, the update's labels and key, nothing else written) |
-| `runner.test.ts` | turns, the queue, the lock, picking a Rex session. Runner tests drive a look with `look(rows, now)` (or take the agents with `see(rows)` and call one step), never the runner's privates |
-| `review.test.ts`, `hooks.test.ts`, `done.test.ts`, `issue.test.ts` | the runner end to end over the fake board and fake Rex (`RunnerDeps`): reviews; worktree setup; Done and clear-up; `issue thread|new` |
-| `approval.test.ts` | an approval standing through a fix, the runner end to end with real git |
-| `land.test.ts`, `worktrees.test.ts` | landing and worktrees, with real git in temporary repos |
-| `start.test.ts`, `supervise.test.ts`, `update.test.ts` | starting, stopping and restarting the runner and its tab, the supervisor, self-update (real processes from `test/fixtures/`, a fake `rex` that keeps what it was asked) |
-| `frames.test.tsx`, `field-frames.test.tsx`, `refused-frames.test.tsx`, `log-frames.test.tsx`, `copy.test.tsx` | what the screen draws, as text frames; what it keeps when the board refuses a write; `n`, today's log; copying |
-| `server.test.ts`, `setup.test.ts` | the local board: its callers file and settings, the server's auth and grants, that it listens on 127.0.0.1 only, `bin/board-server` start and stop as processes; setup on a new machine, run twice (the real server in the test's process, on a free port) |
-| `dotfiles.test.ts` | the runner's check of the dotfiles at start: what is missing, its tab and heartbeat (not its error), and that this doc's table and `rex/*.lua`'s calls match what is checked |
-| `github.test.ts` | what is read from `gh` (checks, reviews, mergeable, the poll), the required checks, the back-off, and the runner's start check of `gh`'s login, over a fake `gh` |
-| `linear.test.ts`, `linear-import.test.ts`, `linear-look.test.ts`, `linear-runner.test.ts` | what is read from Linear, paged, and the back-off, over a fake API (`test/fake-linear.ts`); an import's text, labels and place, branch naming by `linear.branch`, and `issue linear` and `issue edit --linear` over the fake board: twice, a stop between the issue and its comments, a follow-up of a closed import, sub-issues, needs; the look's rule with plain values, and the look end to end over the fake board: a restart between an event and `linear.at`, a no not asked again, a withdrawn question, a grouped entry that grows, more than 50 imports, a missing one, a follow-up's own keys, Linear unreachable |
-| `deliver.test.ts`, `undelivered.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery and a late arrival taken back, the Watcher and Jacob's actions (`Actions`), the isolation itself. The Watcher takes its listing of panes as `WatcherDeps`: its tests drive `look()` with a fake one, or take the panes with `see(rows)` (the look's second half) |
+What each test file covers is in its first comment.
 
 `test/seed.ts` and `test/peek.ts` are scripts, not tests: they fill and read the `test/screen`
 channel of a real board, by hand.

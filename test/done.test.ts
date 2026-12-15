@@ -1,5 +1,6 @@
-// DEV-828: writing in a Done issue's thread brings its agent back (the runner's side), and work that
-// needs another landing goes on a follow-up issue. The pure parts are in test/resurrect.test.ts.
+// Done and its clear-up, the runner end to end over the fake board and fake Rex (`RunnerDeps`). DEV-828:
+// writing in a Done issue's thread brings its agent back, and work that needs another landing goes on a
+// follow-up issue. The pure parts are in test/resurrect.test.ts.
 
 import {
   afterAll,

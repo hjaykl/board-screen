@@ -1,3 +1,7 @@
+// The Watcher (src/watch.ts) and Jacob's actions (`Actions`, src/actions.ts), over the fake board. The
+// Watcher takes its listing of panes as `WatcherDeps`: its tests drive `look()` with a fake one, or take
+// the panes with `see(rows)` (the look's second half).
+
 import {
   expect,
   test,

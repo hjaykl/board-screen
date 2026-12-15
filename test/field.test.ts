@@ -1,4 +1,5 @@
-// The message field's logic: history, what @ and / suggest, and what a sent /command means.
+// The message field's logic (src/field.ts, tested directly): history, what @ and / suggest, and what a
+// sent /command means.
 import {
   expect,
   test,

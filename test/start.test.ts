@@ -1,5 +1,6 @@
 // Starting the runner (DEV-620): every starter (Rex's config, the screen, a runner whose pane is gone)
-// goes through ensureRunner, and only one of them starts a tab at a time.
+// goes through ensureRunner, and only one of them starts a tab at a time. Then stopping and restarting the
+// runner and its tab, with real processes from test/fixtures/ and a fake `rex` that keeps what it was asked.
 import {
   afterEach,
   describe,

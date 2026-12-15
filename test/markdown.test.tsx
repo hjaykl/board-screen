@@ -1,4 +1,5 @@
-// Thread messages render as Markdown: markers concealed, column tables, code on a tinted block.
+// Thread messages render as Markdown (src/ui/markdown.tsx, tested directly): markers concealed, column
+// tables, code on a tinted block.
 import {
   expect,
   test,

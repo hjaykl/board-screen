@@ -31,7 +31,7 @@ import { isOn, profileText, type Issue, type Reply } from "./model"
 import type { Work } from "./worktrees"
 
 export const ROUNDS = 2
-export const REVIEW_LABELS = ["review", "review.block", "review.at", "review.round", "review.fix", "review.asked", "review.by", "reviewer"]
+export const REVIEW_LABELS = ["review", "review.block", "review.at", "review.round", "review.fix", "review.asked", "review.by", "review.head", "reviewer"]
 
 export const STAGES = ["agent", "you", "team"] as const
 export type Stage = (typeof STAGES)[number]
@@ -119,13 +119,20 @@ export function findingsForWorker(reviewer: string, round: number, findings: str
 }
 
 /** What the worker is sent when the reviewer approves with a note: information, not a request for
- *  changes (DEV-1280). It may file what deserves work of its own (`issue new`). */
-export function approvalNoteForWorker(reviewer: string, round: number, note: string, cli: string): string {
+ *  changes (DEV-1280). It may file a real problem the note finds (`issue new`), but not its remarks
+ *  marked not blocking, nor what an open issue covers: workers filed one near-duplicate issue after
+ *  another for the same "not blocking" remark (DEV-10407). `filed`: the open issues agents filed in
+ *  the project, newest first, so it can see what's there already. */
+export function approvalNoteForWorker(reviewer: string, round: number, note: string, cli: string, filed: { key: string; title: string }[] = []): string {
   return [
     `A reviewer (${reviewer}) approved your work on this issue (review ${round}), with a note:`,
     note,
-    `This is for your information, not a request for changes: the issue has moved on, so don't commit to its branch. If something in the note deserves work of its own, file it with \`${cli} new "title" --body "what and why"\` (it goes to Backlog, noted in this thread). Then a short reply is enough.`,
-  ].join("\n\n")
+    `This is for your information: no action is needed, and the issue has moved on, so don't commit to its branch. Don't file issues for remarks the reviewer marks as not blocking, minor or optional. Only a real problem the note finds, one that would otherwise be lost, deserves an issue of its own (\`${cli} new "title" --body "what and why"\`, to Backlog), and only when no open issue covers it already.`,
+    filed.length ? `Open issues agents already filed in this project:\n\n${filed.map((f) => `- ${f.key} ${f.title}`).join("\n")}` : "",
+    "Then reply in a line.",
+  ]
+    .filter(Boolean)
+    .join("\n\n")
 }
 
 /** The reviewer's brief: the issue and what Jacob said about it (not the worker's replies: a fresh

@@ -49,6 +49,8 @@
 // What a Done issue leaves behind goes too (DEV-10120, src/leftover.ts): a brought-back agent's tab
 // and worktree once Jacob has seen its answer and it's been quiet a while, and those a clear-up
 // couldn't remove, tried again until they go, with the reason on the issue (label leftover).
+// A canceled issue is cleared up as Done is, without completing anything, and at once: its agent's
+// and reviewer's tabs close mid-work, a clean worktree goes (DEV-10407).
 //
 // Stuck agents come to Jacob (DEV-624, src/stuck.ts): on every look it judges whether each issue's
 // agent has stopped making progress (working past the project's limit, waiting at a prompt in its
@@ -89,6 +91,8 @@ import { ASKED, asks, goneFrom, STUCK, STUCK_AT, STUCK_MSG, stuckLabels, stuckNo
 import { judge, openedAt, replyKey, TURN } from "./turns"
 import * as worktrees from "./worktrees"
 
+/** The turn an approval note opened (its turn.at), so its answer isn't counted as a reply for Jacob. */
+const TURN_NOTE = "turn.note"
 const CATCH_UP_FOR = 120_000 // how long a brought-back agent's pane may take to be listed, for what Jacob wrote meanwhile
 
 // What agents are told to run to hand off: by the link to the runner's own checkout when it runs from
@@ -408,9 +412,12 @@ export class Runner {
     const stage = this.store.labelOf(issue.id, "review")
     if (stage === "agent") return this.store.label(issue.id, {}, [TURN])
     if (stage === "handoff") return this.landWaiting(issue)
+    // The answer to a reviewer's approval note (DEV-10407): in the thread, but nothing new for
+    // Jacob. The issue waits for him as it did (his review), not as for a reply.
+    if (this.store.labelOf(issue.id, TURN_NOTE) === turnAt) return this.store.label(issue.id, {}, [TURN, TURN_NOTE])
     // Whether it asked him anything: a turn that ended In Progress with neither that nor a hand-off
     // is stuck after a while (src/stuck.ts).
-    await this.store.label(issue.id, { ...waitsForYou(), [ASKED]: text && asks(text) ? "yes" : "no" }, [TURN])
+    await this.store.label(issue.id, { ...waitsForYou(), [ASKED]: text && asks(text) ? "yes" : "no" }, [TURN, ...(this.store.labelOf(issue.id, TURN_NOTE) !== null ? [TURN_NOTE] : [])])
   }
 
   /** The last finished reply of the agent in `block`, from its transcript: empty when it has none
@@ -545,13 +552,14 @@ export class Runner {
     // An approval's note goes to the worker as information (DEV-1280), so a non-blocking finding
     // isn't lost. It opens the worker's turn first: its answer isn't a request for changes, and a
     // landing waits for that turn to end (onward: handoff), as for the turn it handed off in.
+    // Its turn is marked as the note's (turn.note), so its answer isn't a reply for Jacob (finished).
     if (v.verdict === "approve" && v.findings && worker && this.rows.has(worker)) {
       try {
-        await this.label(issue.id, { [TURN]: now })
-        await this.toAgent(worker, approvalNoteForWorker(reviewer, round, v.findings, ISSUE_CLI))
+        await this.label(issue.id, { [TURN]: now, [TURN_NOTE]: now })
+        await this.toAgent(worker, approvalNoteForWorker(reviewer, round, v.findings, ISSUE_CLI, this.filedIn(issue)))
         this.log(`sent ${issue.key}'s approval note to its agent`)
       } catch (err) {
-        await this.label(issue.id, {}, [TURN])
+        await this.label(issue.id, {}, [TURN, TURN_NOTE])
         this.fail(`couldn't send ${issue.key}'s approval note to its agent (it's in the thread): ${(err as Error).message}`)
       }
     }
@@ -574,6 +582,19 @@ export class Runner {
       await this.label(issue.id, {}, [TURN])
       await toYou()
     }
+  }
+
+  /** The open issues agents filed (label from) in the issue's project, newest first, for an
+   *  approval note: what's filed already, so its worker doesn't file it again (DEV-10407). */
+  private filedIn(issue: Issue): { key: string; title: string }[] {
+    const project = this.projectOf(issue)
+    if (!project) return []
+    return this.store
+      .issues()
+      .filter((i) => i.id !== issue.id && i.status !== "done" && i.status !== "canceled" && this.store.labelOf(i.id, "from") !== null && this.projectOf(i) === project)
+      .sort((a, b) => Number(b.id) - Number(a.id))
+      .slice(0, 10)
+      .map((i) => ({ key: i.key, title: i.title }))
   }
 
   /** Jacob asked for a review (R): refused when there's nothing to review (cantReview), before a
@@ -604,8 +625,10 @@ export class Runner {
     const fixOf = !asked && this.standing(issue) ? (replies.findLast((r) => r.kind === "merge-failed")?.labels?.why ?? "landing it failed") : null
     const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, last, fixOf })
     const at = new Date().toISOString()
+    // What it reads, so a second hand-off of the same work doesn't start another (ready).
+    const head = await worktrees.tip(repo, wt.branch).catch(() => null)
     const r = await this.openTab(() => this.deps.spawn({ profile, cwd: wt.path, label: `${issue.key} review`, brief, session: sessionName(issue, this.parentOf(issue)) }))
-    await this.attach(issue, r, { review: "agent", "review.block": r.block_id, "review.at": at, "review.round": String(round), reviewer: name, status: "review", branch: wt.branch, ...(asked ? { "review.asked": "1" } : {}) }, [...WAITING, "review.fix", ...(asked ? APPROVED : ["review.asked"])])
+    await this.attach(issue, r, { review: "agent", "review.block": r.block_id, "review.at": at, "review.round": String(round), reviewer: name, status: "review", branch: wt.branch, ...(asked ? { "review.asked": "1" } : {}), ...(head ? { "review.head": head } : {}) }, [...WAITING, "review.fix", ...(asked ? APPROVED : ["review.asked"]), ...(head ? [] : ["review.head"])])
     this.log(`started ${name} reviewing ${issue.key} (review ${round})`)
   }
 
@@ -973,15 +996,22 @@ export class Runner {
   }
 
   /** The agent says its work is finished: its summary goes on the thread (labelled kind=summary,
-   *  posted once however often the request is tried) and the issue moves to In Review. Its answer says
+   *  posted once however often the request is tried) and the issue moves to In Review. Handed off
+   *  again while in Jacob's review with nothing changed since the reviewer read it (agents run it
+   *  again after answering a question, DEV-10407), the summary is all: it stays his. Its answer says
    *  so, or why it couldn't. */
   private async ready(req: Extract<Request, { kind: "ready" }>): Promise<string> {
     const issue = this.agentIssue(req)
+    const his = issue.status === "review" && this.store.labelOf(issue.id, "review") === "you" && this.store.labelOf(issue.id, "review.fix") === null
     if (issue.status === "done") throw new Error(`${issue.key} is already done: work that needs another landing goes on a follow-up issue (\`issue follow-up "what's left"\`), handed off from there`)
     if (issue.status === "canceled") throw new Error(`${issue.key} is already canceled`)
     const text = req.text.trim()
     if (!text) throw new Error("ready needs a summary of what changed")
     await this.reply(issue.id, text, { author: issue.agent ?? "agent", kind: "summary" }, `ready:${req.id}`)
+    if (his && (await this.reviewedAlready(issue))) {
+      this.log(`${issue.key} was handed off again with nothing new since its review: it stays in your review`)
+      return "nothing changed since its review, so it stays in Jacob's review, with your summary on its thread"
+    }
     await this.label(issue.id, { status: "review" })
     const handedOff = "handed off; it is In Review with your summary on its thread"
     this.log(`${issue.key} is ready for review`)
@@ -1007,6 +1037,15 @@ export class Runner {
     return handedOff
   }
 
+  /** Whether the issue's branch is as its last reviewer read it (label review.head): the same
+   *  commit, and nothing uncommitted then or now. Not when it can't be told. */
+  private async reviewedAlready(issue: Issue): Promise<boolean> {
+    const read = this.store.labelOf(issue.id, "review.head")
+    const branch = this.store.labelOf(issue.id, "branch")
+    if (!read || read.endsWith("+dirty") || !branch) return false
+    return (await worktrees.tip(this.repoOf(issue), branch).catch(() => null)) === read
+  }
+
   /** A Done issue's agent (brought back by Jacob writing to it) has work that needs another landing
    *  (DEV-828): a follow-up issue, linked to the Done one (label follows), In Progress with the same
    *  agent, which moves onto it (its pane, conversation and turn), so its hand-off goes to review
@@ -1019,6 +1058,10 @@ export class Runner {
     const made = this.store.issues().find((i) => this.store.labelOf(i.id, "follows.req") === req.id)
     if (!made && issue.status !== "done") throw new Error(`${issue.key} isn't Done: hand off with \`issue ready\`, no follow-up needed`)
     const done = made ? (this.store.find(this.store.labelOf(made.id, "follows") ?? "") ?? issue) : issue
+    // One follow-up per Done issue (DEV-10407): asked by branch, with no pane the runner knows (by
+    // hand, or a lost pane label), each new request used to open another, with nobody on it.
+    const followed = made ? null : this.store.labelOf(done.id, "followed")
+    if (followed) throw new Error(`${done.key} already has a follow-up, ${this.store.keyOf(followed)}: carry on there, and hand off with \`issue ready\` from it`)
     const repo = this.repoOf(done)
     const project = this.projectOf(done)
     const old = this.store.labelOf(done.id, "branch")
@@ -1290,22 +1333,25 @@ export class Runner {
 
   private parentOf = (issue: Issue): Issue | null => (issue.parent ? this.store.find(issue.parent) : null)
 
-  /** Clears up after a Done issue that still holds its agent's tab, or whose clear-up was refused
+  /** Clears up after a Done issue that still holds its agent's tab, or whose clear-up was refused,
+   *  and after a canceled one that still holds an agent's or a reviewer's tab (DEV-10407)
    *  (src/leftover.ts has the rule). One a look, after the queue, so it never runs beside a request
    *  about the same issue and a long list of them doesn't hold the look up. */
   async clearLeftover(now = Date.now()) {
     const issues = this.store.issues()
     const l = (id: string, k: string) => this.store.labelOf(id, k)
     for (const issue of issues) {
-      if (issue.status !== "done" || (this.clearAt.get(issue.id) ?? 0) > now) continue
+      if ((issue.status !== "done" && issue.status !== "canceled") || (this.clearAt.get(issue.id) ?? 0) > now) continue
       const block = this.blockOf(issue)
-      // Most Done issues: cleared up already. Out before `shared`, which reads every issue.
-      if (!block && l(issue.id, LEFTOVER) === null) continue
+      const reviewer = issue.status === "canceled" && l(issue.id, "review.block") !== null
+      // Most Done and canceled issues: cleared up already. Out before `shared`, which reads every issue.
+      if (!block && !reviewer && l(issue.id, LEFTOVER) === null) continue
       const branch = l(issue.id, "branch")
       const row = block ? this.rows.get(block) : undefined
       const may = mayClear({
         status: issue.status,
         block,
+        reviewer,
         leftover: l(issue.id, LEFTOVER) !== null,
         back: l(issue.id, BACK) !== null,
         waitingYou: l(issue.id, "waiting") === "you",
@@ -1327,11 +1373,13 @@ export class Runner {
   /** The issue is done, so its agent's work is over: its tab closes (that one tab, never its
    *  session) and its worktree goes (the branch stays). A worktree with uncommitted changes stays,
    *  and so does its tab: the issue says why, and it's tried again (clearLeftover). Its labels go
-   *  last, so a runner stopped half-way finishes it on its next look. `cwd` is the issue's repo. */
+   *  last, so a runner stopped half-way finishes it on its next look. `cwd` is the issue's repo.
+   *  A canceled issue's agent is stopped all the same (DEV-10407): its tab closes first, and only a
+   *  worktree with uncommitted changes stays. */
   private async clearUp(issue: Issue, cwd: string) {
     const block = this.blockOf(issue)
     const branch = this.store.labelOf(issue.id, "branch")
-    if (branch) {
+    if (branch && issue.status !== "canceled") {
       // Before the tab closes, so a worktree that can't go keeps its agent too.
       try {
         await worktrees.removable(cwd, branch)
@@ -1360,9 +1408,9 @@ export class Runner {
         return this.staysBehind(issue, "its worktree couldn't be removed", err as Error)
       }
     }
-    await drop(["rex.block", TURN, ...WAITING, ...REVIEW_LABELS, ...AFTER_DONE])
+    await drop(["rex.block", TURN, TURN_NOTE, ...WAITING, ...REVIEW_LABELS, ...AFTER_DONE])
     this.clearAt.delete(issue.id)
-    this.log(`cleared up after ${issue.key}`)
+    this.log(`cleared up after ${issue.key}${issue.status === "canceled" ? ", canceled" : ""}`)
   }
 
   /** A Done issue's clear-up was refused: the reason goes on the issue (a Needs-you row until it's
@@ -1373,9 +1421,10 @@ export class Runner {
     const why = (no?.why ?? `${what}: ${firstLine(err.message)}`).slice(0, 200)
     const had = this.store.labelOf(issue.id, LEFTOVER)
     if (had === why) return
-    this.fail(`${issue.key} is done, but ${why}, so it isn't cleared up`)
+    const status = issue.status === "canceled" ? "canceled" : "done"
+    this.fail(`${issue.key} is ${status}, but ${why}, so it isn't cleared up`)
     const key = `leftover:${issue.id}:${this.blockOf(issue) ?? ""}:${why}`.slice(0, 200)
-    await this.note(issue, leftoverText(issue.key, issue.agent, no ? err.message : `${what} (${firstLine(err.message)})`, !!no?.dirty), { author: "runner", kind: "leftover" }, key)
+    await this.note(issue, leftoverText(issue.key, issue.agent, no ? err.message : `${what} (${firstLine(err.message)})`, !!no?.dirty, status), { author: "runner", kind: "leftover" }, key)
     await this.label(issue.id, { [LEFTOVER]: why, ...(had ? {} : { [LEFTOVER_AT]: new Date().toISOString() }) })
   }
 }

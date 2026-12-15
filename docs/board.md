@@ -19,13 +19,13 @@ label on an issue's task or a reply in its thread. This is the whole vocabulary.
 | its branch | label `branch=issue-<n>`, checked out in the agent's worktree |
 | Jacob's move | labels `waiting=you` and `waiting.at` (set when an agent's turn ends; cleared when he writes, moves it to done, or, on a Done issue, opens its thread) |
 | a Done issue's agent was brought back | label `back=yes` (Jacob wrote to it), so its answers come to Needs you; `seen.at`: when he last saw one or wrote. All gone once it's cleared up ([Writing to a Done issue](agents.md#writing-to-a-done-issue)) |
-| a Done issue isn't cleared up | labels `leftover=<why>` and `leftover.at`, gone when its tab and worktree are; its thread's note is a reply labelled `author=runner`, `kind=leftover` ([A clear-up that's refused](agents.md#a-clear-up-thats-refused)) |
-| its agent's open turn | label `turn.at`: when it started (a message, a start, or, for the agent working on its own, when Rex saw it start); gone once its reply is posted |
+| a Done (or canceled) issue isn't cleared up | labels `leftover=<why>` and `leftover.at`, gone when its tab and worktree are; its thread's note is a reply labelled `author=runner`, `kind=leftover` ([A clear-up that's refused](agents.md#a-clear-up-thats-refused)) |
+| its agent's open turn | label `turn.at`: when it started (a message, a start, or, for the agent working on its own, when Rex saw it start); gone once its reply is posted. `turn.note`, the same time, when the turn is the worker's answer to a reviewer's approval note: that answer doesn't wait for Jacob afresh |
 | whether that turn asked Jacob something | label `asked=yes\|no`, written when the turn ends (a question mark in the reply's last paragraph) |
 | its agent is stuck | labels `stuck=working\|blocked\|stopped\|gone`, `stuck.at` (when the runner judged it so), `stuck.msg` (a question waiting in its tab); gone once it moves on ([Stuck agents](agents.md#stuck-agents)) |
 | an agent's reply | a reply labelled `author=<profile>` (posted by the runner as Jacob: the `agent` caller may only post in `work`), with the turn as its idempotency key |
 | its agent's handoff | a reply labelled `author=<profile>` and `kind=summary` (`issue ready`), shown as the event `◑ claude: ready for review` (Events in the thread, below) |
-| its review | labels `review=agent\|you\|team` (who has it, the card's mark; `handoff` while it waits to land, `review.by=agent\|none\|jacob` saying who cleared it), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.fix` while the worker answers findings; `review.asked` when Jacob asked for it (`R`) |
+| its review | labels `review=agent\|you\|team` (who has it, the card's mark; `handoff` while it waits to land, `review.by=agent\|none\|jacob` saying who cleared it), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.head`, the branch's commit it read (`+dirty` with uncommitted changes), so a second hand-off of the same work stays in Jacob's review; `review.fix` while the worker answers findings; `review.asked` when Jacob asked for it (`R`) |
 | a review's verdict | a reply labelled `author=<reviewer profile>`, `kind=review`, `verdict=approve\|changes\|unclear`, `round`, `to=worker\|you` (where it sent the issue) |
 | what the board refused | a reply labelled `author=runner`, `kind=refused`: a write of the runner's for this issue that will never work, and why; said once |
 | its approval | Jacob's reply `Approved.` labelled `kind=approval`, `by=jacob`; while the runner lands it, labels `merge=running` and `merge.at`; then a reply labelled `author=runner`, `kind=merged`, `by=jacob\|<reviewer profile>\|none`, `into`, `commits`, `already=yes`, `pushed=yes` (or `kind=merge-failed`, `why=<the error>`); `stands=<when he approved>` on a landing his approval from before a fix let through |
@@ -37,7 +37,8 @@ label on an issue's task or a reply in its thread. This is the whole vocabulary.
 Jacob's approval, a reviewer's verdict, a landing (or a failed one) and a hand-off (`issue ready`)
 are events, not messages: one line each in its own colour, rendered by the reply's `kind`, not by who
 posted it (`src/events.ts`). Their longer text is folded under the line (`▸ findings: …`); `{ }`
-focus one and `enter` opens or folds it.
+focus one and `enter` opens or folds it; an opened one scrolls its line to the top of the thread, so
+long findings read from the start (DEV-10407).
 
 | Line | Kind | Colour |
 |---|---|---|

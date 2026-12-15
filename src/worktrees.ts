@@ -135,6 +135,18 @@ export async function work(repo: string, branch: string, parent?: string | null)
   return { branch, base, exists: false, commits: 0 }
 }
 
+/** What a review of `branch` reads (DEV-10407): its commit, with `+dirty` after it when the
+ *  worktree that has it checked out has uncommitted changes. Null when there's no such branch (or
+ *  `repo` isn't a git checkout). Two equal tips are the same work. */
+export async function tip(repo: string, branch: string): Promise<string | null> {
+  if (!(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
+  if (!(await hasRef(repo, `refs/heads/${branch}`))) return null
+  const sha = await git(repo, ["rev-parse", `refs/heads/${branch}`])
+  const at = (await list(repo)).find((c) => c.branch === branch)
+  const dirty = !!at && existsSync(at.path) && !!(await git(at.path, ["status", "--porcelain"]))
+  return dirty ? `${sha}+dirty` : sha
+}
+
 /** Whether the repo has a local branch named `branch` (false when `repo` isn't a git checkout). */
 export const hasBranch = (repo: string, branch: string) => hasRef(repo, `refs/heads/${branch}`)
 

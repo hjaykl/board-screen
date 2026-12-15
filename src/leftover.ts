@@ -12,6 +12,11 @@
 // So the runner looks for Done issues that still hold a tab, or say something is left over, on every
 // look: whoever moved them there, and whatever a restart cut off.
 //
+// A canceled issue is cleared up the same way (DEV-10407), but at once: its work is over even while
+// its agent is at it (a duplicate is canceled mid-work), so its agent's and its reviewer's tabs
+// close whatever they are doing. Nothing is completed or landed, and a worktree with uncommitted
+// changes still stays, said once, as a Done one's does.
+//
 // Pure: test/leftover.test.ts.
 
 import type { Issue, Status } from "./model"
@@ -36,6 +41,8 @@ export type LeftoverFacts = {
   status: Status
   /** Its agent's pane (label rex.block): the clear-up drops it, so one still there is left over. */
   block: string | null
+  /** A reviewer's pane (label review.block), which a canceled issue's clear-up closes too. */
+  reviewer: boolean
   leftover: boolean
   back: boolean
   waitingYou: boolean
@@ -51,8 +58,10 @@ export type LeftoverFacts = {
 }
 
 /** Whether what a Done issue left behind may go now. Never under an agent at work or at a prompt,
- *  and a brought-back one's only once its answer was seen and it has been quiet for a while. */
+ *  and a brought-back one's only once its answer was seen and it has been quiet for a while. A
+ *  canceled issue's goes as soon as the runner isn't at it, its agent at work or not. */
 export function mayClear(f: LeftoverFacts): boolean {
+  if (f.status === "canceled") return (!!f.block || f.reviewer || f.leftover) && !f.busy && !f.shared
   if (f.status !== "done" || (!f.block && !f.leftover)) return false
   if (f.busy || f.shared || f.turnAt || f.state === "working" || f.state === "blocked") return false
   if (!f.back) return true
@@ -61,9 +70,11 @@ export function mayClear(f: LeftoverFacts): boolean {
   return Number.isNaN(seen) || f.now - seen > QUIET
 }
 
-/** The thread's note, once, when a Done issue's clear-up is refused. `detail` is the whole error
- *  (a path), `dirty` whether uncommitted changes are what keeps it. */
-export function leftoverText(key: string, agent: string | null, detail: string, dirty: boolean): string {
-  const then = dirty ? `Commit or discard them${agent ? `, or ask ${agent} to here` : ""}: the worktree and the tab go by themselves soon after.` : "The runner keeps trying."
-  return `**${key} is Done, but not cleared up**: ${detail}. ${then}`
+/** The thread's note, once, when a Done (or canceled) issue's clear-up is refused. `detail` is the
+ *  whole error (a path), `dirty` whether uncommitted changes are what keeps it. A canceled issue's
+ *  agent is gone by then, so there's no one to ask. */
+export function leftoverText(key: string, agent: string | null, detail: string, dirty: boolean, status: "done" | "canceled" = "done"): string {
+  const canceled = status === "canceled"
+  const then = !dirty ? "The runner keeps trying." : canceled ? "Commit or discard them: the worktree goes by itself soon after." : `Commit or discard them${agent ? `, or ask ${agent} to here` : ""}: the worktree and the tab go by themselves soon after.`
+  return `**${key} is ${canceled ? "Canceled" : "Done"}, but not cleared up**: ${detail}. ${then}`
 }

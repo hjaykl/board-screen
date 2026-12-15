@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { needsYou, type Issue } from "../src/model"
-import { askedNote, cantReview, next, parseVerdict, reviewBrief, stageAfter, stagesOf, verdictText } from "../src/review"
+import { approvalNoteForWorker, askedNote, cantReview, next, parseVerdict, reviewBrief, stageAfter, stagesOf, verdictText } from "../src/review"
 import { FakeStore, issue as make, project, reply, task, type Labels } from "./fakes"
 
 test("a verdict is its VERDICT line; the rest are its findings", () => {
@@ -429,7 +429,7 @@ test("the reviewer's approval note goes to the worker as information, and its an
   expect(calls.send[0]).toMatchObject({ b: "block:w" })
   expect(calls.send[0].text).toContain("approved your work on this issue (review 1), with a note:")
   expect(calls.send[0].text).toContain("src/a.ts:9 could be a follow-up.")
-  expect(calls.send[0].text).toContain("not a request for changes")
+  expect(calls.send[0].text).toContain("no action is needed")
   expect(calls.send[0].text).toContain("bin/issue new")
   expect(store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you" })
   expect(store.dev9["turn.at"]).toBeDefined() // its answer is a turn the runner opened
@@ -460,4 +460,13 @@ test("an approval with nothing to say, or with no worker running, sends nothing"
   await until(() => store.dev9.review === "you")
   expect(calls.send).toHaveLength(0)
   expect(store.dev9["turn.at"]).toBeUndefined()
+})
+
+test("an approval note says no action is needed, not to file remarks marked not blocking, and lists what agents filed (DEV-10407)", () => {
+  const note = approvalNoteForWorker("pi", 1, "Not blocking: only add is tested.", "bin/issue", [{ key: "QAA-10040", title: "Add a test for sub in math.js" }])
+  expect(note).toContain("no action is needed")
+  expect(note).toContain("Don't file issues for remarks the reviewer marks as not blocking")
+  expect(note).toContain("Open issues agents already filed in this project:\n\n- QAA-10040 Add a test for sub in math.js")
+  expect(note.endsWith("Then reply in a line.")).toBe(true)
+  expect(approvalNoteForWorker("pi", 1, "x", "bin/issue")).not.toContain("already filed")
 })

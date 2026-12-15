@@ -357,3 +357,46 @@ test("with the team stage turned on meanwhile, the passed fix goes to the team, 
   expect(b.labels.waiting).toBeUndefined()
   expect(b.approvals()).toEqual([])
 })
+
+// ---- DEV-10407: a second hand-off of reviewed work, and the answer to an approval note
+
+/** An issue its worker hands off for the first time, from In Progress. */
+function working() {
+  const b = board()
+  b.labels.status = "progress"
+  for (const k of ["review", "waiting"]) delete b.labels[k]
+  return b
+}
+
+test("handed off again in Jacob's review with nothing new since the review, it only posts the summary and stays his", async () => {
+  const b = working()
+  await b.handOff()
+  expect(b.labels).toMatchObject({ review: "agent", "review.head": git(repo, "rev-parse", "issue-9") })
+  await b.verdict("VERDICT: approve")
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  await b.handOff()
+  expect(b.briefs.length).toBe(1) // no second reviewer
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(b.posted.filter((p) => p.labels?.kind === "summary").length).toBe(2)
+  // Something changed since (uncommitted, here): it's reviewed again.
+  writeFileSync(join(wt, "b"), "more\n")
+  await b.handOff()
+  expect(b.briefs.length).toBe(2)
+  expect(b.labels).toMatchObject({ review: "agent", "review.head": `${git(repo, "rev-parse", "issue-9")}+dirty` })
+})
+
+test("the worker's answer to an approval note goes in the thread but doesn't wait for Jacob afresh", async () => {
+  const b = working()
+  await b.handOff()
+  await b.verdict("VERDICT: approve\nNot blocking: the Makefile's test covers only add.")
+  expect(b.sent.at(-1)).toContain("no action is needed")
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you", "turn.note": b.labels["turn.at"]! })
+  const since = b.labels["waiting.at"]
+  b.worker("done", "Noted, nothing to file.")
+  await b.runner.tick()
+  await until(() => !b.labels["turn.at"])
+  expect(b.posted.at(-1)!.text).toBe("Noted, nothing to file.")
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you", "waiting.at": since! })
+  expect(b.labels.asked).toBeUndefined()
+  expect(b.labels["turn.note"]).toBeUndefined()
+})

@@ -563,6 +563,17 @@ test("enter on a focused event opens what's folded under it, and folds it again 
   expect(again).toContain("▸ findings")
 })
 
+test("a long fold opened at the end of the thread shows from its event line down (DEV-10407)", async () => {
+  const many = Array.from({ length: 14 }, (_, k) => `- finding ${k + 1}`).join("\n")
+  const made = withThread([HANDOFF, [CHANGES[0], `**Changes requested** (review 1 of 2): sent to the worker\n\n${many}`, CHANGES[2]]])
+  const open = await frame(120, 20, ["j", "return", "{", "return"], made)
+  console.log(open)
+  expect(open).toMatch(/✕ pi asked for changes \(review 1\)/)
+  expect(open).toContain("▾ findings")
+  expect(open).toMatch(/- finding 1 /)
+  expect(open).not.toContain("finding 14")
+})
+
 test("a failed merge is an error line saying why; the approval before it stays its own line (DEV-608)", async () => {
   const made = withThread([
     HANDOFF,

@@ -732,11 +732,16 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       // enter on an event line with something folded under it opens (or folds) it.
       if (k === "return" && msgFocus !== null && messages[msgFocus]?.fold) {
         const id = messages[msgFocus]!.id
-        return setUnfolded((s) => {
+        const opening = !unfolded.has(id)
+        setUnfolded((s) => {
           const n = new Set(s)
           if (!n.delete(id)) n.add(id)
           return n
         })
+        // An opened fold reads from its event line down: at the end of the thread, the bottom
+        // stuck to the view and showed only its last findings (DEV-10407).
+        if (opening) scroll.current?.scrollChildIntoView(MSG + id, { align: "start" })
+        return
       }
       if (k === "i" || k === "return") return (setChanges(false), setMode("insert"))
       if (k === "x" && threadIssue) {

@@ -129,6 +129,9 @@ and open turn). The command tells the agent where to work; it hands off from the
 ready`, through review as usual. The Done issue's thread says `Follow-up: DEV-n`, and it's labelled
 `followed=<id>`, so writing to it again posts only (`claude carries on in DEV-n: write there`).
 
+A Done issue has one follow-up: once it's labelled `followed`, `issue follow-up` from it is refused
+and names the follow-up, also when asked by branch from a pane the runner doesn't know (DEV-10407).
+
 The brought-back agent's tab (and a worktree made again for it) stays until Jacob has seen the answer
 and 10 minutes have gone by without him writing again (label `seen.at`), then the runner clears them
 up as Done does; a follow-up's Done clears up what moved onto it. Closing the tab by hand is fine:
@@ -147,6 +150,17 @@ The runner looks for such issues itself, so it also clears up a Done issue that 
 agent's tab for any other reason (moved to Done outside the screen, or a runner stopped half-way). Never
 under an agent at work or at a prompt, nor while an open issue has the same pane or branch. The rule
 is `src/leftover.ts` (`test/leftover.test.ts`).
+
+## Canceled
+
+Canceling an issue (on the board; a duplicate is canceled with "duplicate of DEV-x") stops its agent
+and clears up as Done does, without completing or landing anything (DEV-10407): on the runner's next
+look its agent's tab and its reviewer's close, whatever they're doing, its live labels go
+(`rex.block`, the turn, `waiting`, the review's), and a clean worktree is removed; the branch and the
+conversation stay. Only the runner being at it (starting its agent, posting its reply, landing it)
+or an open issue with the same pane or branch holds it up. A worktree with uncommitted changes stays,
+said as above (`DEV-12 is Canceled, but not cleared up`), and is the one way a canceled issue shows
+in Needs you.
 
 ## Stuck agents
 

@@ -22,9 +22,13 @@ and then:
   `review=you`): his review, below.
 
 An approval with anything under its verdict line (what the reviewer checked, a non-blocking
-finding) also goes to the worker, as information: "approved, with a note", told not to commit and
-to file what deserves its own work with `issue new`. The runner opens the worker's turn for it, so
-its answer isn't taken for Jacob asking for changes, and a landing waits for that turn to end.
+finding) also goes to the worker, as information: "approved, with a note", told no action is
+needed, not to commit, and not to file remarks marked not blocking; only a real problem the note
+finds, that no open issue covers, deserves `issue new`. The note lists the open issues agents filed
+in the project (label `from`), since workers used to file one near-duplicate after another for the
+same remark (DEV-10407). The runner opens the worker's turn for it (marked `turn.note`), so its
+answer isn't taken for Jacob asking for changes, a landing waits for that turn to end, and the
+answer goes in the thread without waiting for Jacob afresh (no new `waiting.at`, no `asked`).
 
 Findings that can't reach the worker (its tab is gone), and a reviewer that can't start, leave it
 with Jacob too. Moving the issue to done closes a reviewer still at work.
@@ -74,7 +78,10 @@ started) and, under it, the first line of the worker's summary. Then:
   for anything typed in the agent's tab while Jacob has the review.
 - Writing in the thread asks the worker something: the message goes to it (told it's a question, not
   a request for changes) and its answer comes back to the thread, while the issue stays In Review,
-  waiting for Jacob (DEV-830).
+  waiting for Jacob (DEV-830). An agent that runs `issue ready` again after answering, with its
+  branch as the reviewer read it (label `review.head`: the commit, and nothing uncommitted), only
+  posts its summary: it stays in his review, with no second reviewer (DEV-10407). A new commit or
+  uncommitted changes go through agent review again.
 - `x` requests changes: it opens the message field for what to change (or `/changes <what>`), and
   sending it moves the issue back to In Progress, the message to the same agent, its context intact.
   Its next `issue ready` goes through agent review again. Hunk notes (`gd`) count as asking for

@@ -138,6 +138,20 @@ test("with its branch gone the follow-up gets its own branch and worktree; an is
   expect(open.created.length).toBe(0)
 })
 
+test("asked by branch, with no pane it knows, a Done issue that has a follow-up gets no second one (DEV-10407)", async () => {
+  const store = world({ branch: "issue-621", "rex.block": "block:a" })
+  const dir = mkdtempSync(join(tmpdir(), "runner-state-"))
+  const r = runner(store, dir, { resume: [] })
+  await r.handle({ kind: "followUp", issue: "620", text: "More", id: "f4" })
+  expect(takeAnswer("f4", dir)).toMatchObject({ ok: true })
+  await r.handle({ kind: "followUp", issue: "620", text: "More", id: "f4" }) // the same request again: its answer again
+  expect(takeAnswer("f4", dir)).toMatchObject({ ok: true, text: expect.stringContaining("opened DEV-901") })
+  await r.handle({ kind: "followUp", issue: "620", text: "Even more", id: "f5" })
+  expect(takeAnswer("f5", dir)).toEqual({ ok: false, error: "DEV-620 already has a follow-up, DEV-901: carry on there, and hand off with `issue ready` from it" })
+  expect(store.created.length).toBe(1)
+  git(repo, "worktree", "remove", "--force", join(root, "proj", "issue-901"))
+})
+
 test("what Jacob writes while its agent is coming back reaches it once its pane is up, and opens no second tab", async () => {
   const store = world({ branch: "issue-621" }) // the main checkout: nothing to set up
   const calls = { resume: [] as { cwd: string; line: string; label: string }[] }
@@ -276,6 +290,48 @@ test("the runner's look does it by itself, for a Done issue nobody asked to clea
   expect((r as unknown as { error: string | null }).error).toBeNull()
   expect(closed).toEqual(["block:a"])
   expect(store.labels("620")["rex.block"]).toBeUndefined()
+})
+
+// ---- DEV-10407: canceling an issue stops its agent and clears up, as Done does, without completing anything.
+
+test("a canceled issue's agent is stopped mid-work: its tab and its reviewer's close, a clean worktree goes, the live labels go", async () => {
+  const wt = addWorktree()
+  const { store, r, rows, closed, l } = clearing({ "turn.at": "2026-12-15T08:00:00Z", waiting: "you", "waiting.at": "2026-12-15T08:00:00Z", "review.block": "block:rev", review: "agent" })
+  store.relabel("620", { status: "canceled" })
+  rows.set("block:a", { block_id: "block:a", state: "working" })
+  await r.clearLeftover()
+  expect(closed).toEqual(["block:a", "block:rev"])
+  expect(existsSync(wt)).toBe(false)
+  expect(git(repo, "branch", "--list", "issue-620")).toContain("issue-620") // the branch stays
+  for (const k of ["rex.block", "turn.at", "waiting", "waiting.at", "review.block", "review"]) expect(l()[k]).toBeUndefined()
+  expect(store.issue("620").status).toBe("canceled")
+  expect(l().resume).toBeString()
+  await r.clearLeftover()
+  expect(closed.length).toBe(2) // once
+})
+
+test("a canceled issue's dirty worktree stays, said once, but its agent is stopped all the same", async () => {
+  const wt = addWorktree()
+  writeFileSync(join(wt, "half-done"), "x")
+  const { store, r, closed, l } = clearing({ "turn.at": "2026-12-15T08:00:00Z" })
+  store.relabel("620", { status: "canceled" })
+  await r.clearLeftover()
+  expect(closed).toEqual(["block:a"])
+  expect(l()["rex.block"]).toBeUndefined()
+  expect(l().leftover).toBe("its worktree has uncommitted changes")
+  expect(store.posted.map((p) => p.text)).toEqual([expect.stringContaining(`**DEV-620 is Canceled, but not cleared up**: ${wt} has uncommitted changes. Commit or discard them: the worktree goes`)])
+  rmSync(join(wt, "half-done"))
+  await r.clearLeftover(Date.now() + 2 * MIN)
+  expect(existsSync(wt)).toBe(false)
+  expect(l().leftover).toBeUndefined()
+})
+
+test("nothing is cleared up under a canceled issue the runner is starting an agent on", async () => {
+  const { store, r, closed } = clearing({})
+  store.relabel("620", { status: "canceled" })
+  ;(r as unknown as { starts: Map<string, Promise<void>> }).starts.set("620", Promise.resolve())
+  await r.clearLeftover()
+  expect(closed).toEqual([])
 })
 
 test("nothing is cleared up under an open issue that shares its branch", async () => {

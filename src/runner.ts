@@ -176,12 +176,26 @@ export class Runner {
     this.paused = false
   }
 
-  /** Nothing of its own in flight (a landing, an agent or reviewer starting, a reply being posted, a
-   *  message being delivered, a task completing, the log's export, a look in Linear, a read of
-   *  GitHub's pull requests) and nothing queued: a moment it can hand over to a new version without cutting
-   *  anything off. */
+  /** Nothing of its own in flight and nothing queued: a moment it can hand over to a new version without
+   *  cutting anything off. A new kind of work in flight is a line of the list, in name order, and one of
+   *  test/idle.test.ts's. */
   idle(): boolean {
-    return !this.c.merging.size && !this.c.prAsking.size && !this.landingsBusy && !this.c.starts.size && !this.c.reviewStarts.size && !this.c.keeperStarts.size && !this.c.posting.size && !this.c.completing.size && !this.c.sends.size && !this.c.logExport && !this.c.linearLook && !this.c.prPolls.size && pending(this.c.stateDir).length === 0
+    const c = this.c
+    const inFlight = [
+      c.completing.size, // tasks completing
+      c.keeperStarts.size, // project keepers starting
+      this.landingsBusy, // an issue labelled as landing, whoever lands it
+      c.linearLook, // a look in Linear
+      c.logExport, // the log's export
+      c.merging.size, // landings
+      c.posting.size, // replies being posted
+      c.prAsking.size, // workers being asked for a pull request's description
+      c.prPolls.size, // reads of GitHub's pull requests
+      c.reviewStarts.size, // reviewers starting
+      c.sends.size, // messages being delivered
+      c.starts.size, // agents starting
+    ]
+    return !inFlight.some(Boolean) && pending(c.stateDir).length === 0 // the queue last: it reads the folder
   }
   private get landingsBusy() {
     return this.c.store.issues().some((i) => i.merging)

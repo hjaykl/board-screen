@@ -50,7 +50,7 @@ function slow() {
     return p.promise
   }
   const label = (status: string) => store.label("1", { status }).catch(() => {})
-  return { store, answer, label, status: () => store.labels("1").status }
+  return { store, answer, label, status: () => store.labelOf("1", "status") } // as the store shows it: this board never changes
 }
 
 test("two writes of one label: each refusal takes back only its own", async () => {
@@ -178,7 +178,7 @@ test("a look passes over the board as often for many issues as for few (DEV-1015
     ])
     const rows = Array.from({ length: n }, (_, k): AgentRow => ({ block_id: `block:${k}`, session_id: "s", state: "working", agent: "claude" }))
     const w = runner(store, { listAgents: async () => rows })
-    const roots = store.board.roots
+    const roots = store["roots"] // what a look walks: the store's own copy
     const values = roots.values.bind(roots)
     let walks = 0
     roots.values = () => (walks++, values())

@@ -2,14 +2,17 @@
 //   FakeStore   the real Store over a board kept in memory here: every read and write is Store's own
 //               code over real MessageViews (so toIssue and toReply run for real), and it's accepted
 //               wherever a Store is, with no cast. A new method on Store is there by itself; one that
-//               calls the board for something FakeBoard lacks fails loudly.
+//               calls the board for something FakeBoard lacks fails loudly. It holds its own copy of
+//               the messages, as Store does over the real board: a write shows in it only if Store
+//               takes the board's answer, so one that forgets to fails a test here too (DEV-10893).
 //   FakeBoard   the board client behind it: it keeps what it's given, records each write (`writes`),
 //               refuses one when told to (`refuse`), and follows the board's rules for tasks, which
 //               test/store.test.ts holds it to by running the same tests on the real board's code.
 //   project(), task(), message()   MessageViews, as the board gives them: a project's root, an issue's
 //               root, a reply. issue() and reply() are the Issue and Reply the model makes of them.
 // Unlike the board's own in-memory backend (@vercel/board/backend-local), IDs are the test's to choose
-// and a write shows at once.
+// and a change Store isn't answered with (a task made ready when the one it needed completes) arrives at
+// once, as put() brings it, where the live feed would bring it a moment later.
 
 import { BoardError, type Board, type ClaimedTask, type MessageView } from "@vercel/board"
 import { toIssue, toReply, type Issue, type Reply, type Team } from "../src/model"
@@ -103,7 +106,9 @@ export class FakeBoard implements Client {
   writes: Write[] = []
   private refused = new Map<Kind | "thread", { why: string; status: number }>()
   private keys = new Map<string, MessageView>() // what each idempotency key made
-  onChange = () => {} // a root changed here: the store over it shares them (FakeStore)
+  /** A root changed here in a way no write's answer shows (a task made ready when the one it needed
+   *  completes): the live feed brings it to the store over it (FakeStore.put). */
+  onFeed = (_m: MessageView) => {}
 
   /** `nextId`: the ID of the next message posted, counting up from there. */
   constructor(public nextId = 1000) {}
@@ -137,7 +142,6 @@ export class FakeBoard implements Client {
   private set(id: string, o: Partial<MessageView>): MessageView {
     const m = { ...this.root(id), ...o, version: version++ }
     this.roots.set(id, m)
-    this.onChange()
     return m
   }
   /** A task's next state: `waiting` in place of ready while something it needs hasn't completed. */
@@ -255,7 +259,7 @@ export class FakeBoard implements Client {
           const m = this.move(id, { state: "completed", claim: null, result: result ?? null })
           this.writes.push({ kind: "complete", id })
           // What waited only for this one is ready.
-          for (const w of this.roots.values()) if (w.task?.state === "waiting" && w.task.needs.includes(id)) this.move(w.id, { state: "ready" })
+          for (const w of [...this.roots.values()]) if (w.task?.state === "waiting" && w.task.needs.includes(id)) this.onFeed(this.move(w.id, { state: "ready" }))
           return m
         },
       }
@@ -273,16 +277,17 @@ export class FakeStore extends Store {
     super(o.teams ?? [DEV])
     this.board = new FakeBoard(o.nextId)
     this["team"] = this.board as unknown as Board // the one cast: the rest of the client isn't faked
-    this.board.onChange = () => void this.version++
-    this["roots"] = this.board.roots // one copy: what the board holds is what the store shows
+    this.board.onFeed = (m) => this.put(m)
     this.put(...views)
   }
 
-  /** Messages arriving on the board, as its feed brings them: new ones, or newer views of old ones. */
+  /** Messages arriving on the board, as its feed brings them: new ones, or newer views of old ones.
+   *  The board and the store each take their own copy. */
   put(...views: MessageView[]) {
     for (const m of views) {
       if (m.re === null) {
         this.board.roots.set(m.id, m)
+        this["roots"].set(m.id, m)
         continue
       }
       this.board.replies.set(m.re, [...(this.board.replies.get(m.re) ?? []).filter((r) => r.id !== m.id), m])

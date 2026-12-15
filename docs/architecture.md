@@ -187,7 +187,8 @@ writing to the live queue.
 
 A test that needs the board uses `test/fakes.ts`: `FakeStore` is the real `Store` over a board kept in
 memory (`FakeBoard`), so `toIssue` and every read and write run for real; it records the writes and can
-refuse one. Its builders (`task`, `project`, `message`; `issue`, `reply`) make the board's messages and
+refuse one. The store keeps its own copy of the messages, apart from the board's, so a write whose
+answer `Store` forgets to take fails on the fake as it would on the real board. Its builders (`task`, `project`, `message`; `issue`, `reply`) make the board's messages and
 the model's issues and replies. `store.test.ts` runs the same tests on `@vercel/board`'s own in-memory
 backend and on the fake, so a rule the fake gets wrong fails there.
 

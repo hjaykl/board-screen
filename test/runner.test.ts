@@ -513,6 +513,22 @@ test("a reply the board couldn't take just then keeps its turn open, and the nex
   expect(store.labels("7")["turn.at"]).toBeUndefined()
 })
 
+// DEV-98: pi's own screen marks each message as a shell prompt (OSC 133), and Rex drops a `working`
+// status at a new prompt, so Rex lists a working pi with no state at all, then `done` when it
+// finishes. The turn the runner opened is what says it works, and pi's done still ends it.
+test("a pi turn ends at pi's done, though Rex shows no state while it works", async () => {
+  const store = new FakeStore([task("8", { status: "progress", agent: "pi", "rex.block": "block:p", "turn.at": at })])
+  let row: AgentRow = { block_id: "block:p", session_id: "s", agent: "pi" }
+  const r = new Runner(store, CONFIG, stateDir(), undefined, { listAgents: async () => [row], answer: async () => "DONE 2", waits: [] })
+  await r.tick()
+  expect(store.posted).toEqual([])
+  expect(store.labels("8")["turn.at"]).toBe(at)
+  row = { ...row, state: "done", since: after(1000) }
+  await r.tick()
+  expect(store.posted.map((p) => [p.text, p.labels?.author])).toEqual([["DONE 2", "pi"]])
+  expect(store.labels("8")["turn.at"]).toBeUndefined()
+})
+
 test("a step of the look that fails is named, and the steps after it still run", async () => {
   const { store, dir, r } = ended()
   ;(r as unknown as { stuck(): void }).stuck = () => {

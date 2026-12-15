@@ -82,6 +82,14 @@ While an agent works, its steps show under the thread (read from its session fil
 when its turn ends, its last reply (`rex/answer.lua`) is posted to the thread and the issue waits for Jacob.
 `gt` brings the agent's tab into view: its full TUI is always there.
 
+pi was checked end to end against a real pi (DEV-98): its steps, its last reply, and a message's
+delivery all work as for Claude Code. One difference: Rex never shows pi as working. pi marks each
+message on its screen as a shell prompt (OSC 133), and Rex drops a `working` status at every new
+prompt, so a working pi is listed with no state, then `done`. A turn the runner opens (a start,
+Jacob's message, a resurrect) still shows as working and ends at that done. What pi does on its own
+isn't seen: work typed into its tab opens no turn, so its reply isn't posted, and a pi turn is never
+judged stuck `working`. The fix is in the dotfiles' pi extension (`rex.ts`), not here.
+
 ## A stopped agent
 
 When an issue's agent isn't running (its tab closed, Rex restarted without it, its session

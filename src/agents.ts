@@ -20,7 +20,7 @@ export type Profile = { agent: string; model?: string; effort?: string }
 export type AgentRow = {
   block_id: string
   session_id: string
-  state: string
+  state?: string // none when the agent reports none: pi while it works (DEV-98)
   msg?: string
   agent: string
   cwd?: string

@@ -480,6 +480,8 @@ const HANDOFF: [string, string, Record<string, string>] = ["40", "Empty states f
 const CHANGES: [string, string, Record<string, string>] = ["41", "**Changes requested** (review 1 of 2): sent to the worker\n\n- the backlog's empty state is missing (src/ui/app.tsx:900)", { author: "pi", kind: "review", verdict: "changes", round: "1", to: "worker" }]
 const APPROVE: [string, string, Record<string, string>] = ["43", "**Approved** (review 2)\n\nChecked the backlog and the tests.", { author: "pi", kind: "review", verdict: "approve", round: "2", to: "you" }]
 
+// An event's time is `23:01` today and `14 Dec 23:01` before (src/events.ts clock), and these replies are
+// an hour old: the patterns take both, or the tests fail in the hour after midnight.
 test("the thread's events are lines in their own colour: hand-off, verdicts, approval and merge as one (DEV-608)", async () => {
   const made = withThread(
     [
@@ -496,10 +498,10 @@ test("the thread's events are lines in their own colour: hand-off, verdicts, app
   const f = await frame(120, 40, ["j", "j", "j", "/", "4", "return", "return"], made)
   console.log(f)
   expect(f).toMatch(/jacob\s+1h\s*\n\s*Approved\./) // the old one, a message as before
-  expect(f).toMatch(/◑ claude: ready for review · \d\d:\d\d\s*\n\s+▸ summary: Empty states for every view/)
-  expect(f).toMatch(/✕ pi asked for changes \(review 1\) · sent to the worker · \d\d:\d\d\s*\n\s+▸ findings: the backlog's empty state is missing/)
-  expect(f).toMatch(/✓ pi approved \(review 2\) · \d\d:\d\d\s*\n\s+▸ findings: Checked the backlog/)
-  expect(f).toMatch(/✓ you approved · merged into main \(3 commits\) · \d\d:\d\d/)
+  expect(f).toMatch(/◑ claude: ready for review · (?:\d+ \w+ )?\d\d:\d\d\s*\n\s+▸ summary: Empty states for every view/)
+  expect(f).toMatch(/✕ pi asked for changes \(review 1\) · sent to the worker · (?:\d+ \w+ )?\d\d:\d\d\s*\n\s+▸ findings: the backlog's empty state is missing/)
+  expect(f).toMatch(/✓ pi approved \(review 2\) · (?:\d+ \w+ )?\d\d:\d\d\s*\n\s+▸ findings: Checked the backlog/)
+  expect(f).toMatch(/✓ you approved · merged into main \(3 commits\) · (?:\d+ \w+ )?\d\d:\d\d/)
   expect(f.match(/you approved/g)).toHaveLength(1) // the approval and its landing are one line
   expect(f).not.toContain("Changes requested") // the head is the line now, not a message
 })
@@ -527,9 +529,9 @@ test("a failed merge is an error line saying why; the approval before it stays i
   ])
   const f = await frame(120, 30, ["j", "return"], made)
   console.log(f)
-  expect(f).toMatch(/✓ you approved · \d\d:\d\d/)
-  expect(f).toMatch(/✕ didn't merge: the rebase onto main conflicts · \d\d:\d\d/)
-  expect(f).toMatch(/✕ didn't merge: main moved while it was tested · \d\d:\d\d/)
+  expect(f).toMatch(/✓ you approved · (?:\d+ \w+ )?\d\d:\d\d/)
+  expect(f).toMatch(/✕ didn't merge: the rebase onto main conflicts · (?:\d+ \w+ )?\d\d:\d\d/)
+  expect(f).toMatch(/✕ didn't merge: main moved while it was tested · (?:\d+ \w+ )?\d\d:\d\d/)
 })
 
 test("an In Review card shows the reviewer's verdict beside ● you: ✓ pi, ✕ pi 2/2 (DEV-608)", async () => {

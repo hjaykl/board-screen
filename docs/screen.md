@@ -85,7 +85,9 @@ counted by the screen (`columnOf`), never written to the board: the parent's own
 its board task, stay as they were. Its thread's header and the relation lines (`Part of`,
 `Sub-issues`, `Blocked by`, `Blocks`) say the column it is shown in. `<` `>` step a parent from that
 column, and refuse, saying why, a move its card wouldn't show, or Done while a sub-issue is open
-(`parentCantMove`).
+(`parentCantMove`). A parent shown in Done because all its sub-issues are, its own task still open
+(so anything waiting on it still waits), completes with `>` and steps back to In Review with `<`.
+On a Done issue, a parent shown elsewhere included, both say a done issue can't reopen.
 
 A parent label that names no issue, or whose chain leads back to the issue (`parent=111` on DEV-110
 and `parent=110` on DEV-111), counts as none: each is a card of its own.

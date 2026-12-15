@@ -858,6 +858,46 @@ test("< > move a parent visibly, refuse a move that wouldn't show, and Done whil
   expect(back).toContain("DEV-50 follows its sub-issues")
 })
 
+test("< > on a parent shown in Done by its sub-issues: > completes it, < steps it back; a Done parent says it can't reopen (DEV-10063)", async () => {
+  const allDone = () => {
+    const made = filled()
+    made.store.relabel("5", { status: "review" }) // Done: DEV-50 alone
+    made.store.put(old("50", "Parent", { project: "screen", status: "todo" }))
+    made.store.put(old("51", "Kid", { parent: "50", status: "done" }, { task: { state: "completed" } }))
+    return made
+  }
+  let made = allDone()
+  const before = await frame(120, 20, ["b"], made)
+  console.log(before)
+  expect(before).toMatch(/Done\s+1/)
+  await frame(120, 20, ["b", "l", "l", "l", ">"], made)
+  expect(made.store.find("50")!.status).toBe("done")
+  made = allDone()
+  await frame(120, 20, ["b", "l", "l", "l", "<"], made)
+  expect(made.store.find("50")!.status).toBe("review")
+  // A Done parent its open sub-issue shows in Todo: the keys say it can't reopen.
+  made = filled()
+  made.store.relabel("2", { status: "backlog" }) // Todo: DEV-60 alone
+  made.store.put(old("60", "Done parent", { project: "screen", status: "done" }, { task: { state: "completed" } }))
+  made.store.put(old("61", "Open kid", { parent: "60", status: "todo" }))
+  for (const k of [">", "<"]) {
+    const f = await frame(120, 20, ["b", k], made)
+    console.log(f)
+    expect(f).toContain("DEV-60 is done and can't reopen")
+    expect(made.store.find("60")!.status).toBe("done")
+  }
+})
+
+test("a thread names no parent for an issue whose parent label loops (DEV-10063)", async () => {
+  const made = filled()
+  made.store.put(old("110", "Loop one", { project: "screen", status: "todo", parent: "111" }))
+  made.store.put(old("111", "Loop two", { project: "screen", status: "todo", parent: "110" }))
+  const f = await frame(120, 20, ["/", "1", "1", "0", "return", "return"], made)
+  console.log(f)
+  expect(f).toContain("Todo · screen") // its thread is open
+  expect(f).not.toContain("Part of")
+})
+
 test("a sub-issue's thread says the column its parent is shown in (DEV-10063)", async () => {
   const made = filled()
   made.store.put(old("50", "Parent", { project: "screen", status: "todo" }))

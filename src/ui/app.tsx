@@ -184,13 +184,16 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // ---- actions on an issue
 
   // A parent steps from the column it is shown in, which its sub-issues decide (columnOf, DEV-10063).
+  // One shown in Done because they all are, its own task still open, completes with > (anything that
+  // waits on it is waiting on that task) and steps back to In Review with <. A done issue says it
+  // can't reopen, rather than a key that does nothing (a Done parent can show in Todo).
   const move = (i: Issue, dir: 1 | -1) => {
-    const from = i.status === "done" || i.status === "canceled" ? i.status : columnOf(i, kids)
-    const s = nextStatus(from, dir)
-    if (s !== from) return void moveTo(i, s)
-    // < > on a Done card did nothing and said nothing (DEV-10160).
-    if (i.status === "done") setNote({ text: `${i.key} is done and can't reopen: write in its thread, or make a follow-up issue`, bad: true })
-    else if (i.status === "canceled") setNote({ text: `${i.key} is canceled: it moves no further`, bad: true })
+    // < > on a Done card did nothing and said nothing (DEV-10160), a Done parent shown elsewhere too.
+    if (i.status === "done") return setNote({ text: `${i.key} is done and can't reopen: write in its thread, or make a follow-up issue`, bad: true })
+    if (i.status === "canceled") return setNote({ text: `${i.key} is canceled: it moves no further`, bad: true })
+    const from = columnOf(i, kids)
+    const s = from === "done" ? (dir > 0 ? "done" : "review") : nextStatus(from, dir)
+    if (s !== from || from === "done") void moveTo(i, s)
   }
   // Into Done asks first when the issue still waits on others, or its branch has work that isn't
   // on main. Only a yes moves it (and drops what it waits on).

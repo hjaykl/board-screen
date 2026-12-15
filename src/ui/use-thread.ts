@@ -3,7 +3,7 @@
 import type { ScrollBoxRenderable } from "@opentui/core"
 import { useRef, useState } from "react"
 import { threadItems } from "../events"
-import type { Issue } from "../model"
+import { inLoop, type Issue } from "../model"
 import type { Store } from "../store"
 import { MSG } from "./copy"
 import type { Note } from "./home"
@@ -21,7 +21,8 @@ export function useThreadFocus(p: { issue: Issue | null; store: Store; kids: Map
 
   const relations: Relation[] = issue
     ? [
-        ...(issue.parent ? [{ kind: "parent" as const, id: issue.parent }] : []),
+        // A parent label that loops counts as none (DEV-10063).
+        ...(issue.parent && !inLoop(issue, { get: (id) => store.find(id) ?? undefined }) ? [{ kind: "parent" as const, id: issue.parent }] : []),
         ...(p.kids.get(issue.id) ?? []).map((k) => ({ kind: "sub" as const, id: k.id })),
         ...issue.blockedBy.map((id) => ({ kind: "by" as const, id })),
         ...store.dependents(issue.id).map((id) => ({ kind: "blocks" as const, id })),

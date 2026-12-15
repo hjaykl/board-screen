@@ -124,14 +124,14 @@ const resume = JSON.stringify(["claude", "--resume", "c1"])
 test("writing to a Done issue (cleared up: no rex.block) queues its agent's resurrect", async () => {
   const { watcher, actions, issue: done, queued } = doneWorld({ resume })
   expect(watcher.afterDone(done)?.line).toBe("✓ done · writing brings claude back (it stays Done)")
-  expect(await actions.message(done, "merged now do the follow up dotfiles steps", undefined, "/repo")).toBe("resurrected")
+  expect(await actions.message(done, "merged now do the follow up dotfiles steps", "/repo")).toBe("resurrected")
   expect(queued()).toEqual([{ kind: "resurrect", issue: "15", repo: "/repo", cwd: "/repo" }])
 })
 
 test("a Done issue with no conversation, or whose agent moved to a follow-up, only takes the reply", async () => {
   for (const labels of [{}, { resume, followed: "901" }] as Labels[]) {
     const { watcher, actions, issue: done, queued } = doneWorld(labels)
-    expect(await actions.message(done, "thanks", undefined, "/repo")).toBeNull()
+    expect(await actions.message(done, "thanks", "/repo")).toBeNull()
     expect(queued()).toEqual([])
   }
   const moved = doneWorld({ resume, followed: "901" })

@@ -14,7 +14,8 @@
 //   needs DEV-n +DEV-a -DEV-b
 //   cancel DEV-n [--reason …]
 //   reply DEV-n "text"|- [--changes]   as Jacob, as writing in its thread does: on to its agent
-//   send DEV-n "text"          typed into its agent's pane (its /commands), never on the board
+//   send DEV-n "/command"      one of its agent's own /commands, typed into its pane, never on the
+//                              board; words go by reply, which posts them and checks they arrive
 //   assign DEV-n [--profile p]
 //   resurrect DEV-n
 // Every one takes --json. This module never exits or prints: src/issue-main.ts does, so tests run
@@ -31,12 +32,16 @@ import { REPO, REX_BLOCK, STATUS } from "./labels"
 
 /** Jacob's commands, beside the agents' own (ready, thread, follow-up, runner) and `new`, which is the
  *  agent's when it's run in an agent's worktree or pane (src/issue-main.ts). */
-export const JACOB_COMMANDS = ["list", "show", "next", "todo", "new", "edit", "move", "needs", "cancel", "reply", "send", "assign", "resurrect"] as const
+export const JACOB_COMMANDS = ["list", "show", "next", "new", "edit", "move", "needs", "cancel", "reply", "send", "assign", "resurrect"] as const
 export type JacobCommand = (typeof JACOB_COMMANDS)[number]
 export const isJacobCommand = (c: string | undefined): c is JacobCommand => (JACOB_COMMANDS as readonly string[]).includes(c ?? "")
 
 /** Commands that ask Rex whether an issue's agent runs before they act (Eyes, src/actions.ts). */
 export const NEEDS_PANES: readonly JacobCommand[] = ["move", "reply", "send", "assign", "resurrect"]
+
+/** Whether this command lists the agents' panes first: NEEDS_PANES, and `list --waiting`, whose
+ *  questions waiting in a tab only Rex knows. */
+export const needsPanes = (cmd: JacobCommand, args: string[]) => NEEDS_PANES.includes(cmd) || (cmd === "list" && args.includes("--waiting"))
 
 export type Ctx = {
   store: Store
@@ -105,19 +110,25 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     const want = new Set(statuses.map(([, s]) => s!))
     const all = c.store.issues()
     const ids = byId()
-    let shown = all.filter((i) => passes(i, { team: o.opts.team?.toUpperCase() ?? null, project: o.opts.project ?? null, repo: null, query: "" }, i.parent ? ids.get(i.parent) : null))
-    if (want.size) shown = shown.filter((i) => want.has(i.status))
-    else if (!o.on.has("all")) shown = shown.filter((i) => i.status !== "done" && i.status !== "canceled")
+    const shown0 = all.filter((i) => passes(i, { team: o.opts.team?.toUpperCase() ?? null, project: o.opts.project ?? null, repo: null, query: "" }, i.parent ? ids.get(i.parent) : null))
     if (o.on.has("waiting")) {
-      const rows = needsYou(shown)
-      return c.json ? done(`${rows.length} waiting`, { issues: rows.map((r) => ({ ...issueJson(c.store, r.issue), waiting: r.kind, since: r.since })) }) : done(rows.length ? table(c.store, rows.map((r) => r.issue), rows.map((r) => `← ${WAITING[r.kind]}`)) : "nothing waits for you")
+      // Needs you, as Home has it: a Done issue's unread answer and a refused clear-up count too, and
+      // an agent stopped at a question in its tab, which only Rex knows (the panes, listed first).
+      const pool = want.size ? shown0.filter((i) => want.has(i.status)) : shown0
+      const rows = needsYou(pool, c.eyes.blocked())
+      const unsure = c.noPanes ? `couldn't check for questions in agents' tabs (${c.noPanes})` : null
+      if (c.json) return done(`${rows.length} waiting`, { issues: rows.map((r) => ({ ...issueJson(c.store, r.issue), waiting: r.kind, since: r.since, ...(r.msg ? { question: r.msg } : {}) })), ...(unsure ? { unsure } : {}) })
+      const list = rows.length ? table(c.store, rows.map((r) => r.issue), rows.map((r) => `← ${WAITING[r.kind]}${r.msg ? `: ${r.msg}` : ""}`)) : "nothing waits for you"
+      return done(unsure ? `${list}\n(${unsure})` : list)
     }
+    const shown = want.size ? shown0.filter((i) => want.has(i.status)) : o.on.has("all") ? shown0 : shown0.filter((i) => i.status !== "done" && i.status !== "canceled")
     return c.json ? done(`${shown.length} issues`, { issues: shown.map((i) => issueJson(c.store, i)) }) : done(shown.length ? table(c.store, shown) : "no issues")
   }
 
-  if (cmd === "next" || cmd === "todo") {
+  if (cmd === "next") {
     const o = parseOptions(args, ["project", "team"])
     if (typeof o === "string") return usage(o)
+    if (o.words.length) return usage(`next takes options only, not ${o.words[0]}`)
     const ids = byId()
     const next = c.store
       .issues()
@@ -170,6 +181,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     for (const k of o.opts.needs?.split(/[,\s]+/).filter(Boolean) ?? []) {
       const n = find(k)
       if (typeof n === "string") return no(n)
+      if (n.status === "canceled") return no(`not created: ${n.key} is canceled, so it would never complete`)
       needs.push(n.id)
     }
     const whole = body ? `${title}\n\n${body}` : title
@@ -293,7 +305,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     if (b) return b
     const changes = o.on.has("changes")
     if (changes && !hisReview(i)) return no(`${i.key} isn't in your review, so there are no changes to ask for: reply without --changes`)
-    const r = changes ? await c.actions.requestChanges(i, words, words, folder(i)) : await c.actions.message(i, words, words, folder(i))
+    const r = changes ? await c.actions.requestChanges(i, words, folder(i)) : await c.actions.message(i, words, folder(i))
     if (r !== null && typeof r === "object") return no(`not posted to ${i.key}: ${r.refused}`)
     const agent = i.agent ?? "its agent"
     const what =
@@ -313,6 +325,9 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     const [i, rest] = got
     const words = await text(rest)
     if (!words) return usage('send needs what to type: issue send DEV-n "/model opus"')
+    // The runner types a /command in unchecked and opens no turn (src/runner/messages.ts): fine for
+    // the agent's own commands, wrong for words, which the screen always posts and checks arrived.
+    if (!words.startsWith("/")) return usage(`send types one of the agent's own /commands into its pane; to write to ${i.key}'s agent, \`issue reply ${i.key} "…"\` (posted, and checked to arrive)`)
     const b = blind(i, "nothing was sent")
     if (b) return b
     return (await c.actions.command(i, words)) ? done(`sent to ${i.key}'s ${i.agent ?? "agent"}: ${words}`) : no(said(`nothing was sent to ${i.key}`))

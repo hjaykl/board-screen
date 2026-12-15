@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { focus, mySession, hasTab, type AgentRow } from "./agents"
 import { verdictMark } from "./events"
+import { forAgent } from "./field"
 import { answered } from "./leftover"
 import { andList, branchOf, cantMove, hisReview, inLoop, parentBranch, parentCantMove, repoOf, subIssues, type Issue, type Status, type Team } from "./model"
 import { enqueue } from "./requests"
@@ -35,6 +36,8 @@ export type Eyes = {
   choice(issue: Issue): Choice
   /** What to say of an issue just moved or assigned: whether its agent starts now (src/starting.ts). */
   startNote(issue: Issue, moved?: boolean): string
+  /** Issues whose agent waits at a question in its tab, with the question and since when. */
+  blocked(): Map<string, { msg: string; since: string }>
 }
 
 /** What came of one of the actions that say it rather than through Eyes: the line to show, or why
@@ -202,6 +205,11 @@ export class Actions {
   async changeNeeds(issue: Issue, add: string[], remove: string[] = []): Promise<Outcome> {
     if (issue.status === "done" || issue.status === "canceled") return { refused: `${issue.key} is ${issue.status}: what it waits on can't change` }
     const keys = (ids: string[]) => andList(ids.map((n) => this.store.keyOf(n)))
+    // A canceled task never completes: B never offers one, and waiting on it would be for good.
+    const gone = add.filter((n) => !issue.needs.includes(n) && this.store.taskState(n) === "canceled")
+    if (gone.length) return { refused: `${issue.key} can't wait on ${keys(gone)}: ${gone.length === 1 ? "it's" : "they're"} canceled, so ${gone.length === 1 ? "it" : "they"} would never complete` }
+    const never = remove.filter((n) => !issue.needs.includes(n))
+    if (never.length) return { refused: `${issue.key} doesn't wait on ${keys(never)}` }
     const needs = [...issue.needs.filter((n) => !remove.includes(n)), ...add.filter((n) => !issue.needs.includes(n))]
     const why = await this.store.setNeeds(issue.id, needs)
     if (why) return { refused: add.length + remove.length === 1 ? `${issue.key} can't wait on ${keys([...add, ...remove])}: ${why}` : `what ${issue.key} waits on didn't change: ${why}` }
@@ -330,22 +338,24 @@ export class Actions {
     return true
   }
 
-  /** Jacob's message: onto the board, then (by the runner) to the issue's agent if it has one (as
-   *  `agentText` when given: his words plus what his @mentions refer to). Writing during his review
+  /** Jacob's message: onto the board, then (by the runner) to the issue's agent if it has one, as
+   *  forAgent makes it: his words plus what his @mentions refer to, and one starting with / said to be
+   *  his rather than a command. Made here, so the screen and `issue reply` send the same (DEV-334). Writing during his review
    *  is a question: the issue stays In Review, waiting for him (DEV-830); requestChanges() is what
    *  sends it back. Writing to a Done issue resurrects its agent (DEV-828): "resurrected". When the
    *  board doesn't take it, why (`refused`): the agent isn't told and nothing changes. Whatever he writes
    *  takes back an approval of his standing through a fix (src/approval.ts). `repo` is the issue's
    *  repo. */
-  async message(issue: Issue, text: string, agentText = text, repo?: string): Promise<Written> {
+  async message(issue: Issue, text: string, repo?: string): Promise<Written> {
+    const agentText = forAgent(text, this.store.issues())
     return this.write(issue, text, hisReview(issue) ? questionForWorker(agentText) : agentText, false, repo)
   }
 
   /** Jacob asks for changes (x, /changes): his words go on the board and to the same agent, and an
    *  issue in his review goes back to In Progress, its context intact. Elsewhere it's a message. */
-  async requestChanges(issue: Issue, text: string, agentText = text, repo?: string): Promise<Written> {
-    if (!hisReview(issue)) return this.message(issue, text, agentText, repo)
-    return this.write(issue, text, changesForWorker(agentText), true, repo)
+  async requestChanges(issue: Issue, text: string, repo?: string): Promise<Written> {
+    if (!hisReview(issue)) return this.message(issue, text, repo)
+    return this.write(issue, text, changesForWorker(forAgent(text, this.store.issues())), true, repo)
   }
 
   private async write(issue: Issue, text: string, agentText: string, changes: boolean, repo?: string): Promise<Written> {

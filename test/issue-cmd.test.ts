@@ -9,7 +9,7 @@ import { join } from "node:path"
 import { Actions, type Eyes } from "../src/actions"
 import type { AgentRow } from "../src/agents"
 import { asStatus, parseNeeds, parseOptions } from "../src/issue-args"
-import { jacob, type JacobCommand } from "../src/issue-cmd"
+import { isJacobCommand, jacob, needsPanes, type JacobCommand } from "../src/issue-cmd"
 import { pending } from "../src/requests"
 import { Runner } from "../src/runner"
 import { Watcher } from "../src/watch"
@@ -43,7 +43,7 @@ function world(o: { panes?: AgentRow[] | string } = {}) {
   const panes = o.panes ?? [row("block:a")]
   if (typeof panes !== "string") watcher.see(panes)
   const said: string[] = []
-  const eyes: Eyes = { say: (w) => void said.push(w), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, m) => watcher.startNote(i, m) }
+  const eyes: Eyes = { say: (w) => void said.push(w), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, m) => watcher.startNote(i, m), blocked: () => watcher.blocked() }
   const actions = new Actions(store, eyes)
   const run = (cmd: JacobCommand, args: string[] = [], x: { json?: boolean; stdin?: string } = {}) =>
     jacob(cmd, args, { store, actions, eyes, config: CONFIG, said, noPanes: typeof panes === "string" ? panes : null, json: !!x.json, stdin: async () => x.stdin ?? "" })
@@ -72,9 +72,24 @@ test("list: open issues one a line, by status, project (a sub-issue's parent's) 
   expect((await run("list", ["--status", "done"])).out).toStartWith("DEV-14")
   expect((await run("list", ["--all"])).out.split("\n")).toHaveLength(7)
   expect((await run("list", ["--waiting"])).out).toBe("DEV-13  review  -  screen  Reviewed  ← your review")
+  expect(await run("list", ["what"])).toMatchObject({ code: 2 })
   const json = JSON.parse((await run("list", ["--status", "todo"], { json: true })).out)
   expect(json.issues[1]).toMatchObject({ key: "DEV-11", status: "todo", agent: "claude", needs: ["DEV-10"], waitsOn: ["DEV-10"] })
   expect(await run("list", ["--status", "soon"])).toMatchObject({ code: 2, out: expect.stringContaining("not soon") })
+})
+
+test("list --waiting is Home's Needs you: a Done issue's unread answer, a refused clear-up, a question in a tab; unsure without the panes", async () => {
+  const w = world({ panes: [row("block:a", "blocked")] })
+  w.store.relabel("12", { turn: "2026-12-14T11:00:00.000Z" })
+  w.store.put(task("19", { status: "done", back: "yes", waiting: "you", "waiting.at": "2026-12-14T12:00:00.000Z" }, { text: "Answered", task: { state: "completed" } }))
+  w.store.put(task("20", { status: "done", leftover: "its worktree has changes", "leftover.at": "2026-12-14T13:00:00.000Z" }, { text: "Left over", task: { state: "completed" } }))
+  const out = (await w.run("list", ["--waiting"])).out.split("\n")
+  expect(out.map((l) => l.split(" ")[0]).sort()).toEqual(["DEV-12", "DEV-13", "DEV-19", "DEV-20"])
+  expect(out.find((l) => l.startsWith("DEV-12"))).toContain("← a question in its tab")
+  expect(out.find((l) => l.startsWith("DEV-19"))).toContain("← its answer, unread")
+  expect(out.find((l) => l.startsWith("DEV-20"))).toContain("← not cleared up")
+  const blind = world({ panes: "rex: no server" })
+  expect((await blind.run("list", ["--waiting"])).out).toEndWith("(couldn't check for questions in agents' tabs (rex: no server))")
 })
 
 test("next: Todo with nothing open it waits on and no agent yet, oldest first, saying which aren't assigned", async () => {
@@ -82,6 +97,9 @@ test("next: Todo with nothing open it waits on and no agent yet, oldest first, s
   expect((await run("next")).out).toBe(["DEV-10  todo  -  screen  First  unassigned", "DEV-15  todo  -  -       Part of it  unassigned"].join("\n"))
   await store.completeTask("10")
   expect((await run("next")).out.split("\n").map((l) => l.split(" ")[0])).toEqual(["DEV-11", "DEV-15"])
+  // DEV-162's `todo "…"` would make a to-do: not a word `next` takes, nor a command of its own yet.
+  expect(await run("next", ["ask", "X"])).toMatchObject({ code: 2, out: expect.stringContaining("next takes options only") })
+  expect(isJacobCommand("todo")).toBe(false)
 })
 
 test("show: where it is, what it waits on and blocks, its sub-issues and labels, then the thread", async () => {
@@ -166,6 +184,11 @@ test("needs: adds and takes off by key, as B does; a cycle and a done issue are 
   expect(await run("needs", ["DEV-10", "+DEV-11"])).toEqual({ code: 1, out: "DEV-10 can't wait on DEV-11: that would make it wait on itself (a cycle)" })
   expect(await run("needs", ["DEV-14", "+DEV-10"])).toEqual({ code: 1, out: "DEV-14 is done: what it waits on can't change" })
   expect(await run("needs", ["DEV-13", "+DEV-404"])).toEqual({ code: 1, out: "no issue DEV-404 on the board" })
+  expect(await run("needs", ["DEV-13", "-DEV-11"])).toEqual({ code: 1, out: "DEV-13 doesn't wait on DEV-11" })
+  await run("cancel", ["DEV-10"])
+  expect(await run("needs", ["DEV-13", "+DEV-10"])).toEqual({ code: 1, out: "DEV-13 can't wait on DEV-10: it's canceled, so it would never complete" })
+  expect(await run("new", ["X", "--needs", "DEV-10"])).toEqual({ code: 1, out: "not created: DEV-10 is canceled, so it would never complete" })
+  expect([needsPanes("list", ["--waiting"]), needsPanes("list", []), needsPanes("reply", [])]).toEqual([true, false, true])
 })
 
 test("cancel: its task is canceled, what waits on it is named, and a finished one is refused", async () => {
@@ -188,6 +211,14 @@ test("reply is writing in its thread: posted as Jacob, then sent to its running 
   expect(await run("reply", ["DEV-10", "x", "--changes"])).toMatchObject({ code: 1, out: expect.stringContaining("isn't in your review") })
 })
 
+test("reply sends the agent what the screen sends: what its @mentions name, and a leading / said to be Jacob's", async () => {
+  const { run, store, queued } = world()
+  await run("reply", ["DEV-12", "like", "@DEV-16", "did"])
+  await run("reply", ["DEV-12", "/tmp", "is", "full"])
+  expect(queued().map((q) => (q as { text: string }).text)).toEqual(['like @DEV-16 did\n\n(@DEV-16 is the issue "Later", backlog)', "Jacob writes:\n\n/tmp is full"])
+  expect(store.posted.map((p) => p.text)).toEqual(["like @DEV-16 did", "/tmp is full"]) // the board keeps his words
+})
+
 test("reply to an agent whose tab closed says how to bring it back; with no listing of the panes nothing is posted", async () => {
   const closed = world({ panes: [] })
   expect(await closed.run("reply", ["DEV-12", "Still", "there?"])).toEqual({ code: 0, out: "posted to DEV-12's thread, but claude's tab is closed: `issue resurrect DEV-12` resumes its conversation, told this; `issue assign DEV-12` starts a new one" })
@@ -203,6 +234,10 @@ test("send types into its agent's pane through the queue, never on the board; wi
   expect(queued()).toEqual([{ kind: "command", issue: "12", text: "/model opus" }])
   expect(store.posted).toEqual([])
   expect(await run("send", ["DEV-13", "/compact"])).toEqual({ code: 1, out: "DEV-13 has no running agent for /compact" })
+  // Words aren't a command: unchecked and with no turn, they'd be "sent" whether or not they arrived.
+  const words = await run("send", ["DEV-12", "carry", "on"])
+  expect(words).toMatchObject({ code: 2, out: expect.stringContaining('issue reply DEV-12 "…"') })
+  expect(queued()).toHaveLength(1)
   expect(said).toEqual(["DEV-13 has no running agent for /compact"])
 })
 

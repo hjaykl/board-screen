@@ -30,7 +30,7 @@ import { existsSync, rmSync } from "node:fs"
 import { Actions, type Eyes } from "./actions"
 import { loadConfig } from "./config"
 import { parseNew, parseThread } from "./issue-args"
-import { isJacobCommand, jacob, NEEDS_PANES, USAGE_JACOB, type JacobCommand } from "./issue-cmd"
+import { isJacobCommand, jacob, needsPanes, USAGE_JACOB, type JacobCommand } from "./issue-cmd"
 import { REVIEW_BLOCK, REX_BLOCK } from "./labels"
 import { enqueue, readDown, runnerPid, takeAnswer, type Request } from "./requests"
 import { ensureRunner, restartRunner, RUNNER_SESSION, waitForRex } from "./start"
@@ -92,11 +92,11 @@ async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnTyp
   const said: string[] = []
   const watcher = new Watcher(store)
   let noPanes: string | null = null
-  if (NEEDS_PANES.includes(c)) {
+  if (needsPanes(c, args)) {
     await watcher.look()
     noPanes = watcher.error
   }
-  const eyes: Eyes = { say: (why) => void said.push(why), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, moved) => watcher.startNote(i, moved) }
+  const eyes: Eyes = { say: (why) => void said.push(why), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, moved) => watcher.startNote(i, moved), blocked: () => watcher.blocked() }
   const r = await jacob(c, args.filter((a) => a !== "--json"), { store, actions: new Actions(store, eyes), eyes, config, said, noPanes, json, stdin: () => Bun.stdin.text() })
   store.stop()
   if (r.code === 0) console.log(r.out)

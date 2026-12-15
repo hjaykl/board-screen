@@ -22,7 +22,7 @@ import type { Store } from "../store"
 import { noSubIssue, type Actions } from "../actions"
 import type { Watcher } from "../watch"
 import { BOLD, fit, t, wrap } from "./theme"
-import { command, forAgent, tooLong } from "../field"
+import { command, tooLong } from "../field"
 import { whyOf } from "../writes"
 import { useField } from "./field"
 import { HEAD, MSG, TITLE, copiedNote, copyText, selectionText } from "./copy"
@@ -373,7 +373,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     const was = hisReview(i)
     busy.current = true
     setNote({ text: "sending" })
-    const r = await (asked ? actions.requestChanges(i, text, forAgent(text, issues), cwdFor(i)) : actions.message(i, text, forAgent(text, issues), cwdFor(i))).finally(() => (busy.current = false))
+    const r = await (asked ? actions.requestChanges(i, text, cwdFor(i)) : actions.message(i, text, cwdFor(i))).finally(() => (busy.current = false))
     if (r !== null && typeof r === "object") {
       const kept = field.current?.plainText.startsWith(raw)
       return setNote({ text: `not sent to ${i.key}: ${r.refused}${kept ? "" : " · ↑ in the field brings it back"}`, bad: true })

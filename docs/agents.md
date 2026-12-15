@@ -227,23 +227,23 @@ through the screen's own `Actions` (`src/actions.ts`), so it is the same change 
 
 | Command | Is the screen's |
 | --- | --- |
-| `issue list [--status todo,review] [--project p] [--team DEV] [--waiting] [--all]` | the board (open issues unless `--status` or `--all`); `--waiting` is Needs you |
+| `issue list [--status todo,review] [--project p] [--team DEV] [--waiting] [--all]` | the board (open issues unless `--status` or `--all`); `--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up and an agent's question in its tab included (it says so when Rex can't be asked) |
 | `issue show DEV-n` | the thread, with where it is, what it waits on and blocks, its sub-issues and labels |
 | `issue next [--project p]` | Todo with nothing open it waits on and no agent yet, oldest first: the order the runner starts them |
 | `issue new "title" [--body …\|-] [--status backlog\|todo] [--project p] [--team DEV] [--parent DEV-n] [--repo r] [--needs DEV-a,DEV-b]` | `c` (`C` with `--parent`); Backlog unless `--status todo` |
 | `issue edit DEV-n [--title …] [--body …\|-] [--project p\|none] [--repo r\|none] [--parent DEV-n\|none]` | (no key yet) |
 | `issue move DEV-n <status> [--yes]` | `< >` and `/move`: into Done it asks what the screen asks (it still waits on others, its branch has commits not on main) and `--yes` answers yes, dropping those needs; then the runner completes its task and clears up |
-| `issue needs DEV-n +DEV-a -DEV-b` | `B` |
+| `issue needs DEV-n +DEV-a -DEV-b` | `B`; a canceled blocker is refused, as B never offers one |
 | `issue cancel DEV-n [--reason …]` | (no key yet): its task is canceled; what waits on it keeps waiting; the runner closes its tab |
-| `issue reply DEV-n "text"\|- [--changes]` | writing in its thread, as Jacob: posted, then sent to its agent if it runs, or bringing back a Done issue's; `--changes` is `x` |
-| `issue send DEV-n "/model opus"` | an agent's own `/command`: typed into its pane by the runner, never posted |
+| `issue reply DEV-n "text"\|- [--changes]` | writing in its thread, as Jacob: posted, then sent to its agent if it runs (what its @mentions name, and "Jacob writes:" before a leading `/`, as the screen sends it), or bringing back a Done issue's; `--changes` is `x` |
+| `issue send DEV-n "/model opus"` | an agent's own `/command`: typed into its pane by the runner, never posted. Only a `/command`: words are `issue reply`, which is posted and checked to arrive |
 | `issue assign DEV-n [--profile p]` | `A` (the config's default profile when none is named) |
 | `issue resurrect DEV-n` | `r` on a stopped agent; one that runs is left as it is (the screen would bring its tab into view) |
 
 Each takes `--json` (`{"ok": true, "text": …}`, with the issues where it reads them, or `{"ok":
 false, "error": …}`). A refusal goes to stderr with exit 1, a usage error exit 2. What touches an
 agent (a message, a start, Done's clear-up) waits in the queue for the runner, which `issue` says
-when none runs. `move`, `reply`, `send`, `assign` and `resurrect` list the agents' panes first, as
+when none runs. `move`, `reply`, `send`, `assign`, `resurrect` and `list --waiting` list the agents' panes first, as
 the screen does every second, and refuse rather than guess when Rex doesn't answer.
 
 These read and write the board as Jacob, with the screen's credentials: `bin/issue` finds them as

@@ -63,10 +63,9 @@ skipped, and past the last one that's on the issue lands. The card's mark says w
 (`⠹ reviewing` or `◇ reviewer`, `● you`, `◇ PR`).
 
 Where it lands is the project's other setting, **pull requests** on or off (`prs=on` on its root;
-off when unset, DEV-12608). Off, it lands on main, below. On, approved work goes to a pull request
-instead (`review=pr`, the mark `◇ PR`, out of Needs you), once the leak check passes
-([The board stays private](#the-board-stays-private)); nothing opens the pull request yet
-(DEV-188), so the issue waits there and its thread says so. With pull requests on, an issue's work
+off when unset, DEV-12608). Off, it lands on main, below. On, approved work goes to a draft pull
+request instead (`review=pr`, the mark `◇ PR`, out of Needs you): [Opening the pull
+request](#opening-the-pull-request). With pull requests on, an issue's work
 is compared with `origin/main` (the remote's main as last fetched), not local main, which only
 moves when one of the board's own PRs merges (DEV-12755): the reviewer's diff, `gd`, the diff's
 size, its commit count, the commits Done asks about and a finished blocker's commits in the next
@@ -82,15 +81,14 @@ parent's branch, or with `origin/main`, fetched first, when its parent has no br
 - both off: a hand-off lands and goes straight to Done (`Not reviewed … and merged`), or, with pull
   requests on, straight to its pull request.
 
-Until the PR flow is built, the names from before DEV-12608 read as the new: `review.team` on a
-project's root as `prs`, and `review=team` on an issue as `review=pr`. Nothing in flight changes.
+The names from before DEV-12608 still read as the new: `review.team` on a project's root as `prs`,
+and `review=team` on an issue as `review=pr`.
 
 Landing without Jacob waits while the worker is still in a turn (the one it handed off in), so its
 reply is posted before Done closes its tab and nothing is committed while the branch lands
 (`review=handoff`, `◌ to merge`); it lands when that turn ends, or when its tab closes.
-Going to a pull request doesn't wait: a worker that handed off mid-turn is at `review=pr` at
-once, and when that turn ends its reply is posted and it stays there, not waiting for Jacob
-(DEV-12775).
+Going to a pull request waits the same way (`review=handoff`, `review.by`), since its worker then
+writes the PR's description in a turn of its own; it never waits for Jacob meanwhile (DEV-12775).
 
 Only an approval moves past the reviewer: changes after its last round, no clear verdict, or a
 reviewer that can't start still come to Jacob, as does a landing that fails for reasons that aren't
@@ -145,9 +143,8 @@ The thread's review line says so: `a approve · x request changes · gd diff · 
   anyway?`), since Done can't be taken back. Work already on main that no reviewer objected to goes
   to Done without asking.
 
-  Where pull requests are on, `a` gives it to its pull request instead (`review=pr`, `◇ PR`, out
-  of Needs you), once the leak check passes ([below](#the-board-stays-private)); opening the pull
-  request is DEV-188's.
+  Where pull requests are on, `a` opens a draft pull request instead
+  ([below](#opening-the-pull-request)).
 
 ### An approval stands through a fix
 
@@ -158,8 +155,8 @@ any hand-off is, from review 1, the reviewer told what failed and to check the f
 that only rebases the approved commits after a conflict gets a lighter review, or none
 ([below](#after-a-rebase)). When it
 approves, the branch lands straight away, never waiting in Jacob's review: `Your approval from 15 Dec
-10:02 stands and the reviewer passed the fix: merged`. With pull requests on by then, it goes to
-its pull request instead. The needs he said to drop when he approved are dropped when it lands.
+10:02 stands and the reviewer passed the fix: merged`. With pull requests on by then, its pull
+request is opened instead, the worker writing its description first. The needs he said to drop when he approved are dropped when it lands.
 
 The thread's state line says `✓ your approval stands (10:02)` and the card carries a dim `✓ you`
 for as long as it does. It ends, and the issue waits in his review for another `a`, when:
@@ -224,6 +221,52 @@ its fix is reviewed in full.
 `>` still moves an issue to Done without merging (asking first when its branch has unmerged
 commits).
 
+## Opening the pull request
+
+With pull requests on (`prs=on`), Jacob's `a`, or the reviewer's approval where his review is off,
+opens a **draft** pull request on GitHub rather than landing (DEV-12682, `src/runner/pr.ts`;
+`docs/proposals/pr-stage.md`, "Opening it"). The runner never fast-forwards or pushes main in such a
+project. A sub-issue still lands locally on its parent's branch when that exists, as with pull
+requests off; it reaches the PR with its parent. One whose parent has no branch is opened as any
+issue is.
+
+1. **The leak check of its commits**, before anything is asked of the worker: a hit goes back to it
+   ([below](#the-board-stays-private)).
+2. **The description.** The worker is asked, in a turn of its own, to write the PR's description for
+   the team: what changed and why, how it was tested, following the repo's
+   `.github/pull_request_template.md` (or wherever GitHub would find one) if there is one, without
+   the board's keys or links, to `board-pr.md` in its worktree's git folder (`git rev-parse
+   --absolute-git-dir`: never committed). That turn is marked (`pr.text`, its `turn.at`), so its
+   answer is posted but isn't a hand-off, more work, or a reply waiting for Jacob; the issue is
+   `review=pr` meanwhile. A worker mid-turn (the turn it handed off in, a reviewer's approval note)
+   is asked once that turn ends (`review=handoff`). With no worker running nobody can write it: it's
+   Jacob's review, saying so. A second `a` meanwhile is the same approval; a message from him
+   meanwhile opens a turn of its own, and the PR isn't opened: it's his review again.
+3. **As a landing, up to the fast-forward, against the remote**, once that turn ends, under
+   `merge=running` (one at a time per repo): fetch origin, rebase the branch onto `origin/main` in its
+   worktree, the project's tests, then the leak check again (the rebased commits) and of the PR's
+   title and body. A conflict, failing tests or uncommitted work go back to the worker as a failed
+   landing does, his approval standing; a description that names the board is asked for again with
+   what named it, at most twice, then it's his; a title that does (the issue's own) is his to rename.
+4. **The push**: `git push --force-with-lease=refs/heads/<branch>:<pr.head> origin <sha>:refs/heads/<branch>`,
+   the lease naming what the runner pushed last (none the first time: the branch mustn't be there),
+   never a plain lease, which a fetch fools. A branch already at that commit isn't pushed again (a
+   runner stopped after pushing). Refused (someone else pushed) is Jacob's, never a forced push.
+   `pr.head` is written as soon as it's pushed.
+5. **Find or open**: `gh pr list --head <branch> --state all` first, so a runner stopped between
+   opening and labelling finds its open PR rather than opening a second; else `gh pr create --draft
+   --base main`. Title: `ENG-482 <title>` with a `linear` label, else the title; body: the worker's
+   text, then `Closes ENG-482` and each Done sub-issue's Linear key, when there are any. gh failing
+   is Jacob's (the branch is pushed; `a` again finds what's there).
+6. **Labels and event**: `review=pr`, `pr=<n>`, `pr.state=draft`, `pr.head=<sha>`, his approval's
+   labels gone; the event `◇ draft PR #14 opened · 3 commits`, the address folded under it
+   (`kind=pr`, keyed `pr:<issue>:<n>`).
+
+A failure's note says `**Approved, but it can't go to a pull request**: …`. A restart that cuts off
+step 3–6 is Jacob's review again (`a` again: the push and the PR already made are found, not made
+twice). What follows the draft (marking it ready, GitHub's checks and reviews, merged) is the PR
+poll's (DEV-12691).
+
 ## The board stays private
 
 Jacob: the board is internal only, his own organising tool (DEV-12676, from
@@ -258,9 +301,9 @@ its PR stage, whose agents commit all the same and where `push=true` pushes main
   parent's are checked when the parent's work goes). What local main has that the remote hasn't
   would be pushed with the branch, but isn't the worker's to fix: a leak there is Jacob's, in his
   review.
-- **When it runs**: before approved work goes to its pull request (`toPrChecked`,
-  `src/runner/landing.ts`), from `a` or the reviewer's approval; the PR flow (DEV-12682) will run it
-  before every push. With pull requests off, in a repo the config calls private, before `push=true`'s
+- **When it runs**: before approved work goes to its pull request, from `a` or the reviewer's
+  approval, and again before the push, on the rebased commits and the PR's title and body
+  (`src/runner/pr.ts`, [Opening the pull request](#opening-the-pull-request)). With pull requests off, in a repo the config calls private, before `push=true`'s
   push of main (`pushLeaks` in `src/land.ts`, DEV-12806): after the rebase and before the tests,
   every commit the push would send that the remote's main hasn't, the rebased branch's the worker's,
   the rest of local main's Jacob's (as below); a branch its agent already merged into main is all

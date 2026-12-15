@@ -13,10 +13,11 @@ import { leakList, leakSummary, shownLeaks, type Leak, type LeakRules } from "./
 import { keptOutside, type Commit, type Pair, type RebaseFacts } from "./rebase"
 import * as worktrees from "./worktrees"
 
-export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push" | "leak" | "inherited"
+export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push" | "leak" | "inherited" | "github"
 
 /** Why an issue didn't land: which step, in a sentence, and the output that says more (the test
- *  run's, a rebase's conflicts). `base`: for a leak, where the branch's own commits start.
+ *  run's, a rebase's conflicts). `base`: for a leak, where the branch's own commits start; for a
+ *  rebase or tests, what it was rebased onto (main, a parent's branch, origin/main).
  *  `approved`: for a rebase that conflicted, the branch's commit and the commit of its base it was
  *  cut from, so the worker's rebase can be compared with what was approved (DEV-14231). */
 export class LandError extends Error {
@@ -122,7 +123,7 @@ export function testCommand(dir: string): string | null {
  *  is checked first (pushLeaks), after the rebase and before the tests. Throws a LandError
  *  when anything stops it, with nothing landed. A rebase that conflicts is undone; one that
  *  worked stays on the branch when the tests then fail (they failed on top of main). */
-export async function land(o: { repo: string; branch: string; push: boolean; leaks?: LeakRules | null; test?: string | null; testTimeout?: number; slots?: { dir: string; n: number }; remote?: string; root?: string; parent?: string | null }): Promise<Landed> {
+export async function land(o: { repo: string; branch: string; push: boolean; leaks?: LeakRules | null; test?: string | null; testTimeout?: number; slots?: { dir: string; n: number }; remote?: string; root?: string; parent?: string | null; main?: boolean }): Promise<Landed> {
   const { repo, branch } = o
   const remote = o.remote ?? "origin"
   if ((await git(repo, "rev-parse", "--show-toplevel")).code !== 0) throw new LandError("repo", `${repo} isn't a git repo`)
@@ -131,6 +132,9 @@ export async function land(o: { repo: string; branch: string; push: boolean; lea
   const onParent = !!o.parent && (await git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${o.parent}`)).code === 0
   const base = onParent ? o.parent! : await worktrees.mainBranch(repo)
   if (!base) throw new LandError("repo", `${repo} has no main (or master) branch`)
+  // With pull requests on (main: false), only a sub-issue lands here, on its parent's branch: main
+  // is the team's, and moves only when a PR merges (DEV-12682).
+  if (!onParent && o.main === false) throw new LandError("main", `pull requests are on for this project, so nothing lands on ${base}${o.parent ? `, and its parent's branch ${o.parent} isn't there` : ""}`)
   const push = o.push && !onParent
   if (base === branch) throw new LandError("repo", `${branch} is the main branch itself`)
   // Already landed locally (its agent merged it but may not have pushed): main still goes to the
@@ -155,32 +159,17 @@ export async function land(o: { repo: string; branch: string; push: boolean; lea
 
   const was = await must("repo", `couldn't read ${base}`, git(repo, "rev-parse", `refs/heads/${base}`))
 
-  // Rebase onto main. One that conflicts is undone, so the worktree is as the agent left it.
-  const rb = await git(dir, "-c", "core.editor=true", "rebase", base)
-  if (rb.code !== 0) {
-    const conflicts = (await git(dir, "diff", "--name-only", "--diff-filter=U")).out
-    await git(dir, "rebase", "--abort")
+  await rebase(dir, branch, base, async () => {
     const fork = (await git(repo, "merge-base", from, was)).out
-    throw new LandError("rebase", `${branch} doesn't rebase cleanly onto ${base}${conflicts ? `: conflicts in ${conflicts.split("\n").join(", ")}` : ""}`, rb.out, null, fork ? { head: from, base: fork } : null)
-  }
+    return fork ? { head: from, base: fork } : null
+  })
   const to = await must("repo", `couldn't read ${branch}`, git(dir, "rev-parse", "HEAD"))
   const commits = Number(await must("repo", "couldn't count commits", git(repo, "rev-list", "--count", `${was}..${to}`)))
   // Its commits were on base under other hashes (cherry-picked, rebased there): the rebase dropped them.
   if (commits === 0) return { base, from, to, was, commits, test: null, pushed: await pushAlready(was), already: true }
   if (push && o.leaks) await pushLeaks(repo, o.leaks, remote, base, was, to)
 
-  // The tests, in the worktree, with the runner's own bun on the PATH (a fresh worktree has none),
-  // and without the runner's board address and secret: a test never reaches the real board.
-  const test = o.test === "none" ? null : (o.test ?? testCommand(dir))
-  if (test) {
-    // TEST_SLOT_HELD: a test script that goes through bin/test-slot itself (board-screen's) runs in
-    // this slot, not waiting for a second. Board-screen's is cached too (bin/cached, DEV-14204): on
-    // code that already passed, a landing where main hasn't moved, it replays that pass.
-    const env = withoutBoard({ ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, CI: "1", ...(o.slots ? { TEST_SLOT_HELD: "1" } : {}) })
-    const release = o.slots ? await take({ ...o.slots, label: "landing", first: true, poll: 200 }) : () => {}
-    const r = await run("sh", ["-c", test], dir, { timeout: o.testTimeout ?? 15 * 60000, env }).finally(release)
-    if (r.code !== 0) throw new LandError("tests", `the tests failed on ${branch} rebased onto ${base} (\`${test}\`)`, r.out)
-  }
+  const test = await runTests(dir, branch, base, o)
 
   // Main may have moved while the tests ran: then this isn't a fast-forward any more.
   const now = await must("repo", `couldn't read ${base}`, git(repo, "rev-parse", `refs/heads/${base}`))
@@ -201,6 +190,91 @@ export async function land(o: { repo: string; branch: string; push: boolean; lea
   if (at) await must("main", `couldn't fast-forward ${base} in ${at.path}${push ? ` (it is pushed to ${remote}: pull it there by hand)` : ""}`, git(at.path, "merge", "--ff-only", "--quiet", to))
   else await must("main", `couldn't move ${base}`, git(repo, "update-ref", `refs/heads/${base}`, to, was))
   return { base, from, to, was, commits, test, pushed: push, already: false }
+}
+
+/** Rebases the branch checked out in `dir` onto `onto`. One that conflicts is undone, so the
+ *  worktree is as the agent left it, and throws step `rebase` naming the files, with `approved()`:
+ *  what was approved, for a landing's lighter review of the worker's rebase (DEV-14231). */
+async function rebase(dir: string, branch: string, onto: string, approved: () => Promise<{ head: string; base: string } | null> = async () => null): Promise<void> {
+  const rb = await git(dir, "-c", "core.editor=true", "rebase", onto)
+  if (rb.code === 0) return
+  const conflicts = (await git(dir, "diff", "--name-only", "--diff-filter=U")).out
+  await git(dir, "rebase", "--abort")
+  throw new LandError("rebase", `${branch} doesn't rebase cleanly onto ${onto}${conflicts ? `: conflicts in ${conflicts.split("\n").join(", ")}` : ""}`, rb.out, onto, await approved())
+}
+
+/** The project's tests in `dir` (`test`, else what testCommand finds; "none" for none), with the
+ *  runner's own bun on the PATH (a fresh worktree has none), and without the runner's board address
+ *  and secret: a test never reaches the real board. They take one of the machine's test slots
+ *  (`slots`), ahead of anyone waiting (DEV-13285). The command that passed, or null for none; throws
+ *  step `tests` when they fail. */
+async function runTests(dir: string, branch: string, onto: string, o: { test?: string | null; testTimeout?: number; slots?: { dir: string; n: number } }): Promise<string | null> {
+  const test = o.test === "none" ? null : (o.test ?? testCommand(dir))
+  if (!test) return null
+  // TEST_SLOT_HELD: a test script that goes through bin/test-slot itself (board-screen's) runs in
+  // this slot, not waiting for a second. Board-screen's is cached too (bin/cached, DEV-14204): on
+  // code that already passed, a landing where main hasn't moved, it replays that pass.
+  const env = withoutBoard({ ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, CI: "1", ...(o.slots ? { TEST_SLOT_HELD: "1" } : {}) })
+  const release = o.slots ? await take({ ...o.slots, label: "landing", first: true, poll: 200 }) : () => {}
+  const r = await run("sh", ["-c", test], dir, { timeout: o.testTimeout ?? 15 * 60000, env }).finally(release)
+  if (r.code !== 0) throw new LandError("tests", `the tests failed on ${branch} rebased onto ${onto} (\`${test}\`)`, r.out, onto)
+  return test
+}
+
+/** What preparing a pull request found: the remote's main branch it goes onto (`base`, as GitHub
+ *  names it, and `onto`, as git does: origin/main), the branch's head once rebased, how many commits
+ *  it has that the remote's main hasn't, and the test command that passed (null for none). */
+export type Prepared = { base: string; onto: string; head: string; commits: number; test: string | null }
+
+/** A landing up to the fast-forward, against the remote (DEV-12682): with pull requests on, what
+ *  Jacob's approval does before the branch is pushed. Fetch origin, rebase the branch onto the
+ *  remote's main in its worktree, run the tests. Nothing is pushed and no main moves. Throws a
+ *  LandError as land() does: `rebase`, `tests` and `dirty` are the worker's to fix; `push` when
+ *  origin can't be fetched; `repo` when git can't say, or the branch has nothing to send. */
+export async function preparePr(o: { repo: string; branch: string; test?: string | null; testTimeout?: number; slots?: { dir: string; n: number }; root?: string }): Promise<Prepared> {
+  const { repo, branch } = o
+  if ((await git(repo, "rev-parse", "--show-toplevel")).code !== 0) throw new LandError("repo", `${repo} isn't a git repo`)
+  await must("repo", `there's no branch ${branch}`, git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`))
+  try {
+    await worktrees.fetchOrigin(repo)
+  } catch (err) {
+    throw new LandError("push", `couldn't fetch origin: ${(err as Error).message}`)
+  }
+  const onto = await worktrees.remoteMain(repo)
+  if (!onto) throw new LandError("repo", `origin has no main (or master) branch`)
+  const base = onto.replace(/^origin\//, "")
+  if (base === branch) throw new LandError("repo", `${branch} is the main branch itself`)
+  const wt = await worktrees.ensure(repo, branch, null, o.root)
+  if (!wt) throw new LandError("repo", `${repo} isn't a git repo`)
+  const dir = wt.path
+  if (await must("dirty", "couldn't read its worktree", git(dir, "status", "--porcelain"))) throw new LandError("dirty", `${dir} has uncommitted changes: commit them (or drop them) first`)
+  await rebase(dir, branch, onto)
+  const head = await must("repo", `couldn't read ${branch}`, git(dir, "rev-parse", "HEAD"))
+  const commits = Number(await must("repo", "couldn't count commits", git(repo, "rev-list", "--count", `${onto}..${head}`)))
+  if (commits === 0) throw new LandError("repo", `${branch} has nothing that isn't on ${onto} already, so there's no pull request to open`)
+  const test = await runTests(dir, branch, onto, o)
+  return { base, onto, head, commits, test }
+}
+
+/** Pushes `head` to the branch `branch` on origin, with a lease that names what the runner pushed
+ *  there last (`lease`, its label pr.head; null: nothing, so the branch must not be there yet). An
+ *  explicit lease, never a plain one: a fetch moves the remote-tracking ref, and a plain lease then
+ *  passes over someone else's push (tried on the sandbox, DEV-12564). Already there at `head` (a
+ *  runner stopped after pushing, before it labelled): nothing to push. Throws step `push` when the
+ *  push is refused, someone else having pushed among the reasons. */
+export async function pushBranch(o: { repo: string; branch: string; head: string; lease: string | null }): Promise<"pushed" | "already"> {
+  const { repo, branch } = o
+  const ref = `refs/heads/${branch}`
+  const env = { ...withoutBoard(process.env), GIT_TERMINAL_PROMPT: "0" }
+  const there = await run("git", ["ls-remote", "origin", ref], repo, { timeout: 30000, env })
+  if (there.code !== 0) throw new LandError("push", `couldn't reach origin: ${lastLine(there.out)}`, there.out)
+  const at = there.out.split(/\s/)[0] ?? ""
+  if (at === o.head) return "already"
+  const r = await run("git", ["push", "--porcelain", `--force-with-lease=${ref}:${o.lease ?? ""}`, "origin", `${o.head}:${ref}`], repo, { timeout: 120000, env })
+  if (r.code === 0) return "pushed"
+  const stale = /stale info|fetch first|rejected/i.test(r.out)
+  const why = stale && at ? (o.lease ? `${branch} on origin isn't what the runner pushed last (${o.lease.slice(0, 7)}): someone else pushed to it (it's at ${at.slice(0, 7)})` : `${branch} is on origin already (at ${at.slice(0, 7)}), and the runner didn't push it`) : `couldn't push ${branch} to origin: ${lastLine(r.out)}`
+  throw new LandError("push", why, r.out)
 }
 
 /** The leak check (DEV-12676, src/leak.ts), before what would be pushed is pushed, in a project with

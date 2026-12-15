@@ -390,9 +390,12 @@ test("with pull requests turned on meanwhile, the passed fix goes to its pull re
   resolve()
   await b.handOff()
   await b.verdict("VERDICT: approve")
-  expect(b.labels).toMatchObject({ status: "review", review: "pr" })
+  // Its worker writes the PR's description (DEV-12682), his approval standing until it's opened.
+  expect(b.labels).toMatchObject({ status: "review", review: "pr", "review.by": "jacob" })
+  expect(b.labels["pr.text"]).toBeDefined()
   expect(b.labels.waiting).toBeUndefined()
-  expect(b.approvals()).toEqual([])
+  expect(b.approvals()).toEqual(["approved", "approved.at", "approved.fails", "approved.head", "approved.base"])
+  expect(b.sent.at(-1)).toContain("write the pull request's description")
 }, GIT_TIMEOUT)
 
 // ---- DEV-10407: a second hand-off of reviewed work, and the answer to an approval note

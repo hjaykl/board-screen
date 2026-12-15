@@ -8,7 +8,7 @@ import { dated } from "./events"
 import type { HookRun } from "./hooks"
 import { tail, type LandError, type Landed } from "./land"
 import { privateRule, type Private } from "./leak"
-import { ALREADY, AUTHOR, BY, COMMITS, INTO, KIND, KINDS, PUSHED, STANDS } from "./labels"
+import { ALREADY, AUTHOR, BY, COMMITS, INTO, KIND, KINDS, PR, PR_EVENT, PR_URL, PUSHED, STANDS } from "./labels"
 
 /** Who let it land: Jacob (`a`), the reviewer (his review off), or no one (every stage off). Jacob's
  *  approval from before a fix the reviewer passed (src/approval.ts) is the time he gave it. */
@@ -62,9 +62,9 @@ export function afterNotLanded(then: "stands" | "too-often" | "none", agent: str
 /** What the worker is told when Jacob's approval didn't land because of its branch. `onto`: the
  *  branch it was landing on (main, or a sub-issue's parent's); `stands`: whether his approval stands
  *  through the fix, so the reviewer's is all it needs. `light`: a rebase alone gets a lighter review
- *  (DEV-14231), so it is told to hand off only the rebase. A leak (DEV-12676) stops it before its pull
- *  request (`pr`), or before push=true's push of main (DEV-12806): nothing was pushed, and the note
- *  names what to change. Where the repo is a team's (`priv`), the rule again, since it asks for
+ *  (DEV-14231), so it is told to hand off only the rebase. `pr`: it was on its way to a pull request
+ *  (DEV-12682), so nothing was pushed, a leak (DEV-12676) or anything else; a leak otherwise stops
+ *  push=true's push of main (DEV-12806). The note names what to change. Where the repo is a team's (`priv`), the rule again, since it asks for
  *  commits. */
 export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string, stands = false, priv: Private | null = null, pr = true, light = false): string {
   const leak = e.step === "leak"
@@ -77,15 +77,66 @@ export function notLandedForWorker(key: string, branch: string, onto: string, e:
           ? `Take the board out of each, in the commit that brought it: every commit on ${branch} is pushed, so a commit on top that removes it isn't enough. Fix each line or file name in the commit that added it (\`git commit --fixup <commit>\`, then \`GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash ${onto}\`), reword the messages, or squash the branch into commits with clean messages, until no commit's message, line or file name names the board, its keys, its name or its links.`
           : "Commit (or drop) your uncommitted changes."
   return [
-    leak ? `Jacob approved your work on ${key}, but it can't ${pr ? "go to a pull request" : `be pushed to the team's ${onto}`}: ${e.message}. Nothing was pushed.` : `Jacob approved your work on ${key}, but it didn't merge: ${e.message}. Nothing landed on ${onto}.`,
+    pr
+      ? `Jacob approved your work on ${key}, but it can't go to a pull request: ${e.message}. Nothing was pushed.`
+      : leak
+        ? `Jacob approved your work on ${key}, but it can't be pushed to the team's ${onto}: ${e.message}. Nothing was pushed.`
+        : `Jacob approved your work on ${key}, but it didn't merge: ${e.message}. Nothing landed on ${onto}.`,
     e.output ? `${leak ? "What names it:" : "The output:"}\n\n${tail(e.output)}` : "",
     fix,
     priv ? privateRule(priv.keys, priv.linear) : "",
     light
       ? `Hand off only the rebase, with no new work: keep the approved commits as they are apart from resolving the conflicts (no commit added, dropped or squashed, nothing else changed). Then the reviewer reads only what the rebase changed, and when the patches come out the same as approved it lands with no review at all; anything more gets a full review again.`
       : "",
-    `Then commit and hand off again with \`${cli} ready "what you changed"\`: ${light ? `the reviewer reads what the rebase changed, and when it passes it merges${stands ? " (Jacob's approval stands)" : ""}.` : stands ? `the reviewer reads the fix, and when it passes it ${leak && pr ? "goes on to its pull request" : "merges"} (Jacob's approval stands). Change only what the fix needs.` : "it goes through review again."}`,
+    `Then commit and hand off again with \`${cli} ready "what you changed"\`: ${light ? `the reviewer reads what the rebase changed, and when it passes it merges${stands ? " (Jacob's approval stands)" : ""}.` : stands ? `the reviewer reads the fix, and when it passes it ${pr ? "goes on to its pull request" : "merges"} (Jacob's approval stands). Change only what the fix needs.` : "it goes through review again."}`,
   ]
     .filter(Boolean)
     .join("\n\n")
+}
+
+// ---- a pull request (DEV-12682), with pull requests on
+
+/** What the worker is told when its work is approved in a project with pull requests on: write the
+ *  pull request's description, for the team, to `file` (in its worktree's git folder, so never
+ *  committed). One turn, marked so its answer isn't taken as more work or a hand-off (label pr.text).
+ *  `title`: the PR's title, which the runner sets; `template`: the repo's pull request template, when
+ *  it has one; `closes`: the Linear keys the runner adds a `Closes` line for; `leaked`: what named
+ *  the board in the description it wrote last time, when this asks again. */
+export function prTextForWorker(o: { file: string; title: string; template: string | null; closes: string[]; priv: Private; leaked?: string | null }): string {
+  return [
+    o.leaked
+      ? `The description you wrote for this work's pull request names the board, so it wasn't opened: ${o.leaked}. Write it again, without that.`
+      : "Jacob approved your work on this issue. Before the runner opens its pull request (a draft, on GitHub), write the pull request's description.",
+    "Write it for the team that will review it, who know nothing of this board or its issue: what changed and why, and how it was tested. Plain Markdown, as short as it can be while saying that.",
+    o.template ? `The repo has a pull request template, \`${o.template}\`: follow it, filling in its sections (leave out any that don't apply).` : "",
+    `The runner sets the title (\`${o.title}\`)${o.closes.length ? ` and adds \`Closes ${o.closes.join(", ")}\` at the end` : ""}: write only the body, without a title line.`,
+    privateRule(o.priv.keys, o.priv.linear),
+    `Write it to \`${o.file}\` (in the worktree's git folder, so it's never committed). Don't commit, push or change anything else, and don't run \`issue ready\`: this isn't a hand-off, and the work has been reviewed already. When the file is written, reply in a line.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+}
+
+/** A pull request's title (DEV-12564, The PR's text): the Linear key and the issue's title, so Linear
+ *  links it; else the title alone. Never the board's key. */
+export const prTitle = (title: string, linear: string | null) => (linear ? `${linear} ${title}` : title)
+
+/** Its body: the worker's text, then `Closes` and the Linear keys it finishes (the issue's, and each
+ *  sub-issue's that landed on its branch), which Linear moves when it merges. */
+export function prBody(text: string, closes: string[]): string {
+  return closes.length ? `${text.trim()}\n\nCloses ${closes.join(", ")}` : text.trim()
+}
+
+/** What the thread says of a draft pull request opened (or found open, after a restart). Its event
+ *  line comes from the labels (src/events.ts); the text, folded under it, has the address, which gx
+ *  opens. */
+export function prOpenedText(o: { number: number; url: string; branch: string; onto: string; commits: number; test: string | null; found: boolean; by: Approver }): string {
+  const tests = o.test ? `the tests passed (\`${o.test.replace(/^\[ -d node_modules \] \|\| [^;]+; /, "")}\`)` : "no tests to run"
+  const what = o.found ? `its draft PR #${o.number} was open already` : `draft PR #${o.number} opened`
+  return `**${approvedBy(o.by)}: ${what}**: ${o.url}\n\n${o.branch} rebased onto ${o.onto}, ${tests}, and pushed (${o.commits} commit${o.commits === 1 ? "" : "s"}). It's yours until you mark it ready for review.`
+}
+
+/** A pull request's event labels: what happened, its number and address, and how many commits. */
+export function prLabels(event: "opened", number: number, url: string, commits: number): Record<string, string> {
+  return { [AUTHOR]: "runner", [KIND]: KINDS.pr, [PR_EVENT]: event, [PR]: String(number), [PR_URL]: url, [COMMITS]: String(commits) }
 }

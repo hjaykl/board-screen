@@ -197,7 +197,7 @@ export async function mainBranch(repo: string): Promise<string | null> {
 
 /** The remote's main branch as last fetched: origin/main, else origin/master; null when it has
  *  neither (no remote, or never fetched). With pull requests on it stands for main (DEV-12755). */
-async function remoteMain(repo: string): Promise<string | null> {
+export async function remoteMain(repo: string): Promise<string | null> {
   for (const b of ["main", "master"]) if (await hasRef(repo, `refs/remotes/origin/${b}`)) return `origin/${b}`
   return null
 }

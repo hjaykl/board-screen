@@ -43,8 +43,7 @@ export function checkGitHub(c: Ctx, now = Date.now()) {
     const had = c.ghRepos.get(folder)
     if ((had && had.again > now) || c.ghChecking.has(folder)) continue
     c.ghChecking.add(folder)
-    void git(folder, ["remote", "get-url", "origin"])
-      .then(parseRemote, () => null)
+    void originRepo(folder)
       .then((repo) => {
         const found = repo ?? noRepo(name)
         if (!repo && had?.found !== found) c.warn(`GitHub: ${found}`)
@@ -73,6 +72,13 @@ export function checkGitHub(c: Ctx, now = Date.now()) {
       )
       .finally(() => c.ghChecking.delete(host))
   }
+}
+
+/** The GitHub repo of a repo folder's origin: its URL as git uses it, else as configured (one an
+ *  insteadOf rewrites into an alias or a path, DEV-12682). Null when neither names one. */
+export async function originRepo(folder: string): Promise<Repo | null> {
+  const used = await git(folder, ["remote", "get-url", "origin"]).catch(() => "")
+  return parseRemote(used) ?? parseRemote(await git(folder, ["config", "--get", "remote.origin.url"]).catch(() => ""))
 }
 
 const noRepo = (name: string) => `${name} has no GitHub origin, so no pull requests`

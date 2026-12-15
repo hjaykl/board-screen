@@ -350,17 +350,18 @@ test("main's checkout in the way is Jacob's to sort out: it stays in his review"
   expect(b.labels("1").merge).toBeUndefined()
 })
 
-test("with pull requests on, approving gives it to its pull request instead of main", async () => {
-  // review.team is prs's name before DEV-12608, read as prs for one release.
+test("with pull requests on, approving never lands on main: its agent writes the PR's description, and without one it's Jacob's", async () => {
+  // review.team is prs's name before DEV-12608, read as prs for one release. The opening itself is
+  // test/pr.test.ts's.
   for (const settings of [{ prs: "on" }, { "review.team": "pr" }]) {
     const b = board({}, settings)
     const r = new Runner(b, CONFIG(repo))
     const main = git(repo, "rev-parse", "main")
     await r.approve(b.issue("1"), repo)
     await r.landed()
-    expect(b.labels("1")).toMatchObject({ status: "review", review: "pr" })
+    expect(b.labels("1")).toMatchObject({ status: "review", review: "you", waiting: "you" })
+    expect(b.posted.at(-1)!.text).toContain("its agent isn't running")
     expect(git(repo, "rev-parse", "main")).toBe(main)
-    expect(needsYou([b.issue("1")])).toEqual([]) // its pull request has it now
   }
 })
 

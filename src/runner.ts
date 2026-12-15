@@ -15,6 +15,7 @@
 //   starts.ts          starting agents (the start rule, the brief)
 //   reviews.ts         the reviewer agent, reviews waiting for room, and the stages a hand-off goes through
 //   landing.ts         Jacob's approval: landing on main, and what a failed landing does
+//   pr.ts              with pull requests on, Jacob's approval opens a draft pull request instead
 //   resurrect.ts       resurrecting a stopped agent, and what Jacob wrote meanwhile (catchUp)
 //   agent-requests.ts  `issue ready|thread|new|follow-up`
 //   messages.ts        Jacob's messages and the runner's own to an agent, one at a time per pane

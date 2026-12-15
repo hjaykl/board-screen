@@ -1,0 +1,234 @@
+// Opening a draft pull request on approval (DEV-12682; DEV-12564's proposal, "Opening it" and "The PR's
+// text"). In a project with pull requests on (prs), Jacob's approval (`a`, or the reviewer's where his
+// review is off) doesn't land on main: the worker writes the PR's description for the team in one
+// turn (label pr.text, to `.git/board-pr.md` in its worktree's git folder, never committed), then, as
+// a landing does up to the fast-forward but against the remote, the runner fetches, rebases the branch
+// onto origin/<main> in the worktree, runs the project's tests and the leak check (the commits, and the
+// PR's title and body), pushes the branch with a lease naming what it pushed last (pr.head), and opens
+// a draft PR with gh (or finds the one a runner stopped between creating and labelling opened). The
+// issue is then its PR's: review=pr, pr=<n>, pr.state=draft, pr.head=<sha>, and the thread's event
+// `◇ draft PR #14 opened · 3 commits` (kind=pr). A failure goes where a failed landing's does
+// (landing.ts, notLanded): a conflict, failing tests, uncommitted work or a leak in its commits to
+// the worker with his approval standing; the rest to Jacob. A description that names the board is
+// asked for again, at most RETRIES times. The runner never moves main in such a project: a sub-issue
+// still lands locally, on its parent's branch.
+//
+// Restart safety: the description's turn is a label (pr.text), so its end opens the PR whenever it
+// comes; the opening runs under merge=running, so one cut off by a restart is Jacob's to approve
+// again (unstick); a push already made is seen on the remote and not made again, and the PR already
+// opened is found on GitHub (`gh pr list --head`), never opened twice.
+
+import { existsSync, readFileSync, rmSync } from "node:fs"
+import { join } from "node:path"
+import { approvedLabels, RETRIES } from "../approval"
+import { git } from "../git"
+import { GhError, type Repo } from "../github"
+import { LandError, leakCheck, preparePr, pushBranch, type Prepared } from "../land"
+import { leakList, leakSummary, prLeaks } from "../leak"
+import type { Issue } from "../model"
+import { approvedBy, prBody, prLabels, prOpenedText, prTextForWorker, prTitle, type Approver } from "../notes"
+import { stateDir } from "../requests"
+import { defaultSlots, slotsDir } from "../slots"
+import * as worktrees from "../worktrees"
+import { yourReview, type Ctx } from "./context"
+import { originRepo } from "./github"
+import { notLanded, startLanding } from "./landing"
+import { toAgent } from "./messages"
+import { APPROVED_LABELS, AUTHOR, BRANCH, LINEAR, MERGE, MERGE_AT, PR, PR_HEAD, PR_STATE, PR_TEXT, PR_TRIES, REVIEW, REVIEW_ASKED, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_REBASE, REVIEW_SKIP, STATUS, TEST, TURN, TURN_NOTE, WAITING_LABELS } from "../labels"
+
+/** Where the worker writes the PR's description: in its worktree's git folder (a worktree's `.git` is
+ *  a file), so nothing it writes there is committed. */
+export const PR_FILE = "board-pr.md"
+
+/** Who approved it, as review.by keeps it across the description's turn: `you` (his `a`), `jacob`
+ *  (his approval standing through a fix), the reviewer (`agent`), or `none`. */
+const byLabel = (by: Approver) => (typeof by === "object" ? "jacob" : by)
+
+/** Approved work, in a project with pull requests on, on its way to a draft pull request. Refused,
+ *  as a landing is, when its repo isn't there. A sub-issue whose parent has a branch lands on it
+ *  locally (startLanding), as with pull requests off. Otherwise its commits are checked for the
+ *  board first (a leak there is the worker's, before it is asked for anything), then its worker
+ *  writes the PR's description. With no worker running, nobody can write it: it's Jacob's. */
+export async function toPr(c: Ctx, issue: Issue, why: string, by: Approver, drop: string[] = []) {
+  // Approved again while its description is written (a second screen's `a`): the same approval.
+  if (c.store.labelOf(issue.id, PR_TEXT) !== null) return c.log(`${issue.key} was approved again while its pull request's description is written: nothing more to do`)
+  const open = c.store.labelOf(issue.id, PR)
+  if (open && (c.store.labelOf(issue.id, PR_STATE) === "draft" || c.store.labelOf(issue.id, PR_STATE) === "ready")) throw new Error(`its PR #${open} is open already`)
+  const branch = c.store.labelOf(issue.id, BRANCH)
+  const repo = c.repoOf(issue)
+  await c.refuseNoRepo(issue, "merge", yourReview())
+  const parent = c.store.parentBranchOf(issue)
+  if (parent && (await worktrees.hasBranch(repo, parent))) return startLanding(c, issue, repo, by, drop)
+  if (!branch) {
+    await c.note(issue, `${why ? `${why}. ` : ""}It has no branch, so there's no pull request to open. It's in your review.`, { [AUTHOR]: "runner" })
+    return c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, ...APPROVED_LABELS])
+  }
+  c.merging.add(issue.id) // a second `a` while it's checked is the same approval
+  try {
+    try {
+      await leakCheck({ repo, branch, parent: null, rules: c.leakRules() })
+    } catch (err) {
+      const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
+      // His new approval replaces any before it, its failures and drops too, as startLanding's does.
+      if (by === "you" && c.keeps(issue)) {
+        const set = approvedLabels(new Date().toISOString(), drop)
+        await c.label(issue.id, set, APPROVED_LABELS.filter((k) => !(k in set)))
+      }
+      return await notLanded(c, issue, branch, e, by)
+    }
+    const worker = c.blockOf(issue)
+    if (!worker || !c.rows.has(worker)) {
+      await c.note(issue, `**${approvedBy(by)}, but it can't go to a pull request yet**: its agent isn't running, and it writes the pull request's description. It's in your review: start its agent (A), then approve again.`, { [AUTHOR]: "runner" })
+      return await c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, ...APPROVED_LABELS])
+    }
+    // Mid-turn (the turn it handed off in, or the reviewer's approval note's): asked once that turn
+    // is over (finished, landWaiting), so the turn it writes in is a turn of its own.
+    if (c.store.labelOf(issue.id, TURN) !== null) {
+      const approval = by === "you" && c.keeps(issue) ? approvedLabels(new Date().toISOString(), drop) : {}
+      return await c.label(issue.id, { [REVIEW]: "handoff", [REVIEW_BY]: byLabel(by), [STATUS]: "review", ...approval }, [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...WAITING_LABELS, ...(typeof by === "object" ? [] : APPROVED_LABELS.filter((k) => !(k in approval)))])
+    }
+    await askText(c, issue, repo, branch, worker, by, drop)
+  } finally {
+    c.merging.delete(issue.id)
+  }
+}
+
+/** The repo's pull request template, by where GitHub looks for one: its path in the worktree, or null. */
+function templateIn(dir: string): string | null {
+  for (const f of [".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "pull_request_template.md", "PULL_REQUEST_TEMPLATE.md", "docs/pull_request_template.md", "docs/PULL_REQUEST_TEMPLATE.md"]) if (existsSync(join(dir, f))) return f
+  return null
+}
+
+/** The Linear keys its PR closes: its own, and each sub-issue's that landed on its branch (Done). */
+function closesOf(c: Ctx, issue: Issue): string[] {
+  const subs = c.store.issues().filter((i) => i.parent === issue.id && i.status === "done")
+  const keys = [issue, ...subs].map((i) => c.store.labelOf(i.id, LINEAR)).filter((k): k is string => !!k)
+  return [...new Set(keys)]
+}
+
+/** Where the worker writes the description of `branch`'s PR, in its worktree (made if it was removed). */
+async function textFile(c: Ctx, repo: string, branch: string): Promise<{ file: string; dir: string }> {
+  const wt = await worktrees.ensure(repo, branch, null, c.worktreeRoot)
+  if (!wt) throw new LandError("repo", `${repo} isn't a git repo`)
+  return { file: join(await git(wt.path, ["rev-parse", "--absolute-git-dir"]), PR_FILE), dir: wt.path }
+}
+
+/** Asks the worker for the PR's description, in a turn of its own (pr.text: that turn's TURN), whose
+ *  end opens the PR (opening). Who approved goes in review.by, and Jacob's `a` is kept on the issue,
+ *  so it stands if the opening then fails at a step that's the worker's. `leaked`: what named the
+ *  board in the description it wrote last time. A message that doesn't reach it leaves it Jacob's. */
+async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worker: string, by: Approver, drop: string[], leaked: string | null = null) {
+  const { file, dir } = await textFile(c, repo, branch)
+  rmSync(file, { force: true }) // an old one isn't taken for the new
+  const now = new Date().toISOString()
+  // His new approval replaces any before it (asked again, it's the same approval); one standing
+  // through a fix stays as it is; anyone else's carries none.
+  const approval = by === "you" && c.keeps(issue) && !leaked ? approvedLabels(now, drop) : {}
+  const unapprove = typeof by === "object" || (by === "you" && leaked) ? [] : APPROVED_LABELS.filter((k) => !(k in approval))
+  await c.label(issue.id, { [REVIEW]: "pr", [STATUS]: "review", [REVIEW_BY]: byLabel(by), [PR_TEXT]: now, [TURN]: now, ...approval }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, TURN_NOTE, ...(leaked ? [] : [PR_TRIES]), ...unapprove])
+  const title = prTitle(issue.title, c.store.labelOf(issue.id, LINEAR))
+  try {
+    await toAgent(c, worker, prTextForWorker({ file, title, template: templateIn(dir), closes: closesOf(c, issue), priv: c.privateFor(issue)!, leaked }))
+    c.log(`asked ${issue.key}'s agent for its pull request's description`)
+  } catch (err) {
+    c.fail(`couldn't ask ${issue.key}'s agent for its pull request's description, so it's yours: ${(err as Error).message}`)
+    await c.label(issue.id, yourReview(), [PR_TEXT, PR_TRIES, TURN, REVIEW_BY, ...APPROVED_LABELS])
+  }
+}
+
+/** The worker's turn writing the PR's description has ended (its reply posted): the PR is opened in
+ *  the background, one landing or opening at a time per repo, under merge=running (so one a restart
+ *  cuts off is Jacob's to approve again). One approved by his standing approval that he took back
+ *  meanwhile is his; one he moved out of review meanwhile opens nothing. The turn closes in the same
+ *  write. */
+export async function opening(c: Ctx, issue: Issue) {
+  const who = c.store.labelOf(issue.id, REVIEW_BY)
+  const stands = c.standing(issue)
+  const off = [TURN, TURN_NOTE, PR_TEXT]
+  // Moved on meanwhile (a move of Jacob's: Done, canceled, back to work): nothing to open.
+  if (issue.status !== "review" || c.store.labelOf(issue.id, REVIEW) !== "pr") {
+    c.log(`${issue.key} moved on while its pull request's description was written: none is opened`)
+    return c.store.label(issue.id, {}, [...off, REVIEW_BY, PR_TRIES])
+  }
+  if (who === "jacob" && !stands) return c.store.label(issue.id, yourReview(), [...off, REVIEW_BY, PR_TRIES, ...APPROVED_LABELS])
+  const by: Approver = who === "jacob" ? { stands: stands! } : who === "you" ? "you" : who === "agent" ? "agent" : "none"
+  const repo = c.repoOf(issue)
+  c.merging.add(issue.id)
+  try {
+    await c.label(issue.id, { [MERGE]: "running", [MERGE_AT]: new Date().toISOString() }, off)
+  } catch (err) {
+    c.merging.delete(issue.id)
+    throw err
+  }
+  const job = (c.landings.get(repo) ?? Promise.resolve())
+    .then(() => openIt(c, issue.id, repo, by))
+    .catch((err) => c.fail(`couldn't open ${issue.key}'s pull request: ${(err as Error).message}`))
+    .finally(() => c.merging.delete(issue.id))
+  c.landings.set(repo, job)
+}
+
+/** What gh said, as a step that's Jacob's: nothing the worker can fix. */
+const ghFailed = (what: string, err: unknown) => new LandError("github", `${what}: ${err instanceof GhError ? err.message : (err as Error).message}`)
+
+async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
+  const issue = c.store.find(id)
+  if (!issue) return
+  const branch = c.store.labelOf(id, BRANCH)
+  const fail = (e: unknown) => notLanded(c, issue, branch ?? "", e instanceof LandError ? e : new LandError("repo", (e as Error).message), by)
+  if (!branch) return fail(new LandError("repo", "it has no branch"))
+  let text: string
+  let prepared: Prepared
+  let gh: Repo | null
+  try {
+    const { file } = await textFile(c, repo, branch)
+    text = existsSync(file) ? readFileSync(file, "utf8").trim() : ""
+    if (!text) throw new LandError("repo", `its agent didn't write the pull request's description (${file})`)
+    gh = await originRepo(repo)
+    if (!gh) throw new LandError("github", "its repo's origin isn't on GitHub")
+    c.log(`opening ${issue.key}'s pull request (${branch})`)
+    const project = c.projectOf(issue)
+    prepared = await preparePr({ repo, branch, test: c.store.projectLabel(project, TEST), slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() }, root: c.worktreeRoot })
+    await leakCheck({ repo, branch, parent: null, rules: c.leakRules() })
+  } catch (err) {
+    return fail(err)
+  }
+  const title = prTitle(issue.title, c.store.labelOf(id, LINEAR))
+  const body = prBody(text, closesOf(c, issue))
+  const leaks = prLeaks({ title, body }, c.leakRules())
+  if (leaks.length) return textLeaked(c, issue, repo, branch, by, leaks.some((l) => l.where === "the PR's title"), leakSummary(leaks), leakList(leaks), prepared.onto)
+  try {
+    await pushBranch({ repo, branch, head: prepared.head, lease: c.store.labelOf(id, PR_HEAD) })
+  } catch (err) {
+    return fail(err)
+  }
+  // Before anything that can fail: the next push's lease is what this one pushed.
+  await c.label(id, { [PR_HEAD]: prepared.head })
+  let pr: { number: number; url: string; draft: boolean }
+  let found = false
+  try {
+    // A runner stopped after opening it, before labelling: it's on GitHub, so that's where to look.
+    const open = (await c.deps.github.prList(gh, branch)).find((p) => p.state === "open")
+    found = !!open
+    pr = open ? { number: open.number, url: open.url, draft: open.draft } : { ...(await c.deps.github.prCreate(gh, { head: branch, base: prepared.base, title, body })), draft: true }
+  } catch (err) {
+    return fail(ghFailed(`${branch} is pushed, but its pull request couldn't be opened`, err))
+  }
+  await c.label(id, { [REVIEW]: "pr", [STATUS]: "review", [PR]: String(pr.number), [PR_STATE]: pr.draft ? "draft" : "ready", [PR_HEAD]: prepared.head }, [MERGE, MERGE_AT, REVIEW_SKIP, REVIEW_REBASE, REVIEW_BY, PR_TEXT, PR_TRIES, REVIEW_FIX, REVIEW_DUE, ...WAITING_LABELS, ...APPROVED_LABELS])
+  await c.note(issue, prOpenedText({ number: pr.number, url: pr.url, branch, onto: prepared.onto, commits: prepared.commits, test: prepared.test, found, by }), prLabels("opened", pr.number, pr.url, prepared.commits), `pr:${id}:${pr.number}`)
+  c.log(`${found ? "found" : "opened"} ${issue.key}'s draft PR #${pr.number}`)
+}
+
+/** The PR's title or body names the board (the leak check, DEV-12676): nothing was pushed. The body
+ *  is the worker's, so it's asked to write it again, with what named the board, at most RETRIES times
+ *  for one approval; then, or when the title (the issue's) is what names it, it's Jacob's. */
+async function textLeaked(c: Ctx, issue: Issue, repo: string, branch: string, by: Approver, inTitle: boolean, summary: string, list: string, onto: string) {
+  const tries = Number(c.store.labelOf(issue.id, PR_TRIES)) || 0
+  const worker = c.blockOf(issue)
+  if (inTitle || tries >= RETRIES || !worker || !c.rows.has(worker)) {
+    const why = inTitle ? `${summary}: the title is the issue's, so rename the issue` : summary
+    return notLanded(c, issue, branch, new LandError("github", why, list, onto), by)
+  }
+  await c.note(issue, `**${approvedBy(by)}, but its pull request's description ${summary.replace(/^it /, "")}**. Nothing was pushed. Its agent is asked to write it again.\n\n\`\`\`\n${list}\n\`\`\``, { [AUTHOR]: "runner" })
+  await c.label(issue.id, { [PR_TRIES]: String(tries + 1) }, [MERGE, MERGE_AT])
+  await askText(c, issue, repo, branch, worker, by, [], list)
+}

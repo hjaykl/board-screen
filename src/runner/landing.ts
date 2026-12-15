@@ -1,5 +1,6 @@
 // Landing an approved issue (DEV-10480, out of src/runner.ts). Where the project has pull requests
-// off (prs, DEV-12608), Jacob's approval (`a`) is the merge: the issue's branch is rebased onto main (a sub-issue's onto its
+// off (prs, DEV-12608), Jacob's approval (`a`) is the merge (with them on, it opens a draft pull
+// request instead: src/runner/pr.ts, which a failure leaves to notLanded here as a landing's does): the issue's branch is rebased onto main (a sub-issue's onto its
 // parent's branch, the base its review diffed against) in its worktree, the project's tests run, main
 // is fast-forwarded (pushed first when the root says push=true; in a team's repo, only once the leak
 // check passes, DEV-12806), and the issue goes to Done, which
@@ -10,7 +11,7 @@
 // without a second `a`. src/land.ts does the git; src/notes.ts has the words.
 
 import { afterFailure, approvedLabels, dropsOf, lighterAfter } from "../approval"
-import { land, leakCheck, LandError, tail, type Landed } from "../land"
+import { land, LandError, tail, type Landed } from "../land"
 import { andList, isOn, type Issue } from "../model"
 import { afterNotLanded, approvedBy, landedLabels, landedText, notLandedForWorker, type Approver } from "../notes"
 import { stateDir } from "../requests"
@@ -20,18 +21,23 @@ import { ISSUE_CLI, waitsForYou, yourReview, type Ctx } from "./context"
 import { clearUp } from "./clear-up"
 import { marked, watchLate } from "./late"
 import { toAgent } from "./messages"
-import { toPr } from "./reviews"
-import { APPROVED_BASE, APPROVED_DROP, APPROVED_FAILS, APPROVED_HEAD, APPROVED_LABELS, AUTHOR, REBASE_LABELS, REVIEW_REBASE, REVIEW_SKIP, SCOPE, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, UNDELIVERED_LABELS, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
+import { toPr } from "./pr"
+import { APPROVED_BASE, APPROVED_DROP, APPROVED_FAILS, APPROVED_HEAD, APPROVED_LABELS, AUTHOR, REBASE_LABELS, REVIEW_REBASE, REVIEW_SKIP, SCOPE, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PR, PR_TEXT, PR_TRIES, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, TURN_NOTE, UNDELIVERED_LABELS, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
 
 /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
- *  over, its reply posted or its tab gone. One cleared by Jacob's standing approval is his again
- *  when he took that back meanwhile. The turn closes in the same write, so one the board doesn't
+ *  over, its reply posted or its tab gone; with pull requests on, its worker is then asked for its
+ *  pull request's description (src/runner/pr.ts). One cleared by Jacob's standing approval is his
+ *  again when he took that back meanwhile. The turn closes in the same write, so one the board doesn't
  *  take leaves the turn open and the next look does all of it again. */
 export async function landWaiting(c: Ctx, issue: Issue) {
   const who = c.store.labelOf(issue.id, REVIEW_BY)
   const stands = c.standing(issue)
-  if (who === "jacob" && !stands) return c.store.label(issue.id, yourReview(), [REVIEW_BY, TURN, REVIEW_SKIP, ...APPROVED_LABELS])
-  const by: Approver = who === "jacob" ? { stands: stands! } : who === "agent" ? "agent" : "none"
+  if (who === "jacob" && !stands) return c.store.label(issue.id, yourReview(), [REVIEW_BY, TURN, TURN_NOTE, REVIEW_SKIP, ...APPROVED_LABELS])
+  const by: Approver = who === "jacob" ? { stands: stands! } : who === "you" ? "you" : who === "agent" ? "agent" : "none"
+  if (c.stagesFor(issue).prs) {
+    await c.store.label(issue.id, {}, [TURN, TURN_NOTE])
+    return toPr(c, c.store.find(issue.id) ?? issue, "", by)
+  }
   await startLanding(c, issue, c.repoOf(issue), by, [], [REVIEW, REVIEW_BY, REVIEW_DUE, TURN])
 }
 
@@ -42,8 +48,10 @@ export function unstick(c: Ctx) {
     const key = `cut-off:${issue.id}:${c.store.labelOf(issue.id, MERGE_AT)}`
     if (!issue.merging || c.merging.has(issue.id) || c.refused.has(key)) continue
     c.merging.add(issue.id) // until the labels are written, so it's done once
+    // A pull request's opening cut off (src/runner/pr.ts) is his review again, as a landing's is.
+    const his: Record<string, string> = c.store.labelOf(issue.id, REVIEW) === "pr" && c.store.labelOf(issue.id, PR) === null ? { [REVIEW]: "you" } : {}
     void c.store
-      .label(issue.id, waitsForYou(), [MERGE, MERGE_AT, REVIEW_SKIP, ...APPROVED_LABELS])
+      .label(issue.id, { ...waitsForYou(), ...his }, [MERGE, MERGE_AT, REVIEW_BY, PR_TEXT, PR_TRIES, REVIEW_SKIP, ...APPROVED_LABELS])
       .then(() => c.fail(`${issue.key}'s merge was cut off (the runner stopped): approve it again`))
       .catch((err) => c.notTaken(issue, key, `give ${issue.key} back to you after its merge was cut off`, err))
       .finally(() => c.merging.delete(issue.id))
@@ -54,8 +62,9 @@ export function unstick(c: Ctx) {
  *  profile, or none. */
 const approverName = (c: Ctx, issue: Issue, by: Approver) => (by === "you" || typeof by === "object" ? "jacob" : by === "agent" ? (c.store.labelOf(issue.id, REVIEWER) ?? c.config.reviewer) : "none")
 
-/** Jacob approved. With pull requests on, it waits for its pull request; else it lands on main in the
- *  background (one at a time per repo), then Done. `repo` is the issue's repo folder. */
+/** Jacob approved. With pull requests on, it goes to a draft pull request (src/runner/pr.ts); else
+ *  it lands on main in the background (one at a time per repo), then Done. `repo` is the issue's repo
+ *  folder. */
 export async function approve(c: Ctx, issue: Issue, repo: string, drop: string[] = []) {
   // A reviewer starting in the background (a review that waited for room, DEV-13287): its labels
   // land first, so a landing's Done isn't undone by them. Then it's approved as with a reviewer at work.
@@ -67,40 +76,8 @@ export async function approve(c: Ctx, issue: Issue, repo: string, drop: string[]
   // Approved again while it lands (a second screen's `a`, DEV-10160): the same approval, not a failure.
   if (c.merging.has(issue.id) || issue.merging) return c.log(`${issue.key} was approved again while it lands: nothing more to do`)
   if (issue.status !== "review") throw new Error(`${issue.key} isn't in review`)
-  if (c.stagesFor(issue).prs) return toPrChecked(c, issue, "Approved", "you", drop)
+  if (c.stagesFor(issue).prs) return toPr(c, issue, "Approved", "you", drop)
   return startLanding(c, issue, repo, "you", drop)
-}
-
-/** Approved work, in a project with pull requests on, goes to its pull request only once the leak
- *  check passes (DEV-12676, src/leak.ts): its branch's commit messages and the lines it adds name
- *  nothing of the board. A hit is a failed landing that is the worker's to fix: back to In Progress,
- *  the note naming each commit and line, and Jacob's approval stands (src/approval.ts), so it is
- *  kept on the issue first, as a landing keeps it. One where git can't say is his, in his review.
- *  What local main brings that isn't on the remote is his too. The PR flow (DEV-12682) will run the
- *  check before every push. */
-export async function toPrChecked(c: Ctx, issue: Issue, why: string, by: Approver, drop: string[] = []) {
-  const branch = c.store.labelOf(issue.id, BRANCH)
-  if (!branch) return toPr(c, issue, why)
-  // A repo the config hasn't, or whose folder is gone, is refused as a landing is: checked in the
-  // config's cwd instead, a branch of the same name there could pass.
-  await c.refuseNoRepo(issue, "merge", yourReview())
-  c.merging.add(issue.id) // a second `a` while it's checked is the same approval
-  try {
-    try {
-      await leakCheck({ repo: c.repoOf(issue), branch, parent: c.store.parentBranchOf(issue), rules: c.leakRules() })
-    } catch (err) {
-      const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
-      // His new approval replaces any before it, its failures and drops too, as startLanding's does.
-      if (by === "you" && c.keeps(issue)) {
-        const set = approvedLabels(new Date().toISOString(), drop)
-        await c.label(issue.id, set, APPROVED_LABELS.filter((k) => !(k in set)))
-      }
-      return await notLanded(c, issue, branch, e, by)
-    }
-    await toPr(c, issue, why)
-  } finally {
-    c.merging.delete(issue.id)
-  }
 }
 
 /** Lands it in the background (one at a time per repo), then Done. `by`: who approved it (Jacob,
@@ -149,8 +126,9 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
   try {
     c.log(`landing ${issue.key} (${branch})`)
     const parent = c.store.parentBranchOf(issue) // a sub-issue lands on its parent's branch
-    // a team's repo (DEV-12806): what push=true would send is checked for the board first
-    r = await land({ repo, branch, parent, push: isOn(c.store.projectLabel(project, PUSH)), leaks: c.isPrivate(issue) ? c.leakRules() : null, test: c.store.projectLabel(project, TEST), slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() } })
+    // With pull requests on only a sub-issue lands, on its parent's branch: never main (DEV-12682).
+    // A team's repo (DEV-12806): what push=true would send is checked for the board first.
+    r = await land({ repo, branch, parent, push: isOn(c.store.projectLabel(project, PUSH)), leaks: c.isPrivate(issue) ? c.leakRules() : null, test: c.store.projectLabel(project, TEST), slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() }, main: !c.stagesFor(issue).prs })
   } catch (err) {
     const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
     return notLanded(c, issue, branch, e, by)
@@ -180,13 +158,15 @@ async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[]) {
   await clearUp(c, issue, repo)
 }
 
-/** It didn't land. A rebase that conflicts, tests that fail, uncommitted work, or (a team's repo,
- *  before its pull request or push=true's push) a leak are the worker's to fix: back to In Progress, the error to the same agent. Anything
- *  else (main moved, a push refused) is Jacob's: it stays in his review, with the error in the
- *  thread. His approval stands through the worker's fix (src/approval.ts), until landing has failed
- *  too often: then it's his. A rebase that conflicted keeps what was approved (approved.head,
- *  approved.base), so the worker's rebase gets a lighter review (DEV-14231, lighterAfter). */
-async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by: Approver) {
+/** It didn't land, or (pull requests on) its pull request wasn't opened. A rebase that conflicts,
+ *  tests that fail, uncommitted work, or (a team's repo, before its pull request or push=true's
+ *  push) a leak in its commits are the worker's to fix: back to In Progress, the error to the same
+ *  agent. Anything else (main moved, a push refused, gh failing) is Jacob's: it stays in his review,
+ *  with the error in the thread. His approval stands through the worker's fix (src/approval.ts),
+ *  until landing has failed too often: then it's his. A rebase that conflicted keeps what was
+ *  approved (approved.head, approved.base), so the worker's rebase gets a lighter review (DEV-14231,
+ *  lighterAfter). */
+export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by: Approver) {
   const out = e.output ? `\n\n\`\`\`\n${tail(e.output).replace(/```/g, "ˋˋˋ")}\n\`\`\`` : ""
   const worker = c.blockOf(issue)
   const running = !!worker && c.rows.has(worker)
@@ -194,18 +174,22 @@ async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by:
   const fails = (Number(c.store.labelOf(issue.id, APPROVED_FAILS)) || 0) + 1
   const then = afterFailure({ approved: !!c.standing(issue), agentReview: c.stagesFor(issue).agent, fails })
   const where = !workers ? "It stays in your review: approve again once that's sorted." : afterNotLanded(then, running ? (issue.agent ?? "its agent") : null)
+  // With pull requests on, nothing lands anyway: what didn't happen is the push (a sub-issue's
+  // landing on its parent's branch aside). A leak with them off stops push=true's push (DEV-12806).
   const leak = e.step === "leak" || e.step === "inherited"
-  const pr = c.stagesFor(issue).prs
-  const didnt = leak ? (pr ? "but it can't go to a pull request" : "but it can't be pushed to the team") : "but it didn't merge"
-  await c.note(issue, `**${approvedBy(by)}, ${didnt}**: ${e.message}. ${leak ? "Nothing was pushed." : "Nothing landed."} ${where}${out}`, { [AUTHOR]: "runner", [KIND]: KINDS.mergeFailed, [WHY]: labelText(e.message, 200) })
+  const pr = c.stagesFor(issue).prs && (leak || e.step === "github" || !(c.store.parentBranchOf(issue) && e.base === c.store.parentBranchOf(issue)))
+  const didnt = pr ? "but it can't go to a pull request" : leak ? "but it can't be pushed to the team" : "but it didn't merge"
+  const nothing = e.step === "github" && /is pushed/.test(e.message) ? "" : pr || leak ? "Nothing was pushed. " : "Nothing landed. "
+  await c.note(issue, `**${approvedBy(by)}, ${didnt}**: ${e.message}. ${nothing}${where}${out}`, { [AUTHOR]: "runner", [KIND]: KINDS.mergeFailed, [WHY]: labelText(e.message, 200) })
   c.log(`${issue.key} didn't land: ${e.message}`)
   const now = new Date().toISOString()
   // His to sort out even where his review is off: there's no one else.
-  if (!workers || then === "too-often") return c.label(issue.id, yourReview(now), [MERGE, MERGE_AT, REVIEW_DUE, REVIEW_SKIP, ...APPROVED_LABELS])
+  const pending = [REVIEW_BY, PR_TEXT, PR_TRIES] // a pull request's opening (src/runner/pr.ts), over
+  if (!workers || then === "too-often") return c.label(issue.id, yourReview(now), [MERGE, MERGE_AT, REVIEW_DUE, REVIEW_SKIP, ...pending, ...APPROVED_LABELS])
   const stands = then === "stands"
   const light = !!e.approved && lighterAfter({ step: e.step, then, reviewer: by === "agent" && c.stagesFor(issue).agent, fails })
   const set: Record<string, string> = { [STATUS]: "progress", ...(stands || light ? { [APPROVED_FAILS]: String(fails) } : {}), ...(light ? { [APPROVED_HEAD]: e.approved!.head, [APPROVED_BASE]: e.approved!.base } : {}) }
-  const unset = [REVIEW, REVIEW_FIX, REVIEW_ROUND, REVIEW_DUE, REVIEW_SKIP, REVIEW_REBASE, MERGE, MERGE_AT, ...(stands ? (light ? [] : REBASE_LABELS) : APPROVED_LABELS.filter((k) => !(k in set)))]
+  const unset = [REVIEW, REVIEW_FIX, REVIEW_ROUND, REVIEW_DUE, REVIEW_SKIP, REVIEW_REBASE, MERGE, MERGE_AT, ...pending, ...(stands ? (light ? [] : REBASE_LABELS) : APPROVED_LABELS.filter((k) => !(k in set)))]
   if (!running) return c.label(issue.id, { ...set, ...waitsForYou(now) }, unset)
   await c.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING_LABELS, ...UNDELIVERED_LABELS])
   try {

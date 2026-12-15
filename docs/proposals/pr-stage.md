@@ -1,8 +1,10 @@
 # Proposal: pull requests on GitHub (DEV-12564)
 
-Status: **proposed, with Jacob's answers** (2026-12-15, [Decided](#decided)), not built. It
-replaces the sketch in DEV-188, which waits on it. The build is filed as Backlog issues
-([The build](#the-build)).
+Status: **proposed, with Jacob's answers** (2026-12-15, [Decided](#decided)), being built: the
+setting, `gh`, branch names, the board kept private, the remote's main as the base and opening the
+draft PR (DEV-12682, [docs/review.md](../review.md#opening-the-pull-request)) are built; the rest
+isn't yet. It replaces the sketch in DEV-188, which waits on it. The build is filed as Backlog
+issues ([The build](#the-build)).
 
 Jacob, 2026-12-15: "'In review' also means in PR review, waiting for my team; this happens after my
 approval. I approve the code changes → triggers a draft PR → I look at the draft and mark it as

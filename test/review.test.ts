@@ -384,11 +384,19 @@ test("with your review off and pull requests on, the reviewer's approval goes to
   rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
   answers["block:rev1"] = "VERDICT: approve\nLooks right."
   await runner.tick()
-  await until(() => store.dev9.review === "pr")
-  expect(store.dev9).toMatchObject({ status: "review", review: "pr" })
+  // The approval's note opened a turn: the worker is asked for its PR's description once it ends.
+  await until(() => store.dev9.review === "handoff")
+  expect(store.dev9).toMatchObject({ status: "review", review: "handoff", "review.by": "agent" })
   expect(store.dev9.waiting).toBeUndefined()
   expect(store.dev9["review.block"]).toBeUndefined()
-  expect(store.posted.at(-1)!.text).toContain("your review is off")
+  rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
+  answers["block:w"] = "Noted."
+  await runner.tick()
+  await until(() => store.dev9["pr.text"] !== undefined)
+  expect(store.dev9).toMatchObject({ status: "review", review: "pr", "review.by": "agent" })
+  expect(store.dev9["pr.text"]).toBe(store.dev9["turn.at"]!)
+  expect(store.dev9.waiting).toBeUndefined()
+  expect(calls.send.at(-1).text).toContain("write the pull request's description")
 })
 
 test("a review Jacob asked for (R) is his, even with his review off; so is no agreement", async () => {
@@ -449,11 +457,13 @@ test("with both stages off and pull requests on, a turn that handed off ends wit
   rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did it.", id: "s4" }, dir)
   await runner.tick()
-  expect(store.dev9).toMatchObject({ status: "review", review: "pr" })
+  // It waits for the turn it handed off in, then writes its PR's description in a turn of its own
+  // (DEV-12682), never waiting for Jacob meanwhile.
+  expect(store.dev9).toMatchObject({ status: "review", review: "handoff", "review.by": "none" })
   rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }]
   answers["block:w"] = "Handed off."
   await runner.tick()
-  await until(() => !store.dev9["turn.at"])
+  await until(() => store.dev9["pr.text"] !== undefined)
   expect(store.posted.some((p) => p.text === "Handed off.")).toBe(true)
   expect(store.dev9).toMatchObject({ status: "review", review: "pr" })
   expect(store.dev9.waiting).toBeUndefined() // the card shows ◇ PR, not ● you

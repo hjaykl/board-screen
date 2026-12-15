@@ -13,7 +13,8 @@ import { forGood, whyOf } from "../writes"
 import { refusal, waitsForYou, type Ctx } from "./context"
 import { landWaiting } from "./landing"
 import { tookBack } from "./late"
-import { ASKED, AUTHOR, RESUME, REVIEW, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS } from "../labels"
+import { opening } from "./pr"
+import { ASKED, AUTHOR, PR, PR_TEXT, PR_TRIES, RESUME, REVIEW, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS } from "../labels"
 
 /** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
  *  once the pane closes, and that's when it's needed (DEV-96). */
@@ -96,8 +97,11 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   const moved = () => c.store.labelOf(issue.id, TURN) !== turnAt || c.blockOf(issue) !== block
   let text = await c.lastReply(issue, block, state, "reply")
   if (state === "error" && !text) text = "(the agent stopped with an error; its tab has the details)"
+  // The turn it wrote its pull request's description in (DEV-12682): its end opens the PR.
+  const writing = c.store.labelOf(issue.id, PR_TEXT)
   if (state === "gone" && !text) {
     if (moved()) return
+    if (writing === turnAt) return opening(c, issue) // its tab closed: what it wrote, if anything, is read
     if (c.store.labelOf(issue.id, REVIEW) === "handoff") return landWaiting(c, issue) // its tab closed mid-turn: what was handed off still lands
     return c.store.label(issue.id, {}, [TURN])
   }
@@ -113,6 +117,13 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
     }
   }
   if (moved()) return
+  if (writing === turnAt) return opening(c, issue)
+  // A turn of another kind came between (Jacob wrote to it meanwhile): the PR isn't opened, and an
+  // issue still waiting for that is his review again.
+  if (writing !== null) {
+    const his = c.store.labelOf(issue.id, REVIEW) === "pr" && c.store.labelOf(issue.id, PR) === null
+    await c.store.label(issue.id, his ? { [REVIEW]: "you", [STATUS]: "review" } : {}, [PR_TEXT, PR_TRIES, REVIEW_BY])
+  }
   // Handed off during the turn, and a reviewer or its pull request has it now (review=pr, with
   // pull requests on and both review stages off: DEV-12775): not Jacob's move yet.
   const stage = c.store.labelOf(issue.id, REVIEW)

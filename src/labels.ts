@@ -108,6 +108,16 @@ export const REVIEW_DUE = "review.due" as const
 /** The runner is landing it, since when. */
 export const MERGE = "merge" as const
 export const MERGE_AT = "merge.at" as const
+/** Its pull request (DEV-12682), with pull requests on: its number, its state (draft, ready, merged,
+ *  closed), the commit the runner last pushed to it (the lease for its next push), and, while the
+ *  worker writes the PR's description, that turn's TURN (so its end opens the PR). */
+export const PR = "pr" as const
+export const PR_STATE = "pr.state" as const
+export const PR_HEAD = "pr.head" as const
+export const PR_TEXT = "pr.text" as const
+/** How many times the worker has been asked to write the PR's description again since the approval,
+ *  because the last one named the board. */
+export const PR_TRIES = "pr.tries" as const
 /** Jacob's approval while it stands through a fix (src/approval.ts): `jacob`, when, how many
  *  landings failed since, the needs he said to drop. */
 export const APPROVED = "approved" as const
@@ -193,6 +203,9 @@ export const WHY = "why" as const
 /** On a verdict, `rebase` for a rebase review; on a landing, `identical` when it landed without one
  *  (DEV-14231). On a rebase check (KINDS.rebaseCheck), which review the hand-off got (CHECKS). */
 export const SCOPE = "scope" as const
+/** A pull request's event (KINDS.pr): what happened (opened), and its address; PR, COMMITS too. */
+export const PR_EVENT = "event" as const
+export const PR_URL = "url" as const
 /** The issue an agent filed (`issue new`). */
 export const FILED = "filed" as const
 /** On the reply telling an issue a to-do it waited on is done: the to-do's ID (DEV-160). */
@@ -260,6 +273,7 @@ export const KINDS = {
   followUp: "follow-up",
   rebaseCheck: "rebase-check", // which review a hand-off after a rebase gets (DEV-14231)
   update: "update", // a project's update, in its thread: the keeper's (author=keeper), or one written by hand
+  pr: "pr", // something about its pull request: opened (DEV-12682)
   log: "log", // a day's root in the log channel (DEV-133)
   milestone: "milestone", // a goal inside a project: a reply in its thread (DEV-13974)
   linear: "linear", // what happened in Linear: the comments before import (DEV-13111), and the look's events

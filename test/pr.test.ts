@@ -1,0 +1,339 @@
+// Opening a draft pull request on approval, with pull requests on (DEV-12682): the worker's description,
+// rebase onto origin/main, tests, the leak check, the push with its lease, and finding or creating the
+// PR. Real git with a real remote in a temporary folder (named as a GitHub URL by insteadOf, so gh's
+// repo can be read from it); the board, Rex and gh faked: no network, no panes.
+import { afterAll, beforeEach, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { GitHub, type GhRun } from "../src/github"
+import { pushBranch } from "../src/land"
+import { prBody, prTextForWorker, prTitle } from "../src/notes"
+import { Runner } from "../src/runner"
+import { ensure } from "../src/worktrees"
+import { toItem } from "../src/events"
+import { FakeStore, GIT_TIMEOUT, project, reply, task, type Labels } from "./fakes"
+
+const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" }
+for (const k of ["GIT_CONFIG_GLOBAL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const) process.env[k] = env[k]
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] }).trim()
+const commit = (cwd: string, file: string, text: string, message = file) => {
+  writeFileSync(join(cwd, file), text)
+  git(cwd, "add", ".")
+  git(cwd, "commit", "-qm", message)
+}
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), "board-screen-pr-")))
+afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+let n = 0
+let repo: string, root: string, wt: string, state: string, origin: string, other: string
+const BRANCH = "eng-482-add-a-retry"
+const URL = "git@github.com:acme/app.git"
+
+// origin has main; a teammate (`other`, a clone) has merged something since the branch was cut, so
+// the branch is rebased onto origin/main, not local main.
+beforeEach(async () => {
+  const dir = join(tmp, String(n++))
+  repo = join(dir, "app")
+  root = join(dir, "wt")
+  state = join(dir, "state")
+  origin = join(dir, "origin.git")
+  other = join(dir, "other")
+  mkdirSync(repo, { recursive: true })
+  mkdirSync(state)
+  git(dir, "init", "-q", "--bare", "-b", "main", origin)
+  git(repo, "init", "-q", "-b", "main")
+  git(repo, "remote", "add", "origin", URL)
+  git(repo, "config", `url.${origin}.insteadOf`, URL)
+  commit(repo, "a", "1\n")
+  git(repo, "push", "-q", "origin", "main")
+  git(repo, "fetch", "-q", "origin")
+  wt = (await ensure(repo, BRANCH, null, root))!.path
+  commit(wt, "retry", "retry()\n", "Retry the fetch")
+  git(dir, "clone", "-q", origin, other)
+  commit(other, "b", "teammate's\n")
+  git(other, "push", "-q", "origin", "main")
+})
+
+type Pr = { number: number; url: string; title: string; state: string; isDraft: boolean; headRefName: string; headRefOid: string }
+
+/** A gh that keeps the PRs it opened, as GitHub does: `pr list` finds them by branch. */
+function fakeGh() {
+  const prs: Pr[] = []
+  const calls: { args: string[]; input?: string }[] = []
+  let onCreate = () => {}
+  const run: GhRun = async (args, o = {}) => {
+    calls.push({ args, ...(o.input !== undefined ? { input: o.input } : {}) })
+    if (args[0] === "auth") return { code: 0, stdout: "Token scopes: 'repo'", stderr: "" }
+    if (args[0] === "pr" && args[1] === "list") return { code: 0, stdout: JSON.stringify(prs.filter((p) => p.headRefName === args[args.indexOf("--head") + 1])), stderr: "" }
+    if (args[0] === "pr" && args[1] === "create") {
+      const number = 14 + prs.length
+      const head = args[args.indexOf("--head") + 1]!
+      prs.push({ number, url: `https://github.com/acme/app/pull/${number}`, title: args[args.indexOf("--title") + 1]!, state: "OPEN", isDraft: true, headRefName: head, headRefOid: git(origin, "rev-parse", head) })
+      onCreate()
+      return { code: 0, stdout: `https://github.com/acme/app/pull/${number}\n`, stderr: "" }
+    }
+    return { code: 1, stdout: "", stderr: `unexpected gh ${args.join(" ")}` }
+  }
+  return { run, prs, calls, prCalls: () => calls.filter((c) => c.args[0] === "pr"), creates: () => calls.filter((c) => c.args[1] === "create"), set onCreate(f: () => void) { onCreate = f } }
+}
+
+const later = () => new Date(Date.now() + 1000).toISOString()
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 500 && !ok(); i++) await Bun.sleep(10)
+  expect(ok()).toBe(true)
+}
+
+/** DEV-9 in Jacob's review, its worker idle in block:w, in a project with pull requests on, and a
+ *  runner over it with a fake gh (`gh`, shared by a restarted runner). */
+function board(extra: Labels = {}, gh = fakeGh(), store?: FakeStore) {
+  store ??= new FakeStore([
+    project("1", "p", { test: "none", prs: "on" }),
+    task("9", { project: "p", status: "review", review: "you", waiting: "you", agent: "claude", "rex.block": "block:w", branch: BRANCH, linear: "ENG-482", ...extra }, { text: "Add a retry" }),
+  ])
+  const sent: string[] = []
+  let rows: any[] = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  const answers: Record<string, string> = {}
+  const runner = new Runner(store, { profiles: { claude: { agent: "claude" }, reviewer: { agent: "pi" } }, reviewer: "reviewer", repos: {}, cwd: repo }, state, root, {
+    listAgents: async () => rows,
+    answer: async (b) => answers[b] ?? "",
+    spawn: async () => ({ block_id: "block:rev", session_id: "s" }),
+    closeTab: async () => true,
+    paneExists: async () => true,
+    deliver: async (_row, text) => void sent.push(text),
+    github: new GitHub(gh.run),
+    waits: [],
+  })
+  const s = store
+  return {
+    store: s, sent, runner, gh,
+    get labels() {
+      return s.labels("9")
+    },
+    /** Jacob's `a`. */
+    async approve() {
+      await runner.tick()
+      await runner.approve(s.issue("9"), repo)
+    },
+    /** The file the worker was told to write its description to. */
+    file: () => sent.at(-1)!.match(/Write it to `([^`]+)`/)![1]!,
+    /** The worker writes its description (or not: null) and its turn ends; the opening settles. */
+    async writes(text: string | null, settled = () => runner.idle()) {
+      if (text !== null) writeFileSync(this.file(), text)
+      rows = [{ block_id: "block:w", session_id: "s", state: "done", agent: "claude", since: later() }]
+      answers["block:w"] = "Written."
+      await runner.tick()
+      await until(settled)
+      await runner.landed()
+      rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+    },
+  }
+}
+
+const TEXT = "Retries the fetch three times before giving up.\n\nTested: a unit test for the retry."
+
+test("on approval the worker writes the description, then the branch is rebased, pushed and opened as a draft", async () => {
+  const b = board()
+  await b.approve()
+  // Its turn of writing: marked, so it isn't more work or a hand-off, and nothing pushed yet.
+  expect(b.labels).toMatchObject({ status: "review", review: "pr", "review.by": "you", approved: "jacob" })
+  expect(b.labels["pr.text"]).toBe(b.labels["turn.at"]!)
+  expect(b.labels.waiting).toBeUndefined()
+  expect(b.sent.at(-1)).toContain("write the pull request's description")
+  expect(b.sent.at(-1)).toContain("`ENG-482 Add a retry`")
+  expect(b.sent.at(-1)).toContain("Closes ENG-482")
+  expect(b.file()).toEndWith("/board-pr.md")
+  expect(b.file()).toContain(".git/worktrees/")
+  expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+
+  await b.writes(TEXT)
+  const head = git(wt, "rev-parse", "HEAD")
+  expect(git(origin, "rev-parse", BRANCH)).toBe(head) // pushed, rebased onto the teammate's commit
+  expect(git(wt, "log", "--format=%s", "-3").split("\n")).toEqual(["Retry the fetch", "b", "a"])
+  expect(git(origin, "log", "--format=%s", "-1", "main")).toBe("b") // main isn't touched
+  expect(git(repo, "log", "--format=%s", "-1", "main")).toBe("a")
+  const create = b.gh.creates()
+  expect(create).toHaveLength(1)
+  expect(create[0]!.args).toEqual(["pr", "create", "--repo", "acme/app", "--draft", "--head", BRANCH, "--base", "main", "--title", "ENG-482 Add a retry", "--body-file", "-"])
+  expect(create[0]!.input).toBe(`${TEXT}\n\nCloses ENG-482`)
+  expect(b.labels).toMatchObject({ status: "review", review: "pr", pr: "14", "pr.state": "draft", "pr.head": head })
+  for (const k of ["pr.text", "turn.at", "merge", "review.by", "waiting", "approved"] as const) expect(b.labels[k]).toBeUndefined()
+  const event = b.store.posted.at(-1)!
+  expect(event.key).toBe("pr:9:14")
+  expect(event.labels).toMatchObject({ kind: "pr", event: "opened", pr: "14", commits: "1", url: "https://github.com/acme/app/pull/14" })
+  expect(event.text).toContain("https://github.com/acme/app/pull/14")
+  const item = toItem(reply("e", event.text, event.labels))
+  expect(item).toMatchObject({ type: "event", icon: "◇", line: "draft PR #14 opened · 1 commit" })
+  expect(b.store.posted.some((p) => p.text === "Written.")).toBe(true) // its reply is in the thread
+}, GIT_TIMEOUT)
+
+test("a runner stopped between opening the PR and labelling finds it on GitHub, and opens no second one", async () => {
+  const gh = fakeGh()
+  const first = board({}, gh)
+  gh.onCreate = () => first.store.board.refuse("label", "the board is down", 502)
+  await first.approve()
+  await first.writes(TEXT, () => gh.creates().length === 1)
+  await Bun.sleep(50) // the label after it, refused
+  expect(gh.creates()).toHaveLength(1)
+  expect(first.labels.pr).toBeUndefined()
+  expect(first.labels.merge).toBe("running") // cut off mid-opening, as a restart leaves it
+  first.store.board.refuse("label", null)
+
+  const again = board({}, gh, first.store) // the restarted runner
+  await again.runner.tick() // frees the cut-off opening: his review again
+  await until(() => again.labels.merge === undefined)
+  expect(again.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  await again.approve()
+  await again.writes(TEXT)
+  expect(gh.creates()).toHaveLength(1)
+  expect(again.labels).toMatchObject({ review: "pr", pr: "14", "pr.state": "draft", "pr.head": git(origin, "rev-parse", BRANCH) })
+  expect(again.store.posted.at(-1)!.text).toContain("its draft PR #14 was open already")
+}, GIT_TIMEOUT)
+
+test("a push the remote refuses (someone else pushed to the branch) opens nothing and is Jacob's", async () => {
+  // The runner pushed before (pr.head); a teammate has pushed over it since.
+  git(other, "fetch", "-q", "origin")
+  git(other, "checkout", "-q", "-b", BRANCH, "origin/main")
+  commit(other, "theirs", "x\n")
+  git(other, "push", "-q", "origin", BRANCH)
+  const theirs = git(other, "rev-parse", "HEAD")
+  const b = board({ "pr.head": git(repo, "rev-parse", "main") })
+  await b.approve()
+  await b.writes(TEXT)
+  expect(git(origin, "rev-parse", BRANCH)).toBe(theirs) // never forced over it
+  expect(b.gh.creates()).toHaveLength(0)
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(b.labels.merge).toBeUndefined()
+  const note = b.store.posted.at(-1)!
+  expect(note.labels).toMatchObject({ kind: "merge-failed" })
+  expect(note.text).toContain("**Approved, but it can't go to a pull request**")
+  expect(note.text).toContain("someone else pushed to it")
+  expect(note.text).toContain("It stays in your review")
+}, GIT_TIMEOUT)
+
+test("a description that names the board is asked for again, nothing pushed; then it's Jacob's", async () => {
+  const b = board()
+  await b.approve()
+  await b.writes("Fixes DEV-9 on the board.")
+  expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+  expect(b.gh.prCalls()).toHaveLength(0)
+  expect(b.sent.at(-1)).toStartWith("The description you wrote for this work's pull request names the board, so it wasn't opened: the PR's body, line 1: DEV-9")
+  expect(b.labels).toMatchObject({ review: "pr", "pr.tries": "1", approved: "jacob" })
+  expect(b.labels["pr.text"]).toBeDefined()
+  await b.writes("Fixes DEV-9 again.")
+  await b.writes("And DEV-9.")
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(b.labels["pr.tries"]).toBeUndefined()
+  expect(b.store.posted.at(-1)!.text).toContain("**Approved, but it can't go to a pull request**: it names the board: DEV-9 in the PR's body, line 1")
+  expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+}, GIT_TIMEOUT)
+
+test("commits that name the board go back to the worker before it's asked for anything, his approval standing", async () => {
+  commit(wt, "c", "// DEV-31\n", "More")
+  const b = board()
+  await b.approve()
+  expect(b.labels).toMatchObject({ status: "progress", approved: "jacob", "approved.fails": "1" })
+  expect(b.sent.at(-1)).toStartWith("Jacob approved your work on DEV-9, but it can't go to a pull request: it names the board: DEV-31")
+  expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+}, GIT_TIMEOUT)
+
+test("tests that fail on origin/main go back to the worker, nothing pushed, his approval standing", async () => {
+  const b = board()
+  b.store.relabel("1", { test: "test -f b && exit 1 || exit 0" }) // fail only with the teammate's commit
+  await b.approve()
+  await b.writes(TEXT)
+  expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+  expect(b.labels).toMatchObject({ status: "progress", approved: "jacob", "approved.fails": "1" })
+  for (const k of ["pr.text", "review.by", "merge"] as const) expect(b.labels[k]).toBeUndefined()
+  expect(b.store.posted.at(-1)!.text).toContain("**Approved, but it can't go to a pull request**: the tests failed on eng-482-add-a-retry rebased onto origin/main")
+  expect(b.sent.at(-1)).toContain("rebased onto origin/main")
+  expect(b.sent.at(-1)).toContain("goes on to its pull request")
+}, GIT_TIMEOUT)
+
+test("a worker that writes nothing leaves it in Jacob's review; one that isn't running isn't asked", async () => {
+  const b = board()
+  await b.approve()
+  await b.writes(null)
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(b.store.posted.at(-1)!.text).toContain("its agent didn't write the pull request's description")
+  expect(b.gh.prCalls()).toHaveLength(0)
+
+  const c = board({ "rex.block": "block:gone" })
+  await c.approve()
+  expect(c.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(c.store.posted.at(-1)!.text).toContain("its agent isn't running")
+}, GIT_TIMEOUT)
+
+test("approving again while the description is written is the same approval", async () => {
+  const b = board()
+  await b.approve()
+  const sent = b.sent.length
+  await b.runner.approve(b.store.issue("9"), repo)
+  expect(b.sent.length).toBe(sent)
+}, GIT_TIMEOUT)
+
+test("Jacob writing to the worker while it writes the description takes it back: no PR, his review", async () => {
+  const b = board()
+  await b.approve()
+  b.store.relabel("9", { "turn.at": new Date(Date.now() + 50).toISOString() }) // his message opened a turn of its own
+  await b.writes(TEXT)
+  expect(b.gh.prCalls()).toHaveLength(0)
+  expect(b.labels["pr.text"]).toBeUndefined()
+  expect(b.labels).toMatchObject({ review: "you", waiting: "you" })
+}, GIT_TIMEOUT)
+
+test("a sub-issue lands on its parent's branch, never main, with pull requests on", async () => {
+  const store = new FakeStore([
+    project("1", "p", { test: "none", prs: "on" }),
+    task("8", { project: "p", status: "progress", branch: BRANCH }, { text: "Parent" }),
+    task("9", { status: "review", review: "you", waiting: "you", agent: "claude", "rex.block": "block:w", branch: "sub", parent: "8" }, { text: "Sub" }),
+  ])
+  git(repo, "branch", "sub", BRANCH)
+  const sub = (await ensure(repo, "sub", null, root))!.path
+  commit(sub, "s", "sub\n", "Sub's work")
+  const b = board({}, fakeGh(), store)
+  await b.approve()
+  await b.runner.landed()
+  expect(git(repo, "log", "--format=%s", "-1", BRANCH)).toBe("Sub's work")
+  expect(git(repo, "log", "--format=%s", "-1", "main")).toBe("a")
+  expect(b.gh.prCalls()).toHaveLength(0)
+  expect(b.labels.status).toBe("done")
+}, GIT_TIMEOUT)
+
+test("an issue Jacob moves out of review while the description is written opens no PR", async () => {
+  const b = board()
+  await b.approve()
+  b.store.relabel("9", { status: "done" })
+  await b.writes(TEXT)
+  expect(b.gh.prCalls()).toHaveLength(0)
+  expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+  for (const k of ["pr.text", "review.by", "merge"] as const) expect(b.labels[k]).toBeUndefined()
+}, GIT_TIMEOUT)
+
+// ---- the pieces
+
+test("the push's lease names what was pushed last: a fetch can't fool it", async () => {
+  const head = git(wt, "rev-parse", "HEAD")
+  expect(await pushBranch({ repo, branch: BRANCH, head, lease: null })).toBe("pushed")
+  expect(await pushBranch({ repo, branch: BRANCH, head, lease: null })).toBe("already") // a runner stopped after pushing
+  git(other, "fetch", "-q", "origin")
+  git(other, "checkout", "-q", BRANCH)
+  commit(other, "theirs", "x\n")
+  git(other, "push", "-q", "origin", BRANCH)
+  git(repo, "fetch", "-q", "origin") // the remote-tracking ref moves: a plain lease would pass now
+  commit(wt, "more", "y\n")
+  await expect(pushBranch({ repo, branch: BRANCH, head: git(wt, "rev-parse", "HEAD"), lease: head })).rejects.toThrow("someone else pushed to it")
+  await expect(pushBranch({ repo, branch: "new-one", head, lease: null }).then(() => pushBranch({ repo, branch: "new-one", head: git(wt, "rev-parse", "HEAD"), lease: null }))).rejects.toThrow("is on origin already")
+}, GIT_TIMEOUT)
+
+test("the PR's text: the Linear key in the title, Closes for it and the sub-issues', the rule told", () => {
+  expect(prTitle("Add a retry", "ENG-482")).toBe("ENG-482 Add a retry")
+  expect(prTitle("Add a retry", null)).toBe("Add a retry")
+  expect(prBody(" Text.\n", ["ENG-482", "ENG-490"])).toBe("Text.\n\nCloses ENG-482, ENG-490")
+  expect(prBody("Text.", [])).toBe("Text.")
+  const ask = prTextForWorker({ file: "/r/.git/worktrees/x/board-pr.md", title: "Add a retry", template: ".github/pull_request_template.md", closes: [], priv: { keys: ["DEV"], linear: null } })
+  expect(ask).toContain("`.github/pull_request_template.md`: follow it")
+  expect(ask).toContain("Never write the board, its keys (DEV-…)")
+  expect(ask).toContain("don't run `issue ready`")
+  expect(ask).not.toContain("Closes")
+})

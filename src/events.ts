@@ -16,12 +16,13 @@
 //                  scope=identical on a landing one that had no review
 //   linear         what happened in Linear (DEV-13111: the comments before import): its first line
 //                  the line, the rest folded
+//   pr             event=opened, pr, url, commits                a pull request (DEV-12682)
 // Replies from before these labels: an unlabelled "Approved." stays a message; a landing without
 // `into` shows its first line; a failed one without `why` takes it from its text.
 
 import { firstLine, type Reply } from "./model"
 import { ROUNDS } from "./review"
-import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PUSHED, ROUND, SCOPE, STANDS, TO, WHY } from "./labels"
+import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PR, PUSHED, ROUND, SCOPE, STANDS, TO, WHY } from "./labels"
 
 export type Tone = "good" | "bad" | "warn" | "handOff" | "info"
 
@@ -29,7 +30,7 @@ export type ThreadItem =
   | { type: "message"; reply: Reply }
   | { type: "event"; reply: Reply; icon: string; line: string; tone: Tone; fold: { label: string; text: string } | null }
 
-const EVENTS = new Set<string>([KINDS.approval, KINDS.review, KINDS.handOff, KINDS.merged, KINDS.mergedOld, KINDS.mergeFailed, KINDS.rebaseCheck, KINDS.linear])
+const EVENTS = new Set<string>([KINDS.approval, KINDS.review, KINDS.handOff, KINDS.merged, KINDS.mergedOld, KINDS.mergeFailed, KINDS.rebaseCheck, KINDS.linear, KINDS.pr])
 
 /** Whether a reply shows as an event line. An approval needs its label: old "Approved." messages
  *  have none and stay messages. */
@@ -88,6 +89,10 @@ export function toItem(r: Reply): ThreadItem {
     }
     case KINDS.linear:
       return ev("◇", firstLine(r.text), "info", { label: "in Linear", text: rest(r.text) })
+    case KINDS.pr: {
+      const n = Number(l[COMMITS]) || 0
+      return ev("◇", `draft PR #${l[PR] ?? "?"} opened · ${n} commit${n === 1 ? "" : "s"}`, "handOff", { label: "pull request", text: r.text.trim() })
+    }
     default:
       return { type: "message", reply: r }
   }

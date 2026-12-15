@@ -432,7 +432,7 @@ test("a message that arrives opens a turn and moves sent.upto", async () => {
   expect(store.posted).toEqual([])
 })
 
-test("a message that doesn't arrive opens no turn, keeps sent.upto, and says why on the thread (DEV-832)", async () => {
+test("a message that doesn't arrive opens no turn, waits for Jacob, keeps sent.upto, and says why on the thread (DEV-832)", async () => {
   const { r, store } = await messaging(async () => {
     throw new Undelivered("it was pasted, but never showed up in the agent's conversation")
   })
@@ -440,6 +440,7 @@ test("a message that doesn't arrive opens no turn, keeps sent.upto, and says why
   await r.delivered()
   await Bun.sleep(0) // it says so once the send has failed
   expect(store.labels("7")["turn.at"]).toBeUndefined()
+  expect(store.labels("7").waiting).toBe("you") // DEV-12333: the agent was idle, so it's Jacob's move again
   expect(store.labels("7")["sent.upto"]).toBe("1")
   expect(store.posted.map((p) => [p.text, p.labels])).toEqual([
     ["Couldn't deliver your message: it was pasted, but never showed up in the agent's conversation. Send it again.", { author: "runner", kind: "undelivered" }],
@@ -757,6 +758,65 @@ test("a turn that ends with nothing else opened still closes and waits for Jacob
   await release()
   expect(store.labels("7")["turn.at"]).toBeUndefined()
   expect(store.labels("7").waiting).toBe("you")
+})
+
+// DEV-12333: Jacob's message opened a turn while the old one closed, so that close closed nothing
+// (DEV-11059); then the message didn't arrive, and the issue was left with no turn and nobody's move.
+function undeliveredWhileClosing(labels?: Labels) {
+  const gate = Promise.withResolvers<void>()
+  const deliver = async () => {
+    await gate.promise
+    throw new Undelivered("it was pasted, but never showed up in the agent's conversation")
+  }
+  const c = closing({ labels, deps: { deliver } })
+  const rows: AgentRow[] = [{ block_id: "block:a", session_id: "s", state: "done", since: after(1000), agent: "claude" }]
+  const fail = async () => (gate.resolve(), await c.r.delivered(), await Bun.sleep(5))
+  const look = async () => (await c.r.look(rows), await Bun.sleep(5))
+  return { ...c, fail, look }
+}
+
+test("a message that doesn't arrive while the old turn closes opens that turn again, and the next look closes it (DEV-12333)", async () => {
+  const { store, r, begin, release, fail, look } = undeliveredWhileClosing()
+  await begin()
+  await r.handle({ kind: "send", issue: "7", text: "and now this", upto: "2" })
+  await release()
+  expect(store.labels("7")["turn.at"]).not.toBe(at) // the message's turn: the old one's close closed nothing
+  await fail()
+  expect(store.labels("7")["turn.at"]).toBe(at)
+  expect(store.labels("7").waiting).toBeUndefined()
+  await look()
+  expect(store.labels("7")["turn.at"]).toBeUndefined()
+  expect(store.labels("7").waiting).toBe("you")
+  expect(store.labels("7")["sent.upto"]).toBe("1")
+  expect(store.posted.map((p) => p.text)).toEqual([
+    "All done.", // once: the turn's reply key stops a second post
+    "Couldn't deliver your message: it was pasted, but never showed up in the agent's conversation. Send it again.",
+  ])
+})
+
+test("a hand-off whose turn closes while an undelivered message's turn is open still reaches Jacob's review (DEV-12333)", async () => {
+  const { store, r, begin, release, fail, look } = undeliveredWhileClosing({ review: "handoff", "review.by": "jacob" })
+  await begin()
+  await r.handle({ kind: "send", issue: "7", text: "and now this", upto: "2" })
+  await release()
+  expect(store.labels("7").review).toBe("handoff") // nothing landed: the message's turn was open
+  await fail()
+  await look()
+  expect(store.labels("7")["turn.at"]).toBeUndefined()
+  expect(store.labels("7").review).toBe("you")
+  expect(store.labels("7").waiting).toBe("you")
+})
+
+test("a message that doesn't arrive after a newer turn opened leaves that turn alone (DEV-12333)", async () => {
+  const { store, r, begin, release, fail } = undeliveredWhileClosing()
+  await begin()
+  await r.handle({ kind: "send", issue: "7", text: "and now this", upto: "2" })
+  await release()
+  const newer = after(5000)
+  await store.label("7", { "turn.at": newer }) // say, a reviewer's findings sent meanwhile
+  await fail()
+  expect(store.labels("7")["turn.at"]).toBe(newer)
+  expect(store.labels("7").waiting).toBeUndefined()
 })
 
 test("a turn start the board refuses is said once and not tried again that turn, though Rex's since moves; a later turn is its own (DEV-11393)", async () => {

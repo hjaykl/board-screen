@@ -12,7 +12,7 @@ import { catchUp as catchUpText, doneBrief, doneWhere, inPane, isShell, parseRes
 import { forGood } from "../writes"
 import * as worktrees from "../worktrees"
 import { ISSUE_CLI, onceStarted, type Ctx } from "./context"
-import { message } from "./messages"
+import { message, type Opened } from "./messages"
 import { checkout } from "./worktree"
 import { BACK, BRANCH, LEFTOVER, LEFTOVER_AT, RESUME, REX_BLOCK, SEEN, SENT_UPTO, STATUS, TURN, WAITING_LABELS } from "../labels"
 
@@ -48,9 +48,12 @@ export async function catchUp(c: Ctx, now = Date.now()) {
     if (!c.rows.has(block)) continue
     // Forgotten only once the board has taken it: a look that can't read or label leaves it to the next.
     let missed: ReturnType<typeof unsent>
+    let turn: Opened
     try {
       missed = unsent(await c.store.thread(id), c.store.labelOf(id, SENT_UPTO))
-      if (missed.length) await c.store.label(id, { [TURN]: c.store.labelOf(id, TURN) ?? new Date(now).toISOString() }, WAITING_LABELS)
+      const before = c.store.labelOf(id, TURN)
+      turn = { opened: before ?? new Date(now).toISOString(), before }
+      if (missed.length) await c.store.label(id, { [TURN]: turn.opened }, WAITING_LABELS)
     } catch (err) {
       if (forGood(err)) c.catchUps.delete(id)
       await c.notTaken(issue, `catch-up:${id}:${since}`, `send ${issue.key}'s agent what you wrote while it came back`, err)
@@ -59,7 +62,7 @@ export async function catchUp(c: Ctx, now = Date.now()) {
     c.catchUps.delete(id)
     if (!missed.length) continue
     const text = missed.map((m) => m.text.trim()).join("\n\n")
-    void message(c, issue, block, { kind: "send", issue: id, text, upto: missed.at(-1)!.id }).catch((err) => c.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
+    void message(c, issue, block, { kind: "send", issue: id, text, upto: missed.at(-1)!.id }, turn).catch((err) => c.fail(`couldn't send ${issue.key} a message: ${(err as Error).message}`))
     c.log(`sent ${issue.key}'s agent ${missed.length} message${missed.length === 1 ? "" : "s"} written while it came back`)
   }
 }

@@ -80,6 +80,10 @@ export const TURN = "turn.at" as const
 /** The turn Jacob's message from the board opened (its turn.at), while it's open: its answer is his
  *  to read, never put aside as waiting on another issue (DEV-14988). */
 export const TURN_JACOB = "turn.jacob" as const
+/** The turn the lead opened (its turn.at), while it's open: judged when it opens, by its prompt
+ *  ([lead]), so a [lead] message arriving in a turn something else opened doesn't make it the lead's
+ *  (DEV-14988, review 2). */
+export const TURN_LEAD = "turn.lead" as const
 export const TURN_NOTE = "turn.note" as const
 /** A delivery to its agent the runner last called failed, while what that failure did stands:
  *  `<what>@<turn>@<failed>[@<reply>]` once pasted (UNDELIVEREDS; src/undelivered.ts, Mark), else `unpasted`.

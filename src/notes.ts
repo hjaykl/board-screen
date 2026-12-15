@@ -76,6 +76,10 @@ export function afterNotLanded(then: "stands" | "too-often" | "none", agent: str
  *  (`priv`), the rule again, since it asks for commits, a sub-issue's landing on its parent's branch
  *  included. `retry`: tests that failed on a commit the runner lands again if the worker's turn
  *  ends with the branch unchanged (DEV-14988). */
+/** How the merge error for a failed landing's tests starts, as the worker gets it: what a turn's
+ *  prompt must still start with for the runner to land it again (landAgain, DEV-14988). */
+export const mergeErrorStart = (key: string) => `Jacob approved your work on ${key}, but it didn't merge:`
+
 export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string, stands = false, priv: Private | null = null, pr = true, light = false, retry = false): string {
   const leak = e.step === "leak"
   const fix =
@@ -91,7 +95,7 @@ export function notLandedForWorker(key: string, branch: string, onto: string, e:
       ? `Jacob approved your work on ${key}, but it can't go to a pull request: ${e.message}. Nothing was pushed.`
       : leak
         ? `Jacob approved your work on ${key}, but it can't be pushed to the team's ${onto}: ${e.message}. Nothing was pushed.`
-        : `Jacob approved your work on ${key}, but it didn't merge: ${e.message}. Nothing landed on ${onto}.`,
+        : `${mergeErrorStart(key)} ${e.message}. Nothing landed on ${onto}.`,
     e.output ? `${leak ? "What names it:" : "The output:"}\n\n${tail(e.output)}` : "",
     fix,
     priv ? privateRule(priv.keys, priv.linear) : "",

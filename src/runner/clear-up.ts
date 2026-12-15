@@ -7,7 +7,7 @@ import { leftoverText, mayClear, RETRY_EVERY } from "../leftover"
 import { firstLine, type Issue } from "../model"
 import * as worktrees from "../worktrees"
 import { type Ctx } from "./context"
-import { AFTER_DONE, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, LINEAR_QUESTION_LABELS, REVIEW_BLOCK, REVIEW_LABELS, REX_BLOCK, SEEN, TURN, TURN_NOTE, WAITING, WAITING_LABELS, labelText, type Label, TURN_JACOB } from "../labels"
+import { AFTER_DONE, AUTHOR, BACK, BRANCH, KIND, KINDS, LEFTOVER, LEFTOVER_AT, LINEAR_QUESTION_LABELS, REVIEW_BLOCK, REVIEW_LABELS, REX_BLOCK, SEEN, TURN, TURN_NOTE, WAITING, WAITING_LABELS, labelText, type Label, TURN_JACOB, TURN_LEAD } from "../labels"
 
 /** Clears up after a Done issue that still holds its agent's tab, or whose clear-up was refused,
  *  and after a canceled one that still holds an agent's or a reviewer's tab (DEV-10407)
@@ -84,7 +84,7 @@ export async function clearUp(c: Ctx, issue: Issue, repo: string) {
       return staysBehind(c, issue, "its worktree couldn't be removed", err as Error)
     }
   }
-  await drop([REX_BLOCK, TURN, TURN_NOTE, TURN_JACOB, ...WAITING_LABELS, ...REVIEW_LABELS, ...AFTER_DONE, ...LINEAR_QUESTION_LABELS])
+  await drop([REX_BLOCK, TURN, TURN_NOTE, TURN_JACOB, TURN_LEAD, ...WAITING_LABELS, ...REVIEW_LABELS, ...AFTER_DONE, ...LINEAR_QUESTION_LABELS])
   c.clearAt.delete(issue.id)
   c.log(`cleared up after ${issue.key}${issue.status === "canceled" ? ", canceled" : ""}`)
 }

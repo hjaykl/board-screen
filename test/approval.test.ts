@@ -92,6 +92,7 @@ function board(settings: Labels = {}, extra: Labels = {}, others: ReturnType<typ
   const sent: string[] = []
   const briefs: string[] = []
   let answers: Record<string, string> = {}
+  let typed: string | null = null
   let rows: any[] = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   const runner = new Runner(store, { profiles: { claude: { agent: "claude" }, reviewer: { agent: "pi" } }, reviewer: "reviewer", repos: {}, cwd: repo }, state, root, {
     listAgents: async () => rows,
@@ -100,6 +101,8 @@ function board(settings: Labels = {}, extra: Labels = {}, others: ReturnType<typ
     closeTab: async () => true,
     paneExists: async () => true,
     deliver: async (_row, text) => void sent.push(text),
+    // The worker's transcript: its latest message is the last one sent, unless a test types another.
+    prompt: () => typed ?? sent.at(-1) ?? null,
   })
   const worker = (state: string, reply = "Handed off.") => {
     rows = [{ block_id: "block:w", session_id: "s", state, agent: "claude", ...(state === "done" ? { since: later() } : {}) }]
@@ -108,6 +111,8 @@ function board(settings: Labels = {}, extra: Labels = {}, others: ReturnType<typ
   let mark = 0
   return {
     store, sent, briefs, runner, worker,
+    /** Words typed in the worker's tab (Jacob's, or the lead's): its transcript's latest message. */
+    type: (text: string) => void (typed = text),
     /** DEV-9's labels as they stand. */
     get labels() {
       return store.labels("9")
@@ -653,3 +658,19 @@ test("only the turn the merge error opened lands it again: a later turn, typed i
   expect(b.labels.status).toBe("progress")
   expect(b.posted.some((p) => p.labels?.kind === "land-again" || p.labels?.kind === "merged")).toBe(false)
 }, GIT_TIMEOUT)
+
+for (const words of ["Don't land this yet, I want to look at it first.", "[lead] Hold off, don't land it."])
+  test(`words typed in the tab during the merge error's own turn stop it landing again: ${words} (review 2)`, async () => {
+    const b = board({ test: "exit 1" })
+    resolve()
+    await b.approve()
+    expect(b.labels["merge.head"]).toBeString()
+    b.type(words)
+    b.worker("done", "OK, I won't land it. Leaving the branch alone until you've decided.")
+    await b.runner.tick()
+    await until(() => !b.labels["turn.at"])
+    await b.runner.landed()
+    expect(b.labels.status).toBe("progress")
+    expect(b.labels["merge.head"]).toBeUndefined()
+    expect(b.posted.some((p) => p.labels?.kind === "land-again" || p.labels?.kind === "merged")).toBe(false)
+  }, GIT_TIMEOUT)

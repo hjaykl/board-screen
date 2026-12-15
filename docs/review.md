@@ -235,7 +235,9 @@ change it ended its turn without handing off, so the issue sat In Progress, wher
 the branch's commit they failed on, who approved it and the turn the error opened (`merge.head`,
 `merge.by`, `merge.turn`), and the worker's note says what to do: if the tests pass with nothing
 changed, leave the branch and end the turn. When that turn, and only that one, ends asking Jacob
-nothing, with the branch still on that commit, the runner lands it again (its tests run again in
+nothing, with the merge error still its latest message in the agent's transcript (nothing typed in
+its tab since: "don't land this yet", or the lead's; with no transcript to read, as for pi, it
+isn't landed again) and the branch still on that commit, the runner lands it again (its tests run again in
 the landing), as the same approver: the reviewer, or Jacob while his approval stands; when it no
 longer stands it goes to his review to approve again. The thread says which (`kind=land-again`).
 Any other turn ending (one he started by typing in its tab, the lead's, a re-assigned agent's) ends

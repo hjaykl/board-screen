@@ -14,9 +14,10 @@ import { onStart, parseMark, withBack } from "../undelivered"
 import { forGood, whyOf } from "../writes"
 import { refusal, waitsForYou, waitsOnNeeds, type Ctx } from "./context"
 import { landAgain, landWaiting } from "./landing"
+import { mergeErrorStart } from "../notes"
 import { tookBack } from "./late"
 import { giveBack, opening } from "./pr"
-import { ASKED, AUTHOR, PR_OPENING, PR_TEXT, RESUME, REVIEW, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS, type Label, MERGE_RETRY_LABELS, MERGE_TURN, TURN_JACOB, WAITING, WAITINGS } from "../labels"
+import { ASKED, AUTHOR, PR_OPENING, PR_TEXT, RESUME, REVIEW, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, UNDELIVERED, WAITING_LABELS, type Label, MERGE_RETRY_LABELS, MERGE_TURN, TURN_JACOB, WAITING, WAITINGS, TURN_LEAD } from "../labels"
 
 /** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
  *  once the pane closes, and that's when it's needed (DEV-96). */
@@ -84,7 +85,8 @@ export function turns(c: Ctx, now = Date.now()) {
       // him, or a message called undelivered arrived after the turn before it had ended. The turn's
       // end says whose move it is next. In his review (answering his message or a reviewer's note
       // there) the review is still his, so its waiting=you stays.
-      const w = withBack({ [TURN]: openedAt(row?.since, now) }, his || lead ? [] : [...WAITING_LABELS], back)
+      const opened = openedAt(row?.since, now)
+      const w = withBack({ [TURN]: opened, ...(lead ? { [TURN_LEAD]: opened } : {}) }, his || lead ? [] : [...WAITING_LABELS], back)
       c.mark(issue, opens, opening, w.set, w.unset, told)
     }
     else if (what === "end" && !c.refused.has(key)) {
@@ -143,16 +145,22 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   // Jacob. The issue waits for him as it did (his review), not as for a reply.
   if (c.store.labelOf(issue.id, TURN_NOTE) === turnAt) return c.store.label(issue.id, {}, [TURN, TURN_NOTE])
   const has = (k: Label) => c.store.labelOf(issue.id, k) !== null
-  const off: Label[] = [TURN, ...([TURN_NOTE, TURN_JACOB] as const).filter(has)]
+  const off: Label[] = [TURN, ...([TURN_NOTE, TURN_JACOB, TURN_LEAD] as const).filter(has)]
   const row = c.rows.get(block)
-  const lead = fromLead(row ? c.deps.prompt(row) : null)
+  // Who opened the turn decides, not what arrived during it (review 2): a [lead] message in a turn
+  // the runner or Jacob opened doesn't make its end the lead's.
+  const lead = c.store.labelOf(issue.id, TURN_LEAD) === turnAt
   const jacob = c.store.labelOf(issue.id, TURN_JACOB) === turnAt
   const end = turnEnd({ text: text ?? "", lead, jacob, needs: c.store.labelOf(issue.id, STATUS) === "progress" ? c.store.openNeeds(issue.id).map((n) => needOf(c, n)) : [] })
   // A landing whose tests failed, its branch left as it was and nothing asked of Jacob: landed again,
   // but only at the end of the turn its merge error opened. Any other turn ends that chance: what
   // came after (Jacob typing in its tab, the lead, a re-assign) may have said not to land it.
+  // And only while the merge error is still the turn's latest message: words typed in its tab during
+  // the turn ("don't land this yet"), or the lead's, may have said not to (review 2). With no
+  // transcript to read (pi), it isn't landed again.
   const asked = forJacob(text ?? "") || (!lead && asks(text ?? ""))
-  if (c.store.labelOf(issue.id, MERGE_TURN) === turnAt && !asked && (await landAgain(c, issue, off))) return
+  const still = () => !!row && !!c.deps.prompt(row)?.trimStart().startsWith(mergeErrorStart(issue.key))
+  if (c.store.labelOf(issue.id, MERGE_TURN) === turnAt && !asked && still() && (await landAgain(c, issue, off))) return
   if (MERGE_RETRY_LABELS.some(has)) off.push(...MERGE_RETRY_LABELS.filter(has))
   // An answer to the lead changes nothing of Jacob's: what waited for him before it still does. Waiting
   // on another issue: told when it lands, unless he still owes the worker an answer.

@@ -156,7 +156,7 @@ test("waiting on a need that isn't on this board, or only on a canceled one, is 
 })
 
 test("a turn answering the lead's [lead] message isn't Jacob's move", async () => {
-  const { store, look } = ended("Done: the guard is reverted. Want me to hand off now?", { prompt: "[lead] Revert the guard and report back." })
+  const { store, look } = ended("Done: the guard is reverted. Want me to hand off now?", { prompt: "[lead] Revert the guard and report back.", labels: { "turn.lead": at } })
   await look()
   await until(() => !store.labels("7")["turn.at"])
   expect(store.posted.map((p) => p.text)).toEqual(["Done: the guard is reverted. Want me to hand off now?"]) // still in the thread
@@ -287,7 +287,7 @@ test("what it waited on dropped by Jacob, or the issue moved out of In Progress,
 
 test("a nudge that fails after Jacob's message opened a turn doesn't leave his move beside it", async () => {
   const gate = Promise.withResolvers<void>()
-  const store = new FakeStore([task("7", { status: "progress", agent: "claude", "rex.block": "block:a", waiting: "needs", "waiting.at": at }, { task: { needs: ["8"] } }), task("8", { status: "done" })])
+  const store = new FakeStore([task("7", { status: "progress", agent: "claude", "rex.block": "block:a", waiting: "needs", "waiting.at": at }, { task: { needs: ["8"] } }), task("8", { status: "done", "done.at": new Date().toISOString() })])
   const r = new Runner(store, CONFIG, stateDir(), undefined, {
     listAgents: async () => [{ block_id: "block:a", session_id: "s", state: "done", since: at, agent: "claude" }],
     answer: async () => "",
@@ -306,4 +306,45 @@ test("a nudge that fails after Jacob's message opened a turn doesn't leave his m
   await until(() => store.posted.some((p) => p.labels?.kind === "need-landed"))
   expect(store.labels("7").waiting).toBeUndefined()
   expect(store.labels("7")["turn.at"]).toBeString()
+})
+
+// ---- review 2: who opened the turn decides, not what arrived during it
+
+test("a [lead] message arriving in a turn the runner opened leaves the worker's question to Jacob his", async () => {
+  const { store, look } = ended("Two ways to store it: a label or a reply. Which do you want?", { prompt: "[lead] FYI: main dropped the test-file count. No reply needed." })
+  await look()
+  await until(() => !store.labels("7")["turn.at"])
+  expect(store.labels("7")).toMatchObject({ waiting: "you", asked: "yes" })
+  expect(needsYou(store.issues()).map((n) => n.kind)).toEqual(["reply"])
+})
+
+test("the answer to Jacob's message is his though the lead wrote during that turn", async () => {
+  const { store, look } = ended("Yes, it's done.", { prompt: "[lead] Are you nearly done?", labels: { "turn.jacob": at } })
+  await look()
+  await until(() => !store.labels("7")["turn.at"])
+  expect(store.labels("7").waiting).toBe("you")
+})
+
+test("a turn the lead opens is marked so when it opens, and its end judged by that", async () => {
+  const { store, look, finish } = opening({}, "[lead] Rebase and report back.", "Rebased; all tests pass.")
+  await look()
+  await until(() => !!store.labels("7")["turn.at"])
+  expect(store.labels("7")["turn.lead"]).toBe(store.labels("7")["turn.at"])
+  await finish()
+  expect(store.labels("7").waiting).toBeUndefined()
+  expect(store.labels("7")["turn.lead"]).toBeUndefined()
+})
+
+test("what it waited on dropped, though an older need landed before, isn't news to the agent: it's Jacob's", async () => {
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString()
+  const c = ended("", { labels: { "turn.at": "", waiting: "needs", "waiting.at": at }, needs: ["6", "8"] })
+  c.store.put(task("6", { status: "done", "done.at": yesterday }))
+  await c.store.completeTask("6")
+  c.store.relabel("7", { "turn.at": undefined })
+  c.setRows([{ block_id: "block:a", session_id: "s", state: "done", since: at, agent: "claude" }])
+  await c.store.dropNeeds("7")
+  await c.store.setNeeds("7", ["6"])
+  await c.look()
+  await until(() => c.store.labels("7").waiting === "you")
+  expect(c.sent).toEqual([])
 })

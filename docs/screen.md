@@ -44,10 +44,12 @@ And not:
   thread. Waiting only on his to-do, or on a canceled issue or one this board doesn't hold, it's
   his; so is a turn his own message started (he asked, so he reads the answer), and one whose needs
   he dropped. Moved out of In Progress, it waits on nothing.
-- **an answer to the lead.** A turn whose prompt came from the lead (it starts `[lead]`, read from
-  the agent's transcript when the turn opens and ends, a message sent mid-turn or pasted long
-  included) changes nothing of his: the reply is posted to the thread, an issue in his review stays
-  there, and a question of the worker's he hasn't answered stays in Needs you.
+- **an answer to the lead.** A turn the lead opened (its prompt starts `[lead]`, read from the
+  agent's transcript when the turn opens, a long paste included; label `turn.lead`) changes nothing
+  of his: the reply is posted to the thread, an issue in his review stays
+  there, and a question of the worker's he hasn't answered stays in Needs you. A `[lead]` message that
+  arrives in a turn something else opened (the runner, his own message) doesn't make it the lead's:
+  that turn ends as any other, and the answer to his own message is always his.
 - **an agent at work.** Any other turn opening takes `waiting=you` away; its end says whose move it is.
 - **a landing whose tests failed, with nothing changed.** When the turn its merge error opened ends
   without a hand-off and its branch is still the commit the tests failed on, the runner lands it

@@ -20,7 +20,7 @@ export function landedText(key: string, landed: string[], cli: string): string {
 /** A look's step: each issue waiting on its needs whose needs have completed. Its agent, there and not
  *  working, is told; with no agent there (its tab gone) the stuck rules bring it to Jacob. Still
  *  waiting on something only Jacob can move (his to-do, a canceled issue), or with none of its needs
- *  landed (he dropped them), it's his. Out of In Progress (he moved it), it waits on nothing. */
+ *  landed since it began to wait (he dropped them), it's his. Out of In Progress (he moved it), it waits on nothing. */
 export function needsLanded(c: Ctx) {
   for (const issue of c.store.issues()) {
     if (c.store.labelOf(issue.id, WAITING) !== WAITINGS.needs || c.nudging.has(issue.id)) continue
@@ -34,7 +34,7 @@ export function needsLanded(c: Ctx) {
     const issues = open.filter((n) => c.store.find(n) && c.store.taskState(n) !== "canceled" && !c.store.todo(n))
     if (issues.length) continue
     // Waiting only on him now, or he dropped what it waited on (nothing it needed has landed): his.
-    if (open.length || !c.store.needsOf(issue.id).some((n) => c.store.taskState(n) === "completed")) {
+    if (open.length || !landedSince(c, issue, c.store.labelOf(issue.id, WAITING_AT) ?? "").length) {
       quietly(c, issue, waitsForYou(), `${issue.key} waits on you now`)
       continue
     }
@@ -80,11 +80,15 @@ function quietly(c: Ctx, issue: Issue, set: Record<string, string>, what: string
     .finally(() => c.nudging.delete(issue.id))
 }
 
-/** What landed of the issue's needs (all completed by now): those done since it began to wait
- *  (`since`, its waiting.at), else all that completed. */
+/** What landed of the issue's needs since it began to wait (`since`, its waiting.at): those completed
+ *  with a done.at from then on. None when what it waited on was dropped, though an older need had
+ *  landed before (review 2): that isn't news to the agent. */
 function landedSince(c: Ctx, issue: Issue, since: string): string[] {
-  const needs = c.store.needsOf(issue.id).filter((n) => c.store.taskState(n) === "completed").map((n) => c.store.find(n))
-  const late = needs.filter((n) => n?.doneAt && n.doneAt >= since)
-  const keys = (late.length ? late : needs).flatMap((n) => (n ? [n.key] : []))
-  return keys.length ? keys : ["What it waited on"]
+  return c.store
+    .needsOf(issue.id)
+    .filter((n) => c.store.taskState(n) === "completed")
+    .flatMap((n) => {
+      const i = c.store.find(n)
+      return i?.doneAt && i.doneAt >= since ? [i.key] : []
+    })
 }

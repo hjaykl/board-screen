@@ -381,8 +381,45 @@ issue is.
 A failure's note says `**Approved, but it can't go to a pull request**: …`; a sub-issue's landing
 on its parent's branch says it didn't merge, and its worker is told the rule all the same. A restart that cuts off
 step 3–6 is Jacob's review again (`a` again: the push and the PR already made are found, not made
-twice). What follows the draft (marking it ready, GitHub's checks and reviews, merged) is the PR
-poll's (DEV-12691).
+twice). What follows the draft is the PR poll's ([below](#following-the-pull-request)).
+
+## Following the pull request
+
+Once open, the issue's PR is followed on GitHub by the runner's poll (DEV-12691,
+`src/runner/pr-poll.ts`, the rule in `src/pr-state.ts`; `docs/proposals/pr-stage.md`, "Ready: the
+team's"). One GraphQL query per repo (`GitHub.track`: every PR an open issue of a `prs=on` project
+holds, by number, whatever its age, never a page of the latest updated), once a minute, every 15 s for
+a minute after the runner opened one there. Nothing is read while an issue is being opened or landed,
+once it's Done or canceled, or once its PR merged. The last read of each PR is kept in memory only;
+the board (`pr.state`, keyed events) is what it compares with, so a restart only reads again.
+
+| GitHub says | The board does |
+| --- | --- |
+| a draft | `pr.state=draft`: Jacob's, a Needs-you row (`draft PR #14: mark it ready`) |
+| ready for review | `pr.state=ready`: the team's, out of Needs you. Event `◇ PR #14 marked ready for review by sam: the team's` |
+| back to a draft (by anyone) | his again; event `● PR #14 is a draft again (lee): yours` |
+| merged (the PR's state, never git's: a rebase or squash merge writes new commits) | event `✓ PR #14 merged by sam into main · 3 commits` (`kind=merged`, `into`, `by`, `pr`, `url`), then Done as a landing's (`pr.state=merged` in the same write): the task completes on the next look, its tab and worktree are cleared up (the branch stays). Then `git fetch` and the main checkout's main fast-forwarded to origin's, only when it's on main with no uncommitted changes, never forced or merged; otherwise left alone, said in the runner's tab |
+| closed without merging | `pr.state=closed`, a Needs-you row (`PR #14 closed without merging`); **nothing moves** (Jacob, 2026-12-15): its worker, worktree and status stay. He can write to the worker (once approved again, a new PR opens), `>` it to Done, or cancel it. Event `✕ PR #14 closed without merging by sam` |
+| reopened | `pr.state` follows (draft or ready); event `◇ PR #14 reopened by sam` |
+| `mergeable` UNKNOWN | not a conflict: the repo is read again 15 s later |
+
+`pr.state` is written only when it changes. Each event names who did it (from the PR's timeline) and
+is keyed `pr:<issue>:<n>:<what>`, with the timeline event's ID for what can happen again (ready, a
+draft again, closed, reopened): it is posted before the label, so a runner stopped between them posts
+it again harmlessly and then labels, and a PR marked ready a second time is a new event.
+
+GitHub not answering is said once: an SSO 403 or a rate limit by gh's back-off (`src/github.ts`: the
+call that met it says it in the runner's tab, the top line keeps it while it lasts, the calls in the
+meantime fail at once without running gh), anything else in the runner's tab until a read works again.
+Neither is the runner's error, and nothing is retried in a loop: the next read is at its usual time.
+
+`>` on an issue whose PR is still open (a draft or ready) asks first: `PR #14 is still open (it stays
+open on GitHub): Done anyway?`, in place of the question about its commits. Done doesn't close it.
+
+Not yet (filed): checks and conflicts to the worker, a fix pushed to the same PR (DEV-12697); the card's
+marks and `a` marking a draft ready (DEV-12700); teammates' feedback (DEV-12718); a human's PR
+linked by its Linear key, several PRs per issue (DEV-12726); merged meaning the PR merged for the
+clear-up's and resurrect's checks (DEV-12694).
 
 ## The board stays private
 

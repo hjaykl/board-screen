@@ -17,12 +17,14 @@
 //                  scope=identical on a landing one that had no review
 //   linear         what happened in Linear (DEV-13111: the comments before import): its first line
 //                  the line, the rest folded
-//   pr             event=opened, pr, url, commits                a pull request (DEV-12682)
+//   pr             event=opened, pr, url, commits                a pull request opened (DEV-12682)
+//                  event=ready|draft|closed|reopened, pr, url, by   one the poll saw move (DEV-12691)
+//   merged         …with pr and url: its pull request merged on GitHub, by=who merged it (DEV-12691)
 // Replies from before these labels: an unlabelled "Approved." stays a message; a landing without
 // `into` shows its first line; a failed one without `why` takes it from its text.
 
 import { firstLine, type Reply } from "./model"
-import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PR, PUSHED, ROUND, SCOPE, STANDS, TESTS_AT, TO, WHY } from "./labels"
+import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PR, PR_EVENT, PUSHED, ROUND, SCOPE, STANDS, TESTS_AT, TO, WHY } from "./labels"
 
 export type Tone = "good" | "bad" | "warn" | "handOff" | "info"
 
@@ -74,6 +76,10 @@ export function toItem(r: Reply): ThreadItem {
     case KINDS.merged:
     case KINDS.mergedOld: {
       if (!l[INTO]) return ev("✓", firstLine(r.text), "good", { label: "details", text: rest(r.text) })
+      if (l[PR]) {
+        const n = Number(l[COMMITS]) || 0
+        return ev("✓", `PR #${l[PR]} merged by ${l[BY] ?? "someone"} into ${l[INTO]}${l[COMMITS] ? ` · ${n} commit${n === 1 ? "" : "s"}` : ""}`, "good", { label: "pull request", text: r.text.trim() })
+      }
       const who = l[SCOPE] === "identical" ? "rebase only, identical patches: landed without review" : l[STANDS] ? `your approval (${clock(l[STANDS])}) stands` : l[BY] === "none" ? "not reviewed" : `${approver(l[BY])} approved`
       const n = Number(l[COMMITS]) || 0
       const what = l[ALREADY] === "yes" ? `already on ${l[INTO]}` : `merged into ${l[INTO]} (${n} commit${n === 1 ? "" : "s"})`
@@ -95,8 +101,15 @@ export function toItem(r: Reply): ThreadItem {
     case KINDS.linear:
       return ev("◇", firstLine(r.text), "info", { label: "in Linear", text: rest(r.text) })
     case KINDS.pr: {
+      const pr = `PR #${l[PR] ?? "?"}`
+      const by = l[BY] ? ` by ${l[BY]}` : ""
+      const fold = { label: "pull request", text: r.text.trim() }
+      if (l[PR_EVENT] === "ready") return ev("◇", `${pr} marked ready for review${by}: the team's`, "info", fold)
+      if (l[PR_EVENT] === "draft") return ev("●", `${pr} is a draft again${l[BY] ? ` (${l[BY]})` : ""}: yours`, "warn", fold)
+      if (l[PR_EVENT] === "closed") return ev("✕", `${pr} closed without merging${by}`, "bad", fold)
+      if (l[PR_EVENT] === "reopened") return ev("◇", `${pr} reopened${by}`, "info", fold)
       const n = Number(l[COMMITS]) || 0
-      return ev("◇", `draft PR #${l[PR] ?? "?"} opened · ${n} commit${n === 1 ? "" : "s"}`, "handOff", { label: "pull request", text: r.text.trim() })
+      return ev("◇", `draft PR #${l[PR] ?? "?"} opened · ${n} commit${n === 1 ? "" : "s"}`, "handOff", fold)
     }
     default:
       return { type: "message", reply: r }
@@ -111,7 +124,8 @@ export function threadItems(replies: Reply[]): ThreadItem[] {
   for (const r of replies) {
     const item = toItem(r)
     const prev = out.at(-1)
-    const landing = (r.kind === KINDS.merged || r.kind === KINDS.mergedOld) && r.labels?.[INTO]
+    // A PR merged on GitHub isn't the approval's landing: GitHub merged it, later (DEV-12691).
+    const landing = (r.kind === KINDS.merged || r.kind === KINDS.mergedOld) && r.labels?.[INTO] && !r.labels?.[PR]
     if (landing && !r.labels?.[STANDS] && prev?.type === "event" && prev.reply.kind === KINDS.approval && approver(prev.reply.labels?.[BY]) === approver(r.labels?.[BY])) out.pop()
     out.push(item)
   }

@@ -32,6 +32,7 @@ import { defaultSlots, slotsDir } from "../slots"
 import * as worktrees from "../worktrees"
 import { yourReview, type Ctx } from "./context"
 import { originRepo } from "./github"
+import { pollSoon } from "./pr-poll"
 import { notLanded, startLanding } from "./landing"
 import { toAgent } from "./messages"
 import { APPROVED, APPROVED_LABELS, AUTHOR, BRANCH, LINEAR, MERGE, MERGE_AT, PR, PR_HEAD, PR_PUSH, PR_STATE, PR_TEXT, PR_TRIES, REVIEW, REVIEW_ASKED, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_REBASE, REVIEW_SKIP, STATUS, TEST, TURN, TURN_NOTE, UNDELIVERED_LABELS, WAITING_LABELS, KINDS, PR_OPENING, PR_SENT, type Label } from "../labels"
@@ -333,6 +334,7 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   const still = c.store.find(id)?.status === "review"
   await c.label(id, { ...(still ? { [REVIEW]: "pr", [STATUS]: "review" } : {}), [PR]: String(pr.number), [PR_STATE]: pr.draft ? "draft" : "ready", [PR_HEAD]: prepared.head }, [MERGE, MERGE_AT, REVIEW_SKIP, REVIEW_REBASE, REVIEW_BY, ...PR_OPENING, REVIEW_FIX, REVIEW_DUE, ...(still ? WAITING_LABELS : []), ...APPROVED_LABELS])
   c.log(`${found ? "found" : "opened"} ${issue.key}'s draft PR #${pr.number}`)
+  pollSoon(c, repo)
 }
 
 /** The PR's title or body names the board (the leak check, DEV-12676): nothing was pushed. The body

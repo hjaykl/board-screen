@@ -224,6 +224,26 @@ export function fetchOrigin(repo: string): Promise<void> {
 }
 const fetching = new Map<string, Promise<void>>()
 
+/** After one of the board's pull requests merged on GitHub (DEV-12691): fetches origin, then
+ *  fast-forwards the main checkout's `base` to origin's, so new work there isn't on stale code. Only
+ *  when that checkout is on `base` with no uncommitted changes to tracked files, and only a
+ *  fast-forward: never forced, never a merge (an untracked file in the way makes git refuse, which
+ *  throws). What it did, in a few words, for the runner's tab. Throws when the fetch fails. */
+export async function catchUpMain(repo: string, base: string): Promise<string> {
+  const dir = await mainCheckout(repo)
+  await fetchOrigin(repo)
+  const on = await git(dir, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "")
+  if (on !== base) return `left the main checkout alone: it's on ${on || "a detached HEAD"}, not ${base}`
+  if (await git(dir, ["status", "--porcelain", "--untracked-files=no"])) return `left ${base} alone: the main checkout has uncommitted changes`
+  const target = `origin/${base}`
+  if (!(await hasRef(dir, `refs/remotes/${target}`))) return `left ${base} alone: origin has no ${base}`
+  const [here, there] = [await git(dir, ["rev-parse", "HEAD"]), await git(dir, ["rev-parse", target])]
+  if (here === there) return `${base} is up to date with origin`
+  if (!(await ok(git(dir, ["merge-base", "--is-ancestor", "HEAD", target])))) return `left ${base} alone: it has commits origin's hasn't`
+  await git(dir, ["merge", "--ff-only", "--quiet", target])
+  return `fast-forwarded ${base} to ${there.slice(0, 7)}`
+}
+
 export type DiffStat = { files: number; added: number; removed: number }
 
 /** The size of `branch`'s work since it left `base` (`git diff --shortstat base...branch`). Null

@@ -8,6 +8,7 @@ import { dated } from "./events"
 import type { HookRun } from "./hooks"
 import { tail, type LandError, type Landed } from "./land"
 import { privateRule, type Private } from "./leak"
+import type { PrMove } from "./pr-state"
 import { EDIT_FILES, EDIT_LINES } from "./rebase"
 import { ALREADY, AUTHOR, BY, COMMITS, INTO, KIND, KINDS, PR, PR_EVENT, PR_URL, PUSHED, STANDS, TESTS_AT } from "./labels"
 
@@ -144,7 +145,33 @@ export function prOpenedText(o: { number: number; url: string; branch: string; o
   return `**${approvedBy(o.by)}: ${what}**: ${o.url}\n\n${o.branch} rebased onto ${o.onto}, ${tests}, and pushed (${o.commits} commit${o.commits === 1 ? "" : "s"}). It's yours until you mark it ready for review.`
 }
 
-/** A pull request's event labels: what happened, its number and address, and how many commits. */
-export function prLabels(event: "opened", number: number, url: string, commits: number): Record<string, string> {
-  return { [AUTHOR]: "runner", [KIND]: KINDS.pr, [PR_EVENT]: event, [PR]: String(number), [PR_URL]: url, [COMMITS]: String(commits) }
+/** A pull request's event labels: what happened, its number and address, and how many commits (on
+ *  its opening) or who did it (on a move the poll saw, DEV-12691). */
+export function prLabels(event: "opened", number: number, url: string, commits: number): Record<string, string>
+export function prLabels(event: Exclude<PrMove, "merged">, number: number, url: string, by: string | null): Record<string, string>
+export function prLabels(event: "opened" | Exclude<PrMove, "merged">, number: number, url: string, more: number | string | null): Record<string, string> {
+  const extra: Record<string, string> = typeof more === "number" ? { [COMMITS]: String(more) } : more ? { [BY]: more } : {}
+  return { [AUTHOR]: "runner", [KIND]: KINDS.pr, [PR_EVENT]: event, [PR]: String(number), [PR_URL]: url, ...extra }
+}
+
+/** What the thread says when the poll sees a PR move on GitHub (DEV-12691): marked ready, a draft
+ *  again, closed without merging, reopened. `by`: who, when GitHub says. Its line comes from the labels
+ *  (src/events.ts); this, folded under it, has the address and what it means for the issue. */
+export function prMovedText(move: Exclude<PrMove, "merged">, o: { number: number; url: string; by: string | null; draft: boolean }): string {
+  const by = o.by ? ` by ${o.by}` : ""
+  const pr = `PR #${o.number}`
+  if (move === "ready") return `**${pr} was marked ready for review${by}**: ${o.url}\n\nIt's the team's now: they review and merge it on GitHub.`
+  if (move === "draft") return `**${pr} is a draft again**${o.by ? ` (${o.by} made it one)` : ""}: ${o.url}\n\nIt's yours: mark it ready for review when it is.`
+  if (move === "closed") return `**${pr} was closed without merging${by}**: ${o.url}\n\nNothing moves. Write to its agent to go on (once you approve again, a new pull request opens), \`>\` moves it to Done without landing, or cancel it.`
+  return `**${pr} was reopened${by}**: ${o.url}\n\n${o.draft ? "It's a draft, so it's yours: mark it ready for review when it is." : "It's ready for review, so it's the team's."}`
+}
+
+/** A PR merged on GitHub (DEV-12691): the event (KINDS.merged, with the PR's number) and its labels,
+ *  into, by (who merged it) and pr, as a landing's are. */
+export function prMergedText(o: { number: number; url: string; by: string | null; into: string; commits: number | null }): string {
+  const n = o.commits === null ? "" : ` (${o.commits} commit${o.commits === 1 ? "" : "s"})`
+  return `**PR #${o.number} was merged${o.by ? ` by ${o.by}` : ""} into ${o.into}**${n}: ${o.url}\n\nDone: its task completes, and its tab and worktree are cleared up.`
+}
+export function prMergedLabels(o: { number: number; url: string; by: string | null; into: string; commits: number | null }): Record<string, string> {
+  return { [AUTHOR]: "runner", [KIND]: KINDS.merged, [INTO]: o.into, [BY]: o.by ?? "someone", [PR]: String(o.number), [PR_URL]: o.url, ...(o.commits === null ? {} : { [COMMITS]: String(o.commits) }) }
 }

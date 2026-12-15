@@ -68,8 +68,16 @@ export type Pr = PrHead & {
    *  numbered apart, so one ID across kinds would take a later review for one already seen). Only a
    *  tracked read (`track`) asks for them; null where there's none. */
   newest?: Newest
+  /** Who last marked it ready, made it a draft again, closed it and reopened it, and when: the newest
+   *  of each, from its timeline. Only a tracked read asks (DEV-12691: the poll's events name who). */
+  moved?: Moved
+  /** How many commits it has, where the read asked (a tracked one). */
+  commits?: number
 }
 export type Newest = { review: number | null; comment: number | null; line: number | null }
+/** One move on a PR's timeline: its node ID (unique, so it keys the event it makes), who, when. */
+export type Move = { id: string; by: string | null; at: string | null }
+export type Moved = Partial<Record<"ready" | "draft" | "closed" | "reopened", Move>>
 
 const STATES: Record<string, PrState> = { OPEN: "open", MERGED: "merged", CLOSED: "closed" }
 const prState = (s: unknown): PrState => STATES[String(s)] ?? "open"
@@ -142,6 +150,18 @@ function headOf(p: any): PrHead {
   return { number: Number(p.number), url: String(p.url ?? ""), title: String(p.title ?? ""), state: prState(p.state), draft: !!p.isDraft, head: String(p.headRefName ?? ""), headSha: String(p.headRefOid ?? "") }
 }
 
+const MOVES: Record<string, keyof Moved> = { ReadyForReviewEvent: "ready", ConvertToDraftEvent: "draft", ClosedEvent: "closed", ReopenedEvent: "reopened" }
+
+/** The newest move of each kind on a timeline (oldest first, as GitHub lists it). */
+export function movesOf(items: readonly any[]): Moved {
+  const out: Moved = {}
+  for (const n of items) {
+    const kind = MOVES[String(n?.__typename)]
+    if (kind && n.id) out[kind] = { id: String(n.id), by: login(n.actor), at: time(n.createdAt) }
+  }
+  return out
+}
+
 const maxId = (ids: unknown[]): number | null => {
   const n = ids.filter((x): x is number => typeof x === "number")
   return n.length ? Math.max(...n) : null
@@ -173,6 +193,8 @@ export function prOf(p: any): Pr {
       line: maxId(sent.flatMap((r) => nodes(r.comments).map((c) => c.databaseId))),
     }
   }
+  if (p.timelineItems !== undefined) pr.moved = movesOf(nodes(p.timelineItems))
+  if (typeof p.allCommits?.totalCount === "number") pr.commits = p.allCommits.totalCount
   return pr
 }
 
@@ -187,10 +209,20 @@ const PR_GRAPHQL = `number url title body state isDraft headRefName headRefOid b
     mergedBy { login }
     latestReviews(first: 20) { nodes { databaseId author { login } state submittedAt } }
     ${CHECKS}`
-/** And a tracked PR's, the newest feedback of each kind too. */
+/** And a tracked PR's, the newest feedback of each kind too, its last moves (who marked it ready or
+ *  a draft, closed or reopened it) and how many commits it has. */
+const MOVE = "id createdAt actor { login }"
 const TRACKED_GRAPHQL = `${PR_GRAPHQL}
     comments(last: 1) { nodes { databaseId } }
-    reviews(last: 20) { nodes { databaseId state comments(last: 1) { nodes { databaseId } } } }`
+    reviews(last: 20) { nodes { databaseId state comments(last: 1) { nodes { databaseId } } } }
+    timelineItems(last: 20, itemTypes: [READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, CLOSED_EVENT, REOPENED_EVENT]) { nodes {
+      __typename
+      ... on ReadyForReviewEvent { ${MOVE} }
+      ... on ConvertToDraftEvent { ${MOVE} }
+      ... on ClosedEvent { ${MOVE} }
+      ... on ReopenedEvent { ${MOVE} }
+    } }
+    allCommits: commits { totalCount }`
 
 /** The PRs `numbers` name, one alias each (`p14: pullRequest(number: 14)`), in one query. Not one point:
  *  the nested reviews and their comments cost more (GitHub charged 25 for 100 numbers, 1 for four). */
@@ -463,7 +495,8 @@ export class GitHub {
   }
 
   /** The PRs the runner tracks, by number, whatever their age or state: the runner's poll (DEV-12564),
-   *  one query for up to 100 (about 25 points for 100, 1 for a few), with the newest feedback of each kind. A number with no PR
+   *  one query for up to 100 (about 25 points for 100, 1 for a few), with the newest feedback of each kind, its last moves
+   *  (who marked it ready or a draft, closed or reopened it, DEV-12691) and its commit count. A number with no PR
    *  is left out. By number. */
   async track(repo: Repo, numbers: readonly number[]): Promise<Map<number, Pr>> {
     const out = new Map<number, Pr>()

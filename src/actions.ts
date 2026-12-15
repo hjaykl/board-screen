@@ -656,7 +656,8 @@ export class Actions {
   /** What stands in the way of moving an issue to Done, as a question for Jacob, and the needs a
    *  yes drops: its task still waits on others (DEV-15 still waits on DEV-12), or its branch has
    *  commits that aren't on main, so its work would be left on a branch nobody looks at. Null when
-   *  nothing does. `repo` is the issue's repo folder; `noRepo`, why it isn't there (repoProblem), so the
+   *  nothing does. Its pull request still open is asked about instead of its commits (DEV-12691).
+   *  `repo` is the issue's repo folder; `noRepo`, why it isn't there (repoProblem), so the
    *  branch can't be read: asked about, not skipped without a word (DEV-9967). With pull requests on
    *  it's origin/main, fetched first, so a PR merged a moment ago isn't asked about (DEV-12755); a
    *  fetch that fails falls back to the last one, and the question says so. */
@@ -665,7 +666,10 @@ export class Actions {
     const drop = this.store.openNeeds(issue.id)
     if (drop.length) why.push(`${issue.key} still waits on ${andList(drop.map((n) => this.store.keyOf(n)))}`)
     const branch = this.store.labelOf(issue.id, BRANCH)
-    if (branch && noRepo) why.push(`couldn't tell whether ${branch} is on main (${noRepo})`)
+    // Its pull request still open (DEV-12691): Done doesn't close it, and its commits are on it.
+    const pr = issue.pr && (issue.pr.state === "draft" || issue.pr.state === "ready") ? issue.pr : null
+    if (pr) why.push(`PR #${pr.number} is still open (it stays open on GitHub)`)
+    else if (branch && noRepo) why.push(`couldn't tell whether ${branch} is on main (${noRepo})`)
     else if (branch) {
       try {
         const remote = this.prsOn(issue)

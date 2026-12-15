@@ -15,7 +15,7 @@ import { pinnedLink } from "../checkout"
 import { cwdFor, repoProblem, type Config } from "../config"
 import { deliver } from "../deliver"
 import { dotfilesProbe, missingFromDotfiles } from "../dotfiles"
-import { GitHub, type Repo } from "../github"
+import { GitHub, type Pr, type Repo } from "../github"
 import { leakRules, type LeakRules, type Private } from "../leak"
 import { Linear } from "../linear"
 import { repoOf, type Issue, type Status } from "../model"
@@ -145,6 +145,15 @@ export class Ctx {
   ghHosts = new Map<string, { found: string | null; again: number }>()
   ghAgain = new Map<string, number>() // hosts gh couldn't reach: when to ask again
   ghChecking = new Set<string>() // folders and hosts being looked at now
+  // The PR poll (src/runner/pr-poll.ts, DEV-12691), by repo folder: the read under way, when the next
+  // is due, until when it reads every 15 s (after a push or a new PR), and why the last read failed,
+  // said once until one works. And the last read of each PR (<folder>#<n>), to see what changed:
+  // what it must not redo is on the board (pr.state, keyed events), so a restart only reads again.
+  prPolls = new Map<string, Promise<void>>()
+  prNext = new Map<string, number>()
+  prFast = new Map<string, number>()
+  prDown = new Map<string, string>()
+  prLast = new Map<string, Pr>()
 
   constructor(
     readonly store: Store,

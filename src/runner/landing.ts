@@ -145,9 +145,10 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
   await toDone(c, issue, repo, drop).catch((err) => c.fail(`${issue.key} landed, but not everything after it worked: ${(err as Error).message}`))
 }
 
-/** Into Done after landing: what Jacob said to drop goes first, then it clears up as a move to
+/** Into Done after landing (or its pull request merging, src/runner/pr-poll.ts: `set` labels it
+ *  merged in the same write): what Jacob said to drop goes first, then it clears up as a move to
  *  Done does. The task completes on the next look (settle). */
-async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[]) {
+export async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[], set: Record<string, string> = {}) {
   if (drop.length) {
     try {
       await persist(() => c.store.dropNeeds(issue.id), c.deps.waits)
@@ -157,7 +158,7 @@ async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[]) {
       c.fail(`${issue.key} landed, but what it waits on couldn't be dropped, so its task waits: ${(err as Error).message}`)
     }
   }
-  await c.label(issue.id, { [STATUS]: "done" }, [...WAITING_LABELS, REVIEW, REVIEW_FIX, REVIEW_DUE, REVIEW_SKIP, REVIEW_REBASE, MERGE, MERGE_AT, ...APPROVED_LABELS])
+  await c.label(issue.id, { [STATUS]: "done", ...set }, [...WAITING_LABELS, REVIEW, REVIEW_FIX, REVIEW_DUE, REVIEW_SKIP, REVIEW_REBASE, MERGE, MERGE_AT, ...APPROVED_LABELS])
   await clearUp(c, issue, repo)
 }
 

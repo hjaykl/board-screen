@@ -16,6 +16,7 @@
 //   reviews.ts         the reviewer agent, reviews waiting for room, and the stages a hand-off goes through
 //   landing.ts         Jacob's approval: landing on main, and what a failed landing does
 //   pr.ts              with pull requests on, Jacob's approval opens a draft pull request instead
+//   pr-poll.ts         its PR followed on GitHub: draft, ready, merged (Done), closed (DEV-12691)
 //   resurrect.ts       resurrecting a stopped agent, and what Jacob wrote meanwhile (catchUp)
 //   agent-requests.ts  `issue ready|thread|new|follow-up`
 //   messages.ts        Jacob's messages and the runner's own to an agent, one at a time per pane
@@ -69,6 +70,7 @@ import { keepResume, turns } from "./runner/turns"
 import { exportLog } from "./runner/log-export"
 import { askedKeeper, keepers } from "./runner/keeper"
 import { checkGitHub, githubProblems } from "./runner/github"
+import { pollPrs } from "./runner/pr-poll"
 import { linearProblems, lookInLinear } from "./runner/linear"
 import { AUTHOR, FOLLOWED, KIND, KINDS, RESUME } from "./labels"
 
@@ -124,10 +126,11 @@ export class Runner {
   }
 
   /** Nothing of its own in flight (a landing, an agent or reviewer starting, a reply being posted, a
-   *  message being delivered, a task completing, the log's export, a look in Linear) and nothing queued: a moment it can hand over to a new version without cutting
+   *  message being delivered, a task completing, the log's export, a look in Linear, a read of
+   *  GitHub's pull requests) and nothing queued: a moment it can hand over to a new version without cutting
    *  anything off. */
   idle(): boolean {
-    return !this.c.merging.size && !this.c.prAsking.size && !this.landingsBusy && !this.c.starts.size && !this.c.reviewStarts.size && !this.c.keeperStarts.size && !this.c.posting.size && !this.c.completing.size && !this.c.sends.size && !this.c.logExport && !this.c.linearLook && pending(this.c.stateDir).length === 0
+    return !this.c.merging.size && !this.c.prAsking.size && !this.landingsBusy && !this.c.starts.size && !this.c.reviewStarts.size && !this.c.keeperStarts.size && !this.c.posting.size && !this.c.completing.size && !this.c.sends.size && !this.c.logExport && !this.c.linearLook && !this.c.prPolls.size && pending(this.c.stateDir).length === 0
   }
   private get landingsBusy() {
     return this.c.store.issues().some((i) => i.merging)
@@ -223,6 +226,7 @@ export class Runner {
     await this.step("clear up after Done issues", () => clearLeftover(this.c, now))
     await this.step("export the log", () => exportLog(this.c, now))
     await this.step("check gh for pull requests", () => checkGitHub(this.c, now))
+    await this.step("follow the pull requests", () => pollPrs(this.c, now))
     await this.step("look in Linear", () => lookInLinear(this.c, now))
   }
 
@@ -278,6 +282,9 @@ export class Runner {
     if (req.kind !== "send" && req.kind !== "command") throw new Error(`no request ${(req as { kind: string }).kind}`) // a newer version's: refused, not sent as a message
     return send(this.c, issue, block, req)
   }
+
+  /** The reads of GitHub's pull requests under way, done (for tests). */
+  polled = () => Promise.all(this.c.prPolls.values()).then(() => undefined)
 
   /** The look in Linear under way, done (for tests). */
   linearLooked = () => this.c.linearLook ?? Promise.resolve()

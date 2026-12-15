@@ -118,6 +118,10 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const home = useHomeSelection([...needs.map((n) => n.issue.id), ...waited.map((x) => `todo:${x.todo.id}`), ...shownTodos.map((x) => `todo:${x.id}`), ...rows.map((r) => r.project.id)])
   // The to-do on Home's selected row, if it is one's.
   const homeTodo: Todo | null = view.kind === "home" ? (waited[home.row - needs.length]?.todo ?? shownTodos[home.row - needs.length - waited.length] ?? null) : null
+  // Home's first project row: under the Needs-you rows and the to-dos. Whatever finds Home's selected
+  // project counts from here (enter, n), since the to-dos came between (DEV-160).
+  const firstProject = needs.length + waited.length + shownTodos.length
+  const homeProject = view.kind === "home" && home.row >= firstProject ? (rows[home.row - firstProject] ?? null) : null
   const failure = store.readError ?? watcher.error
   const status: Note | null = note ?? (failure ? { text: failure, bad: true } : null)
   const harness = threadIssue?.agent ? (config.profiles[threadIssue.agent]?.agent ?? threadIssue.agent) : null
@@ -468,9 +472,9 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // project's board, Home's project row. Elsewhere, in none.
   const startLog = () => {
     const shown = view.kind === "thread" || (split && focusThread) ? threadIssue : null
-    const homeRow = view.kind === "home" && home.row >= needs.length ? rows[home.row - needs.length] : undefined
     field.current?.blur()
-    logger.start(shown ? projectOf(shown, byId) : view.kind === "board" ? boardProject : (homeRow?.project.slug ?? null))
+    // On Home: the selected project's row, or a to-do's own project (DEV-160).
+    logger.start(shown ? projectOf(shown, byId) : view.kind === "board" ? boardProject : homeTodo ? homeTodo.project : (homeProject?.project.slug ?? null))
   }
 
   const switchTab = (dir: 1 | -1) => {
@@ -566,7 +570,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     homeFirst: () => home.moveTo(() => 0),
     homeLast: () => home.moveTo(() => home.rows - 1),
     homeOpen: () => {
-      const firstProject = needs.length + waited.length + shownTodos.length
       if (home.row < needs.length) go({ kind: "thread", id: needs[home.row]!.issue.id })
       else if (home.row < needs.length + waited.length) go({ kind: "thread", id: waited[home.row - needs.length]!.issues[0]!.id })
       else if (homeTodo) {
@@ -574,7 +577,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
         const from = homeTodo.from ? store.find(homeTodo.from) : null
         if (from) go({ kind: "thread", id: from.id })
         else setNote({ text: homeTodo.why ? firstLine(homeTodo.why) : `${homeTodo.title}: x when it's done` })
-      } else if (rows[home.row - firstProject]) go({ kind: "board", project: rows[home.row - firstProject]!.project.slug, tab: "board" })
+      } else if (homeProject) go({ kind: "board", project: homeProject.project.slug, tab: "board" })
     },
     newIssue: () => startNew(),
     newTodo: () => (field.current?.blur(), todos.start()),

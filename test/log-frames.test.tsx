@@ -90,3 +90,19 @@ test("an entry the board refuses stays in the field, saying why", async () => {
   expect(last).toContain("kept") // still in the field
   expect(last).toContain("In today's log")
 })
+
+test("n on Home with to-dos: a project's row logs in that project, a to-do's row in the to-do's (DEV-160)", async () => {
+  // Two projects and a to-do of beta's: Home's rows are the to-do, Alpha, Beta.
+  const made = () => {
+    const store = new FakeStore(
+      [project("1", "alpha", {}, { text: "Alpha" }), project("2", "beta", {}, { text: "Beta" }), task("3", { project: "alpha", status: "todo" }), task("4", { project: "beta", status: "todo" }), task("5", { kind: "todo", assignee: "jacob", project: "beta" }, { text: "Ask Sam" })],
+      { nextId: 10 },
+    )
+    const watcher = new Watcher(store)
+    return { store, watcher, actions: new Actions(store, watcher) }
+  }
+  const projectOf = async (keys: Key[]) => logged((await screen([...keys, "n", { type: "a note" }, "return"], made())).store)[0]![1]
+  expect(await projectOf([])).toEqual({ entry: "note", project: "beta" }) // the to-do's own
+  expect(await projectOf(["j"])).toEqual({ entry: "note", project: "alpha" })
+  expect(await projectOf(["j", "j"])).toEqual({ entry: "note", project: "beta" })
+})

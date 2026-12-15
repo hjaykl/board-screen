@@ -227,7 +227,7 @@ through the screen's own `Actions` (`src/actions.ts`), so it is the same change 
 
 | Command | Is the screen's |
 | --- | --- |
-| `issue list [--status todo,review] [--project p] [--team DEV] [--waiting] [--all]` | the board (open issues unless `--status` or `--all`); `--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up and an agent's question in its tab included (it says so when Rex can't be asked) |
+| `issue list [--status todo,review] [--project p] [--team DEV] [--waiting] [--all]` | the board (open issues unless `--status` or `--all`); `--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up, an agent's question in its tab (it says so when Rex can't be asked) and a to-do of Jacob's an issue waits on (the issue's row, `← your to-do DEV-n: …`) included |
 | `issue show DEV-n` | the thread, with where it is, what it waits on and blocks, its sub-issues and labels |
 | `issue next [--project p]` | Todo with nothing open it waits on and no agent yet, oldest first: the order the runner starts them |
 | `issue new "title" [--body …\|-] [--status backlog\|todo] [--project p] [--team DEV] [--parent DEV-n] [--repo r] [--needs DEV-a,DEV-b]` | `c` (`C` with `--parent`); Backlog unless `--status todo` |

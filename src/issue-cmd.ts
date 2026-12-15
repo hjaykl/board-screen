@@ -28,6 +28,7 @@ import { asKey, asStatus, parseNeeds, parseOptions } from "./issue-args"
 import { andList, hisReview, needsYou, passes, repoOf, subIssues, type Issue, type NeedsYou, type Status } from "./model"
 import type { Store } from "./store"
 import { threadMarkdown } from "./thread"
+import { sortTodos, todoWaiters, waitsOnYou } from "./todos"
 import { REPO, REX_BLOCK, STATUS } from "./labels"
 
 /** Jacob's commands, beside the agents' own (ready, thread, follow-up, runner) and `new`, which is the
@@ -113,12 +114,17 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     const shown0 = all.filter((i) => passes(i, { team: o.opts.team?.toUpperCase() ?? null, project: o.opts.project ?? null, repo: null, query: "" }, i.parent ? ids.get(i.parent) : null))
     if (o.on.has("waiting")) {
       // Needs you, as Home has it: a Done issue's unread answer and a refused clear-up count too, and
-      // an agent stopped at a question in its tab, which only Rex knows (the panes, listed first).
+      // an agent stopped at a question in its tab, which only Rex knows (the panes, listed first);
+      // then a to-do of Jacob's an issue here waits on (DEV-160), a row each, as its waiting issue.
       const pool = want.size ? shown0.filter((i) => want.has(i.status)) : shown0
       const rows = needsYou(pool, c.eyes.blocked())
+      const inPool = new Set(pool.map((i) => i.id))
+      const todos = sortTodos(c.store.todos(), (id) => todoWaiters(c.store, id).filter((i) => waitsOnYou(i) && inPool.has(i.id))).waited
       const unsure = c.noPanes ? `couldn't check for questions in agents' tabs (${c.noPanes})` : null
-      if (c.json) return done(`${rows.length} waiting`, { issues: rows.map((r) => ({ ...issueJson(c.store, r.issue), waiting: r.kind, since: r.since, ...(r.msg ? { question: r.msg } : {}) })), ...(unsure ? { unsure } : {}) })
-      const list = rows.length ? table(c.store, rows.map((r) => r.issue), rows.map((r) => `← ${WAITING[r.kind]}${r.msg ? `: ${r.msg}` : ""}`)) : "nothing waits for you"
+      const todoJson = todos.map((w) => ({ ...issueJson(c.store, w.issues[0]!), waiting: "todo", since: w.todo.createdAt, todo: { key: w.todo.key, title: w.todo.title, for: w.issues.map((i) => i.key) } }))
+      if (c.json) return done(`${rows.length + todos.length} waiting`, { issues: [...rows.map((r) => ({ ...issueJson(c.store, r.issue), waiting: r.kind, since: r.since, ...(r.msg ? { question: r.msg } : {}) })), ...todoJson], ...(unsure ? { unsure } : {}) })
+      const notes = [...rows.map((r) => `← ${WAITING[r.kind]}${r.msg ? `: ${r.msg}` : ""}`), ...todos.map((w) => `← your to-do ${w.todo.key}: ${w.todo.title}${w.issues.length > 1 ? ` (and ${andList(w.issues.slice(1).map((i) => i.key))})` : ""}`)]
+      const list = rows.length + todos.length ? table(c.store, [...rows.map((r) => r.issue), ...todos.map((w) => w.issues[0]!)], notes) : "nothing waits for you"
       return done(unsure ? `${list}\n(${unsure})` : list)
     }
     const shown = want.size ? shown0.filter((i) => want.has(i.status)) : o.on.has("all") ? shown0 : shown0.filter((i) => i.status !== "done" && i.status !== "canceled")

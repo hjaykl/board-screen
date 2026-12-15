@@ -200,8 +200,10 @@ export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandErr
   if (!running) return c.label(issue.id, { ...set, ...waitsForYou(now) }, [...unset, ...(off.includes(TURN) ? [TURN] : [])])
   // Tests that failed may have failed for a reason outside the code (the machine's process limit, a
   // flaky test): the commit they failed on is kept, so a turn that ends with the branch still there
-  // lands it again (landAgain, DEV-14988).
-  const retry = e.step === "tests" ? await retryLabels(c, issue, branch, by, now) : {}
+  // lands it again (landAgain, DEV-14988). Only a landing (`local`): a pull request's opening
+  // isn't landed again, since landAgain lands and a top-level issue with pull requests on never
+  // lands; its worker hands off again.
+  const retry = e.step === "tests" && local ? await retryLabels(c, issue, branch, by, now) : {}
   await c.label(issue.id, { ...set, ...retry, [TURN]: now }, [...unset, ...WAITING_LABELS, ...UNDELIVERED_LABELS, ...MERGE_RETRY_LABELS.filter((k) => !(k in retry))])
   try {
     await toAgent(c, worker!, notLandedForWorker(issue.key, branch, e.base ?? c.store.parentBranchOf(issue) ?? "main", e, ISSUE_CLI, stands, c.privateFor(issue), pr, light, MERGE_HEAD in retry))

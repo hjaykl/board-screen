@@ -246,7 +246,10 @@ from him. Once between hand-offs (`merge.again`): a landing leaves the branch re
 moving each failure is on a new commit, and only the count stops a test that always fails from
 looping. A second failure is the worker's to fix and hand off. A merge error called undelivered that
 arrives late moves `merge.turn` to the turn it opens, whichever sees it first: the agent starting on
-it, or the transcript watch.
+it, or the transcript watch. With pull requests on, only a landing is offered this: a sub-issue's,
+on its parent's branch. A pull request's opening whose tests fail isn't (the runner would have to
+land it, and a top-level issue with pull requests on never lands): its worker fixes or reruns them
+and hands off again, as before.
 
 ### After a rebase
 

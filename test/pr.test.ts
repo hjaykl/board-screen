@@ -295,6 +295,10 @@ test("tests that fail on origin/main go back to the worker, nothing pushed, his 
   expect(b.store.posted.at(-1)!.text).toContain("**Approved, but it can't go to a pull request**: the tests failed on eng-482-add-a-retry rebased onto origin/main")
   expect(b.sent.at(-1)).toContain("rebased onto origin/main")
   expect(b.sent.at(-1)).toContain("goes on to its pull request")
+  // Not landed again by itself (DEV-14988): an opening's tests are the worker's to hand off again.
+  for (const k of ["merge.head", "merge.by", "merge.turn"] as const) expect(b.labels[k]).toBeUndefined()
+  expect(b.sent.at(-1)).not.toContain("the runner lands it again by itself")
+  expect(b.sent.at(-1)).toContain("Then commit and hand off again")
 }, GIT_TIMEOUT)
 
 test("a worker that writes nothing leaves it in Jacob's review; one that isn't running isn't asked", async () => {
@@ -575,6 +579,23 @@ test("a sub-issue's failed landing tells its worker the rule, and says it didn't
   expect(b.store.posted.at(-1)!.text).toContain("Nothing landed.")
   expect(b.sent.at(-1)).toContain("but it didn't merge")
   expect(b.sent.at(-1)).toContain("This repo is shared with a team, and the board is private.")
+}, GIT_TIMEOUT)
+
+test("a sub-issue's landing whose tests fail keeps the chance to land again with pull requests on (DEV-14988)", async () => {
+  const store = new FakeStore([
+    project("1", "p", { test: "exit 1", prs: "on" }),
+    task("8", { project: "p", status: "progress", branch: BRANCH }, { text: "Parent" }),
+    task("9", { status: "review", review: "you", waiting: "you", agent: "claude", "rex.block": "block:w", branch: "sub", parent: "8" }, { text: "Sub" }),
+  ])
+  git(repo, "branch", "sub", BRANCH)
+  const sub = (await ensure(repo, "sub", null, root))!.path
+  commit(sub, "s", "sub\n", "Sub's work")
+  const b = board({}, fakeGh(), store)
+  await b.approve()
+  await b.runner.landed()
+  expect(b.labels["merge.head"]).toBe(git(sub, "rev-parse", "HEAD"))
+  expect(b.sent.at(-1)).toContain("but it didn't merge")
+  expect(b.sent.at(-1)).toContain("the runner lands it again by itself")
 }, GIT_TIMEOUT)
 
 test("a runner stopped between the push and pr.head knows its push again, even once origin/main has moved", async () => {

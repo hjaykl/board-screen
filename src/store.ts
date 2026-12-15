@@ -208,6 +208,14 @@ export class Store {
     this.changed()
   }
 
+  /** Why the write that just failed was refused, without what it was (the caller says that), and
+   *  taken, so the screen doesn't say it a second time. */
+  takeError(): string {
+    const why = this.error?.replace(/^couldn't [^:]+: /, "") ?? "the board refused it"
+    this.clearError()
+    return why
+  }
+
   /** `o.needs`: the task IDs it waits for; `o.key`: an idempotency key, so a retry makes it once. */
   async createIssue(team: Team, title: string, labels: Record<string, string>, o: { needs?: string[]; key?: string } = {}): Promise<Issue | null> {
     const r = await this.attempt("couldn't create the issue", () =>

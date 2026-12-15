@@ -132,7 +132,7 @@ export function Help() {
     ["board", "h/j/k/l move · gg/G · enter thread · [ ] board/backlog · / search, esc drops it · f filter by team, project, repo · s split · tab switch pane · c new issue · zo/zc/za open, close, toggle a parent's sub-issues · zR all open · zM all closed"],
     ["an issue", "y copy its key and title · A assign an agent (it starts in Todo, once nothing blocks it) · R ask the reviewer · B what it waits on · C new sub-issue · < > move between columns · a approve (merges) · gd diff in Hunk · gt agent's tab"],
     ["thread", "i write (in your review: a question, it stays there) · x request changes (back to In Progress) · enter send · shift+enter or ctrl+j new line · ctrl+g $EDITOR · [ ] prev/next · r walks Part of/Sub-issues/Blocked by/Blocks, enter opens one · { } focus a message, y copies it (else the newest)"],
-    ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit /review /changes, others go to the agent · tab takes a suggestion"],
+    ["writing", "↑↓ earlier messages · @ an issue or agent · / commands: /agent /move /edit /review /changes, the agent's own (/model, /compact…) go to it · /tmp is full is a message · tab takes a suggestion"],
   ]
   return (
     <box flexDirection="column" paddingLeft={1} backgroundColor={t.field}>

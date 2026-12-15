@@ -174,7 +174,7 @@ writing to the live queue.
 | `review.test.ts`, `hooks.test.ts`, `done.test.ts`, `issue.test.ts` | the runner end to end over a fake store and fake Rex (`RunnerDeps`): reviews; worktree setup; Done and clear-up; `issue thread|new` |
 | `land.test.ts`, `worktrees.test.ts` | landing and worktrees, with real git in temporary repos |
 | `start.test.ts`, `supervise.test.ts`, `update.test.ts` | starting the runner, the supervisor, self-update (real processes from `test/fixtures/`) |
-| `frames.test.tsx`, `field-frames.test.tsx`, `copy.test.tsx` | what the screen draws, as text frames; copying |
+| `frames.test.tsx`, `field-frames.test.tsx`, `refused-frames.test.tsx`, `copy.test.tsx` | what the screen draws, as text frames; what it keeps when the board refuses a write; copying |
 | `deliver.test.ts`, `watch.test.ts`, `guard.test.ts` | delivery, the Watcher, the isolation itself |
 
 `test/seed.ts` and `test/peek.ts` are scripts, not tests: they fill and read the `test/screen`

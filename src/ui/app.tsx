@@ -13,7 +13,7 @@ import { join } from "node:path"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { cwdFor as repoCwd, type Config } from "../config"
 import type { History } from "../field"
-import { COLUMNS, FILTER_FIELDS, ancestorIs, family, foldRows, repoOf, subIssues, blockerChoices, filterValues, matchesQuery, needsYou, nextStatus, passes, projectRows, reviewFacts, type Filter, type FilterField, type Issue, type NeedsYou, type Project, type Status } from "../model"
+import { COLUMNS, FILTER_FIELDS, ancestorIs, family, foldRows, repoOf, subIssues, blockerChoices, filterValues, matchesQuery, needsYou, nextStatus, passes, projectRows, reviewFacts, type Filter, type FilterField, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
 import { stoppedQuestion } from "../resurrect"
 import { askedNote } from "../review"
 import { stuckText } from "../stuck"
@@ -21,7 +21,7 @@ import { threadItems, verdictMark } from "../events"
 import type { Store } from "../store"
 import { hisReview, type Watcher } from "../watch"
 import { BOLD, fit, t } from "./theme"
-import { command, forAgent } from "../field"
+import { command, forAgent, tooLong } from "../field"
 import { useField } from "./field"
 import { MSG, TITLE, copiedNote, copyText, selectionText } from "./copy"
 import { Board, ProjectHead, PROJECT_HEAD, Tabs, BACKLOG } from "./board"
@@ -313,24 +313,39 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     const at = relAt === null ? 0 : relAt + 1
     setRel(at < relations.length ? { id: threadIssue.id, at } : null)
   }
+  // What Jacob typed leaves a field only once it has arrived: a message the board has, a command that
+  // was taken, an issue that was made (DEV-10164). Refused, it stays, to be fixed or sent again. `busy`
+  // while the board hasn't answered, so a second enter doesn't send it twice.
+  const busy = useRef(false)
+  // Takes `sent` out of a field, leaving what he typed after it meanwhile; a field that holds something
+  // else by now (another thread's) is left alone.
+  const emptyField = (ta: TextareaRenderable | null, sent: string) => {
+    if (!ta || !ta.plainText.startsWith(sent)) return
+    ta.setText(ta.plainText.slice(sent.length))
+    ta.gotoBufferEnd()
+  }
   const sendField = () => {
-    const text = field.current?.plainText.trim() ?? ""
-    if (!text || !threadIssue) return
-    const cmd = command(text, { profiles })
-    if (cmd?.kind === "bad") return setNote({ text: cmd.why, bad: true }) // the text stays, to be fixed
-    msg.history.add(text)
-    field.current?.setText("")
-    const asked = changes
-    setChanges(false)
-    if (!cmd && !asked) {
-      const i = threadIssue
-      return void watcher.message(i, text, forAgent(text, issues), cwdFor(i)).then((r) => (r === "stopped" ? askStopped(i) : r === "revived" && revived(i)))
+    const raw = field.current?.plainText ?? ""
+    const text = raw.trim()
+    if (!text || !threadIssue || busy.current) return
+    clearErr() // the last try's
+    const cmd = command(text, { profiles, harness })
+    if (cmd?.kind === "bad") return setNote({ text: cmd.why, bad: true })
+    if (!cmd) return void post(threadIssue, raw, text, changes)
+    if (cmd.kind === "screen" && cmd.name === "changes") return void post(threadIssue, raw, cmd.text, true)
+    const taken = () => {
+      msg.history.add(raw)
+      emptyField(field.current, raw)
+      setChanges(false)
     }
-    if (!cmd) return void requestChanges(threadIssue, text)
     if (cmd.kind === "agent") {
-      return void watcher.command(threadIssue, text).then((ok) => ok && setNote({ text: `sent ${text.split(" ")[0]} to ${threadIssue.agent}` }))
+      return void watcher.command(threadIssue, cmd.text).then((ok) => {
+        if (!ok) return // it has no running agent: the watcher's error says so
+        taken()
+        setNote({ text: `sent ${cmd.text.split(" ")[0]} to ${threadIssue.agent}` })
+      })
     }
-    if (cmd.name === "changes") return void requestChanges(threadIssue, cmd.text)
+    taken()
     if (cmd.name === "edit") return void editField()
     if (cmd.name === "move") return void moveTo(threadIssue, cmd.status)
     if (cmd.name === "review") return review(threadIssue)
@@ -339,16 +354,31 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     if (cmd.profile) return void watcher.assign(threadIssue, cmd.profile, cwdFor(threadIssue)).then((text) => setNote({ text }))
     startPick(threadIssue)
   }
-  // x, or /changes: Jacob's words go to the same agent, and an issue in his review goes back to In
-  // Progress. Writing alone is a question and leaves it in his review (DEV-830).
-  const requestChanges = async (i: Issue, text: string) => {
-    field.current?.blur()
-    setMode("normal")
+  // Jacob's words, onto the board and to the issue's agent; `raw` is what the field holds. `asked` (x,
+  // or /changes): an issue in his review goes back to In Progress. Writing alone is a question and
+  // leaves it in his review (DEV-830).
+  const post = async (i: Issue, raw: string, text: string, asked: boolean) => {
+    const long = tooLong(text)
+    if (long) return setNote({ text: `not sent: ${long}`, bad: true })
+    msg.history.add(raw) // now, so ↑ has it even if he leaves the thread before the answer
     const was = hisReview(i)
-    const r = await watcher.requestChanges(i, text, forAgent(text, issues), cwdFor(i))
+    busy.current = true
+    setNote({ text: "sending" })
+    const r = await (asked ? watcher.requestChanges(i, text, forAgent(text, issues), cwdFor(i)) : watcher.message(i, text, forAgent(text, issues), cwdFor(i))).finally(() => (busy.current = false))
+    if (r === "failed") {
+      const kept = field.current?.plainText.startsWith(raw)
+      return setNote({ text: `not sent to ${i.key}: ${store.takeError()}${kept ? "" : " · ↑ in the field brings it back"}`, bad: true })
+    }
+    emptyField(field.current, raw)
+    setNote(null)
+    if (asked) {
+      field.current?.blur()
+      setChanges(false)
+      setMode((m) => (m === "insert" ? "normal" : m))
+    }
     if (r === "stopped") return askStopped(i)
     if (r === "revived") return revived(i)
-    if (was) setNote({ text: `asked for changes on ${i.key}: back to In Progress${r === "sent" ? `, with ${i.agent ?? "its agent"}` : ""}` })
+    if (asked && was) setNote({ text: `asked for changes on ${i.key}: back to In Progress${r === "sent" ? `, with ${i.agent ?? "its agent"}` : ""}` })
   }
   const editField = async () => {
     const dir = mkdtempSync(join(tmpdir(), "board-screen-"))
@@ -361,7 +391,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     field.current?.focus()
   }
   // c: a new issue; C: a sub-issue of `of`, which a done or canceled issue can't take (its work is
-  // over: more is a follow-up issue).
+  // over: more is a follow-up issue). The form stays open, with the title, until the issue is made.
   const startNew = (of: Issue | null = null) => {
     if (of && (of.status === "done" || of.status === "canceled")) return setNote({ text: `${of.key} is ${of.status === "done" ? "done" : "canceled"}: more work is a follow-up issue, not a sub-issue`, bad: true })
     field.current?.blur()
@@ -369,18 +399,31 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     setMode("new")
   }
   const createIssue = async () => {
-    const title = newField.current?.plainText.trim() ?? ""
-    setMode("normal")
-    if (!title) return
+    const raw = newField.current?.plainText ?? ""
+    const title = raw.trim()
+    if (busy.current) return
+    if (!title) return setMode("normal")
+    clearErr() // the last try's
+    const long = tooLong(title, "an issue's text")
+    if (long) return setNote({ text: `not created: ${long}`, bad: true })
+    const make = async (team: Team, labels: Record<string, string>) => {
+      busy.current = true
+      setNote({ text: "creating" })
+      const made = await store.createIssue(team, title, labels).finally(() => (busy.current = false))
+      if (!made) return void setNote({ text: `not created: ${store.takeError()}`, bad: true })
+      setNote(null)
+      if (newField.current?.plainText === raw) setMode("normal")
+      else emptyField(newField.current, raw) // he typed on: that's the next one's title
+      return made
+    }
     const parent = subOf ? (byId.get(subOf) ?? null) : null
-    setSubOf(null)
     if (subOf) {
       // A sub-issue: in its parent's team, labelled parent=<id> and with its parent's repo (so its
       // agent works where the parent's branch is); its project comes from the parent. It waits in
       // the backlog with a backlog parent.
       if (!parent) return setNote({ text: "its parent is gone from the board", bad: true })
       const repo = repoOf(parent, byId)
-      const made = await store.createIssue(parent.team, title, { parent: parent.id, ...(repo ? { repo } : {}), ...(parent.status === "backlog" ? { status: "backlog" } : {}) })
+      const made = await make(parent.team, { parent: parent.id, ...(repo ? { repo } : {}), ...(parent.status === "backlog" ? { status: "backlog" } : {}) })
       if (!made) return
       setOpen((s) => new Set(s).add(parent.id))
       setSel(made.id)
@@ -393,7 +436,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     const labels: Record<string, string> = boardProject ? { project: boardProject } : {}
     if (onBoard && filt.repo) labels.repo = filt.repo
     if (tab === "backlog") labels.status = "backlog"
-    const made = await store.createIssue(team, title, labels)
+    const made = await make(team, labels)
     if (!made) return
     // A kept search that the new title doesn't match would hide it at once: drop the search instead.
     if (!matchesQuery(made, filt.query)) setQuery("")
@@ -676,7 +719,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   })
 
   useEffect(() => {
-    if (mode === "insert") field.current?.focus()
+    if (mode === "insert") (field.current?.focus(), msg.sync())
     if (mode === "new") newField.current?.focus()
     if (mode === "blockers") blockField.current?.focus()
     if (mode === "search") {
@@ -747,6 +790,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
       scroll={scroll}
       onSend={sendField}
       popup={msg.popup}
+      length={msg.length}
       onField={msg.sync}
       relations={relations}
       relAt={relAt}

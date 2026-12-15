@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import type { MessageView } from "@vercel/board"
 import { toIssue, type Team } from "../src/model"
 import type { Store } from "../src/store"
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { changesForWorker, questionForWorker, Watcher } from "../src/watch"
@@ -35,19 +35,20 @@ test("a yes drops the needs, says which in the thread, then moves it", async () 
 })
 
 // DEV-830: writing during Jacob's review is a question; asking for changes is explicit.
-function talking() {
+function talking(refuse = false) {
   const state = mkdtempSync(join(tmpdir(), "board-screen-test-"))
   process.env.BOARD_SCREEN_STATE = state
   const did: string[] = []
   const store = {
     labelOf: (_id: string, k: string) => (k === "rex.block" ? "b1" : null),
-    reply: async (_id: string, text: string, labels?: Record<string, string>) => (did.push(`reply${labels?.kind ? ` (${labels.kind})` : ""}: ${text}`), { id: "m1" }),
+    reply: async (_id: string, text: string, labels?: Record<string, string>) => (did.push(`reply${labels?.kind ? ` (${labels.kind})` : ""}: ${text}`), refuse ? null : { id: "m1" }),
     label: async (_id: string, set: Record<string, string>, unset: string[] = []) => void did.push(`label: ${JSON.stringify(set)} -${unset.join(",")}`),
   } as unknown as Store
   const watcher = new Watcher(store)
   ;(watcher as unknown as { rows: Map<string, unknown> }).rows.set("b1", { block_id: "b1" })
   const sent = () => {
     const q = join(state, "queue")
+    if (!existsSync(q)) return []
     return readdirSync(q).sort().map((f) => JSON.parse(readFileSync(join(q, f), "utf8")).text as string)
   }
   return { watcher, did, sent }
@@ -77,6 +78,15 @@ test("outside Jacob's review, writing and asking for changes are both plain mess
   await watcher.requestChanges({ ...issue, review: "agent" }, "also this")
   expect(did).toEqual(["reply: how's it going?", "reply: also this"])
   expect(sent()).toEqual(["how's it going?", "also this"])
+})
+
+test("a message the board refuses changes nothing: no label, nothing to the agent (DEV-10164)", async () => {
+  for (const ask of ["message", "requestChanges"] as const) {
+    const { watcher, did, sent } = talking(true)
+    expect(await watcher[ask](inReview, "keep the old flag too")).toBe("failed")
+    expect(did).toEqual([`reply${ask === "message" ? "" : " (changes)"}: keep the old flag too`])
+    expect(sent()).toEqual([])
+  }
 })
 
 // DEV-828: writing in a Done issue's thread brings its agent back, with no question.

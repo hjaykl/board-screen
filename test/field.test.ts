@@ -3,7 +3,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { History, accept, command, forAgent, suggest, tokenAt, type FieldContext } from "../src/field"
+import { History, accept, command, forAgent, lengthNote, suggest, tokenAt, tooLong, type FieldContext } from "../src/field"
 import type { Issue } from "../src/model"
 
 const issue = (id: string, title: string, extra: Partial<Issue> = {}): Issue =>
@@ -81,7 +81,38 @@ test("a sent /command: the screen's, the agent's, or a mistake", () => {
   expect(command("/changes", ctx)?.kind).toBe("bad")
 })
 
+test("a /word followed by words it doesn't take is a message, not a command (DEV-10164)", () => {
+  expect(command("/tmp is full, please clean it", ctx)).toBeNull()
+  expect(command("/etc/hosts looks wrong", ctx)).toBeNull()
+  expect(command("/review the README too, please", ctx)).toBeNull() // /review takes no words
+  expect(command("/clear the build folder first", ctx)).toBeNull() // nor does claude's /clear
+  expect(command("/compact keep the test output", ctx)).toEqual({ kind: "agent", text: "/compact keep the test output" })
+  expect(command("/effort high", ctx)).toEqual({ kind: "agent", text: "/effort high" })
+  expect(command("/effort high", { ...ctx, harness: "pi" })).toBeNull() // not one of pi's
+  // On its own, any /word is the agent's, as typed: a skill, a command not listed.
+  expect(command("/Hunk-listen", ctx)).toEqual({ kind: "agent", text: "/Hunk-listen" })
+  // With no agent, a known command is still one (the screen says nothing runs to take it).
+  expect(command("/model opus", { ...ctx, harness: null })).toEqual({ kind: "agent", text: "/model opus" })
+})
+
+test("a command's case doesn't matter, and /move takes a status's first letter", () => {
+  expect(command("/MOVE done", ctx)).toEqual({ kind: "screen", name: "move", status: "done" })
+  expect(command("/Model opus", ctx)).toEqual({ kind: "agent", text: "/model opus" })
+  expect(["b", "t", "p", "r", "d"].map((a) => command(`/move ${a}`, ctx))).toEqual((["backlog", "todo", "progress", "review", "done"] as const).map((status) => ({ kind: "screen", name: "move", status })))
+  expect(command("/move x", ctx)?.kind).toBe("bad")
+})
+
+test("a message over the board's 10,000 characters is told so, and the count shows near it", () => {
+  expect(tooLong("x".repeat(10000))).toBeNull()
+  expect(tooLong("x".repeat(12431))).toBe("a message is at most 10,000 characters; this one is 12,431")
+  expect(lengthNote(8999)).toBeNull()
+  expect(lengthNote(9612)).toEqual({ text: "9,612 of 10,000 characters", over: false })
+  expect(lengthNote(10000)?.over).toBe(false)
+  expect(lengthNote(12431)).toEqual({ text: "✕ 12,431 of 10,000 characters: 2,431 too many to send", over: true })
+})
+
 test("the agent's copy says what each @issue is; the board's keeps Jacob's words", () => {
   expect(forAgent("plain", issues)).toBe("plain")
+  expect(forAgent("/tmp is full", issues)).toBe("Jacob writes:\n\n/tmp is full") // else the agent takes it for a command
   expect(forAgent("like @DEV-12 did", issues)).toBe('like @DEV-12 did\n\n(@DEV-12 is the issue "Backlog view", todo)')
 })

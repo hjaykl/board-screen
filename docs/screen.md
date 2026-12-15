@@ -78,8 +78,20 @@ The message field keeps every message sent from the screen, shared by all thread
 history (`$XDG_STATE_HOME/board-screen/history.json`); `↑` at its top line brings back the one
 before, `↓` at its bottom line the next, then what was being written. `@DEV-12` mentions an issue:
 the board keeps the words as written, and the agent's copy gets a line saying what the issue is.
-`/agent [profile]`, `/move <status>`, `/edit`, `/review` and `/changes <what>` are the screen's; any other `/command` (`/model
-opus`, `/compact`) goes to the issue's agent as typed and is not put on the board.
+
+`/agent [profile]`, `/move <status>`, `/edit`, `/review` and `/changes <what>` are the screen's
+(`/MOVE d` is `/move done`: case doesn't matter, and a status's first letter will do). The agent's own
+(`/model opus`, `/effort high`, `/compact`, and any other `/word` on its own) go to its pane and are
+not put on the board. A `/word` followed by words it doesn't take is a message: `/tmp is full, please
+clean it` is posted. So an unlisted command with words after it has to be typed in the agent's tab
+(`gt`), or added to `AGENT_COMMANDS` in `src/field.ts`.
+
+What is typed leaves the field only once it has arrived (DEV-10164). When the board doesn't take a
+message, the text stays, the bottom line says why (`✕ not sent to DEV-12: …`), and nothing else
+happens: the issue keeps its status and its `waiting`, and the agent is told nothing. `enter` sends it
+again. A command with no running agent to take it stays too. The new issue form (`c`, `C`) does the
+same with its title: it closes when the issue is made. A message is at most 10,000 characters, the
+board's limit: from 9,000 the field counts them, and a longer one isn't sent.
 
 ## Copying
 

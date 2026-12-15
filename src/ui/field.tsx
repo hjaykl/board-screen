@@ -14,6 +14,7 @@ export function useField(ref: React.RefObject<TextareaRenderable | null>, ctx: F
   const hist = useMemo(() => history ?? new History(), [history])
   const [tok, setTok] = useState<Token | null>(null)
   const [at, setAt] = useState(0)
+  const [length, setLength] = useState(0) // of the text as it would be sent, for the count near the limit
   const closed = useRef<string | null>(null) // the token esc closed, so it stays closed until it changes
   const items = tok ? suggest(tok, ctx) : []
   const popup: Popup | null = tok && items.length ? { items, at: Math.min(at, items.length - 1), kind: tok.kind } : null
@@ -21,6 +22,7 @@ export function useField(ref: React.RefObject<TextareaRenderable | null>, ctx: F
   const sync = () => {
     const ta = ref.current
     if (!ta) return
+    setLength(ta.plainText.trim().length)
     const next = tokenAt(ta.plainText, indexOf(ta.plainText, ta.cursorOffset))
     const id = next && `${next.start}:${next.kind}${next.query}`
     if (id !== closed.current) closed.current = null
@@ -68,7 +70,7 @@ export function useField(ref: React.RefObject<TextareaRenderable | null>, ctx: F
     return true
   }
 
-  return { popup, sync, onKey, history: hist, close: () => setTok(null) }
+  return { popup, length, sync, onKey, history: hist, close: () => setTok(null) }
 }
 
 /** The text area counts one cell per newline and per column; this is the offset of a JS index in

@@ -359,8 +359,9 @@ export class Watcher {
   /** Jacob's message: onto the board, then (by the runner) to the issue's agent if it has one (as
    *  `agentText` when given: his words plus what his @mentions refer to). Writing during his review
    *  is a question: the issue stays In Review, waiting for him (DEV-830); requestChanges() is what
-   *  sends it back. Writing to a Done issue brings its agent back (DEV-828): "revived". `cwd` is the
-   *  issue's repo. */
+   *  sends it back. Writing to a Done issue brings its agent back (DEV-828): "revived". When the
+   *  board doesn't take it, "failed": the agent isn't told and nothing changes. `cwd` is the issue's
+   *  repo. */
   async message(issue: Issue, text: string, agentText = text, cwd?: string): Promise<Written> {
     return this.write(issue, text, hisReview(issue) ? questionForWorker(agentText) : agentText, false, cwd)
   }
@@ -374,13 +375,16 @@ export class Watcher {
 
   private async write(issue: Issue, text: string, agentText: string, changes: boolean, cwd?: string): Promise<Written> {
     const m = await this.store.reply(issue.id, text, changes ? { kind: "changes" } : undefined)
+    // Not on the board, so not said (DEV-10164): the thread holds what Jacob wrote, and an agent told
+    // something that isn't there would answer nobody. The store's error says why.
+    if (!m) return "failed"
     const block = this.blockOf(issue)
     if (changes) await this.store.label(issue.id, { status: "progress" }, ["review", "review.fix", "waiting", "waiting.at"])
     else if (issue.waitingYou) await this.store.label(issue.id, {}, ["waiting", "waiting.at"])
     const resume = this.choice(issue).resurrect && !(issue.status === "done" && this.store.labelOf(issue.id, "followed"))
     const what = onWrite({ status: issue.status, block, running: !!block && this.rows.has(block), resume })
     if (what === "send") {
-      enqueue({ kind: "send", issue: issue.id, text: agentText, ...(m ? { upto: m.id } : {}) })
+      enqueue({ kind: "send", issue: issue.id, text: agentText, upto: m.id })
       return "sent"
     }
     // Its tab closed: the screen asks whether to resurrect it or re-assign it, and either gets this.
@@ -451,8 +455,9 @@ export class Watcher {
 }
 
 /** What became of a message to an issue's agent: sent; its tab closed (the screen asks what to do);
- *  a Done issue's agent being brought back (DEV-828); or nothing (only posted). */
-export type Written = "sent" | "stopped" | "revived" | null
+ *  a Done issue's agent being brought back (DEV-828); the board didn't take it, so nothing happened
+ *  (DEV-10164); or nothing more (only posted). */
+export type Written = "sent" | "stopped" | "revived" | "failed" | null
 
 /** Whether the issue waits on Jacob's own review: In Review, past any reviewer agent, not handed
  *  to the team, not landing. */

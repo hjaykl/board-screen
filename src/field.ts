@@ -6,7 +6,8 @@
 //              kept in $XDG_STATE_HOME/board-screen/history.json (or $BOARD_SCREEN_HISTORY)
 //   @          an issue (by key or title) or an agent profile
 //   /          the screen's own commands (/agent, /move, /edit, /review, /changes), then the issue's agent's own
-//              (/model, /compact…), which go to the agent's pane as typed and never onto the board
+//              (/model, /compact…), which go to the agent's pane and never onto the board. A /word
+//              followed by words it doesn't take ("/tmp is full") is a message
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -129,17 +130,19 @@ export const SCREEN_COMMANDS: { name: string; args?: string; about: string }[] =
   { name: "changes", args: "<what>", about: "request changes: back to In Progress, to the same agent" },
 ]
 
-// The agents' own commands worth offering; any other /word also goes to the agent as typed.
+// The agents' own commands worth offering, with `args` when they take words after them. Any other
+// /word on its own also goes to the agent as typed; with words after it, it's a message (command()).
 export const AGENT_COMMANDS: Record<string, { name: string; args?: string; about: string }[]> = {
   claude: [
     { name: "model", args: "<model>", about: "change the agent's model" },
-    { name: "compact", about: "compact the agent's context" },
+    { name: "effort", args: "<level>", about: "change how hard the agent thinks" },
+    { name: "compact", args: "[focus]", about: "compact the agent's context" },
     { name: "clear", about: "start the agent's conversation afresh" },
     { name: "context", about: "show the agent's context use (in its tab)" },
   ],
   pi: [
     { name: "model", args: "<model>", about: "change the agent's model" },
-    { name: "compact", about: "compact the agent's context" },
+    { name: "compact", args: "[focus]", about: "compact the agent's context" },
   ],
 }
 
@@ -182,6 +185,24 @@ export function accept(text: string, tok: Token, s: Suggestion): { text: string;
 
 // ---- sending
 
+/** The most characters the board takes in one message, an issue's title and description included. */
+const MAX_TEXT = 10000
+const NEAR = 9000 // from here on the field says how long the message is
+const count = (n: number) => n.toLocaleString("en-US")
+
+/** Why the board would refuse `text` for its length, or null when it fits. */
+export function tooLong(text: string, what = "a message"): string | null {
+  return text.length > MAX_TEXT ? `${what} is at most ${count(MAX_TEXT)} characters; this one is ${count(text.length)}` : null
+}
+
+/** What the field says of a message's length once it's near the limit, else null. */
+export function lengthNote(length: number): { text: string; over: boolean } | null {
+  if (length < NEAR) return null
+  const over = length - MAX_TEXT
+  const of = `${count(length)} of ${count(MAX_TEXT)} characters`
+  return over > 0 ? { text: `✕ ${of}: ${count(over)} too many to send`, over: true } : { text: of, over: false }
+}
+
 export type Command =
   | { kind: "screen"; name: "agent"; profile: string | null }
   | { kind: "screen"; name: "move"; status: Status }
@@ -191,24 +212,29 @@ export type Command =
   | { kind: "agent"; text: string }
   | { kind: "bad"; why: string }
 
-/** A message that is a /command, or null for an ordinary message. */
-export function command(text: string, ctx: Pick<FieldContext, "profiles">): Command | null {
+/** A message that is a /command, or null for an ordinary message. With words after it, a /word is a
+ *  command only when it's one that takes them: "/tmp is full, please clean it" is a message
+ *  (DEV-10164). With no agent to ask, every agent's commands count, so "/model opus" isn't posted. */
+export function command(text: string, ctx: Pick<FieldContext, "profiles" | "harness">): Command | null {
   const m = /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(text.trim())
   if (!m) return null
-  const [, name, arg = ""] = m
-  const a = arg.trim()
+  const name = m[1]!.toLowerCase()
+  const a = (m[2] ?? "").trim()
+  const agents = AGENT_COMMANDS[ctx.harness ?? ""] ?? Object.values(AGENT_COMMANDS).flat()
+  const known = [...SCREEN_COMMANDS, ...agents].find((c) => c.name === name)
+  if (a && !known?.args) return null
   if (name === "agent") {
     if (a && !ctx.profiles.includes(a)) return { kind: "bad", why: `no agent profile named ${a} (${ctx.profiles.join(", ")})` }
     return { kind: "screen", name: "agent", profile: a || null }
   }
   if (name === "move") {
-    const s = STATUS_WORDS.find((w) => w === a.toLowerCase() || (a.length >= 2 && w.startsWith(a.toLowerCase())))
+    const s = a ? STATUS_WORDS.find((w) => w.startsWith(a.toLowerCase())) : null // each starts with its own letter
     return s ? { kind: "screen", name: "move", status: s } : { kind: "bad", why: `move to what? ${STATUS_WORDS.join(", ")}` }
   }
   if (name === "edit") return { kind: "screen", name: "edit" }
   if (name === "review") return { kind: "screen", name: "review" }
   if (name === "changes") return a ? { kind: "screen", name: "changes", text: a } : { kind: "bad", why: "/changes needs what to change" }
-  return { kind: "agent", text: text.trim() }
+  return { kind: "agent", text: known ? `/${name}${a && ` ${a}`}` : text.trim() }
 }
 
 /** The issues a message mentions (@DEV-12), so the agent's copy can say what they are. */
@@ -218,9 +244,11 @@ export function mentioned(text: string, issues: Issue[]): Issue[] {
 }
 
 /** What the agent gets for a message: Jacob's words, then one line per issue mentioned. The board
- *  keeps only his words. */
+ *  keeps only his words. One that starts with a / gets a line before it, since an agent reads a
+ *  prompt that starts with one as a command. */
 export function forAgent(text: string, issues: Issue[]): string {
   const refs = mentioned(text, issues)
-  if (!refs.length) return text
-  return text + "\n\n" + refs.map((i) => `(@${i.key} is the issue "${i.title}", ${i.status}${i.agent ? `, with ${i.agent}` : ""})`).join("\n")
+  const said = text.startsWith("/") ? `Jacob writes:\n\n${text}` : text
+  if (!refs.length) return said
+  return said + "\n\n" + refs.map((i) => `(@${i.key} is the issue "${i.title}", ${i.status}${i.agent ? `, with ${i.agent}` : ""})`).join("\n")
 }

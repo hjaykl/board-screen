@@ -1,6 +1,7 @@
 // An issue's thread: its header and relations, its messages and events, and its agent's live steps.
 
 import type { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
+import { lengthNote } from "../field"
 import { ago, firstLine, type Issue } from "../model"
 import { stoppedLine, type Choice } from "../resurrect"
 import { clock, threadItems, type ThreadItem, type Tone } from "../events"
@@ -43,6 +44,7 @@ export function Thread(p: {
   scroll: React.RefObject<ScrollBoxRenderable | null>
   onSend: () => void
   popup: Popup | null
+  length: number // of what the field holds
   onField: () => void
   relations: Relation[]
   relAt: number | null
@@ -83,6 +85,7 @@ export function Thread(p: {
             ? { s: `◇ ${issue.agent} · not running`, c: t.dim }
             : { s: "no agent · A assigns one", c: t.dim }
   const typing = p.mode === "insert"
+  const long = typing ? lengthNote(p.length) : null
   return (
     <box flexDirection="column" flexGrow={1}>
       <text flexShrink={0} selectable={false}>
@@ -106,7 +109,7 @@ export function Thread(p: {
       </scrollbox>
       {typing && p.popup ? <Suggestions popup={p.popup} width={p.width} /> : null}
       <box flexDirection="row" height={4} flexShrink={0} backgroundColor={typing ? t.field : undefined}>
-        <text fg={typing ? t.accent : t.faint} selectable={false}>{"▌\n▌\n▌\n▌"}</text>
+        <text fg={typing ? t.accent : t.faint} selectable={false} flexShrink={0}>{"▌\n▌\n▌\n▌"}</text>
         <textarea
           ref={p.field}
           flexGrow={1}
@@ -127,6 +130,7 @@ export function Thread(p: {
           onCursorChange={p.onField}
         />
       </box>
+      {long ? <text fg={long.over ? t.bad : t.dim} flexShrink={0} selectable={false}>{fit(`  ${long.text}`, p.width - 2)}</text> : null}
     </box>
   )
 }

@@ -412,7 +412,7 @@ async function slashed(then: string[], running = true) {
   const { tmpdir } = await import("node:os")
   const { join } = await import("node:path")
   const made = filled()
-  if (running) made.watcher["rows"] = new Map([["block:a", { block_id: "block:a", session_id: "s", agent: "claude", state: "idle" }]])
+  if (running) made.watcher.see([{ block_id: "block:a", session_id: "s", agent: "claude", state: "idle" }])
   made.store.relabel("3", { "rex.block": "block:a", waiting: undefined })
   const dir = mkdtempSync(join(tmpdir(), "frames-state-"))
   const had = process.env.BOARD_SCREEN_STATE
@@ -472,7 +472,7 @@ test("any other key leaves the /command in the field, sent nowhere; with no runn
 // DEV-624: the runner judged DEV-3's agent stuck (labels stuck, stuck.at).
 function stuck(labels: Labels, state: string | null = "idle") {
   const made = filled()
-  if (state) made.watcher["rows"] = new Map([["block:a", { block_id: "block:a", session_id: "s", agent: "claude", state }]]) // its pane, as Rex lists it
+  if (state) made.watcher.see([{ block_id: "block:a", session_id: "s", agent: "claude", state }]) // its pane, as Rex lists it
   made.store.relabel("3", { "rex.block": "block:a", "stuck.at": ago(5 * 60e3), ...labels, waiting: undefined })
   return made
 }
@@ -1217,7 +1217,7 @@ function everyMark(msg = "Do you want to allow this very long command to run in 
   )
   store.open(...ids)
   const watcher = new Watcher(store)
-  watcher["rows"] = new Map([["block:rev", { block_id: "block:rev", session_id: "s", agent: "claude", state: "blocked", msg }]]) // the reviewer's pane, at a prompt
+  watcher.see([{ block_id: "block:rev", session_id: "s", agent: "claude", state: "blocked", msg }]) // the reviewer's pane, at a prompt
   return { store, watcher, actions: new Actions(store, watcher) }
 }
 

@@ -435,6 +435,17 @@ test("agents started in the same look open their tabs one at a time, so none los
   for (const id of ["1", "2", "3", "4"]) expect(store.labels(id)).toMatchObject({ "rex.block": `block:DEV-${id}`, status: "progress" })
 })
 
+test("a started worker's brief hands off through its runner's own state folder, which the agent's pane lacks (DEV-1258)", async () => {
+  const store = new FakeStore([task("1", { status: "todo", agent: "claude" })])
+  const briefs: string[] = []
+  const spawn = async (o: { label: string; brief: string }) => (briefs.push(o.brief), { block_id: "block:w", session_id: "s" })
+  const r = new Runner(store, WITH_CLAUDE, stateDir(), undefined, { listAgents: async () => [], paneExists: async () => true, foreground: async () => null, spawn })
+  await r.tick()
+  await r.started()
+  expect(briefs).toHaveLength(1)
+  expect(briefs[0]).toMatch(/BOARD_SCREEN_STATE=\S+ (\w+=\S+ )*\/\S+\/bin\/issue ready/)
+})
+
 test("a tab that fails to open is that issue's failure only: the ones queued behind it still open", async () => {
   const store = fourReady()
   const rex = slowRex(true)

@@ -791,3 +791,99 @@ test("R with no room waits as Jacob's review, then starts as one", async () => {
   expect(calls.spawn.map((o) => o.label)).toEqual(["DEV-9 review"])
   expect(store.dev9).toMatchObject({ "review.asked": "1", "review.round": "1" })
 })
+
+// DEV-9 waits for room (a hand-off's first review), and DEV-10's worker hands off by hand, so
+// there's room for it on the next look. `gate`: the reviewer's tab opens only once it resolves.
+function waitingWithRoom(s: ReturnType<typeof setup>, gate: Promise<void> = Promise.resolve()) {
+  full(s)
+  s.store.relabel("9", { status: "review", review: "agent", "review.due": new Date(Date.now() - 1000).toISOString() })
+  s.store.relabel("10", { status: "review", review: "you" })
+  const deps = { ...rex, spawn: async (o: any) => (calls.spawn.push(o), await gate, { block_id: `block:rev${calls.spawn.length}`, session_id: "s" }) }
+  return deps
+}
+
+test("a waiting review whose reviewer didn't start, and the board won't take that either, isn't tried again each look", async () => {
+  const { Runner } = await import("../src/runner")
+  const s = setup()
+  const runner = new Runner(s.store, s.config, s.dir, undefined, waitingWithRoom(s))
+  s.store.board.refuse("label", "no labels for you")
+  for (let i = 0; i < 5; i++) {
+    await runner.tick()
+    await runner.started()
+  }
+  expect(calls.spawn).toHaveLength(1) // one tab, closed when its labels weren't taken
+  expect(calls.closed).toEqual(["block:rev1"])
+  expect(s.store.dev9["review.due"]).toBeString()
+  expect(runner.lastError).toContain("DEV-9's reviewer didn't start, and it couldn't be given to you")
+  // once something about the issue changes, it's tried again
+  s.store.board.refuse("label", null)
+  s.store.relabel("9", { title: "touched" })
+  await runner.tick()
+  await runner.started()
+  expect(calls.spawn).toHaveLength(2)
+  expect(s.store.dev9).toMatchObject({ "review.block": "block:rev2" })
+})
+
+test("an approval while a waiting review's reviewer starts waits for it, so the landing's Done stands", async () => {
+  const { Runner } = await import("../src/runner")
+  const s = setup()
+  work(s.r)
+  s.store.settings({ test: "none" })
+  const gate = Promise.withResolvers<void>()
+  const runner = new Runner(s.store, s.config, s.dir, undefined, waitingWithRoom(s, gate.promise))
+  await runner.tick()
+  await until(() => calls.spawn.length > 0)
+  const approved = runner.approve(s.store.issue("9"), s.r.dir)
+  // Time for a landing to finish, were it not waiting: the reviewer's tab opens only after.
+  await until(() => s.store.dev9.status === "done")
+  expect(s.store.dev9.status).toBe("review") // not landed under the starting reviewer
+  gate.resolve()
+  await approved
+  await runner.started()
+  await runner.landed()
+  expect(s.store.dev9.status).toBe("done")
+  expect(s.store.dev9["review.due"]).toBeUndefined()
+})
+
+test("an issue moved to Done while its waiting reviewer starts: the tab closes, and it stays Done", async () => {
+  const { Runner } = await import("../src/runner")
+  const s = setup()
+  const gate = Promise.withResolvers<void>()
+  const runner = new Runner(s.store, s.config, s.dir, undefined, waitingWithRoom(s, gate.promise))
+  await runner.tick()
+  await until(() => calls.spawn.length > 0)
+  s.store.relabel("9", { status: "done" })
+  gate.resolve()
+  await runner.started()
+  expect(calls.closed).toEqual(["block:rev1"])
+  expect(s.store.dev9.status).toBe("done")
+  expect(s.store.dev9["review.block"]).toBeUndefined()
+})
+
+test("a second hand-off while the waiting reviewer starts leaves it starting: not Jacob's, no wait note", async () => {
+  const { Runner } = await import("../src/runner")
+  const s = setup()
+  const gate = Promise.withResolvers<void>()
+  s.store.relabel("9", { "review.fix": "1", "review.round": "1" })
+  const runner = new Runner(s.store, s.config, s.dir, undefined, waitingWithRoom(s, gate.promise))
+  await runner.tick()
+  await until(() => calls.spawn.length > 0)
+  await runner.handle({ kind: "ready", issue: "", block: "block:w", text: "Did it again.", id: "again" })
+  expect(s.store.dev9.waiting).toBeUndefined()
+  expect(s.store.dev9["review.fix"]).toBe("1")
+  expect(s.store.posted.filter((p) => p.text.startsWith("**The review waits for room**"))).toEqual([])
+  gate.resolve()
+  await runner.started()
+  expect(calls.spawn).toHaveLength(1)
+  expect(s.store.dev9).toMatchObject({ "review.block": "block:rev1", "review.round": "2" })
+})
+
+test("a review that waited and left review another way doesn't keep its place", async () => {
+  const { Watcher } = await import("../src/watch")
+  const { Actions } = await import("../src/actions")
+  const s = setup()
+  s.store.relabel("9", { status: "review", review: "agent", "review.due": "2026-12-01T10:00:00.000Z" })
+  const watcher = new Watcher(s.store)
+  await new Actions(s.store, watcher).move(s.store.issue("9"), "progress", s.r.dir)
+  expect(s.store.dev9["review.due"]).toBeUndefined()
+})

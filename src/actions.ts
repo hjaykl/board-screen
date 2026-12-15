@@ -22,7 +22,7 @@ import type { Store } from "./store"
 import { todoDoneText, todoWaiters, type Todo } from "./todos"
 import * as worktrees from "./worktrees"
 import { whyOf } from "./writes"
-import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, TODO_DONE, KIND, KINDS, PARENT, PROJECT, REPO, RESUME, REVIEW, REVIEW_BLOCK, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
+import { AGENT, APPROVED_LABELS, BRANCH, BY, FOLLOWED, TODO_DONE, KIND, KINDS, PARENT, PROJECT, REPO, RESUME, REVIEW, REVIEW_BLOCK, REVIEW_DUE, REVIEW_FIX, REX_BLOCK, SEEN, START, STATUS, WAITING_LABELS, type Label } from "./labels"
 
 /** What Actions asks of whoever watches the agents' panes, and where it says what went wrong: the
  *  screen's Watcher (src/watch.ts), or `issue`'s one look (src/issue-main.ts), which prints it. */
@@ -352,7 +352,9 @@ export class Actions {
       await this.store.reply(issue.id, `Moved to Done while it still waited on ${them}: ${drop.length === 1 ? "that need was" : "those needs were"} dropped, so its task completes.`).catch((err) => this.watcher.say(`couldn't note in ${issue.key}'s thread what was dropped: ${whyOf(err)}`))
     }
     // Into Todo it may start (the runner's start rule): a start that failed before is tried again.
-    const unset = status === "done" ? [...WAITING_LABELS, REVIEW, REVIEW_FIX] : status === "todo" ? [START] : []
+    // Out of review a review waiting for room doesn't wait any more (DEV-13287): a later one starts afresh.
+    const due = status !== "review" && this.store.labelOf(issue.id, REVIEW_DUE) !== null ? [REVIEW_DUE] : []
+    const unset = [...(status === "done" ? [...WAITING_LABELS, REVIEW, REVIEW_FIX] : status === "todo" ? [START] : []), ...due]
     try {
       await this.store.label(issue.id, { [STATUS]: status }, [...unset, ...(issue.approved ? APPROVED_LABELS : [])])
     } catch (err) {
@@ -396,7 +398,8 @@ export class Actions {
     const back = issue.approved ? APPROVED_LABELS : []
     // His words are on the board, so the agent gets them whether or not the labels follow.
     const label = (set: Record<string, string>, unset: readonly Label[]) => this.store.label(issue.id, set, unset).catch((err) => this.watcher.say(`your message is on the board, but ${issue.key}'s labels didn't change: ${whyOf(err)}`))
-    if (changes) await label({ [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, ...WAITING_LABELS, ...back])
+    const due = this.store.labelOf(issue.id, REVIEW_DUE) !== null ? [REVIEW_DUE] : [] // a review waiting for room no longer does (DEV-13287)
+    if (changes) await label({ [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, ...due, ...WAITING_LABELS, ...back])
     // Writing to a Done issue's agent is being there too: its tab doesn't go for being quiet now.
     else if (issue.status === "done" && block) await label({ [SEEN]: new Date().toISOString() }, [...WAITING_LABELS, ...back])
     else if (issue.waitingYou || issue.approved) await label({}, [...(issue.waitingYou ? WAITING_LABELS : []), ...back])

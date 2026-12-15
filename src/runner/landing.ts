@@ -19,7 +19,7 @@ import { ISSUE_CLI, waitsForYou, yourReview, type Ctx } from "./context"
 import { clearUp } from "./clear-up"
 import { toAgent } from "./messages"
 import { toPr } from "./reviews"
-import { APPROVED_DROP, APPROVED_FAILS, APPROVED_LABELS, AUTHOR, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
+import { APPROVED_DROP, APPROVED_FAILS, APPROVED_LABELS, AUTHOR, BRANCH, KIND, KINDS, MERGE, MERGE_AT, PUSH, REVIEW, REVIEWER, REVIEW_BY, REVIEW_DUE, REVIEW_FIX, REVIEW_ROUND, STATUS, TEST, TURN, WAITING_LABELS, WHY, labelText, type Label } from "../labels"
 
 /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
  *  over, its reply posted or its tab gone. One cleared by Jacob's standing approval is his again
@@ -30,7 +30,7 @@ export async function landWaiting(c: Ctx, issue: Issue) {
   const stands = c.standing(issue)
   if (who === "jacob" && !stands) return c.store.label(issue.id, yourReview(), [REVIEW_BY, TURN, ...APPROVED_LABELS])
   const by: Approver = who === "jacob" ? { stands: stands! } : who === "agent" ? "agent" : "none"
-  await startLanding(c, issue, c.repoOf(issue), by, [], [REVIEW, REVIEW_BY, TURN])
+  await startLanding(c, issue, c.repoOf(issue), by, [], [REVIEW, REVIEW_BY, REVIEW_DUE, TURN])
 }
 
 /** A landing interrupted by a restart leaves its label behind: it goes, and the issue is Jacob's
@@ -55,6 +55,13 @@ const approverName = (c: Ctx, issue: Issue, by: Approver) => (by === "you" || ty
 /** Jacob approved. With pull requests on, it waits for its pull request; else it lands on main in the
  *  background (one at a time per repo), then Done. `repo` is the issue's repo folder. */
 export async function approve(c: Ctx, issue: Issue, repo: string, drop: string[] = []) {
+  // A reviewer starting in the background (a review that waited for room, DEV-13287): its labels
+  // land first, so a landing's Done isn't undone by them. Then it's approved as with a reviewer at work.
+  const starting = c.reviewStarts.get(issue.id)
+  if (starting) {
+    await starting.catch(() => {})
+    issue = c.store.find(issue.id) ?? issue
+  }
   // Approved again while it lands (a second screen's `a`, DEV-10160): the same approval, not a failure.
   if (c.merging.has(issue.id) || issue.merging) return c.log(`${issue.key} was approved again while it lands: nothing more to do`)
   if (issue.status !== "review") throw new Error(`${issue.key} isn't in review`)
@@ -125,7 +132,7 @@ async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[]) {
       c.fail(`${issue.key} landed, but what it waits on couldn't be dropped, so its task waits: ${(err as Error).message}`)
     }
   }
-  await c.label(issue.id, { [STATUS]: "done" }, [...WAITING_LABELS, REVIEW, REVIEW_FIX, MERGE, MERGE_AT, ...APPROVED_LABELS])
+  await c.label(issue.id, { [STATUS]: "done" }, [...WAITING_LABELS, REVIEW, REVIEW_FIX, REVIEW_DUE, MERGE, MERGE_AT, ...APPROVED_LABELS])
   await clearUp(c, issue, repo)
 }
 
@@ -148,7 +155,7 @@ async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by:
   if (!workers || then === "too-often") return c.label(issue.id, yourReview(now), [MERGE, MERGE_AT, ...APPROVED_LABELS])
   const stands = then === "stands"
   const set = { [STATUS]: "progress", ...(stands ? { [APPROVED_FAILS]: String(fails) } : {}) }
-  const unset = [REVIEW, REVIEW_FIX, REVIEW_ROUND, MERGE, MERGE_AT, ...(stands ? [] : APPROVED_LABELS)]
+  const unset = [REVIEW, REVIEW_FIX, REVIEW_ROUND, REVIEW_DUE, MERGE, MERGE_AT, ...(stands ? [] : APPROVED_LABELS)]
   if (!running) return c.label(issue.id, { ...set, ...waitsForYou(now) }, unset)
   await c.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING_LABELS])
   try {

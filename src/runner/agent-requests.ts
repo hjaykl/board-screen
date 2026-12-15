@@ -155,7 +155,7 @@ async function summaryPosted(c: Ctx, issue: Issue, turn: string | null, text: st
  *  off, it goes on to the next stage. A reviewer with no room in its project waits for it (DEV-13287). */
 async function toItsReview(c: Ctx, issue: Issue, text: string) {
   const reviewer = c.store.labelOf(issue.id, REVIEW_BLOCK)
-  if (reviewer && c.rows.has(reviewer)) return
+  if ((reviewer && c.rows.has(reviewer)) || c.reviewStarts.has(issue.id)) return
   const fixing = c.store.labelOf(issue.id, REVIEW_FIX) !== null
   if (!fixing && !c.stagesFor(issue).agent) return onward(c, issue, null)
   const round = fixing ? (Number(c.store.labelOf(issue.id, REVIEW_ROUND)) || 1) + 1 : 1

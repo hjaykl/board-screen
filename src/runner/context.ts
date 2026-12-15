@@ -106,6 +106,7 @@ export class Ctx {
   landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
   starts = new Map<string, Promise<void>>() // agents being started (worktree, setup, tab), by issue ID
   naming = new Map<string, Promise<unknown>>() // the last branch naming queued per repo: one at a time there (branchFor)
+  reviewUnmarked = new Map<string, number>() // waiting reviews that didn't start and the board couldn't be told of: the issue's version then
   reviewStarts = new Map<string, Promise<void>>() // reviewers being started, by issue ID: they count against the limit before their labels are on (DEV-13287)
   lastTab: Promise<unknown> = Promise.resolve() // the last agent's tab queued to open: one at a time (openTab)
   goneSince = new Map<string, number>() // issues whose agent's pane Rex no longer lists: since when (ms)

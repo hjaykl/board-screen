@@ -11,7 +11,7 @@ import { judge, openedAt, replyKey } from "../turns"
 import { forGood, whyOf } from "../writes"
 import { refusal, waitsForYou, type Ctx } from "./context"
 import { landWaiting } from "./landing"
-import { ASKED, AUTHOR, RESUME, REVIEW, REVIEW_FIX, STATUS, TURN, TURN_NOTE, WAITING_LABELS } from "../labels"
+import { ASKED, AUTHOR, RESUME, REVIEW, REVIEW_DUE, REVIEW_FIX, STATUS, TURN, TURN_NOTE, WAITING_LABELS } from "../labels"
 
 /** Copies each running agent's resume record onto its issue (label resume), since Rex forgets it
  *  once the pane closes, and that's when it's needed (DEV-96). */
@@ -62,7 +62,7 @@ export function turns(c: Ctx, now = Date.now()) {
     const opens = `turn-start:${seen}:${c.turnSeen.get(seen) ?? ""}`
     const opening = `mark that ${issue.key}'s agent is working`
     const key = replyKey(block, turnAt ?? "")
-    if (what === "start" && his) c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now), [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, ...WAITING_LABELS])
+    if (what === "start" && his) c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now), [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, REVIEW_DUE, ...WAITING_LABELS])
     else if (what === "start") c.mark(issue, opens, opening, { [TURN]: openedAt(row?.since, now) })
     else if (what === "end" && !c.refused.has(key)) {
       c.posting.add(block)

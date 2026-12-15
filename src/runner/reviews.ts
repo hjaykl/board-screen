@@ -18,7 +18,7 @@ import type { Approver } from "../notes"
 import { approvalNoteForWorker, cantReview, findingsForWorker, lastVerdict, next, parseVerdict, reviewBrief, reviewNumber, stageAfter, verdictText, type Stage, type Verdict } from "../review"
 import { maxAgents, reviewRoom, reviewWaitNote, toReview } from "../starting"
 import { judge } from "../turns"
-import { forGood } from "../writes"
+import { forGood, whyOf } from "../writes"
 import * as worktrees from "../worktrees"
 import { ISSUE_CLI, refusal, waitsForYou, yourReview, type Ctx } from "./context"
 import { startLanding } from "./landing"
@@ -56,7 +56,7 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
   const to = next(v, round, !!worker && c.rows.has(worker))
   const key = `review:${block}:${at}`.slice(0, 200)
   const now = new Date().toISOString()
-  const toYou = () => c.label(issue.id, yourReview(now), [REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX, REVIEW_ASKED, ...APPROVED_LABELS])
+  const toYou = () => c.label(issue.id, yourReview(now), [REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...APPROVED_LABELS])
   try {
     await c.reply(issue.id, verdictText(v, round, to, number), { [AUTHOR]: reviewer, [KIND]: KINDS.review, [VERDICT]: v.verdict, [ROUND]: String(round), [NUMBER]: String(number), [TO]: to }, key)
   } catch (err) {
@@ -97,7 +97,7 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
     await toYou()
     return close()
   }
-  await c.label(issue.id, { [STATUS]: "progress", [REVIEW_FIX]: "1", [TURN]: now }, [REVIEW, REVIEW_BLOCK, REVIEW_AT, ...WAITING_LABELS])
+  await c.label(issue.id, { [STATUS]: "progress", [REVIEW_FIX]: "1", [TURN]: now }, [REVIEW, REVIEW_BLOCK, REVIEW_AT, REVIEW_DUE, ...WAITING_LABELS])
   await close()
   try {
     await toAgent(c, worker!, findingsForWorker(reviewer, round, v.findings, ISSUE_CLI))
@@ -129,6 +129,7 @@ export async function askedReview(c: Ctx, issue: Issue, repo: string) {
   c.mustHaveRepo(issue)
   const why = cantReview(issue, await worktrees.work(repo, c.store.branchOf(issue.id), c.store.parentBranchOf(issue), c.stagesFor(issue).prs))
   if (why) throw new Error(why)
+  if (c.reviewStarts.has(issue.id)) throw new Error("its reviewer is already starting")
   if (!hasRoom(c, issue)) return waitForRoom(c, issue, "asked")
   return review(c, issue, 1, repo, null, true)
 }
@@ -157,11 +158,27 @@ export async function waitForRoom(c: Ctx, issue: Issue, kind: Waiting) {
 
 /** Starts the reviews waiting for room that have it now, longest waiting first, before the look
  *  starts any new agent (DEV-13287): finished work moves on instead of piling up in review. Each
- *  starts in the background, counted against the limit while it does; one that fails is Jacob's. */
+ *  starts in the background, counted against the limit while it does; one that fails is Jacob's.
+ *  When the board won't take that either, review.due stays on: it isn't tried again, a tab a look,
+ *  until something about the issue changes (as startFailed does for a worker's start). */
 export function startWaiting(c: Ctx) {
-  for (const issue of toReview(c.store.issues(), startFacts(c))) {
+  const issues = c.store.issues().filter((i) => c.reviewUnmarked.get(i.id) !== i.version)
+  for (const issue of toReview(issues, startFacts(c))) {
+    c.reviewUnmarked.delete(issue.id)
     c.log(`starting ${issue.key}'s review: there's room now`)
-    track(c, issue, fromWaiting(c, issue).catch((err) => reviewerDidntStart(c, issue, err)))
+    void track(c, issue, fromWaiting(c, issue).catch((err) => waitingDidntStart(c, issue, err)))
+  }
+}
+
+/** A waiting review whose reviewer didn't start: Jacob's (reviewerDidntStart). Kept from being
+ *  tried again until the issue changes, unless the board took that. */
+async function waitingDidntStart(c: Ctx, issue: Issue, err: unknown) {
+  c.reviewUnmarked.set(issue.id, c.store.find(issue.id)?.version ?? issue.version)
+  try {
+    await reviewerDidntStart(c, issue, err)
+    c.reviewUnmarked.delete(issue.id)
+  } catch (e) {
+    c.fail(`${issue.key}'s reviewer didn't start, and it couldn't be given to you: ${whyOf(e)}`)
   }
 }
 
@@ -210,6 +227,13 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
   // What it reads, so a second hand-off of the same work doesn't start another (ready).
   const head = await worktrees.tip(repo, wt.branch).catch(() => null)
   const r = await c.openTab(() => c.deps.spawn({ profile, cwd: wt.path, label: `${issue.key} review`, brief, session: sessionName(issue, c.parentOf(issue)) }))
+  // Moved on while its tab opened (Done, canceled, landing): the reviewer has nothing to do, and
+  // its labels would put a finished issue back In Review (DEV-13287).
+  const now = c.store.find(issue.id)
+  if (!now || now.status === "done" || now.status === "canceled" || now.merging || c.merging.has(issue.id)) {
+    await c.deps.closeTab(r.block_id, r.session_id).catch((e) => c.fail(`couldn't close the reviewer tab just opened for ${issue.key}: ${(e as Error).message}`))
+    return c.log(`${issue.key} moved on while its reviewer started: its tab closed`)
+  }
   await c.attach(issue, r, { [REVIEW]: "agent", [REVIEW_BLOCK]: r.block_id, [REVIEW_AT]: at, [REVIEW_ROUND]: String(round), [REVIEWER]: name, [STATUS]: "review", [BRANCH]: wt.branch, ...(asked ? { [REVIEW_ASKED]: "1" } : {}), ...(head ? { [REVIEW_HEAD]: head } : {}) }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_DUE, ...(asked ? APPROVED_LABELS : [REVIEW_ASKED]), ...(head ? [] : [REVIEW_HEAD])])
   c.log(`started ${name} reviewing ${issue.key} (review ${round})`)
 }
@@ -234,7 +258,7 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null) {
   if (stands && c.merging.has(issue.id)) return // he approved it again while the reviewer read it: it's landing
   const to = stageAfter(stands ? "you" : from, s)
   if (to === "agent") return (hasRoom(c, issue) ? review(c, issue, 1, c.repoOf(issue)) : waitForRoom(c, issue, "first")).catch((err) => reviewerDidntStart(c, issue, err))
-  if (to === "you") return c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, ...APPROVED_LABELS])
+  if (to === "you") return c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...APPROVED_LABELS])
   const why = stands ? "The reviewer passed the fix, and your approval stands" : from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
   if (s.prs) return toPr(c, issue, why)
   const by: Approver = stands ? { stands } : from === "agent" ? "agent" : "none"
@@ -242,7 +266,7 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null) {
   // one it handed off in), it waits for that turn to end (finished, landWaiting).
   const block = c.blockOf(issue)
   if (block && c.rows.has(block) && c.store.labelOf(issue.id, TURN) !== null)
-    return c.label(issue.id, { [REVIEW]: "handoff", [REVIEW_BY]: typeof by === "object" ? "jacob" : by, [STATUS]: "review" }, [REVIEW_FIX, REVIEW_ASKED, ...WAITING_LABELS])
+    return c.label(issue.id, { [REVIEW]: "handoff", [REVIEW_BY]: typeof by === "object" ? "jacob" : by, [STATUS]: "review" }, [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...WAITING_LABELS])
   return startLanding(c, issue, c.repoOf(issue), by)
 }
 
@@ -250,7 +274,7 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null) {
  *  Jacob's hands. Nothing opens the pull request yet (DEV-188), so it waits here. The note's key
  *  is the one it had as the team stage (DEV-12608), so a note already posted isn't posted again. */
 export async function toPr(c: Ctx, issue: Issue, why: string) {
-  await c.label(issue.id, { [REVIEW]: "pr", [STATUS]: "review" }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_ASKED, ...APPROVED_LABELS])
+  await c.label(issue.id, { [REVIEW]: "pr", [STATUS]: "review" }, [...WAITING_LABELS, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...APPROVED_LABELS])
   await c.note(issue, `${why}: pull requests are on for this project, so it goes to a pull request rather than main. Opening one isn't built yet, so it waits here.`, { [AUTHOR]: "runner" }, `team:${issue.id}:${issue.version}`)
   c.log(`${issue.key}: waits for its pull request`)
 }

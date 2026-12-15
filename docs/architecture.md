@@ -42,7 +42,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **Agents** | `src/agents.ts`, `src/deliver.ts`, `rex/*.lua` | Rex: list panes, open a tab, close it, focus it, read a pane's last reply and live steps. `deliver.ts` sends one message at a time per pane and checks it arrived. |
 | **Worktrees** | `src/worktrees.ts`, `src/git.ts` | An issue's git worktree on `issue-<n>`: made, reused, removed; its diff's size. |
 | **Hooks** | `src/hooks.ts`, `.board/worktree-setup` | A repo's own setup, run in a new worktree before the agent starts. |
-| **Review** | `src/review.ts` | The reviewer's brief, reading its verdict, the stages (agent, you, team) and where a verdict sends the issue (pure). |
+| **Review** | `src/review.ts` | The reviewer's brief, reading its verdict, the stages (agent, you), the `prs` setting (pull requests on or off: where approved work goes) and where a verdict sends the issue (pure). |
 | **Landing** | `src/land.ts`, `src/notes.ts`, `src/approval.ts` | An approved branch: rebase, tests, fast-forward `main`, push. One at a time per repo. `notes.ts` is what the thread says about it; `approval.ts` is when Jacob's approval stands through a fix (pure). |
 | **Turns, stuck, resurrect, leftover** | `src/turns.ts`, `src/stuck.ts`, `src/resurrect.ts`, `src/leftover.ts` | When a turn starts and ends; when an agent counts as stuck; how a stopped agent's conversation is resumed; when what a Done issue left behind may go (all pure). |
 | **Events** | `src/events.ts`, `src/thread.ts` | A thread's event lines (approval, verdict, landing, hand-off) for the screen, and the thread as Markdown for `issue thread` (pure). |

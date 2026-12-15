@@ -124,4 +124,9 @@ key, so a restarted runner posts the replies of turns that ended while it was do
 twice. A turn the agent started and finished on its own (typed into its tab) while the runner was
 down is the one thing missed.
 
+Posting a reply takes a while, and a new turn can open meanwhile (Jacob's message, a re-assign or
+resurrect into a new block, a reviewer's findings or approval note). The reply is still posted, but
+the turn closes, and the issue waits for Jacob, only if `turn.at` and `rex.block` are still the
+turn that ended (DEV-11059).
+
 The state folder's files are listed in [architecture.md](architecture.md#the-state-folder).

@@ -53,11 +53,17 @@ export function turns(c: Ctx, now = Date.now()) {
 
 /** A turn ended: its reply goes on the thread, then the turn closes. Throws when the board doesn't
  *  take it: the turn stays open, so the next look does it again (its key posts it once). A reply the
- *  board will never take (over its limit, DEV-1247) is said in the thread instead. */
+ *  board will never take (over its limit, DEV-1247) is said in the thread instead.
+ *  Reading and posting the reply take a while, and a new turn can open meanwhile: Jacob's message
+ *  sent in the same look, a re-assign or resurrect into a new block, a reviewer's findings or
+ *  approval note. That turn is the agent's now, so this one's reply is posted but closes nothing
+ *  (DEV-11059): it closes only while turn.at is still the turn that ended, in the same block. */
 async function finished(c: Ctx, issue: Issue, block: string, state: string, turnAt: string) {
+  const moved = () => c.store.labelOf(issue.id, TURN) !== turnAt || c.blockOf(issue) !== block
   let text = await c.lastReply(issue, block, state, "reply")
   if (state === "error" && !text) text = "(the agent stopped with an error; its tab has the details)"
   if (state === "gone" && !text) {
+    if (moved()) return
     if (c.store.labelOf(issue.id, "review") === "handoff") return landWaiting(c, issue) // its tab closed mid-turn: what was handed off still lands
     return c.store.label(issue.id, {}, [TURN])
   }
@@ -72,6 +78,7 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
       await c.tellRefused(issue, key, `${issue.agent ?? "The agent"} replied, but not here: ${refusal(err)} The reply is only in its tab (\`gt\`).`)
     }
   }
+  if (moved()) return
   // Handed off during the turn, and a reviewer has it now: not Jacob's move yet.
   const stage = c.store.labelOf(issue.id, "review")
   if (stage === "agent") return c.store.label(issue.id, {}, [TURN])

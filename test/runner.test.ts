@@ -582,3 +582,77 @@ test("a worker that starts working on its own in Jacob's review goes back to In 
   ])
   expect(store.issues().every((i) => store.labelOf(i.id, "turn.at"))).toBe(true)
 })
+
+// ---- DEV-11059: closing a turn closes only that turn
+
+// DEV-7's turn (opened at `at`) has ended in block:a: done, or its pane gone. Reading the agent's
+// reply waits for `release`, so whatever a test does meanwhile happens while the turn is closing.
+function closing(o: { gone?: boolean; labels?: Labels; thread?: ReturnType<typeof message>[]; deps?: Partial<ConstructorParameters<typeof Runner>[4]> } = {}) {
+  const store = new FakeStore([task("7", { status: "progress", agent: "claude", "rex.block": "block:a", "turn.at": at, "sent.upto": "1", ...o.labels }), ...(o.thread ?? [])])
+  const reading = Promise.withResolvers<void>()
+  const read = Promise.withResolvers<void>()
+  const answer = async () => (reading.resolve(), await read.promise, "All done.")
+  const r = new Runner(store, WITH_CLAUDE, stateDir(), undefined, { answer, deliver: async () => {}, waits: [], ...o.deps })
+  const rows: AgentRow[] = o.gone ? [] : [{ block_id: "block:a", session_id: "s", state: "done", since: after(1000), agent: "claude" }]
+  const begin = async () => (await r.look(rows), await reading.promise)
+  const release = async () => {
+    read.resolve()
+    for (let i = 0; i < 50 && !store.posted.some((p) => p.text === "All done."); i++) await Bun.sleep(2)
+    await Bun.sleep(5)
+  }
+  return { store, r, begin, release }
+}
+
+test("Jacob's message sent while a turn closes opens a turn that stays open", async () => {
+  const { store, r, begin, release } = closing()
+  await begin()
+  await r.handle({ kind: "send", issue: "7", text: "and now this", upto: "2" })
+  const opened = store.labels("7")["turn.at"]
+  expect(opened).not.toBe(at)
+  await release()
+  expect(store.posted.map((p) => p.text)).toEqual(["All done."]) // the turn that ended still has its reply
+  expect(store.labels("7")["turn.at"]).toBe(opened)
+  expect(store.labels("7").waiting).toBeUndefined()
+})
+
+test("a resurrect into a new block while the old turn closes keeps the new block's turn open", async () => {
+  const { store, r, begin, release } = closing({
+    gone: true,
+    labels: { resume: JSON.stringify(["claude", "--resume", "conv-7"]) },
+    thread: [message("1", "7", "go"), message("2", "7", "are you there?")], // something to tell it: the resurrect opens a turn
+    deps: { resume: async () => ({ block_id: "block:new", session_id: "s" }), foreground: async () => null, paneExists: async () => false },
+  })
+  await begin()
+  await r.handle({ kind: "resurrect", issue: "7", cwd: tmpdir() })
+  await r.started()
+  expect(store.labels("7")["rex.block"]).toBe("block:new")
+  const opened = store.labels("7")["turn.at"]
+  expect(opened).toBeString()
+  await release()
+  expect(store.labels("7")["turn.at"]).toBe(opened)
+  expect(store.labels("7").waiting).toBeUndefined()
+})
+
+test("a re-assign while the old turn closes keeps the new agent's turn open", async () => {
+  const { store, r, begin, release } = closing({
+    gone: true,
+    deps: { spawn: async () => ({ block_id: "block:new", session_id: "s" }), listAgents: async () => [], paneExists: async () => true, foreground: async () => null },
+  })
+  await begin()
+  await r.handle({ kind: "assign", issue: "7", profile: "claude", cwd: tmpdir() })
+  await r.started()
+  expect(store.labels("7")["rex.block"]).toBe("block:new")
+  const opened = store.labels("7")["turn.at"]
+  expect(opened).toBeString()
+  await release()
+  expect(store.labels("7")["turn.at"]).toBe(opened)
+  expect(store.labels("7").waiting).toBeUndefined()
+})
+
+test("a turn that ends with nothing else opened still closes and waits for Jacob", async () => {
+  const { store, begin, release } = closing()
+  await begin()
+  await release()
+  expect(store.labels("7")["turn.at"]).toBeUndefined()
+  expect(store.labels("7").waiting).toBe("you")
+})

@@ -504,3 +504,48 @@ test("an approval note says no action is needed, not to file remarks marked not 
   expect(note.endsWith("Then reply in a line.")).toBe(true)
   expect(approvalNoteForWorker("pi", 1, "x", "bin/issue")).not.toContain("already filed")
 })
+
+// ---- DEV-11059: a reviewer's verdict while the worker's turn closes
+
+// The worker hands off mid-turn, and its turn ends while review 1 runs; reading its reply waits
+// until the reviewer's verdict (`verdict`) has opened the worker's next turn.
+async function verdictWhileClosing(verdict: string) {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, config } = setup()
+  const read = Promise.withResolvers<void>()
+  const answer = async (b: string) => (b === "block:w" ? (await read.promise, "Handed off.") : (answers[b] ?? ""))
+  const runner = new Runner(store, config, dir, undefined, { ...rex, answer })
+  store.relabel("9", { "turn.at": new Date().toISOString() })
+  rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Did the thing.", id: "h1" }, dir)
+  await runner.tick()
+  const ended = store.dev9["turn.at"]
+  rows = [{ block_id: "block:w", session_id: "s", state: "done", since: later(), agent: "claude" }, { block_id: "block:rev1", session_id: "s", state: "working", agent: "pi" }]
+  await runner.tick() // the worker's turn starts closing, its reply not read yet
+  rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
+  answers["block:rev1"] = verdict
+  await runner.tick()
+  await until(() => calls.send.length > 0)
+  const opened = store.dev9["turn.at"]
+  expect(opened).toBeDefined()
+  expect(opened).not.toBe(ended)
+  read.resolve()
+  await until(() => store.posted.some((p) => p.text === "Handed off."))
+  await Bun.sleep(10)
+  return { store, opened }
+}
+
+test("a reviewer's findings sent while the worker's last turn closes leave the turn they opened open", async () => {
+  const { store, opened } = await verdictWhileClosing("VERDICT: changes\n- src/a.ts:1 wrong")
+  expect(store.dev9["turn.at"]).toBe(opened)
+  expect(store.dev9).toMatchObject({ status: "progress", "review.fix": "1" })
+  expect(store.dev9.waiting).toBeUndefined()
+})
+
+test("a reviewer's approval note sent while the worker's last turn closes leaves the note's turn open", async () => {
+  const { store, opened } = await verdictWhileClosing("VERDICT: approve\nTests pass.\n- src/a.ts:9 could be a follow-up.")
+  expect(store.dev9["turn.at"]).toBe(opened)
+  expect(store.dev9["turn.note"]).toBe(opened)
+  expect(store.dev9).toMatchObject({ status: "review", review: "you" })
+})

@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pin } from "../src/checkout"
-import { alive, claimStart, lock, processInfo, readDown, readSupervisor, readUpdate, runnerPid, START_GRACE, unlock, writeDown, writeStatus, writeUpdate } from "../src/requests"
+import { alive, claimStart, claimSupervisor, lock, processInfo, readDown, readSupervisor, readUpdate, runnerPid, START_GRACE, unlock, writeDown, writeStatus, writeUpdate } from "../src/requests"
 import { ensureRunner, handOver, openRunnerTab, restartRunner, runnerCommand, runnerSession, stopRunner, waitForRex } from "../src/start"
 import { runnerMark } from "../src/ui/home"
 
@@ -342,6 +342,35 @@ describe("the runner's process and its tab", () => {
     expect(Date.now() - t0).toBeLessThan(5000) // TERM ended its wait; it wasn't killed
     expect(readSupervisor(dir)).toBeNull()
     expect(rex.calls().filter((c) => c.includes("close"))).toEqual(["window close w:5 -s s:2"])
+  })
+
+  test("a leftover runner.supervisor whose pid now names another process holds nothing back and is never signalled (DEV-10109 review 1)", async () => {
+    const rex = fakeRex()
+    const dir = fresh()
+    const file = join(dir, "runner.supervisor")
+    // Not Bun: a supervisor never is anything else.
+    const sleeper = Bun.spawn(["sleep", "30"])
+    started.push(sleeper)
+    writeFileSync(file, JSON.stringify({ pid: sleeper.pid, block: "block:gone" }))
+    expect(readSupervisor(dir)).toBeNull()
+    expect(await stopRunner(dir)).toBeNull()
+    await Bun.sleep(200)
+    expect(alive(sleeper.pid)).toBe(true) // not signalled
+    expect(rex.calls().some((c) => c.includes("close"))).toBe(false)
+    let starts = 0
+    expect(await ensureRunner(dir, async () => void starts++)).toBe("started")
+    expect(starts).toBe(1)
+    // Bun, but started after the file was written: the pid was given to it later.
+    const bun = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 30000)"])
+    started.push(bun)
+    writeFileSync(file, JSON.stringify({ pid: bun.pid, block: "block:gone" }))
+    const hourAgo = (Date.now() - 3600e3) / 1000
+    utimesSync(file, hourAgo, hourAgo)
+    expect(readSupervisor(dir)).toBeNull()
+    // Taken over by the next supervisor.
+    expect(claimSupervisor({ pid: process.pid, block: "block:me" }, dir)).toBe(true)
+    expect(readSupervisor(dir)).toEqual({ pid: process.pid, block: "block:me" })
+    expect(alive(bun.pid)).toBe(true)
   })
 
   test("a restart that can't open a tab says Rex's reason", async () => {

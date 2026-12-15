@@ -332,19 +332,23 @@ export const clearStart = (dir = stateDir()) => rmSync(join(dir, "runner.startin
  *  the runner again after a crash, too), nothing else starts one (DEV-10109). */
 export type Supervisor = { pid: number; block: string | null }
 
-/** The live supervisor, or null when none is (its file gone, unreadable, or its process dead). */
+/** The live supervisor, or null when none is: its file gone or unreadable, or its process no longer
+ *  the one that wrote it (dead, or its pid since given to another process: holds, as for the lock,
+ *  DEV-1359). Every supervisor writes its own file. */
 export function readSupervisor(dir = stateDir()): Supervisor | null {
   try {
-    const s = JSON.parse(readFileSync(join(dir, "runner.supervisor"), "utf8")) as Supervisor
-    return s.pid > 0 && alive(s.pid) ? s : null
+    const path = join(dir, "runner.supervisor")
+    const at = statSync(path).mtimeMs
+    const s = JSON.parse(readFileSync(path, "utf8")) as Supervisor
+    return s.pid > 0 && holds(s.pid, at) ? s : null
   } catch {
     return null
   }
 }
 
 /** Makes `me` the supervisor: false when another live one is (and `force` isn't given). One whose
- *  process is gone is taken over. `force`: a new version's supervisor, once its runner is the runner,
- *  takes over from the old one's, which then stands down. */
+ *  process is gone, or isn't it any more (readSupervisor), is taken over. `force`: a new version's
+ *  supervisor, once its runner is the runner, takes over from the old one's, which then stands down. */
 export function claimSupervisor(me: Supervisor, dir = stateDir(), force = false): boolean {
   mkdirSync(dir, { recursive: true })
   const path = join(dir, "runner.supervisor")

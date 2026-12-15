@@ -156,7 +156,7 @@ test("while it waits to restart a crashed runner, no starter starts another, and
 
 test("a second supervisor beside a live one starts nothing (DEV-10109)", async () => {
   const dir = fresh()
-  const other = Bun.spawn(["/bin/sh", "-c", "sleep 30"])
+  const other = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 30000)"]) // a supervisor is Bun
   try {
     const { claimSupervisor } = await import("../src/requests")
     expect(claimSupervisor({ pid: other.pid, block: "block:first" }, dir)).toBe(true)

@@ -157,9 +157,9 @@ export async function startRunner(dir = stateDir()): Promise<void> {
 
 /** Stops the running runner (TERM, then KILL after 5 s), and its supervisor, waiting to restart it or
  *  not (DEV-10109), and closes their tab (one opened with --keep-open before DEV-10109 would stay).
- *  The runner's process id, or null when none ran. Only a process that holds the lock is signalled:
- *  a leftover lock whose pid now names another process isn't a runner (DEV-1359), and the next
- *  runner takes that lock over. */
+ *  The runner's process id, or null when none ran. Only a process that holds the lock, or wrote
+ *  runner.supervisor, is signalled: a leftover file whose pid now names another process isn't a
+ *  runner or a supervisor (DEV-1359), and the next one takes it over. */
 export async function stopRunner(dir = stateDir()): Promise<number | null> {
   const sup = readSupervisor(dir) // read first: it stops naming itself as it ends
   const pid = runnerPid(dir)

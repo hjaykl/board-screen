@@ -32,8 +32,15 @@ along a run of crashes each within 5 minutes of the last, so one that crashes ev
 60 s from its third; 5 quiet minutes start it at 2 s again). Three crashes within 5 minutes and it
 stops trying: the tab says why, Needs you says `runner failing: <error> · gr
 restarts`, and nothing starts it again by itself (not the screen, not Rex's config) until `gr` or
-`issue runner restart`, so a crash loop can't spam the board. A clean exit (stopped by hand, a
-restart, its tab closed, another runner holding the lock) ends the supervisor with it.
+`issue runner restart`, so a crash loop can't spam the board; that tab stays open to show why, and `gr`
+closes it. A clean exit (stopped by hand, a restart, its tab closed, another runner holding the lock)
+ends the supervisor with it, and its tab closes.
+
+There is one supervisor per state folder: it names itself in `runner.supervisor` while it lives,
+waits included, and no starter starts a runner while that one is alive (DEV-10109). So a screen open
+while it waits to restart a crashed runner doesn't start a second supervisor, and the three crashes
+are its own. A supervisor started beside a live one stops at once; `gr` stops a waiting one and
+closes its tab.
 
 **A tab that fails before that** (DEV-11354): `bin/board-screen` finds no board or caller, the
 supervisor doesn't load in a broken checkout, or the supervisor itself throws. The tab's command is

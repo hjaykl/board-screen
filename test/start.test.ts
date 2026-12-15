@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pin } from "../src/checkout"
-import { alive, claimStart, lock, processInfo, readDown, readUpdate, runnerPid, START_GRACE, unlock, writeDown, writeStatus, writeUpdate } from "../src/requests"
+import { alive, claimStart, lock, processInfo, readDown, readSupervisor, readUpdate, runnerPid, START_GRACE, unlock, writeDown, writeStatus, writeUpdate } from "../src/requests"
 import { ensureRunner, handOver, openRunnerTab, restartRunner, runnerCommand, runnerSession, stopRunner, waitForRex } from "../src/start"
 import { runnerMark } from "../src/ui/home"
 
@@ -324,6 +324,24 @@ describe("the runner's process and its tab", () => {
     expect(readDown(dir)).toBeNull()
     expect(readUpdate(dir)).toBeNull()
     expect(rex.calls().filter((c) => /close|run --json/.test(c)).map((c) => c.split(" -- ")[0]!.split(" --cwd")[0])).toEqual(["window close w:7 -s s:2", "--autostart=false run --json -s s:2 --focus=false"])
+  })
+
+  test("a restart while the supervisor waits to restart a crashed runner stops it and closes its tab (DEV-10109)", async () => {
+    const rex = fakeRex({ panes: { "block:sup": { session: "s:2", window: "w:5" } } })
+    const dir = fresh()
+    const sup = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures/supervisor.ts"), dir, "0", "60000"], { stderr: "pipe", env: { ...process.env, REX_BLOCK: "block:sup" } })
+    started.push(sup)
+    const reader = sup.stderr.getReader()
+    let said = ""
+    while (!said.includes("starting it again")) said += new TextDecoder().decode((await reader.read()).value)
+    expect(readSupervisor(dir)).toEqual({ pid: sup.pid, block: "block:sup" })
+    expect(await ensureRunner(dir, async () => { throw new Error("started a second") })).toBe("starting")
+    const t0 = Date.now()
+    expect(await stopRunner(dir)).toBeNull() // no runner was running
+    expect(await sup.exited).toBe(0)
+    expect(Date.now() - t0).toBeLessThan(5000) // TERM ended its wait; it wasn't killed
+    expect(readSupervisor(dir)).toBeNull()
+    expect(rex.calls().filter((c) => c.includes("close"))).toEqual(["window close w:5 -s s:2"])
   })
 
   test("a restart that can't open a tab says Rex's reason", async () => {

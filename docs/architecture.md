@@ -130,6 +130,7 @@ runner.lock               the running runner's process id: one runner at a time
 runner.lock.break         held for a moment while a starter takes over a stale lock
 runner.json               its heartbeat and latest error
 runner.starting           when a starter last started one (a 20 s claim, so two starters make one tab)
+runner.supervisor         the live supervisor's process id and tab: no starter starts a runner while it lives
 runner.down.json          its supervisor gave up after three crashes, or its tab failed before that: the error (Needs you; gr clears it)
 runner.update.json        its move to a new version: trying, passed, or failed and why (Needs you)
 runner.trial-error.json   why a new version on trial crashed, for the old one to report

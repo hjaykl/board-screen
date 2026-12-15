@@ -285,5 +285,6 @@ the screen does every second, and refuse rather than guess when Rex doesn't answ
 These read and write the board as Jacob, with the screen's credentials: `bin/issue` finds them as
 `bin/board-screen` does (`bin/board-env`: `~/.config/vb/settings`, or `VB_SETTINGS`, and its callers
 file), unless `BOARD_URL` and `BOARD_TOKEN` are set. The agents' commands above need neither. `issue
-new` is the agent's in an issue's worktree (on its branch) or an issue's agent's or reviewer's pane,
-and Jacob's anywhere else.
+new` is the agent's in an issue's agent's or reviewer's pane, or in an issue's worktree on
+`issue-<n>` (a branch named from the title, with pull requests on, isn't read: there it needs the
+pane, DEV-13335), and Jacob's anywhere else.

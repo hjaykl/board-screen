@@ -87,3 +87,30 @@ test("a sub-issue gets the same kind of name, and starts from its parent's branc
   expect(new TextDecoder().decode(Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: wt, env }).stdout).trim()).toBe(parentTip)
   expect(existsSync(join(w.root, "proj", "issue-8"))).toBe(false)
 })
+
+test("two issues starting in one look whose titles make the same name get one each, in worktrees of their own", async () => {
+  const w = world({ prs: "on" })
+  w.store.put(
+    task("7", { project: "proj", repo: "proj", agent: "claude" }, { text: "Show the pull request's checks on the board card" }),
+    task("9", { project: "proj", repo: "proj", agent: "claude" }, { text: "Show the pull request's checks on the board list" }),
+  )
+  await start(w.runner())
+  const names = [w.store.labels("7").branch, w.store.labels("9").branch].sort()
+  expect(names).toEqual(["show-the-pull-request-s-checks-on-the", "show-the-pull-request-s-checks-on-the-2"])
+  expect(spawned.map((s) => s.cwd).sort()).toEqual(names.map((n) => join(w.root, "proj", n!)))
+})
+
+test("a name taken only on the remote is taken; with pull requests off the remote isn't asked", async () => {
+  const w = world({ prs: "on" })
+  const origin = join(w.tmp, "origin.git")
+  Bun.spawnSync(["git", "init", "-q", "--bare", origin], { env })
+  w.git("remote", "add", "origin", origin)
+  w.git("push", "-q", "origin", "main:add-a-retry-to-the-poll")
+  w.git("update-ref", "-d", "refs/remotes/origin/add-a-retry-to-the-poll") // on origin only, as if pushed by someone else
+  expect(w.git("branch", "-a")).not.toContain("add-a-retry")
+  const { branches } = await import("../src/worktrees")
+  expect((await branches(w.repo))!.has("add-a-retry-to-the-poll")).toBe(true)
+  expect((await branches(w.repo, false))!.has("add-a-retry-to-the-poll")).toBe(false)
+  await start(w.runner())
+  expect(w.store.labels("7").branch).toBe("add-a-retry-to-the-poll-2")
+})

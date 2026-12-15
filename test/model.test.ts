@@ -165,6 +165,17 @@ test("pull requests on: the Linear key and the slug, else the slug, after the pr
   expect(branchName({ id: "94", title: "Add a retry", prs: true })).not.toContain("94")
 })
 
+test("pull requests on: a board key in the title, any case, is left out of the branch; the Linear key stays", () => {
+  const name = (title: string, linear?: string) => branchName({ id: "94", title, prs: true, linear, keys: ["DEV", "OPS"] })
+  expect(name("Fix what DEV-31 broke")).toBe("fix-what-broke")
+  expect(name("DEV-90 follow-up: retry")).toBe("follow-up-retry")
+  expect(name("ops-7 and dev-8, then Dev-9")).toBe("and-then")
+  expect(name("Fix DEV-31", "ENG-482")).toBe("eng-482-fix")
+  expect(name("DEV-31")).toBe("change")
+  // not a key: a word that only ends in one, a team the config hasn't
+  expect(name("Move to DEVOPS-2 and ENG-5")).toBe("move-to-devops-2-and-eng-5")
+})
+
 test("pull requests on: -2, -3 while the name is taken", () => {
   const taken = new Set(["jacob/add-a-retry", "jacob/add-a-retry-2"])
   expect(branchName({ id: "94", title: "Add a retry", prs: true, prefix: "jacob/" }, (n) => taken.has(n))).toBe("jacob/add-a-retry-3")

@@ -159,18 +159,18 @@ export async function tip(repo: string, branch: string): Promise<string | null> 
   return dirty ? `${sha}+dirty` : sha
 }
 
-/** Every branch name the repo knows: its own, its remote-tracking ones (origin/ dropped) and what
- *  `origin` has now when it can be asked (a repo with no `origin`, or offline, goes by the
- *  remote-tracking ones). For naming a new branch that isn't taken (DEV-12673). Null when `repo`
- *  isn't a git checkout. */
-export async function branches(repo: string): Promise<Set<string> | null> {
+/** Every branch name the repo knows: its own, its remote-tracking ones (origin/ dropped) and, with
+ *  `remote`, what `origin` has now when it can be asked (a repo with no `origin`, or offline, goes
+ *  by the remote-tracking ones). For naming a new branch that isn't taken (DEV-12673). Null when
+ *  `repo` isn't a git checkout. */
+export async function branches(repo: string, remote = true): Promise<Set<string> | null> {
   if (!existsSync(repo) || !(await ok(git(repo, ["rev-parse", "--show-toplevel"])))) return null
   const out = new Set<string>()
   for (const ref of (await git(repo, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"])).split("\n"))
     if (ref.startsWith("refs/heads/")) out.add(ref.slice(11))
     else if (ref.startsWith("refs/remotes/origin/") && ref !== "refs/remotes/origin/HEAD") out.add(ref.slice(20))
-  const remote = await git(repo, ["ls-remote", "--heads", "origin"], 15000).catch(() => "")
-  for (const line of remote.split("\n")) {
+  const heads = remote ? await git(repo, ["ls-remote", "--heads", "origin"], 15000).catch(() => "") : ""
+  for (const line of heads.split("\n")) {
     const at = line.indexOf("refs/heads/")
     if (at >= 0) out.add(line.slice(at + 11))
   }

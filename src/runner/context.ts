@@ -105,6 +105,7 @@ export class Ctx {
   unfetched = new Set<string>() // repos whose last fetch of origin failed, said once (DEV-12755)
   landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
   starts = new Map<string, Promise<void>>() // agents being started (worktree, setup, tab), by issue ID
+  naming = new Map<string, Promise<unknown>>() // the last branch naming queued per repo: one at a time there (branchFor)
   lastTab: Promise<unknown> = Promise.resolve() // the last agent's tab queued to open: one at a time (openTab)
   goneSince = new Map<string, number>() // issues whose agent's pane Rex no longer lists: since when (ms)
   // Issues whose agent was just resurrected: what Jacob wrote after its first message (while it

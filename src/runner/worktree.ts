@@ -60,14 +60,30 @@ async function fetched(c: Ctx, repo: string) {
  *  a branch is named once and renaming the issue doesn't rename it; else named by its project's rule
  *  (branchName: issue-<n> with pull requests off, a slug of its title with them on, a sub-issue by
  *  its own project's or its parent's) and labelled before anything is made on it, so a runner
- *  stopped between the two doesn't find its own branch taken and name it again with -2. When `repo`
- *  isn't a git checkout there's no branch to name: issue-<n>, unlabelled, as checkout() makes none. */
-export async function branchFor(c: Ctx, issue: Issue, repo: string): Promise<string> {
+ *  stopped between the two doesn't find its own branch taken and name it again with -2. Another
+ *  issue's label counts as taken, as a branch does: several agents start in one look, and two titles
+ *  can share their first 40 characters before either branch exists. So the names in a repo are
+ *  chosen one at a time, each labelled (shown in the store at once) before the next is chosen.
+ *  When `repo` isn't a git checkout there's no branch to name: issue-<n>, unlabelled, as checkout()
+ *  makes none. */
+export function branchFor(c: Ctx, issue: Issue, repo: string): Promise<string> {
+  const job = (c.naming.get(repo) ?? Promise.resolve()).catch(() => {}).then(() => nameBranch(c, issue, repo))
+  c.naming.set(repo, job)
+  return job
+}
+
+async function nameBranch(c: Ctx, issue: Issue, repo: string): Promise<string> {
   const have = c.store.labelOf(issue.id, BRANCH)
   if (have) return have
-  const taken = await worktrees.branches(repo)
+  const prs = c.stagesFor(issue).prs
+  // With pull requests off the name is issue-<n> whatever is taken: no need to ask the remote.
+  const taken = await worktrees.branches(repo, prs)
   if (!taken) return issueBranch(issue.id)
-  const name = branchName({ id: issue.id, title: issue.title, prs: c.stagesFor(issue).prs, linear: c.store.labelOf(issue.id, LINEAR), prefix: c.config.branchPrefix }, (n) => taken.has(n))
+  for (const other of c.store.issues()) {
+    const b = other.id === issue.id ? null : c.store.labelOf(other.id, BRANCH)
+    if (b) taken.add(b)
+  }
+  const name = branchName({ id: issue.id, title: issue.title, prs, linear: c.store.labelOf(issue.id, LINEAR), prefix: c.config.branchPrefix, keys: c.store.teams.map((t) => t.key) }, (n) => taken.has(n))
   await c.label(issue.id, { [BRANCH]: name })
   return name
 }

@@ -284,11 +284,15 @@ export function titleSlug(title: string): string {
  *  Linear key (`linear=ENG-482`), `eng-482-<slug>`, what Linear's "copy git branch name" makes and
  *  which links the PR to the Linear issue; without, the slug alone. Either after the config's
  *  `branchPrefix` (`jacob/`), and `-2`, `-3` while `taken` says the name is a branch already
- *  (here or on the remote). A title with no letters or digits names it `change`. */
-export function branchName(o: { id: string; title: string; prs: boolean; linear?: string | null; prefix?: string | null }, taken: (name: string) => boolean = () => false): string {
+ *  (here, on the remote, or another issue's label). A board key in the title (`keys`, the config's
+ *  teams': `DEV-31`, any case) is left out of the slug, or "Fix what DEV-31 broke" would put it in
+ *  the branch. A title with no letters or digits left names it `change`. */
+export function branchName(o: { id: string; title: string; prs: boolean; linear?: string | null; prefix?: string | null; keys?: string[] }, taken: (name: string) => boolean = () => false): string {
   if (!o.prs) return issueBranch(o.id)
   const key = o.linear?.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
-  const words = [key, titleSlug(o.title)].filter(Boolean).join("-") || "change"
+  const keys = (o.keys ?? []).filter(Boolean).map((k) => k.replace(/[^A-Za-z0-9]/g, ""))
+  const title = keys.length ? o.title.replace(new RegExp(`(?<![A-Za-z0-9])(?:${keys.join("|")})-\\d+(?![A-Za-z0-9])`, "gi"), " ") : o.title
+  const words = [key, titleSlug(title)].filter(Boolean).join("-") || "change"
   const name = `${o.prefix ?? ""}${words}`
   for (let n = 1; ; n++) {
     const it = n === 1 ? name : `${name}-${n}`

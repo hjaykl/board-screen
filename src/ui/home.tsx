@@ -7,9 +7,15 @@ import { BOLD, SPIN, fit, keyWidth, pad, t } from "./theme"
 import { TITLE } from "./copy"
 
 /** The runner's state on the top line: on every view when it's down, starting or failing; on Home
- *  also when it runs (`runner up 2h`, dim), so Home always says whether the board drives itself. */
-export function runnerMark(w: { runner: string; runnerFailing: string | null; runnerSince: number | null }, home: boolean, now = Date.now()): Note | null {
-  if (w.runner === "failing") return { text: `◌ runner failing: ${fit(w.runnerFailing ?? "", 50)} · gr restarts`, bad: true }
+ *  also when it runs (`runner up 2h`, dim), so Home always says whether the board drives itself.
+ *  `room`: the cells it may take; a failing runner's error is cut to it, or left out (DEV-10160). */
+export function runnerMark(w: { runner: string; runnerFailing: string | null; runnerSince: number | null }, home: boolean, now = Date.now(), room = Infinity): Note | null {
+  if (w.runner === "failing") {
+    const errW = Math.min(50, room - Bun.stringWidth("◌ runner failing:  · gr restarts"))
+    if (errW >= 8) return { text: `◌ runner failing: ${fit(w.runnerFailing ?? "", errW)} · gr restarts`, bad: true }
+    const short = ["◌ runner failing · gr restarts", "◌ runner failing"].find((x) => Bun.stringWidth(x) <= room)
+    return { text: short ?? "◌ runner", bad: true }
+  }
   if (w.runner !== "running") return { text: `◌ runner ${w.runner}`, bad: true }
   if (!home) return null
   return { text: w.runnerSince ? `runner up ${ago(new Date(w.runnerSince).toISOString(), now)}` : "runner up" }

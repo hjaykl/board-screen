@@ -1294,10 +1294,10 @@ async function typed(width: number, height: number, steps: (string | { type: str
   return out
 }
 
-test("the split needs 16 rows: below, s says so and the board stays whole; the thread's rule names its issue", async () => {
+test("the split needs 12 rows of body: below, s says so and the board stays whole; the thread's rule names its issue", async () => {
   const small = await frame(80, 12, ["b", "l", "s"])
   console.log(small)
-  expect(small).toContain("✕ the split needs 16 rows; this terminal has 12")
+  expect(small).toContain("✕ the split needs 12 rows for the board and the thread; this view has 9")
   expect(small).toContain("◐ In Progress")
   expect(small).not.toContain("Message claude…")
   const split = await frame(80, 16, ["b", "l", "s"])
@@ -1393,4 +1393,59 @@ test("/move todo on a Done issue says why it stays; /changes outside his review 
   const menu = await typed(100, 20, ["return", "i", { type: "/" }])
   expect(menu).toContain("/move <status>")
   expect(menu).not.toContain("/changes")
+})
+
+test("a draft in the split's thread survives the terminal getting too short for both panes, and back", async () => {
+  const { store, watcher } = filled()
+  const s = await testRender(<App store={store} watcher={watcher} config={config} />, { width: 80, height: 20 })
+  const step = async (f: () => unknown) => {
+    await act(async () => void (await f()))
+    await s.renderOnce()
+  }
+  for (const k of ["b", "l", "s", "tab", "i"]) await step(() => (k === "tab" ? s.mockInput.pressTab() : s.mockInput.pressKey(k)))
+  await step(() => s.mockInput.typeText("my long draft"))
+  await step(() => s.resize(80, 14))
+  const small = s.captureCharFrame()
+  console.log(small)
+  expect(small).toContain("my long draft") // the thread has the keys, so it has the body
+  await step(() => s.resize(80, 20))
+  const back = s.captureCharFrame()
+  s.renderer.destroy()
+  expect(back).toContain("my long draft")
+  expect(back).toContain("◐ In Progress")
+})
+
+test("the split counts the rows its body has: in a project, with search or the filter picker open, the board keeps its heads", async () => {
+  // At 80×16 a project's head leaves 10 rows: too few, so s says so.
+  expect(await frame(80, 16, ["j", "j", "return", "l", "s"])).toContain("✕ the split needs 12 rows for the board and the thread; this view has 10")
+  for (const keys of [["/"], ["f"], []]) {
+    const f = await frame(80, 20, ["j", "j", "return", "l", "s", ...keys])
+    console.log(f)
+    // Either both panes whole, or the board alone with the rule saying where the thread is.
+    expect(f).toMatch(/○ Todo.*◐ In Progress.*◑ In Review.*✓ Done/)
+    expect(f).toContain("─ DEV-3  Message field keeps history")
+    if (!f.includes("tab shows its thread")) expect(f).toMatch(/In Progress · screen[\s\S]*Message claude…  \(i\)\s*\n ▌\s*\n ▌/)
+  }
+})
+
+test("a failing runner's error is cut before a thread's title", async () => {
+  const made = filled()
+  made.watcher.runner = "failing"
+  made.watcher.runnerFailing = "couldn't read the board at http://localhost:4000: the connection was refused after three tries"
+  for (const width of [60, 80, 100]) {
+    const top = (await frame(width, 16, ["return"], made)).split("\n")[0]!
+    console.log(top)
+    expect(top).toMatch(/^ DEV-3 {2}Message fi/)
+    expect(top).toContain("◌ runner")
+    if (width >= 100) expect(top).toMatch(/◌ runner failing: couldn.t re… · gr restarts/)
+  }
+})
+
+test("an agent's question in the state line wraps to a second line rather than being cut", async () => {
+  const made = filled()
+  made.store.relabel("3", { "rex.block": "block:w" })
+  made.watcher["rows"] = new Map([["block:w", { block_id: "block:w", session_id: "s", agent: "claude", state: "blocked", msg: "May I run `npm run migrate -- --target production --dry-run`?" }]])
+  const f = await frame(80, 20, ["b", "l", "return"], made)
+  console.log(f)
+  expect(f).toMatch(/⚠ claude waits in its tab: May I run[\s\S]*--dry-run`\? · gt to answer/)
 })

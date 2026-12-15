@@ -39,8 +39,10 @@ approved`) first: the title says what the issue is.
 ## The thread and the split
 
 A thread's top line is its key and title, the title cut with `…` to the room the right-hand side
-(what needs Jacob, the runner) leaves. Under it, the state line is one line, cut to the pane: in his
-review it says `● your review`, and the keys are on the bottom line. That line offers the few keys
+(what needs Jacob, the runner) leaves; it keeps at least 24 cells, and a failing runner's error is
+cut first (then `· gr restarts`). Under it, the state line is one line, cut to the pane: in his
+review it says `● your review`, and the keys are on the bottom line. A state with something to read
+(an agent's or the reviewer's question, why a Done issue isn't cleared up) may take two. That line offers the few keys
 the issue's state calls for, then `? keys` for the rest (DEV-10160): in his review `a approve · x
 request changes · gd diff`, with an agent at work `gt agent's tab · gd diff · R review`, in Backlog or
 Todo with no agent `A assign · B blockers · C sub-issue · < > move`, Done `y copy`; while `r` has a
@@ -48,7 +50,11 @@ relation line highlighted, `r next · enter opens it · esc lets go`. `gg` and `
 top and bottom; `gx` opens a link of the focused message (`{` `}`), else of the newest message with
 one, and again opens that message's next link.
 
-The split (`s`) needs 16 rows: below that, `s` says so and the view stays whole. Its rule names the
+The split (`s`) needs 12 rows of body, what the project's head, the filter row, search and the
+filter picker leave: the board's column heads and a card, the rule, and the thread's state line, a
+message and its field. With fewer, `s` says so. When the body gets shorter than that with the split
+open (the terminal shrank, search opened), the pane with the keys takes it all: the board, with the
+rule saying `tab shows its thread`, or the thread, whose draft stays either way. Its rule names the
 lower pane's issue (`─ DEV-3  Its title ───`), so moving the selection says what the thread below is.
 
 A note on the bottom line (`› approved DEV-12: merging`) goes after 5 seconds, so it doesn't outlive

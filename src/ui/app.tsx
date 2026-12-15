@@ -37,9 +37,12 @@ import { useHomeSelection } from "./use-home"
 import { useThreadFocus } from "./use-thread"
 import { TABS, type BoardView, type Mode, type Tab, type View } from "./view"
 
-/** The split needs this many rows; below it, the board is drawn alone and `s` says why (DEV-10160):
- *  at 12 its thread had no room for a message, and its panes drew over each other. */
-const SPLIT_ROWS = 16
+/** The split's panes, in rows of the body (what the project's head, the filter row, search and the
+ *  filter picker leave): the board's column heads and a card, and the thread's state line, a message
+ *  and its field. At less, its panes drew over each other (DEV-10160). */
+const BOARD_ROWS = 3
+const THREAD_ROWS = 8
+const SPLIT_ROWS = BOARD_ROWS + 1 + THREAD_ROWS
 
 /** `clipboard` puts copied text on the clipboard, `openUrl` opens a link (tests pass their own); true
  *  if it took it. */
@@ -52,8 +55,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const [stack, setStack] = useState<View[]>([{ kind: "home" }])
   const view = stack[stack.length - 1]!
   const [mode, setMode] = useState<Mode>("normal")
-  const [splitOn, setSplit] = useState(false)
-  const split = splitOn && height >= SPLIT_ROWS
+  const [split, setSplit] = useState(false)
   const [focusThread, setFocusThread] = useState(false)
   const [pick, setPick] = useState<{ id: string; at: number } | null>(null) // the A picker: whose agent, the highlighted profile
   const [note, setNote] = useState<Note | null>(null)
@@ -543,7 +545,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     newIssue: () => startNew(),
     // a board, either of the split's panes
     split: () => {
-      if (!split && height < SPLIT_ROWS) return setNote({ text: `the split needs ${SPLIT_ROWS} rows; this terminal has ${height}`, bad: true })
+      if (!split && bodyH < SPLIT_ROWS) return setNote({ text: `the split needs ${SPLIT_ROWS} rows for the board and the thread; this view has ${Math.max(0, bodyH)}`, bad: true })
       setSplit(!split)
       setFocusThread(false)
     },
@@ -699,13 +701,17 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
 
   // The top line's right-hand side: what needs Jacob, the feed, the runner, a new version.
   const needCount = needs.length + watcher.alerts.length
-  const runnerM = runnerMark(watcher, view.kind === "home")
-  const right = [
+  const others = [
     { s: needCount ? `  ● ${needCount} need you` : "  nothing needs you", c: needCount ? t.you : t.dim },
     ...(store.feed !== "live" ? [{ s: `  ◌ ${store.feed}`, c: t.bad }] : []),
-    ...(runnerM ? [{ s: `  ${runnerM.text}`, c: runnerM.bad ? t.bad : t.dim }] : []),
-    ...(watcher.newVersion ? [{ s: "  new version: reopen to update", c: t.you }] : []),
   ]
+  const fresh = watcher.newVersion ? [{ s: "  new version: reopen to update", c: t.you }] : []
+  // A thread's title keeps TITLE_MIN cells (or all of it, if shorter): a failing runner's error,
+  // which could take the whole line, is cut first (DEV-10160).
+  const crumbW = Bun.stringWidth(crumbs(view, projects, byId, width))
+  const keep = view.kind === "thread" ? Math.min(crumbW, TITLE_MIN) : view.kind === "home" ? crumbW : 0
+  const runnerM = runnerMark(watcher, view.kind === "home", Date.now(), width - 2 - keep - [...others, ...fresh].reduce((n, x) => n + Bun.stringWidth(x.s), 0) - 2)
+  const right = [...others, ...(runnerM ? [{ s: `  ${runnerM.text}`, c: runnerM.bad ? t.bad : t.dim }] : []), ...fresh]
   const rightW = right.reduce((n, x) => n + Bun.stringWidth(x.s), 0)
   const header = (
     <box height={1} flexDirection="row" paddingLeft={1} paddingRight={1}>
@@ -802,7 +808,10 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     body = thread(threadIssue)
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
   else if (split && threadIssue) {
-    const boardH = focusThread ? 1 : Math.floor(bodyH / 2)
+    // Too short for both (the terminal shrank, or search opened): the pane with the keys has the
+    // body. The thread stays mounted under the board, so its field keeps a draft (DEV-10160).
+    const both = focusThread || bodyH >= SPLIT_ROWS
+    const boardH = focusThread ? 1 : both ? Math.max(BOARD_ROWS, Math.min(Math.floor(bodyH / 2), bodyH - 1 - THREAD_ROWS)) : Math.max(0, bodyH - 1)
     body = (
       <box flexDirection="column" flexGrow={1}>
         <box height={boardH} flexShrink={0}>
@@ -814,9 +823,11 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
         </box>
         {/* The lower pane's issue, on its rule: the selection moves it (DEV-10160). */}
         <box height={1} flexShrink={0}>
-          <text fg={focusThread ? t.accent : t.faint} selectable={false}>{rule(threadIssue, width - 2)}</text>
+          <text fg={focusThread ? t.accent : t.faint} selectable={false}>{rule(threadIssue, width - 2, both ? "" : " · tab shows its thread")}</text>
         </box>
-        {thread(threadIssue)}
+        <box flexDirection="column" flexGrow={1} visible={both}>
+          {thread(threadIssue)}
+        </box>
       </box>
     )
   } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={board.open} empty={boardProject} filtered={!!(filter.query.trim() || filter.team || filter.repo)} />
@@ -870,12 +881,15 @@ function crumbs(view: View, projects: Project[], byId: Map<string, Issue>, width
   return i ? `${i.key}  ${fit(i.title, room - Bun.stringWidth(i.key) - 2)}` : `#${view.id}`
 }
 
+/** The fewest cells of a thread's key and title the top line keeps beside its right-hand side. */
+const TITLE_MIN = 24
+
 /** How long a note (not a failure) stays on the bottom line. */
 const NOTE_MS = 5000
 
 /** A pane's rule with the issue it shows: `─ DEV-3  Its title ─────…`, `w` cells. */
-function rule(i: Issue, w: number): string {
-  const label = ` ${i.key}  ${fit(i.title, w - 8 - Bun.stringWidth(i.key))} `
+function rule(i: Issue, w: number, after = ""): string {
+  const label = ` ${i.key}  ${fit(i.title, w - 8 - Bun.stringWidth(i.key) - Bun.stringWidth(after))}${after} `
   return "─" + label + "─".repeat(Math.max(0, w - 1 - Bun.stringWidth(label)))
 }
 

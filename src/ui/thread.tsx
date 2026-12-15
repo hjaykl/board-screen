@@ -62,9 +62,9 @@ export function Thread(p: {
   const state = issue.merging
     ? { s: `${SPIN[p.frame % SPIN.length]} merging: rebase onto main, tests, fast-forward`, c: t.working }
     : live?.state === "blocked"
-      ? { s: `⚠ ${issue.agent} waits in its tab: ${live.msg ?? "a question"} · gt to answer`, c: t.you }
+      ? { s: `⚠ ${issue.agent} waits in its tab: ${live.msg ?? "a question"} · gt to answer`, c: t.you, long: true }
       : reviewing?.state === "blocked"
-      ? { s: `⚠ ${reviewer} waits in its tab (${issue.key} review): ${reviewing.msg ?? "a question"}`, c: t.you }
+      ? { s: `⚠ ${reviewer} waits in its tab (${issue.key} review): ${reviewing.msg ?? "a question"}`, c: t.you, long: true }
       : reviewing
       ? { s: `${SPIN[p.frame % SPIN.length]} ${reviewer} reviewing (review ${number}) · ${ago(new Date(reviewing.since).toISOString())}`, c: t.working }
       : live?.state === "working"
@@ -76,7 +76,7 @@ export function Thread(p: {
       : answered(issue)
         ? { s: `● ${issue.agent ?? "its agent"} answered`, c: t.you }
       : issue.status === "done" && issue.leftover
-        ? { s: `⚠ not cleared up: ${issue.leftover.why}`, c: t.you }
+        ? { s: `⚠ not cleared up: ${issue.leftover.why}`, c: t.you, long: true }
       : p.afterDone
         ? { s: p.afterDone, c: t.dim }
       : p.stopped && issue.status !== "review"
@@ -92,17 +92,21 @@ export function Thread(p: {
             : { s: "no agent · A assigns one", c: t.dim }
   // Jacob's approval, standing through a fix (src/approval.ts): a landing under way says enough.
   const approved = issue.approved && !issue.merging && (issue.status === "progress" || issue.status === "review") ? ` · ✓ your approval stands (${clock(issue.approved)})` : ""
-  // One line, cut to the pane: at 80 columns it wrapped onto a second (DEV-10160).
+  // One line, cut to the pane: in his review at 80 columns it wrapped onto a second (DEV-10160). A
+  // question or a reason (an agent waiting, not cleared up) may take two, since it is read here.
+  const lines = "long" in state && state.long ? 2 : 1
   const where = `${statusName(issue.status)} · ${issue.project ?? (issue.parent ? p.byId.get(issue.parent)?.project : null) ?? "no project"} · ${p.diff ? `${p.diff} · ` : ""}`
   const room = p.width - 2
   const cut = (x: string, w: number) => (Bun.stringWidth(x) <= w ? x : fit(x, w))
-  const stateS = cut(state.s, room - Bun.stringWidth(where))
-  const approvedS = cut(approved, room - Bun.stringWidth(where) - Bun.stringWidth(stateS))
+  // Two lines are cut short of two whole lines: words wrap, and leave a line's end empty.
+  const stateW = lines * room - Bun.stringWidth(where) - (lines - 1) * 12
+  const stateS = cut(state.s, stateW)
+  const approvedS = cut(approved, stateW - Bun.stringWidth(stateS))
   const typing = p.mode === "insert"
   const long = typing ? lengthNote(p.length) : null
   return (
     <box flexDirection="column" flexGrow={1}>
-      <text flexShrink={0} height={1} selectable={false}>
+      <text flexShrink={0} height={Bun.stringWidth(where + stateS + approvedS) > room ? lines : 1} wrapMode="word" selectable={false}>
         <span fg={t.dim}>{where}</span>
         <span fg={state.c}>{stateS}</span>
         {approvedS ? <span fg={t.dim}>{approvedS}</span> : null}

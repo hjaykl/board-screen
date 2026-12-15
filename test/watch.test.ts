@@ -22,6 +22,14 @@ test("Done asks first while the issue still waits on others", async () => {
   expect(await watcher.beforeDone(issue, "/nowhere")).toEqual({ question: "DEV-15 still waits on DEV-12: Done anyway?", drop: ["12"] })
 })
 
+test("Done on an issue whose repo isn't there says its branch can't be checked, not nothing (DEV-9967)", async () => {
+  const { watcher, issue } = world({ status: "review", branch: "issue-15" })
+  expect(await watcher.beforeDone(issue, "/nowhere", "the config has no repo `nope`: it has alpha")).toEqual({
+    question: "DEV-15 still waits on DEV-12, and couldn't tell whether issue-15 is on main (the config has no repo `nope`: it has alpha): Done anyway?",
+    drop: ["12"],
+  })
+})
+
 test("a yes drops the needs, says which in the thread, then moves it", async () => {
   const { watcher, issue, did } = world({ status: "review" })
   await watcher.move(issue, "done", "/nowhere", ["12"])

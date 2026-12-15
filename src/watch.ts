@@ -361,13 +361,15 @@ export class Watcher {
   /** What stands in the way of moving an issue to Done, as a question for Jacob, and the needs a
    *  yes drops: its task still waits on others (DEV-15 still waits on DEV-12), or its branch has
    *  commits that aren't on main, so its work would be left on a branch nobody looks at. Null when
-   *  nothing does. `cwd` is the issue's repo. */
-  async beforeDone(issue: Issue, cwd: string): Promise<{ question: string; drop: string[] } | null> {
+   *  nothing does. `cwd` is the issue's repo; `noRepo`, why it isn't there (repoProblem), so the
+   *  branch can't be read: asked about, not skipped without a word (DEV-9967). */
+  async beforeDone(issue: Issue, cwd: string, noRepo: string | null = null): Promise<{ question: string; drop: string[] } | null> {
     const why: string[] = []
     const drop = this.store.openNeeds(issue.id)
     if (drop.length) why.push(`${issue.key} still waits on ${andList(drop.map((n) => this.store.keyOf(n)))}`)
     const branch = this.store.labelOf(issue.id, "branch")
-    if (branch) {
+    if (branch && noRepo) why.push(`couldn't tell whether ${branch} is on main (${noRepo})`)
+    else if (branch) {
       try {
         const u = await worktrees.unmerged(cwd, branch)
         if (u?.commits) why.push(`${branch} has ${u.commits} commit${u.commits === 1 ? "" : "s"} not on ${u.base}`)

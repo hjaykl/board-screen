@@ -793,8 +793,20 @@ test("A on a Home row picks an agent for that row's issue, not the board's selec
 test("A on an issue naming a repo the config hasn't says it won't start, and why (DEV-9967)", async () => {
   const s = await acting(stuck({ stuck: "gone", repo: "nope" }, null), 120)
   await s.press("j", "A")
-  expect(await s.press("return")).toContain("✕ DEV-3 won't start: the config has no repo `nope`: it names none")
+  expect(await s.press("return")).toContain(" ✕ DEV-3 won't start: the config has no repo `nope`: it names none")
   expect(s.did).toEqual(["assign claude DEV-3"])
+  s.end()
+})
+
+test("R, a and gd on an issue naming a repo the config hasn't say why, and nothing is asked of the runner (DEV-9967)", async () => {
+  const made = filled()
+  made.store.relabel("4", { repo: "nope" })
+  const s = await acting(made, 120)
+  const why = "the config has no repo `nope`: it names none"
+  expect(await s.press("j", "R")).toContain(`✕ DEV-4 can't be reviewed: ${why}`)
+  expect(await s.press("a")).toContain(`✕ DEV-4 can't merge: ${why}`)
+  expect(await s.press("g", "d")).toContain(`✕ DEV-4 can't show a diff: ${why}`)
+  expect(s.did).toEqual([])
   s.end()
 })
 

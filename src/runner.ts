@@ -407,6 +407,15 @@ export class Runner {
     const why = repoProblem(this.config, this.repoName(issue))
     if (why) throw new Error(why)
   }
+  /** The same, for a start or a landing, whose failure otherwise shows only in the runner's errors:
+   *  its thread says why too, and it's Jacob's (`labels`). */
+  private async refuseNoRepo(issue: Issue, what: "start" | "merge", labels: Record<string, string>) {
+    const why = repoProblem(this.config, this.repoName(issue))
+    if (!why) return
+    await this.store.reply(issue.id, repoRefusedText(what, why), { author: "runner", kind: "repo-missing" })
+    await this.store.label(issue.id, labels)
+    throw new Error(why)
+  }
 
   /** Watches each reviewer's turn as turns() does a worker's: when it ends, its verdict is acted on. */
   private reviews() {
@@ -622,7 +631,7 @@ export class Runner {
    *  the reviewer, or nobody when no stage is on), which the thread says. Jacob's `a` is kept on the
    *  issue from here, so it can stand if this landing fails (src/approval.ts). */
   private async startLanding(issue: Issue, cwd: string, by: Approver, drop: string[] = []) {
-    this.mustHaveRepo(issue)
+    await this.refuseNoRepo(issue, "merge", yourReview())
     this.merging.add(issue.id)
     const now = new Date().toISOString()
     const set: Record<string, string> = { merge: "running", "merge.at": now, ...(by === "you" && this.keeps(issue) ? approvedLabels(now, drop) : {}) }
@@ -989,14 +998,7 @@ export class Runner {
   private async assign(issue: Issue, profileName: string, cwd: string) {
     const profile = this.config.profiles[profileName]
     if (!profile) throw new Error(`no agent profile named ${profileName}`)
-    // A repo it names that isn't there: refused, in its thread too, since a start's failure otherwise
-    // shows only in the runner's errors, and it's Jacob's (DEV-9967).
-    const why = repoProblem(this.config, this.repoName(issue))
-    if (why) {
-      await this.store.reply(issue.id, repoRefusedText(why), { author: "runner", kind: "repo-missing" })
-      await this.store.label(issue.id, waitsForYou())
-      throw new Error(why)
-    }
+    await this.refuseNoRepo(issue, "start", waitsForYou())
     // Its own worktree on its own branch (a sub-issue's starts from its parent's), set up.
     const wt = await this.checkout(issue, cwd, branchOf(issue.id), parentBranch(issue), "the agent")
     const replies = await this.store.thread(issue.id)

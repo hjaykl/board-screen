@@ -269,10 +269,16 @@ test("an issue whose repo is there still starts in it", async () => {
   expect(w.labels.start).toBeUndefined()
 })
 
-test("R and a on an issue naming a repo that isn't there are refused with the reason, not run elsewhere", async () => {
+test("R and a on an issue naming a repo that isn't there are refused with the reason, not run elsewhere; a's in the thread too", async () => {
   const store = new FakeStore([task("41", { status: "review", repo: "nope", resume: JSON.stringify(["claude", "--resume", "x"]) })])
   const r = new Runner(store, { profiles: { claude: { agent: "claude" } }, reviewer: "claude", repos: { alpha: "/x/alpha" }, cwd: tmpdir() }, mkdtempSync(join(tmpdir(), "starting-state-")), mkdtempSync(join(tmpdir(), "starting-wt-")), { listAgents: async () => [] } as any)
   const why = "the config has no repo `nope`: it has alpha"
   await expect(r.handle({ kind: "review", issue: "41", cwd: tmpdir() })).rejects.toThrow(why)
+  expect(store.posted).toEqual([])
   await expect(r.handle({ kind: "approve", issue: "41", cwd: tmpdir() })).rejects.toThrow(why)
+  expect(store.posted).toHaveLength(1)
+  expect(store.posted[0]!.labels).toMatchObject({ author: "runner", kind: "repo-missing" })
+  expect(store.posted[0]!.text).toContain(`**It didn't merge**: ${why}`)
+  expect(store.labelled.map((l) => l.set)).toMatchObject([{ review: "you", waiting: "you" }])
+  expect(store.labels("41").merge).toBeUndefined()
 })

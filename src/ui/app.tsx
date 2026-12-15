@@ -237,7 +237,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   // Into Done asks first when the issue still waits on others, or its branch has work that isn't
   // on main. Only a yes moves it (and drops what it waits on).
   const moveTo = async (i: Issue, s: Status) => {
-    const q = s === "done" && i.status !== "done" ? await watcher.beforeDone(i, cwdFor(i)) : null
+    const q = s === "done" && i.status !== "done" ? await watcher.beforeDone(i, cwdFor(i), repoProblem(config, repoName(i))) : null
     if (!q) return void watcher.move(i, s, cwdFor(i)).then(() => {
       if (s === "todo" || s === "backlog") setNote({ text: watcher.startNote({ ...i, status: s }, true) })
     })
@@ -251,12 +251,21 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   // the runner won't start it (DEV-9967), so the status line says why now rather than later.
   const assign = (i: Issue, profile: string) => {
     const why = repoProblem(config, repoName(i))
-    void watcher.assign(i, profile, cwdFor(i)).then((text) => setNote({ text: why && i.status !== "done" && i.status !== "canceled" ? `✕ ${i.key} won't start: ${why}` : text }))
+    void watcher.assign(i, profile, cwdFor(i)).then((text) => setNote(why && i.status !== "done" && i.status !== "canceled" ? { text: `${i.key} won't start: ${why}`, bad: true } : { text }))
+  }
+  // What works on an issue's repo (R, a, gd) is refused at once, with the reason, when it names one
+  // that isn't there: not run against the cwd or a missing folder, which said "isn't a git repo"
+  // (DEV-9967). True when refused.
+  const noRepo = (i: Issue, what: string) => {
+    const why = repoProblem(config, repoName(i))
+    if (why) setNote({ text: `${i.key} can't ${what}: ${why}`, bad: true })
+    return !!why
   }
   // Approving merges (the runner lands it); it asks first when the issue still waits on others, or
   // has nothing to land and the reviewer asked for changes.
   const approve = async (i: Issue) => {
     if (i.merging) return setNote({ text: `${i.key} is already being merged`, bad: true })
+    if (noRepo(i, "merge")) return
     const q = await watcher.beforeApprove(i, cwdFor(i))
     if (!q) return void watcher.approve(i, cwdFor(i)).then(() => setNote({ text: `approved ${i.key}: merging` }))
     field.current?.blur()
@@ -282,6 +291,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   // A stuck agent's row says why (src/stuck.ts); one whose tab is gone, what bringing it back offers.
   const reason = (n: NeedsYou) => (n.issue.stuck ? stuckText(n.issue.stuck, { turnAt: n.issue.turnAt, resurrect: watcher.choice(n.issue).resurrect }) : "")
   const review = async (i: Issue) => {
+    if (noRepo(i, "be reviewed")) return
     if (await watcher.review(i, cwdFor(i))) setNote({ text: askedNote(i.key, { name: config.reviewer, profile: config.profiles[config.reviewer]! }, i.agent ? (config.profiles[i.agent] ?? null) : null) })
   }
   // A stopped agent (its tab closed) is brought back by writing to it: the question's r resurrects
@@ -663,7 +673,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
     if (seq === "gh") return setStack([{ kind: "home" }])
     if (seq === "gb" || k === "b") return setStack((s) => [...s.filter((v) => v.kind === "home"), { kind: "board", project: null, tab: "board" }])
     if (seq === "gt") return target ? void watcher.goTo(target) : undefined
-    if (seq === "gd") return target ? void watcher.openDiff(target, cwdFor(target)) : undefined
+    if (seq === "gd") return target && !noRepo(target, "show a diff") ? void watcher.openDiff(target, cwdFor(target)) : undefined
     if (seq === "gr") return restartRunner()
     // z: folds, on a board (zo open, zc close, za toggle, zR all open, zM all closed).
     if (seq === "z") return void (pending.current = "z")

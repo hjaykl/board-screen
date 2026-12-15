@@ -58,8 +58,11 @@ a config from another machine), the agent doesn't start: the issue is marked `st
 thread says why (`the config has no repo nope: it has alpha and beta`, `repo ghost is
 ~/Dev/x/ghost in the config, and that folder doesn't exist`), and it's Jacob's. Before, a typo
 started the agent in `~/Dev` and a missing folder started it in the home folder, at Claude Code's
-"trust this folder" (DEV-9967). `A` says so on the status line at once; `R`, `a` and a resurrect
-are refused with the same reason.
+"trust this folder" (DEV-9967). `A` assigns it all the same and says on the status line that it
+won't start, and why; `R`, `a` and `gd` are refused on the screen with the reason, so nothing reaches
+the runner; the Done question says its branch can't be checked rather than skip it. The runner
+refuses them too (a resurrect, and a landing the reviewer cleared, which also says why in the
+thread, `kind=repo-missing`, and comes to Jacob's review).
 
 Moving an issue to done clears up after its agent: that one tab closes (never the session) and the
 worktree is removed; the branch stays. A worktree with uncommitted changes stays, with its tab, and

@@ -13,7 +13,7 @@ label on an issue's task or a reply in its thread. This is the whole vocabulary.
 | a project | a thread labelled `kind=project` and `project=<slug>`; first line its name, the rest its description; its latest reply is the update Home and its view show; label `branch=<name>` its branch |
 | an issue's project | label `project=<slug>` |
 | a sub-issue | label `parent=<id>` (`DEV-90` works too); it takes its parent's project, repo (where its agent works, lands and is diffed) and Rex session when it has none of its own |
-| where its agent works | label `repo=<name>`, a folder from `repos`; else `cwd`. A name the config hasn't, or whose folder is gone, isn't sent to `cwd`: its start is refused (`start=failed`) with a reply labelled `author=runner`, `kind=repo-missing` saying why ([Where an agent runs](agents.md#where-an-agent-runs)) |
+| where its agent works | label `repo=<name>`, a folder from `repos`; else `cwd`. A name the config hasn't, or whose folder is gone, isn't sent to `cwd`: its start (or a landing) is refused (`start=failed`) with a reply labelled `author=runner`, `kind=repo-missing` saying why ([Where an agent runs](agents.md#where-an-agent-runs)) |
 | its assignee | label `agent=<profile>` (`A`); its agent once started, `rex.block=<pane>`; `start=failed` when its last start failed |
 | its agent's conversation | label `resume`: the command that resumes it (`["claude","--resume","<id>"]`, plus the model and effort it ran with), copied from Rex's resume record while its pane is open; `sent.upto`: the board ID of the last of Jacob's replies it was sent |
 | its branch | label `branch=issue-<n>`, checked out in the agent's worktree |

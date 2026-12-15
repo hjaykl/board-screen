@@ -26,7 +26,7 @@
 // round=<n>, to=worker|you (where it sent the issue).
 
 import type { Profile } from "./agents"
-import { isOn, type Issue, type Reply } from "./model"
+import { isOn, profileText, type Issue, type Reply } from "./model"
 
 export const ROUNDS = 2
 export const REVIEW_LABELS = ["review", "review.block", "review.at", "review.round", "review.fix", "review.asked", "review.by", "reviewer"]
@@ -58,9 +58,8 @@ export function stageAfter(from: Stage | null, s: Stages): Stage | "land" {
  *  other runs its harness's default, which the screen can't know: it doesn't say. */
 export function askedNote(key: string, reviewer: { name: string; profile: Profile }, worker: Profile | null): string {
   const p = reviewer.profile
-  const what = [p.agent, p.model, p.effort].filter(Boolean).join(" · ")
   const same = worker && worker.agent === p.agent && worker.model === p.model
-  return `asked ${reviewer.name} (${what}) to review ${key}${same ? ": the same harness and model as its worker, so no second opinion" : ""}`
+  return `asked ${reviewer.name} (${profileText(p)}) to review ${key}${same ? ": the same harness and model as its worker, so no second opinion" : ""}`
 }
 
 export type Verdict = { verdict: "approve" | "changes" | "unclear"; findings: string }

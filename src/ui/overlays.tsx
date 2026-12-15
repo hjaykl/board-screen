@@ -3,7 +3,7 @@
 
 import type { TextareaRenderable } from "@opentui/core"
 import type { Config } from "../config"
-import { FILTER_FIELDS, type Filter, type FilterField, type Issue } from "../model"
+import { FILTER_FIELDS, profileText, type Filter, type FilterField, type Issue } from "../model"
 import { statusName } from "./board"
 import { BOLD, fit, pad, t } from "./theme"
 import type { Tab } from "./view"
@@ -22,8 +22,7 @@ export function Picker({ profiles, config, at }: { profiles: string[]; config: C
     <box flexDirection="column" paddingLeft={1} backgroundColor={t.field}>
       <text fg={t.dim}>Start which agent?</text>
       {profiles.map((name, k) => {
-        const p = config.profiles[name]!
-        const about = [p.agent, p.model, p.effort].filter(Boolean).join(" · ")
+        const about = profileText(config.profiles[name]!)
         return (
           <text key={name}>
             <span fg={k === at ? t.accent : t.faint}>{k === at ? "▌ " : "  "}</span>

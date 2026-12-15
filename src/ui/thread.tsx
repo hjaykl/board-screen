@@ -1,7 +1,7 @@
 // An issue's thread: its header and relations, its messages and events, and its agent's live steps.
 
 import type { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
-import { ago, type Issue } from "../model"
+import { ago, firstLine, type Issue } from "../model"
 import { stoppedLine, type Choice } from "../resurrect"
 import { clock, threadItems, type ThreadItem, type Tone } from "../events"
 import type { Store } from "../store"
@@ -189,7 +189,7 @@ const TONE: Record<Tone, string | undefined> = { good: t.working, bad: t.bad, wa
 export function Event({ item, open, on, width }: { item: Extract<ThreadItem, { type: "event" }>; open: boolean; on?: boolean; width: number }) {
   const { reply: r, fold } = item
   const c = TONE[item.tone]
-  const preview = fold ? `: ${fold.text.split("\n").find((l) => l.trim())?.replace(/^[#>*\s-]+/, "").replace(/\*\*/g, "") ?? ""}` : ""
+  const preview = fold ? `: ${firstLine(fold.text)}` : ""
   return (
     <box id={MSG + r.id} flexDirection="row" paddingBottom={1}>
       <text fg={t.accent} selectable={false} width={1} flexShrink={0}>{on ? "▌" : ""}</text>

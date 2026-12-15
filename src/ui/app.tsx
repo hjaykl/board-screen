@@ -710,11 +710,37 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
   // stays whole while they change it.
   const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, fieldValues(FILTER_FIELDS[filtering.field]!).length) : 0
   const bodyH = height - 2 - (head ? PROJECT_HEAD : 0) - (row ? 1 : 0) - overlayH
+  // The open issue's thread: the whole body when zoomed, the lower half of the split.
+  const thread = (i: Issue) => (
+    <Thread
+      issue={i}
+      diff={i.status === "review" ? watcher.diffSize(i, cwdFor(i)) : null}
+      store={store}
+      live={watcher.live(i)}
+      stopped={watcher.stopped(i)}
+      afterDone={watcher.afterDone(i)?.line ?? null}
+      reviewing={watcher.reviewing(i)}
+      frame={frame}
+      width={width}
+      mode={mode}
+      field={field}
+      scroll={scroll}
+      onSend={sendField}
+      popup={msg.popup}
+      onField={msg.sync}
+      relations={relations}
+      relAt={relAt}
+      msgAt={msgFocus}
+      unfolded={unfolded}
+      byId={byId}
+      changes={changes}
+    />
+  )
   let body: React.ReactNode
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
   else if (view.kind === "home") body = <Home needs={needs} alerts={watcher.alerts} facts={facts} reason={reason} rows={rows} row={homeRow} width={width} frame={frame} />
   else if (view.kind === "thread" && threadIssue)
-    body = <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} afterDone={watcher.afterDone(threadIssue)?.line ?? null} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} unfolded={unfolded} byId={byId} changes={changes} />
+    body = thread(threadIssue)
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
   else if (split && threadIssue) {
     const boardH = focusThread ? 1 : Math.floor(bodyH / 2)
@@ -730,7 +756,7 @@ export function App({ store, watcher, config, history, clipboard }: { store: Sto
         <box height={1} flexShrink={0}>
           <text fg={focusThread ? t.accent : t.faint} selectable={false}>{"─".repeat(width)}</text>
         </box>
-        <Thread issue={threadIssue} diff={threadIssue.status === "review" ? watcher.diffSize(threadIssue, cwdFor(threadIssue)) : null} store={store} live={watcher.live(threadIssue)} stopped={watcher.stopped(threadIssue)} afterDone={watcher.afterDone(threadIssue)?.line ?? null} reviewing={watcher.reviewing(threadIssue)} frame={frame} width={width} mode={mode} field={field} scroll={scroll} onSend={sendField} popup={msg.popup} onField={msg.sync} relations={relations} relAt={relAt} msgAt={msgFocus} unfolded={unfolded} byId={byId} changes={changes} />
+        {thread(threadIssue)}
       </box>
     )
   } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={open} empty={boardProject} filtered={!!(filt.query.trim() || filt.team || filt.repo)} />

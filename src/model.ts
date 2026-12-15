@@ -8,6 +8,7 @@
 //   agent replies  replies labelled author=<profile>, posted by the runner (src/runner.ts)
 
 import type { MessageView } from "@vercel/board"
+import type { Profile } from "./agents"
 import { asKind, type Stuck } from "./stuck"
 
 export const STATUSES = ["backlog", "todo", "progress", "review", "done", "canceled"] as const
@@ -227,6 +228,10 @@ export const branchOf = (id: string | number) => `issue-${String(id).match(/(\d+
 /** The branch above a sub-issue's: its parent's (where it starts from, is diffed against and
  *  lands). Null for an issue with no parent. */
 export const parentBranch = (i: Pick<Issue, "parent">) => (i.parent ? branchOf(i.parent) : null)
+
+/** A profile as the screen describes it: its harness, then its model and effort when it names
+ *  them (`claude · opus · high`). */
+export const profileText = (p: Profile) => [p.agent, p.model, p.effort].filter(Boolean).join(" · ")
 
 /** A project setting that is on: its label set to anything but off/false/no. */
 export const isOn = (v: string | null) => v !== null && !/^(off|false|no|0)$/i.test(v.trim())

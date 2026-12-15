@@ -23,7 +23,7 @@
 //
 // Starting, stopping and restarting the runner is src/start.ts.
 
-import { spawnSync } from "node:child_process"
+import { execFile, spawnSync } from "node:child_process"
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, join } from "node:path"
@@ -151,12 +151,34 @@ export const alive = (pid: number) => {
 /** Process `pid` as `ps` sees it: when it started (ms since the epoch, to within a second) and its
  *  program's name. Null when there's no such process, undefined when it can't be told (no `ps`, or
  *  one that answers otherwise). This process knows itself. */
-export function processInfo(pid: number, now = Date.now()): { start: number; program: string } | null | undefined {
-  if (pid === process.pid) return { start: performance.timeOrigin, program: basename(process.execPath) }
-  const ps = spawnSync("ps", ["-o", "etime=,comm=", "-p", String(pid)], { encoding: "utf8", timeout: 5000 })
-  if (ps.error) return undefined
-  if (ps.status !== 0) return null
-  const m = /^\s*(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(.+?)\s*$/.exec(ps.stdout ?? "")
+export function processInfo(pid: number, now = Date.now()): ProcessInfo | null | undefined {
+  if (pid === process.pid) return selfInfo()
+  const ps = spawnSync("ps", psArgs(pid), { encoding: "utf8", timeout: PS_TIMEOUT })
+  return ps.error ? undefined : fromPs(ps.status === 0, ps.stdout ?? "", now)
+}
+
+/** processInfo without blocking: the screen asks every second on its UI thread, where a `ps` that
+ *  hangs would freeze it for up to PS_TIMEOUT (DEV-11109). */
+export function processInfoAsync(pid: number): Promise<ProcessInfo | null | undefined> {
+  if (pid === process.pid) return Promise.resolve(selfInfo())
+  return new Promise((resolve) => {
+    execFile("ps", psArgs(pid), { encoding: "utf8", timeout: PS_TIMEOUT }, (err, stdout) => {
+      // A number is ps's exit status (no such process); anything else is ps not running or killed.
+      if (err && typeof err.code !== "number") return resolve(undefined)
+      resolve(fromPs(!err, stdout ?? "", Date.now()))
+    })
+  })
+}
+
+type ProcessInfo = { start: number; program: string }
+const PS_TIMEOUT = 5000
+const psArgs = (pid: number) => ["-o", "etime=,comm=", "-p", String(pid)]
+const selfInfo = (): ProcessInfo => ({ start: performance.timeOrigin, program: basename(process.execPath) })
+
+/** `ps -o etime=,comm=`'s answer, read at `now`. */
+function fromPs(ok: boolean, stdout: string, now: number): ProcessInfo | null | undefined {
+  if (!ok) return null
+  const m = /^\s*(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(.+?)\s*$/.exec(stdout)
   if (!m) return undefined
   const [d, h, min, sec] = m.slice(1, 5).map((x) => Number(x ?? 0)) as [number, number, number, number]
   return { start: now - (((d * 24 + h) * 60 + min) * 60 + sec) * 1000, program: basename(m[5]!) }
@@ -171,8 +193,16 @@ const START_SLACK = 2000
  *  (DEV-1359). That process isn't the runner: it started after the lock was written (every lock is
  *  written by the process it names, once it runs), or it isn't Bun, which the runner always is. */
 export function holds(pid: number, writtenAt: number): boolean {
-  if (!alive(pid)) return false
-  const p = processInfo(pid)
+  return alive(pid) && wrote(processInfo(pid), writtenAt)
+}
+
+/** holds without blocking (processInfoAsync). */
+async function holdsAsync(pid: number, writtenAt: number): Promise<boolean> {
+  return alive(pid) && wrote(await processInfoAsync(pid), writtenAt)
+}
+
+/** Whether a live process seen as `p` is the one that wrote a record at `writtenAt`. */
+function wrote(p: ProcessInfo | null | undefined, writtenAt: number): boolean {
   if (p === undefined) return true // can't tell: as before, a live pid holds it
   return p !== null && p.start <= writtenAt + START_SLACK && /^bun(\.exe)?$/.test(p.program)
 }
@@ -192,6 +222,12 @@ function readLock(path: string): { pid: number; at: number } | null {
 export function runnerPid(dir = stateDir()): number | null {
   const l = readLock(join(dir, "runner.lock"))
   return l && l.pid > 0 && holds(l.pid, l.at) ? l.pid : null
+}
+
+/** runnerPid without blocking, for the screen, which asks every second (DEV-11109). */
+export async function runnerPidAsync(dir = stateDir()): Promise<number | null> {
+  const l = readLock(join(dir, "runner.lock"))
+  return l && l.pid > 0 && (await holdsAsync(l.pid, l.at)) ? l.pid : null
 }
 
 /** A breaker that's been held this long belongs to a starter that died holding it. */

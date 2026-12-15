@@ -9,7 +9,7 @@ import { listAgents, steps, type AgentRow, type Step } from "./agents"
 import { git } from "./git"
 import { parentBranch, sessionName, type Issue } from "./model"
 import { maxAgents, startNote, working } from "./starting"
-import { failing, readDown, readStatus, readUpdate, runnerPid } from "./requests"
+import { failing, readDown, readStatus, readUpdate, runnerPidAsync } from "./requests"
 import { ensureRunner, restartRunner } from "./start"
 import { touchesScreen } from "./update"
 import type { Store } from "./store"
@@ -48,6 +48,7 @@ export class Watcher {
   private runnerError: { text: string; at: number } | null = null
   private seenUntil = Date.now() // runner errors up to here are dismissed
   private startedAt = 0
+  private checking = false // a look's check of the runner's lock is still out
   private diffs = new Map<string, { text: string | null; at: number }>() // an issue's diff size, by ID, and when it was read
   // failing: alive, but every look has failed for a while (runnerFailing says why); gr restarts it
   runner: "running" | "starting" | "down" | "failing" = "starting"
@@ -157,8 +158,9 @@ export class Watcher {
   }
 
   private async tick() {
-    this.keepRunner()
+    const kept = this.keepRunner() // beside listing the agents, and drawn with it
     await this.look()
+    await kept
   }
 
   /** Lists the agent panes and takes them in (see). A listing that fails is said on the top line
@@ -192,11 +194,19 @@ export class Watcher {
   }
 
   /** Reads the runner's heartbeat, and starts it when none is running (unless another starter, such
-   *  as Rex's config, just did). */
-  private keepRunner() {
+   *  as Rex's config, just did). The lock's check asks `ps` without blocking the screen, and a look
+   *  starts none while the last one's is still out, so a `ps` that hangs doesn't pile up (DEV-11109). */
+  private async keepRunner() {
+    if (this.checking) return
+    this.checking = true
+    let pid: number | null
+    try {
+      pid = await runnerPidAsync()
+    } finally {
+      this.checking = false
+    }
     const s = readStatus()
     if (s?.error && s.errorAt) this.runnerError = { text: s.error, at: s.errorAt }
-    const pid = runnerPid()
     const down = pid === null ? readDown() : null
     this.alerts = runnerAlerts(down, readUpdate())
     this.keepVersion()

@@ -156,7 +156,9 @@ its readers and writers rather than naming the files.
 **The lock.** `lock()` takes `runner.lock` when no live process holds it; a second runner sees it
 and exits, so two never post the same reply. A process holds it only while it is Bun and started before
 the file was written: a runner killed without releasing it leaves its pid behind, and that pid may
-later name any process, which is then neither shown as the runner nor signalled by `gr` (DEV-1359). A
+later name any process, which is then neither shown as the runner nor signalled by `gr` (DEV-1359).
+Telling that takes `ps`; the screen, which looks every second, asks it without blocking
+(`runnerPidAsync`, DEV-11109). A
 stale lock is taken over under `runner.lock.break`, made atomically, so two starters can't both win. A new version takes it over from the old one in one
 step (`takeLock`), and the old one takes it back if the trial fails (`retakeLock`). The runner
 checks on every look that it still holds the lock, and stops if it doesn't.

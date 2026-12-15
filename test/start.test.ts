@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pin } from "../src/checkout"
-import { alive, claimStart, claimSupervisor, lock, processInfo, readDown, readSupervisor, readUpdate, runnerPid, START_GRACE, unlock, writeDown, writeStatus, writeUpdate } from "../src/requests"
+import { alive, claimStart, claimSupervisor, lock, processInfo, processInfoAsync, readDown, readSupervisor, readUpdate, runnerPid, runnerPidAsync, START_GRACE, unlock, writeDown, writeStatus, writeUpdate } from "../src/requests"
 import { ensureRunner, handOver, openRunnerTab, passedEnv, restartRunner, runnerCommand, runnerSession, stopRunner, waitForRex } from "../src/start"
 import { issueCommand } from "../src/starting"
 import { runnerMark } from "../src/ui/home"
@@ -522,6 +522,42 @@ test("a lock written by its live process holds, however old the file; one naming
     // The issue's reproduction: a `sleep` started, then its pid written as the lock.
     writeFileSync(join(dir, "runner.lock"), String(other.pid))
     expect(runnerPid(dir)).toBeNull()
+  } finally {
+    runner.kill("SIGKILL")
+    other.kill("SIGKILL")
+  }
+})
+
+// The screen asks every second, on its UI thread, so it asks without blocking; its answers are the
+// runner's own (DEV-11109).
+test("the screen's check of the lock, which doesn't block, answers as runnerPid does", async () => {
+  const dir = fresh()
+  const runner = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)"])
+  const other = Bun.spawn(["sleep", "30"])
+  try {
+    expect(await runnerPidAsync(dir)).toBeNull() // no lock
+    writeFileSync(join(dir, "runner.lock"), String(runner.pid))
+    expect(await runnerPidAsync(dir)).toBe(runner.pid)
+    const info = (await processInfoAsync(runner.pid))!
+    expect(Math.abs(info.start - processInfo(runner.pid)!.start)).toBeLessThan(2000)
+    expect(info.program).toBe(processInfo(runner.pid)!.program)
+    const past = new Date(Date.now() - 60_000)
+    utimesSync(join(dir, "runner.lock"), past, past) // written before its process started: a reused pid
+    expect(await runnerPidAsync(dir)).toBeNull()
+    writeFileSync(join(dir, "runner.lock"), String(other.pid)) // not Bun
+    expect(await runnerPidAsync(dir)).toBeNull()
+    expect(await processInfoAsync(999999)).toBeNull() // no such process
+    writeFileSync(join(dir, "runner.lock"), String(process.pid))
+    expect(await runnerPidAsync(dir)).toBe(process.pid)
+    const path = process.env.PATH
+    process.env.PATH = dir // no ps: can't tell, so a live pid holds it, as before
+    try {
+      expect(await processInfoAsync(runner.pid)).toBeUndefined()
+      writeFileSync(join(dir, "runner.lock"), String(other.pid))
+      expect(await runnerPidAsync(dir)).toBe(other.pid)
+    } finally {
+      process.env.PATH = path
+    }
   } finally {
     runner.kill("SIGKILL")
     other.kill("SIGKILL")

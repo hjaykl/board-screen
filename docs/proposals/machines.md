@@ -76,7 +76,11 @@ What already works across machines:
 
 **The label.** `machine=<name>`, written by the runner that wins the claim, **before** it makes the
 worktree (section 2), not later with `rex.block`: the label is what tells the other runner to keep
-off during a setup that can take minutes. It stays until the issue is Done and cleared up. **A
+off during a setup that can take minutes. **It stays for good**, as `branch` and `resume` do: the
+clear-up (`src/runner/clear-up.ts`) keeps those two so that writing on a Done issue brings its agent
+back (DEV-828), and that conversation and branch are on this machine. Without `machine`, a cleared-up
+MacBook issue would be the primary's (the next table), and the mini would run `claude --resume` for a
+conversation it doesn't have, and move `sent.upto` past a message the agent never got. **A
 re-assign (`A`) keeps it**: the branch and worktree are on that machine, unpushed, so another
 machine would cut `issue-<n>` from main again without the commits, and the old one would never
 close the tab or remove the worktree. A re-assign starts the new agent on the same machine. Moving
@@ -89,9 +93,10 @@ resurrect and a landing happen where the label says.
 | --- | --- |
 | labelled `machine=<name>` | that machine's |
 | unlabelled, and started before this change: it has a `rex.block`, `branch`, `review.block`, `merge`, `leftover` or `resume` label | the primary's: its branch and worktree are there |
-| unlabelled and never started (a new Todo issue, Backlog, a to-do) | **open**: any machine may claim it at a start (section 2). Nothing else is done to it until then |
+| unlabelled, never started, and a sub-issue of a labelled parent | the parent's machine (below) |
+| unlabelled and never started otherwise (a new Todo issue, Backlog, a to-do) | **open**: any machine may claim it at a start (section 2). Nothing else is done to it until then |
 
-`mine(issue)` is true in the first two cases for the machine named. `open(issue)` is the third.
+`mine(issue)` is true in the first three cases for the machine named. `open(issue)` is the last.
 `autostart` and an `assign` request take issues that are `open` or `mine`, claiming the open ones.
 Every other per-issue step of the look (turns, keepResume, stuck, unstick, settle, startWaiting,
 reviews, catchUp, resurrect, clearLeftover, clearUp) and every other request takes only `mine`.
@@ -105,7 +110,15 @@ the host's short name, so a config without it keeps working. The name must be st
 machine orphans its issues (they'd be nobody's), so the config says so and setup asks once.
 
 **Sub-issues go with their parent.** A sub-issue's branch is cut from its parent's and lands back on
-it, so when the parent has a machine, the sub-issue is that machine's. No claim is needed.
+it, so when the parent has a machine, the sub-issue is that machine's. No claim is needed, and it is
+never `open`: the other machine doesn't claim it.
+
+**A follow-up goes with its agent.** `issue follow-up` (`followUp`, `src/runner/agent-requests.ts`)
+makes a new issue already In Progress and moves the running agent onto it (`rex.block`, `branch`,
+`resume`, the turn), without a start or a claim. It writes `machine=<me>` **in the post that
+creates the issue**, not in the label write after it: the worktree's setup comes between the two, and
+unlabelled with a `branch` the issue would meanwhile be the primary's, which would end its turn and
+mark it `stuck=gone` while the agent runs here.
 
 **A repo the machine doesn't have** isn't its business. When another machine's heartbeat lists that
 repo, the runner skips the issue. Only when no machine has it is the start refused as today
@@ -368,7 +381,7 @@ Proposed here, for Jacob to overrule (none answered yet):
 
 | # | Question | Proposed |
 | --- | --- | --- |
-| 1 | What says where an issue runs | The label `machine=<name>`, written by the runner that won the claim, before its worktree. Kept until Done; a re-assign (`A`) keeps it, so the new agent starts on the same machine |
+| 1 | What says where an issue runs | The label `machine=<name>`, written by the runner that won the claim, before its worktree (a follow-up: in the post that creates it). Kept for good, as `branch` and `resume` are, so a Done issue's agent comes back on its own machine; a re-assign (`A`) keeps it, so the new agent starts on the same machine |
 | 2 | The claim | Only the start's tie-breaker: claim for 60 s, label, release. Not held for the run |
 | 3 | Issues with no `machine` label | Started before this change (an agent, branch, review, landing or leftover label): the primary's. Never started: open to any machine, by the claim. An issue with no `repo` is started only by the primary |
 | 4 | Sub-issues | Their parent's machine |
@@ -415,9 +428,11 @@ working as now, and the tests say so.
 | DEV-14523 | A sleeping machine: stuck clocks from `woke`, `caffeinate` while agents work | DEV-14508 |
 | DEV-14526 | Pins: `runs.on=<machine>` on a project or issue | DEV-14505 |
 | DEV-14529 | `board-setup --join`: the board's address, the secret, the machine's name, cap and repos | DEV-14490, DEV-14508 |
-| DEV-14532 | Try it: the MacBook joins, a checklist run there, with one project pinned to it first | DEV-14505, DEV-14508, DEV-14511, DEV-14514, DEV-14590, DEV-14493, DEV-14517, DEV-14520, DEV-14523, DEV-14526, DEV-14529 |
+| DEV-14532 | Try it: the MacBook joins, a checklist run there, with one project pinned to it first | DEV-14505, DEV-14508, DEV-14511, DEV-14514, DEV-14590, DEV-14493, DEV-14496, DEV-14517, DEV-14520, DEV-14523, DEV-14526, DEV-14529 |
 
-Until DEV-14490, DEV-14505, DEV-14508, DEV-14514, DEV-14517 and DEV-14590 have landed, **don't start
-a runner on the MacBook against the lab's board**. Without them it would start the mini's Todo issues
-a second time, mark the mini's agents gone, end the mini's keepers and start its own, mark issues in
-repos it lacks `start=failed`, and its screen couldn't reach the mini's agents.
+Until DEV-14490, DEV-14505, DEV-14508, DEV-14514, DEV-14517, DEV-14590, DEV-14493, DEV-14526 and
+DEV-14496 have landed, **don't start a runner on the MacBook against the lab's board**. Without them
+it would start the mini's Todo issues a second time, mark the mini's agents gone, end the mini's
+keepers and start its own, and mark issues in repos it lacks `start=failed`. Its screen couldn't
+reach the mini's agents. It would take `push`-off repos and land on its own local main, and its
+runner would never pick up what the mini lands.

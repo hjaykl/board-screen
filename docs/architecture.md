@@ -74,7 +74,7 @@ An issue from Todo to Done, and which piece moves it:
 | 6 | runner (`deliver.ts`) | Pastes it into the agent's prompt once nobody is typing, checks the transcript. | `turn.at`, `sent.upto`; `undelivered` when it wasn't seen in time (taken back if it arrives late) |
 | 7 | agent | Runs `bin/issue ready "what changed"`, which queues `ready`. | |
 | 8 | runner (`ready`, `review.ts`) | Posts the summary, moves it to In Review, starts the reviewer in the same worktree (or, with the project's agents all running, leaves it waiting for room). | a reply `kind=summary`; `review=agent`, `review.block` (`review.due` while it waits) |
-| 9 | runner (`reviews`) | The reviewer's turn ends: posts its verdict, closes its tab. Changes go back to the worker once; otherwise it is Jacob's. | a reply `kind=review`; `review=you`, `waiting=you` |
+| 9 | runner (`reviews`) | The reviewer's turn ends: posts its verdict, closes its tab. Changes go back to the worker until the project's last round (`review.rounds`, 4 unless set); otherwise it is Jacob's. | a reply `kind=review`; `review=you`, `waiting=you` |
 | 10 | Jacob, screen | `gd` the diff, then `a`. The screen posts `Approved.` and queues `approve`. | a reply `kind=approval` |
 | 11 | runner (`land.ts`) | Rebases, runs the tests, fast-forwards `main`, pushes if asked. | `merge=running`, then a reply `kind=merged` |
 | 12 | runner (`settle`, `clearUp`) | Completes the task, closes the agent's tab, removes the worktree. The branch stays. What can't go is tried again (`clearLeftover`). | `status=done`, the task completed; `leftover` while something stays |

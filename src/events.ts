@@ -22,7 +22,6 @@
 // `into` shows its first line; a failed one without `why` takes it from its text.
 
 import { firstLine, type Reply } from "./model"
-import { ROUNDS } from "./review"
 import { ALREADY, BY, COMMITS, INTO, KINDS, NUMBER, PR, PUSHED, ROUND, SCOPE, STANDS, TESTS_AT, TO, WHY } from "./labels"
 
 export type Tone = "good" | "bad" | "warn" | "handOff" | "info"
@@ -62,7 +61,9 @@ export function toItem(r: Reply): ThreadItem {
       if (r.verdict === "approve") return ev("✓", rebase ? `${r.who}: the rebase keeps both sides (rebase review${number ? ` ${number}` : ""})` : `${r.who} approved${round}`, "good", { label: "findings", text: findings })
       if (r.verdict === "changes") {
         const to = l[TO] ?? (/sent to the worker/.test(firstLine(r.text)) ? "worker" : "you")
-        const where = to === "worker" ? " · sent to the worker" : n !== null && n >= ROUNDS ? ` · no agreement after ${ROUNDS} reviews: yours` : " · yours"
+        // Its rounds were the project's then (DEV-15154), so its own text says whether it was the last.
+        const after = firstLine(r.text).match(/no agreement after (\d+) reviews/)?.[1]
+        const where = to === "worker" ? " · sent to the worker" : after ? ` · no agreement after ${after} reviews: yours` : " · yours"
         const what = rebase ? ` to the rebase (rebase review${number ? ` ${number}` : ""})` : round
         return ev("✕", `${r.who} asked for changes${what}${where}`, "warn", { label: "findings", text: findings })
       }
@@ -118,16 +119,17 @@ export function threadItems(replies: Reply[]): ThreadItem[] {
 }
 
 /** The card's verdict mark (In Review): the latest agent verdict and who gave it, `✓ claude`,
- *  `✕ claude`, on a later round `✕ claude 2/2`. None when there is no verdict, or the worker handed
- *  off again since (a new review is due, so the old verdict says nothing). */
-export function verdictMark(replies: Reply[]): { s: string; verdict: string } | null {
+ *  `✕ claude`, on a later round `✕ claude 2/4`, of the project's `rounds` (DEV-15154). None when
+ *  there is no verdict, or the worker handed off again since (a new review is due, so the old verdict
+ *  says nothing). */
+export function verdictMark(replies: Reply[], rounds: number): { s: string; verdict: string } | null {
   const at = replies.findLastIndex((r) => r.kind === KINDS.review)
   if (at < 0 || replies.slice(at + 1).some((r) => r.kind === KINDS.handOff)) return null
   const v = replies[at]!
   const verdict = v.verdict ?? "unclear"
   const icon = verdict === "approve" ? "✓" : verdict === "changes" ? "✕" : "?"
   const n = v.round ?? (Number(v.labels?.[ROUND]) || 1)
-  return { s: `${icon} ${v.who}${n > 1 ? ` ${n}/${ROUNDS}` : ""}`, verdict }
+  return { s: `${icon} ${v.who}${n > 1 ? ` ${n}/${rounds}` : ""}`, verdict }
 }
 
 /** An event's time: the clock today, else the day and month. */

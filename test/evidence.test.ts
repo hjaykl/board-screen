@@ -254,7 +254,7 @@ test("without a state folder for evidence, a landing runs its tests as before", 
 
 test("the reviewer's brief with a pass doesn't ask for the full suite; without one it is as before", () => {
   const at = "2026-12-15T16:42:00"
-  const base = { issue: issue("9"), replies: [reply("r1", "Do it.")], branch: "issue-9", base: "main", round: 1 }
+  const base = { issue: issue("9"), replies: [reply("r1", "Do it.")], branch: "issue-9", base: "main", round: 1, rounds: 4 }
   const without = reviewBrief(base)
   expect(without).toContain("Run the project's tests and checks (its README or package scripts say how)")
   expect(without).not.toContain("run by the board")

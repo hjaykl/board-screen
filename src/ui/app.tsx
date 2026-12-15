@@ -16,7 +16,7 @@ import type { History } from "../field"
 import { columnOf, family, firstLine, hisReview, NO_MILESTONE, milestoneOf, milestoneRows, milestoneText, projectOf, repoOf, subIssues, blockerChoices, matchesQuery, needsYou, nextStatus, projectRows, reviewFacts, type Issue, type NeedsYou, type Project, type Status, type Team } from "../model"
 import { stoppedQuestion } from "../resurrect"
 import type { Todo } from "../todos"
-import { askedNote } from "../review"
+import { askedNote, roundsFor } from "../review"
 import { stuckText } from "../stuck"
 import { verdictMark } from "../events"
 import type { Store } from "../store"
@@ -308,8 +308,9 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     const f = reviewFacts(store.replies(n.issue.id) ?? [])
     return { ...f, diff: watcher.diffSize(n.issue, cwdFor(n.issue)) }
   }
-  // A card in In Review shows the reviewer's latest verdict (src/events.ts), from its thread.
-  const verdictOf = (i: Issue) => (i.status === "review" ? verdictMark(store.replies(i.id) ?? []) : null)
+  // A card in In Review shows the reviewer's latest verdict (src/events.ts), from its thread, its
+  // round out of its project's review.rounds (DEV-15154).
+  const verdictOf = (i: Issue) => (i.status === "review" ? verdictMark(store.replies(i.id) ?? [], roundsFor((k) => store.projectLabel(projectOf(i, byId), k))) : null)
   // A stuck agent's row says why (src/stuck.ts); one whose tab is gone, what resurrecting it offers.
   const reason = (n: NeedsYou) => (n.issue.stuck ? stuckText(n.issue.stuck, { turnAt: n.issue.turnAt, resurrect: watcher.choice(n.issue).resurrect }) : "")
   const review = async (i: Issue) => {

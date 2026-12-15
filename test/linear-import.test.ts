@@ -311,7 +311,7 @@ test("issue edit --linear ties an issue by hand: the labels, linear.gone off, th
 test("Linear's comments are never Jacob's words to an agent: left out of a catch-up, said as Linear's in a brief", () => {
   const thread = [reply("2", "Do it this way", {}), reply("3", "1 comment in Linear before import\n\n**sam** · …\n\nUse the old API", { kind: "linear" })]
   expect(unsent(thread, "1").map((r) => r.id)).toEqual(["2"])
-  const review = reviewBrief({ issue: make("5", { title: "T", body: "" }), replies: thread, branch: "b", base: "main", round: 1 })
+  const review = reviewBrief({ issue: make("5", { title: "T", body: "" }), replies: thread, branch: "b", base: "main", round: 1, rounds: 4 })
   expect(review).toContain("What Jacob said about it in its thread:\n\nDo it this way\n\nFrom Linear, where the team discusses it")
   expect(review.split("What Jacob said")[1]!.split("From Linear")[0]).not.toContain("Use the old API")
   const work = workerBrief({ issue: { key: "DEV-5", title: "T", body: "" }, replies: thread, blockers: [], worktree: null, cli: "/x/bin/issue" })

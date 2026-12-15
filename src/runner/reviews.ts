@@ -59,13 +59,14 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
   const why = state === "gone" ? "the reviewer's tab closed before it gave a verdict" : state === "error" ? "the reviewer stopped with an error" : "couldn't read the reviewer's verdict from its transcript; its tab stays open"
   const v: Verdict = text ? parseVerdict(text) : { verdict: "unclear", findings: `(${why})` }
   const worker = c.blockOf(issue)
-  const to = next(v, round, !!worker && c.rows.has(worker))
+  const rounds = c.roundsFor(issue)
+  const to = next(v, round, rounds, !!worker && c.rows.has(worker))
   const key = `review:${block}:${at}`.slice(0, 200)
   const now = new Date().toISOString()
   const rebase = c.store.labelOf(issue.id, REVIEW_REBASE) !== null // a rebase review (DEV-14231)
   const toYou = () => c.label(issue.id, yourReview(now), [REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_REBASE, REVIEW_SKIP, ...APPROVED_LABELS])
   try {
-    await c.reply(issue.id, verdictText(v, round, to, number, rebase), { [AUTHOR]: reviewer, [KIND]: KINDS.review, [VERDICT]: v.verdict, [ROUND]: String(round), [NUMBER]: String(number), [TO]: to, ...(rebase ? { [SCOPE]: "rebase" } : {}) }, key)
+    await c.reply(issue.id, verdictText(v, round, rounds, to, number, rebase), { [AUTHOR]: reviewer, [KIND]: KINDS.review, [VERDICT]: v.verdict, [ROUND]: String(round), [NUMBER]: String(number), [TO]: to, ...(rebase ? { [SCOPE]: "rebase" } : {}) }, key)
   } catch (err) {
     if (!forGood(err)) throw err // the review stays open, so the next look tries again
     // Never going on the board, so nobody acts on it but Jacob, who can read it in its tab.
@@ -110,7 +111,7 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
   await c.label(issue.id, { [STATUS]: "progress", [REVIEW_FIX]: "1", [TURN]: now }, [REVIEW, REVIEW_BLOCK, REVIEW_AT, REVIEW_DUE, REVIEW_REBASE, ...UNDELIVERED_LABELS, ...WAITING_LABELS])
   await close()
   try {
-    await toAgent(c, worker!, findingsForWorker(reviewer, round, v.findings, ISSUE_CLI, c.privateFor(issue)))
+    await toAgent(c, worker!, findingsForWorker(reviewer, round, rounds, v.findings, ISSUE_CLI, c.privateFor(issue)))
     c.log(`sent ${issue.key}'s findings to its agent`)
   } catch (err) {
     // They're Jacob's, but findings that were pasted may still arrive (DEV-13936, on a loaded
@@ -248,7 +249,7 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
   // the suite again (DEV-14206), and the issue says so.
   const passed = await evidenceAt(c, issue, wt.path)
   const tests = testsLabels(passed)
-  const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, last, fixOf, rebase, private: c.privateFor(issue), tests: passed })
+  const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, rounds: c.roundsFor(issue), last, fixOf, rebase, private: c.privateFor(issue), tests: passed })
   const at = new Date().toISOString()
   // What it reads, so a second hand-off of the same work doesn't start another (ready).
   const head = await worktrees.tip(repo, wt.branch).catch(() => null)

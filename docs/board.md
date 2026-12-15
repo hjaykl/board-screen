@@ -53,7 +53,7 @@ be re-assigned (DEV-11367).
 | a to-do for Jacob | a task in a team's channel labelled `kind=todo` and `assignee=jacob` (DEV-160): something only he can do, not an issue, so it has no `status`, column or agent. Its first line is what to do, the rest why; `project=<slug>` when it belongs to one, `due=<2026-12-20>` when it has a date, `from=<key>` the issue it came from (`t` in that issue's thread). An issue in Todo, In Progress or In Review whose task needs it waits on him: the to-do is in Needs you ([To-dos](screen.md#to-dos)). Done (`x`): Jacob's note, if he wrote one, is a reply on it; each unfinished issue that waits is told in its thread by a reply labelled `todo=<the to-do's ID>` (`Done: <title>` and the note, sent on to its agent when that runs; once per note, so `x` again after a refusal tells a changed note and not the same one twice); only then its task completes, so what needs it turns ready with the note already in its thread |
 | a milestone | a reply in its project's thread labelled `kind=milestone`, `milestone=<slug>` (made from its name when it's made, `work-laptop`, and kept when it's renamed), `order=<n>` (its place among the project's milestones, lowest first) and maybe `target=<YYYY-MM-DD>` (shown, nothing enforced). Its text is its name, then `Done when: …`. Never the project's update: Home and its view show the latest reply that isn't one. Its progress, whether it's finished and which is current are counted from its issues, never written ([Milestones](screen.md#milestones), DEV-13974) |
 | an issue's milestone | label `milestone=<slug>`, one of its project's (a sub-issue's project is its parent's); at most one, and none is fine. On a to-do of Jacob's too, which then counts toward it. One its project doesn't define is shown as unknown. An agent's follow-up gets none |
-| a project's settings | labels on its root: `review.agent`, `review.you`, `prs`, `approval`, `branch`, `push`, `test`, `agents`, `working.limit` (Project settings, below); the keeper's `keeper.block`, `keeper.at` and `keeper.posted` are there too, but aren't settings |
+| a project's settings | labels on its root: `review.agent`, `review.you`, `review.rounds`, `prs`, `approval`, `branch`, `push`, `test`, `agents`, `working.limit` (Project settings, below); the keeper's `keeper.block`, `keeper.at` and `keeper.posted` are there too, but aren't settings |
 | a day of the log | a thread in the log channel (the config's `log.channel`, `log` unless it says), labelled `kind=log` and `day=<YYYY-MM-DD>`, posted with the idempotency key `log-<day>` by whoever logs the day's first entry ([The daily log](log.md)) |
 | an entry in the log | a reply in its day's thread labelled `entry=note\|meeting\|decision\|done\|summary`, and `project=<slug>` when it belongs to one; `author=<profile>` when an agent wrote it (`issue log`, keyed `log:<request>`: [What agents log](log.md#what-agents-log)), `author=runner` for a `done` entry made from a board event ([What the runner logs](log.md#what-the-runner-logs)), none when Jacob did |
 
@@ -85,7 +85,7 @@ Replies from before the labels: an unlabelled `Approved.` stays a message; `kind
 takes it from its text.
 
 A card in In Review shows the reviewer's latest verdict beside its mark: `● you ✓ claude`, or on a
-later round `● you ✕ claude 2/2`. Not once the worker has handed off again (a new review is due), and
+later round `● you ✕ claude 2/4`, out of its project's `review.rounds`. Not once the worker has handed off again (a new review is due), and
 never over something live (a question in a tab, merging, stuck, a review running). While Jacob's
 approval stands through a fix, a dim `✓ you` comes last, when it fits (`◇ claude ✓ you`, `⠹ reviewing ✓ you`).
 
@@ -97,6 +97,7 @@ Labels on a project's root (`vb label <root> prs=on` and so on):
 | --- | --- |
 | `review.agent` | agent review (the reviewer after each hand-off): `off`/`false` turns it off (on when unset) |
 | `review.you` | Jacob's review: `off`/`false` turns it off (on when unset), so the reviewer's approval goes on without him |
+| `review.rounds=<n>` | how many agent reviews run before changes requested go to Jacob: a whole number, at least 1 (default 4; anything else is ignored for the default, and said in the runner's tab). Before the last, changes go back to the worker ([Agent review](review.md#agent-review)) |
 | `prs` | pull requests: `on` (anything but `off`/`false`) sends approved work to a draft pull request rather than landing it on main (off when unset): the runner never moves or pushes main, and only a sub-issue lands, on its parent's branch ([Opening the pull request](review.md#opening-the-pull-request)). `review.team`, its name before DEV-12608, still reads as `prs` |
 | `branch=<name>` | the project's branch, shown in its view (unset: `main`). Only shown so far: issues still land on their repo's main branch |
 | `approval` | `each-time`: every landing needs Jacob's `a`. Unset, his approval stands through a fix the reviewer passes ([Review](review.md#an-approval-stands-through-a-fix)) |

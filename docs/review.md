@@ -16,13 +16,18 @@ end of the worker's turn doesn't make it Jacob's while the reviewer has it.
 When its turn ends the runner posts the verdict (its steps aren't kept), closes the reviewer's tab,
 and then:
 
-- **changes, review 1:** the findings go to the worker and the issue goes back to In Progress; the
-  worker fixes them and hands off again with `issue ready`, which is review 2, told the last
-  findings and the worker's summary;
-- **approved, changes at review 2, or no clear verdict:** it comes to Jacob (`● you`, In Review,
-  `review=you`): his review, below.
+- **changes, before the last round:** the findings go to the worker ("review 1 of 4") and the issue
+  goes back to In Progress; the worker fixes them and hands off again with `issue ready`, which is
+  the next review, told the last findings and the worker's summary ("This is review 2 of 4");
+- **approved, changes at the last round, or no clear verdict:** it comes to Jacob (`● you`, In Review,
+  `review=you`): his review, below. Changes at the last round say so: "no agreement after 4 reviews,
+  so it's yours".
 
-Those are rounds, which start again at 1 after Jacob's `x` or a landing that failed. The thread
+Those are rounds, which start again at 1 after Jacob's `x` or a landing that failed. How many there
+are is the project's `review.rounds` label, a whole number of at least 1 (DEV-15154): 4 when it's
+unset; a value that isn't one is ignored for the 4 and said once in the runner's tab, never an
+error. A sub-issue goes by its parent's project, as for `agents` and `review.you`. `review.rounds=1`
+brings the first changes straight to Jacob; 2 is the rule before DEV-15154. The thread
 numbers reviews through the issue's life instead (`✓ claude approved (review 3)`, label `number`),
 so a third review doesn't read "review 1" again (DEV-10160).
 

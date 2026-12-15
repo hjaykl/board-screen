@@ -1,8 +1,8 @@
 // Agent review (DEV-182): a reviewer profile (another model or harness) reviews an issue's work with
 // a fresh context (the issue, the diff, the tests) and gives findings only. Its verdict goes on the
 // board; its steps show live and aren't kept. Changes requested go to the worker and the issue goes
-// back to In Progress; when the worker hands off again (`issue ready`) the reviewer looks again; after ROUNDS reviews
-// without agreement, or at an approval, it comes to Jacob. Pure, so it can be tested; the runner
+// back to In Progress; when the worker hands off again (`issue ready`) the reviewer looks again; after the project's
+// `review.rounds` reviews (roundsOf: 4 unless set, DEV-15154) without agreement, or at an approval, it comes to Jacob. Pure, so it can be tested; the runner
 // (src/runner.ts) does the work.
 //
 // Stages (DEV-180): agent, then you (Jacob's review). A project turns each on or off with labels on
@@ -20,7 +20,7 @@
 //                  who cleared it (agent: the reviewer approved, your review off; none: no stage on;
 //                  jacob: his approval from before a fix the reviewer passed, src/approval.ts)
 //   review.block   the reviewer's pane; review.at when its review started (its turn)
-//   review.round   which review this is in the current run of fix rounds, from 1 (ROUNDS caps it)
+//   review.round   which review this is in the current run of fix rounds, from 1 (the project's rounds cap it)
 //   review.fix     the worker is answering a review's findings: its next hand-off is the next round
 //   reviewer       the reviewer's profile
 //   review.asked   Jacob asked for this review (R): its verdict comes to him, whatever the stages,
@@ -39,9 +39,22 @@ import { dated } from "./events"
 import { privateRule, type Private } from "./leak"
 import { isOn, profileText, type Issue, type Reply } from "./model"
 import type { Work } from "./worktrees"
-import { KINDS, PRS, PRS_OLD, REVIEW_AGENT, REVIEW_YOU, STAGES } from "./labels"
+import { KINDS, PRS, PRS_OLD, REVIEW_AGENT, REVIEW_ROUNDS, REVIEW_YOU, STAGES } from "./labels"
 
-export const ROUNDS = 2
+/** How many agent reviews run before changes requested go to Jacob, when the project doesn't say
+ *  (DEV-15154: 2 before, and Jacob wanted more rounds before a review reaches him). */
+export const DEFAULT_ROUNDS = 4
+
+/** A project's review rounds (its root's label `review.rounds`, DEV-15154): how many agent reviews
+ *  run before changes requested go to Jacob. A whole number, at least 1; anything else is ignored
+ *  (`invalid` says so, for the runner's log) and the default holds. */
+export function roundsOf(v: string | null): { rounds: number; invalid: boolean } {
+  if (v === null || v.trim() === "") return { rounds: DEFAULT_ROUNDS, invalid: false }
+  const n = Number(v.trim())
+  return Number.isInteger(n) && n >= 1 ? { rounds: n, invalid: false } : { rounds: DEFAULT_ROUNDS, invalid: true }
+}
+/** The same, read off a project's root by `get` (REVIEW_ROUNDS), as stagesOf is. */
+export const roundsFor = (get: (key: string) => string | null): number => roundsOf(get(REVIEW_ROUNDS)).rounds
 
 export type Stage = (typeof STAGES)[number]
 /** A project's stages, each on or off, and whether it has pull requests on (`prs`): where an issue
@@ -107,9 +120,10 @@ export function parseVerdict(text: string): Verdict {
   return { verdict, findings: verdict === "unclear" ? text.trim() : findings }
 }
 
-/** Where a verdict sends the issue: to the worker (fix and be reviewed again) or to Jacob. */
-export function next(v: Verdict, round: number, workerRunning: boolean): "worker" | "you" {
-  return v.verdict === "changes" && round < ROUNDS && workerRunning ? "worker" : "you"
+/** Where a verdict sends the issue: to the worker (fix and be reviewed again) or to Jacob. `rounds`:
+ *  the project's (roundsOf); changes at its last round are Jacob's. */
+export function next(v: Verdict, round: number, rounds: number, workerRunning: boolean): "worker" | "you" {
+  return v.verdict === "changes" && round < rounds && workerRunning ? "worker" : "you"
 }
 
 /** Which review of the issue's life the one started at `at` is: one more than the verdicts before
@@ -120,15 +134,15 @@ export function reviewNumber(replies: Reply[], at: string | null = null): number
 }
 
 /** The verdict as the thread shows it. `round` is its place in the run of fix rounds (it decides
- *  whether it goes back to the worker), `number` its place in the issue's life. `rebase`: a rebase
- *  review (DEV-14231), which read only what the rebase changed. */
-export function verdictText(v: Verdict, round: number, to: "worker" | "you", number = round, rebase = false): string {
+ *  whether it goes back to the worker) of the project's `rounds`, `number` its place in the issue's
+ *  life. `rebase`: a rebase review (DEV-14231), which read only what the rebase changed. */
+export function verdictText(v: Verdict, round: number, rounds: number, to: "worker" | "you", number = round, rebase = false): string {
   const which = rebase ? `rebase review ${number}` : `review ${number}`
   const head =
     v.verdict === "approve"
       ? `**Approved** (${which})${rebase ? ": the rebase keeps both sides" : ""}`
       : v.verdict === "changes"
-        ? `**Changes requested** (${which})${to === "worker" ? ": sent to the worker" : round >= ROUNDS ? ": no agreement after " + ROUNDS + " reviews, so it's yours" : ""}`
+        ? `**Changes requested** (${which})${to === "worker" ? ": sent to the worker" : round >= rounds ? ": no agreement after " + rounds + " reviews, so it's yours" : ""}`
         : `**No clear verdict** (${which}): its reply as it is`
   return v.findings ? `${head}\n\n${v.findings}` : head
 }
@@ -136,9 +150,9 @@ export function verdictText(v: Verdict, round: number, to: "worker" | "you", num
 /** What the worker is sent: the findings, to fix or answer, then hand off again (`issue ready`),
  *  which is the next review. Where the repo is a team's (`priv`), the rule again: it asks for commits
  *  (DEV-12676). */
-export function findingsForWorker(reviewer: string, round: number, findings: string, cli: string, priv: Private | null = null): string {
+export function findingsForWorker(reviewer: string, round: number, rounds: number, findings: string, cli: string, priv: Private | null = null): string {
   return [
-    `A reviewer (${reviewer}) read your work on this issue with a fresh context and asks for changes (review ${round} of ${ROUNDS}):`,
+    `A reviewer (${reviewer}) read your work on this issue with a fresh context and asks for changes (review ${round} of ${rounds}):`,
     findings,
     `Fix what you agree with, and say why for anything you don't. When you're done, commit and hand off again with \`${cli} ready "what you changed, and what you declined and why"\`: the reviewer looks again.`,
     priv ? privateRule(priv.keys, priv.linear) : "",
@@ -188,6 +202,7 @@ export function reviewBrief(o: {
   branch: string
   base: string
   round: number
+  rounds: number // the project's review rounds (roundsOf)
   last?: { findings: string; answer: string } | null
   fixOf?: string | null // Jacob approved it, but it didn't merge, for this reason: this is the fix (src/approval.ts)
   rebase?: string | null // a rebase review (DEV-14231): what to read and check instead (src/rebase.ts rebaseBriefPart)
@@ -214,7 +229,7 @@ export function reviewBrief(o: {
       : "",
     o.rebase ? testsPart(o.tests) : `Check it against the issue: does it do what was asked, is it correct, does it break anything, is it tested? ${testsPart(o.tests)}`,
     o.last
-      ? `This is review ${o.round} of ${ROUNDS}. The last review asked for:\n\n${o.last.findings}\n\nThe worker answered:\n\n${o.last.answer}\n\nCheck those were fixed, or soundly declined; raise anything new only if it matters.`
+      ? `This is review ${o.round} of ${o.rounds}. The last review asked for:\n\n${o.last.findings}\n\nThe worker answered:\n\n${o.last.answer}\n\nCheck those were fixed, or soundly declined; raise anything new only if it matters.`
       : "",
     "End with your verdict as your final message. Its first line is exactly one of:\nVERDICT: approve\nVERDICT: changes\nFor changes, then the findings as a short list, most important first: what's wrong, where (file:line), and why it matters. Leave out nits and style. For approve, a few lines on what you checked, then any finding that doesn't block it but deserves a follow-up: it goes to the worker as a note.",
   ]

@@ -22,7 +22,7 @@ import { andList, cantMove, hisReview, inLoop, inOrder, milestoneRows, milestone
 import { enqueue } from "./requests"
 import { keeperWrites } from "./keeper"
 import { onWrite, parseResume, type Choice } from "./resurrect"
-import { cantReview, stagesOf } from "./review"
+import { cantReview, DEFAULT_ROUNDS, stagesOf } from "./review"
 import type { Store } from "./store"
 import { todoDoneText, todoWaiters, type Todo } from "./todos"
 import * as worktrees from "./worktrees"
@@ -157,7 +157,8 @@ export class Actions {
       if (!u || u.commits) return null
     }
     try {
-      return verdictMark(await this.store.thread(issue.id))?.verdict === "changes" ? "the reviewer asked for changes" : null
+      // Only its verdict is read, not its rounds: any will do.
+      return verdictMark(await this.store.thread(issue.id), DEFAULT_ROUNDS)?.verdict === "changes" ? "the reviewer asked for changes" : null
     } catch (err) {
       return `its review couldn't be read (${(err as Error).message})`
     }

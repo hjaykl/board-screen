@@ -1,11 +1,11 @@
 // Agent review: the verdict, where it sends the issue, and the runner's rounds (Rex, git and the
 // board faked: no network, no panes).
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { mkdtempSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { needsYou, type Issue } from "../src/model"
-import { approvalNoteForWorker, askedNote, cantReview, findingsForWorker, next, parseVerdict, reviewBrief, stageAfter, stagesOf, verdictText } from "../src/review"
+import { approvalNoteForWorker, askedNote, cantReview, DEFAULT_ROUNDS, findingsForWorker, next, parseVerdict, reviewBrief, roundsFor, roundsOf, stageAfter, stagesOf, verdictText } from "../src/review"
 import { FakeStore, issue as make, project, reply, task, type Labels } from "./fakes"
 
 test("a verdict is its VERDICT line; the rest are its findings", () => {
@@ -16,14 +16,31 @@ test("a verdict is its VERDICT line; the rest are its findings", () => {
   expect(parseVerdict("VERDICT: maybe\nhmm").verdict).toBe("unclear")
 })
 
-test("changes go to the worker for one more round, then to Jacob; approval goes to Jacob", () => {
+test("changes go to the worker until the project's last round, then to Jacob; approval goes to Jacob", () => {
   const changes = { verdict: "changes" as const, findings: "- x" }
-  expect(next(changes, 1, true)).toBe("worker")
-  expect(next(changes, 2, true)).toBe("you")
-  expect(next(changes, 1, false)).toBe("you") // no worker to send them to
-  expect(next({ verdict: "approve", findings: "" }, 1, true)).toBe("you")
-  expect(next({ verdict: "unclear", findings: "?" }, 1, true)).toBe("you")
-  expect(verdictText(changes, 2, "you")).toContain("no agreement after 2 reviews")
+  expect(next(changes, 1, 4, true)).toBe("worker")
+  expect(next(changes, 3, 4, true)).toBe("worker")
+  expect(next(changes, 4, 4, true)).toBe("you")
+  expect(next(changes, 1, 2, true)).toBe("worker") // review.rounds=2: the old rule
+  expect(next(changes, 2, 2, true)).toBe("you")
+  expect(next(changes, 1, 1, true)).toBe("you") // one round: the first changes are Jacob's
+  expect(next(changes, 1, 4, false)).toBe("you") // no worker to send them to
+  expect(next({ verdict: "approve", findings: "" }, 1, 4, true)).toBe("you")
+  expect(next({ verdict: "unclear", findings: "?" }, 1, 4, true)).toBe("you")
+  expect(verdictText(changes, 4, 4, "you")).toContain("no agreement after 4 reviews")
+  expect(verdictText(changes, 2, 2, "you")).toContain("no agreement after 2 reviews")
+  expect(verdictText(changes, 2, 4, "you")).not.toContain("no agreement") // Jacob's because no worker ran
+})
+
+test("a project's review rounds (DEV-15154): a whole number of at least 1, else 4, the invalid said", () => {
+  expect(DEFAULT_ROUNDS).toBe(4)
+  expect(roundsOf(null)).toEqual({ rounds: 4, invalid: false })
+  expect(roundsOf(" ")).toEqual({ rounds: 4, invalid: false })
+  expect(roundsOf("2")).toEqual({ rounds: 2, invalid: false })
+  expect(roundsOf(" 6 ")).toEqual({ rounds: 6, invalid: false })
+  expect(roundsOf("1")).toEqual({ rounds: 1, invalid: false })
+  for (const bad of ["0", "-1", "2.5", "lots", "on"]) expect(roundsOf(bad)).toEqual({ rounds: 4, invalid: true })
+  expect(roundsFor((k) => (k === "review.rounds" ? "3" : null))).toBe(3)
 })
 
 test("a project's stages: agent and you on unless off, prs off unless on; off ones are skipped", () => {
@@ -53,27 +70,27 @@ const issue = (extra: Partial<Issue> = {}) => make("9", { title: "Do the thing",
 
 test("the reviewer's brief has the issue and Jacob's words, not the worker's replies", () => {
   const replies = [reply("1", "Use the runner."), reply("2", "Done, it's great.", { author: "claude" })]
-  const b = reviewBrief({ issue: issue(), replies, branch: "issue-9", base: "main", round: 1 })
+  const b = reviewBrief({ issue: issue(), replies, branch: "issue-9", base: "main", round: 1, rounds: 4 })
   expect(b).toContain("Details")
   expect(b).toContain("Use the runner.")
   expect(b).not.toContain("it's great")
   expect(b).toContain("git diff main...HEAD")
   expect(b).toContain("VERDICT: approve")
-  const b2 = reviewBrief({ issue: issue(), replies, branch: "issue-9", base: "main", round: 2, last: { findings: "- fix a", answer: "fixed a" } })
-  expect(b2).toContain("review 2 of 2")
+  const b2 = reviewBrief({ issue: issue(), replies, branch: "issue-9", base: "main", round: 2, rounds: 4, last: { findings: "- fix a", answer: "fixed a" } })
+  expect(b2).toContain("review 2 of 4")
   expect(b2).toContain("fixed a")
 })
 
 test("with pull requests on, the reviewer is told the rule, and a break of it is a finding (DEV-12676)", () => {
-  const b = reviewBrief({ issue: issue(), replies: [], branch: "issue-9", base: "main", round: 1, private: { keys: ["DEV"], linear: "ENG-482" } })
+  const b = reviewBrief({ issue: issue(), replies: [], branch: "issue-9", base: "main", round: 1, rounds: 4, private: { keys: ["DEV"], linear: "ENG-482" } })
   expect(b).toStartWith(`You're reviewing: ${issue().title} (Linear ENG-482)`)
   expect(b).not.toContain(issue().key)
   expect(b).toContain("Never write the board, its keys (DEV-…)")
   expect(b).toContain("A commit message (`git log main..HEAD`) or a line the diff adds that names the board, its keys, its name or its links is a finding")
-  expect(reviewBrief({ issue: issue(), replies: [], branch: "issue-9", base: "main", round: 1 })).not.toContain("Never write the board")
+  expect(reviewBrief({ issue: issue(), replies: [], branch: "issue-9", base: "main", round: 1, rounds: 4 })).not.toContain("Never write the board")
   // the findings ask for commits: the rule again
-  expect(findingsForWorker("pi", 1, "- x", "/x/bin/issue", { keys: ["DEV"], linear: null })).toContain("Never write the board")
-  expect(findingsForWorker("pi", 1, "- x", "/x/bin/issue")).not.toContain("Never write the board")
+  expect(findingsForWorker("pi", 1, 4, "- x", "/x/bin/issue", { keys: ["DEV"], linear: null })).toContain("Never write the board")
+  expect(findingsForWorker("pi", 1, 4, "- x", "/x/bin/issue")).not.toContain("Never write the board")
 })
 
 test("an issue a reviewer has isn't Jacob's review yet", () => {
@@ -256,10 +273,11 @@ test("what can be reviewed: work In Progress or In Review", () => {
   expect(on("progress", null)).toContain("isn't a git repo")
 })
 
-test("a hand-off starts the review; changes go to the worker; its next hand-off is review 2; then it's Jacob's", async () => {
+test("a hand-off starts the review; changes go to the worker; its next hand-off is review 2; with review.rounds=2, then it's Jacob's", async () => {
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")
   const { dir, store, config } = setup()
+  store.settings({ "review.rounds": "2" }) // the old rule, before DEV-15154 made it the project's
   const runner = new Runner(store, config, dir, undefined, rex)
   store.relabel("9", { "turn.at": new Date().toISOString() })
 
@@ -308,6 +326,7 @@ test("a hand-off starts the review; changes go to the worker; its next hand-off 
   expect(calls.spawn).toHaveLength(2)
   expect(calls.spawn[1].brief).toContain("Fixed src/a.ts.")
   expect(calls.spawn[1].brief).toContain("src/a.ts:1 wrong")
+  expect(calls.spawn[1].brief).toContain("This is review 2 of 2.")
   expect(store.dev9).toMatchObject({ review: "agent", "review.round": "2", status: "review" })
   expect(store.dev9["review.fix"]).toBeUndefined()
   expect(store.dev9.waiting).toBeUndefined()
@@ -322,6 +341,56 @@ test("a hand-off starts the review; changes go to the worker; its next hand-off 
   expect(store.dev9).toMatchObject({ review: "you", status: "review", waiting: "you" })
   expect(store.posted.at(-1)!.text).toContain("no agreement after 2 reviews")
 })
+
+// DEV-15154: the project's review.rounds, 4 unless set; an invalid value is said and the 4 holds.
+async function throughRounds(settings: Labels, rounds: number) {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  const { dir, store, config } = setup()
+  store.settings(settings)
+  const runner = new Runner(store, config, dir, undefined, rex)
+  store.relabel("9", { "turn.at": new Date().toISOString() })
+  const worker = { block_id: "block:w", session_id: "s", state: "working", agent: "claude" }
+  for (let k = 1; k <= rounds; k++) {
+    rows = [worker]
+    enqueue({ kind: "ready", issue: "", block: "block:w", text: `Hand-off ${k}.`, id: `h${k}` }, dir)
+    await runner.tick()
+    expect(calls.spawn).toHaveLength(k)
+    expect(store.dev9).toMatchObject({ review: "agent", "review.round": String(k), status: "review" })
+    if (k > 1) expect(calls.spawn[k - 1].brief).toContain(`This is review ${k} of ${rounds}.`)
+    const sends = calls.send.length
+    rows = [worker, { block_id: `block:rev${k}`, session_id: "s", state: "done", since: later(), agent: "pi" }]
+    answers[`block:rev${k}`] = `VERDICT: changes\n- wrong ${k}`
+    await runner.tick()
+    if (k < rounds) {
+      await until(() => calls.send.length > sends)
+      expect(store.posted.at(-1)!.text).toContain("sent to the worker")
+      expect(calls.send.at(-1).text).toContain(`review ${k} of ${rounds}`)
+      expect(store.dev9).toMatchObject({ status: "progress", "review.fix": "1" })
+    } else {
+      await until(() => store.dev9.review === "you")
+      expect(calls.send).toHaveLength(sends)
+      expect(store.dev9).toMatchObject({ review: "you", status: "review", waiting: "you" })
+      expect(store.posted.at(-1)!.text).toContain(`no agreement after ${rounds} reviews, so it's yours`)
+    }
+  }
+}
+
+test("with review.rounds unset, changes go back to the worker for 4 reviews before they're Jacob's (DEV-15154)", async () => {
+  await throughRounds({}, 4)
+}, 20_000)
+
+test("a review.rounds that isn't a whole number of at least 1 is said in the runner's tab and 4 holds (DEV-15154)", async () => {
+  const log = spyOn(console, "log")
+  try {
+    await throughRounds({ "review.rounds": "0" }, 4)
+    const said = log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("review.rounds"))
+    expect(said).toHaveLength(1) // once, not at every look
+    expect(said[0]).toContain(`screen's review.rounds "0" isn't a whole number of at least 1: 4 reviews instead`)
+  } finally {
+    log.mockRestore()
+  }
+}, 20_000)
 
 // ---- per-project stages (DEV-180)
 
@@ -786,7 +855,7 @@ test("findings go to a running worker with no room; its next hand-off waits, the
   await runner.tick()
   await runner.started()
   expect(calls.spawn.map((o) => o.label)).toEqual(["DEV-9 review"])
-  expect(calls.spawn[0].brief).toContain("review 2 of 2")
+  expect(calls.spawn[0].brief).toContain("review 2 of 4")
   expect(calls.spawn[0].brief).toContain("src/a.ts:1 wrong")
   expect(calls.spawn[0].brief).toContain("Fixed src/a.ts.")
   expect(store.dev9).toMatchObject({ "review.round": "2", "review.block": "block:rev1" })

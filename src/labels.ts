@@ -174,6 +174,9 @@ export const DUE = "due" as const
 export const KIND = "kind" as const
 export const REVIEW_AGENT = "review.agent" as const
 export const REVIEW_YOU = "review.you" as const
+/** How many agent reviews run before changes requested go to Jacob (DEV-15154, src/review.ts
+ *  roundsOf): a whole number, at least 1; 4 when unset or not one. */
+export const REVIEW_ROUNDS = "review.rounds" as const
 /** Pull requests on or off (DEV-12608): where approved work goes, local main or a pull request. */
 export const PRS = "prs" as const
 /** `prs`'s name before DEV-12608 (the team stage), read as `prs` for one release so nothing in flight

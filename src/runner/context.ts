@@ -20,14 +20,14 @@ import { leakRules, type LeakRules, type Private } from "../leak"
 import { Linear } from "../linear"
 import { repoOf, type Issue, type Status } from "../model"
 import { stateDir, type Request } from "../requests"
-import { stagesOf, type Stages } from "../review"
+import { roundsOf, stagesOf, type Stages } from "../review"
 import type { Opened } from "./messages"
 import { passedEnv } from "../start"
 import { issueCommand, repoRefusedText, type RepoRefused } from "../starting"
 import type { Store } from "../store"
 import { forGood, persist, WAITS, whyOf } from "../writes"
 import * as worktrees from "../worktrees"
-import { APPROVAL, APPROVED, APPROVED_AT, AUTHOR, KIND, KINDS, LINEAR, REPO, REVIEW, REX_BLOCK, STATUS, WAITING, WAITING_AT, type Label } from "../labels"
+import { APPROVAL, APPROVED, APPROVED_AT, AUTHOR, KIND, KINDS, LINEAR, REPO, REVIEW, REVIEW_ROUNDS, REX_BLOCK, STATUS, WAITING, WAITING_AT, type Label } from "../labels"
 
 /** Everything the runner asks Rex, swappable in tests (which pass fakes here rather than mocking
  *  src/agents.ts for the whole test process). `pane`: its own pane ($REX_BLOCK), whose closing
@@ -132,6 +132,7 @@ export class Ctx {
   linearLook: Promise<void> | null = null // the look in Linear under way (src/runner/linear.ts)
   linearNext: number | null = null // no look in Linear before then (ms)
   linearDown: string | null = null // why the last look couldn't reach Linear, said once until one works
+  roundsIgnored = new Set<string>() // project:value of review.rounds values not a whole number ≥ 1, logged once each (roundsFor)
 
   // ---- what went wrong, for the heartbeat
   error: string | null = null
@@ -247,6 +248,19 @@ export class Ctx {
 
   /** The project's review stages (its root's labels; a sub-issue with no project, its parent's). */
   stagesFor = (issue: Issue): Stages => stagesOf((k) => this.store.projectLabel(this.projectOf(issue), k))
+  /** The project's review rounds (`review.rounds`, DEV-15154; a sub-issue's, its parent's project's):
+   *  how many agent reviews run before changes go to Jacob. A value that isn't a whole number of at
+   *  least 1 is ignored for the default and said once in the runner's tab, never an error. */
+  roundsFor = (issue: Issue): number => {
+    const project = this.projectOf(issue)
+    const v = this.store.projectLabel(project, REVIEW_ROUNDS)
+    const { rounds, invalid } = roundsOf(v)
+    if (invalid && !this.roundsIgnored.has(`${project}:${v}`)) {
+      this.roundsIgnored.add(`${project}:${v}`)
+      this.log(`${project}'s review.rounds "${v}" isn't a whole number of at least 1: ${rounds} reviews instead`)
+    }
+    return rounds
+  }
 
   /** Whether the board stays private in the issue's work: its project has pull requests on
    *  (DEV-12676), or its repo is a team's (`private: true` in the config, DEV-12806: by the folder it works in, so an issue with no repo

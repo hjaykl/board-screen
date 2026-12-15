@@ -94,8 +94,8 @@ A project's view is its board under the project's head: its description and bran
    for Jacob. What he writes in the thread goes to the board, and the runner delivers it to the
    agent.
 4. The agent finishes with `bin/issue ready "what changed"`. The runner moves the issue to In
-   Review and starts the reviewer, which sends findings back to the worker once, then hands the
-   issue to Jacob.
+   Review and starts the reviewer, which sends findings back to the worker for up to the project's
+   `review.rounds` reviews (4 unless set), then hands the issue to Jacob.
 5. Jacob reads the diff (`gd`), asks (`i`), requests changes (`x`) or approves (`a`). Approving
    lands it: rebase, tests, fast-forward `main`, push if the project says so, then Done, which
    closes the agent's tab and removes its worktree.

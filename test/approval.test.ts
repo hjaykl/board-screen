@@ -241,7 +241,7 @@ test("an approval Jacob takes back while its landing waits behind another in the
 }, GIT_TIMEOUT)
 
 test("changes the worker then fixes keep the approval; changes after the last round, or no verdict, end it", async () => {
-  const b = board()
+  const b = board({ "review.rounds": "2" }) // the last round sooner than the default 4 (DEV-15154)
   await b.approve()
   resolve()
   await b.handOff()

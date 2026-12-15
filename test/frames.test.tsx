@@ -722,7 +722,11 @@ test("an In Review card says ● you alone: the reviewer's verdict is on Home an
   expect(await frame(200, 16, ["b"], withThread([HANDOFF, CHANGES, last]))).not.toContain("✕ pi")
   expect(await frame(60, 20, ["b"], withThread([HANDOFF, CHANGES, last]))).toMatch(/Empty states\s+● you\s*$/m)
   // In review with nothing else to say, the verdict is the one mark.
-  expect(await frame(120, 16, ["b"], withThread([HANDOFF, last], { project: "screen", status: "review" }))).toMatch(/DEV-4\s+✕ pi 2\/2/)
+  // Its round is out of the project's review.rounds (DEV-15154): 4 unless set.
+  expect(await frame(120, 16, ["b"], withThread([HANDOFF, last], { project: "screen", status: "review" }))).toMatch(/DEV-4\s+✕ pi 2\/4/)
+  const two = withThread([HANDOFF, last], { project: "screen", status: "review" })
+  two.store.relabel("1", { "review.rounds": "2" })
+  expect(await frame(120, 16, ["b"], two)).toMatch(/DEV-4\s+✕ pi 2\/2/)
   // Handed off again since: the old verdict says nothing, so the card is there with no mark.
   const stale = await frame(120, 16, ["b"], withThread([HANDOFF, CHANGES, ["42", "Fixed.", { author: "claude", kind: "summary" }]], { project: "screen", status: "review" }))
   expect(stale).toMatch(/Empty states/)

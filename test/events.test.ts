@@ -39,16 +39,18 @@ test("verdicts: approved, changes sent to the worker or to Jacob, no clear verdi
   const items = threadItems([
     r("**Approved** (review 2)\n\nLooks right.", { author: "claude", kind: "review", verdict: "approve", round: "2" }),
     r("**Changes requested** (review 1 of 2): sent to the worker\n\n- a bug", { author: "claude", kind: "review", verdict: "changes", round: "1" }),
-    r("**Changes requested** (review 2 of 2)\n\n- still", { author: "claude", kind: "review", verdict: "changes", round: "2", to: "you" }),
+    r("**Changes requested** (review 2): no agreement after 2 reviews, so it's yours\n\n- still", { author: "claude", kind: "review", verdict: "changes", round: "2", to: "you" }),
+    r("**Changes requested** (review 2)\n\n- again", { author: "claude", kind: "review", verdict: "changes", round: "2", to: "you" }),
     r("**No clear verdict** (review 1)\n\nhm", { author: "claude", kind: "review", verdict: "unclear", round: "1" }),
   ])
   expect(items.map((it) => (it.type === "event" ? it.line : ""))).toEqual([
     "claude approved (review 2)",
     "claude asked for changes (review 1) · sent to the worker",
     "claude asked for changes (review 2) · no agreement after 2 reviews: yours",
+    "claude asked for changes (review 2) · yours", // its project's rounds were more (DEV-15154): its own text says
     "claude gave no clear verdict (review 1)",
   ])
-  expect(items.map((it) => (it.type === "event" ? it.fold?.text : ""))).toEqual(["Looks right.", "- a bug", "- still", "hm"])
+  expect(items.map((it) => (it.type === "event" ? it.fold?.text : ""))).toEqual(["Looks right.", "- a bug", "- still", "- again", "hm"])
 })
 
 test("the card's verdict: the latest, its round past the first, none once handed off again", () => {
@@ -56,11 +58,12 @@ test("the card's verdict: the latest, its round past the first, none once handed
   const v1 = r("x", { author: "pi", kind: "review", verdict: "changes", round: "1" })
   const v2 = r("x", { author: "pi", kind: "review", verdict: "changes", round: "2" })
   const ok = r("x", { author: "pi", kind: "review", verdict: "approve", round: "1" })
-  expect(verdictMark([sum, ok])).toEqual({ s: "✓ pi", verdict: "approve" })
-  expect(verdictMark([sum, v1])).toEqual({ s: "✕ pi", verdict: "changes" })
-  expect(verdictMark([sum, v1, sum, v2])).toEqual({ s: "✕ pi 2/2", verdict: "changes" })
-  expect(verdictMark([sum, v1, r("fixed", { author: "claude", kind: "summary" })])).toBeNull()
-  expect(verdictMark([sum])).toBeNull()
+  expect(verdictMark([sum, ok], 4)).toEqual({ s: "✓ pi", verdict: "approve" })
+  expect(verdictMark([sum, v1], 4)).toEqual({ s: "✕ pi", verdict: "changes" })
+  expect(verdictMark([sum, v1, sum, v2], 4)).toEqual({ s: "✕ pi 2/4", verdict: "changes" }) // of the project's review.rounds (DEV-15154)
+  expect(verdictMark([sum, v1, sum, v2], 2)).toEqual({ s: "✕ pi 2/2", verdict: "changes" })
+  expect(verdictMark([sum, v1, r("fixed", { author: "claude", kind: "summary" })], 4)).toBeNull()
+  expect(verdictMark([sum], 4)).toBeNull()
 })
 
 test("an event's time: the clock today, the day before that", () => {

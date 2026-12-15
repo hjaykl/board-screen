@@ -615,6 +615,26 @@ test("an In Review card shows the reviewer's verdict beside ● you: ✓ pi, ✕
 })
 
 // DEV-10 has three sub-issues (one done) and a canceled one; DEV-30 is in the backlog with one in Todo.
+test("an approval standing through a fix shows on the card and in the thread, until it's gone (DEV-10841)", async () => {
+  const at = new Date().toISOString()
+  const fixing = { project: "screen", status: "progress", agent: "claude", approved: "jacob", "approved.at": at }
+  expect(await frame(120, 16, ["b"], withThread([HANDOFF, APPROVE], fixing))).toMatch(/DEV-4\s+◇ claude ✓ you/)
+  // Beside the reviewer's verdict, while the landing waits for the worker's turn to end.
+  const passed = { ...fixing, status: "review", review: "handoff" }
+  expect(await frame(160, 16, ["b"], withThread([HANDOFF, APPROVE], passed))).toMatch(/DEV-4\s+◌ to merge ✓ pi 2\/2 ✓ you/)
+  // The narrow list has room for the mark alone; the verdict leaves none, and nothing is squeezed.
+  expect(await frame(60, 20, ["b"], withThread([HANDOFF, APPROVE], fixing))).toMatch(/DEV-4 Empty states\s+◇ claude ✓ you/)
+  expect(await frame(60, 20, ["b"], withThread([HANDOFF, APPROVE], passed))).toMatch(/DEV-4 Empty states\s+◌ to merge ✓ pi 2\S*\s*\n/)
+  // The thread says it on its state line.
+  for (const width of [80, 120]) {
+    const thread = await frame(width, 30, ["j", "return"], withThread([HANDOFF, APPROVE], { ...fixing, waiting: "you" }))
+    console.log(thread)
+    expect(thread).toMatch(/● your turn · ✓ your approval stands \(\d\d:\d\d\)/)
+  }
+  const { approved: _, "approved.at": __, ...without } = fixing
+  expect(await frame(120, 16, ["b"], withThread([HANDOFF, APPROVE], without))).not.toContain("✓ you")
+})
+
 function withSubs(extra: Record<string, Record<string, string>> = {}) {
   const made = filled()
   const roots = (made.store as any).roots as Map<string, MessageView>

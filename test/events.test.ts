@@ -39,6 +39,12 @@ test("a landing says who let it land: the reviewer, or nobody; already on main",
   expect(lines([r("**Approved and merged**: issue-4 rebased onto main", { author: "runner", kind: "merged" })])).toEqual(["✓ Approved and merged: issue-4 rebased onto main"])
 })
 
+test("a landing on an approval from before a fix says it stood, on a line of its own (DEV-10841)", () => {
+  const at = new Date().toISOString()
+  const landed = r("…", landedLabels({ base: "main", from: "a", to: "b", was: "c", commits: 2, test: null, pushed: false, already: false }, "jacob", at))
+  expect(lines([r("Approved.", { kind: "approval", by: "jacob" }), landed])).toEqual(["✓ you approved", `✓ your approval (${clock(at)}) stands · merged into main (2 commits)`])
+})
+
 test("verdicts: approved, changes sent to the worker or to Jacob, no clear verdict; findings folded", () => {
   const items = threadItems([
     r("**Approved** (review 2)\n\nLooks right.", { author: "claude", kind: "review", verdict: "approve", round: "2" }),

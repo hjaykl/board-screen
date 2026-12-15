@@ -84,6 +84,8 @@ export function Thread(p: {
           : issue.agent
             ? { s: `◇ ${issue.agent} · not running`, c: t.dim }
             : { s: "no agent · A assigns one", c: t.dim }
+  // Jacob's approval, standing through a fix (src/approval.ts): a landing under way says enough.
+  const approved = issue.approved && !issue.merging && (issue.status === "progress" || issue.status === "review") ? ` · ✓ your approval stands (${clock(issue.approved)})` : ""
   const typing = p.mode === "insert"
   const long = typing ? lengthNote(p.length) : null
   return (
@@ -91,6 +93,7 @@ export function Thread(p: {
       <text flexShrink={0} selectable={false}>
         <span fg={t.dim}>{`${statusName(issue.status)} · ${issue.project ?? (issue.parent ? p.byId.get(issue.parent)?.project : null) ?? "no project"} · ${p.diff ? `${p.diff} · ` : ""}`}</span>
         <span fg={state.c}>{state.s}</span>
+        {approved ? <span fg={t.dim}>{approved}</span> : null}
       </text>
       <Relations relations={p.relations} at={p.relAt} byId={p.byId} store={p.store} width={p.width} />
       <box height={1} flexShrink={0} />

@@ -15,7 +15,8 @@
 // On the issue, while it lasts:
 //   review         the stage, who has it: agent (a reviewer), you (Jacob), team;
 //                  handoff: cleared to land, once the worker's turn (its reply) ends; review.by
-//                  who cleared it (agent: the reviewer approved, your review off; none: no stage on)
+//                  who cleared it (agent: the reviewer approved, your review off; none: no stage on;
+//                  jacob: his approval from before a fix the reviewer passed, src/approval.ts)
 //   review.block   the reviewer's pane; review.at when its review started (its turn)
 //   review.round   which review this is, from 1
 //   review.fix     the worker is answering a review's findings: its next hand-off is the next round
@@ -122,6 +123,7 @@ export function reviewBrief(o: {
   base: string
   round: number
   last?: { findings: string; answer: string } | null
+  fixOf?: string | null // Jacob approved it, but it didn't merge, for this reason: this is the fix (src/approval.ts)
 }): string {
   const said = o.replies.filter((r) => !r.agent && r.kind !== "review" && r.kind !== "approval")
   return [
@@ -130,6 +132,9 @@ export function reviewBrief(o: {
     o.issue.body ? `The issue:\n\n${o.issue.body}` : "",
     said.length ? "What Jacob said about it in its thread:\n\n" + said.map((r) => r.text).join("\n\n") : "",
     `The work is on branch ${o.branch}, checked out in this folder. Its changes: \`git diff ${o.base}...HEAD\` (${o.base} is where it started), plus anything uncommitted (\`git status\`).`,
+    o.fixOf
+      ? `Jacob already approved this work, but it didn't merge: ${o.fixOf}. The worker has fixed that, and your approval merges it without Jacob looking again. So check the fix above all: that it solved the problem, and that resolving it lost or changed nothing of what was approved, or of what is on ${o.base}.`
+      : "",
     "Check it against the issue: does it do what was asked, is it correct, does it break anything, is it tested? Run the project's tests and checks (its README or package scripts say how).",
     o.last
       ? `This is review ${o.round} of ${ROUNDS}. The last review asked for:\n\n${o.last.findings}\n\nThe worker answered:\n\n${o.last.answer}\n\nCheck those were fixed, or soundly declined; raise anything new only if it matters.`

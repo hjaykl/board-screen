@@ -43,7 +43,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **Worktrees** | `src/worktrees.ts`, `src/git.ts` | An issue's git worktree on `issue-<n>`: made, reused, removed; its diff's size. |
 | **Hooks** | `src/hooks.ts`, `.board/worktree-setup` | A repo's own setup, run in a new worktree before the agent starts. |
 | **Review** | `src/review.ts` | The reviewer's brief, reading its verdict, the stages (agent, you, team) and where a verdict sends the issue (pure). |
-| **Landing** | `src/land.ts`, `src/notes.ts` | An approved branch: rebase, tests, fast-forward `main`, push. One at a time per repo. `notes.ts` is what the thread says about it. |
+| **Landing** | `src/land.ts`, `src/notes.ts`, `src/approval.ts` | An approved branch: rebase, tests, fast-forward `main`, push. One at a time per repo. `notes.ts` is what the thread says about it; `approval.ts` is when Jacob's approval stands through a fix (pure). |
 | **Turns, stuck, resurrect** | `src/turns.ts`, `src/stuck.ts`, `src/resurrect.ts` | When a turn starts and ends; when an agent counts as stuck; how a stopped agent's conversation is resumed (all pure). |
 | **Events** | `src/events.ts`, `src/thread.ts` | A thread's event lines (approval, verdict, landing, hand-off) for the screen, and the thread as Markdown for `issue thread` (pure). |
 | **Supervisor** | `src/supervise.ts`, `src/start.ts` | `start.ts` opens the runner's tab, stops and restarts it; the tab runs the runner under `supervise.ts`, which starts it again after a crash, with back-off, and gives up after three. |
@@ -51,7 +51,7 @@ Three rules hold the design together, and most bugs so far were one of them bend
 | **`issue`** | `bin/issue`, `src/issue-main.ts`, `src/issue-args.ts` | The agents' only way to the board: `ready`, `thread`, `new`, `follow-up`; and `runner start|restart`. It holds no board secret: it queues a request and waits for the answer. |
 
 Pure modules decide and impure ones do: `model`, `starting`, `stuck`, `turns`, `review`, `events`,
-`resurrect`, `thread`, `notes` and `issue-args` take facts and return answers or text, and carry
+`resurrect`, `thread`, `notes`, `approval` and `issue-args` take facts and return answers or text, and carry
 most of the tests. New rules belong there, with the runner only calling them.
 
 ## A request's path
@@ -161,7 +161,7 @@ runner's imports to keep it true. So:
 
 ## Tests
 
-`bun test` (23 files) runs with no network, no Rex and none of your folders: `test/preload.ts`
+`bun test` (25 files) runs with no network, no Rex and none of your folders: `test/preload.ts`
 (loaded by `bunfig.toml`) points state, config, history, worktrees and the board's address at a
 temporary folder and puts fake `rex` and `hunk-open` on the PATH that fail loudly. `src/guard.ts`
 makes a default path throw under test, so a test that forgets to pass a folder fails rather than
@@ -172,6 +172,7 @@ writing to the live queue.
 | `model`, `field`, `events`, `stuck`, `starting`, `resurrect`, `markdown` | the pure modules, directly |
 | `runner.test.ts` | turns, the queue, the lock, picking a Rex session |
 | `review.test.ts`, `hooks.test.ts`, `done.test.ts`, `issue.test.ts` | the runner end to end over a fake store and fake Rex (`RunnerDeps`): reviews; worktree setup; Done and clear-up; `issue thread|new` |
+| `approval.test.ts` | an approval standing through a fix, the runner end to end with real git |
 | `land.test.ts`, `worktrees.test.ts` | landing and worktrees, with real git in temporary repos |
 | `start.test.ts`, `supervise.test.ts`, `update.test.ts` | starting the runner, the supervisor, self-update (real processes from `test/fixtures/`) |
 | `frames.test.tsx`, `field-frames.test.tsx`, `refused-frames.test.tsx`, `copy.test.tsx` | what the screen draws, as text frames; what it keeps when the board refuses a write; copying |

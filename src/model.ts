@@ -39,6 +39,7 @@ export type Issue = {
   back: boolean // Done, and its agent was brought back by Jacob writing to it (label back, DEV-828): its replies still need him
   review: string | null // its review stage (label review): agent (a reviewer has it), you, or team; handoff: cleared to land, once its agent's turn ends
   merging: boolean // approved, and the runner is landing it (label merge)
+  approved: string | null // when Jacob approved it, while that stands (labels approved, approved.at; src/approval.ts)
   stuck: Stuck | null // its agent stopped making progress, and why (labels stuck, stuck.at, stuck.msg; src/stuck.ts)
   turnAt: string | null // when its agent's open turn started (label turn.at)
   needs: string[] // the task IDs its task waits for (blocked by), done or not
@@ -94,6 +95,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     back: !!l.back,
     review: l.review ?? null,
     merging: !!l.merge,
+    approved: l.approved ? (l["approved.at"] ?? m.createdAt) : null,
     stuck: asKind(l.stuck ?? null) ? { kind: asKind(l.stuck!)!, at: l["stuck.at"] ?? m.createdAt, msg: l["stuck.msg"] ?? null } : null,
     turnAt: l["turn.at"] ?? null,
     needs: m.task.needs ?? [],

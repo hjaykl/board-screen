@@ -7,6 +7,7 @@
 import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { APPROVED } from "./approval"
 import { focus, listAgents, steps, type AgentRow, type Step } from "./agents"
 import { git } from "./git"
 import { andList, cantMove, parentBranch, sessionName, type Issue, type Status } from "./model"
@@ -300,11 +301,14 @@ export class Watcher {
     return startNote(issue, { blockers, hasAgent: this.hasAgent(issue), busy, max: maxAgents(this.store.projectLabel(g, "agents")), group: g }, moved)
   }
 
-  /** Asks the reviewer to review the issue now (the runner starts it): a first review. */
+  /** Asks the reviewer to review the issue now (the runner starts it): a first review. Its verdict
+   *  is Jacob's, so an approval of his that stood through a fix doesn't any more (src/approval.ts),
+   *  even when a reviewer is already on it. */
   review(issue: Issue, cwd: string): boolean {
     const block = this.store.labelOf(issue.id, "review.block")
+    if (issue.approved) void this.store.label(issue.id, {}, APPROVED)
     if (block && this.rows.has(block)) {
-      this.local = `${issue.key} is already being reviewed`
+      this.local = `${issue.key} is already being reviewed${issue.approved ? ": your approval no longer stands, so it comes to you after" : ""}`
       this.changed()
       return false
     }
@@ -332,7 +336,7 @@ export class Watcher {
     return why.length ? { question: `${why.join(", and ")}: Done anyway?`, drop } : null
   }
 
-  /** Moves an issue to a status. Into done, the runner completes its task (what needs it turns
+  /** Moves an issue to a status, which takes back an approval of Jacob's standing through a fix. Into done, the runner completes its task (what needs it turns
    *  ready) and clears up after its agent: its tab closes and its worktree goes (the branch stays).
    *  `drop` are needs Jacob said to drop: they go first, and the thread says which. Out of done it
    *  can't: the screen says so. `cwd` is the issue's repo. */
@@ -351,7 +355,8 @@ export class Watcher {
       await this.store.reply(issue.id, `Moved to Done while it still waited on ${them}: ${drop.length === 1 ? "that need was" : "those needs were"} dropped, so its task completes.`)
     }
     // Into Todo it may start (the runner's start rule): a start that failed before is tried again.
-    await this.store.label(issue.id, { status }, status === "done" ? ["waiting", "waiting.at", "review", "review.fix"] : status === "todo" ? ["start"] : [])
+    const unset = status === "done" ? ["waiting", "waiting.at", "review", "review.fix"] : status === "todo" ? ["start"] : []
+    await this.store.label(issue.id, { status }, [...unset, ...(issue.approved ? APPROVED : [])])
     const leftover = this.blockOf(issue) || this.store.labelOf(issue.id, "branch") || this.store.labelOf(issue.id, "review.block")
     if (status === "done" && leftover) enqueue({ kind: "clearUp", issue: issue.id, cwd })
   }
@@ -360,7 +365,8 @@ export class Watcher {
    *  `agentText` when given: his words plus what his @mentions refer to). Writing during his review
    *  is a question: the issue stays In Review, waiting for him (DEV-830); requestChanges() is what
    *  sends it back. Writing to a Done issue brings its agent back (DEV-828): "revived". When the
-   *  board doesn't take it, "failed": the agent isn't told and nothing changes. `cwd` is the issue's
+   *  board doesn't take it, "failed": the agent isn't told and nothing changes. Whatever he writes
+   *  takes back an approval of his standing through a fix (src/approval.ts). `cwd` is the issue's
    *  repo. */
   async message(issue: Issue, text: string, agentText = text, cwd?: string): Promise<Written> {
     return this.write(issue, text, hisReview(issue) ? questionForWorker(agentText) : agentText, false, cwd)
@@ -379,8 +385,9 @@ export class Watcher {
     // something that isn't there would answer nobody. The store's error says why.
     if (!m) return "failed"
     const block = this.blockOf(issue)
-    if (changes) await this.store.label(issue.id, { status: "progress" }, ["review", "review.fix", "waiting", "waiting.at"])
-    else if (issue.waitingYou) await this.store.label(issue.id, {}, ["waiting", "waiting.at"])
+    const back = issue.approved ? APPROVED : []
+    if (changes) await this.store.label(issue.id, { status: "progress" }, ["review", "review.fix", "waiting", "waiting.at", ...back])
+    else if (issue.waitingYou || issue.approved) await this.store.label(issue.id, {}, [...(issue.waitingYou ? ["waiting", "waiting.at"] : []), ...back])
     const resume = this.choice(issue).resurrect && !(issue.status === "done" && this.store.labelOf(issue.id, "followed"))
     const what = onWrite({ status: issue.status, block, running: !!block && this.rows.has(block), resume })
     if (what === "send") {

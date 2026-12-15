@@ -23,10 +23,11 @@ label on an issue's task or a reply in its thread. This is the whole vocabulary.
 | its agent is stuck | labels `stuck=working\|blocked\|stopped\|gone`, `stuck.at` (when the runner judged it so), `stuck.msg` (a question waiting in its tab); gone once it moves on ([Stuck agents](agents.md#stuck-agents)) |
 | an agent's reply | a reply labelled `author=<profile>` (posted by the runner as Jacob: the `agent` caller may only post in `work`), with the turn as its idempotency key |
 | its agent's handoff | a reply labelled `author=<profile>` and `kind=summary` (`issue ready`), shown as the event `◑ claude: ready for review` (Events in the thread, below) |
-| its review | labels `review=agent\|you\|team` (who has it, the card's mark; `handoff` while it waits to land, every stage off), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.fix` while the worker answers findings; `review.asked` when Jacob asked for it (`R`) |
+| its review | labels `review=agent\|you\|team` (who has it, the card's mark; `handoff` while it waits to land, `review.by=agent\|none\|jacob` saying who cleared it), `reviewer=<profile>`, `review.round`; while the reviewer works `review.block` and `review.at`; `review.fix` while the worker answers findings; `review.asked` when Jacob asked for it (`R`) |
 | a review's verdict | a reply labelled `author=<reviewer profile>`, `kind=review`, `verdict=approve\|changes\|unclear`, `round`, `to=worker\|you` (where it sent the issue) |
-| its approval | Jacob's reply `Approved.` labelled `kind=approval`, `by=jacob`; while the runner lands it, labels `merge=running` and `merge.at`; then a reply labelled `author=runner`, `kind=merged`, `by=jacob\|<reviewer profile>\|none`, `into`, `commits`, `already=yes`, `pushed=yes` (or `kind=merge-failed`, `why=<the error>`) |
-| a project's settings | labels on its root: `review.agent`, `review.you`, `review.team`, `branch`, `push`, `test`, `agents`, `working.limit` (Project settings, below) |
+| its approval | Jacob's reply `Approved.` labelled `kind=approval`, `by=jacob`; while the runner lands it, labels `merge=running` and `merge.at`; then a reply labelled `author=runner`, `kind=merged`, `by=jacob\|<reviewer profile>\|none`, `into`, `commits`, `already=yes`, `pushed=yes` (or `kind=merge-failed`, `why=<the error>`); `stands=<when he approved>` on a landing his approval from before a fix let through |
+| his approval, while it stands | labels `approved=jacob` and `approved.at` from his `a` until it lands or stops standing ([Review](review.md#an-approval-stands-through-a-fix)); `approved.fails`, how many landings failed since; `approved.drop`, the needs he said to drop |
+| a project's settings | labels on its root: `review.agent`, `review.you`, `review.team`, `approval`, `branch`, `push`, `test`, `agents`, `working.limit` (Project settings, below) |
 
 ## Events in the thread
 
@@ -38,6 +39,7 @@ focus one and `enter` opens or folds it.
 | Line | Kind | Colour |
 |---|---|---|
 | `✓ you approved · merged into main (3 commits) · 20:05` | an approval followed by its landing: one line | success |
+| `✓ your approval (14 Dec 20:01) stands · merged into main (3 commits) · 21:10` | a landing after a fix the reviewer passed | success |
 | `✓ you approved · 20:01` | an approval on its own (still landing, or it didn't) | success |
 | `✓ claude approved (review 2) · 20:01`, findings folded | `review`, `verdict=approve` | success |
 | `✕ claude asked for changes (review 1) · sent to the worker`, findings folded | `review`, `verdict=changes` | warning |
@@ -49,7 +51,8 @@ shows its first line; a failed one without `why` takes it from its text.
 
 A card in In Review shows the reviewer's latest verdict beside its mark: `● you ✓ claude`, or on a
 later round `● you ✕ claude 2/2`. Not once the worker has handed off again (a new review is due), and
-never over something live (a question in a tab, merging, stuck, a review running).
+never over something live (a question in a tab, merging, stuck, a review running). While Jacob's
+approval stands through a fix, a dim `✓ you` comes last, when it fits (`◇ claude ✓ you`, `⠹ reviewing ✓ you`).
 
 ## Project settings
 
@@ -61,6 +64,7 @@ Labels on a project's root (`vb label <root> review.team=pr` and so on):
 | `review.you` | Jacob's review: `off`/`false` turns it off (on when unset), so the reviewer's approval goes on without him |
 | `review.team` | the team stage: anything but `off`/`false` turns it on, so approving goes to the team rather than merging (off when unset) |
 | `branch=<name>` | the project's branch, shown in its view (unset: `main`). Only shown so far: issues still land on their repo's main branch |
+| `approval` | `each-time`: every landing needs Jacob's `a`. Unset, his approval stands through a fix the reviewer passes ([Review](review.md#an-approval-stands-through-a-fix)) |
 | `push=true` | a landing on main pushes it to `origin` first (so a refused push lands nothing); a sub-issue lands on its parent's branch, which stays local |
 | `agents=<n>` | how many agents may be at work in the project at once (default 3); the rest wait in Todo, oldest first |
 | `working.limit=<minutes>` | how long an agent's turn may run before it counts as stuck (default 60) |

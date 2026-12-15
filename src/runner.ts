@@ -33,6 +33,8 @@
 // issue goes back to In Progress, to the same agent, with the error in the thread. Where the team
 // stage is on, approving hands it to the team (label review=team; the PR is DEV-188). One landing
 // at a time per repo, in the background, so turns are still watched while tests run (label merge).
+// His approval stands through such a fix (DEV-10841, src/approval.ts; labels approved, approved.at):
+// when the reviewer passes it, it lands without a second `a`.
 //
 // It runs in a Rex tab, and stops (lock released) when that tab is gone (DEV-449): a runner whose
 // pane closed is no use to anyone looking for it, and runner-main starts its replacement in a new tab. Its rex calls
@@ -58,12 +60,13 @@
 
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
+import { afterFailure, APPROVED, approvedLabels, dropsOf, keepsApproval } from "./approval"
 import { answer, closeTab, focusBlock, foreground, listAgents, paneExists, resume, spawn, typeInto, type AgentRow } from "./agents"
 import { deliver, Undelivered } from "./deliver"
 import { cwdFor, type Config } from "./config"
 import { runHook } from "./hooks"
 import { land, LandError, tail, type Landed } from "./land"
-import { approvedBy, landedLabels, landedText, notLandedForWorker, setupFailedText, type Approver } from "./notes"
+import { afterNotLanded, approvedBy, landedLabels, landedText, notLandedForWorker, setupFailedText, type Approver } from "./notes"
 import { andList, branchOf, isOn, needsCompleting, parentBranch, repoOf, sessionName, splitText, type Issue, type Status } from "./model"
 import { pinnedLink } from "./checkout"
 import { done, pending, stateDir, writeAnswer, writeStatus, type Request } from "./requests"
@@ -375,10 +378,14 @@ export class Runner {
   }
 
   /** An issue cleared to land while its worker was mid-turn (review=handoff) lands once that turn is
-   *  over, its reply posted or its tab gone. */
+   *  over, its reply posted or its tab gone. One cleared by Jacob's standing approval is his again
+   *  when he took that back meanwhile. */
   private async landWaiting(issue: Issue) {
     if (this.store.labelOf(issue.id, "review") !== "handoff") return
-    const by: Approver = this.store.labelOf(issue.id, "review.by") === "agent" ? "agent" : "none"
+    const who = this.store.labelOf(issue.id, "review.by")
+    const stands = this.standing(issue)
+    if (who === "jacob" && !stands) return void (await this.store.label(issue.id, yourReview(), ["review.by", ...APPROVED]))
+    const by: Approver = who === "jacob" ? { stands: stands! } : who === "agent" ? "agent" : "none"
     await this.store.label(issue.id, {}, ["review", "review.by"])
     await this.startLanding(issue, this.repoOf(issue), by).catch((err) => this.fail(`couldn't merge ${issue.key}: ${(err as Error).message}`))
   }
@@ -418,9 +425,9 @@ export class Runner {
     // Kept when its verdict couldn't be read, so its tab still shows it.
     if (text || state !== "done") await this.deps.closeTab(block, this.rows.get(block)?.session_id).catch((err) => this.fail(`couldn't close ${issue.key}'s reviewer tab: ${(err as Error).message}`))
     const now = new Date().toISOString()
-    const toYou = () => this.store.label(issue.id, yourReview(now), ["review.block", "review.at", "review.fix", "review.asked"])
-    // An approval moves on to the project's next stage, unless Jacob asked for this review (R): then
-    // it's his. Anything else that isn't the worker's is his whatever the stages.
+    const toYou = () => this.store.label(issue.id, yourReview(now), ["review.block", "review.at", "review.fix", "review.asked", ...APPROVED])
+    // An approval moves on to the project's next stage (past Jacob's when his own approval stands
+    // through the fix just reviewed: onward), unless Jacob asked for this review (R): then it's his. Anything else that isn't the worker's is his whatever the stages.
     const asked = this.store.labelOf(issue.id, "review.asked") !== null
     // An approval's note goes to the worker as information (DEV-1280), so a non-blocking finding
     // isn't lost. It opens the worker's turn first: its answer isn't a request for changes, and a
@@ -464,10 +471,12 @@ export class Runner {
     const wt = await this.checkout(issue, repo, branch, parent, "the reviewer")
     if (!wt) throw new Error(`${repo} isn't a git repo, so there's no diff to review`)
     const base = await worktrees.baseOf(repo, parent)
-    const brief = reviewBrief({ issue, replies: await this.store.thread(issue.id), branch: wt.branch, base, round, last })
+    const replies = await this.store.thread(issue.id)
+    const fixOf = !asked && this.standing(issue) ? (replies.findLast((r) => r.kind === "merge-failed")?.labels?.why ?? "landing it failed") : null
+    const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, last, fixOf })
     const at = new Date().toISOString()
     const r = await this.openTab(() => this.deps.spawn({ profile, cwd: wt.path, label: `${issue.key} review`, brief, session: sessionName(issue, this.parentOf(issue)) }))
-    await this.store.label(issue.id, { review: "agent", "review.block": r.block_id, "review.at": at, "review.round": String(round), reviewer: name, status: "review", branch: wt.branch, ...(asked ? { "review.asked": "1" } : {}) }, [...WAITING, "review.fix", ...(asked ? [] : ["review.asked"])])
+    await this.store.label(issue.id, { review: "agent", "review.block": r.block_id, "review.at": at, "review.round": String(round), reviewer: name, status: "review", branch: wt.branch, ...(asked ? { "review.asked": "1" } : {}) }, [...WAITING, "review.fix", ...(asked ? APPROVED : ["review.asked"])])
     this.log(`started ${name} reviewing ${issue.key} (review ${round})`)
   }
 
@@ -527,7 +536,7 @@ export class Runner {
       if (!issue.merging || this.merging.has(issue.id)) continue
       this.merging.add(issue.id) // until the labels are written, so it's done once
       void this.store
-        .label(issue.id, waitsForYou(), ["merge", "merge.at"])
+        .label(issue.id, waitsForYou(), ["merge", "merge.at", ...APPROVED])
         .then(() => this.fail(`${issue.key}'s merge was cut off (the runner stopped): approve it again`))
         .finally(() => this.merging.delete(issue.id))
     }
@@ -535,10 +544,15 @@ export class Runner {
 
   /** Who let it land, as a landing's `by` label says it (src/events.ts): jacob, the reviewer's
    *  profile, or none. */
-  private approverName = (issue: Issue, by: Approver) => (by === "you" ? "jacob" : by === "agent" ? (this.store.labelOf(issue.id, "reviewer") ?? this.config.reviewer) : "none")
+  private approverName = (issue: Issue, by: Approver) => (by === "you" || typeof by === "object" ? "jacob" : by === "agent" ? (this.store.labelOf(issue.id, "reviewer") ?? this.config.reviewer) : "none")
 
   /** The project's review stages (its root's labels; a sub-issue with no project, its parent's). */
   stagesFor = (issue: Issue): Stages => stagesOf((k) => this.store.projectLabel(this.projectOf(issue), k))
+
+  /** When Jacob approved it, if that approval stands (src/approval.ts): not taken back, and the
+   *  project keeps approvals. Null otherwise. */
+  private standing = (issue: Issue): string | null => (this.store.labelOf(issue.id, "approved") === "jacob" && this.keeps(issue) ? this.store.labelOf(issue.id, "approved.at") : null)
+  private keeps = (issue: Issue) => keepsApproval(this.store.projectLabel(this.projectOf(issue), "approval"))
 
   /** Jacob approved. With the team stage on, it goes to the team; else it lands on main in the
    *  background (one at a time per repo), then Done. `cwd` is the issue's repo. */
@@ -550,35 +564,43 @@ export class Runner {
   }
 
   /** Past stage `from` (null: just handed off), to the project's next stage that's on: the reviewer,
-   *  Jacob, the team, or, when none is left, landing (then Done). The thread says what was skipped. */
+   *  Jacob, the team, or, when none is left, landing (then Done). The thread says what was skipped.
+   *  Past the reviewer with Jacob's approval standing, his stage is passed too; with no reviewer
+   *  nobody checked the fix, so it doesn't stand. */
   private async onward(issue: Issue, from: Stage | null) {
     const s = this.stagesFor(issue)
-    const to = stageAfter(from, s)
+    const stands = from === "agent" ? this.standing(issue) : null
+    if (stands && this.merging.has(issue.id)) return // he approved it again while the reviewer read it: it's landing
+    const to = stageAfter(stands ? "you" : from, s)
     if (to === "agent") return this.review(issue, 1, this.repoOf(issue))
-    if (to === "you") return void (await this.store.label(issue.id, yourReview(), ["review.fix", "review.asked"]))
-    const why = from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
+    if (to === "you") return void (await this.store.label(issue.id, yourReview(), ["review.fix", "review.asked", ...APPROVED]))
+    const why = stands ? "The reviewer passed the fix, and your approval stands" : from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
     if (to === "team") return this.toTeam(issue, why)
-    const by: Approver = from === "agent" ? "agent" : "none"
+    const by: Approver = stands ? { stands } : from === "agent" ? "agent" : "none"
     // Landing clears up at Done, closing the worker's tab: while the worker is still in a turn (the
     // one it handed off in), it waits for that turn to end (finished, landWaiting).
     const block = this.blockOf(issue)
     if (block && this.rows.has(block) && this.store.labelOf(issue.id, TURN) !== null)
-      return void (await this.store.label(issue.id, { review: "handoff", "review.by": by, status: "review" }, ["review.fix", "review.asked", ...WAITING]))
+      return void (await this.store.label(issue.id, { review: "handoff", "review.by": typeof by === "object" ? "jacob" : by, status: "review" }, ["review.fix", "review.asked", ...WAITING]))
     return this.startLanding(issue, this.repoOf(issue), by)
   }
 
   /** Over to the team stage (review=team), out of Jacob's hands. */
   private async toTeam(issue: Issue, why: string) {
-    await this.store.label(issue.id, { review: "team", status: "review" }, [...WAITING, "review.fix", "review.asked"])
+    await this.store.label(issue.id, { review: "team", status: "review" }, [...WAITING, "review.fix", "review.asked", ...APPROVED])
     await this.store.reply(issue.id, `${why}: over to the team stage. Its pull request is DEV-188's, not built yet, so it waits here.`, { author: "runner" }, `team:${issue.id}:${issue.version}`)
     this.log(`${issue.key}: over to the team`)
   }
 
   /** Lands it in the background (one at a time per repo), then Done. `by`: who approved it (Jacob,
-   *  the reviewer, or nobody when no stage is on), which the thread says. */
+   *  the reviewer, or nobody when no stage is on), which the thread says. Jacob's `a` is kept on the
+   *  issue from here, so it can stand if this landing fails (src/approval.ts). */
   private async startLanding(issue: Issue, cwd: string, by: Approver, drop: string[] = []) {
     this.merging.add(issue.id)
-    await this.store.label(issue.id, { merge: "running", "merge.at": new Date().toISOString() }, WAITING)
+    const now = new Date().toISOString()
+    const set: Record<string, string> = { merge: "running", "merge.at": now, ...(by === "you" && this.keeps(issue) ? approvedLabels(now, drop) : {}) }
+    if (typeof by === "object") drop = dropsOf(this.store.labelOf(issue.id, "approved.drop"), this.store.openNeeds(issue.id))
+    await this.store.label(issue.id, set, [...WAITING, ...(typeof by === "object" ? [] : APPROVED.filter((k) => !(k in set)))])
     const job = (this.landings.get(cwd) ?? Promise.resolve())
       .then(() => this.landIt(issue.id, cwd, by, drop))
       .catch((err) => this.fail(`couldn't merge ${issue.key}: ${(err as Error).message}`))
@@ -592,6 +614,8 @@ export class Runner {
   private async landIt(id: string, cwd: string, by: Approver, drop: string[]) {
     const issue = this.issue(id)
     if (!issue) return
+    // He took his standing approval back while this waited for another landing in the repo.
+    if (typeof by === "object" && !this.standing(issue)) return void (await this.store.label(id, yourReview(), ["merge", "merge.at", ...APPROVED]))
     const branch = this.store.labelOf(id, "branch")
     if (!branch) {
       await this.store.reply(id, `${approvedBy(by)}. It has no branch, so there's nothing to merge.`, { author: "runner" })
@@ -607,7 +631,7 @@ export class Runner {
       const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
       return this.notLanded(issue, branch, e, by)
     }
-    await this.store.reply(id, landedText(branch, r, by), landedLabels(r, this.approverName(issue, by)), `merged:${id}:${r.to}`)
+    await this.store.reply(id, landedText(branch, r, by), landedLabels(r, this.approverName(issue, by), typeof by === "object" ? by.stands : null), `merged:${id}:${r.to}`)
     this.log(r.already ? `${issue.key} was already on ${r.base}` : `landed ${issue.key} on ${r.base} (${r.to.slice(0, 7)})`)
     await this.toDone(issue, cwd, drop)
   }
@@ -624,29 +648,34 @@ export class Runner {
         this.fail(`${issue.key} landed, but what it waits on couldn't be dropped, so its task waits: ${(err as Error).message}`)
       }
     }
-    await this.store.label(issue.id, { status: "done" }, [...WAITING, "review", "review.fix", "merge", "merge.at"])
+    await this.store.label(issue.id, { status: "done" }, [...WAITING, "review", "review.fix", "merge", "merge.at", ...APPROVED])
     await this.clearUp(issue, cwd)
   }
 
   /** It didn't land. A rebase that conflicts, tests that fail, or uncommitted work are the worker's
    *  to fix: back to In Progress, the error to the same agent. Anything else (main moved, a push
-   *  refused) is Jacob's: it stays in his review, with the error in the thread. */
+   *  refused) is Jacob's: it stays in his review, with the error in the thread. His approval stands
+   *  through the worker's fix (src/approval.ts), until landing has failed too often: then it's his. */
   private async notLanded(issue: Issue, branch: string, e: LandError, by: Approver) {
     const out = e.output ? `\n\n\`\`\`\n${tail(e.output).replace(/```/g, "ˋˋˋ")}\n\`\`\`` : ""
     const worker = this.blockOf(issue)
     const running = !!worker && this.rows.has(worker)
     const workers = e.step === "rebase" || e.step === "tests" || e.step === "dirty"
-    const where = !workers ? "It stays in your review: approve again once that's sorted." : running ? `It's back In Progress, with the error sent to ${issue.agent ?? "its agent"}.` : "It's back In Progress, but its agent isn't running: A starts one."
+    const fails = (Number(this.store.labelOf(issue.id, "approved.fails")) || 0) + 1
+    const then = afterFailure({ approved: !!this.standing(issue), agentReview: this.stagesFor(issue).agent, fails })
+    const where = !workers ? "It stays in your review: approve again once that's sorted." : afterNotLanded(then, running ? (issue.agent ?? "its agent") : null)
     await this.store.reply(issue.id, `**${approvedBy(by)}, but it didn't merge**: ${e.message}. Nothing landed. ${where}${out}`, { author: "runner", kind: "merge-failed", why: e.message.slice(0, 200) })
     this.log(`${issue.key} didn't land: ${e.message}`)
     const now = new Date().toISOString()
     // His to sort out even where his review is off: there's no one else.
-    if (!workers) return void (await this.store.label(issue.id, yourReview(now), ["merge", "merge.at"]))
-    const unset = ["review", "review.fix", "review.round", "merge", "merge.at"]
-    if (!running) return void (await this.store.label(issue.id, { status: "progress", ...waitsForYou(now) }, unset))
-    await this.store.label(issue.id, { status: "progress", [TURN]: now }, [...unset, ...WAITING])
+    if (!workers || then === "too-often") return void (await this.store.label(issue.id, yourReview(now), ["merge", "merge.at", ...APPROVED]))
+    const stands = then === "stands"
+    const set = { status: "progress", ...(stands ? { "approved.fails": String(fails) } : {}) }
+    const unset = ["review", "review.fix", "review.round", "merge", "merge.at", ...(stands ? [] : APPROVED)]
+    if (!running) return void (await this.store.label(issue.id, { ...set, ...waitsForYou(now) }, unset))
+    await this.store.label(issue.id, { ...set, [TURN]: now }, [...unset, ...WAITING])
     try {
-      await this.toAgent(worker!, notLandedForWorker(issue.key, branch, parentBranch(issue) ?? "main", e, ISSUE_CLI))
+      await this.toAgent(worker!, notLandedForWorker(issue.key, branch, parentBranch(issue) ?? "main", e, ISSUE_CLI, stands))
       this.log(`sent ${issue.key}'s merge error to its agent`)
     } catch (err) {
       this.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)
@@ -811,7 +840,7 @@ export class Runner {
       await this.review(issue, round, this.repoOf(issue), last, asked)
     } catch (err) {
       this.fail(`${issue.key} is in review, but its reviewer didn't start, so it's yours: ${(err as Error).message}`)
-      await this.store.label(issue.id, waitsForYou(), ["review.fix"])
+      await this.store.label(issue.id, waitsForYou(), ["review.fix", ...APPROVED])
     }
   }
 

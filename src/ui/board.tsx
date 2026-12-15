@@ -76,7 +76,8 @@ const INDENT = 2 // columns per level a sub-issue hangs under its parent
 
 /** A card's mark: one, by rank (the board-design brief's table). In Review it may carry the
  *  reviewer's latest verdict as `v`, shown after it (`● you ✓ claude`), unless something live
- *  (a question, merging, stuck, a new review running) outranks it. */
+ *  (a question, merging, stuck, a new review running) outranks it. While Jacob's approval stands
+ *  through a fix (src/approval.ts), a dim `✓ you` comes last (`⠹ reviewing ✓ you`). */
 export function mark(
   i: Issue,
   live: Live | null,
@@ -84,7 +85,16 @@ export function mark(
   reviewing: Live | null = null,
   keyOf: (id: string) => string = (id) => `#${id}`,
   verdict: { s: string; verdict: string } | null = null,
-): { s: string; c: string | undefined; v?: { s: string; c: string | undefined } } {
+): Mark {
+  const m = oneMark(i, live, frame, reviewing, keyOf, verdict)
+  const stands = i.approved && !i.merging && (i.status === "progress" || i.status === "review")
+  return stands ? { ...m, ok: "✓ you" } : m
+}
+
+// s: the mark; v: the reviewer's verdict after it; ok: Jacob's approval, still standing, last.
+type Mark = { s: string; c: string | undefined; v?: { s: string; c: string | undefined }; ok?: string }
+
+function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | null, keyOf: (id: string) => string, verdict: { s: string; verdict: string } | null): Mark {
   const v = i.status === "review" && verdict ? { v: { s: verdict.s, c: verdict.verdict === "approve" ? t.working : t.you } } : {}
   if (live?.state === "blocked") return { s: `⚠ ${live.msg ?? "asks"}`, c: t.you }
   if (reviewing?.state === "blocked") return { s: `⚠ reviewer: ${reviewing.msg ?? "asks"}`, c: t.you }
@@ -145,7 +155,7 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
               {kw ? <text fg={t.dim}>{pad(key, kw)}</text> : null}
               {fold ? <text fg={t.dim} selectable={false}>{fold}</text> : null}
               <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, titleW - 2), titleW)}</text>
-              <MarkText m={m} w={p.width} />
+              <MarkText m={m} w={p.width} free={p.width - 1 - ind - kw - Bun.stringWidth(fold) - titleW} />
             </box>
           )
         })}
@@ -198,16 +208,20 @@ export function Board(p: { columns: Column[]; selected: Issue | null; width: num
 }
 
 /** A card's mark and, after it, the verdict it carries: `● you ✓ claude`, cut to `w` cells. With
- *  room for one cell of the verdict, that is its ✓ or ✕, not an ellipsis. */
-function MarkText({ m, w }: { m: ReturnType<typeof mark>; w: number }) {
+ *  room for one cell of the verdict, that is its ✓ or ✕, not an ellipsis. Jacob's standing approval
+ *  comes last, only when it fits whole in the `free` cells (else `w`) after the rest of the row. */
+function MarkText({ m, w, free = w }: { m: Mark; w: number; free?: number }) {
   const s = fit(m.s, w)
   const gap = m.s && m.v ? " " : ""
   const room = w - Bun.stringWidth(s) - gap.length
   const v = m.v ? (room === 1 ? m.v.s.slice(0, 1) : fit(m.v.s, room)) : ""
+  const left = free - Bun.stringWidth(s + (v ? gap + v : ""))
+  const ok = m.ok && left > m.ok.length ? ` ${m.ok}` : ""
   return (
     <text selectable={false}>
       <span fg={m.c}>{s}</span>
       {v ? <span fg={m.v!.c}>{gap + v}</span> : null}
+      {ok ? <span fg={t.dim}>{ok}</span> : null}
     </text>
   )
 }

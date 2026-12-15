@@ -86,7 +86,7 @@ needs something there, say so in your hand-off.
 
 | You are changing | It belongs in | Tested by |
 | --- | --- | --- |
-| a rule (when something starts, ends, counts as stuck; where a verdict goes) | a pure module: `starting`, `turns`, `stuck`, `review`, `resurrect`, `model` | that module's own test, with plain values |
+| a rule (when something starts, ends, counts as stuck; where a verdict goes) | a pure module: `starting`, `turns`, `stuck`, `review`, `approval`, `resurrect`, `model` | that module's own test, with plain values |
 | words the runner posts or tells an agent | `notes.ts`, `review.ts`, `starting.ts`, `resurrect.ts`, `stuck.ts` (pure) | the same |
 | how the runner acts on a rule | `src/runner.ts`, calling the pure module | a runner test over a fake store and `RunnerDeps` |
 | a new request from the screen or `issue` | `Request` in `src/requests.ts`, `Runner.handle`, then `src/watch.ts` or `src/issue-main.ts` | `test/runner.test.ts`, `test/issue.test.ts` |

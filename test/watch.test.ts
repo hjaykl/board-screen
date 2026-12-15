@@ -127,3 +127,21 @@ test("a Done issue with no conversation, or whose agent moved to a follow-up, on
   }
   expect(doneWorld({ resume, followed: "901" }).watcher.afterDone(done)?.line).toBe("✓ done · claude carries on in DEV-901: write there")
 })
+
+// DEV-10841: whatever Jacob does takes back an approval standing through a fix.
+test("a message, a move or R takes back an approval that stands through a fix", async () => {
+  const gone = "approved,approved.at,approved.fails,approved.drop"
+  const fixing = { ...issue, status: "progress" as const, waitingYou: false, approved: "2026-12-15T10:00:00.000Z" }
+  const said = talking()
+  await said.watcher.message(fixing, "also rename it")
+  expect(said.did).toEqual(["reply: also rename it", `label: {} -${gone}`])
+  const refused = talking(true) // not on the board, so nothing changed
+  await refused.watcher.message(fixing, "also rename it")
+  expect(refused.did).toEqual(["reply: also rename it"])
+  const moved = talking()
+  await moved.watcher.move(fixing, "todo", "/nowhere")
+  expect(moved.did).toEqual([`label: {"status":"todo"} -start,${gone}`])
+  const asked = talking()
+  expect(asked.watcher.review(fixing, "/nowhere")).toBe(true)
+  expect(asked.did).toEqual([`label: {} -${gone}`])
+})

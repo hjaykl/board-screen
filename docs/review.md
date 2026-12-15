@@ -86,8 +86,35 @@ The thread's review line says so: `a approve · x request changes · gd diff · 
   - anything else (main moved during the tests, the main checkout has changes to files that land, a
     refused push): it stays in Jacob's review with the error in the thread; approve again once sorted.
 
+  His approval stands through the worker's fix ([below](#an-approval-stands-through-a-fix)).
+
   Where the team stage is on, `a` hands it to the team instead (`review=team`, `◇ team`, out of
   Needs you); the pull request is DEV-188's.
+
+### An approval stands through a fix
+
+Jacob approves once (DEV-10841, `src/approval.ts`). When landing fails at a step that is the
+worker's to fix (conflicts, failing tests, uncommitted work), his approval stays on the issue
+(`approved=jacob`, `approved.at`) while the worker fixes it. The fix is handed off and reviewed as
+any hand-off is, from review 1, the reviewer told what failed and to check the fix above all. When it
+approves, the branch lands straight away, never waiting in Jacob's review: `Your approval from 15 Dec
+10:02 stands and the reviewer passed the fix: merged`. With the team stage on by then, it goes to
+the team instead. The needs he said to drop when he approved are dropped when it lands.
+
+The thread's state line says `✓ your approval stands (10:02)` and the card carries a dim `✓ you`
+for as long as it does. It ends, and the issue waits in his review for another `a`, when:
+
+- the reviewer still asks for changes at its last round, gives no clear verdict, or can't start;
+- the project's agent review is off, since nobody would check the fix;
+- landing fails again more than twice (the fourth failure since his `a`), so it can't loop: that one
+  comes to him, not the worker;
+- landing fails for a reason that isn't the worker's, or a runner restart cuts it off;
+- he does anything to the issue meanwhile: a message, a move, or `R`.
+
+Assigning its agent again (`A`) doesn't end it, nor does what he types in the agent's own tab: the
+runner can't tell that from the agent carrying on by itself.
+
+`approval=each-time` on the project's root turns this off: every landing needs his `a`.
 
 `>` still moves an issue to Done without merging (asking first when its branch has unmerged
 commits).

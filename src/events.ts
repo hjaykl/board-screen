@@ -8,7 +8,8 @@
 //   approval       by=jacob                                   Jacob's `a` (watch.ts)
 //   review         author=<reviewer>, verdict, round, to=worker|you
 //   summary        author=<worker>                            `issue ready` (runner.ts)
-//   merged         by=jacob|<reviewer>|none, into, commits, already, pushed
+//   merged         by=jacob|<reviewer>|none, into, commits, already, pushed; stands=<when> when
+//                  Jacob's approval was from before a fix (src/approval.ts)
 //   merge-failed   why
 // Replies from before these labels: an unlabelled "Approved." stays a message; a landing without
 // `into` shows its first line; a failed one without `why` takes it from its text.
@@ -61,7 +62,7 @@ export function toItem(r: Reply): ThreadItem {
     case "merged":
     case "merge": {
       if (!l.into) return ev("✓", firstLine(r.text), "good", { label: "details", text: rest(r.text) })
-      const who = l.by === "none" ? "not reviewed" : `${approver(l.by)} approved`
+      const who = l.stands ? `your approval (${clock(l.stands)}) stands` : l.by === "none" ? "not reviewed" : `${approver(l.by)} approved`
       const n = Number(l.commits) || 0
       const what = l.already === "yes" ? `already on ${l.into}` : `merged into ${l.into} (${n} commit${n === 1 ? "" : "s"})`
       return ev("✓", `${who} · ${what}${l.pushed === "yes" ? " · pushed" : ""}`, "good", { label: "details", text: r.text.trim() })
@@ -84,7 +85,7 @@ export function threadItems(replies: Reply[]): ThreadItem[] {
     const item = toItem(r)
     const prev = out.at(-1)
     const landing = (r.kind === "merged" || r.kind === "merge") && r.labels?.into
-    if (landing && prev?.type === "event" && prev.reply.kind === "approval" && approver(prev.reply.labels?.by) === approver(r.labels?.by)) out.pop()
+    if (landing && !r.labels?.stands && prev?.type === "event" && prev.reply.kind === "approval" && approver(prev.reply.labels?.by) === approver(r.labels?.by)) out.pop()
     out.push(item)
   }
   return out
@@ -105,8 +106,11 @@ export function verdictMark(replies: Reply[]): { s: string; verdict: string } | 
 
 /** An event's time: the clock today, else the day and month. */
 export function clock(iso: string, now = new Date()): string {
+  return new Date(iso).toDateString() === now.toDateString() ? dated(iso).split(" ").at(-1)! : dated(iso)
+}
+
+/** A time with its day (`14 Dec 20:05`), for text that stays in a thread and is read later. */
+export function dated(iso: string): string {
   const d = new Date(iso)
-  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
-  if (d.toDateString() === now.toDateString()) return hm
-  return `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${hm}`
+  return `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
 }

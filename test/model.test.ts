@@ -132,7 +132,7 @@ test("the B picker offers its blockers first, then matches by number or title; n
 
 describe("the filter row", () => {
   const teams = [{ channel: "dev", key: "DEV", name: "Dev" }, { channel: "home", key: "HOME", name: "Home" }]
-  const issue = (id: string, title: string, o: Partial<Issue> = {}): Issue => ({ id, key: `DEV-${id}`, team: teams[0]!, title, body: "", status: "todo", project: null, repo: null, agent: null, parent: null, waitingYou: false, waitingSince: null, back: false, review: null, merging: false, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: "2026-12-14T10:00:00.000Z", version: 1, ...o })
+  const issue = (id: string, title: string, o: Partial<Issue> = {}): Issue => ({ id, key: `DEV-${id}`, team: teams[0]!, title, body: "", status: "todo", project: null, repo: null, agent: null, parent: null, waitingYou: false, waitingSince: null, back: false, review: null, merging: false, approved: null, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: "2026-12-14T10:00:00.000Z", version: 1, ...o })
   const none = { team: null, project: null, repo: null, query: "" }
 
   test("a search matches a number from the start, a key, or every word of the title", () => {
@@ -162,7 +162,7 @@ describe("the filter row", () => {
 })
 
 describe("sub-issues and folds", () => {
-  const issue = (id: string, o: Partial<Issue> = {}): Issue => ({ id, key: `DEV-${id}`, team, title: `Issue ${id}`, body: "", status: "todo", project: null, repo: null, agent: null, parent: null, waitingYou: false, waitingSince: null, back: false, review: null, merging: false, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: "2026-12-14T10:00:00.000Z", version: 1, ...o })
+  const issue = (id: string, o: Partial<Issue> = {}): Issue => ({ id, key: `DEV-${id}`, team, title: `Issue ${id}`, body: "", status: "todo", project: null, repo: null, agent: null, parent: null, waitingYou: false, waitingSince: null, back: false, review: null, merging: false, approved: null, stuck: null, turnAt: null, needs: [], blockedBy: [], createdAt: "2026-12-14T10:00:00.000Z", version: 1, ...o })
   const parent = issue("10", { status: "progress" })
   const kids = [issue("13", { parent: "10" }), issue("11", { parent: "10", status: "done" }), issue("12", { parent: "10", status: "progress" }), issue("14", { parent: "10", status: "canceled" })]
   const all = [parent, ...kids, issue("20")]

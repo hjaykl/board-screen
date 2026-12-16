@@ -1,4 +1,5 @@
-// A: which agent an issue is assigned to. A on a stopped agent's question, and /agent, open it too.
+// A: which agent an issue is assigned to. A on a stopped agent's question, and /agent, open it too. Its
+// state is src/ui/use-pick.ts.
 
 import type { Config } from "../../config"
 import { profileText } from "../../model"
@@ -23,17 +24,13 @@ export const pick: Overlay<"pick", typeof rows> = {
   rows,
   hints: ["pick.choose", "pick.assign", "pick.cancel"],
   homeLines: ({ pick }) => 1 + pick.profiles.length,
-  act: ({ byId, pick, setMode }) => ({
-    pickDown: () => pick.set((p) => p && { ...p, at: Math.min(pick.profiles.length - 1, p.at + 1) }),
-    pickUp: () => pick.set((p) => p && { ...p, at: Math.max(0, p.at - 1) }),
-    pickAssign: () => {
-      setMode("normal")
-      const i = pick.now && byId.get(pick.now.id)
-      if (i) pick.assign(i, pick.profiles[pick.now!.at]!)
-    },
-    closePick: () => setMode("normal"),
+  act: ({ pick }) => ({
+    pickDown: pick.down,
+    pickUp: pick.up,
+    pickAssign: pick.choose,
+    closePick: pick.close,
   }),
-  draw: ({ config, pick }) => (pick.now ? <Picker profiles={pick.profiles} config={config} at={pick.now.at} /> : null),
+  draw: ({ config, pick }) => (pick.open ? <Picker profiles={pick.profiles} config={config} at={pick.at} /> : null),
 }
 
 function Picker({ profiles, config, at }: { profiles: string[]; config: Config; at: number }) {

@@ -94,7 +94,7 @@ export function useTodos(p: {
     } finally {
       p.busy.current = false
     }
-    // As createIssue does: the form closes only while its field holds just what was sent. He typed on
+    // As useNewIssue's create does: the form closes only while its field holds just what was sent. He typed on
     // meanwhile: that is the next one's, so the field stays open with it. Anything else is another
     // form (esc, then t again) or another field, left alone.
     const ta = newField.current

@@ -1,4 +1,4 @@
-// B: what an issue waits on.
+// B: what an issue waits on. Its state is src/ui/use-blockers.ts.
 
 import type { TextareaRenderable } from "@opentui/core"
 import type { Issue } from "../../model"
@@ -27,10 +27,10 @@ export const blockers: Overlay<"blockers", typeof rows> = {
   hints: [{ say: "type to search" }, "blockers.choose", "blockers.toggle", "blockers.done"],
   homeLines: ({ blocking }) => 2 + Math.max(1, blocking.choices.length),
   focus: ({ blocking }) => blocking.field.current?.focus(),
-  act: ({ blocking, setMode }) => ({
-    blockerDown: () => blocking.set((x) => x && { ...x, at: Math.min(blocking.choices.length - 1, x.at + 1) }),
-    blockerUp: () => blocking.set((x) => x && { ...x, at: Math.max(0, x.at - 1) }),
-    closeBlockers: () => (setMode("normal"), blocking.set(null)),
+  act: ({ blocking }) => ({
+    blockerDown: blocking.down,
+    blockerUp: blocking.up,
+    closeBlockers: blocking.close,
   }),
   draw: ({ blocking, width }) =>
     blocking.issue ? (
@@ -40,7 +40,7 @@ export const blockers: Overlay<"blockers", typeof rows> = {
         choices={blocking.choices}
         at={blocking.at}
         width={width}
-        onQuery={() => blocking.set((x) => x && { ...x, query: blocking.field.current?.plainText ?? "", at: 0 })}
+        onQuery={blocking.search}
         onSubmit={() => void blocking.toggle()}
       />
     ) : null,

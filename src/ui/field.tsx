@@ -139,3 +139,11 @@ export function Suggestions({ popup, width }: { popup: Popup; width: number }) {
     </box>
   )
 }
+
+/** Takes `sent` out of a field, leaving what he typed after it meanwhile; a field that holds something
+ *  else by now (another thread's) is left alone. */
+export function emptyField(ta: TextareaRenderable | null, sent: string) {
+  if (!ta || !ta.plainText.startsWith(sent)) return
+  ta.setText(ta.plainText.slice(sent.length))
+  ta.gotoBufferEnd()
+}

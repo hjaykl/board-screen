@@ -39,20 +39,17 @@ import {
 } from "../config"
 import type { History } from "../field"
 import {
-  blockerChoices,
   columnOf,
   family,
   firstLine,
   hisReview,
   type Issue,
-  matchesQuery,
   milestoneOf,
   milestoneRows,
   milestoneText,
   type NeedsYou,
   needsYou,
   nextStatus,
-  NO_MILESTONE,
   passes,
   prAskWhat,
   prDraft,
@@ -64,7 +61,6 @@ import {
   reviewFacts,
   type Status,
   subIssues,
-  type Team,
 } from "../model"
 import { stoppedQuestion } from "../resurrect"
 import {
@@ -87,7 +83,6 @@ import type { Store } from "../store"
 import {
   type Actions,
   type LinearReader,
-  noSubIssue,
   type Outcome,
 } from "../actions"
 import { linearQuestion } from "../linear-look"
@@ -102,8 +97,10 @@ import {
   command,
   tooLong,
 } from "../field"
-import { whyOf } from "../writes"
-import { useField } from "./field"
+import {
+  emptyField,
+  useField,
+} from "./field"
 import {
   copiedNote,
   copyText,
@@ -156,12 +153,15 @@ import {
   type ThreadAt,
 } from "./keys"
 import { Thread } from "./thread"
+import { useBlockers } from "./use-blockers"
 import { useBoard } from "./use-board"
 import { useFilter } from "./use-filter"
 import { useHomeSelection } from "./use-home"
 import { useLinearImport } from "./use-linear"
 import { useLog } from "./use-log"
 import { useMilestonePick } from "./use-milestone"
+import { useNewIssue } from "./use-new-issue"
+import { usePick } from "./use-pick"
 import { useThreadFocus } from "./use-thread"
 import { useTodos } from "./use-todos"
 import {
@@ -173,10 +173,8 @@ import {
 } from "./view"
 import {
   LINEAR,
-  MILESTONE,
   PR,
   PR_REF,
-  PROJECT,
   REPO,
   STATUS,
 } from "../labels"
@@ -226,7 +224,6 @@ export function App({
   const [mode, setMode] = useState<Mode>("normal")
   const [split, setSplit] = useState(false)
   const [focusThread, setFocusThread] = useState(false)
-  const [pick, setPick] = useState<{ id: string; at: number } | null>(null) // the A picker: whose agent, the highlighted profile
   const [note, setNote] = useState<Note | null>(null)
   const [ask, setAsk] = useState<{ text: string; yes: () => void; no?: () => void } | null>(null) // a yes/no question, in confirm mode
   const [slash, setSlash] = useState<{ raw: string; text: string; name: string } | null>(null) // an unlisted /command with words: command or post? in slash mode
@@ -234,14 +231,10 @@ export function App({
   const [frame, setFrame] = useState(0)
   const pending = useRef("") // the first key of gg, gt, gh, gb
   const field = useRef<TextareaRenderable>(null)
-  const newField = useRef<TextareaRenderable>(null)
   const logField = useRef<TextareaRenderable>(null)
-  const blockField = useRef<TextareaRenderable>(null)
-  const [blocking, setBlocking] = useState<{ id: string; query: string; at: number } | null>(null) // the B picker: whose blockers, the search, the highlighted row
   const [changes, setChanges] = useState(false) // the field is open for what to change (x): sending it asks for changes
   const helpScroll = useRef<ScrollBoxRenderable>(null)
   const searchField = useRef<TextareaRenderable>(null)
-  const [subOf, setSubOf] = useState<string | null>(null) // C: the parent of the sub-issue being made
   // What Jacob typed leaves a field only once it has arrived: a message the board has, a command that
   // was taken, an issue or to-do that was made (DEV-10164). Refused, it stays, to be fixed or sent again.
   // `busy` while the board hasn't answered, so a second enter doesn't send it twice.
@@ -362,8 +355,6 @@ export function App({
   const harness = threadIssue?.agent ? (config.profiles[threadIssue.agent]?.agent ?? threadIssue.agent) : null
   const focus = useThreadFocus({ issue: threadIssue, store, kids, setNote })
   const { relations, relLines, relAt, relStop, messages, msgFocus, scroll } = focus
-  const blockFor = blocking ? (byId.get(blocking.id) ?? null) : null
-  const choices = blockFor ? blockerChoices(issues, blockFor, blocking!.query) : []
   // A Done issue's answer on screen, its thread open (in the split, focused: passing over a card isn't
   // reading it) and read from the board: seen (DEV-10120). One that comes while the thread is already
   // open is seen at the next key, so a screen left open with nobody at it doesn't take it for read.
@@ -373,6 +364,25 @@ export function App({
   useEffect(sawAnswer, [reading])
   const logger = useLog({ store, log: config.log, field: logField, setNote, setMode })
   const mpick = useMilestonePick({ actions, byId, setNote, setMode })
+  const pick = usePick({ assign: (i, profile) => assign(i, profile), byId, config, setMode })
+  const blocking = useBlockers({ actions, blur: () => field.current?.blur(), byId, issues, setNote, setMode })
+  const newIssue = useNewIssue({
+    actions,
+    blur: () => field.current?.blur(),
+    board,
+    boardProject,
+    busy,
+    byId,
+    clearErr: () => clearErr(),
+    config,
+    filter,
+    onBoard: view.kind === "board",
+    selected,
+    setMode,
+    setNote,
+    setQuery: (query) => setQuery(query),
+    tab,
+  })
   // Where Jacob is as of the last render, for an answer that comes later (I's follow-up).
   const here = useRef({ view, mode })
   here.current = { view, mode }
@@ -571,38 +581,6 @@ export function App({
     setStoppedAsk({ id: i.id, text: stoppedQuestion(i.key, i.agent ?? "agent", c), resurrect: c.resurrect })
     setMode("stopped")
   }
-  const profiles = Object.keys(config.profiles)
-  // A: the picker for an issue's agent. It keeps whose it is: on Home that's the row's, not the board's
-  // selection.
-  const startPick = (i: Issue) => {
-    setPick({ id: i.id, at: Math.max(0, profiles.indexOf(config.defaultProfile)) })
-    setMode("pick")
-  }
-  // B: the picker for an issue's blockers. Each enter adds or removes one on the board at once.
-  const startBlockers = (i: Issue) => {
-    if (i.status === "done" || i.status === "canceled") return setNote({ text: `${i.key} is ${i.status}: what it waits on can't change`, bad: true }) // as changeNeeds says
-    field.current?.blur()
-    setBlocking({ id: i.id, query: "", at: 0 })
-    setMode("blockers")
-  }
-  const toggleBlocker = async () => {
-    const i = blockFor
-    const b = choices[blocking?.at ?? 0]
-    if (!i || !b) return
-    const has = i.needs.includes(b.id)
-    const r = await (has ? actions.changeNeeds(i, [], [b.id]) : actions.changeNeeds(i, [b.id]))
-    if ("refused" in r) return setNote({ text: r.refused, bad: true })
-    setNote({ text: r.text })
-    blockField.current?.setText("")
-    setBlocking((x) => x && { ...x, query: "", at: 0 })
-  }
-  // Takes `sent` out of a field, leaving what he typed after it meanwhile; a field that holds something
-  // else by now (another thread's) is left alone.
-  const emptyField = (ta: TextareaRenderable | null, sent: string) => {
-    if (!ta || !ta.plainText.startsWith(sent)) return
-    ta.setText(ta.plainText.slice(sent.length))
-    ta.gotoBufferEnd()
-  }
   const taken = (raw: string) => {
     msg.history.add(raw)
     emptyField(field.current, raw)
@@ -627,7 +605,7 @@ export function App({
     const text = raw.trim()
     if (!text || !threadIssue || busy.current) return
     clearErr() // the last try's
-    const cmd = command(text, { profiles, harness })
+    const cmd = command(text, { profiles: pick.profiles, harness })
     if (cmd?.kind === "bad") return setNote({ text: cmd.why, bad: true, typing: true })
     if (!cmd) return void post(threadIssue, raw, text, changes)
     // /changes where there's no review of his to answer was posted as a plain message (DEV-10160).
@@ -648,7 +626,7 @@ export function App({
     if (cmd.name === "move") return void moveTo(threadIssue, cmd.status)
     if (cmd.name === "review") return void review(threadIssue)
     if (cmd.name === "agent" && cmd.profile) return assign(threadIssue, cmd.profile)
-    startPick(threadIssue)
+    pick.start(threadIssue)
   }
   // Jacob's words, onto the board and to the issue's agent; `raw` is what the field holds. `asked` (x,
   // or /changes): an issue in his review goes back to In Progress. Writing alone is a question and
@@ -687,66 +665,6 @@ export function App({
     ta.current?.setText(readFileSync(file, "utf8").replace(/\n+$/, ""))
     ta.current?.focus()
   }
-  // c: a new issue; C: a sub-issue of `of`, which a done or canceled issue can't take (its work is
-  // over: more is a follow-up issue). The form stays open, with the title, until the issue is made.
-  const startNew = (of: Issue | null = null) => {
-    const no = of && noSubIssue(of)
-    if (no) return setNote({ text: no, bad: true })
-    field.current?.blur()
-    setSubOf(of?.id ?? null)
-    setMode("new")
-  }
-  const createIssue = async () => {
-    const raw = newField.current?.plainText ?? ""
-    const title = raw.trim()
-    if (busy.current) return
-    if (!title) return setMode("normal")
-    clearErr() // the last try's
-    const long = tooLong(title, "an issue's text")
-    if (long) return setNote({ text: `not created: ${long}`, bad: true })
-    const make = async (team: Team, labels: Record<string, string>, parent: Issue | null = null) => {
-      busy.current = true
-      setNote({ text: "creating" })
-      let made: Issue
-      try {
-        made = await actions.create(title, { team, labels, parent })
-      } catch (err) {
-        return void setNote({ text: `not created: ${whyOf(err)}`, bad: true })
-      } finally {
-        busy.current = false
-      }
-      setNote(null)
-      if (newField.current?.plainText === raw) setMode("normal")
-      else emptyField(newField.current, raw) // he typed on: that's the next one's title
-      return made
-    }
-    const parent = subOf ? (byId.get(subOf) ?? null) : null
-    if (subOf) {
-      // A sub-issue: Actions.create gives it its parent's team, repo and project.
-      if (!parent) return setNote({ text: "its parent is gone from the board", bad: true })
-      const made = await make(parent.team, {}, parent)
-      if (!made) return
-      board.unfold(parent.id)
-      board.select(made.id)
-      return setNote({ text: `${made.key} is a sub-issue of ${parent.key}` })
-    }
-    // The filter row's team, repo and milestone apply only where the row shows: on Home they're out of
-    // sight, and a hidden repo label would start the agent in the wrong folder. A milestone (DEV-13974)
-    // brings its project, so the issue is in it and the board still shows it.
-    const onBoard = view.kind === "board"
-    const team = (onBoard && config.teams.find((x) => x.key === filter.team)) || (selected && selected.team) || config.teams[0]!
-    const labels: Record<string, string> = boardProject ? { [PROJECT]: boardProject } : {}
-    if (onBoard && filter.repo) labels[REPO] = filter.repo
-    const goal = onBoard && filter.milestone && filter.milestone !== NO_MILESTONE ? filter.milestone : null
-    if (goal) (labels[PROJECT] = goal.slice(0, goal.lastIndexOf("/"))), (labels[MILESTONE] = goal.slice(goal.lastIndexOf("/") + 1))
-    if (tab === "backlog") labels[STATUS] = "backlog"
-    const made = await make(team, labels)
-    if (!made) return
-    // A kept search that the new title doesn't match would hide it at once: drop the search instead.
-    if (!matchesQuery(made, filter.query)) setQuery("")
-    board.select(made.id)
-  }
-
   // n: today's log, in the project on screen (DEV-133): a thread's issue's (or its parent's), a
   // project's board, Home's project row. Elsewhere, in none.
   const startLog = () => {
@@ -854,7 +772,7 @@ export function App({
   }
   // What an overlay is drawn with and acts on, and the one that is open.
   const given: Given = {
-    blocking: { at: blocking?.at ?? 0, choices, field: blockField, issue: blockFor, set: setBlocking, toggle: toggleBlocker },
+    blocking,
     boardProject,
     byId,
     config,
@@ -864,8 +782,8 @@ export function App({
     logField,
     logger,
     mpick,
-    newIssue: { create: createIssue, field: newField, parent: subOf ? (byId.get(subOf) ?? null) : null },
-    pick: { assign, now: pick, profiles, set: setPick },
+    newIssue,
+    pick,
     projects,
     searchField,
     selected,
@@ -910,7 +828,7 @@ export function App({
         else setNote({ text: homeTodo.why ? firstLine(homeTodo.why) : `${homeTodo.title}: x when it's done` })
       } else if (homeProject) go({ kind: "board", project: homeProject.project.slug, tab: "board" })
     },
-    newIssue: () => startNew(),
+    newIssue: () => newIssue.start(),
     importLinear: () => (field.current?.blur(), importer.start()),
     newTodo: () => (field.current?.blur(), todos.start()),
     finishTodo: () => todos.startFinish(homeTodo),
@@ -1001,11 +919,11 @@ export function App({
     },
     // an issue's (only dispatched when there is one)
     copyIssue: () => copy(issueText(target!)),
-    assign: () => startPick(target!),
+    assign: () => pick.start(target!),
     review: () => void review(target!),
-    blockers: () => startBlockers(target!),
+    blockers: () => blocking.start(target!),
     milestone: () => (field.current?.blur(), mpick.start(target!)),
-    subIssue: () => startNew(target!),
+    subIssue: () => newIssue.start(target!),
     moveBack: () => move(target!, -1),
     moveOn: () => move(target!, 1),
     approve: () => (target!.status === "review" ? void approve(target!) : setNote({ text: `${target!.key} isn't in review: a approves one that is` })),
@@ -1036,7 +954,7 @@ export function App({
     },
     reassign: () => {
       const i = endStopped()
-      if (i) startPick(i)
+      if (i) pick.start(i)
     },
     leaveStopped: () => {
       const i = endStopped()

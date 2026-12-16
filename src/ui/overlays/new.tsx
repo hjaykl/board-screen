@@ -1,4 +1,4 @@
-// c: a new issue; C: a new sub-issue. Which of the two, and making it, are the App's.
+// c: a new issue; C: a new sub-issue. Which of the two, and making it, are src/ui/use-new-issue.ts's.
 
 import type { TextareaRenderable } from "@opentui/core"
 import type { Issue } from "../../model"

@@ -16,25 +16,20 @@ import type {
   KeyEvent,
   Row,
 } from "../keys"
+import type { useBlockers } from "../use-blockers"
 import type { useFilter } from "../use-filter"
 import type { useLinearImport } from "../use-linear"
 import type { useLog } from "../use-log"
 import type { useMilestonePick } from "../use-milestone"
+import type { useNewIssue } from "../use-new-issue"
+import type { usePick } from "../use-pick"
 import type { useTodos } from "../use-todos"
 
 /** What the App gives every overlay: where Jacob is, and the state each one's hook (src/ui/use-*.ts)
  *  holds, as of this render. One a line, in name order. */
 export type Given = {
-  /** B's picker: whose blockers, the issues its search matches, the highlighted one; `toggle` adds that
-   *  one or removes it. */
-  blocking: {
-    at: number
-    choices: Issue[]
-    field: React.RefObject<TextareaRenderable | null>
-    issue: Issue | null
-    set: React.Dispatch<React.SetStateAction<{ id: string; query: string; at: number } | null>>
-    toggle: () => Promise<void>
-  }
+  /** B's picker. */
+  blocking: ReturnType<typeof useBlockers>
   /** The project of the board on screen, or of the one a thread was opened from. */
   boardProject: string | null
   byId: Map<string, Issue>
@@ -47,15 +42,10 @@ export type Given = {
   logField: React.RefObject<TextareaRenderable | null>
   logger: ReturnType<typeof useLog>
   mpick: ReturnType<typeof useMilestonePick>
-  /** c's and C's: `parent`, the issue it is a sub-issue of. */
-  newIssue: { create: () => Promise<void>; field: React.RefObject<TextareaRenderable | null>; parent: Issue | null }
-  /** A's picker: whose agent (`now`), the highlighted profile. */
-  pick: {
-    assign: (issue: Issue, profile: string) => void
-    now: { id: string; at: number } | null
-    profiles: string[]
-    set: React.Dispatch<React.SetStateAction<{ id: string; at: number } | null>>
-  }
+  /** c's and C's form. */
+  newIssue: ReturnType<typeof useNewIssue>
+  /** A's picker. */
+  pick: ReturnType<typeof usePick>
   projects: Project[]
   searchField: React.RefObject<TextareaRenderable | null>
   /** The board's selected card. */

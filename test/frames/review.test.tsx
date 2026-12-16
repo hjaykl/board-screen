@@ -34,7 +34,7 @@ test("x in Jacob's review opens the field for what to change", async () => {
   const f = await frame(120, 16, ["j", "return", "x"])
   console.log(f)
   expect(f).toMatch(/What should \S+ change\?/)
-  expect(f).toContain("enter sends it (back to In Progress)")
+  expect(f).toContain("write what to change · enter sends it back · ctrl+g editor · esc cancel")
 })
 
 test("a on an issue with nothing to land, after the reviewer asked for changes, asks before Done (DEV-10450)", async () => {

@@ -16,7 +16,7 @@ const rows = [
 export const todo: Overlay<"todo", typeof rows> = {
   mode: "todo",
   rows,
-  hints: [{ say: "end with due 2026-12-20, today or tomorrow for a date" }, "todo.create", "todo.cancel"],
+  hints: [{ say: "end with due 2026-12-20, today or tomorrow" }, "todo.create", "todo.cancel"],
   homeLines: () => NEW_ISSUE,
   focus: ({ todos }) => todos.newField.current?.focus(),
   act: ({ setMode }) => ({ closeTodo: () => setMode("normal") }),

@@ -201,7 +201,7 @@ export const KEYS = [
     map: "insert",
     title: "Writing",
     rows: [
-      { id: "send", label: "enter", does: "send", hint: ({ line }) => (line === "changes" ? "enter sends it (back to In Progress)" : "enter send") },
+      { id: "send", label: "enter", does: "send", hint: ({ line }) => (line === "changes" ? "enter sends it back" : "enter send") },
       { label: "shift+enter", does: "new line (also alt+enter, ctrl+j)" },
       { id: "editor", label: "ctrl+g", does: "write in $EDITOR", hint: "ctrl+g editor", keys: { "ctrl+g": "editor" } },
       { id: "history", label: "↑ ↓", does: "earlier, later messages", hint: "↑ earlier" },
@@ -320,8 +320,9 @@ export function press(maps: readonly MapName[], key: KeyEvent, pending: string):
 // ---- the bottom line
 
 // Each line's hints, in the order it shows them, not name order: a row's `id`, or words that name no
-// key. A line fits 80 columns and ends in `? keys` where `?` works, since Help lists every key at any
-// size (DEV-1255, DEV-10579, DEV-12017).
+// key. A line fits 80 columns, which leaves it 78 (DEV-13235: test/keys.test.ts measures each), ends in
+// `? keys` where `?` works, since Help lists every key at any size, and a mode's ends in its esc
+// (DEV-1255, DEV-10579, DEV-12017). Writing leaves ↑ earlier to Help, for esc's room.
 const LINES: Record<Line, Hints> = {
   ...(Object.fromEntries(OVERLAYS.map((o) => [o.mode, o.hints])) as Record<OverlayMode, Hints>),
   home: ["home.move", "home.open", "approve", "diff", "board", "home.new", "help"],
@@ -344,12 +345,15 @@ const LINES: Record<Line, Hints> = {
   backlog: ["board.move", "board.open", "panes", "split", "board.new", "assign", "move", "help"],
   // The PRs tab's (DEV-12729): what a pull request is for; moving is in Help.
   prs: ["prs.open", "prs.link", "prs.ready", "prs.rerun", "prs.tabs", "help"],
-  insert: ["send", "history", "mention", "command", "editor", "stop"],
+  insert: ["send", "mention", "command", "editor", "stop"],
   changes: [{ say: "write what to change" }, "send", "editor", "stop"],
   help: ["help.scroll", "help.close"],
   confirm: ["confirm.yes", "confirm.no"],
   slash: ["slash.command", "slash.post", "slash.keep"],
 }
+
+/** Every line of hints, for the test that measures them. */
+export const LINE_NAMES = Object.keys(LINES) as Line[]
 
 /** The maps whose keys a line may offer: the ones the handler dispatches from there. */
 function linesMaps(line: Line, split: boolean): MapName[] {

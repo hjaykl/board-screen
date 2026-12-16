@@ -16,6 +16,7 @@ import {
   KEYS,
   keysDoc,
   type Line,
+  LINE_NAMES,
   lookup,
   press,
   type ThreadAt,
@@ -41,11 +42,11 @@ test("the hints say what they said before the table", () => {
   expect(hints({ view: board, mode: "normal", split: false, focusThread: false })).toBe("h/j/k/l move · enter open · s split · c new · A assign · < > move · ? keys")
   expect(hints({ view: backlog, mode: "normal", split: true, focusThread: false })).toBe("j/k move · enter open · tab thread · s zoom · A assign · > to todo · ? keys")
   expect(hints({ view: board, mode: "normal", split: true, focusThread: true })).toBe("i write · A assign · j/k scroll · r relations · ? keys")
-  expect(hints({ view: board, mode: "insert", split: false, focusThread: false, changes: true })).toBe("write what to change · enter sends it (back to In Progress) · ctrl+g editor · esc cancel")
-  expect(hints({ view: board, mode: "insert", split: false, focusThread: false })).toBe("enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing")
+  expect(hints({ view: board, mode: "insert", split: false, focusThread: false, changes: true })).toBe("write what to change · enter sends it back · ctrl+g editor · esc cancel")
+  expect(hints({ view: board, mode: "insert", split: false, focusThread: false })).toBe("enter send · @ mention · / command · ctrl+g editor · esc stop typing")
   expect(hints({ view: board, mode: "filter", split: false, focusThread: false })).toBe("j/k choose · h/l team, project, repo, milestone · x all · enter done")
   expect(hints({ view: home, mode: "normal", split: false, focusThread: false, changes: false, at: "other", todo: true })).toBe("j/k move · x done · enter open · t to-do · T all to-dos · ? keys · q quit")
-  expect(hints({ view: home, mode: "todo", split: false, focusThread: false })).toBe("end with due 2026-12-20, today or tomorrow for a date · enter makes it · esc cancel")
+  expect(hints({ view: home, mode: "todo", split: false, focusThread: false })).toBe("end with due 2026-12-20, today or tomorrow · enter makes it · esc cancel")
   expect(hints({ view: home, mode: "finish", split: false, focusThread: false })).toBe("a note, if you like · enter finishes it · esc cancel")
   expect(hints({ view: { kind: "board", project: null, tab: "prs" }, mode: "normal", split: true, focusThread: false })).toBe("enter thread · gx open · a ready · gc re-run checks · [ ] tabs · ? keys")
   expect(hintLine("help")).toBe("j/k scroll · any other key closes")
@@ -119,6 +120,17 @@ test("a thread's hints are the few its issue's state calls for, ? keys last, and
   for (const a of ["review", "working", "planning", "done", "relation", "other"] as const) expect(at(a).length).toBeLessThanOrEqual(78)
   // The split's thread: [ ] are the board's tabs there.
   expect(hints({ view: { kind: "board", project: null, tab: "board" }, mode: "normal", split: true, focusThread: true, changes: false, at: "done" })).toBe("i write · y copy · j/k scroll · ? keys")
+})
+
+test("every line fits the 78 columns an 80-column bottom line gives it, split or not, a mode's esc last (DEV-13235)", () => {
+  const modes = new Set<Line>(["changes", "insert", ...OVERLAYS.map((o) => o.mode)])
+  expect(LINE_NAMES.length).toBeGreaterThan(modes.size)
+  for (const line of LINE_NAMES)
+    for (const split of [false, true]) {
+      const said = hintLine(line, split)
+      if (said.length > 78) throw new Error(`the ${line} line is ${said.length} characters, past 78: ${said}`)
+      if (modes.has(line) && /\besc\b/.test(said)) expect(said).toMatch(/· esc [^·]+$/)
+    }
 })
 
 test("gg and G take a thread to its top and bottom; gx opens a link (DEV-10160)", () => {

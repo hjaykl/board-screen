@@ -14,7 +14,7 @@ import type {
 
 const rows = [
   { id: "pick.choose", label: "j k", does: "choose", hint: "j/k choose", keys: { j: "pickDown", down: "pickDown", k: "pickUp", up: "pickUp" } },
-  { id: "pick.assign", label: "enter", does: "assign", hint: "enter assigns (it starts in Todo, once nothing blocks it)", keys: { return: "pickAssign" } },
+  { id: "pick.assign", label: "enter", does: "assign", hint: "enter assigns (starts in Todo, once unblocked)", keys: { return: "pickAssign" } },
   { id: "pick.cancel", label: "esc", does: "cancel", hint: "esc cancel", keys: { escape: "closePick" } },
 ] as const satisfies readonly OverlayRow[]
 

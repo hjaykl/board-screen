@@ -49,7 +49,11 @@ Backlog is for discussing and refining: nothing in it starts or moves by itself.
   workers and reviewers together (DEV-13287). A worker counts while In Progress with a live pane, or
   still starting (it stays in Todo until its worktree is set up and its tab open); a reviewer while
   its tab is open (`review.block`) or it is starting. A sub-issue counts with its parent's project,
-  an issue with none with its team. The rest wait in Todo and start as others hand off: those
+  an issue with none with its team.
+- **And a few per repo**, when the repo's entry in the config says `agents` (DEV-16777,
+  [config.md](config.md#a-repos-settings)): counted across all its projects and the issues in none, by
+  the folder each works in, beside each project's own. An agent starts only when both have room, so
+  two projects on one repo at `agents=2` don't run four agents in the same code. The rest wait in Todo and start as others hand off: those
   in the project's current milestone first, then the next milestone's, then those in none, each
   oldest first ([Start order](#start-order)). A review that's due when the project is full waits In Review (`review.due`): its card says
   `◌ reviewer waits`, its thread `reviewer starts when one of board-screen's 6 agents finishes`, and
@@ -61,7 +65,11 @@ Backlog is for discussing and refining: nothing in it starts or moves by itself.
 - **The status line says** what happens when an issue is moved or assigned: `→ Todo: claude starts
   now`, `→ Todo: ⊘ waits for DEV-106; then claude starts`, `claude starts when one of
   board-screen's 3 agents finishes` (counting its reviewers, and the reviews waiting for room), or
-  `claude is assigned; it starts once DEV-12 is in Todo`. `issue assign` answers the same.
+  `claude is assigned; it starts once DEV-12 is in Todo`. `issue assign` answers the same. When it's
+  the repo's cap that's full, they say so: `claude starts when one of the app repo's 2 agents
+  finishes`, and a review waiting for room `reviewer starts when one of the app repo's 2 agents
+  finishes`. `issue next` adds `waits for one of …'s 2 agents to finish` to each ready issue that
+  waits for room, naming the cap.
 - **A canceled blocker never completes**, so what waits on it never starts; the status line names
   it (`B` removes it).
 - **Tabs open one at a time,** however many agents start in one look; reviewers and resurrected

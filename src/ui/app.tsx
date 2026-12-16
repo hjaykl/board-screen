@@ -283,7 +283,7 @@ export function App({
   // The PRs tab is there while a project in view has pull requests on (DEV-12729): the board's own
   // project, else any. A view it was open on that loses it shows the board.
   const inView = boardProject ? [boardProject] : [...new Set([...projects.map((x) => x.slug), ...issues.map((i) => i.project).filter((x): x is string => !!x)])]
-  const prProjects = new Set(inView.filter((slug) => stagesOf((k) => store.projectLabel(slug, k)).prs))
+  const prProjects = new Set(inView.filter((slug) => stagesOf(store.projectSettings(slug)).prs))
   const tabs = TABS.filter((x) => x.tab !== "prs" || prProjects.size)
   const tab: Tab = place?.tab === "prs" && !prProjects.size ? "board" : (place?.tab ?? "board")
   const narrow = width < 80
@@ -569,7 +569,7 @@ export function App({
   }
   // A card in In Review shows the reviewer's latest verdict (src/events.ts), from its thread, its
   // round out of its project's review.rounds (DEV-15154).
-  const verdictOf = (i: Issue) => (i.status === "review" ? verdictMark(store.replies(i.id) ?? [], roundsFor((k) => store.projectLabel(projectOf(i, byId), k))) : null)
+  const verdictOf = (i: Issue) => (i.status === "review" ? verdictMark(store.replies(i.id) ?? [], roundsFor(store.settingsFor(i, projectOf(i, byId)))) : null)
   // A stuck agent's row says why (src/stuck.ts); one whose tab is gone, what resurrecting it offers.
   const reason = (n: NeedsYou) => (n.issue.stuck ? stuckText(n.issue.stuck, { turnAt: n.issue.turnAt, resurrect: watcher.choice(n.issue).resurrect }) : "")
   const review = async (i: Issue) => {

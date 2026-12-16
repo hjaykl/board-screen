@@ -389,7 +389,7 @@ async function updateIt(c: Ctx, id: string, repo: string, pr: Pr, why: "conflict
     c.prOffHead.add(said)
     return
   }
-  const how = updateHow(c.store.projectLabel(c.projectOf(issue), PR_UPDATE))
+  const how = updateHow(c.setting(issue, PR_UPDATE))
   const onto = `origin/${pr.base}`
   const failed = async (err: unknown) => {
     const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
@@ -430,7 +430,7 @@ async function updateIt(c: Ctx, id: string, repo: string, pr: Pr, why: "conflict
       repo,
       root: c.worktreeRoot,
       slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() },
-      test: c.store.projectLabel(c.projectOf(issue), TEST),
+      test: c.setting(issue, TEST),
       moved: (head) => c.label(id, { [PR_UPDATING]: `${pr.headSha} ${head}` }),
     })
     if (r.changed) await leakCheck({ repo, branch, parent: null, rules: c.leakRules() })

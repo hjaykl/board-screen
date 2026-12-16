@@ -29,7 +29,7 @@ import {
 /** The pass recorded for the issue's code in worktree `dir` as it is, of the tests its landing would
  *  run, or null: none, or the project has no tests. */
 export async function evidenceAt(c: Ctx, issue: Issue, dir: string): Promise<Evidence | null> {
-  const label = c.store.projectLabel(c.projectOf(issue), TEST)
+  const label = c.setting(issue, TEST)
   const command = label === "none" ? null : (label ?? testCommand(dir))
   if (!command) return null
   return evidenceIn(c.stateDir ?? stateDir(), dir, { command, noColor: process.env.NO_COLOR ?? null })

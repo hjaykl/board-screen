@@ -92,6 +92,8 @@ test("a repo's config entry is its folder, or { path, landed, worktreeSetup, pri
     repos: { a: "/x/a", b: "/x/b", c: "/x/c", w: "/x/w", o: "/x/o" },
     hooks: { "/x/b": { landed: "uv sync", worktreeSetup: "uv sync" } },
     privateRepos: ["/x/w"],
+    repoAgents: {},
+    repoSettings: {},
   })
   expect(() => readRepos({ d: {} as any })).toThrow("repos.d names no path")
   // a typo mustn't leave a team's repo unchecked

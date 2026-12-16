@@ -8,6 +8,10 @@ import {
   type MessageView,
 } from "@vercel/board"
 import {
+  type Config,
+  cwdFor,
+} from "./config"
+import {
   andList,
   branchOf,
   type Issue,
@@ -16,6 +20,7 @@ import {
   parentBranch,
   type Project,
   type Reply,
+  repoOf,
   type TaskState,
   type Team,
   toIssue,
@@ -41,10 +46,20 @@ import {
   KINDS,
   type Label,
   PROJECT,
+  REPO,
   STATUS,
 } from "./labels"
+import {
+  settingOf,
+  settingsReader,
+  type Source,
+} from "./settings"
 
 type Listener = () => void
+
+/** What the store needs of the config to read an issue's settings (DEV-16777): where each repo is, the
+ *  folder of an issue that names none, and each repo's settings and cap, by folder. */
+export type RepoConfig = Pick<Config, "cwd" | "repoAgents" | "repoSettings" | "repos">
 
 /** A label write the board hasn't answered yet: what it left each label it changed at, and what that
  *  was before (undefined: not there), on the view of the root it changed. */
@@ -68,7 +83,12 @@ export class Store {
    *  Never a write's: that one is thrown to its caller. */
   readError: string | null = null
 
-  constructor(readonly teams: Team[]) {}
+  /** `repos`: the config's, for the repos' settings and caps (DEV-16777); none, as a board tool that
+   *  reads no settings (the log, setup) has it: no repo has settings, and every issue works in `~`. */
+  constructor(
+    readonly teams: Team[],
+    private repos: RepoConfig = { cwd: "~", repos: {} },
+  ) {}
 
   subscribe = (fn: Listener) => {
     this.listeners.add(fn)
@@ -254,6 +274,47 @@ export class Store {
       this.projectRoots = { version: this.version, roots }
     }
     return this.projectRoots.roots.get(slug)?.labels?.[key] ?? null
+  }
+
+  /** The folder an issue works in: its repo label's (its own, else its parent's, and so on up),
+   *  else the config's cwd, as the runner starts it there. */
+  repoFolderOf(issue: Issue): string {
+    return cwdFor(this.repos, this.labelOf(issue.id, REPO) ?? repoOf(issue, { get: (id) => this.find(id) ?? undefined }))
+  }
+
+  /** The folder a project's issues work in, as its root's `repo` label names it, else the config's
+   *  cwd: whose settings it takes where it sets none (DEV-16777). */
+  projectFolderOf(slug: string): string {
+    return cwdFor(this.repos, this.projectLabel(slug, REPO))
+  }
+
+  /** A repo's name in the config by its folder (`app`), for what the screen says; else the folder's
+   *  last part, as the cwd may be no repo of the config's. */
+  repoNameOf(folder: string): string {
+    return Object.keys(this.repos.repos).find((n) => this.repos.repos[n] === folder) ?? folder.split("/").filter(Boolean).pop() ?? folder
+  }
+
+  /** A repo's own `agents` cap by its folder (DEV-16777), counted across its projects; null for none. */
+  repoCap(folder: string): number | null {
+    return this.repos.repoAgents?.[folder] ?? null
+  }
+
+  /** An issue's settings, as stagesOf and the others read them (DEV-16777): its project's own (a
+   *  sub-issue with none, its parent's; `project` says it when the caller has it), else those of the
+   *  repo it works in. */
+  settingsFor(issue: Issue, project: string | null = issue.project ?? (issue.parent ? (this.find(issue.parent)?.project ?? null) : null)): (key: string) => string | null {
+    return settingsReader((k) => this.projectLabel(project, k), this.repos.repoSettings?.[this.repoFolderOf(issue)])
+  }
+
+  /** A project's settings likewise: its root's own, else its repo's (projectFolderOf). */
+  projectSettings(slug: string | null): (key: string) => string | null {
+    return settingsReader((k) => this.projectLabel(slug, k), slug ? this.repos.repoSettings?.[this.projectFolderOf(slug)] : undefined)
+  }
+
+  /** A project's setting and where it comes from (its root, or its repo's entry), for what the screen
+   *  shows of it; null when neither sets it. */
+  projectSetting(slug: string, key: string): { value: string; from: Source } | null {
+    return settingOf((k) => this.projectLabel(slug, k), this.repos.repoSettings?.[this.projectFolderOf(slug)], key)
   }
 
   /** An issue's key (DEV-12) when it's one held here, a to-do's likewise, else its ID (#12). */

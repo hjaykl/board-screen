@@ -5,7 +5,8 @@
 // it blocked. Reading is the Store's and the model's, as the screen reads them.
 //   list [--status s,…] [--project p] [--team T] [--waiting] [--all]
 //   show DEV-n                 its labels, what it waits on and blocks, its sub-issues, the thread
-//   next [--project p]         Todo with nothing open it waits on, in the order the runner starts them
+//   next [--project p]         Todo with nothing open it waits on, in the order the runner starts them,
+//                              and which cap one waits on: its project's or its repo's (DEV-16777)
 //   new "title" [--body …|-] [--status backlog|todo] [--project p] [--team T] [--parent DEV-n]
 //       [--repo r] [--needs DEV-a,DEV-b]
 //   edit DEV-n [--title …] [--body …|-] [--project p|none] [--repo r|none] [--parent DEV-n|none]
@@ -79,7 +80,10 @@ import {
   todoWaiters,
   waitsOnYou,
 } from "./todos"
-import { startOrder } from "./starting"
+import {
+  roomText,
+  startOrder,
+} from "./starting"
 import {
   MILESTONE,
   REPO,
@@ -114,6 +118,7 @@ export const isJacobCommand = (c: string | undefined): c is JacobCommand => (JAC
 export const NEEDS_PANES: readonly JacobCommand[] = [
   "assign",
   "move",
+  "next",
   "reply",
   "resurrect",
   "send",
@@ -233,7 +238,11 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
       .filter((i) => i.status === "todo" && !c.store.labelOf(i.id, REX_BLOCK) && !c.store.openNeeds(i.id).length)
       .filter((i) => passes(i, { team: o.opts.team?.toUpperCase() ?? null, project: o.opts.project ?? null, repo: null, query: "" }, i.parent ? ids.get(i.parent) : null))
       .sort(startOrder(milestoneRank(c.store.milestones(), c.store.issues(), c.store.todos()))) // the runner's order (src/starting.ts)
-    return c.json ? done(`${next.length} ready`, { issues: next.map((i) => issueJson(c.store, i)) }) : done(next.length ? table(c.store, next, next.map((i) => (i.agent ? "" : "unassigned"))) : "nothing in Todo is ready")
+    // Which cap each assigned one waits on, its project's or its repo's (DEV-16777): none when it starts.
+    const full = new Map(next.map((i) => [i.id, i.agent ? c.eyes.fullFor(i) : null]))
+    const why = (i: Issue) => (!i.agent ? "unassigned" : full.get(i.id) ? roomText(full.get(i.id)!) : "")
+    if (c.json) return done(`${next.length} ready`, { issues: next.map((i) => ({ ...issueJson(c.store, i), ...(full.get(i.id) ? { waitsFor: { cap: full.get(i.id)!.kind, name: full.get(i.id)!.name, max: full.get(i.id)!.max } } : {}) })) })
+    return done(next.length ? table(c.store, next, next.map(why)) : "nothing in Todo is ready")
   }
 
   if (cmd === "show") {

@@ -118,7 +118,7 @@ async function board(): Promise<{ store: Store; config: ReturnType<typeof loadCo
   } catch (err) {
     throw die((err as Error).message)
   }
-  const store = new Store(config.teams)
+  const store = new Store(config.teams, config)
   try {
     await store.load()
   } catch (err) {
@@ -155,6 +155,7 @@ async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnTyp
     running: watcher.running,
     say: (why) => void said.push(why),
     startNote: (i, moved) => watcher.startNote(i, moved),
+    fullFor: (i) => watcher.fullFor(i),
   }
   let linear: Linear | null = null
   const r = await jacob(c, args.filter((a) => a !== "--json"), {
@@ -188,7 +189,7 @@ if (cmd === "new" && !here().issue && process.env.BOARD_URL && process.env.BOARD
   const held = await (async () => {
     try {
       const config = loadConfig()
-      const store = new Store(config.teams)
+      const store = new Store(config.teams, config)
       await store.load()
       return { store, config }
     } catch (err) {

@@ -1,6 +1,7 @@
 // Starting work (DEV-366; DEV-10480, out of src/runner.ts). A only assigns (label agent). On every
 // look the runner starts the agent of each issue in Todo that is assigned, has no agent and nothing
-// open it waits on, a few per project at once (its root's label agents, default 3), the current
+// open it waits on, a few per project at once (its root's label agents, default 3; and its repo's cap,
+// agents on its entry in the config, when it has one: DEV-16777), the current
 // milestone's first and then oldest first (DEV-13974), briefed with what its finished blockers did.
 // Reviewers count against the same limit, and a review waiting for room goes first (DEV-13287,
 // src/runner/reviews.ts). src/starting.ts has the rule and the brief.
@@ -63,6 +64,9 @@ export const startFacts = (c: Ctx): StartFacts => ({
   failed: (i) => c.store.labelOf(i.id, START) === "failed" || c.unmarked.get(i.id) === i.version,
   group: (i) => sessionName(i, c.parentOf(i)),
   max: (g) => maxAgents(c.store.projectLabel(g, AGENTS)),
+  repo: (i) => c.repoOf(i),
+  repoMax: (folder) => c.config.repoAgents?.[folder] ?? null,
+  repoName: (folder) => c.store.repoNameOf(folder),
   reviewing: (i) => c.store.labelOf(i.id, REVIEW_BLOCK) !== null || c.reviewStarts.has(i.id),
   stalled: (i) => c.reviewUnmarked.get(i.id) === i.version,
 })

@@ -19,6 +19,7 @@ import {
 import { verdictMark } from "./events"
 import { forAgent } from "./field"
 import type { LinearConfig } from "./config"
+import type { Cap } from "./starting"
 import { answered } from "./leftover"
 import { prMerged } from "./pr-state"
 import {
@@ -140,6 +141,9 @@ export type Eyes = {
   choice(issue: Issue): Choice
   /** What to say of an issue just moved or assigned: whether its agent starts now (src/starting.ts). */
   startNote(issue: Issue, moved?: boolean): string
+  /** The cap an issue ready to start waits on, its project's or its repo's (DEV-16777); null when both
+   *  have room. */
+  fullFor(issue: Issue): Cap | null
   /** Issues whose agent waits at a question in its tab, with the question and since when. */
   blocked(): Map<string, { msg: string; since: string }>
 }
@@ -157,11 +161,11 @@ export class Actions {
 
   private blockOf = (issue: Issue) => this.store.labelOf(issue.id, REX_BLOCK)
 
-  /** Whether the issue's project has pull requests on (a sub-issue with no project, its parent's):
-   *  then its work is compared with origin/main, not local main (DEV-12755). */
+  /** Whether the issue's project has pull requests on (a sub-issue with no project, its parent's;
+   *  else its repo's setting, DEV-16777): then its work is compared with origin/main, not local main
+   *  (DEV-12755). */
   private prsOn(issue: Issue): boolean {
-    const project = issue.project ?? this.store.issues().find((i) => i.id === issue.parent)?.project ?? null
-    return stagesOf((k) => this.store.projectLabel(project, k)).prs
+    return stagesOf(this.store.settingsFor(issue)).prs
   }
 
   /** Opens the issue's diff in Hunk (hunk-open: the "hunk" tab of this Rex session). Jacob's notes

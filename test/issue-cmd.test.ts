@@ -64,7 +64,7 @@ function world(o: { panes?: AgentRow[] | string } = {}) {
   const panes = o.panes ?? [row("block:a")]
   if (typeof panes !== "string") watcher.see(panes)
   const said: string[] = []
-  const eyes: Eyes = { say: (w) => void said.push(w), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, m) => watcher.startNote(i, m), blocked: () => watcher.blocked() }
+  const eyes: Eyes = { say: (w) => void said.push(w), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, m) => watcher.startNote(i, m), fullFor: (i) => watcher.fullFor(i), blocked: () => watcher.blocked() }
   const actions = new Actions(store, eyes)
   const run = (cmd: JacobCommand, args: string[] = [], x: { json?: boolean; stdin?: string } = {}) =>
     jacob(cmd, args, { store, actions, eyes, config: CONFIG, said, noPanes: typeof panes === "string" ? panes : null, json: !!x.json, stdin: async () => x.stdin ?? "" })

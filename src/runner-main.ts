@@ -38,7 +38,7 @@ if (!holdLock(undefined, undefined, takeover || undefined)) {
 }
 
 const config = loadConfig()
-const store = new Store(config.teams)
+const store = new Store(config.teams, config)
 try {
   await store.load()
 } catch (err) {

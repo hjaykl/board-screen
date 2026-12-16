@@ -61,7 +61,7 @@ function world(views: ReturnType<typeof task>[], o: { linearOn?: boolean } = {})
   const events = (id: string) => store.posted.filter((p) => p.id === id && p.labels?.kind === "linear")
   const watcher = new Watcher(store)
   const said: string[] = []
-  const eyes: Eyes = { say: (w) => void said.push(w), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, m) => watcher.startNote(i, m), blocked: () => watcher.blocked() }
+  const eyes: Eyes = { say: (w) => void said.push(w), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, m) => watcher.startNote(i, m), fullFor: (i) => watcher.fullFor(i), blocked: () => watcher.blocked() }
   const actions = new Actions(store, eyes)
   return { store, api, r, look, events, actions, said, later: (ms: number) => (now += ms) }
 }

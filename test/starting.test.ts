@@ -172,7 +172,7 @@ test("reviewers count against the limit with the workers (DEV-13287)", () => {
   // two workers and a reviewer in a project of 3: nothing more starts
   const issues = [issue("1", { status: "progress" }), issue("2", { status: "progress" }), issue("3", { status: "review", review: "agent" }), issue("4")]
   expect(toStart(issues, facts({ agents: ["1", "2"], reviewing: ["3"] }))).toEqual([])
-  expect(taken(issues, facts({ agents: ["1", "2"], reviewing: ["3"] })).get("board")).toBe(3)
+  expect(taken(issues, facts({ agents: ["1", "2"], reviewing: ["3"] })).get("project:board")).toBe(3)
   // its reviewer finished: the start goes ahead
   expect(ids(toStart(issues, facts({ agents: ["1", "2"] })))).toEqual(["4"])
   // a reviewer on an In Progress issue (Jacob's R) counts beside its worker
@@ -211,7 +211,11 @@ test("a waiting review that's stalled (couldn't start nor be handed over) holds 
 })
 
 test("a review waiting for room says when its reviewer starts", () => {
-  expect(reviewWaitNote("board-screen", 6)).toContain("reviewer starts when one of board-screen's 6 agents finishes")
+  expect(reviewWaitNote({ key: "project:board-screen", kind: "project", name: "board-screen", max: 6 })).toContain("reviewer starts when one of board-screen's 6 agents finishes")
+  // the repo's cap, across its projects (DEV-16777)
+  expect(reviewWaitNote({ key: "repo:/x/app", kind: "repo", name: "app", max: 2 })).toBe(
+    "**The review waits for room**: the app repo has its 2 agents running, workers and reviewers together, across its projects. Its reviewer starts when one of the app repo's 2 agents finishes, ahead of any new start.",
+  )
 })
 
 test("a Todo issue with an old pane on the board but none open is still ready", () => {
@@ -234,13 +238,14 @@ test("a project's agents setting: a positive whole number, else 3", () => {
 
 // ---- what the status line says
 
-const none = { blockers: [], hasAgent: false, busy: 0, max: 3, group: "board" }
+const none = { blockers: [], hasAgent: false, full: null }
 
 test("moving or assigning says when work starts", () => {
   expect(startNote({ key: "DEV-1", status: "todo", agent: "claude" }, none, true)).toBe("→ Todo: claude starts now")
   expect(startNote({ key: "DEV-1", status: "todo", agent: "claude" }, none)).toBe("claude starts now")
   expect(startNote({ key: "DEV-1", status: "todo", agent: "claude" }, { ...none, blockers: [{ key: "DEV-106", canceled: false }] }, true)).toBe("→ Todo: ⊘ waits for DEV-106; then claude starts")
-  expect(startNote({ key: "DEV-1", status: "todo", agent: "claude" }, { ...none, busy: 3 }, true)).toBe("→ Todo: claude starts when one of board's 3 agents finishes")
+  expect(startNote({ key: "DEV-1", status: "todo", agent: "claude" }, { ...none, full: { key: "project:board", kind: "project", name: "board", max: 3 } }, true)).toBe("→ Todo: claude starts when one of board's 3 agents finishes")
+  expect(startNote({ key: "DEV-1", status: "todo", agent: "claude" }, { ...none, full: { key: "repo:/x/app", kind: "repo", name: "app", max: 2 } })).toBe("claude starts when one of the app repo's 2 agents finishes")
   expect(startNote({ key: "DEV-1", status: "todo", agent: null }, none, true)).toBe("→ Todo: DEV-1 starts once it's assigned (A)")
   expect(startNote({ key: "DEV-1", status: "backlog", agent: "pi" }, none)).toBe("pi is assigned; it starts once DEV-1 is in Todo")
 })

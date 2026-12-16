@@ -58,8 +58,10 @@ a message called undelivered that arrives after all, or whose agent starts worki
 ### Config
 
 - `src/config.ts`
+- `src/settings.ts`
 
 The screen's settings, which the runner reads too: `~/.config/board-screen/config.json`, or `$BOARD_SCREEN_CONFIG` ([config.md](config.md)).
+`settings.ts`: the project settings a repo's entry gives its projects and the issues in none, and which wins (pure, DEV-16777); the Store and the runner's `setting` read every project setting through it.
 
 ### Events
 
@@ -265,7 +267,7 @@ Neither the runner nor `issue`'s agents' commands read them.
 
 - `src/starting.ts`
 
-When an issue's agent may start (Todo, assigned, unblocked, under the project's limit), what the status line says, and the brief (pure).
+When an issue's agent may start (Todo, assigned, unblocked, under the project's limit and its repo's), what the status line says, and the brief (pure).
 
 ### Store
 

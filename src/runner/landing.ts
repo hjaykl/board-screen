@@ -314,7 +314,6 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
     await c.note(issue, `${approvedBy(by)}. It has no branch, so there's nothing to merge.`, { [AUTHOR]: "runner" })
     return toDone(c, issue, repo, drop)
   }
-  const project = c.projectOf(issue)
   let r: Landed
   try {
     c.log(`landing ${issue.key} (${branch})`)
@@ -327,10 +326,10 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
       leaks: c.isPrivate(issue) ? c.leakRules() : null,
       main: !c.stagesFor(issue).prs,
       parent,
-      push: isOn(c.store.projectLabel(project, PUSH)),
+      push: isOn(c.setting(issue, PUSH)),
       repo,
       slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() },
-      test: c.store.projectLabel(project, TEST),
+      test: c.setting(issue, TEST),
     })
   } catch (err) {
     const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)

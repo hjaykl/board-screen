@@ -71,6 +71,7 @@ import {
   type RepoRefused,
   repoRefusedText,
 } from "../starting"
+import { settingsReader } from "../settings"
 import type { Store } from "../store"
 import {
   forGood,
@@ -185,6 +186,8 @@ export type RunnerConfig = Pick<
       | "linear"
       | "log"
       | "privateRepos"
+      | "repoAgents"
+      | "repoSettings"
       | "testSlots"
     >
   >
@@ -412,14 +415,19 @@ export class Ctx {
     return why
   }
 
-  /** The project's review stages (its root's labels; a sub-issue with no project, its parent's). */
-  stagesFor = (issue: Issue): Stages => stagesOf((k) => this.store.projectLabel(this.projectOf(issue), k))
+  /** One of the issue's project settings (DEV-16777): its project's own label (a sub-issue with no
+   *  project, its parent's), else the setting of the repo it works in (the config's `settings` on its
+   *  entry, src/settings.ts); null when neither says. Every project setting is read through it. */
+  setting = (issue: Issue, key: string): string | null => settingsReader((k) => this.store.projectLabel(this.projectOf(issue), k), this.config.repoSettings?.[this.repoOf(issue)])(key)
+
+  /** The project's review stages (setting: its root's labels, else its repo's). */
+  stagesFor = (issue: Issue): Stages => stagesOf((k) => this.setting(issue, k))
   /** The project's review rounds (`review.rounds`, DEV-15154; a sub-issue's, its parent's project's):
    *  how many agent reviews run before changes go to Jacob. A value that isn't a whole number of at
    *  least 1 is ignored for the default and said once in the runner's tab, never an error. */
   roundsFor = (issue: Issue): number => {
-    const project = this.projectOf(issue)
-    const v = this.store.projectLabel(project, REVIEW_ROUNDS)
+    const project = this.projectOf(issue) ?? this.store.repoNameOf(this.repoOf(issue))
+    const v = this.setting(issue, REVIEW_ROUNDS)
     const { rounds, invalid } = roundsOf(v)
     if (invalid && !this.roundsIgnored.has(`${project}:${v}`)) {
       this.roundsIgnored.add(`${project}:${v}`)
@@ -443,7 +451,7 @@ export class Ctx {
   /** When Jacob approved it, if that approval stands (src/approval.ts): not taken back, and the
    *  project keeps approvals. Null otherwise. */
   standing = (issue: Issue): string | null => (this.store.labelOf(issue.id, APPROVED) === "jacob" && this.keeps(issue) ? this.store.labelOf(issue.id, APPROVED_AT) : null)
-  keeps = (issue: Issue) => keepsApproval(this.store.projectLabel(this.projectOf(issue), APPROVAL))
+  keeps = (issue: Issue) => keepsApproval(this.setting(issue, APPROVAL))
 
   // ---- agents' tabs
 

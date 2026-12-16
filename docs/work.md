@@ -212,7 +212,13 @@ Edit `~/.config/board-screen/config.json` ([config.md](config.md)) to this shape
   "keeper": "copilot-small",
   "budgets": { "api": 300, "copilot": 50000 },
   "repos": {
-    "app": { "path": "~/Dev/app", "worktreeSetup": "npm ci", "private": true }
+    "app": {
+      "path": "~/Dev/app",
+      "worktreeSetup": "npm ci",
+      "private": true,
+      "agents": 2,
+      "settings": { "test": "npm run test:unit", "prs": "on", "review.rounds": 2 }
+    }
   },
   "cwd": "~/Dev/app",
   "linear": {
@@ -239,6 +245,11 @@ Edit `~/.config/board-screen/config.json` ([config.md](config.md)) to this shape
 - **The repo.** `"private": true` and `worktreeSetup`: [Private by default](#private-by-default).
   `branchPrefix` (`"jacob/"`) only if the team names branches that way. An import's Linear branch
   name already has the workspace's prefix.
+- **The repo's settings and cap.** `settings` holds what every project on the repo shares: the test
+  command from step 6, `prs=on`, `review.rounds=2`. Every project on it, and every issue in it with no
+  project, takes them unless the project sets its own. `agents: 2` caps the agents running in the
+  repo at once, across all its projects, however many each project allows
+  ([config.md](config.md#a-repos-settings)).
 - **`cwd`.** With one work repo, point `cwd` at it. An issue with no `repo` label then still works in
   a worktree of it, and the leak check covers it, which matters for Linear imports today (DEV-16765).
   With `~/Dev` such an agent would work in `~/Dev` itself, with no worktree.
@@ -284,14 +295,15 @@ Projects and their labels are posted as you, with the dotfiles' `vb-as`. For eac
 Linear project "New sign-up flow", slug `signup`, the same slug as in the config's `linear.projects`):
 
 ```sh
-vb-as jacob post eng "$(printf 'New sign-up flow\n\nThe Linear project, in the app repo.')" --label kind=project --label project=signup
-vb-as jacob label <id> prs=on                # approved work goes to a draft PR, never main
-vb-as jacob label <id> review.rounds=2       # one round back to the worker, then yours
-vb-as jacob label <id> agents=1              # workers and reviewers together; caps add up per repo
-vb-as jacob label <id> test="npm test"       # the command from step 6: the same on every project of the repo
+vb-as jacob post eng "$(printf 'New sign-up flow\n\nThe Linear project, in the app repo.')" --label kind=project --label project=signup --label repo=app
 ```
 
-`<id>` is what `post` printed. Then the same for `app-misc` ("App: the rest"). If the Linear project
+That's all a project needs: `test`, `prs=on` and `review.rounds=2` come from the repo's `settings`
+(step 7), and the repo's `agents: 2` caps the agents across its projects. A label on the project
+overrides the repo's for it alone (`vb-as jacob label <id> review.rounds=3`, `<id>` what `post`
+printed), and `agents=1` on one keeps it to one of the repo's two.
+
+Then the same for `app-misc` ("App: the rest"). If the Linear project
 has milestones, make the same ones on the board (the import doesn't bring them yet):
 
 ```sh
@@ -334,8 +346,8 @@ about.
 | worker profile | `copilot` (pi, the plan's best coding model) | Off the API key, onto Copilot's credits. Its rates are on GitHub's models and pricing page: compare before you pick. Keep `opus` (Opus 5.5, named outright so Claude Code's default doesn't decide) for an issue Copilot's model gets wrong (`A`, then pick it): about $2 a worker here |
 | reviewer | `sonnet` (Sonnet 5.5, on the API key) | Another model than the worker's, so a second opinion, at about a quarter of Fable's cost: about $0.50 a review, against $1.85 on Fable |
 | Fable | not in the config | Twice Opus's price per token. Add a profile for one hard issue, by hand |
-| `agents=1` | per project, **2 at most across one repo** | Caps how much runs at once, so how fast money goes. Reviewers count toward it too. The caps add up: three projects on one repo at `agents=1` let three agents run at once, so keep a project you aren't focused on in Backlog, where nothing starts. Not `agents=0`: anything under 1 reads as the default, 3 |
-| `review.rounds=2` | not the default 4 | One review, one fix, a second review, then yours. Here an issue had 1.7 reviews on average, and the long tail (7 rounds) is where the money goes |
+| `agents: 2` | on the repo's entry, **across all its projects** | Caps how much runs at once, so how fast money goes. Reviewers count toward it too. The repo's cap holds however many projects share the repo, beside each project's own (`agents=1` on a project keeps it to one of the two) |
+| `review.rounds=2` | in the repo's `settings`, not the default 4 | One review, one fix, a second review, then yours. Here an issue had 1.7 reviews on average, and the long tail (7 rounds) is where the money goes |
 | `review.you` | on (the default) | Nothing reaches a PR without your `a` |
 | keeper | `copilot-small` (pi, a small Copilot model) | It can't be turned off (DEV-16768). It runs at most once an hour after issues go Done, which with PRs is when their PR merges: about $1 a run on Fable here, about 12 credits on Copilot's Claude Haiku 4.5, and less on Haiku 5.5 if the plan has it. A short turn that only reads, so a small model will do |
 | tests | `test=` the unit tests, quiet | Work repos have no test cache, and shouldn't get one: board-screen's (Turborepo, and its evidence via `bin/test-slot`) would mean committing board files to the team's repo. So the reviewer and the PR's opening each run the tests again. What costs tokens is how much the output says, since agents read it: pick a reporter that prints failures, not every test |
@@ -546,20 +558,24 @@ in the config's `linear.projects`:
 - **To see everything in one codebase**, use the all-issues board (`b`) with the filter row's repo
   field: `f`, `h`/`l` to `repo`, `j`/`k` to the repo, `enter` ([screen.md](screen.md#search-and-the-filter-row)).
   It goes by each issue's `repo` label, so give imports theirs (DEV-16765).
-- **Each project on a shared repo needs the same `test` and `prs` labels**, set on each, and
-  `review.rounds=2` likewise. A project without `prs=on` would land on your local main.
-- **Each has its own small `agents` cap, and the caps add up across the projects on one repo**: three
-  projects at `agents=1` can run three agents in the same code at once, three times the spend. Keep
-  the sum to 2, and leave the projects you aren't focused on in Backlog.
+- **The repo's settings are every project's**: `test`, `prs=on` and `review.rounds=2` in its entry's
+  `settings` (step 7), so they're set once and can't drift apart. A project sets a label of its own
+  only to differ.
+- **The repo's `agents` cap counts across its projects** (step 7), beside each project's own: an
+  agent starts only when both have room. With `agents: 2` on the repo, three projects can't run more
+  than two agents in the same code at once. The screen's status line and `issue next` say which cap an
+  issue waits on (`claude starts when one of the app repo's 2 agents finishes`).
 - **Odd issues in no Linear project** go in a project per repo for the strays (`app-misc`, the Linear
-  team's project in step 7), so they still get the repo's test command and PRs.
+  team's project in step 7), so they show together. One left with no project still gets the repo's
+  settings, by the folder it works in (its `repo` label, else `cwd`).
 - **Non-code things** ("ask Sam for the API key") are to-dos (`t`), not issues. An issue that waits
   on one says so (`issue needs`), and the to-do is in Needs you.
 
-**Never leave an issue with no project** (DEV-16762). Project settings are read from the project, so
-an approved issue with none gets the defaults: no PR, and it **lands on your local main**, where
-nothing checks it for the board. Every work issue needs `--project` (or `issue edit --project
-app-misc`).
+**An issue with no project gets its repo's settings** (DEV-16777): with `prs=on` in the repo's
+`settings`, an approved one goes to a draft PR as any other, where before it got the defaults and
+landed on your local main (DEV-16762). That holds only while its folder is the repo's: its `repo`
+label, or `cwd` pointing at the repo, as step 7 has it. Still give every work issue a project
+(`--project`, or `issue edit --project app-misc`), so it's seen with the rest.
 
 ## Private by default
 
@@ -648,11 +664,12 @@ test, a small bug with an obvious fix. Pick one where a mistake costs nothing.
    (about 110 to 170 for a typical issue). A long session burns credits as it would API money. Judge
    the Copilot worker too. If the review found much to fix, try the next issue on `opus`.
 
-If it went well, take two or three more the next day. Raise the project to `agents=2` only while it's
-the one project of that repo with work in Todo.
+If it went well, take two or three more the next day. The repo's `agents: 2` holds across its
+projects, however many have work in Todo.
 
 ## Not built yet
 
 - The import sets no repo (DEV-16765), and brings no Linear milestones.
-- An issue with no project lands on local main (DEV-16762).
+- An issue with no project and no `repo` label, with `cwd` pointing elsewhere than the repo, gets no
+  repo's settings, so it lands on local main (DEV-16762).
 - The keeper can't be turned off (DEV-16768).

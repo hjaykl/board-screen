@@ -35,7 +35,9 @@ import {
 } from "../review"
 import { kept } from "../undelivered"
 import {
-  maxAgents,
+  capsOf,
+  capText,
+  reviewFull,
   reviewRoom,
   reviewWaitNote,
   toReview,
@@ -69,7 +71,6 @@ import {
   testsLabels,
 } from "./evidence"
 import {
-  AGENTS,
   APPROVED_LABELS,
   AUTHOR,
   BRANCH,
@@ -292,7 +293,8 @@ export async function askedReview(c: Ctx, issue: Issue, repo: string) {
 export type Waiting = "first" | "fix" | "asked"
 
 /** Whether the issue's project has room for its reviewer now (DEV-13287): its agents at work,
- *  workers and reviewers, and the reviews already waiting, are under its limit. */
+ *  workers and reviewers, and the reviews already waiting, are under its limit, and under its repo's
+ *  cap when it has one (DEV-16777). */
 export const hasRoom = (c: Ctx, issue: Issue) => reviewRoom(c.store.issues(), issue, startFacts(c))
 
 /** Its review is due but its project's agents are all running (DEV-13287): it waits In Review for
@@ -312,10 +314,10 @@ export async function waitForRoom(c: Ctx, issue: Issue, kind: Waiting) {
     ...WAITING_LABELS,
   ]
   await c.label(issue.id, set, unset)
-  const g = startFacts(c).group(issue)
-  const max = maxAgents(c.store.projectLabel(g, AGENTS))
-  await c.note(issue, reviewWaitNote(g, max), { [AUTHOR]: "runner" }, `review-wait:${issue.id}:${at}`)
-  c.log(`${issue.key}'s review waits for room: ${g} has its ${max} agents running`)
+  const f = startFacts(c)
+  const cap = reviewFull(c.store.issues(), issue, f) ?? capsOf(issue, f)[0]!
+  await c.note(issue, reviewWaitNote(cap), { [AUTHOR]: "runner" }, `review-wait:${issue.id}:${at}`)
+  c.log(`${issue.key}'s review waits for room: ${capText(cap)} are running`)
 }
 
 /** Starts the reviews waiting for room that have it now, longest waiting first, before the look

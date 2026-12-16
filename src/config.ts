@@ -18,6 +18,7 @@ import {
   type RepoHooks,
 } from "./hooks"
 import { LOG_CHANNEL } from "./log"
+import { REPO_SETTINGS } from "./settings"
 import {
   andList,
   type Team,
@@ -60,8 +61,16 @@ export type Config = {
   /** How to start an agent: { agent: claude|pi, model?, effort?, billing? }, by name; billing is api
    *  (unless it says) or subscription (src/cost.ts). */
   profiles: Record<string, Profile>
-  /** Each repo's folder, by name: in the file its folder, or { path, landed?, worktreeSetup?, private? }
-   *  (src/hooks.ts). An issue's label repo=<name> picks where its agent works. */
+  /** How many agents may run at once in each repo whose entry says `agents` (DEV-16777), across all
+   *  its projects and the issues in none, by folder, as `hooks` is: beside each project's own cap
+   *  (src/starting.ts), so two projects on one repo don't add up. None: no cap but the projects'. */
+  repoAgents?: Record<string, number>
+  /** The project settings each repo's entry gives (`settings`, DEV-16777, src/settings.ts), by folder:
+   *  what every project on it, and every issue working in it with no project, takes unless the project
+   *  sets its own. */
+  repoSettings?: Record<string, Record<string, string>>
+  /** Each repo's folder, by name: in the file its folder, or { path, agents?, landed?, private?,
+   *  settings?, worktreeSetup? } (src/hooks.ts). An issue's label repo=<name> picks where its agent works. */
   repos: Record<string, string>
   /** The profile that reviews (R): `reviewer` when there is one, else defaultProfile. */
   reviewer: string
@@ -79,7 +88,7 @@ export type LinearConfig = { teams: Record<string, { team: string; project?: str
 /** The daily log's channel, and the folder its nightly export goes to (null: no export). */
 export type LogConfig = { channel: string; export: string | null }
 
-type RepoEntry = string | ({ path: string; private?: boolean } & RepoHooks)
+type RepoEntry = string | ({ path: string; agents?: unknown; private?: boolean; settings?: unknown } & RepoHooks)
 
 const tilde = (p: string) => p.replace(/^~(?=\/|$)/, homedir())
 
@@ -101,7 +110,7 @@ export function loadConfig(): Config {
   const c = parse(path) as Partial<Omit<Config, "repos" | "log" | "linear" | "budgets">> & { repos?: Record<string, RepoEntry>; log?: Partial<LogConfig>; linear?: unknown; budgets?: unknown }
   if (!c.teams?.length) throw new Error(`${path} names no teams`)
   const profiles = c.profiles ?? { claude: { agent: "claude" } }
-  const { repos, hooks, privateRepos } = readRepos(c.repos ?? {}, path)
+  const { repos, hooks, privateRepos, repoAgents, repoSettings } = readRepos(c.repos ?? {}, path)
   const defaultProfile = c.defaultProfile ?? Object.keys(profiles)[0]!
   const reviewer = c.reviewer ?? (profiles.reviewer ? "reviewer" : defaultProfile)
   if (!profiles[reviewer]) throw new Error(`${path}: reviewer names no profile (${reviewer})`)
@@ -129,6 +138,8 @@ export function loadConfig(): Config {
     log,
     ...(privateRepos.length ? { privateRepos } : {}),
     profiles,
+    ...(Object.keys(repoAgents).length ? { repoAgents } : {}),
+    ...(Object.keys(repoSettings).length ? { repoSettings } : {}),
     repos,
     reviewer,
     teams: c.teams,
@@ -227,12 +238,15 @@ export function repoProblem(config: Pick<Config, "repos">, repo: string | null, 
 
 const untilde = (p: string) => (p === homedir() || p.startsWith(`${homedir()}/`) ? `~${p.slice(homedir().length)}` : p)
 
-/** The config's repos: a folder each, the hooks an entry names (by folder), and the folders of
- *  those whose entry says `private: true` (DEV-12806). */
+/** The config's repos: a folder each, the hooks an entry names (by folder), the folders of those
+ *  whose entry says `private: true` (DEV-12806), and each one's `agents` cap and `settings` (DEV-16777),
+ *  by folder. */
 export function readRepos(entries: Record<string, RepoEntry>, path = "the config") {
   const repos: Record<string, string> = {}
   const hooks: Record<string, RepoHooks> = {}
   const privateRepos: string[] = []
+  const repoAgents: Record<string, number> = {}
+  const repoSettings: Record<string, Record<string, string>> = {}
   const keys = Object.values(HOOKS).map((h) => h.key)
   for (const [name, e] of Object.entries(entries)) {
     if (typeof e === "string") {
@@ -246,6 +260,26 @@ export function readRepos(entries: Record<string, RepoEntry>, path = "the config
     // a typo here would leave a team's repo unchecked, so anything but true or false is refused
     if (e.private !== undefined && typeof e.private !== "boolean") throw new Error(`${path}: repos.${name}.private is neither true nor false`)
     if (e.private) privateRepos.push(repos[name])
+    // a cap that read as none would let the spend it is there to stop, so a bad one is refused
+    if (e.agents !== undefined && (typeof e.agents !== "number" || !Number.isInteger(e.agents) || e.agents < 1)) throw new Error(`${path}: repos.${name}.agents isn't a whole number from 1`)
+    if (e.agents !== undefined) repoAgents[repos[name]] = e.agents as number
+    const settings = e.settings === undefined ? null : readSettings(e.settings, `${path}: repos.${name}.settings`)
+    if (settings && Object.keys(settings).length) repoSettings[repos[name]] = settings
   }
-  return { repos, hooks, privateRepos }
+  return { repos, hooks, privateRepos, repoAgents, repoSettings }
+}
+
+/** A repo's `settings`: project settings by their labels' names (REPO_SETTINGS), each a string as a
+ *  label would be, or a number or true/false written plainly (`"review.rounds": 2`). A name it doesn't
+ *  know is refused, as a typo (`tests`) would leave the repo's tests unset without a word. */
+function readSettings(settings: unknown, where: string): Record<string, string> {
+  if (!isRecord(settings)) throw new Error(`${where} isn't a map of project settings`)
+  const out: Record<string, string> = {}
+  for (const [key, v] of Object.entries(settings)) {
+    if (key === "agents") throw new Error(`${where}.agents: a repo's cap goes on its entry (agents), not in its settings`)
+    if (!REPO_SETTINGS.includes(key)) throw new Error(`${where}.${key} isn't a project setting: it takes ${andList([...REPO_SETTINGS])}`)
+    if (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean") throw new Error(`${where}.${key} isn't a value`)
+    out[key] = String(v)
+  }
+  return out
 }

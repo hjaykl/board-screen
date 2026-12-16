@@ -26,7 +26,8 @@
 `bin/board-setup` writes it from a template on a new machine, with no repos yet ([setup.md](setup.md)).
 
 A repo's entry is its folder, or `{ "path": "~/Dev/x", "worktreeSetup": "uv sync" }` for a repo
-that can't carry its own setup script (below); `landed` likewise for its after-landing hook.
+that can't carry its own setup script (below); `landed` likewise for its after-landing hook. It may
+also carry `agents` and `settings` ([A repo's settings](#a-repos-settings)).
 
 `"private": true` on a repo's entry says it is a team's (a work repo), where the board stays private
 even with the project's pull requests off (DEV-12806): agents' briefs say the rule and don't open
@@ -80,6 +81,45 @@ board project, which wins over the team's. Both may be empty (`"linear": {}`): L
 issue lands in the default team. The API key isn't here: it is in the macOS keychain
 ([setup.md](setup.md#linear)). `issue linear` imports one issue by it ([linear.md](linear.md));
 the look that follows imports in Linear is DEV-13125 ([the proposal](proposals/linear.md)).
+
+## A repo's settings
+
+```json
+"repos": {
+  "app": { "path": "~/Dev/app", "agents": 2, "settings": { "test": "npm run test:unit", "prs": "on", "review.rounds": 2 } }
+}
+```
+
+`settings` are project settings ([board.md](board.md#project-settings)) by their labels' names, as a
+label would have them (a number or `true` may be written plainly): every project on the repo takes
+them, and every issue working in it with no project, unless the project sets its own on its root
+(DEV-16777). They are `approval`, `pr.update`, `prs`, `push`, `review.agent`, `review.rounds`,
+`review.you`, `test` and `working.limit`; any other name is refused, so a typo (`tests`) isn't a
+repo with no tests. Several projects on one repo (at work, one per Linear project) then share one
+test command and one PR setting instead of each setting its own, free to drift apart, and an issue
+in no project gets them too, where before it had none.
+
+`agents` is the repo's own cap: how many agents may run at once in it, workers and reviewers, across
+all its projects and the issues in none. It goes beside each project's `agents` label, not in place
+of it: an agent starts only when both have room ([agents.md](agents.md#starting-work)), and the screen
+and `issue next` say which one it waits on (`claude starts when one of the app repo's 2 agents
+finishes`). Without it, only the projects' caps count, and they add up. A whole number from 1, else
+refused, since a cap read as none would let through the spend it is there to stop.
+
+Which repo is an issue's: the folder it works in (its `repo` label, its parent's, else `cwd`), as
+`private` goes by. A project as a whole (whether the screen offers its PRs tab) takes its repo's by
+its root's `repo` label, else `cwd`. So give a project's issues the same `repo` as its root, or point
+`cwd` at the repo when there is one.
+
+Neither: nothing changes. A project that sets its own labels behaves as before, and so does a repo
+whose entry has no `settings`.
+
+**Why the config and not the board.** The repo is already the config's: its folder, its setup, its
+landing hook and whether it's a team's are all on its entry, and the board has no repo of its own to
+hang labels on (`repo=` on an issue is a name from the config). The test command depends on the
+machine as much as `worktreeSetup` does, and a work laptop has its own config (and its own board)
+anyway. The cost: the runner reads the config when it starts, so a change needs `issue runner
+restart`, where a project's label takes effect at once.
 
 ## A new worktree's setup
 

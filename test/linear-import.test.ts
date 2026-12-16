@@ -162,7 +162,7 @@ function world(o: { linear?: LinearConfig | null; key?: string | null } = {}) {
   const linear = api.linear(o.key === undefined ? {} : { key: o.key })
   const watcher = new Watcher(store)
   const said: string[] = []
-  const eyes: Eyes = { say: (w) => void said.push(w), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, m) => watcher.startNote(i, m), blocked: () => watcher.blocked() }
+  const eyes: Eyes = { say: (w) => void said.push(w), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, m) => watcher.startNote(i, m), fullFor: (i) => watcher.fullFor(i), blocked: () => watcher.blocked() }
   const config = { teams: [DEV, WEB], profiles: { claude: { agent: "claude" as const } }, defaultProfile: "claude", repos: {}, cwd: "/nowhere", ...(o.linear === null ? {} : { linear: o.linear ?? MAP }) }
   const run = (cmd: JacobCommand, args: string[] = [], json = false) => jacob(cmd, args, { store, actions: new Actions(store, eyes), eyes, config, said, noPanes: null, json, stdin: async () => "", linear: () => linear })
   /** The board issue labelled linear.id=<uuid n>, the newest. */

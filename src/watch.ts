@@ -17,7 +17,11 @@ import {
   sessionName,
 } from "./model"
 import {
+  type Cap,
+  capsOf,
+  fullCap,
   maxAgents,
+  reviewFull,
   reviewWaitText,
   startNote,
   taken,
@@ -319,10 +323,10 @@ export class Watcher {
     }
   }
 
-  /** Whether the issue's project has pull requests on (a sub-issue with no project, its parent's). */
+  /** Whether the issue's project has pull requests on (a sub-issue with no project, its parent's;
+   *  else its repo's setting, DEV-16777). */
   private prsOn(issue: Issue): boolean {
-    const project = issue.project ?? this.store.issues().find((i) => i.id === issue.parent)?.project ?? null
-    return stagesOf((k) => this.store.projectLabel(project, k)).prs
+    return stagesOf(this.store.settingsFor(issue)).prs
   }
 
   /** The size of an issue's work ("+120 −3 · 4 files"), read from git now and then (every 30s at
@@ -345,25 +349,44 @@ export class Watcher {
     return had?.text ?? null
   }
 
+  /** What the start rule reads, as the screen can tell it (src/starting.ts): agents by their panes and
+   *  labels, each issue's project cap and its repo's (DEV-16777). */
+  private capFacts(issues: Issue[]) {
+    const byId = (id: string) => issues.find((i) => i.id === id || i.key === id) ?? null
+    return {
+      hasAgent: this.running,
+      started: (i: Issue) => !!this.blockOf(i),
+      group: (i: Issue) => sessionName(i, i.parent ? byId(i.parent) : null),
+      max: (g: string) => maxAgents(this.store.projectLabel(g, AGENTS)),
+      repo: (i: Issue) => this.store.repoFolderOf(i),
+      repoMax: (folder: string) => this.store.repoCap(folder),
+      repoName: (folder: string) => this.store.repoNameOf(folder),
+      reviewing: (i: Issue) => this.store.labelOf(i.id, REVIEW_BLOCK) !== null,
+    }
+  }
+
+  /** The cap an issue ready to start waits on (DEV-16777): its project's or its repo's, whichever its
+   *  agents at work and the reviews waiting for room fill first; null when both have room. */
+  fullFor(issue: Issue): Cap | null {
+    const issues = this.store.issues()
+    const f = this.capFacts(issues)
+    return fullCap(taken(issues, f), issue, f)
+  }
+
   /** What the status line says of an issue just moved or assigned: whether its agent starts now,
    *  and if not, what it waits for (src/starting.ts). */
   startNote(issue: Issue, moved = false): string {
-    const issues = this.store.issues()
-    const byId = (id: string) => issues.find((i) => i.id === id || i.key === id) ?? null
-    const group = (i: Issue) => sessionName(i, i.parent ? byId(i.parent) : null)
-    const g = group(issue)
     const blockers = this.store.openNeeds(issue.id).map((n) => ({ key: this.store.keyOf(n), canceled: this.store.taskState(n) === "canceled" }))
-    const busy = taken(issues, { hasAgent: this.running, started: (i) => !!this.blockOf(i), group, reviewing: (i) => this.store.labelOf(i.id, REVIEW_BLOCK) !== null }).get(g) ?? 0
-    return startNote(issue, { blockers, hasAgent: this.running(issue), busy, max: maxAgents(this.store.projectLabel(g, AGENTS)), group: g }, moved)
+    return startNote(issue, { blockers, hasAgent: this.running(issue), full: this.fullFor(issue) }, moved)
   }
 
-  /** What an issue whose review waits for room says (DEV-13287): when its reviewer starts. Null
-   *  when it doesn't wait. */
+  /** What an issue whose review waits for room says (DEV-13287): when its reviewer starts, by the cap
+   *  that's full (its project's, or its repo's: DEV-16777). Null when it doesn't wait. */
   reviewWait(issue: Issue): string | null {
     if (!issue.reviewDue || issue.merging || this.store.labelOf(issue.id, REVIEW_BLOCK) !== null) return null
-    const parent = issue.parent ? (this.store.issues().find((i) => i.id === issue.parent) ?? null) : null
-    const g = sessionName(issue, parent)
-    return reviewWaitText(g, maxAgents(this.store.projectLabel(g, AGENTS)))
+    const issues = this.store.issues()
+    const f = this.capFacts(issues)
+    return reviewWaitText(reviewFull(issues, issue, f) ?? capsOf(issue, f)[0]!)
   }
 
   /** What a Done issue whose agent isn't running says of writing to it (DEV-828): the thread's state

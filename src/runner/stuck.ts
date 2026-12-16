@@ -51,7 +51,7 @@ export function stuck(c: Ctx, now = Date.now()) {
     if (block && !row && !c.goneSince.has(issue.id)) c.goneSince.set(issue.id, had === "gone" ? goneFrom(c.store.labelOf(issue.id, STUCK_AT), now) : now)
     if (row) c.goneSince.delete(issue.id)
     const turnAt = c.store.labelOf(issue.id, TURN)
-    const limit = workingLimit(c.store.projectLabel(c.projectOf(issue), WORKING_LIMIT))
+    const limit = workingLimit(c.setting(issue, WORKING_LIMIT))
     const from = countsFrom(turnAt, c.woke)
     const long = !!row && !!from && now - Date.parse(from) > limit * 60_000 // only then is progress asked for
     const verdict = stuckNow({

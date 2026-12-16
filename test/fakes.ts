@@ -31,7 +31,10 @@ import {
   toIssue,
   toReply,
 } from "../src/model"
-import { Store } from "../src/store"
+import {
+  type RepoConfig,
+  Store,
+} from "../src/store"
 
 export const DEV: Team = { channel: "dev", key: "DEV", name: "Dev" }
 /** Labels by names the board knows (src/labels.ts), so a test's typo is tsc's error rather than a
@@ -378,8 +381,9 @@ export class FakeStore extends Store {
   readonly board: FakeBoard
 
   /** Filled with `views` (project(), task(), message()), every thread among them read already. */
-  constructor(views: MessageView[] = [], o: { teams?: Team[]; nextId?: number } = {}) {
-    super(o.teams ?? [DEV])
+  /** `repos`: the config's repos, for their settings and caps (DEV-16777); none unless given. */
+  constructor(views: MessageView[] = [], o: { teams?: Team[]; nextId?: number; repos?: RepoConfig } = {}) {
+    super(o.teams ?? [DEV], o.repos)
     this.board = new FakeBoard(o.nextId)
     this["team"] = this.board as unknown as Board // the one cast: the rest of the client isn't faked
     this.board.onFeed = (m) => this.put(m)

@@ -106,7 +106,10 @@ which is Jacob's to run unless his brief says yours.
    "app": { "path": "~/Dev/app", "worktreeSetup": "npm ci", "private": true }
    ```
 
-   `"private": true` on every team's repo. Leave it out on Jacob's own.
+   `"private": true` on every team's repo. Leave it out on Jacob's own. Where the repo has, or will
+   have, more than one project (at work), the settings they share go on this entry too, not on each
+   project: `settings` (`test`, `prs`, `review.rounds`, …) and `agents`, the cap across all its
+   projects ([config.md](config.md#a-repos-settings)).
 6. **Its agents' instructions.** If the repo needs rules of its own for agents (it drives hardware;
    a push to main deploys), put them where every issue agent sees them. In Jacob's own repo that's
    its `AGENTS.md` or `CLAUDE.md`, with his go. In a team's repo, never a file in the repo: write
@@ -126,14 +129,15 @@ which is Jacob's to run unless his brief says yours.
    | Label | What to weigh |
    | --- | --- |
    | `test` | the command from step 3, or `none` |
-   | `agents` | how many agents at once, reviewers included. 1 or 2 to start. At work the caps of a repo's projects add up, and so does the bill |
+   | `agents` | how many agents at once, reviewers included. 1 or 2 to start. At work, `agents` on the repo's entry caps them across its projects |
    | `review.rounds` | 2 at work (cost), else the default 4 |
    | `review.you` | on (the default): Jacob reviews every change |
    | `approval=each-time` | where code Jacob hasn't seen mustn't land (hardware, deploys): without it his approval stands through a fix only the reviewer passed |
    | `prs=on` | a team's repo on GitHub: approved work goes to a draft PR, never main |
    | `push` | unset at first: landings stay local until Jacob trusts it. Never with `prs=on` |
 
-   Say which labels you left unset, and why.
+   A label the repo's `settings` already gives is left off the project. Say which labels you left
+   unset, and why.
 8. **Its first issues**, once the project exists: `issue new "<title>" --project <slug> --repo <repo>
    --status backlog --body -`. **Backlog only.** Include one tiny, safe one for a trial run (a doc
    fix, a missing test), and say it's that one. Each body says what and why, in plain words: no
@@ -153,8 +157,8 @@ Everything above, and:
   no Fable), `cwd`, `linear`.
 - **One board project per Linear project**, even on a shared repo, mapped in `linear.projects`. Its
   milestones are the Linear project's. Plus one project per repo for issues in no Linear project
-  (`<repo>-misc`). Each of a repo's projects gets the same `test`, `prs=on` and `review.rounds=2`,
-  and a small `agents` cap. Say what the caps add up to per repo.
+  (`<repo>-misc`). What they share (`test`, `prs=on`, `review.rounds=2`) goes in the repo's
+  `settings`, and the repo's `agents` caps them all together (2 at work), not on each project.
 - **No issue without a project** (DEV-16762): one with none would land on local main, unchecked.
 - **The git identity.** The agents commit as the repo's `user.name` and `user.email`, which the team
   sees on the PR: check `git -C ~/Dev/<repo> config user.email` is the work address

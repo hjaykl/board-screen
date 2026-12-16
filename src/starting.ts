@@ -5,7 +5,9 @@
 // first (DEV-13974), then oldest first. Backlog is for discussing and refining:
 // nothing there starts. A canceled blocker never completes, so what waits on it never starts.
 // The limit counts reviewers too (DEV-13287): a review that's due waits for room as a start does
-// (label review.due), and goes first when an agent finishes, so finished work moves on.
+// (label review.due), and goes first when an agent finishes, so finished work moves on. A repo may
+// have a cap of its own too (`agents` on its entry in the config, DEV-16777), counted across all its
+// projects and the issues in none: an agent starts only when both have room.
 // Pure functions, so the rule, the screen's note and the brief are tested without a board.
 
 import {
@@ -40,6 +42,12 @@ export type StartFacts = {
   group: (i: Issue) => string
   /** That group's limit. */
   max: (group: string) => number
+  /** The repo it works in, by folder, for the repo's cap (DEV-16777). Unset: no repo caps. */
+  repo?: (i: Issue) => string
+  /** That repo's cap, across its projects; null when it has none. */
+  repoMax?: (repo: string) => number | null
+  /** That repo's name, for what's said of its cap (`app`). Unset: its folder. */
+  repoName?: (repo: string) => string
   /** A reviewer runs on it (label review.block), or is starting. */
   reviewing: (i: Issue) => boolean
   /** A waiting review that didn't start and couldn't be handed to Jacob either: not tried again
@@ -81,13 +89,39 @@ export const atWork = (i: Issue, f: Pick<StartFacts, "hasAgent" | "started">) =>
  *  agents running on the mini, each reviewer running the full tests too. */
 export const reviewerAtWork = (i: Issue, f: Pick<StartFacts, "reviewing">) => i.status !== "done" && i.status !== "canceled" && f.reviewing(i)
 
-/** How many agents are at work in each group: its workers and its reviewers. */
-export function working(issues: Issue[], f: Pick<StartFacts, "hasAgent" | "started" | "group" | "reviewing">): Map<string, number> {
+/** A limit an issue's agents count against (DEV-16777): its project's (a sub-issue's parent's, else
+ *  its team's: `group`), or its repo's, across all the repo's projects. `key` tells them apart in a
+ *  count, `name` is what's said (the project's slug, the repo's name). */
+export type Cap = { key: string; kind: "project" | "repo"; name: string; max: number }
+
+type CapFacts = Pick<StartFacts, "group" | "max" | "repo" | "repoMax" | "repoName">
+/** What counting the room taken reads: who is at work, and the caps. */
+type RoomFacts = Pick<StartFacts, "hasAgent" | "started" | "reviewing" | "stalled"> & CapFacts
+
+/** The caps an issue counts against: its group's, and its repo's when the repo has one. */
+export function capsOf(i: Issue, f: CapFacts): Cap[] {
+  const g = f.group(i)
+  const out: Cap[] = [{ key: `project:${g}`, kind: "project", name: g, max: f.max(g) }]
+  const r = f.repo?.(i)
+  const max = r !== undefined ? (f.repoMax?.(r) ?? null) : null
+  if (r !== undefined && max !== null) out.push({ key: `repo:${r}`, kind: "repo", name: f.repoName?.(r) ?? r, max })
+  return out
+}
+
+/** The first of an issue's caps that a count has filled; null when each has room. */
+export const fullCap = (busy: Map<string, number>, i: Issue, f: CapFacts): Cap | null => capsOf(i, f).find((c) => (busy.get(c.key) ?? 0) >= c.max) ?? null
+
+/** Counts one more agent against each of an issue's caps. */
+function count(busy: Map<string, number>, i: Issue, f: CapFacts) {
+  for (const c of capsOf(i, f)) busy.set(c.key, (busy.get(c.key) ?? 0) + 1)
+}
+
+/** How many agents are at work against each cap (Cap's key): workers and reviewers. */
+export function working(issues: Issue[], f: Omit<RoomFacts, "stalled">): Map<string, number> {
   const n = new Map<string, number>()
-  const add = (i: Issue) => n.set(f.group(i), (n.get(f.group(i)) ?? 0) + 1)
   for (const i of issues) {
-    if (atWork(i, f)) add(i)
-    if (reviewerAtWork(i, f)) add(i)
+    if (atWork(i, f)) count(n, i, f)
+    if (reviewerAtWork(i, f)) count(n, i, f)
   }
   return n
 }
@@ -96,56 +130,56 @@ export function working(issues: Issue[], f: Pick<StartFacts, "hasAgent" | "start
  *  none running or starting. */
 export const reviewWaits = (i: Issue, f: Pick<StartFacts, "reviewing" | "stalled">) => !!i.reviewDue && !i.merging && !f.reviewing(i) && !f.stalled?.(i)
 
-/** The room taken in each group, as a start sees it: the agents at work, and the reviews waiting
+/** The room taken against each cap, as a start sees it: the agents at work, and the reviews waiting
  *  for room, which go first. */
-export function taken(issues: Issue[], f: Pick<StartFacts, "hasAgent" | "started" | "group" | "reviewing" | "stalled">): Map<string, number> {
+export function taken(issues: Issue[], f: RoomFacts): Map<string, number> {
   const n = working(issues, f)
-  for (const i of issues) if (reviewWaits(i, f)) n.set(f.group(i), (n.get(f.group(i)) ?? 0) + 1)
+  for (const i of issues) if (reviewWaits(i, f)) count(n, i, f)
   return n
 }
 
-/** The waiting reviews to start now, longest waiting first, while their project has room. They go
- *  before any start (toStart leaves their room), so finished work moves on rather than piling up in
- *  review. */
+/** The waiting reviews to start now, longest waiting first, while their project (and repo) has room.
+ *  They go before any start (toStart leaves their room), so finished work moves on rather than piling
+ *  up in review. */
 export function toReview(issues: Issue[], f: StartFacts): Issue[] {
   const busy = working(issues, f)
   const out: Issue[] = []
   const oldest = issues.filter((i) => reviewWaits(i, f)).sort((a, b) => a.reviewDue!.localeCompare(b.reviewDue!) || Number(a.id) - Number(b.id))
   for (const i of oldest) {
-    const g = f.group(i)
-    const n = busy.get(g) ?? 0
-    if (n >= f.max(g)) continue
-    busy.set(g, n + 1)
+    if (fullCap(busy, i, f)) continue
+    count(busy, i, f)
     out.push(i)
   }
   return out
 }
 
-/** Whether a reviewer may start on an issue now: its project has room once the reviews waiting
- *  before it have theirs. `i` itself isn't counted, whether it waits already or not. */
-export function reviewRoom(issues: Issue[], i: Issue, f: StartFacts): boolean {
+/** The cap that keeps a reviewer from starting on an issue now: the first of its project's and its
+ *  repo's that is full once the reviews waiting before it have their room; null when both have room.
+ *  `i` itself isn't counted, whether it waits already or not. */
+export function reviewFull(issues: Issue[], i: Issue, f: RoomFacts): Cap | null {
   const others = issues.filter((o) => o.id !== i.id)
-  const g = f.group(i)
-  const before = others.filter((o) => f.group(o) === g && reviewWaits(o, f) && (!i.reviewDue || o.reviewDue! <= i.reviewDue)).length
-  return (working(issues, f).get(g) ?? 0) + before < f.max(g)
+  const busy = working(issues, f)
+  for (const o of others) if (reviewWaits(o, f) && (!i.reviewDue || o.reviewDue! <= i.reviewDue)) count(busy, o, f)
+  return fullCap(busy, i, f)
 }
+
+/** Whether a reviewer may start on an issue now (reviewFull finds no full cap). */
+export const reviewRoom = (issues: Issue[], i: Issue, f: RoomFacts): boolean => !reviewFull(issues, i, f)
 
 /** Whether an issue is ready to start, the limit aside: in Todo, assigned, no agent yet, nothing open
  *  it waits on, and not a start that just failed. */
 export const ready = (i: Issue, f: StartFacts) => i.status === "todo" && !!i.agent && !f.hasAgent(i) && !f.failed(i) && f.openNeeds(i).length === 0
 
 /** The issues to start now: the ready ones in their start order (startOrder: the current milestone's
- *  first, then oldest first), while their project has room. A review waiting for room has it first
- *  (DEV-13287). */
+ *  first, then oldest first), while their project, and their repo when it has a cap, has room. A
+ *  review waiting for room has it first (DEV-13287). */
 export function toStart(issues: Issue[], f: StartFacts): Issue[] {
   const busy = taken(issues, f)
   const out: Issue[] = []
   const ordered = issues.filter((i) => ready(i, f)).sort(startOrder(f.rank))
   for (const i of ordered) {
-    const g = f.group(i)
-    const n = busy.get(g) ?? 0
-    if (n >= f.max(g)) continue
-    busy.set(g, n + 1)
+    if (fullCap(busy, i, f)) continue
+    count(busy, i, f)
     out.push(i)
   }
   return out
@@ -170,12 +204,16 @@ export type NoteFacts = {
   /** Its blockers that are still open, by key, and whether each was canceled. */
   blockers: { key: string; canceled: boolean }[]
   hasAgent: boolean
-  /** Agents at work in its group (workers and reviewers) with the reviews waiting for room, which go
-   *  first, and the group's limit and name. */
-  busy: number
-  max: number
-  group: string
+  /** The cap it waits on: the first of its project's and its repo's that its agents at work (workers
+   *  and reviewers) and the reviews waiting for room, which go first, fill; null when both have room. */
+  full: Cap | null
 }
+
+/** Whose agents a cap counts, as its notes say it: `signup's 2 agents`, `the app repo's 2 agents`. */
+export const capText = (cap: Cap) => `${cap.kind === "repo" ? `the ${cap.name} repo's` : `${cap.name}'s`} ${cap.max} agents`
+
+/** What an issue ready to start, but for room, waits on (`issue next`, DEV-16777). */
+export const roomText = (cap: Cap) => `waits for one of ${capText(cap)} to finish`
 
 /** What the status line says when an issue is moved or assigned: whether its work starts now, and
  *  if not, what it waits for. `moved`: it was just moved to its status (→ Todo). */
@@ -189,17 +227,18 @@ export function startNote(i: Pick<Issue, "key" | "status" | "agent">, f: NoteFac
   if (!who) return `${to}${i.key} starts once it's assigned (A)${waits ? ` · ${waits}` : ""}`
   if (f.hasAgent) return `${to}${who} is already on ${i.key}`
   if (waits) return `${to}${waits}; then ${who} starts`
-  if (f.busy >= f.max) return `${to}${who} starts when one of ${f.group}'s ${f.max} agents finishes`
+  if (f.full) return `${to}${who} starts when one of ${capText(f.full)} finishes`
   return `${to}${who} starts now`
 }
 
 /** What a card's thread and the runner's note say of a review waiting for room (DEV-13287): who
- *  starts when, as a start waiting for room says it. */
-export const reviewWaitText = (group: string, max: number) => `reviewer starts when one of ${group}'s ${max} agents finishes`
+ *  starts when, as a start waiting for room says it, by the cap that's full (its project's or, DEV-16777,
+ *  its repo's). */
+export const reviewWaitText = (cap: Cap) => `reviewer starts when one of ${capText(cap)} finishes`
 
 /** The thread's note when a review waits for room (DEV-13287). */
-export const reviewWaitNote = (group: string, max: number) =>
-  `**The review waits for room**: ${group} has its ${max} agents running, workers and reviewers together. Its ${reviewWaitText(group, max)}, ahead of any new start.`
+export const reviewWaitNote = (cap: Cap) =>
+  `**The review waits for room**: ${cap.kind === "repo" ? `the ${cap.name} repo` : cap.name} has its ${cap.max} agents running, workers and reviewers together${cap.kind === "repo" ? ", across its projects" : ""}. Its ${reviewWaitText(cap)}, ahead of any new start.`
 
 /** What a finished blocker did, for the brief of an issue that waited on it. */
 export type BlockerWork = { key: string; title: string; summary: string | null; commits: string[] }

@@ -385,7 +385,9 @@ comes last, when it fits whole (`◇ claude ✓ you`, `⠹ reviewing ✓ you`).
 
 ## Project settings
 
-Labels on a project's root (`vb label <root> prs=on` and so on):
+Labels on a project's root (`vb label <root> prs=on` and so on).
+A setting the project doesn't set comes from its repo's entry in the config (`settings`, DEV-16777, [config.md](config.md#a-repos-settings)), by the folder its issue works in; an issue with no project takes its repo's alone.
+Every one below but `agents` and `branch` can come from there; a project's own label always wins.
 
 ### `review.agent`
 
@@ -432,6 +434,7 @@ A start waits in Todo, the current milestone's first, then oldest first ([Start 
 a review that's due waits In Review (`review.due`) and goes before any start when one finishes.
 A worker answering a review's findings is already running and needs no room.
 The keeper doesn't count: it isn't an issue's agent, and runs one short turn at a time.
+A repo's `agents` (on its entry in the config, not here) is a cap of its own beside this one, counted across all its projects ([config.md](config.md#a-repos-settings)): it never stands in for a project's unset `agents`.
 
 ### `working.limit=<minutes>`
 

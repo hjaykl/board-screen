@@ -9,7 +9,7 @@ import { Watcher } from "./watch"
 import { Linear } from "./linear"
 
 const config = loadConfig()
-const store = new Store(config.teams)
+const store = new Store(config.teams, config)
 const watcher = new Watcher(store)
 try {
   await store.load()

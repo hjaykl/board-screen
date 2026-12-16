@@ -71,7 +71,14 @@ export type HookRun = { source: string; code: number; log: string; output: strin
  *  `timeout` (then `output`, the log, says so at its end). */
 export async function runHook(
   hook: Hook,
-  o: { cwd: string; repo: string; env?: Record<string, string>; configured?: RepoHooks; log: string; timeout?: number },
+  o: {
+    configured?: RepoHooks
+    cwd: string
+    env?: Record<string, string>
+    log: string
+    repo: string
+    timeout?: number
+  },
 ): Promise<HookRun | null> {
   const found = findHook(hook, o.cwd, o.configured)
   if (!found) return null

@@ -134,7 +134,14 @@ export type NotLandedNote = {
 
 /** What the worker is told when Jacob's approval didn't land because of its branch: a paragraph a
  *  function, in the order it reads them, the empty ones left out. */
-export function notLandedForWorker({ light = false, pr = true, priv = null, retry = false, stands = false, ...rest }: NotLandedNote): string {
+export function notLandedForWorker({
+  light = false,
+  pr = true,
+  priv = null,
+  retry = false,
+  stands = false,
+  ...rest
+}: NotLandedNote): string {
   const o: NotLandedFacts = { ...rest, light, pr, priv, retry, stands }
   return [
     whatHappened(o),
@@ -206,7 +213,14 @@ function handOffAgain({ cli, light, pr, retry, stands }: NotLandedFacts): string
  *  `title`: the PR's title, which the runner sets; `template`: the repo's pull request template, when
  *  it has one; `closes`: the Linear keys the runner adds a `Closes` line for; `leaked`: what named
  *  the board in the description it wrote last time, when this asks again. */
-export function prTextForWorker(o: { file: string; title: string; template: string | null; closes: string[]; priv: Private; leaked?: string | null }): string {
+export function prTextForWorker(o: {
+  closes: string[]
+  file: string
+  leaked?: string | null
+  priv: Private
+  template: string | null
+  title: string
+}): string {
   return [
     o.leaked
       ? `The description you wrote for this work's pull request names the board, so it wasn't opened: ${o.leaked}. Write it again, without that.`
@@ -234,7 +248,16 @@ export function prBody(text: string, closes: string[]): string {
 /** What the thread says of a draft pull request opened (or found open, after a restart). Its event
  *  line comes from the labels (src/events.ts); the text, folded under it, has the address, which gx
  *  opens. */
-export function prOpenedText(o: { number: number; url: string; branch: string; onto: string; commits: number; test: string | null; found: boolean; by: Approver }): string {
+export function prOpenedText(o: {
+  branch: string
+  by: Approver
+  commits: number
+  found: boolean
+  number: number
+  onto: string
+  test: string | null
+  url: string
+}): string {
   const tests = o.test ? `the tests passed (\`${o.test.replace(/^\[ -d node_modules \] \|\| [^;]+; /, "")}\`)` : "no tests to run"
   const what = o.found ? `its draft PR #${o.number} was open already` : `draft PR #${o.number} opened`
   return `**${approvedBy(o.by)}: ${what}**: ${o.url}\n\n${o.branch} rebased onto ${o.onto}, ${tests}, and pushed (${o.commits} commit${o.commits === 1 ? "" : "s"}). It's yours until you mark it ready for review.`

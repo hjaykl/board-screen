@@ -66,7 +66,8 @@ time with nothing beside them to collide with: it would be 0 whatever they did. 
 DEV-15260's own landing, at 21:56, before the first piece. The real measure is DEV-15441's, once 40
 issues have landed several at a time.
 
-"Since the first piece landed" is after 2026-12-15T22:47, DEV-15391's landing, which isn't in it.
+"Since the first piece landed" is the script from `2026-12-15T22:48`. DEV-15391, the first piece, landed at
+22:47:43 and isn't in it.
 
 **At hand-off.** None has been found there yet: rebasing at hand-off landed at 22:16 on 15 Dec, and only
 the pieces have been handed off since. So that part of the script was tried on notes made by the code
@@ -301,12 +302,14 @@ turned out, and what was different:
 Nothing but the pieces landed between the first and the last, so no list can have been brought back. But
 piece 7 found some they hadn't reached, now one entry a line: the labels of a reply, and the label writes
 of more than three that piece 5 left (DEV-15654); the props of the App, Home and the board, on lines that
-5 to 7 issues had each changed; the types in `src/` of six fields or more; `turbo.json`'s inputs; and in
+5 to 7 issues had each changed, and of the filter row and a thread's parts; every type of six fields or
+more, checked with TypeScript's parser; `turbo.json`'s inputs; and in
 architecture.md the kinds of request, the state files and what is used of the dotfiles. Two lists keep
 their order, since it shows: what the dotfiles lack, and the variables on the runner's command line.
 
 Not only a list, so filed: what Home's Needs-you row says for each kind, two long conditions that three
-issues have each added to (DEV-15721).
+issues have each added to (DEV-15721); and about 40 functions that still take five arguments or more in
+order, the longest in the pull-request and landing code (DEV-15732).
 
 ## The rules for docs/agents.md
 

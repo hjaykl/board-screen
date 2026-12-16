@@ -48,7 +48,15 @@ export const blockers: Overlay<"blockers", typeof rows> = {
 
 /** B: what an issue waits on. Its blockers first (⊘), then the issues the search matches; enter
  *  adds the highlighted one or removes it. */
-function BlockerPicker(p: { field: React.RefObject<TextareaRenderable | null>; issue: Issue; choices: Issue[]; at: number; width: number; onQuery: () => void; onSubmit: () => void }) {
+function BlockerPicker(p: {
+  at: number
+  choices: Issue[]
+  field: React.RefObject<TextareaRenderable | null>
+  issue: Issue
+  onQuery: () => void
+  onSubmit: () => void
+  width: number
+}) {
   const keyW = keyWidth(p.choices.map((i) => i.key))
   const titleW = p.width - 21 - keyW
   return (

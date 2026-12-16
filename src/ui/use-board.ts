@@ -20,8 +20,23 @@ import type { Tab } from "./view"
  *  the selected card, which h/j/k/l move; and the open folds, parents whose sub-issues show under
  *  them (zo/zc/za, zR all, zM none). Folded by default, so a parent is one card. `oneList`: one list
  *  rather than columns (the backlog, or a narrow screen), which j/k walk through whole. */
-export function useBoard(p: { issues: Issue[]; byId: Map<string, Issue>; kids: Map<string, Issue[]>; filter: Filter; tab: Tab; oneList: boolean; setNote: (n: Note) => void }) {
-  const { issues, byId, kids, filter, tab, oneList } = p
+export function useBoard(p: {
+  byId: Map<string, Issue>
+  filter: Filter
+  issues: Issue[]
+  kids: Map<string, Issue[]>
+  oneList: boolean
+  setNote: (n: Note) => void
+  tab: Tab
+}) {
+  const {
+    byId,
+    filter,
+    issues,
+    kids,
+    oneList,
+    tab,
+  } = p
   const [sel, setSel] = useState<string | null>(null)
   const [open, setOpen] = useState<Set<string>>(() => new Set())
 

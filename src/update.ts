@@ -179,7 +179,15 @@ export class SelfUpdate {
 
   constructor(
     private runner: Updatable,
-    private o: { code: string; dir: string; block?: string | null; log: (l: string) => void; prepare?: typeof prepareNext; start?: (code: string, env: Record<string, string>) => Promise<string | null>; trial?: Partial<TrialOpts> },
+    private o: {
+      block?: string | null
+      code: string
+      dir: string
+      log: (l: string) => void
+      prepare?: typeof prepareNext
+      start?: (code: string, env: Record<string, string>) => Promise<string | null>
+      trial?: Partial<TrialOpts>
+    },
   ) {}
 
   /** One look: moves to main when it's ahead, touches the runner, isn't (in what the runner loads)

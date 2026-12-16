@@ -46,7 +46,16 @@ export const filter: Overlay<"filter", typeof rows> = {
  *  is for, so it is made room for first (DEV-13974 review 1: a fourth field squeezed it to `1…` at 80
  *  columns): fields left at all go (the one f is on stays), then the values shorten to 12, and only
  *  then is the search's own text cut, never its count. */
-export function FilterRow(p: { filter: Filter; names: (f: FilterField) => string; focus: FilterField | null; searching: boolean; found: number; elsewhere: number; tab: Tab; width: number }) {
+export function FilterRow(p: {
+  elsewhere: number
+  filter: Filter
+  focus: FilterField | null
+  found: number
+  names: (f: FilterField) => string
+  searching: boolean
+  tab: Tab
+  width: number
+}) {
   const q = p.filter.query.trim()
   const other = p.tab === "backlog" ? "on the board" : "in the backlog"
   const count = q ? `  ${p.found} found${p.elsewhere ? ` · ${p.elsewhere} ${other}` : ""}` : ""

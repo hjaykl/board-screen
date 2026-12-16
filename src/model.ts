@@ -425,7 +425,15 @@ export function titleSlug(title: string): string {
  *  (here, on the remote, or another issue's label). A board key in the title (`keys`, the config's
  *  teams': `DEV-31`, any case) is left out of the slug, or "Fix what DEV-31 broke" would put it in
  *  the branch. A title with no letters or digits left names it `change`. */
-export function branchName(o: { id: string; title: string; prs: boolean; linear?: string | null; linearBranch?: string | null; prefix?: string | null; keys?: string[] }, taken: (name: string) => boolean = () => false): string {
+export function branchName(o: {
+  id: string
+  keys?: string[]
+  linear?: string | null
+  linearBranch?: string | null
+  prefix?: string | null
+  prs: boolean
+  title: string
+}, taken: (name: string) => boolean = () => false): string {
   if (!o.prs) return issueBranch(o.id)
   const free = (name: string) => {
     for (let n = 1; ; n++) {

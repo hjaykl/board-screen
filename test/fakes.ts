@@ -110,11 +110,25 @@ export type Write =
   | { kind: "cancel"; id: string; reason: string }
   | { kind: "claim"; id: string }
   | { kind: "complete"; id: string }
-  | { kind: "create"; id: string; text: string; labels: Labels; needs: string[]; key?: string }
+  | {
+      kind: "create"
+      id: string
+      key?: string
+      labels: Labels
+      needs: string[]
+      text: string
+    }
   | { kind: "edit"; id: string; text: string }
   | { kind: "label"; id: string; set: Labels; unset: string[] }
   | { kind: "needs"; id: string; needs: string[] }
-  | { kind: "post"; id: string; channel: string; text: string; labels: Labels; key?: string }
+  | {
+      kind: "post"
+      channel: string
+      id: string
+      key?: string
+      labels: Labels
+      text: string
+    }
   | { kind: "reopen"; id: string }
   | { kind: "reply"; id: string; text: string; labels?: Labels; key?: string }
   | { kind: "unblock"; id: string }

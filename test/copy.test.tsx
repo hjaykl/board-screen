@@ -182,7 +182,17 @@ test("the copied text has no trailing spaces or blank ends; the note counts line
 // ---- selectionText on its own: the walk over the tree, with no screen drawn
 
 /** A piece of the screen: a text (`text`, of which `picked` is selected), or a box of others. */
-type Piece = { id?: string; x?: number; y?: number; height?: number; text?: string; picked?: string; selectable?: boolean; gone?: boolean; in?: Piece[] }
+type Piece = {
+  gone?: boolean
+  height?: number
+  id?: string
+  in?: Piece[]
+  picked?: string
+  selectable?: boolean
+  text?: string
+  x?: number
+  y?: number
+}
 function selected(root: Piece, [x0, y0, x1, y1]: [number, number, number, number], source: Record<string, string> = {}) {
   const all: object[] = []
   const node = (p: Piece, parent: object | null): object => {

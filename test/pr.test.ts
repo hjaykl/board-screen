@@ -87,7 +87,15 @@ beforeEach(async () => {
   git(other, "push", "-q", "origin", "main")
 })
 
-type Pr = { number: number; url: string; title: string; state: string; isDraft: boolean; headRefName: string; headRefOid: string }
+type Pr = {
+  headRefName: string
+  headRefOid: string
+  isDraft: boolean
+  number: number
+  state: string
+  title: string
+  url: string
+}
 
 /** A gh that keeps the PRs it opened, as GitHub does: `pr list` finds them by branch. */
 function fakeGh() {

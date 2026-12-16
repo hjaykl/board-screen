@@ -59,7 +59,14 @@ const after = (doneAt: string | null, since: string | null): doneAt is string =>
  *  the first one not yet covered KEEPER_MAX_WAIT ago (so a burst that never goes quiet gets one), its
  *  last run (or start that failed) was KEEPER_EVERY ago, and none is writing now. `doneAts`: its
  *  issues' done.at labels; `lastRun`: keeper.at; `posted`: keeper.posted. */
-export function keeperDue(o: { lastRun: string | null; posted: string | null; updateAt: string | null; doneAts: (string | null)[]; running: boolean; now: number }): boolean {
+export function keeperDue(o: {
+  doneAts: (string | null)[]
+  lastRun: string | null
+  now: number
+  posted: string | null
+  running: boolean
+  updateAt: string | null
+}): boolean {
   if (o.running) return false
   const since = keeperSince(o.posted, o.updateAt)
   const landed = o.doneAts.filter((d) => after(d, since))

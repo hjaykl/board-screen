@@ -68,7 +68,16 @@ export type Request =
   | { kind: "command"; issue: string; text: string } // one of the agent's own commands: no turn
   // An agent files an issue (`issue new`): in its issue's team and project, labelled from=<its key>,
   // noted in its thread. `needs`: keys (DEV-12) of what the new one waits for. Answered as `thread`.
-  | { kind: "file"; issue: string; block?: string; id: string; title: string; body?: string; status: "backlog" | "todo"; needs?: string[] }
+  | {
+      kind: "file"
+      block?: string
+      body?: string
+      id: string
+      issue: string
+      needs?: string[]
+      status: "backlog" | "todo"
+      title: string
+    }
   // A Done issue's resurrected agent's work needs another landing (`issue follow-up`, DEV-828): a
   // follow-up issue linked to it, which the agent moves onto. Found as `ready` finds its issue;
   // answered as `thread` (where the agent works now).
@@ -79,7 +88,14 @@ export type Request =
   // An agent adds an entry to today's daily log (`issue log`, DEV-12640): a note or a decision, under
   // its issue, as its author (author=<profile>, project= its issue's), posted once by its id.
   // Answered as `thread`.
-  | { kind: "log"; issue: string; block?: string; id: string; text: string; entry: AgentEntry }
+  | {
+      kind: "log"
+      block?: string
+      entry: AgentEntry
+      id: string
+      issue: string
+      text: string
+    }
   // The agent says its work is finished (`issue ready`): its summary is posted and the issue moves
   // to In Review. Its issue is the one whose agent runs in `block`, else `issue` (from its branch).
   // Answered as `thread`: handed off, or why not.

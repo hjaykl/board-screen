@@ -160,16 +160,39 @@ export function Thread(p: {
         <span fg={state.c}>{stateS}</span>
         {approvedS ? <span fg={t.dim}>{approvedS}</span> : null}
       </text>
-      <Relations relations={p.relations} at={p.relAt} rows={p.relRows} byId={p.byId} store={p.store} width={p.width} column={p.column} />
+      <Relations
+        at={p.relAt}
+        byId={p.byId}
+        column={p.column}
+        relations={p.relations}
+        rows={p.relRows}
+        store={p.store}
+        width={p.width}
+      />
       <box height={1} flexShrink={0} />
       <scrollbox ref={p.scroll} flexGrow={1} stickyScroll stickyStart="bottom">
-        <Message id={issue.id} who="jacob" agent={false} at={issue.createdAt} text={issue.body || issue.title} on={p.msgAt === 0} />
+        <Message
+          agent={false}
+          at={issue.createdAt}
+          id={issue.id}
+          on={p.msgAt === 0}
+          text={issue.body || issue.title}
+          who="jacob"
+        />
         {replies === null ? <text fg={t.dim}>Reading the thread…</text> : null}
         {threadItems(replies ?? []).map((it, k) =>
           it.type === "event" ? (
             <Event key={it.reply.id} item={it} open={p.unfolded.has(it.reply.id)} on={p.msgAt === k + 1} width={p.width} />
           ) : (
-            <Message key={it.reply.id} id={it.reply.id} who={it.reply.who} agent={it.reply.agent} at={it.reply.at} text={it.reply.text} on={p.msgAt === k + 1} />
+            <Message
+              agent={it.reply.agent}
+              at={it.reply.at}
+              id={it.reply.id}
+              key={it.reply.id}
+              on={p.msgAt === k + 1}
+              text={it.reply.text}
+              who={it.reply.who}
+            />
           ),
         )}
         {live?.state === "working" ? <Steps live={live} frame={p.frame} width={p.width} what="working" /> : null}
@@ -208,7 +231,15 @@ const RELATION: Record<Relation["kind"], string> = { parent: "  Part of", sub: "
 /** Under a thread's header: the issue it is part of, its sub-issues, what it waits on ("Blocked by") and what waits on it ("Blocks"), one
  *  line each; r highlights one, enter opens it. Nothing when there are none. In at most `rows` lines: at 80×24 a split's
  *  thread with 4 sub-issues showed no message (DEV-12262), so more than fit is a window around r's highlight and a `+N more`. */
-function Relations(p: { relations: Relation[]; at: number | null; rows: number; byId: Map<string, Issue>; store: Store; width: number; column: (i: Issue) => Status }) {
+function Relations(p: {
+  at: number | null
+  byId: Map<string, Issue>
+  column: (i: Issue) => Status
+  relations: Relation[]
+  rows: number
+  store: Store
+  width: number
+}) {
   if (!p.relations.length) return null
   const keyOf = (r: Relation) => p.byId.get(r.id)?.key ?? p.store.keyOf(r.id)
   const keyW = keyWidth(p.relations.map(keyOf))
@@ -261,7 +292,21 @@ export function relationWindow(n: number, at: number | null, rows: number): { st
 /** A message in a thread: who wrote it and when, then its Markdown. The ids are what copying
  *  looks for (`copy.ts`): a selection over all of its body copies its source. `on` when { } has
  *  focused it (y copies it). */
-export function Message({ id, who, agent, at, text, on }: { id: string; who: string; agent: boolean; at: string; text: string; on?: boolean }) {
+export function Message({
+  agent,
+  at,
+  id,
+  on,
+  text,
+  who,
+}: {
+  agent: boolean
+  at: string
+  id: string
+  on?: boolean
+  text: string
+  who: string
+}) {
   return (
     <box id={MSG + id} flexDirection="row" paddingBottom={1}>
       <text fg={t.accent} selectable={false} width={1} flexShrink={0}>{on ? "▌" : ""}</text>

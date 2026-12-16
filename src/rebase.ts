@@ -201,7 +201,15 @@ export function editLines(edits: Edit[]): string[] {
  *  the range-diff, the files the rebase resolved and each edit beyond them, and what to check. It
  *  reads everything that differs from the approved commits (DEV-15075), not the approved change
  *  again, and main's changes are context. `onto`: the branch it lands on. */
-export function rebaseBriefPart(o: { approved: { head: string; base: string }; base: string; onto: string; failed: string | null; range: string; files: string[]; edits: Edit[] }): string {
+export function rebaseBriefPart(o: {
+  approved: { head: string; base: string }
+  base: string
+  edits: Edit[]
+  failed: string | null
+  files: string[]
+  onto: string
+  range: string
+}): string {
   const cmd = `git range-diff --creation-factor=100 ${o.approved.base.slice(0, 12)}..${o.approved.head.slice(0, 12)} ${o.base.slice(0, 12)}..HEAD`
   const range = o.range.trim()
   const shown = range.length > RANGE_MAX ? `${range.slice(0, RANGE_MAX)}\n…(cut; run \`${cmd}\` for all of it)` : range

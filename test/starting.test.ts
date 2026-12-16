@@ -54,7 +54,14 @@ const issue = (id: string, o: Partial<Issue> = {}): Issue => make(id, { project:
 const at = "2026-12-15T10:00:00.000Z"
 
 // A world for the rule: which issues have an agent, what each waits on, which starts failed.
-function facts(o: { agents?: string[]; started?: string[]; needs?: Record<string, string[]>; failed?: string[]; max?: number; reviewing?: string[] } = {}): StartFacts {
+function facts(o: {
+  agents?: string[]
+  failed?: string[]
+  max?: number
+  needs?: Record<string, string[]>
+  reviewing?: string[]
+  started?: string[]
+} = {}): StartFacts {
   return {
     hasAgent: (i) => (o.agents ?? []).includes(i.id),
     started: (i) => (o.started ?? o.agents ?? []).includes(i.id),

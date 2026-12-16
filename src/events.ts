@@ -37,7 +37,14 @@ export type Tone = "good" | "bad" | "warn" | "handOff" | "info"
 
 export type ThreadItem =
   | { type: "message"; reply: Reply }
-  | { type: "event"; reply: Reply; icon: string; line: string; tone: Tone; fold: { label: string; text: string } | null }
+  | {
+      type: "event"
+      fold: { label: string; text: string } | null
+      icon: string
+      line: string
+      reply: Reply
+      tone: Tone
+    }
 
 /** Who approved, as a line says it: Jacob is "you". */
 const approver = (by: string | undefined) => (by === undefined || by === "jacob" || by === "you" ? "you" : by)

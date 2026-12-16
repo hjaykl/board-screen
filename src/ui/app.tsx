@@ -234,11 +234,26 @@ export function App({
   const place = stack.findLast((v): v is BoardView => v.kind === "board")
   const boardProject = place?.project ?? null
   const tab: Tab = place?.tab ?? "board"
-  const filt = useFilter({ issues, projects, milestones, config, boardProject, setStack })
+  const filt = useFilter({
+    boardProject,
+    config,
+    issues,
+    milestones,
+    projects,
+    setStack,
+  })
   const filter = filt.filter
   const narrow = width < 80
   const oneList = narrow || tab === "backlog"
-  const board = useBoard({ issues, byId, kids, filter, tab, oneList, setNote })
+  const board = useBoard({
+    byId,
+    filter,
+    issues,
+    kids,
+    oneList,
+    setNote,
+    tab,
+  })
   const { columns, flat, selected } = board
   const threadIssue = view.kind === "thread" ? (byId.get(view.id) ?? null) : split && view.kind === "board" ? selected : null
   // Jacob's to-dos (DEV-160): those an open issue waits on are in Needs you, the rest under it.
@@ -993,7 +1008,16 @@ export function App({
   const headRows = project ? milestoneRows(project.slug, milestones, issues, store.todos()) : []
   const head = project && !(split && focusThread) ? <ProjectHead project={project} width={width - 2} milestones={headRows} /> : null
   const row = view.kind === "board" ? (
-    <FilterRow filter={filter} names={filt.nameOf} focus={mode === "filter" ? filt.field : null} searching={mode === "search"} found={board.found} elsewhere={board.elsewhere} tab={tab} width={width - 2} />
+    <FilterRow
+      elsewhere={board.elsewhere}
+      filter={filter}
+      focus={mode === "filter" ? filt.field : null}
+      found={board.found}
+      names={filt.nameOf}
+      searching={mode === "search"}
+      tab={tab}
+      width={width - 2}
+    />
   ) : null
   // The search field and the filter picker sit under the board, which shrinks to make room, so it
   // stays whole while they change it.

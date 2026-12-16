@@ -21,7 +21,14 @@ import type { View } from "./view"
  *  or of any with none set: a milestone of another project than the one set shows as all, since it
  *  would hide every issue. While f is open, `field` is the field it changes and `at` the highlighted
  *  value (0 = all). */
-export function useFilter(p: { issues: Issue[]; projects: Project[]; milestones?: Milestone[]; config: Config; boardProject: string | null; setStack: (f: (s: View[]) => View[]) => void }) {
+export function useFilter(p: {
+  boardProject: string | null
+  config: Config
+  issues: Issue[]
+  milestones?: Milestone[]
+  projects: Project[]
+  setStack: (f: (s: View[]) => View[]) => void
+}) {
   const [filt, setFilt] = useState<Omit<Filter, "project">>({ team: null, milestone: null, repo: null, query: "" })
   const [filtering, setFiltering] = useState<{ field: number; at: number }>({ field: 0, at: 0 })
   const repoNames = Object.keys(p.config.repos)

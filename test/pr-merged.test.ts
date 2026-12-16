@@ -94,6 +94,9 @@ test("a PR merged: pr.state says so, or its merged event does; a landing on loca
   expect(prMerged({ state: "ready" }, [reply("1", "merged", MERGED_EVENT)])).toBe(true)
   expect(prMerged({ state: "ready" }, [reply("1", "merged", { author: "runner", kind: "merged", into: "main" })])).toBe(false)
   expect(prMerged(null, [reply("1", "merged", MERGED_EVENT)])).toBe(false) // no PR
+  // A linked PR's merge (DEV-12726) isn't the issue's own PR's.
+  expect(prMerged({ number: 14, state: "ready" }, [reply("1", "merged", { ...MERGED_EVENT, pr: "21" })])).toBe(false)
+  expect(prMerged({ number: 14, state: "ready" }, [reply("1", "merged", MERGED_EVENT)])).toBe(true)
 })
 
 test("> on an issue whose PR merged asks nothing of its commits; with no merged PR it asks as before", async () => {

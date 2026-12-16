@@ -60,10 +60,12 @@ export function prChange(id: string, had: string | null, pr: Pr): PrChange | nul
  *  `replies` (the event is posted before the label, so a runner stopped between them leaves only the
  *  event). Never git's ancestry: a rebase merge writes new commits, and a squash one commit for many,
  *  so the branch's commits are never ancestors of main afterwards, and its work would look unmerged.
- *  A landing on local main (KINDS.merged with no pr) isn't a PR's. */
-export function prMerged(pr: { state: string | null } | null, replies: readonly Pick<Reply, "labels">[] = []): boolean {
+ *  A landing on local main (KINDS.merged with no pr) isn't a PR's. With `pr.number` (its first PR,
+ *  the runner's own when it has one), only that PR's event counts: a PR linked by its Linear key
+ *  merging while its own is open doesn't merge the issue's branch (DEV-12726). */
+export function prMerged(pr: { number?: number; state: string | null } | null, replies: readonly Pick<Reply, "labels">[] = []): boolean {
   if (!pr) return false
-  return pr.state === "merged" || replies.some((r) => r.labels?.[KIND] === KINDS.merged && !!r.labels[PR])
+  return pr.state === "merged" || replies.some((r) => r.labels?.[KIND] === KINDS.merged && !!r.labels[PR] && (pr.number === undefined || Number(r.labels[PR]) === pr.number))
 }
 
 /** How often the poll reads a repo's PRs: once a minute, every 15 s for a minute after the runner

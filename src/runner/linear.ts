@@ -177,18 +177,20 @@ async function milestoneMoved(c: Ctx, issue: Issue, w: Watched, looked: LinearLo
 }
 
 /** The open sub-issues of `parent` that take their milestone from it (none of their own), whose
- *  milestone here is `was` and that Linear still has in it (by this look's read of them, `read`, by
- *  UUID; else, for one the look didn't read, their `linear.milestone`): each gets `milestone=<was>` of its own, before the parent's moves,
- *  so they don't move with it (DEV-16779 review 1). Harmless again: one with a label is left. Their
- *  keys, for the parent's event; null when one couldn't be labelled (said). */
+ *  milestone here is `was` and whose `linear.milestone` is the Linear milestone `was` came from: each
+ *  gets `milestone=<was>` of its own, before the parent's moves, so it doesn't move with it (DEV-16779
+ *  review 1). One Linear has moved too goes from there at its own turn: its label is Linear's, so
+ *  it follows rather than counting as set here (review 3). Harmless again: one with a label is left.
+ *  The keys of those this look still found there (`read`, by UUID; else their `linear.milestone`), for
+ *  the parent's event (review 2); null when one couldn't be labelled (said). */
 async function keepSubs(c: Ctx, parent: Issue, was: string | null, board: Milestone[], read: Map<string, LinearLooked>): Promise<string[] | null> {
   const from = was ? board.find((m) => m.slug === was)?.linear : null
   if (!was || !from) return []
   const out: string[] = []
-  for (const k of c.store.issues().filter((i) => i.parent === parent.id && !i.milestone && i.status !== "done" && i.status !== "canceled" && stillIn(c, i, read) === from)) {
+  for (const k of c.store.issues().filter((i) => i.parent === parent.id && !i.milestone && i.status !== "done" && i.status !== "canceled" && c.store.labelOf(i.id, LINEAR_MILESTONE) === from)) {
     try {
       await c.label(k.id, { [MILESTONE]: was }, [])
-      out.push(k.key)
+      if (stillIn(c, k, read) === from) out.push(k.key)
     } catch (err) {
       c.fail(`couldn't keep ${k.key} in its milestone, so ${parent.key}'s milestone waits: ${whyOf(err)}`)
       return null

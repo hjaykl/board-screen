@@ -440,3 +440,73 @@ test("a parent and its sub-issue moved together: the parent's event doesn't say 
   expect(w.store.labels(kid.id)).toMatchObject({ "linear.milestone": LAUNCH.id })
   expect(w.store.labels(kid.id)).not.toHaveProperty("milestone")
 })
+
+// ---- review 3
+
+/** `w` with ENG-1 in Beta and its sub-issue ENG-5 in `kid`, both imported; `move(n, ms)` moves one in Linear. */
+async function family(kid: string) {
+  const w = world()
+  w.api.issues.push(fakeIssue(5, { project: SHOP, milestone: kid, parent: uuid(1) }))
+  await w.run("linear", ["ENG-1", "--with-subs"])
+  const move = (n: number, ms: string | null) => void (w.api.issues.find((i) => i.id === uuid(n))!.milestone = ms)
+  return { w, one: w.imported(1), kid: w.imported(5), move, look: runner(w) }
+}
+
+test("a sub-issue whose own label is its parent's milestone now still follows its move: the label is Linear's", async () => {
+  const { w, kid, move, look } = await family(LAUNCH.id)
+  expect(w.store.labels(kid.id)).toMatchObject({ milestone: "launch" })
+  move(1, LAUNCH.id)
+  await look()
+  move(5, ALPHA.id)
+  await look()
+  expect(w.store.labels(kid.id)).toMatchObject({ milestone: "alpha", "linear.milestone": ALPHA.id })
+  expect(moves(w, kid.id).at(-1)).toBe(`ENG-5 moved to the milestone Alpha in Linear\n\n${kid.key} is in Alpha here too.`)
+
+  // Kept in Beta while its parent left, the parent back in Beta, then the sub-issue moves: followed.
+  const f = await family(BETA.id)
+  f.move(1, LAUNCH.id)
+  await f.look()
+  expect(f.w.store.labels(f.kid.id)).toMatchObject({ milestone: "beta" })
+  f.move(1, BETA.id)
+  await f.look()
+  f.move(5, ALPHA.id)
+  await f.look()
+  expect(f.w.store.labels(f.kid.id)).toMatchObject({ milestone: "alpha", "linear.milestone": ALPHA.id })
+})
+
+test("a parent and its sub-issue leaving one milestone for different ones in one look: each follows its own", async () => {
+  const { w, one, kid, move, look } = await family(BETA.id)
+  move(1, LAUNCH.id)
+  move(5, ALPHA.id)
+  await look()
+  expect(w.store.labels(one.id)).toMatchObject({ milestone: "launch" })
+  expect(w.store.labels(kid.id)).toMatchObject({ milestone: "alpha", "linear.milestone": ALPHA.id })
+  expect(moves(w, one.id)).toEqual([`ENG-1 moved to the milestone Launch in Linear\n\n${one.key} is in Launch here too.`])
+  expect(moves(w, kid.id)).toEqual([`ENG-5 moved to the milestone Alpha in Linear\n\n${kid.key} is in Alpha here too.`])
+
+  // The sub-issue out of every milestone instead: in its parent's, through its parent.
+  const f = await family(BETA.id)
+  f.move(1, LAUNCH.id)
+  f.move(5, null)
+  await f.look()
+  expect(f.w.store.labels(f.kid.id)).not.toHaveProperty("milestone")
+  expect(f.w.store.labels(f.kid.id)).not.toHaveProperty("linear.milestone")
+  expect(moves(f.w, f.kid.id)).toEqual([`ENG-5 is in no milestone in Linear any more\n\n${f.kid.key} stays in Launch here, through its parent.`])
+})
+
+test("after a project change, a leftover label whose slug the new project also has is a stray, not a choice", async () => {
+  const w = world({ views: [project("3", "other"), message("4", "3", "Beta", { kind: "milestone", milestone: "beta", order: "1" })] })
+  const other = { id: "proj-x", name: "Elsewhere" }
+  w.config.linear = { teams: MAP.teams, projects: { ...MAP.projects, [other.name]: "other" } }
+  await w.run("linear", ["ENG-1"])
+  const one = w.imported(1)
+  w.api.projects.push(other)
+  w.api.milestones.push({ id: "ms-x", name: "X1", sortOrder: 1, project: other.id })
+  Object.assign(w.api.issues.find((i) => i.id === uuid(1))!, { project: other, milestone: "ms-x" })
+  const look = runner(w)
+  await look()
+  await w.run("edit", [one.key, "--project", "other"])
+  await look()
+  expect(w.store.labels(one.id)).toMatchObject({ project: "other", milestone: "x1", "linear.milestone": "ms-x" })
+  expect(inOrder(w.store.milestones(), "other").map((m) => m.slug)).toEqual(["beta", "x1"])
+})

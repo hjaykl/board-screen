@@ -196,10 +196,11 @@ export type Moving = {
 /** What Linear's milestone for an issue now (`now`) means here, when it isn't the one it had: an event
  *  in its thread (kind=linear, keyed `linear:<ID>:milestone:<UUID or none>:<linear.at>`), and its
  *  milestone here following, unless it was set here.
- *  - Set here is the issue's own label, compared with the own label Linear's old milestone gave it
- *    (none when that is its parent's): a sub-issue with no label of its own, taking its parent's,
- *    set nothing (review 2), and a label naming no milestone of its project (a project changed since)
- *    is a stray, not a choice.
+ *  - Set here is the issue's own label not being the milestone Linear last gave (`had`'s), whatever
+ *    its parent is in now (review 3); with no label, only an issue that takes none from a parent
+ *    either, whose milestone Linear gave was taken off here. A sub-issue with no label of its own,
+ *    taking its parent's, set nothing (review 2). A label from before a project change (naming no
+ *    milestone here, or with `had`'s milestone not here at all) is a stray, not a choice.
  *  - Followed, kept as set here, or agreed with: `linear.milestone` moves to Linear's, and
  *    `linear.milestone.away` goes. A sub-issue whose parent is in the same milestone takes it from its
  *    parent rather than a label of its own, so progress counts it once.
@@ -227,11 +228,17 @@ export function milestoneMove(w: Moving, now: LinearMilestone | null): { events:
   const ownOf = (slug: string | null) => (slug === w.inherited ? null : slug)
   const was = w.had ? (fromLinear(w.board, w.had)?.slug ?? null) : null
   const to = now ? (fromLinear(w.board, now.id)?.slug ?? null) : null
-  const stray = w.own !== null && !w.board.some((m) => m.slug === w.own)
+  // A label from before a project change: it names no milestone here, or the milestone Linear last
+  // gave isn't here at all, so the label can't be that one (a slug like beta repeats, review 3).
+  const stray = w.own !== null && (!w.board.some((m) => m.slug === w.own) || (!!w.had && was === null))
+  // Set here: its own label isn't the one Linear last gave (whatever its parent is in now, review 3);
+  // with none, only when it takes no milestone from a parent either and Linear gave one (taken off
+  // here). A sub-issue with none, taking its parent's, chose nothing.
+  const setHere = !stray && (w.own !== null ? w.own !== was : w.inherited === null && was !== null)
   let body: string
   if (!w.project) body = `${w.key} has no project here, so no milestone.`
   else if (here === to && !stray) body = to ? `${w.key} is in ${name(to)} here too.` : `${w.key} is in no milestone here either.`
-  else if (w.own !== ownOf(was) && !stray) body = `${w.key} stays in ${name(here)} here, as it was set here.`
+  else if (setHere) body = `${w.key} stays in ${name(here)} here, as it was set here.`
   else {
     const own = ownOf(to)
     if (own !== w.own) {

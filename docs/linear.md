@@ -140,16 +140,19 @@ project, and milestones made by hand, are as they were.
   the issue's `linear.milestone`, the board follows: `◇ ENG-482 moved to the milestone Beta in Linear`,
   `DEV-31 is in Beta here too`, its `milestone=` changed and `linear.milestone` moved in its look's one
   label write, the board milestone made first when it's new. Unless its milestone here was set here:
-  its own label isn't the one Linear's old milestone gave it (none, for a sub-issue in its parent's).
-  A sub-issue with no label of its own, taking its parent's, set nothing, and a label naming no
-  milestone of its project (the project changed since) is a stray, not a choice. Set here, it stays,
+  its own label isn't the milestone Linear last gave, whatever its parent is in now; or, with no label,
+  it takes none from a parent either and the one Linear gave was taken off here. A sub-issue with no
+  label of its own, taking its parent's, set nothing. A label from before a project change (naming no
+  milestone of the project, or with the milestone Linear last gave not in this project at all, so a
+  `beta` that both projects have is no exception) is a stray, not a choice. Set here, it stays,
   and the event says so (`DEV-31 stays in Later here, as it was set here`). The issue is read again just before, so a milestone set
   while Linear was read counts as set here. Out of every milestone in Linear, it leaves the one Linear
   gave (a sub-issue still in its parent's says it stays there through its parent). A parent that moves
-  first gives its sub-issues that took the old milestone from it, and that Linear still has there, a
-  label of their own, so they don't move with it, and its event names them; one that can't be labelled
-  holds the parent's move to the next look. Whether Linear still has a sub-issue there is what this
-  look read of it, so a parent and sub-issue moved together move together. A milestone of another
+  first gives its sub-issues that took the old milestone from it (by their `linear.milestone`) a label
+  of their own, so they don't move with it; one that can't be labelled holds the parent's move to the
+  next look. Its event names only those this look still found there: one Linear moved too goes from
+  there at its own turn, its label being Linear's, so a parent and sub-issue moved together, or to
+  different milestones, each end where Linear has them. A milestone of another
   board project's (above), or any with no project here, isn't made: the event says the issue stays
   where it is, once (`linear.milestone.away` holds it), and `linear.milestone` stays the one its
   milestone here came from, so once it has the project that takes it (`issue edit --project`), or

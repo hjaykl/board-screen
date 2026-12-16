@@ -111,12 +111,24 @@ export async function landWaiting(c: Ctx, issue: Issue) {
   const who = c.store.labelOf(issue.id, REVIEW_BY)
   const stands = c.standing(issue)
   const takenBack = (who === "jacob" && !stands) || (who === "you" && c.store.labelOf(issue.id, APPROVED) !== "jacob")
-  if (takenBack) return c.store.label(issue.id, yourReview(), [REVIEW_BY, TURN, TURN_NOTE, REVIEW_SKIP, ...APPROVED_LABELS])
+  if (takenBack)
+    return c.store.label(issue.id, yourReview(), [
+      REVIEW_BY,
+      REVIEW_SKIP,
+      TURN,
+      TURN_NOTE,
+      ...APPROVED_LABELS,
+    ])
   const by: Approver = who === "jacob" ? { stands: stands! } : who === "you" ? "you" : who === "agent" ? "agent" : "none"
   // His `a` given mid-turn saved the needs he said to drop (toPr): they go on with it.
   const drop = who === "you" ? dropsOf(c.store.labelOf(issue.id, APPROVED_DROP), c.store.openNeeds(issue.id)) : []
   if (c.stagesFor(issue).prs) return toPr(c, issue, "", by, drop, [TURN, TURN_NOTE, REVIEW_BY])
-  await startLanding(c, issue, c.repoOf(issue), by, [], [REVIEW, REVIEW_BY, REVIEW_DUE, TURN])
+  await startLanding(c, issue, c.repoOf(issue), by, [], [
+    REVIEW,
+    REVIEW_BY,
+    REVIEW_DUE,
+    TURN,
+  ])
 }
 
 /** A landing interrupted by a restart leaves its label behind: it goes, and the issue is Jacob's
@@ -129,7 +141,22 @@ export function unstick(c: Ctx) {
     // A pull request's opening cut off (src/runner/pr.ts) is his review again, as a landing's is.
     const back = giveBack(c, issue.id)
     void c.store
-      .label(issue.id, { ...waitsForYou(), ...back.set }, [MERGE, MERGE_AT, REVIEW_BY, ...PR_OPENING, ...back.unset, REVIEW_SKIP, ...APPROVED_LABELS])
+      .label(
+        issue.id,
+        {
+          ...waitsForYou(),
+          ...back.set,
+        },
+        [
+          MERGE,
+          MERGE_AT,
+          REVIEW_BY,
+          REVIEW_SKIP,
+          ...APPROVED_LABELS,
+          ...back.unset,
+          ...PR_OPENING,
+        ],
+      )
       .then(() => c.fail(`${issue.key}'s merge or pull request was cut off (the runner stopped, or it failed partway): approve it again`))
       .catch((err) => c.notTaken(issue, key, `give ${issue.key} back to you after its merge was cut off`, err))
       .finally(() => c.merging.delete(issue.id))
@@ -173,11 +200,21 @@ export async function startLanding(c: Ctx, issue: Issue, repo: string, by: Appro
   await c.refuseNoRepo(issue, "merge", his, off.filter((k) => !(k in his)))
   c.merging.add(issue.id)
   const now = new Date().toISOString()
-  const set: Record<string, string> = { [MERGE]: "running", [MERGE_AT]: now, ...(by === "you" && c.keeps(issue) ? approvedLabels(now, drop) : {}), ...also }
+  const set: Record<string, string> = {
+    [MERGE]: "running",
+    [MERGE_AT]: now,
+    ...(by === "you" && c.keeps(issue) ? approvedLabels(now, drop) : {}),
+    ...also,
+  }
   if (typeof by === "object") drop = dropsOf(c.store.labelOf(issue.id, APPROVED_DROP), c.store.openNeeds(issue.id))
   try {
     const kept: readonly string[] = by === "agent" ? [APPROVED_FAILS] : []
-    await c.label(issue.id, set, [...WAITING_LABELS, ...MERGE_RETRY_LABELS, ...off, ...(typeof by === "object" ? [] : APPROVED_LABELS.filter((k) => !(k in set) && !kept.includes(k)))])
+    await c.label(issue.id, set, [
+      ...(typeof by === "object" ? [] : APPROVED_LABELS.filter((k) => !(k in set) && !kept.includes(k))),
+      ...MERGE_RETRY_LABELS,
+      ...off,
+      ...WAITING_LABELS,
+    ])
   } catch (err) {
     c.merging.delete(issue.id)
     throw err
@@ -193,7 +230,14 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
   const issue = c.store.find(id)
   if (!issue) return
   // He took his standing approval back while this waited for another landing in the repo.
-  if (typeof by === "object" && !c.standing(issue)) return c.label(id, yourReview(), [MERGE, MERGE_AT, REVIEW_DUE, REVIEW_SKIP, ...APPROVED_LABELS])
+  if (typeof by === "object" && !c.standing(issue))
+    return c.label(id, yourReview(), [
+      MERGE,
+      MERGE_AT,
+      REVIEW_DUE,
+      REVIEW_SKIP,
+      ...APPROVED_LABELS,
+    ])
   const branch = c.store.labelOf(id, BRANCH)
   if (!branch) {
     await c.note(issue, `${approvedBy(by)}. It has no branch, so there's nothing to merge.`, { [AUTHOR]: "runner" })
@@ -243,7 +287,19 @@ export async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[],
       c.fail(`${issue.key} landed, but what it waits on couldn't be dropped, so its task waits: ${(err as Error).message}`)
     }
   }
-  await c.label(issue.id, { [STATUS]: "done", ...set }, [...WAITING_LABELS, REVIEW, REVIEW_FIX, REVIEW_DUE, REVIEW_SKIP, REVIEW_REBASE, MERGE, MERGE_AT, ...MERGE_RETRY_LABELS, MERGE_AGAIN, ...APPROVED_LABELS])
+  await c.label(issue.id, { [STATUS]: "done", ...set }, [
+    MERGE,
+    MERGE_AGAIN,
+    MERGE_AT,
+    REVIEW,
+    REVIEW_DUE,
+    REVIEW_FIX,
+    REVIEW_REBASE,
+    REVIEW_SKIP,
+    ...APPROVED_LABELS,
+    ...MERGE_RETRY_LABELS,
+    ...WAITING_LABELS,
+  ])
   await clearUp(c, issue, repo)
 }
 
@@ -275,20 +331,72 @@ export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandErr
   const now = new Date().toISOString()
   // His to sort out even where his review is off: there's no one else.
   // A pull request's opening (src/runner/pr.ts), over, and what its caller closes in the same write.
-  const pending = [REVIEW_BY, ...PR_OPENING, ...off.filter((k) => k !== TURN)]
-  if (!workers || then === "too-often") return c.label(issue.id, yourReview(now), [MERGE, MERGE_AT, REVIEW_DUE, REVIEW_SKIP, ...pending, ...(off.includes(TURN) ? [TURN] : []), ...APPROVED_LABELS])
+  const pending = [
+    REVIEW_BY,
+    ...off.filter((k) => k !== TURN),
+    ...PR_OPENING,
+  ]
+  if (!workers || then === "too-often")
+    return c.label(issue.id, yourReview(now), [
+      MERGE,
+      MERGE_AT,
+      REVIEW_DUE,
+      REVIEW_SKIP,
+      ...APPROVED_LABELS,
+      ...pending,
+      ...(off.includes(TURN) ? [TURN] : []),
+    ])
   const stands = then === "stands"
   const light = !!e.approved && lighterAfter({ step: e.step, then, reviewer: by === "agent" && c.stagesFor(issue).agent, fails })
-  const set: Record<string, string> = { [STATUS]: "progress", ...(stands || light ? { [APPROVED_FAILS]: String(fails) } : {}), ...(light ? { [APPROVED_HEAD]: e.approved!.head, [APPROVED_BASE]: e.approved!.base } : {}) }
-  const unset = [REVIEW, REVIEW_FIX, REVIEW_ROUND, REVIEW_DUE, REVIEW_SKIP, REVIEW_REBASE, MERGE, MERGE_AT, ...pending, ...(stands ? (light ? [] : REBASE_LABELS) : APPROVED_LABELS.filter((k) => !(k in set)))]
-  if (!running) return c.label(issue.id, { ...set, ...waitsForYou(now) }, [...unset, ...(off.includes(TURN) ? [TURN] : [])])
+  const set: Record<string, string> = {
+    [STATUS]: "progress",
+    ...(stands || light ? { [APPROVED_FAILS]: String(fails) } : {}),
+    ...(light ? { [APPROVED_BASE]: e.approved!.base, [APPROVED_HEAD]: e.approved!.head } : {}),
+  }
+  const unset = [
+    MERGE,
+    MERGE_AT,
+    REVIEW,
+    REVIEW_DUE,
+    REVIEW_FIX,
+    REVIEW_REBASE,
+    REVIEW_ROUND,
+    REVIEW_SKIP,
+    ...(stands ? (light ? [] : REBASE_LABELS) : APPROVED_LABELS.filter((k) => !(k in set))),
+    ...pending,
+  ]
+  if (!running)
+    return c.label(
+      issue.id,
+      {
+        ...set,
+        ...waitsForYou(now),
+      },
+      [
+        ...(off.includes(TURN) ? [TURN] : []),
+        ...unset,
+      ],
+    )
   // Tests that failed may have failed for a reason outside the code (the machine's process limit, a
   // flaky test): the commit they failed on is kept, so a turn that ends with the branch still there
   // lands it again (landAgain, DEV-14988). Only a landing (`local`): a pull request's opening
   // isn't landed again, since landAgain lands and a top-level issue with pull requests on never
   // lands; its worker hands off again.
   const retry = e.step === "tests" && local ? await retryLabels(c, issue, branch, by, now) : {}
-  await c.label(issue.id, { ...set, ...retry, [TURN]: now }, [...unset, ...WAITING_LABELS, ...UNDELIVERED_LABELS, ...MERGE_RETRY_LABELS.filter((k) => !(k in retry))])
+  await c.label(
+    issue.id,
+    {
+      [TURN]: now,
+      ...set,
+      ...retry,
+    },
+    [
+      ...MERGE_RETRY_LABELS.filter((k) => !(k in retry)),
+      ...UNDELIVERED_LABELS,
+      ...unset,
+      ...WAITING_LABELS,
+    ],
+  )
   try {
     const text = notLandedForWorker({
       branch,
@@ -356,7 +464,10 @@ export async function landAgain(c: Ctx, issue: Issue, off: readonly Label[]): Pr
   const labels = { [AUTHOR]: "runner", [KIND]: KINDS.landAgain }
   if (!by) {
     await c.note(issue, `${agent} ended its turn without a hand-off, and ${branch} is as it was when the landing's tests failed (${short}): nothing changed for a review to read. It's in your review: approve it to land it again.`, labels, key)
-    await c.label(issue.id, yourReview(), [...off, ...MERGE_RETRY_LABELS])
+    await c.label(issue.id, yourReview(), [
+      ...MERGE_RETRY_LABELS,
+      ...off,
+    ])
     return true
   }
   await c.note(issue, `${agent} ended its turn without a hand-off, and ${branch} is as it was when the landing's tests failed (${short}): landing it again, its tests run again. Once: if they fail again, it's back to ${agent}, to fix and hand off.`, labels, key)

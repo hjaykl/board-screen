@@ -118,9 +118,13 @@ Jacob's ([agents.md](agents.md#jacobs-commands-on-any-issue), `src/issue-cmd.ts`
 
 - `src/keeper.ts`
 - `src/runner/keeper.ts`
+- `src/runner/short-run.ts`
+- `src/short-run.ts`
 
 The project keeper ([agents.md](agents.md#the-project-keeper)): when a project's update is due, the facts and brief it's given (pure);
 starting it, following its turn, posting its update in the project's thread.
+Those last three are a short run's (`short-run.ts`, DEV-16994), which the lead (DEV-135) will share: a turn in a tab of its own, labels on a thread's root, its last reply posted once, its tab closed, its failures counted.
+The keeper gives it what is its own: the root and the `keeper.*` labels, the brief, the folder and session, how the update is posted, and its words.
 
 ### Landing
 

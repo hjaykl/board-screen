@@ -70,7 +70,7 @@ import {
   milestoneReply,
   renumber,
 } from "./milestone-writes"
-import { keeperWrites } from "./keeper"
+import { runWrites } from "./short-run"
 import {
   type Choice,
   onWrite,
@@ -1138,7 +1138,7 @@ export class Actions {
     const project = this.store.projects().find((p) => p.slug === slug)
     if (!project) return { refused: `no project ${slug} on the board` }
     // Listed, or opened so lately Rex may not list it yet: two quick u's start one keeper.
-    if (keeperWrites(this.store.labelOf(project.id, KEEPER_BLOCK), this.store.labelOf(project.id, KEEPER_OPENED) ?? this.store.labelOf(project.id, KEEPER_AT), this.watcher.listed)) return { refused: `the keeper is already writing ${project.name}'s update` }
+    if (runWrites(this.store.labelOf(project.id, KEEPER_BLOCK), this.store.labelOf(project.id, KEEPER_OPENED) ?? this.store.labelOf(project.id, KEEPER_AT), this.watcher.listed)) return { refused: `the keeper is already writing ${project.name}'s update` }
     enqueue({ kind: "keeper", issue: project.id, project: slug })
     return { text: `asked the keeper for ${project.name}'s update: it's posted in the project's thread` }
   }

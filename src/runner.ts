@@ -25,6 +25,7 @@
 //   log-export.ts      the daily log's nightly export to Markdown (DEV-133)
 //   log-entries.ts     the daily log's `done` entries, from an issue done or handed off (DEV-12637)
 //   keeper.ts          the project keeper: a project's update after its issues land, or on `u` (DEV-100)
+//   short-run.ts       a short run in a tab of its own, its reply posted once: the keeper's, later the lead's (DEV-16994)
 //   linear.ts          the look in Linear: imported issues' comments and changes as events, questions (DEV-13125)
 //
 // It runs in a Rex tab, and stops (lock released) when that tab is gone (DEV-449): a runner whose

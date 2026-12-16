@@ -408,6 +408,9 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   though Rex doesn't list it yet, so two quick `u`s start one; counted from the tab opening, not the
   run's start, since the start (the thread read, the wait for other tabs, the spawn) can take longer
   than that (DEV-14132).
+  How a run starts, is followed, posts and counts its failures is a short run's
+  (`src/runner/short-run.ts`, DEV-16994), which the lead will share; the keeper gives it its labels,
+  brief and words.
 - **When it keeps failing:** after 3 runs in a row that posted nothing (a broken profile, an agent
   that errors), it no longer runs unasked on the same landings every hour: only once an issue lands
   after its last run, or when Jacob presses `u`. An update posted clears the count (DEV-14132).

@@ -373,10 +373,13 @@ Replies from before the labels: an unlabelled `Approved.` stays a message; `kind
 (its name before `merged`); a landing without `into` shows its first line; a failed one without `why`
 takes it from its text.
 
-A card in In Review shows the reviewer's latest verdict beside its mark: `● you ✓ claude`, or on a
-later round `● you ✕ claude 2/4`, out of its project's `review.rounds`. Not once the worker has handed off again (a new review is due), and
-never over something live (a question in a tab, merging, stuck, a review running). While Jacob's
-approval stands through a fix, a dim `✓ you` comes last, when it fits (`◇ claude ✓ you`, `⠹ reviewing ✓ you`).
+A card in In Review shows the reviewer's latest verdict (`✓ claude`, or on a later round
+`✕ claude 2/4`, out of its project's `review.rounds`) as its mark only when nothing else is: beside
+`● you`, a PR's mark (`◇ PR #14`), `◌ to merge`, `◇ reviewer` or a blocker it would be a second mark,
+so it is on the Home row and in the thread instead. Not once the worker has handed off again (a new
+review is due), and never over something live (a question in a tab, merging, stuck, a review
+running). The one exception to one mark is Jacob's approval standing through a fix: a dim `✓ you`
+comes last, when it fits whole (`◇ claude ✓ you`, `⠹ reviewing ✓ you`).
 
 ## Project settings
 

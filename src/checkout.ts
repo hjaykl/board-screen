@@ -9,9 +9,14 @@
 //
 // Each has its own packages, from the repo's worktree hook (.board/worktree-setup: the main checkout's
 // node_modules linked when the lockfile is the same and that node_modules has what it asks for, else
-// `npm ci`), set up again when the package files change.
+// `npm ci`), set up again when the package files change. A link is then made a copy of its own
+// (ownPackages, DEV-14321): a landing's landed hook installs the main checkout's packages again, and a
+// runner still linked there would run its known-good code on the new packages, and fail while they
+// install.
 
 import {
+  constants,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -91,6 +96,46 @@ export async function checkoutAt(repo: string, slot: string, sha: string, dir: s
   const main = await mainCheckout(repo)
   const r = await runHook("worktree created", { cwd: slot, repo: main, env: { BOARD_BRANCH: "runner" }, log: join(dir, "runner", `setup-${basename(slot)}.log`) })
   if (r && r.code !== 0) throw new Error(`its packages didn't install (${r.source} exited ${r.code}; ${r.log})`)
+  ownPackages(slot)
+}
+
+/** Makes `slot`'s node_modules its own when it is a link (DEV-14321): a copy of what the link names,
+ *  made beside it, then swapped in by two renames, so a runner running from it never finds it
+ *  missing for longer than that. On APFS the copy clones each file (a second or two, no space).
+ *  `from`: only a link to that checkout's node_modules. Whether it copied. */
+export function ownPackages(slot: string, from?: string): boolean {
+  const nm = join(slot, "node_modules")
+  if (!isLink(nm)) return false
+  let target: string
+  try {
+    target = realpathSync(nm)
+  } catch {
+    return false // a link to nothing: the next setup replaces it
+  }
+  if (from !== undefined && target !== real(join(from, "node_modules"))) return false
+  const next = join(slot, ".node_modules-next")
+  const old = join(slot, ".node_modules-old")
+  rmSync(next, { recursive: true, force: true })
+  rmSync(old, { recursive: true, force: true })
+  cpSync(target, next, { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true })
+  renameSync(nm, old)
+  renameSync(next, nm)
+  rmSync(old, { force: true })
+  return true
+}
+
+/** The runner's checkouts' own packages, for those still linked to `from`'s node_modules (a runner
+ *  set up before DEV-14321), before the landed hook may install that again. */
+export function ownRunnerPackages(dir: string, from: string): string[] {
+  return slots(dir).filter((s) => ownPackages(s, from))
+}
+
+const real = (p: string) => {
+  try {
+    return realpathSync(p)
+  } catch {
+    return null
+  }
 }
 
 const isLink = (p: string) => {

@@ -65,8 +65,22 @@ if [ -e node_modules ] || [ -L node_modules ]; then
     echo "node_modules links to $(readlink node_modules), which doesn't have what package-lock.json asks for: replacing the link"
     rm node_modules
   else
-    echo "node_modules doesn't have what package-lock.json asks for: installing again"
-    npm ci # it replaces the folder; a link can't go where it is
+    # Beside it, then swapped in (DEV-14321): `npm ci` here would empty this node_modules first, and
+    # in the main checkout others use it while it installs (worktrees linked to it, their tests and
+    # tsc). The two renames leave a moment without one, not the install's seconds or minutes. A
+    # failed install leaves the old one as it was.
+    echo "node_modules doesn't have what package-lock.json asks for: installing again beside it"
+    next=.node_modules-next
+    old=.node_modules-old
+    rm -rf "$next" "$old"
+    mkdir "$next"
+    cp package.json package-lock.json "$next/"
+    if [ -f .npmrc ]; then cp .npmrc "$next/"; fi
+    (cd "$next" && npm ci)
+    [ -d "$next/node_modules" ] || { echo "npm ci left no node_modules: the old one stays" >&2; rm -rf "$next"; exit 1; }
+    mv node_modules "$old"
+    mv "$next/node_modules" node_modules
+    rm -rf "$next" "$old"
     exit 0
   fi
 fi

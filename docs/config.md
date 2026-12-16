@@ -84,8 +84,13 @@ on its `repos` entry: git moved the files there, but nothing they drive, such as
 has `BOARD_REPO`, `BOARD_BRANCH` (the main branch) and `BOARD_FROM` and `BOARD_TO` (main's head before
 and after), runs in the repo's landing queue, so the next landing waits for it, and its output goes
 to `<state>/landed/<repo>.log`. One that fails is said on the screen's top line; the issue has landed
-all the same. board-screen's runs its worktree setup there, which installs again when the lockfile
-asks for more than its `node_modules` has: until then every new worktree ran `npm ci` of its own.
+all the same. Before it runs, the runner's own checkouts are given packages of their own if they
+still link that checkout's ([runner.md](runner.md)). board-screen's runs its worktree setup there,
+which installs again when the lockfile asks for more than its `node_modules` has: until then every
+new worktree ran `npm ci` of its own. It installs beside the old one (`.node_modules-next`) and swaps
+it in with two renames, so the worktrees linked to it, and their tests and `tsc` under way, lose it
+only for that moment, not for the install; a run that loads a package across the swap can still see
+the two versions mixed. One that fails leaves the old one.
 
 The same goes for git's own hooks: the runner runs git (making worktrees, rebasing, pushing) without
 its `BOARD_*`, since a repo whose `core.hooksPath` is a committed folder (husky's `.husky/`) runs

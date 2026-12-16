@@ -507,7 +507,7 @@ only while it has what this checkout's lockfile asks for, and otherwise links th
 (when that has it) or installs: a worktree still linked to the main checkout's from before a landing
 changed the lockfile, or the landing's own rebased worktree, sets itself right (DEV-14824; not under the tests, whose copies of the repo share the real `node_modules`). It
 looks for each package on disk, not only npm's record of them, so an install that failed halfway is
-replaced, and it runs one at a time per checkout (a lock outside it, in `$TMPDIR`): `npm test` and
+replaced, a stale install of its own is made beside it and swapped in (DEV-14321), and it runs one at a time per checkout (a lock outside it, in `$TMPDIR`): `npm test` and
 `npm run check` started together would otherwise both run `npm ci` in one folder and break it. A checkout
 still without turbo runs a plain `bin/cached <task>` uncached, saying so, but refuses one given turbo
 flags (exit 2): the fallback once dropped `--dry=json` and ran the whole suite. The main checkout's

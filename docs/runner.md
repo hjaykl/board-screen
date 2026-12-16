@@ -80,7 +80,10 @@ worktrees of the repo (`<state>/runner/a`, `<state>/runner/b`), pinned to the la
 good, never from the main checkout: a merge, or work in progress there, can't change what it runs.
 The first start makes it at `main`. Each gets its packages from the repo's `.board/worktree-setup`
 (the main checkout's `node_modules` linked when the lockfile is the same and that `node_modules` has
-what it asks for, else `npm ci`).
+what it asks for, else `npm ci`), and a link is then made a copy of its own (cloned file by file on
+APFS: a second or two, no space; DEV-14321). A landing's `landed` hook installs the main checkout's
+packages again, and a runner still linked there would run its known-good code on the new ones: one
+set up before that change is copied before the hook runs.
 
 **Onto new code after a merge.** Every 30 s it looks at `main`. When `main` has moved past what it
 runs and the change touches what the runner loads (`src/`, `bin/`, `rex/`, the package files; not

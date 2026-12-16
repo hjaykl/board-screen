@@ -227,6 +227,7 @@ const WANT = lock({ "node_modules/turbo": { version: "2.0.0", bin: { turbo: "bin
 const FAKE_NPM = `#!/bin/sh
 echo "npm $*"
 echo "start $$" >>"\${NPM_LOG:-/dev/null}"
+if [ -n "$NPM_SEEN" ]; then { basename "$(pwd)"; [ -f ../node_modules/.package-lock.json ] && echo "the old node_modules is still there"; } >"$NPM_SEEN"; fi
 sleep "\${NPM_SLOW:-0}"
 if [ -z "$NPM_BROKEN" ]; then
   rm -rf node_modules && mkdir -p node_modules/turbo node_modules/.bin
@@ -244,6 +245,7 @@ const npmBin = () => {
  *  .package-lock.json) with the packages it names on disk unless `onDisk` is false. */
 const checkout = (record: string | null, onDisk = true) => {
   const dir = temp("co")
+  writeFileSync(join(dir, "package.json"), "{}")
   writeFileSync(join(dir, "package-lock.json"), WANT)
   if (record !== null) {
     mkdirSync(join(dir, "node_modules/.bin"), { recursive: true })
@@ -304,9 +306,9 @@ test("board-screen's worktree-setup replaces a stale node_modules and keeps a cu
   expect(setup(wt, good)).toBe("")
   expect(setup(checkout(CURRENT), good)).toBe("")
   // its own, stale or damaged: installed again, and then it's current
-  expect(setup(checkout(OLD), good)).toBe("node_modules doesn't have what package-lock.json asks for: installing again\nnpm ci")
+  expect(setup(checkout(OLD), good)).toBe("node_modules doesn't have what package-lock.json asks for: installing again beside it\nnpm ci")
   const damaged = checkout(CURRENT, false)
-  expect(setup(damaged, good)).toBe("node_modules doesn't have what package-lock.json asks for: installing again\nnpm ci")
+  expect(setup(damaged, good)).toBe("node_modules doesn't have what package-lock.json asks for: installing again beside it\nnpm ci")
   expect(setup(damaged, good)).toBe("")
   // the main checkout itself never links to itself
   expect(setup(checkout(null), "")).toBe("npm ci")
@@ -356,10 +358,29 @@ test("board-screen's landed hook installs the main checkout's node_modules again
     return r.stdout.toString().trim()
   }
   const main = checkout(OLD)
-  expect(run(main)).toBe("node_modules doesn't have what package-lock.json asks for: installing again\nnpm ci")
+  expect(run(main)).toBe("node_modules doesn't have what package-lock.json asks for: installing again beside it\nnpm ci")
   expect(existsSync(join(main, "node_modules/.bin/turbo"))).toBe(true)
   expect(run(main)).toBe("")
   expect(run(checkout(CURRENT))).toBe("")
+})
+
+// Beside the old one, then swapped in (DEV-14321): other worktrees link the main checkout's
+// node_modules, and their runs mustn't find it emptied for the whole install. One that fails leaves
+// the old one.
+test("board-screen's worktree-setup installs a stale node_modules of its own beside it, and keeps it when that fails", () => {
+  const bin = npmBin()
+  const seen = join(temp("npm-seen"), "seen")
+  const main = checkout(OLD)
+  const setup = (more: Record<string, string>) => Bun.spawnSync(["sh", SETUP], { cwd: main, env: setupEnv(bin, main, more) })
+  const broken = setup({ NPM_BROKEN: "1" })
+  expect(broken.exitCode).toBe(1)
+  expect(broken.stderr.toString()).toContain("npm ci left no node_modules: the old one stays")
+  expect(readFileSync(join(main, "node_modules/.package-lock.json"), "utf8")).toBe(OLD)
+  expect(setup({ NPM_SEEN: seen }).exitCode).toBe(0)
+  expect(readFileSync(seen, "utf8")).toBe(".node_modules-next\nthe old node_modules is still there\n")
+  expect(readFileSync(join(main, "node_modules/.package-lock.json"), "utf8")).toBe(WANT)
+  expect(existsSync(join(main, ".node_modules-next"))).toBe(false)
+  expect(existsSync(join(main, ".node_modules-old"))).toBe(false)
 })
 
 test("a repo with no landed script uses its config entry's landed command", async () => {

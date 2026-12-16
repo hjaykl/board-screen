@@ -9,12 +9,14 @@ import {
 import { execFileSync } from "node:child_process"
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -355,18 +357,33 @@ test("a landing goes in today's log as the issue done, when its task completes (
 // (its node_modules), so the repo gets to set that right there.
 test("after a landing the repo's landed hook runs in main's checkout, told what moved; one that fails is said, and it has landed", async () => {
   mkdirSync(join(repo, ".board"))
-  writeFileSync(join(repo, ".board/landed"), '#!/bin/sh\necho "$(pwd) $BOARD_REPO $BOARD_EVENT $BOARD_BRANCH $BOARD_FROM $BOARD_TO" >>../landed.txt\n')
+  // the hook installs main's packages again, as board-screen's does when the lockfile changed
+  writeFileSync(join(repo, ".board/landed"), '#!/bin/sh\necho "$(pwd) $BOARD_REPO $BOARD_EVENT $BOARD_BRANCH $BOARD_FROM $BOARD_TO" >>../landed.txt\nrm -rf node_modules && mkdir node_modules && echo new >node_modules/v\n')
+  writeFileSync(join(repo, ".gitignore"), "node_modules\n")
   git(repo, "add", ".")
   git(repo, "commit", "-qm", "the hook")
-  const was = git(repo, "rev-parse", "main")
-  const b = board({}, { test: "none" })
-  const r = new Runner(b, CONFIG(repo))
-  await r.approve(b.issue("1"), repo)
-  await r.landed()
-  expect(b.labels("1").status).toBe("done")
-  const to = git(repo, "rev-parse", "main")
-  expect(readFileSync(join(repo, "../landed.txt"), "utf8")).toBe(`${repo} ${repo} landed main ${was} ${to}\n`)
-  expect(r.lastError).toBeNull()
+  mkdirSync(join(repo, "node_modules"))
+  writeFileSync(join(repo, "node_modules/v"), "old\n")
+  // the runner's checkout, set up before DEV-14321, links main's node_modules
+  const slot = join(process.env.BOARD_SCREEN_STATE!, "runner", "a")
+  mkdirSync(slot, { recursive: true })
+  symlinkSync(join(repo, "node_modules"), join(slot, "node_modules"))
+  try {
+    const was = git(repo, "rev-parse", "main")
+    const b = board({}, { test: "none" })
+    const r = new Runner(b, CONFIG(repo))
+    await r.approve(b.issue("1"), repo)
+    await r.landed()
+    expect(b.labels("1").status).toBe("done")
+    const to = git(repo, "rev-parse", "main")
+    expect(readFileSync(join(repo, "../landed.txt"), "utf8")).toBe(`${repo} ${repo} landed main ${was} ${to}\n`)
+    expect(r.lastError).toBeNull()
+    expect(readFileSync(join(repo, "node_modules/v"), "utf8")).toBe("new\n")
+    expect(lstatSync(join(slot, "node_modules")).isSymbolicLink()).toBe(false)
+    expect(readFileSync(join(slot, "node_modules/v"), "utf8")).toBe("old\n") // the known-good runner's packages stay
+  } finally {
+    rmSync(join(process.env.BOARD_SCREEN_STATE!, "runner"), { recursive: true, force: true })
+  }
 
   // a failing one: the heartbeat says so, with its log; the issue landed all the same
   writeFileSync(join(repo, ".board/landed"), "#!/bin/sh\necho broken; exit 4\n")

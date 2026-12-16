@@ -138,7 +138,16 @@ export function turns(c: Ctx, now = Date.now()) {
     if (by === "wait") continue
     const lead = fromLead(by?.text ?? null)
     if (what === "start" && his && !delivered && !lead) {
-      const w = withBack({ [TURN]: openedAt(row?.since, now), [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, REVIEW_DUE, ...WAITING_LABELS], back)
+      const w = withBack(
+        { [TURN]: openedAt(row?.since, now), [STATUS]: "progress" },
+        [
+          REVIEW,
+          REVIEW_DUE,
+          REVIEW_FIX,
+          ...WAITING_LABELS,
+        ],
+        back,
+      )
       c.mark(issue, opens, opening, w.set, w.unset, told)
     } else if (what === "start") {
       // Otherwise a turn opening is never Jacob's move (DEV-14988): his typing in its tab answered
@@ -208,7 +217,10 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   // Jacob. The issue waits for him as it did (his review), not as for a reply.
   if (c.store.labelOf(issue.id, TURN_NOTE) === turnAt) return c.store.label(issue.id, {}, [TURN, TURN_NOTE])
   const has = (k: Label) => c.store.labelOf(issue.id, k) !== null
-  const off: Label[] = [TURN, ...([TURN_NOTE, TURN_JACOB, TURN_LEAD] as const).filter(has)]
+  const off: Label[] = [
+    TURN,
+    ...([TURN_JACOB, TURN_LEAD, TURN_NOTE] as const).filter(has),
+  ]
   const row = c.rows.get(block)
   // Who opened the turn decides, not what arrived during it (review 2): a [lead] message in a turn
   // the runner or Jacob opened doesn't make its end the lead's.
@@ -256,5 +268,10 @@ function needOf(c: Ctx, id: string): Need {
  *  in the same write. */
 function notOpening(c: Ctx, issue: Issue, off: readonly Label[] = []) {
   const back = giveBack(c, issue.id)
-  return c.store.label(issue.id, back.set, [...PR_OPENING, REVIEW_BY, ...back.unset, ...off])
+  return c.store.label(issue.id, back.set, [
+    REVIEW_BY,
+    ...back.unset,
+    ...off,
+    ...PR_OPENING,
+  ])
 }

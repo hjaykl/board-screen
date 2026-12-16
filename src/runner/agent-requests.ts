@@ -232,7 +232,12 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   // A hand-off is the worker's answer to a landing whose tests failed: never landed again by itself
   // after this (landAgain, DEV-14988), whatever its review asks; a landing of this hand-off that
   // fails may be landed again once more.
-  await c.label(issue.id, { [STATUS]: "review", ...tests.set }, [...tests.unset, ...MERGE_RETRY_LABELS, MERGE_AGAIN, ...(writing !== null ? [...PR_OPENING, REVIEW_BY] : [])])
+  await c.label(issue.id, { [STATUS]: "review", ...tests.set }, [
+    MERGE_AGAIN,
+    ...MERGE_RETRY_LABELS,
+    ...(writing !== null ? [REVIEW_BY, ...PR_OPENING] : []),
+    ...tests.unset,
+  ])
   await logHandOff(c, issue, text, turn ?? req.id)
   const handedOff = "handed off; it is In Review with your summary on its thread"
   c.log(`${issue.key} is ready for review`)
@@ -345,7 +350,11 @@ async function followUp(c: Ctx, req: Extract<Request, { kind: "followUp" }>): Pr
   await c.label(follow.id, { [BRANCH]: branch, ...(block ? { [REX_BLOCK]: block, [TURN]: l(TURN) ?? new Date().toISOString() } : {}) })
   // The conversation is the follow-up's now: writing to the Done issue no longer resurrects it.
   // Its pane and branch are the follow-up's too, so nothing of the Done one is left to clear up.
-  await c.label(done.id, { [FOLLOWED]: follow.id }, [...(block ? [REX_BLOCK, TURN] : []), ...AFTER_DONE, ...WAITING_LABELS])
+  await c.label(done.id, { [FOLLOWED]: follow.id }, [
+    ...AFTER_DONE,
+    ...(block ? [REX_BLOCK, TURN] : []),
+    ...WAITING_LABELS,
+  ])
   await c.note(done, `Follow-up: ${follow.key}, ${title.replace(/\.+$/, "")}. ${done.agent ?? "Its agent"} carries on there.`, { [AUTHOR]: "runner", [KIND]: KINDS.followUp }, `follow-up-note:${req.id}`)
   c.log(`opened ${follow.key}, a follow-up to ${done.key}`)
   return `opened ${follow.key}, a follow-up linked to ${done.key}, and moved you onto it. Work on branch ${branch}${wt ? ` in ${wt.path}` : ""}, commit there, and hand off with \`issue ready "what changed"\`: it goes through review.`

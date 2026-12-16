@@ -43,7 +43,12 @@ export async function send(c: Ctx, issue: Issue, block: string, req: Extract<Req
     // Never Jacob's move with a turn open: the screen took waiting=you off when he wrote, but an earlier
     // message that failed meanwhile may have put it back (DEV-13936, review 5).
     // His message is his say after a landing whose tests failed, too: its answer isn't landed again by itself (landAgain).
-    await c.label(issue.id, { [TURN]: turn.opened, [TURN_JACOB]: turn.opened, ...(after ? { [BACK]: "yes" } : {}) }, [...(after ? [LEFTOVER, LEFTOVER_AT] : []), ...WAITING_LABELS, ...UNDELIVERED_LABELS, ...MERGE_RETRY_LABELS])
+    await c.label(issue.id, { [TURN]: turn.opened, [TURN_JACOB]: turn.opened, ...(after ? { [BACK]: "yes" } : {}) }, [
+      ...(after ? [LEFTOVER, LEFTOVER_AT] : []),
+      ...MERGE_RETRY_LABELS,
+      ...UNDELIVERED_LABELS,
+      ...WAITING_LABELS,
+    ])
   } catch (err) {
     return undelivered(c, issue, `the board couldn't be told its turn started (${whyOf(err)})`) // nobody would wait for the answer
   }

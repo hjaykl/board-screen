@@ -691,7 +691,9 @@ answers there, and nothing acts on them without his go, requested changes includ
   the turn so the next poll asks again (`pr.seen.*` never moved). A turn that replaces the view's
   before it ends (Jacob writes meanwhile, a re-assign, a resurrect) drops it the same way: that
   turn's answer is a reply as any other, and the feedback is asked about again once the worker is
-  free. A request called undelivered that arrives late, and that the worker starts on, isn't taken
+  free. A resurrect with nothing unsent from him opens no turn but takes the view's off, so no turn
+  ends: a view with no turn open, and no message of his waiting to go, is dropped at the next look
+  and asked again (DEV-16010). A request called undelivered that arrives late, and that the worker starts on, isn't taken
   as his go for changes (as the worker starting on its own in his review is): the feedback stays his.
 - **Its answer** is posted as an event in place of its reply, the feedback (read again from GitHub)
   and the view folded under it: `◇ sam asked for changes on PR #14 · claude would change 2, push back

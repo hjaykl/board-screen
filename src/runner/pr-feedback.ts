@@ -13,7 +13,8 @@
 // Restart safety: pr.seen.* move only once the event is posted (keyed by the IDs it covers), so a
 // runner stopped before that asks again or posts it once. The message is on its way only in this
 // runner's memory until pr.view.sent: a restarted runner that finds pr.view without it drops the turn,
-// and the next poll asks again (viewUnasked). One whose message arrived ends its turn as any other, and
+// and the next poll asks again (viewUnasked), as it does for a view whose turn went with no end (a
+// resurrect takes turn.at off, DEV-16010). One whose message arrived ends its turn as any other, and
 // its end is read from the labels.
 
 import {
@@ -231,18 +232,23 @@ export async function viewed(c: Ctx, issue: Issue, text: string, moved: boolean)
  *  poll asks again once the worker is free. */
 export const dropView = (c: Ctx, id: string) => c.label(id, {}, [PR_FEEDBACK_WHAT, ...PR_VIEWING])
 
-/** A view asked for by a runner that stopped before its message arrived (pr.view without pr.view.sent,
- *  and not on its way from this runner): its turn would never end. Dropped, so the next poll asks
- *  again: pr.seen.* never moved. Each look. */
+/** A view whose turn will never end, dropped so the next poll asks again (pr.seen.* never moved). Each
+ *  look. Either its message never arrived: asked by a runner that stopped first (pr.view without
+ *  pr.view.sent, and not on its way from this runner). Or its turn is gone with no other open: a
+ *  resurrect with nothing unsent from Jacob takes turn.at off (DEV-16010), so no turn ends to post the
+ *  view or drop it. Not while a message he wrote as it came back waits to go (catchUps): its turn is
+ *  the one whose end drops the view. */
 export function viewUnasked(c: Ctx) {
   for (const issue of c.store.issues()) {
     const at = c.store.labelOf(issue.id, PR_VIEW)
-    if (at === null || c.store.labelOf(issue.id, PR_VIEW_SENT) === at || c.prViewing.has(issue.id)) continue
-    const turn = c.store.labelOf(issue.id, TURN) === at ? [TURN] : []
+    if (at === null || c.prViewing.has(issue.id)) continue
+    const sent = c.store.labelOf(issue.id, PR_VIEW_SENT) === at
+    const turn = c.store.labelOf(issue.id, TURN)
+    if (sent && (turn !== null || c.catchUps.has(issue.id))) continue
     c.prViewing.add(issue.id) // until the labels are written, so it's done once
     void c
-      .label(issue.id, {}, [PR_FEEDBACK_WHAT, ...PR_VIEWING, ...turn])
-      .then(() => c.log(`${issue.key}'s agent was never asked for its view of the feedback (the runner stopped): asking again`))
+      .label(issue.id, {}, [PR_FEEDBACK_WHAT, ...PR_VIEWING, ...(turn === at ? [TURN] : [])])
+      .then(() => c.log(sent ? `${issue.key}'s agent's turn ended before it gave its view of the feedback (its tab came back): asking again` : `${issue.key}'s agent was never asked for its view of the feedback (the runner stopped): asking again`))
       .catch((err) => c.fail(`couldn't drop ${issue.key}'s unasked view of the feedback: ${whyOf(err)}`))
       .finally(() => c.prViewing.delete(issue.id))
   }

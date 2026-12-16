@@ -45,6 +45,7 @@ import {
   viewTail,
 } from "../src/pr-feedback"
 import { Runner } from "../src/runner"
+import { viewUnasked } from "../src/runner/pr-feedback"
 import { PR_POLL } from "../src/pr-state"
 import { prMark } from "../src/ui/board"
 import { Watcher } from "../src/watch"
@@ -407,6 +408,38 @@ test("a runner restarted mid-turn posts the view when the turn ends, once; one s
   await lost.look()
   expect(lost.sent).toHaveLength(1)
   expect(lost.labels["pr.view.sent"]).toBe(lost.labels["pr.view"]!)
+}, GIT_TIMEOUT)
+
+test("resurrected just after the ask, with nothing unsent: its turn is gone, so the view is dropped and asked again (DEV-16010)", async () => {
+  const b = board()
+  b.gh.fb = { reviews: [review(200, "sam", "changes", "Rename it.")], comments: [] }
+  await b.look()
+  expect(b.sent).toHaveLength(1)
+  expect(b.labels["pr.view.sent"]).toBe(b.labels["pr.view"]!)
+  // Its tab closed and came back with no unsent message from Jacob: the resurrect took turn.at off,
+  // so no turn ends to post the view or drop it.
+  b.store.relabel("9", { "turn.at": undefined })
+  await b.look()
+  await b.look()
+  expect(b.sent).toHaveLength(2) // asked again, in a turn of its own
+  expect(b.labels["pr.view"]).toBe(b.labels["turn.at"]!)
+  expect(b.labels["pr.view.sent"]).toBe(b.labels["pr.view"]!)
+  expect(b.labels["pr.seen.review"]).toBeUndefined()
+  await b.answers(VIEW)
+  expect(b.feedbackEvents()).toHaveLength(1)
+  expect(b.labels["pr.feedback"]).toBeDefined()
+}, GIT_TIMEOUT)
+
+test("a view whose turn is gone isn't dropped while a message written meanwhile is on its way (DEV-16010)", async () => {
+  const b = board()
+  b.gh.fb = { reviews: [review(200, "sam", "changes", "Rename it.")], comments: [] }
+  await b.look()
+  expect(b.sent).toHaveLength(1)
+  b.store.relabel("9", { "turn.at": undefined })
+  ;(b.runner as any).c.catchUps.set("9", Date.now()) // Jacob wrote while it came back: not sent yet
+  viewUnasked((b.runner as any).c)
+  await Bun.sleep(20)
+  expect(b.labels["pr.view"]).toBeDefined()
 }, GIT_TIMEOUT)
 
 test("with no worker running the feedback comes to Jacob all the same, saying there's no view", async () => {

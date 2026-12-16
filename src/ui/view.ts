@@ -20,7 +20,6 @@ export type Mode =
   | "confirm"
   | "help"
   | "insert"
-  | "new"
   | "pick"
   | "search"
   | "slash"

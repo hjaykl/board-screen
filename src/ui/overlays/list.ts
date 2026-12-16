@@ -10,6 +10,7 @@ import { finish } from "./finish"
 import { linear } from "./linear"
 import { log } from "./log"
 import { milestone } from "./milestone"
+import { newIssue } from "./new"
 import type { Given } from "./overlay"
 
 /** In name order. */
@@ -20,6 +21,7 @@ export const OVERLAYS = [
   linear,
   log,
   milestone,
+  newIssue,
 ] as const
 
 type Each = (typeof OVERLAYS)[number]

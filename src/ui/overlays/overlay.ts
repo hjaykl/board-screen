@@ -5,6 +5,7 @@
 // keys.ts loads these files, so none of them may import it except for its types.
 
 import type { TextareaRenderable } from "@opentui/core"
+import type { Config } from "../../config"
 import type {
   Issue,
   Project,
@@ -34,6 +35,9 @@ export type Given = {
     set: React.Dispatch<React.SetStateAction<{ id: string; query: string; at: number } | null>>
     toggle: () => Promise<void>
   }
+  /** The project of the board on screen, or of the one a thread was opened from. */
+  boardProject: string | null
+  config: Config
   /** Writes what a field holds in $EDITOR and puts it back. */
   editField: (field: React.RefObject<TextareaRenderable | null>) => Promise<void>
   filt: ReturnType<typeof useFilter>
@@ -42,7 +46,11 @@ export type Given = {
   logField: React.RefObject<TextareaRenderable | null>
   logger: ReturnType<typeof useLog>
   mpick: ReturnType<typeof useMilestonePick>
+  /** c's and C's: `parent`, the issue it is a sub-issue of. */
+  newIssue: { create: () => Promise<void>; field: React.RefObject<TextareaRenderable | null>; parent: Issue | null }
   projects: Project[]
+  /** The board's selected card. */
+  selected: Issue | null
   setMode: (mode: "normal") => void
   todos: ReturnType<typeof useTodos>
   width: number

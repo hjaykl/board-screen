@@ -28,7 +28,7 @@ test("docs/keys.md is the table's", () => {
 })
 
 test("every line of hints offers only keys dispatched where it is shown", () => {
-  const lines: Line[] = ["home", "home.todo", "todo", "finish", "board", "backlog", "thread.review", "thread.working", "thread.planning", "thread.done", "thread.relation", "thread.other", "changes", "insert", "new", "pick", "blockers", "search", "filter", "help", "confirm"]
+  const lines: Line[] = ["home", "home.todo", "todo", "finish", "board", "backlog", "prs", "thread.review", "thread.working", "thread.planning", "thread.done", "thread.relation", "thread.other", "changes", "insert", "new", "pick", "blockers", "search", "filter", "help", "confirm"]
   for (const line of lines) for (const split of [false, true]) expect(hintLine(line, split)).not.toBe("")
 })
 
@@ -46,12 +46,13 @@ test("the hints say what they said before the table", () => {
   expect(hints(home, "normal", false, false, false, "other", true)).toBe("j/k move · x done · enter open · t to-do · T all to-dos · ? keys · q quit")
   expect(hints(home, "todo", false, false)).toBe("end with due 2026-12-20, today or tomorrow for a date · enter makes it · esc cancel")
   expect(hints(home, "finish", false, false)).toBe("a note, if you like · enter finishes it · esc cancel")
+  expect(hints({ kind: "board", project: null, tab: "prs" }, "normal", true, false)).toBe("enter thread · gx open · a ready · gc re-run checks · [ ] tabs · ? keys")
   expect(hintLine("help")).toBe("j/k scroll · any other key closes")
   expect(hintLine("confirm")).toBe("y yes · any other key no")
 })
 
 test("Help shows the sections docs/keys.md does, ending with writing", () => {
-  expect(HELP.map((s) => s.where)).toEqual(["Anywhere", "Home", "Board", "An issue", "Thread", "Writing"])
+  expect(HELP.map((s) => s.where)).toEqual(["Anywhere", "Home", "Board", "PRs tab", "An issue", "Thread", "Writing"])
   expect(HELP.at(-1)!.keys.at(-1)).toEqual(["esc", "close the suggestions, or stop typing"])
 })
 

@@ -100,11 +100,12 @@ function MilestoneLine({ rows, width }: { rows: MilestoneRow[]; width: number })
 
 export const BACKLOG: (typeof COLUMNS)[number] = { status: "backlog", name: "Backlog", icon: "◌" }
 
-export function Tabs({ at }: { at: Tab }) {
+/** The board view's tabs, `tabs` those shown (PRs only where pull requests are on, DEV-12729). */
+export function Tabs({ at, tabs = TABS }: { at: Tab; tabs?: typeof TABS }) {
   return (
     <text flexShrink={0} selectable={false}>
       {"  "}
-      {TABS.map((x) => (
+      {tabs.map((x) => (
         <span key={x.tab} fg={x.tab === at ? t.accent : t.dim} attributes={x.tab === at ? BOLD : 0}>
           {`${x.tab === at ? "▸" : " "} ${x.name} `}
         </span>

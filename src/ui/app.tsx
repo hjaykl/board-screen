@@ -21,7 +21,10 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import {
+  basename,
+  join,
+} from "node:path"
 import {
   useEffect,
   useMemo,
@@ -50,6 +53,7 @@ import {
   needsYou,
   nextStatus,
   NO_MILESTONE,
+  passes,
   prAskWhat,
   prDraft,
   type Project,
@@ -62,6 +66,12 @@ import {
   type Team,
 } from "../model"
 import { stoppedQuestion } from "../resurrect"
+import {
+  GitHub,
+  type Repo,
+} from "../github"
+import { originRepo } from "../runner/github"
+import { stagesOf } from "../review"
 import type { Todo } from "../todos"
 import {
   askedNote,
@@ -105,8 +115,19 @@ import {
   Board,
   ProjectHead,
   projectHeadLines,
+  statusName,
   Tabs,
 } from "./board"
+import {
+  failedRuns,
+  prMatches,
+  prNumbers,
+} from "./pr-rows"
+import { Prs } from "./prs"
+import {
+  type PrSource,
+  usePrs,
+} from "./use-prs"
 import {
   Home,
   type Note,
@@ -150,6 +171,8 @@ import {
 import {
   LINEAR,
   MILESTONE,
+  PR,
+  PR_REF,
   PROJECT,
   REPO,
   STATUS,
@@ -164,23 +187,29 @@ const THREAD_ROWS = 8
 const SPLIT_ROWS = BOARD_ROWS + 1 + THREAD_ROWS
 
 /** `clipboard` puts copied text on the clipboard, `openUrl` opens a link (tests pass their own); true
- *  if it took it. `linear` reads Linear for I (DEV-13114); without it, I says Linear can't be read. */
+ *  if it took it. `linear` reads Linear for I (DEV-13114); without it, I says Linear can't be read.
+ *  `github` and `origin` read the PRs tab's pull requests (DEV-12729): gh, and the GitHub repo of a
+ *  folder's origin (tests pass fakes). */
 export function App({
   actions,
   clipboard,
   config,
+  github,
   history,
   linear,
   openUrl,
+  origin,
   store,
   watcher,
 }: {
   actions: Actions
   clipboard?: (text: string) => boolean
   config: Config
+  github?: GitHub
   history?: History
   linear?: () => LinearReader
   openUrl?: (url: string) => boolean
+  origin?: (folder: string) => Promise<Repo | null>
   store: Store
   watcher: Watcher
 }) {
@@ -238,7 +267,6 @@ export function App({
   // issues that j/k and [ ] walk through.
   const place = stack.findLast((v): v is BoardView => v.kind === "board")
   const boardProject = place?.project ?? null
-  const tab: Tab = place?.tab ?? "board"
   const filt = useFilter({
     boardProject,
     config,
@@ -248,6 +276,12 @@ export function App({
     setStack,
   })
   const filter = filt.filter
+  // The PRs tab is there while a project in view has pull requests on (DEV-12729): the board's own
+  // project, else any. A view it was open on that loses it shows the board.
+  const inView = boardProject ? [boardProject] : [...new Set([...projects.map((x) => x.slug), ...issues.map((i) => i.project).filter((x): x is string => !!x)])]
+  const prProjects = new Set(inView.filter((slug) => stagesOf((k) => store.projectLabel(slug, k)).prs))
+  const tabs = TABS.filter((x) => x.tab !== "prs" || prProjects.size)
+  const tab: Tab = place?.tab === "prs" && !prProjects.size ? "board" : (place?.tab ?? "board")
   const narrow = width < 80
   const oneList = narrow || tab === "backlog"
   const board = useBoard({
@@ -260,7 +294,34 @@ export function App({
     tab,
   })
   const { columns, flat, selected } = board
-  const threadIssue = view.kind === "thread" ? (byId.get(view.id) ?? null) : split && view.kind === "board" ? selected : null
+  const onPrs = view.kind === "board" && tab === "prs"
+  const threadIssue = view.kind === "thread" ? (byId.get(view.id) ?? null) : split && view.kind === "board" && !onPrs ? selected : null
+  // The PRs tab's repos: those its projects' issues work in (and a project's own repo label), as the
+  // filter's repo narrows them; an issue naming none works in the config's cwd. Its issues' pull
+  // requests (its own and those it links, pr and pr.ref: DEV-12726), by their folder and number, link
+  // each PR to the issue it's from.
+  const repoName = (i: Issue) => store.labelOf(i.id, REPO) ?? repoOf(i, byId) // a sub-issue's, its parent's
+  const prFolder = (name: string | null) => (name ? (config.repos[name] ?? name) : config.cwd)
+  const prIssues = issues.filter((i) => prProjects.has(projectOf(i, byId) ?? ""))
+  const prNames = [...new Set([...prIssues.map(repoName), ...[...prProjects].map((slug) => store.projectLabel(slug, REPO))])].filter((n) => !filter.repo || n === filter.repo)
+  const prSources: PrSource[] = (prNames.length ? prNames : filter.repo ? [] : [null]).map((name) => ({ name: name ?? basename(config.cwd), folder: prFolder(name), problem: repoProblem(config, name) }))
+  const prLinks = new Map<string, Issue>()
+  for (const i of prIssues) for (const n of [...prNumbers(store.labelOf(i.id, PR)), ...prNumbers(store.labelOf(i.id, PR_REF))]) {
+    const k = `${prFolder(repoName(i))}#${n}`
+    const had = prLinks.get(k)
+    if (!had || had.status === "done" || had.status === "canceled") prLinks.set(k, i)
+  }
+  const gh = useMemo(() => github ?? new GitHub(), [github])
+  const prs = usePrs({
+    frame,
+    github: gh,
+    link: (folder, n) => prLinks.get(`${folder}#${n}`) ?? null,
+    open: onPrs,
+    origin: origin ?? originRepo,
+    passes: (r) => prMatches(r, filter.query) && (!r.issue || passes(r.issue, { ...filter, query: "" }, r.issue.parent ? (byId.get(r.issue.parent) ?? null) : null)),
+    sources: prSources,
+    working: (i) => watcher.live(i)?.state === "working",
+  })
   // Jacob's to-dos (DEV-160): those an open issue waits on are in Needs you, the rest under it.
   const todos = useTodos({
     actions,
@@ -427,7 +488,6 @@ export function App({
   const answerMerged = (i: Issue) => {
     if (i.prAsk) askYesNo(`${prAskWhat(i.prAsk).replace(/: Done\?$/, "")}: is ${i.key} Done?`, (yes, drop) => actions.answerMerged(i, yes, cwdFor(i), drop))
   }
-  const repoName = (i: Issue) => store.labelOf(i.id, REPO) ?? repoOf(i, byId) // a sub-issue's, its parent's
   const cwdFor = (i: Issue) => repoCwd(config, repoName(i))
   // Assigning (A, /agent): an issue naming a repo that isn't there is assigned all the same, but
   // the runner won't start it (DEV-9967), so the status line says why now rather than later.
@@ -684,8 +744,8 @@ export function App({
 
   const switchTab = (dir: 1 | -1) => {
     if (view.kind !== "board") return
-    const k = TABS.findIndex((x) => x.tab === view.tab)
-    const next = TABS[(k + dir + TABS.length) % TABS.length]!.tab
+    const k = tabs.findIndex((x) => x.tab === tab)
+    const next = tabs[(k + dir + tabs.length) % tabs.length]!.tab
     setStack((s) => [...s.slice(0, -1), { ...view, tab: next }])
   }
 
@@ -714,16 +774,40 @@ export function App({
 
   // ---- what each key does: which key, where, is src/ui/keys.ts
 
-  const onThread = view.kind === "thread" || (view.kind === "board" && split && focusThread)
-  // What an issue's keys act on: the thread's issue, the board's card, Home's Needs-you row.
-  const target = onThread ? threadIssue : view.kind === "board" ? selected : view.kind === "home" ? (needs[home.row]?.issue ?? null) : null
-  const keyMaps: MapName[] = [
-    "anywhere",
-    ...(view.kind === "home" ? (["home"] as const) : []),
-    ...(view.kind === "board" ? (["boardview"] as const) : []),
-    ...(onThread ? (["thread"] as const) : view.kind === "board" ? (["board"] as const) : []),
-    ...(target ? (["issue"] as const) : []),
-  ]
+  const onThread = view.kind === "thread" || (view.kind === "board" && split && focusThread && !onPrs)
+  // What an issue's keys act on: the thread's issue, the board's card, Home's Needs-you row. The PRs
+  // tab has keys of its own instead (DEV-12729).
+  const target = onThread ? threadIssue : onPrs ? null : view.kind === "board" ? selected : view.kind === "home" ? (needs[home.row]?.issue ?? null) : null
+  const keyMaps: MapName[] = onPrs
+    ? ["anywhere", "prs"]
+    : [
+        "anywhere",
+        ...(view.kind === "home" ? (["home"] as const) : []),
+        ...(view.kind === "board" ? (["boardview"] as const) : []),
+        ...(onThread ? (["thread"] as const) : view.kind === "board" ? (["board"] as const) : []),
+        ...(target ? (["issue"] as const) : []),
+      ]
+  // The PRs tab's keys: the selected pull request's thread, its page, marking a draft ready (a
+  // request to the runner, as a on its card), re-running its failed checks (gh, in the background).
+  const browse = (url: string) => setNote((openUrl ?? openInBrowser)(url) ? { text: `opened ${url}` } : { text: `couldn't open ${url}`, bad: true })
+  const prReady = () => {
+    const r = prs.selected
+    if (!r) return
+    const n = r.pr.number
+    if (!r.pr.draft) return setNote({ text: `PR #${n} is ready for review already: it's the team's to merge, on GitHub` })
+    if (!r.issue) return setNote({ text: `PR #${n} isn't from the board: gx opens it, to mark it ready on GitHub` })
+    if (!prDraft(r.issue) || r.issue.pr?.number !== n) return setNote({ text: `the board doesn't have PR #${n} as ${r.issue.key}'s draft: gx opens it, to mark it ready on GitHub`, bad: true })
+    if (actions.markReady(r.issue)) setNote({ text: `marking ${r.issue.key}'s PR #${n} ready for review` })
+  }
+  const prRerun = () => {
+    const r = prs.selected
+    if (!r) return
+    const n = r.pr.number
+    const runs = failedRuns(r.pr)
+    if (!runs.length) return setNote({ text: r.pr.checks.some((c) => c.state === "fail") ? `PR #${n}'s failed checks aren't GitHub Actions runs, so gh can't re-run them: gx opens it` : `PR #${n} has no failed checks to re-run` })
+    setNote({ text: `re-running PR #${n}'s failed checks · a replay: it only fixes a flaky check` })
+    void Promise.all(runs.map((id) => gh.rerunFailed(r.repo, id))).then(prs.refresh, (err: Error) => setNote({ text: `couldn't re-run PR #${n}'s checks: ${err.message}`, bad: true }))
+  }
   // A question on the bottom line is answered by the next key, whatever it is.
   const endConfirm = () => (setMode("normal"), setAsk(null))
   const endStopped = () => {
@@ -847,6 +931,15 @@ export function App({
     foldToggle: () => board.fold("a"),
     foldAll: () => board.fold("R"),
     foldNone: () => board.fold("M"),
+    // the PRs tab
+    prsDown: () => prs.move(1),
+    prsUp: () => prs.move(-1),
+    prsFirst: () => prs.move(-Infinity),
+    prsLast: () => prs.move(Infinity),
+    prsOpen: () => void (prs.selected && (prs.selected.issue ? go({ kind: "thread", id: prs.selected.issue.id }) : browse(prs.selected.pr.url))),
+    prsBrowse: () => void (prs.selected && browse(prs.selected.pr.url)),
+    prsReady: prReady,
+    prsRerun: prRerun,
     // a thread
     write,
     requestChanges: () => {
@@ -982,7 +1075,7 @@ export function App({
       <text id={view.kind === "thread" ? HEAD + view.id : undefined} fg={t.text} attributes={BOLD} flexShrink={view.kind === "board" ? 0 : 1}>
         {crumbs(view, projects, byId, width, width - 2 - rightW)}
       </text>
-      {view.kind === "board" ? <Tabs at={view.tab} /> : null}
+      {view.kind === "board" ? <Tabs at={tab} tabs={tabs} /> : null}
       <box flexGrow={1} />
       <text selectable={false}>
         {right.map((x) => (
@@ -1022,7 +1115,7 @@ export function App({
       ) : mode === "stopped" && stoppedAsk ? (
         <text fg={t.you} selectable={false}>{fit(`? ${stoppedAsk.text}`, width - 2)}</text>
       ) : (
-        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{noteText ? wrap(noteText, width - 2, footerH) : fit((mode === "insert" && !changes && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(view, mode, split, focusThread, changes, threadAt, !!homeTodo), width - 2)}</text>
+        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{noteText ? wrap(noteText, width - 2, footerH) : fit((mode === "insert" && !changes && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(view.kind === "board" ? { ...view, tab } : view, mode, split, focusThread, changes, threadAt, !!homeTodo), width - 2)}</text>
       )}
     </box>
   )
@@ -1033,10 +1126,10 @@ export function App({
   const head = project && !(split && focusThread) ? <ProjectHead project={project} width={width - 2} milestones={headRows} /> : null
   const row = view.kind === "board" ? (
     <FilterRow
-      elsewhere={board.elsewhere}
+      elsewhere={onPrs ? 0 : board.elsewhere}
       filter={filter}
       focus={mode === "filter" ? filt.field : null}
-      found={board.found}
+      found={onPrs ? prs.rows.length : board.found}
       names={filt.nameOf}
       searching={mode === "search"}
       tab={tab}
@@ -1113,6 +1206,7 @@ export function App({
   else if (view.kind === "thread" && threadIssue)
     body = thread(threadIssue, bodyH - THREAD_ROWS)
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
+  else if (onPrs) body = <Prs groups={prs.groups} height={bodyH} notes={prs.notes} repos={prs.repos} selected={prs.selected} status={(i) => statusName(columnOf(i, kids))} width={width - 2} />
   else if (split && threadIssue) {
     // Too short for both (the terminal shrank, or search opened): the pane with the keys has the
     // body. The thread stays mounted under the board, so its field keeps a draft (DEV-10160).

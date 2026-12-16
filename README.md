@@ -5,7 +5,8 @@ A terminal screen over Jacob's Vercel Board, and the runner behind it. He plans 
 issue moved to Todo with an agent assigned is started in its own git worktree, reviewed by another
 agent, shown to him, and landed on `main` when he approves.
 
-- **The screen** is a view: Home (what needs him, his to-dos, then his projects), a board, an issue's thread.
+- **The screen** is a view: Home (what needs him, his to-dos, then his projects), a board, an issue's thread,
+  and where pull requests are on, the open PRs ([the PRs tab](docs/screen.md#the-prs-tab)).
 - **The runner** does everything that must happen with the screen closed: it starts agents, posts
   their replies, runs reviews, lands approved branches and clears up.
 - **The board is the state.** Both read and write it; neither keeps a copy of the truth elsewhere.

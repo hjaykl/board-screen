@@ -32,7 +32,7 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `h j k l` move
 - `gg G` first, last card of the column
 - `enter` open the thread
-- `[ ]` switch tabs: Board, Backlog
+- `[ ]` switch tabs: Board, Backlog, PRs (with pull requests on)
 - `f` filter by team, project, repo, milestone
 - `s` the stacked split: board above, thread below
 - `tab` switch between the split's panes
@@ -41,6 +41,17 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `zo zc za` open, close, toggle a parent's sub-issues
 - `zR zM` open all, close all
 - `u` in a project's view: the keeper writes its update now
+
+## PRs tab
+
+- `j k` move
+- `gg G` first, last pull request
+- `enter` its issue's thread (the browser, for one not from the board)
+- `gx` the pull request in the browser
+- `a` mark a draft of yours ready for review
+- `gc` re-run its failed checks (a replay: it only fixes a flaky one)
+- `[ ]` switch tabs, as on the board
+- `f` filter, as on the board
 
 ## An issue
 

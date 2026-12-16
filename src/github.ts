@@ -88,6 +88,10 @@ export type Pr = PrHead & {
   moved?: Moved
   /** How many commits it has, where the read asked (a tracked one). */
   commits?: number
+  /** When it was opened, and who is asked to review it (a user's login, a team's name), where the read
+   *  asked: the open PRs' (`openPrs`), which the PRs tab shows (DEV-12729). */
+  createdAt?: string | null
+  requested?: string[]
 }
 export type Newest = { review: number | null; comment: number | null; line: number | null }
 /** One move on a PR's timeline: its node ID (unique, so it keys the event it makes), who, when. */
@@ -210,6 +214,8 @@ export function prOf(p: any): Pr {
   }
   if (p.timelineItems !== undefined) pr.moved = movesOf(nodes(p.timelineItems))
   if (typeof p.allCommits?.totalCount === "number") pr.commits = p.allCommits.totalCount
+  if (p.createdAt !== undefined) pr.createdAt = time(p.createdAt)
+  if (p.reviewRequests !== undefined) pr.requested = nodes(p.reviewRequests).map((r) => login(r?.requestedReviewer) ?? r?.requestedReviewer?.name).filter((x): x is string => typeof x === "string")
   return pr
 }
 
@@ -246,12 +252,15 @@ const trackQuery = (numbers: readonly number[]) => `query($owner: String!, $name
 ${numbers.map((n) => `    p${n}: pullRequest(number: ${n}) { ${TRACKED_GRAPHQL} }`).join("\n")}
   }
 }`
-/** A page of the open PRs, oldest first so a new one lands on the last page. */
+/** A page of the open PRs, oldest first so a new one lands on the last page; with when each was opened
+ *  and who is asked to review it, which the PRs tab shows (DEV-12729). */
 const OPEN_QUERY = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: [OPEN], first: 50, after: $after, orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
-      nodes { ${PR_GRAPHQL} }
+      nodes { ${PR_GRAPHQL}
+        createdAt
+        reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } } }
     }
   }
 }`

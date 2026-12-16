@@ -18,11 +18,11 @@ import type {
 /** A key as the terminal reports it. */
 export type KeyEvent = { name: string; ctrl?: boolean; shift?: boolean }
 
-/** A key map. A view has its own (`home`, `board`, `thread`), and so does each mode (`insert` and the
+/** A key map. A view has its own (`home`, `board`, `prs`: the PRs tab's, `thread`), and so does each mode (`insert` and the
  *  overlays). `anywhere` is every view's; `boardview` a board's, whichever of the split's panes has
  *  the keys; `issue` an issue's keys wherever one is at hand (a card, a thread, a Needs-you row);
  *  `always` works in every mode. */
-export type MapName = "always" | "anywhere" | "home" | "boardview" | "board" | "thread" | "issue" | Exclude<Mode, "normal">
+export type MapName = "always" | "anywhere" | "home" | "boardview" | "board" | "prs" | "thread" | "issue" | Exclude<Mode, "normal">
 
 /** A thread's line of hints, by what the issue is at (DEV-10160): every key of a thread was ~200
  *  characters, cut at every width, and the keys a review needs fell off the end. `review`: in Jacob's
@@ -31,7 +31,7 @@ export type MapName = "always" | "anywhere" | "home" | "boardview" | "board" | "
 export type ThreadAt = "review" | "pr" | "working" | "planning" | "done" | "relation" | "other"
 
 /** A bottom line of hints: one per view, and one per mode. */
-export type Line = "home" | "home.todo" | "board" | "backlog" | `thread.${ThreadAt}` | "changes" | Exclude<Mode, "normal" | "stopped">
+export type Line = "home" | "home.todo" | "board" | "backlog" | "prs" | `thread.${ThreadAt}` | "changes" | Exclude<Mode, "normal" | "stopped">
 
 export type Row = {
   /** The key as Help and docs/keys.md show it. */
@@ -111,7 +111,7 @@ export const KEYS = [
       },
       { label: "gg G", does: "first, last card of the column", keys: { gg: "boardFirst", G: "boardLast" } },
       { id: "board.open", label: "enter", does: "open the thread", hint: "enter open", keys: { return: "boardOpen" } },
-      { id: "tabs", label: "[ ]", does: "switch tabs: Board, Backlog", hint: "[ ] tabs", keys: { "[": "tabBack", "]": "tabOn" } },
+      { id: "tabs", label: "[ ]", does: "switch tabs: Board, Backlog, PRs (with pull requests on)", hint: "[ ] tabs", keys: { "[": "tabBack", "]": "tabOn" } },
       { id: "filter", label: "f", does: "filter by team, project, repo, milestone", hint: "f filter", keys: { f: "filter" } },
       { id: "split", label: "s", does: "the stacked split: board above, thread below", on: "boardview", hint: ({ split }) => (split ? "s zoom" : "s split"), keys: { s: "split" } },
       { id: "panes", label: "tab", does: "switch between the split's panes", on: "boardview", hint: ({ split }) => (split ? "tab thread" : null), keys: { tab: "panes" } },
@@ -120,6 +120,22 @@ export const KEYS = [
       { id: "fold", label: "zo zc za", does: "open, close, toggle a parent's sub-issues", hint: "za fold", keys: { zo: "foldOpen", zc: "foldClose", za: "foldToggle" } },
       { label: "zR zM", does: "open all, close all", keys: { zR: "foldAll", zM: "foldNone" } },
       { label: "u", does: "in a project's view: the keeper writes its update now", keys: { u: "keeper" } },
+    ],
+  },
+  {
+    // The PRs tab (DEV-12729): the open pull requests, grouped by who has each. Its own map, so a
+    // board's keys for issues (c, A, s…) do nothing here; [ ] f and / are as on the board.
+    map: "prs",
+    title: "PRs tab",
+    rows: [
+      { id: "prs.move", label: "j k", does: "move", hint: "j/k move", keys: { j: "prsDown", down: "prsDown", k: "prsUp", up: "prsUp" } },
+      { label: "gg G", does: "first, last pull request", keys: { gg: "prsFirst", G: "prsLast" } },
+      { id: "prs.open", label: "enter", does: "its issue's thread (the browser, for one not from the board)", hint: "enter thread", keys: { return: "prsOpen" } },
+      { id: "prs.link", label: "gx", does: "the pull request in the browser", hint: "gx open", keys: { gx: "prsBrowse" } },
+      { id: "prs.ready", label: "a", does: "mark a draft of yours ready for review", hint: "a ready", keys: { a: "prsReady" } },
+      { id: "prs.rerun", label: "gc", does: "re-run its failed checks (a replay: it only fixes a flaky one)", hint: "gc re-run checks", keys: { gc: "prsRerun" } },
+      { id: "prs.tabs", label: "[ ]", does: "switch tabs, as on the board", hint: "[ ] tabs", keys: { "[": "tabBack", "]": "tabOn" } },
+      { label: "f", does: "filter, as on the board", keys: { f: "filter" } },
     ],
   },
   {
@@ -318,6 +334,8 @@ const LINES: Record<Line, Hints> = {
   // (DEV-12017). In the split, tab thread and s zoom take c new's room.
   board: ["board.move", "board.open", "panes", "split", "board.new", "assign", "move", "help"],
   backlog: ["board.move", "board.open", "panes", "split", "board.new", "assign", "move", "help"],
+  // The PRs tab's (DEV-12729): what a pull request is for; moving is in Help.
+  prs: ["prs.open", "prs.link", "prs.ready", "prs.rerun", "prs.tabs", "help"],
   insert: ["send", "history", "mention", "command", "editor", "stop"],
   changes: [{ say: "write what to change" }, "send", "editor", "stop"],
   help: ["help.scroll", "help.close"],
@@ -329,9 +347,10 @@ const LINES: Record<Line, Hints> = {
 function linesMaps(line: Line, split: boolean): MapName[] {
   if (line === "home" || line === "home.todo") return ["anywhere", "home", "issue"]
   if (line === "board" || line === "backlog") return ["anywhere", "boardview", "board", "issue"]
+  if (line === "prs") return ["anywhere", "prs"]
   if (line.startsWith("thread.")) return ["anywhere", ...(split ? (["boardview"] as const) : []), "thread", "issue"]
   if (line === "changes") return ["insert"]
-  return [line as Exclude<Line, `thread.${ThreadAt}` | "home" | "home.todo" | "board" | "backlog" | "changes">]
+  return [line as Exclude<Line, `thread.${ThreadAt}` | "home" | "home.todo" | "board" | "backlog" | "prs" | "changes">]
 }
 
 const rowsById = new Map(sections.flatMap((s) => s.rows.filter((r) => r.id).map((r) => [r.id!, { row: r, map: r.on ?? s.map }] as const)))
@@ -358,6 +377,7 @@ export function hints(view: View, mode: Mode, split: boolean, focusThread: boole
   const overlay = overlayOf(mode)
   if (overlay) return hintLine(overlay.mode)
   if (view.kind === "home") return hintLine(todo ? "home.todo" : "home")
+  if (view.kind === "board" && view.tab === "prs") return hintLine("prs")
   if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)
 }

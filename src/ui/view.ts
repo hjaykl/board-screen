@@ -3,11 +3,13 @@
 
 import type { OverlayMode } from "./overlays/list"
 
-// A board view has tabs, [ and ] switch them: the kanban, and the backlog as a plain list.
-export type Tab = "board" | "backlog"
+// A board view has tabs, [ and ] switch them: the kanban, the backlog as a plain list, and the open
+// pull requests (DEV-12729), shown only while a project in view has pull requests on.
+export type Tab = "board" | "backlog" | "prs"
 export const TABS: { tab: Tab; name: string }[] = [
   { tab: "board", name: "Board" },
   { tab: "backlog", name: "Backlog" },
+  { tab: "prs", name: "PRs" },
 ]
 
 export type BoardView = { kind: "board"; project: string | null; tab: Tab }

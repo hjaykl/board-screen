@@ -322,6 +322,49 @@ picker searches the same way).
 Below 80 columns the board is one list grouped by column. The Backlog tab is always a plain list
 of the issues with `status=backlog`; a thread opened from it walks the backlog with `[` `]`.
 
+## The PRs tab
+
+A third tab, **PRs**, beside Board and Backlog (`[` `]`), there while a project in view has pull
+requests on (`prs=on`; the board's own project, or on all issues any): the open pull requests of
+the repos its issues work in (a project root's `repo` label too; an issue naming none works in the
+config's `cwd`), each repo found from its folder's `origin` (DEV-12729; the proposal's section 4).
+Merged and closed PRs aren't here: they are in their issue's thread.
+
+Rows are grouped by who has the PR, as Home groups issues, so the first group is what needs Jacob:
+
+| Group | Holds | Its row's mark |
+| --- | --- | --- |
+| Yours | an issue's own PR (the runner's, first in its `pr` label) while a draft (his to mark ready), or while the issue waits on him (teammates' feedback with the worker's view) | `● draft`, `● feedback` |
+| With the worker | an issue's own PR, its issue back in progress (checks failed, conflicts, feedback he sent on) | `⠹ claude` while it works, else `◇ claude`, as its card |
+| With the team | an issue's own PR once ready, and any PR an issue only links (the rest of `pr`, and `pr.ref`: a teammate's, DEV-12726) | by GitHub, below |
+| Not from the board | an open PR no issue's `pr` or `pr.ref` names (Renovate, a teammate's) | by GitHub, below |
+
+By GitHub, the first that applies: `◌ draft` (someone else's), `✕ conflicts`, `✕ checks` (a check's
+latest run failed), `✕ sam` (asked for changes), `◌ checks` (running), `✓ approved`, then who it
+waits on (`◇ sam`, `◇ sam +1`, `◇ team` with no one asked). A row is the number, the board key (`—`
+for none: the screen is internal, so the key is fine here), the title, the mark and the PR's age, the
+newest first in each group; with several repos in view, the number names its repo (`app#14`). Below
+80 columns a row drops its age, below 60 its key. At 120 a detail pane follows the selection: the PR
+and its issue (key, column, agent), its branch onto its base, each failed and running check by name
+and how many passed (the latest run per name), each reviewer's latest review and who is still asked,
+whether it merges cleanly, who opened it and when, and what `a` or `gc` would do on it.
+
+The keys are its own ([keys.md](keys.md#prs-tab)): `enter` opens the issue's thread (`esc` comes
+back to the tab), or the PR in the browser when no issue names it; `gx` the PR in the browser; `a`
+marks a draft of his ready, a request to the runner as `a` on its card is (`gh pr ready`, DEV-12700),
+and says why not on a ready PR or one not from the board; `gc` re-runs the failed checks' workflow
+runs with `gh run rerun --failed`, from the screen, and reads again. A re-run replays the old event,
+so it only helps a flaky check, and the bottom line says so. The filter row and `/` narrow it: project
+and repo pick the repos read, team and milestone narrow the board's PRs (one not from the board has
+neither), and the search matches a number, or words of the key, title, branch or author.
+
+**Its poll.** While the tab is open the screen reads the open PRs itself, with the query the runner
+finds new PRs with (`GitHub.openPrs`, paged to the end), at once on opening and every 30 s, in the
+background: `gh` is a process (`Bun.spawn`), so a frame never waits for it. None while the tab is
+closed. The rows are kept in memory, never on disk: the screen and the runner don't share a cache. A
+repo that can't be read says why above the rows (`✕ couldn't read acme/app: …`), its last rows kept.
+The rows are `src/ui/pr-rows.ts` (pure), the poll `src/ui/use-prs.ts`, the drawing `src/ui/prs.tsx`.
+
 ## The message field
 
 The message field keeps every message sent from the screen, shared by all threads like a shell's

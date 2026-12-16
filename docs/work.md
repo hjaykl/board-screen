@@ -53,7 +53,8 @@ The install covers Homebrew, the Brewfile, stow's links, Node (nvm), Claude Code
 `GITEA_MCP_URL` or `KAGI_API_KEY` here: the lab's Gitea isn't reachable from work, and Kagi is a
 personal key.
 
-**It worked when** `ls -l ~/.config/rex/agents/lib.lua` is a link into `~/.dotfiles`, `hunk --version`
+**It worked when** `realpath ~/.config/rex/agents/lib.lua` prints a path in `~/.dotfiles` (stow links
+the whole `~/.config/rex` folder, so `ls -l` on the file itself shows no link), `hunk --version`
 answers, and `git -C ~/.dotfiles status --short` prints nothing. Check that last one again at the
 end. Anything it lists is something on its way into the public repo.
 
@@ -142,10 +143,20 @@ git clone https://github.com/hjaykl/board-screen ~/Dev/board-screen
 
 That gives you a board server on `127.0.0.1:4180`, `~/.config/vb/settings` and `callers.env`
 pointing at it, a config from the template, and a first project, **Setup**
-([setup.md](setup.md#from-a-fresh-machine-to-a-working-board) has the details).
+([setup.md](setup.md#from-a-fresh-machine-to-a-working-board) has the details). It takes a few
+seconds. On a first run its `npm ci` warns `EBADENGINE` (`@opentui/core` asks for a newer Node) and
+lists vulnerabilities: neither matters, since the screen runs on the repo's own Bun.
+
+Keep the port at 4180. If you pick another with `--port`, stay off the ports browsers refuse (4190,
+6000, 6665 to 6669 and others): Node's `fetch` refuses them too, so `vb-as` says `Couldn't reach the
+board` while the screen works.
+
+The template's team is `dev`, so **Setup** is made in the `dev` channel. Step 7 replaces the team with
+your own, and Setup stays behind in a channel the config no longer names, where nothing shows it.
+Leave it there.
 
 **It worked when** it ends `Done: bin/board-screen opens it.`, with a ✓ on every line. The settings have
-a `board_server=` line, `bin/board-server status` says `running`, and `stat -f %Lp
+a `board_server=` line, `bin/board-server status` says `running at …`, and `stat -f %Lp
 ~/.config/vb/callers.env` says `600`.
 
 ### 6. The work repo
@@ -156,7 +167,18 @@ gh repo clone <org>/<repo> ~/Dev/<repo>
 
 Under `~/Dev`, so agents' worktrees go in `~/Dev/.worktrees/<repo>/<branch>`. The dotfiles also trust
 `~/Dev` for Claude Code and pi (`~/.config/agents/trusted-roots`), so no agent stops at "trust this
-folder".
+folder". A repo cloned anywhere else does stop the Claude reviewer at that question.
+
+The agents commit as whoever git says you are, and the PR shows it. The dotfiles leave your name and
+email to `~/.gitconfig.local`, so on this laptop set the work ones for the repo (its worktrees share
+them):
+
+```sh
+git -C ~/Dev/<repo> config user.name "<your name>"
+git -C ~/Dev/<repo> config user.email <your work email>
+```
+
+**It worked when** `git -C ~/Dev/<repo> config user.email` prints the work address.
 
 Find the setup a fresh checkout needs (`npm ci`, `pnpm install --frozen-lockfile`, `uv sync`, …) and
 the fastest test command that needs no network or service. Then try both in a throwaway worktree, as
@@ -244,8 +266,11 @@ The runner reads the config when it starts, so restart it after every change to 
 
 Open the screen with `cmd+j` (or `~/Dev/board-screen/bin/board-screen`).
 
-**It worked when** the screen's top line has no `◌` mark: no `runner failing`, `dotfiles lack …`,
-`no Linear key in the keychain`, or `gh` complaint (the runner checks `gh auth status` at start).
+**It worked when** the screen's top line has no `◌` mark: no `runner failing`, `dotfiles lack …`, or
+`gh` complaint (the runner checks `gh auth status` at start). It doesn't check the Linear key yet: the
+runner reads it only when an imported issue needs it, so a clear top line says nothing of the key.
+Step 8's check does, and your first `I` (day one) tells you for sure: without a key it says `no
+Linear key in the keychain`.
 
 ### 10. The projects
 
@@ -269,7 +294,9 @@ has milestones, make the same ones on the board (the import doesn't bring them y
 ~/Dev/board-screen/bin/issue milestone new signup "Beta" --done-when "as Linear says"
 ```
 
-**It worked when** `b` on the screen shows the projects, and `issue list --project signup` answers.
+**It worked when** `issue list --project signup` answers (`no issues`, not `no project`), and the
+projects are there on the board: `b` says `No issues yet` while they're empty, so look in its filter
+row (`f`, `l` to `project`, `j` through them).
 
 ### 11. Before the first issue
 
@@ -376,7 +403,8 @@ The board treats pi as it does Claude Code, with these differences (pi was tried
 real pi in DEV-98, [agents.md](agents.md)):
 
 - **Trust.** The dotfiles' `agent-trust` trusts `~/Dev` for both (`~/.pi/agent/trust.json` for pi),
-  and the board trusts each new worktree before its tab opens, so neither stops at a trust prompt.
+  and their `agent_spawn` trusts each new worktree under it before its tab opens, so neither stops at a
+  trust prompt. Outside `~/Dev` the Claude reviewer does ([step 6](#6-the-work-repo)).
 - **Transcripts.** pi's session is `~/.pi/agent/sessions/<folder>/<time>_<id>.jsonl`, found from its
   `resume` label: the thread's live steps, its last reply and the stuck check's progress read it.
 - **Messages.** A message to a pi agent counts as delivered when its prompt box empties, not when its
@@ -481,13 +509,19 @@ macOS stops every process while it sleeps, and starts them again on waking. Noth
 
 - **The board server** carries on where it was, with its data in SQLite on disk.
 - **The runner** carries on with its next look. It counts as alive by its process, not by its
-  heartbeat's age, so it isn't restarted. A Linear look or GitHub poll that fails while the network
-  comes back is said once on the top line and tried at the next look. Requests made while it slept
-  (a message, an approval from the screen) wait in the queue and are acted on by its first look.
+  heartbeat's age, so it isn't restarted. A Linear look that fails while the network comes back is
+  said once on the top line, and a GitHub poll once in the runner's tab (the top line only for an SSO
+  or rate-limit refusal). Each is tried again at its next turn: GitHub's in a minute, Linear's in 5.
+  Requests made while it slept (a message, an approval from the screen) wait in the queue and are
+  acted on by its first look.
 - **An agent mid-turn** pauses with the Mac, and its turn carries on when it wakes. A request to the
   model in flight when it slept may have dropped: Claude Code retries, and usually goes on by itself.
   If it gives up, its turn ends with an error in its tab. Then write to it (`enter`, then "carry on")
-  and it starts a new turn.
+  and it starts a new turn. pi, which runs the workers here, is the same to you: an error that lasts
+  30 s ends the turn, and it comes to you ([pi](#whats-different-with-a-pi-agent)).
+- **A keeper run the lid cut off** is closed on waking as `<project>'s keeper ran past 30 minutes
+  without an update`: its clock counts the sleep. It's one of the three failed runs in a row that stop
+  the keeper until something new lands (or `u`), so one after a night is nothing to act on.
 - **No false alarms on waking** (DEV-16805): the runner sees the sleep as a gap between its looks (it
   looks once a second; a gap of more than 2 minutes was a sleep) and keeps when it woke in its
   heartbeat. The stuck clocks count from no earlier than that ([agents.md](agents.md#stuck-agents)): an
@@ -521,7 +555,10 @@ test, a small bug with an obvious fix. Pick one where a mistake costs nothing.
    `~/Dev/.worktrees/app/<Linear branch>`, the setup's log in
    `~/.local/state/board-screen/worktrees/app/<branch>.log`, a tab named after the issue.
 3. **Review**: it hands off, the Sonnet reviewer reviews, and the issue comes to you. Read the diff
-   with `gd` (Hunk): check the commit messages and comments carry no `JB-` key.
+   with `gd` (Hunk): check the commit messages and comments carry no `JB-` key. A reviewer waiting at
+   a question in its tab (a trust or permission prompt) shows only as `⚠ reviewer` on the issue's card
+   in `b`, not in Needs you, so if a review seems to take long, look there and answer it in its tab
+   (`JB-12 review`, in the Rex session named after the project).
 4. **Approve**: `a`. The worker writes the PR's description, then the runner rebases onto
    `origin/main`, runs the tests, runs the leak check and pushes. Home shows `● PR #n` when it's
    yours. Open it on GitHub. Check the title (`ENG-482 …`), the branch, and the body.

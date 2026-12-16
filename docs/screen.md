@@ -32,6 +32,8 @@ Only what needs Jacob (`needsYou` in `src/model.ts`, DEV-14988):
 - an agent's turn that ended with his move (`waiting=you`): a reply to him, a question, a failed
   delivery, a landing that can't go on without him;
 - a review that is his (In Review, with no reviewer agent, pull request or landing on it);
+- a pull request that is his: a draft to mark ready (`a`), one made a draft again or closed without
+  merging, naming who ([The draft on the screen](review.md#the-draft-on-the-screen));
 - a Done issue's resurrected agent's answer until he has seen it, and a clear-up that was refused;
 - a to-do of his that an open issue waits on.
 
@@ -127,7 +129,7 @@ keys fit too (`11180 ⊘ OPS-1201`). Past that the mark is its sign alone (`1217
 never part of a key or a word: at 80 columns, a sub-issue blocked by another team's five-digit key,
 or a sub-issue's sub-issue with a five-digit key and one of the longest marks. The card keeps its
 key and one cell a level to show where it hangs, and the thread says the rest. In review the
-reviewer's verdict is the mark only when nothing else is: beside `● you`, `◇ PR` or `◌ to merge` it
+reviewer's verdict is the mark only when nothing else is: beside `● you`, `● PR #14` or `◌ to merge` it
 was a second mark, so it is on the Home row and in the thread instead. The one exception is Jacob's
 approval standing through a fix (DEV-10841): a dim `✓ you` after the mark, since it says the issue
 will merge without asking him again once the reviewer passes it. It shows only when it fits whole.

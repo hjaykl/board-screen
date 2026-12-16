@@ -2,9 +2,11 @@
 
 Status: **proposed, with Jacob's answers** (2026-12-15, [Decided](#decided)), being built: the
 setting, `gh`, branch names, the board kept private, the remote's main as the base and opening the
-draft PR (DEV-12682, [docs/review.md](../review.md#opening-the-pull-request)) and the PR poll's
-draft, ready, merged and closed (DEV-12691, [docs/review.md](../review.md#following-the-pull-request))
-and merged meaning the PR merged, not git's ancestry (DEV-12694) are built; the rest isn't yet. It replaces the sketch in DEV-188, which waits on it. The build is filed as Backlog
+draft PR (DEV-12682, [docs/review.md](../review.md#opening-the-pull-request)), the PR poll's
+draft, ready, merged and closed (DEV-12691, [docs/review.md](../review.md#following-the-pull-request)),
+merged meaning the PR merged, not git's ancestry (DEV-12694), and the card's marks, the Needs-you
+rows and `a` marking a draft ready (DEV-12700, [docs/review.md](../review.md#the-draft-on-the-screen))
+are built; the rest isn't yet. It replaces the sketch in DEV-188, which waits on it. The build is filed as Backlog
 issues ([The build](#the-build)).
 
 Jacob, 2026-12-15: "'In review' also means in PR review, waiting for my team; this happens after my

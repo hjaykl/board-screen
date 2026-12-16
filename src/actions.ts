@@ -49,6 +49,7 @@ import {
   milestoneRows,
   milestoneSlug,
   parentCantMove,
+  prDraft,
   projectOf,
   reorder,
   repoOf,
@@ -205,8 +206,10 @@ export class Actions {
 
   /** Jacob approves an issue in review. The runner lands it (or, with pull requests on, gives it to its pull request), and
    *  the thread keeps his approval: one the board doesn't take isn't acted on. False, with the screen
-   *  saying why, when it isn't approved. `drop`: needs he said to drop. `repo` is the issue's repo folder. */
+   *  saying why, when it isn't approved. `drop`: needs he said to drop. `repo` is the issue's repo folder.
+   *  On a draft pull request it marks it ready instead (markReady). */
   async approve(issue: Issue, repo: string, drop: string[] = []): Promise<boolean> {
+    if (prDraft(issue)) return this.markReady(issue)
     const no = (why: string) => (this.watcher.say(why), false)
     if (issue.status !== "review") return no(`${issue.key} isn't in review`)
     if (issue.merging) return no(`${issue.key} is already being merged`)
@@ -219,6 +222,16 @@ export class Actions {
       return no(`${issue.key} isn't approved: ${whyOf(err)}`)
     }
     enqueue({ kind: "approve", issue: issue.id, repo, ...(drop.length ? { drop } : {}) })
+    return true
+  }
+
+  /** Jacob marks an issue's draft pull request ready for review (`a` on one, DEV-12700; the proposal's
+   *  "The draft is Jacob's"): `a` already means "I'm happy, move it on". The runner runs `gh pr ready`,
+   *  and its poll says so in the thread, as for one marked ready on GitHub. Nothing is posted here: the
+   *  PR's own event, naming who, is the record. False, with the screen saying why, when it isn't one. */
+  markReady(issue: Issue): boolean {
+    if (!prDraft(issue)) return (this.watcher.say(`${issue.key} has no draft pull request to mark ready`), false)
+    enqueue({ kind: "prReady", issue: issue.id })
     return true
   }
 

@@ -212,6 +212,7 @@ export const ASKED_TO: Partial<Record<Request["kind"], string>> = {
   assign: "start an agent on",
   clearUp: "clear up after",
   command: "send the command on",
+  prReady: "mark ready the pull request of",
   resurrect: "bring back the agent of",
   review: "start a review of",
   send: "send your message on",

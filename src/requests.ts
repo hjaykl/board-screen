@@ -96,6 +96,9 @@ export type Request =
       issue: string
       text: string
     }
+  // Jacob marks a draft pull request ready for review (`a` on one, DEV-12700): the runner runs
+  // `gh pr ready`, and its poll sees the move and says it.
+  | { kind: "prReady"; issue: string }
   // The agent says its work is finished (`issue ready`): its summary is posted and the issue moves
   // to In Review. Its issue is the one whose agent runs in `block`, else `issue` (from its branch).
   // Answered as `thread`: handed off, or why not.

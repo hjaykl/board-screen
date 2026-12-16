@@ -85,6 +85,7 @@ import {
   MERGE_AT,
   PR,
   PR_AT,
+  PR_BY,
   PR_HEAD,
   PR_OPENING,
   PR_PUSH,
@@ -255,7 +256,7 @@ async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worke
   }
   // A PR closed without merging (DEV-12691) is over once he approves again: its row goes, the poll
   // stops following it, and a new PR opens (its event stays in the thread). pr.head stays: the lease.
-  const closed = c.store.labelOf(issue.id, PR_STATE) === "closed" ? [PR, PR_STATE, PR_AT] : []
+  const closed = c.store.labelOf(issue.id, PR_STATE) === "closed" ? [PR, PR_STATE, PR_AT, PR_BY] : []
   // An earlier delivery's failure mark (DEV-13936) is old news once this turn opens, as in every
   // write that opens one: left, a late arrival of that message would redate this turn.
   const off = [
@@ -510,6 +511,7 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
     [
       MERGE,
       MERGE_AT,
+      PR_BY,
       REVIEW_BY,
       REVIEW_DUE,
       REVIEW_FIX,

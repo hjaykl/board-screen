@@ -51,7 +51,7 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `M` its milestone: one of its project's goals, or none (the runner starts the current one's issues first)
 - `C` new sub-issue
 - `< >` move a column (never out of Done)
-- `a` approve a review (merges)
+- `a` approve a review (merges); on a draft pull request, mark it ready for review
 - `gd` its diff in Hunk
 - `gt` its agent's tab
 
@@ -67,7 +67,7 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `y` copy the focused message (else the newest)
 - `r` walk its Part of, Sub-issues, Blocked by and Blocks lines
 - `enter` open the highlighted line's issue, or unfold the focused event; else write
-- `gx` open the focused message's link (else the newest one's); again for its next
+- `gx` open the focused message's link (else its pull request, or the newest message's link); again for its next
 
 ## Writing
 

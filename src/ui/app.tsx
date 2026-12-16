@@ -50,6 +50,7 @@ import {
   needsYou,
   nextStatus,
   NO_MILESTONE,
+  prDraft,
   type Project,
   projectOf,
   projectRows,
@@ -66,7 +67,10 @@ import {
   roundsFor,
 } from "../review"
 import { stuckText } from "../stuck"
-import { verdictMark } from "../events"
+import {
+  prUrl,
+  verdictMark,
+} from "../events"
 import type { Store } from "../store"
 import {
   type Actions,
@@ -437,6 +441,8 @@ export function App({
   // Approving merges (the runner lands it); it asks first when the issue still waits on others, or
   // has nothing to land and the reviewer asked for changes.
   const approve = async (i: Issue) => {
+    // A draft pull request: a marks it ready for review (DEV-12700), nothing to land or ask.
+    if (prDraft(i)) return void (actions.markReady(i) && setNote({ text: `marking ${i.key}'s PR #${i.pr!.number} ready for review` }))
     if (i.merging) return setNote({ text: `${i.key} is already being merged`, bad: true })
     if (noRepo(i, "merge")) return
     const approved = (ok: boolean) => void (ok && setNote({ text: `approved ${i.key}: merging` })) // else the watcher's error says why
@@ -728,6 +734,9 @@ export function App({
   // gx: a link of the focused message, else of the newest message that has one; again, its next.
   const linkAt = useRef<{ id: string; at: number } | null>(null)
   const openLink = () => {
+    // With no message focused, its pull request's, wherever its event is (DEV-12700: gx open PR).
+    const pr = msgFocus === null && threadIssue?.pr ? prUrl(store.replies(threadIssue.id) ?? [], threadIssue.pr.number) : null
+    if (pr) return setNote((openUrl ?? openInBrowser)(pr) ? { text: `opened ${pr}` } : { text: `couldn't open ${pr}`, bad: true })
     const m = msgFocus !== null ? messages[msgFocus] : messages.findLast((x) => linksIn(x.text).length)
     const links = m ? linksIn(m.text) : []
     if (!m || !links.length) return setNote({ text: msgFocus !== null ? "this message has no link · { } focuses another" : "no message here has a link" })
@@ -977,6 +986,8 @@ export function App({
     ? "other"
     : relAt !== null
       ? "relation"
+      : prDraft(threadIssue)
+        ? "pr"
       : hisReview(threadIssue)
         ? "review"
         : threadIssue.status === "done" || threadIssue.status === "canceled"

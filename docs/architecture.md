@@ -64,7 +64,7 @@ Pull requests through the `gh` CLI (DEV-12611): list by branch, open a draft, re
 the required checks, read once a repo;
 the back-off from an SSO 403 (per org) or a rate limit (per host).
 Taken through `RunnerDeps.github`.
-The start check of `gh`'s login (below), opening a draft PR on approval (`src/runner/pr.ts`, DEV-12682) and the PR poll (`src/runner/pr-poll.ts`, by the rule in `src/pr-state.ts`, DEV-12691) call it;
+The start check of `gh`'s login (below), opening a draft PR on approval (`src/runner/pr.ts`, DEV-12682), the PR poll (`src/runner/pr-poll.ts`, by the rule in `src/pr-state.ts`, DEV-12691) and `a` marking a draft ready (`src/runner/pr-ready.ts`, `gh pr ready`, DEV-12700) call it;
 the rest of the pull-request flow (DEV-12564) builds on it.
 
 ### Hooks
@@ -317,6 +317,7 @@ From the screen, and Jacob's `issue` commands:
 - `clearUp` (Done)
 - `command`: a `/command` for the agent
 - `keeper` (`u`): a project's update now
+- `prReady` (`a` on a draft pull request): `gh pr ready`
 - `resurrect`
 - `review` (`R`)
 - `send`: a message

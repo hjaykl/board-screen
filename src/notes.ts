@@ -279,6 +279,11 @@ export function prLabels(event: "opened" | Exclude<PrMove, "merged">, number: nu
   }
 }
 
+/** Jacob's `a` on a draft didn't mark it ready (DEV-12700): gh's reason, and that it's still his. */
+export function prReadyFailedText(number: number, why: string): string {
+  return `**Couldn't mark PR #${number} ready for review**: ${why}\n\nIt's still a draft, and yours: \`a\` tries again, or mark it ready on GitHub.`
+}
+
 /** What the thread says when the poll sees a PR move on GitHub (DEV-12691): marked ready, a draft
  *  again, closed without merging, reopened. `by`: who, when GitHub says. Its line comes from the labels
  *  (src/events.ts); this, folded under it, has the address and what it means for the issue. */

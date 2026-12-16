@@ -108,6 +108,9 @@ export const PR_STATE = "pr.state" as const
 /** When pr.state last changed (the PR opened, or the poll saw it move, DEV-12691): how long its
  *  Needs-you row has waited. */
 export const PR_AT = "pr.at" as const
+/** Who last made its PR a draft again or closed it (DEV-12700), as GitHub's timeline names them: its
+ *  Needs-you row says who. Gone with any other move. */
+export const PR_BY = "pr.by" as const
 /** The commit it is about to push, written just before the push and gone with pr.head's write after
  *  it: a runner stopped between them knows that commit on origin as its own push. */
 export const PR_PUSH = "pr.push" as const

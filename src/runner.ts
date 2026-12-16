@@ -77,6 +77,7 @@ import {
   settle,
 } from "./runner/done"
 import { needsLanded } from "./runner/needs"
+import { markReady } from "./runner/pr-ready"
 import {
   approve,
   unstick,
@@ -348,6 +349,7 @@ export class Runner {
     if (req.kind === "clearUp") return clearUp(this.c, issue, req.repo)
     if (req.kind === "review") return askedReview(this.c, issue, req.repo)
     if (req.kind === "approve") return approve(this.c, issue, req.repo, req.drop)
+    if (req.kind === "prReady") return markReady(this.c, issue)
     if (req.kind === "resurrect") return resurrect(this.c, issue, req.repo)
     const block = this.c.blockOf(issue)
     if (!block || !this.c.rows.has(block)) {

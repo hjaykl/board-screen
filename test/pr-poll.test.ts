@@ -176,12 +176,15 @@ test("pr.state follows GitHub: ready is the team's, a draft again is Jacob's, ea
   const draft = b.prEvents().at(-1)!
   expect(draft.key).toBe("pr:9:14:draft:CTD_1")
   expect(toItem(reply("e", draft.text, draft.labels))).toMatchObject({ icon: "●", line: "PR #14 is a draft again (lee): yours" })
-  expect(needsYou([b.store.issue("9")]).map((r) => r.kind)).toEqual(["pr"])
+  // His again, and his row names who made it a draft (pr.by, DEV-12700).
+  expect(b.labels["pr.by"]).toBe("lee")
+  expect(needsYou([b.store.issue("9")]).map((r) => [r.kind, r.msg])).toEqual([["pr", "lee made PR #14 a draft: mark it ready"]])
 
   // Marked ready a second time: a new event, by its own timeline ID.
   b.gh.pr = node({ isDraft: false, timelineItems: { nodes: [move("ConvertToDraftEvent", "CTD_1", "lee"), move("ReadyForReviewEvent", "RFR_2", "hjaykl")] } })
   await b.look()
   expect(b.prEvents().map((e) => e.key)).toEqual(["pr:9:14:ready:RFR_1", "pr:9:14:draft:CTD_1", "pr:9:14:ready:RFR_2"])
+  expect(b.labels["pr.by"]).toBeUndefined() // the team's: who made it a draft is old news
 }, GIT_TIMEOUT)
 
 test("a restart between an event and its label says nothing twice", async () => {
@@ -252,13 +255,16 @@ test("closed without merging: Jacob's, nothing moves; reopened, it follows again
   expect(closed.key).toBe("pr:9:14:closed:CE_1")
   expect(closed.text).toContain("Nothing moves")
   expect(toItem(reply("e", closed.text, closed.labels))).toMatchObject({ icon: "✕", line: "PR #14 closed without merging by sam" })
-  expect(needsYou([b.store.issue("9")]).map((r) => [r.kind, r.msg])).toEqual([["pr", "PR #14 closed without merging"]])
+  // Who closed it, on his row (pr.by, DEV-12700).
+  expect(b.labels["pr.by"]).toBe("sam")
+  expect(needsYou([b.store.issue("9")]).map((r) => [r.kind, r.msg])).toEqual([["pr", "PR #14 closed without merging (by sam)"]])
   expect(b.closed()).toBe(0)
   expect(existsSync(wt)).toBe(true)
 
   b.gh.pr = node({ isDraft: false, timelineItems: { nodes: [move("ClosedEvent", "CE_1", "sam"), move("ReopenedEvent", "RE_1", "sam")] } })
   await b.look()
   expect(b.labels["pr.state"]).toBe("ready")
+  expect(b.labels["pr.by"]).toBeUndefined() // reopened: nobody's doing his row needs
   expect(b.prEvents().at(-1)!.key).toBe("pr:9:14:reopened:RE_1")
 }, GIT_TIMEOUT)
 

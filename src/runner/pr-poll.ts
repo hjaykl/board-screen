@@ -46,6 +46,7 @@ import { toDone } from "./landing"
 import {
   PR,
   PR_AT,
+  PR_BY,
   PR_STATE,
 } from "../labels"
 
@@ -141,11 +142,16 @@ async function follow(c: Ctx, id: string, folder: string, pr: Pr) {
   const change = prChange(id, c.store.labelOf(id, PR_STATE), pr)
   if (!change) return
   const at = change.at ?? new Date().toISOString()
-  if (change.move === null) return c.label(id, { [PR_STATE]: change.to, [PR_AT]: at })
+  // Who made it his again (a draft again, closed), for its Needs-you row (DEV-12700); any other move
+  // isn't anyone's doing that row needs.
+  const by = change.move === "draft" || change.move === "closed" ? change.by : null
+  const who: Record<string, string> = by ? { [PR_BY]: by } : {}
+  const unwho = by ? [] : [PR_BY]
+  if (change.move === null) return c.label(id, { [PR_STATE]: change.to, [PR_AT]: at }, unwho)
   if (change.move === "merged") return merged(c, issue, folder, pr, change)
   // The event first, keyed: a runner stopped before the label says it again harmlessly, then labels.
   await c.reply(id, prMovedText(change.move, { number: pr.number, url: pr.url, by: change.by, draft: pr.draft }), prLabels(change.move, pr.number, pr.url, change.by), change.key)
-  await c.label(id, { [PR_STATE]: change.to, [PR_AT]: at })
+  await c.label(id, { [PR_STATE]: change.to, [PR_AT]: at, ...who }, unwho)
   c.log(`${issue.key}'s PR #${pr.number}: ${change.move}${change.by ? ` by ${change.by}` : ""}`)
 }
 

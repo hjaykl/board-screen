@@ -26,9 +26,9 @@ export type MapName = "always" | "anywhere" | "home" | "boardview" | "board" | "
 
 /** A thread's line of hints, by what the issue is at (DEV-10160): every key of a thread was ~200
  *  characters, cut at every width, and the keys a review needs fell off the end. `review`: in Jacob's
- *  review; `working`: an agent has it; `planning`: Backlog or Todo with no agent; `done`; `relation`:
+ *  review; `pr`: its pull request is a draft, his to mark ready (DEV-12700); `working`: an agent has it; `planning`: Backlog or Todo with no agent; `done`; `relation`:
  *  r has highlighted a relation line; `other`: anything else. */
-export type ThreadAt = "review" | "working" | "planning" | "done" | "relation" | "other"
+export type ThreadAt = "review" | "pr" | "working" | "planning" | "done" | "relation" | "other"
 
 /** A bottom line of hints: one per view, and one per mode. */
 export type Line = "home" | "home.todo" | "board" | "backlog" | `thread.${ThreadAt}` | "changes" | Exclude<Mode, "normal" | "stopped">
@@ -139,7 +139,13 @@ export const KEYS = [
         hint: ({ line }) => (line === "backlog" ? "> to todo" : "< > move"),
         keys: { "<": "moveBack", "shift+,": "moveBack", ">": "moveOn", "shift+.": "moveOn" },
       },
-      { id: "approve", label: "a", does: "approve a review (merges)", hint: "a approve", keys: { a: "approve" } },
+      {
+        id: "approve",
+        label: "a",
+        does: "approve a review (merges); on a draft pull request, mark it ready for review",
+        hint: ({ line }) => (line === "thread.pr" ? "a ready for review" : "a approve"),
+        keys: { a: "approve" },
+      },
       { id: "diff", label: "gd", does: "its diff in Hunk", hint: "gd diff", keys: { gd: "diff" } },
       { id: "tab", label: "gt", does: "its agent's tab", hint: "gt agent's tab", keys: { gt: "agentTab" } },
     ],
@@ -148,7 +154,7 @@ export const KEYS = [
     map: "thread",
     title: "Thread",
     rows: [
-      { id: "write", label: "i", does: "write (in your review: a question, it stays there)", hint: "i write", keys: { i: "write" } },
+      { id: "write", label: "i", does: "write (in your review: a question, it stays there)", hint: ({ line }) => (line === "thread.pr" ? "i write to ask" : "i write"), keys: { i: "write" } },
       { id: "changes", label: "x", does: "request changes (back to In Progress)", hint: "x request changes", keys: { x: "requestChanges" } },
       { id: "scroll", label: "j k", does: "scroll", hint: "j/k scroll", keys: { j: "scrollDown", down: "scrollDown", k: "scrollUp", up: "scrollUp" } },
       { label: "ctrl+d/u", does: "scroll half a page down, up", keys: { "ctrl+d": "pageDown", "ctrl+u": "pageUp" } },
@@ -159,7 +165,13 @@ export const KEYS = [
       { id: "copy", label: "y", does: "copy the focused message (else the newest)", hint: "y copy", keys: { y: "copyMessage" } },
       { id: "relations", label: "r", does: "walk its Part of, Sub-issues, Blocked by and Blocks lines", hint: ({ line }) => (line === "thread.relation" ? "r next" : "r relations"), keys: { r: "relation" } },
       { id: "thread.enter", label: "enter", does: "open the highlighted line's issue, or unfold the focused event; else write", hint: ({ line }) => (line === "thread.relation" ? "enter opens it" : null), keys: { return: "threadEnter" } },
-      { label: "gx", does: "open the focused message's link (else the newest one's); again for its next", keys: { gx: "openLink" } },
+      {
+        id: "link",
+        label: "gx",
+        does: "open the focused message's link (else its pull request, or the newest message's link); again for its next",
+        hint: ({ line }) => (line === "thread.pr" ? "gx open PR" : "gx open link"),
+        keys: { gx: "openLink" },
+      },
     ],
   },
   {
@@ -294,6 +306,8 @@ const LINES: Record<Line, Hints> = {
   "home.todo": ["home.move", "todo.done", "home.open", "todo.new", "todo.all", "help", "quit"],
   // A thread's: the few keys its issue's state calls for, ? keys for the rest (DEV-10160).
   "thread.review": ["approve", "changes", "diff", "write", "scroll", "help"],
+  // A draft pull request of his (DEV-12700): a marks it ready, x still asks for changes (in Help).
+  "thread.pr": ["approve", "link", "diff", "write", "help"],
   "thread.working": ["write", "tab", "diff", "review", "step", "help"],
   "thread.planning": ["assign", "write", "blockers", "sub", "move", "help"],
   "thread.done": ["write", "copy", "scroll", "step", "help"],

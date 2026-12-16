@@ -36,6 +36,7 @@ import {
   PARENT,
   PR,
   PR_AT,
+  PR_BY,
   PR_STATE,
   PROJECT,
   REPO,
@@ -88,7 +89,7 @@ export type Issue = {
   review: string | null // who has its review (label review): agent (a reviewer), you, pr (approved, with pull requests on: its PR has it; `team` read as pr), handoff: cleared to land, once its agent's turn ends
   reviewDue: string | null // its reviewer waits for one of its project's agents to finish, since when (label review.due, DEV-13287): only while In Review with review=agent
   merging: boolean // approved, and the runner is landing it (label merge)
-  pr: { number: number; state: string | null; at: string | null } | null // its pull request, with pull requests on (labels pr, pr.state, pr.at: DEV-12682, DEV-12691)
+  pr: { number: number; state: string | null; at: string | null; by: string | null; count: number } | null // its pull request, with pull requests on (labels pr, pr.state, pr.at, pr.by: DEV-12682, DEV-12691, DEV-12700); count: how many it has (pr=14,17)
   approved: string | null // when Jacob approved it, while that stands (labels approved, approved.at; src/approval.ts)
   stuck: Stuck | null // its agent stopped making progress, and why (labels stuck, stuck.at, stuck.msg; src/stuck.ts)
   turnAt: string | null // when its agent's open turn started (label turn.at)
@@ -163,7 +164,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     review: l[REVIEW] ? (REVIEWS_OLD[l[REVIEW]] ?? l[REVIEW]) : null,
     reviewDue: (status === "review" && l[REVIEW] === "agent" && l[REVIEW_DUE]) || null,
     merging: !!l[MERGE],
-    pr: Number.parseInt(l[PR] ?? "", 10) > 0 ? { number: Number.parseInt(l[PR]!, 10), state: l[PR_STATE] ?? null, at: l[PR_AT] ?? null } : null,
+    pr: prOf(l),
     approved: l[APPROVED] ? (l[APPROVED_AT] ?? m.createdAt) : null,
     stuck: asKind(l[STUCK] ?? null) ? { kind: asKind(l[STUCK]!)!, at: l[STUCK_AT] ?? m.createdAt, msg: l[STUCK_MSG] ?? null } : null,
     turnAt: l[TURN] ?? null,
@@ -225,7 +226,11 @@ export function newest(known: Map<string, MessageView>, views: MessageView[]): b
  *  none, is his, as Needs you shows it. The screen asks this of his message (a question, or changes)
  *  and the runner of a worker that starts on its own (back to In Progress); DEV-10480 made the
  *  runner's one, which named the values that are his instead, this one. */
-export const hisReview = (i: Issue) => i.status === "review" && i.review !== "agent" && i.review !== "pr" && i.review !== "handoff" && !i.merging
+export const hisReview = (i: Issue) => i.status === "review" && i.review !== "agent" && (i.review !== "pr" || prDraft(i)) && i.review !== "handoff" && !i.merging
+
+/** Whether its pull request is a draft, his until he marks it ready (DEV-12700): his review, where
+ *  writing asks the worker, `x` asks for changes and `a` marks it ready. */
+export const prDraft = (i: Issue) => i.status === "review" && i.review === "pr" && i.pr?.state === "draft"
 
 export type NeedsYou = {
   issue: Issue
@@ -243,12 +248,20 @@ export type NeedsYou = {
 }
 
 /** What a pull request's Needs-you row says, while its PR is his (DEV-12691): a draft (his until he
- *  marks it ready), or closed without merging (nothing moves until he says). Null while it's the
- *  team's, or merged. */
+ *  marks it ready), made a draft again by someone (DEV-12700: who, pr.by), or closed without merging
+ *  (nothing moves until he says; who, when GitHub said). Null while it's the team's, or merged. */
 export function prWhat(pr: Issue["pr"]): string | null {
-  if (pr?.state === "draft") return `draft PR #${pr.number}: mark it ready`
-  if (pr?.state === "closed") return `PR #${pr.number} closed without merging`
+  if (pr?.state === "draft") return pr.by ? `${pr.by} made PR #${pr.number} a draft: mark it ready` : `draft PR #${pr.number}: mark it ready`
+  if (pr?.state === "closed") return `PR #${pr.number} closed without merging${pr.by ? ` (by ${pr.by})` : ""}`
   return null
+}
+
+/** Its PRs as the pr label holds them (pr=14, or pr=14,17 with several: DEV-12726 links them): the
+ *  first, whose are pr.state, pr.at and pr.by (the runner's PR), and how many. */
+function prOf(l: Record<string, string>): Issue["pr"] {
+  const numbers = (l[PR] ?? "").split(",").map((n) => Number.parseInt(n, 10)).filter((n) => n > 0)
+  if (!numbers.length) return null
+  return { number: numbers[0]!, state: l[PR_STATE] ?? null, at: l[PR_AT] ?? null, by: l[PR_BY] ?? null, count: numbers.length }
 }
 
 /** What a Linear question's row says (DEV-13125). */

@@ -10,6 +10,7 @@ import {
   andList,
   firstLine,
   type Issue,
+  prWhat,
   type Status,
 } from "../model"
 import { answered } from "../leftover"
@@ -51,6 +52,18 @@ import type {
 import { REVIEWER } from "../labels"
 
 /** An agent's steps in its current turn, live under the thread; never kept. */
+/** What the state line says while its pull request has it (DEV-12700): his, as its Needs-you row says
+ *  it (a draft to mark ready, closed without merging), or the team's once ready; before it opens (its
+ *  description being written), that it waits for one. */
+function prState(issue: Issue): { s: string; c: string | undefined } {
+  const pr = issue.pr
+  const his = prWhat(pr)
+  if (his) return { s: `● ${his}`, c: t.you }
+  if (!pr) return { s: "◇ approved: waits for its pull request", c: t.dim }
+  const which = `PR #${pr.number}${pr.count > 1 ? ` and ${pr.count - 1} more` : ""}`
+  return { s: pr.state === "ready" ? `◇ ${which} is the team's: they review and merge it on GitHub` : `◇ ${which}`, c: t.dim }
+}
+
 function Steps(p: { live: Live; frame: number; width: number; what: string }) {
   return (
     <box flexDirection="column" paddingLeft={2} paddingBottom={1}>
@@ -110,7 +123,7 @@ export function Thread(p: {
       : p.reviewWait && issue.status === "review"
         ? { s: `◌ ${p.reviewWait}`, c: t.dim }
       : issue.status === "review" && issue.review === "pr"
-        ? { s: "◇ approved: waits for its pull request", c: t.dim }
+        ? prState(issue)
       : issue.status === "review" && issue.review === "handoff"
         ? { s: `◌ cleared to merge: merges when ${issue.agent ?? "its agent"}'s turn ends`, c: t.dim }
       : answered(issue)

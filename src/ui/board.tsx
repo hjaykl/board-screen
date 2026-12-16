@@ -167,8 +167,8 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   if (i.stuck && i.status !== "done" && i.status !== "canceled") return { ...stuckMark(i.stuck, { turnAt: i.turnAt }), c: i.stuck.kind === "gone" ? t.bad : t.you, live: true }
   if (i.status === "done" && i.leftover && !i.turnAt && !i.waitingYou) return { s: "⚠ not cleared up", short: "⚠ cleanup", c: t.you, live: true }
   if (i.waitingYou) return { s: "● you", c: t.you, live: true }
-  // Its pull request has it (prs on, DEV-12608); `◇ PR #14` once the PR flow gives it a number.
-  if (i.status === "review" && i.review === "pr") return { s: "◇ PR", c: t.dim }
+  // Its pull request has it (prs on, DEV-12608): prMark says whose move it is.
+  if (i.status === "review" && i.review === "pr") return prMark(i.pr)
   if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", short: "◌ merge", c: t.dim }
   if (reviewing) return { s: `${spin} reviewing`, short: `${spin} review`, c: t.working, live: true }
   // Who has its review, when nothing live says more.
@@ -186,6 +186,19 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   // A finished issue has nothing to say (the brief's mark table, DEV-10160).
   if (i.agent && i.status !== "done" && i.status !== "canceled") return { s: `◇ ${i.agent}`, c: t.dim }
   return { s: "", c: t.dim }
+}
+
+/** An issue's mark while its pull request has it (DEV-12700; the proposal's "The draft is Jacob's"): `● PR #14`
+ *  while it's a draft (his: he marks it ready), `◇ PR #14` once ready (the team's), `● PR #14 closed`
+ *  when closed without merging (his: nothing moves until he says), and `◇ 2 PRs` with several. Under
+ *  NO_COLOR the shape says whose it is (● his, ◇ someone else's) and the words the rest. Before the PR
+ *  is opened (its description being written), `◇ PR`. */
+export function prMark(pr: Issue["pr"]): Mark {
+  if (!pr) return { s: "◇ PR", c: t.dim }
+  const what = pr.count > 1 ? `${pr.count} PRs` : `PR #${pr.number}`
+  if (pr.state === "draft") return { s: `● ${what}`, c: t.you, live: true }
+  if (pr.state === "closed") return { s: `● ${what} closed`, short: "● closed", c: t.you, live: true }
+  return { s: `◇ ${what}`, c: t.dim }
 }
 
 export function Board(p: {

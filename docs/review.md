@@ -476,9 +476,9 @@ the board (`pr.state`, keyed events) is what it compares with, so a restart only
 | --- | --- |
 | a draft | `pr.state=draft`: Jacob's, a Needs-you row (`draft PR #14: mark it ready`) |
 | ready for review | `pr.state=ready`: the team's, out of Needs you. Event `◇ PR #14 marked ready for review by sam: the team's` |
-| back to a draft (by anyone) | his again; event `● PR #14 is a draft again (lee): yours` |
+| back to a draft (by anyone) | his again, a Needs-you row naming who (`pr.by`: `lee made PR #14 a draft: mark it ready`); event `● PR #14 is a draft again (lee): yours` |
 | merged (the PR's state, never git's; also when the board had no `pr.state` for it: a rebase or squash merge writes new commits) | event `✓ PR #14 merged by sam into main · 3 commits` (`kind=merged`, `into`, `by`, `pr`, `url`), then Done as a landing's (`pr.state=merged` in the same write): the task completes on the next look, its tab and worktree are cleared up (the branch stays). Then `git fetch` and the main checkout's main fast-forwarded to origin's, only when it's on main with no uncommitted changes, never forced or merged; otherwise left alone, said in the runner's tab |
-| closed without merging | `pr.state=closed`, a Needs-you row (`PR #14 closed without merging`); **nothing moves** (Jacob, 2026-12-15): its worker, worktree and status stay. He can write to the worker (once approved again, a new PR opens: that approval drops `pr`, `pr.state` and `pr.at`, so the row goes and the old PR is no longer followed; a branch GitHub deleted with the PR is pushed again with an empty lease), `>` it to Done, or cancel it. Event `✕ PR #14 closed without merging by sam` |
+| closed without merging | `pr.state=closed`, a Needs-you row (`PR #14 closed without merging (by sam)`, `pr.by`); **nothing moves** (Jacob, 2026-12-15): its worker, worktree and status stay. He can write to the worker (once approved again, a new PR opens: that approval drops `pr`, `pr.state` and `pr.at`, so the row goes and the old PR is no longer followed; a branch GitHub deleted with the PR is pushed again with an empty lease), `>` it to Done, or cancel it. Event `✕ PR #14 closed without merging by sam` |
 | reopened | `pr.state` follows (draft or ready); event `◇ PR #14 reopened by sam` |
 | `mergeable` UNKNOWN | not a conflict: the repo is read again 15 s later |
 
@@ -505,9 +505,35 @@ counts as merged whatever git says (`prMerged`, `src/pr-state.ts`): `>` asks not
 commits never reached main. One with no merged PR is checked by git, as before. The clear-up of a Done
 issue never read git's ancestry: its worktree goes and its branch stays either way.
 
-Not yet (filed): checks and conflicts to the worker, a fix pushed to the same PR (DEV-12697); the card's
-marks and `a` marking a draft ready (DEV-12700); teammates' feedback (DEV-12718); a human's PR
-linked by its Linear key, several PRs per issue (DEV-12726).
+### The draft on the screen
+
+While its PR is the board's, the card says whose move it is (DEV-12700, `prMark` in
+`src/ui/board.tsx`): `● PR #14` while it's a draft (Jacob's), `◇ PR #14` once ready (the team's),
+`● PR #14 closed` (short `● closed`) when closed without merging, `◇ 2 PRs` (or `● 2 PRs`) with
+several in `pr`, and `◇ PR` while its description is written, before it has a number. Under
+`NO_COLOR` the shape says whose it is (`●` his, `◇` someone else's). The thread's state line says
+the same as the Needs-you row (`● draft PR #14: mark it ready`), or `◇ PR #14 is the team's: they
+review and merge it on GitHub`.
+
+A draft is his review (`prDraft`, `hisReview` in `src/model.ts`), and its thread's bottom line is
+`a ready for review · gx open PR · gd diff · i write to ask · ? keys`:
+
+- **`a`** marks it ready: a request (`prReady`) the runner does with `gh pr ready <n>`
+  (`src/runner/pr-ready.ts`), then reads the repo at once. It posts and labels nothing itself: the
+  poll sees the PR ready and says so (`◇ PR #14 marked ready for review by hjaykl: the team's`), as
+  for one marked ready on GitHub. A failure (gh, no GitHub origin) goes in the thread and the
+  runner's tab, and the PR stays his draft. Asked again after a restart, gh finds it ready and
+  succeeds.
+- **Writing** asks the worker, as in his review (DEV-830): it stays his draft.
+- **`x`** asks for changes as in his review: back to In Progress, the PR left open. Pushing the
+  fix to the same PR is DEV-12697's: until it lands, the approved fix comes back to his review
+  saying so.
+- **`gx`**, with no message focused, opens the PR (its newest `kind=pr` event's `url`), whatever
+  came after it in the thread.
+
+Not yet (filed): checks and conflicts to the worker, a fix pushed to the same PR (DEV-12697);
+teammates' feedback (DEV-12718); a human's PR linked by its Linear key, several PRs per issue
+(DEV-12726).
 
 ## The board stays private
 

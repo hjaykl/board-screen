@@ -22,6 +22,7 @@ import {
   NUMBER,
   PR,
   PR_EVENT,
+  PR_URL,
   PUSHED,
   REBASED,
   REBASED_ONTO,
@@ -147,6 +148,12 @@ const LINES: Record<string, (r: Reply, l: Record<string, string>) => Line> = {
     return ev("?", `${r.who} gave no clear verdict${rebase ? " on the rebase" : ""}${round}`, "warn", { label: "its reply", text: findings })
   },
 }
+/** Pull request `number`'s address, from the newest of its events in `replies` (kind=pr, its url):
+ *  what gx opens in its issue's thread with no message focused (DEV-12700), whatever came after it. */
+export function prUrl(replies: readonly Reply[], number: number): string | null {
+  return replies.findLast((r) => r.kind === KINDS.pr && r.labels?.[PR] === String(number) && r.labels?.[PR_URL])?.labels?.[PR_URL] ?? null
+}
+
 /** The kinds that are events. */
 const EVENTS = new Set(Object.keys(LINES))
 

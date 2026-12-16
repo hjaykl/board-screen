@@ -91,6 +91,7 @@ import {
   FOLLOWS,
   KEEPER_AT,
   KEEPER_BLOCK,
+  KEEPER_OPENED,
   KIND,
   KINDS,
   type Label,
@@ -1068,8 +1069,8 @@ export class Actions {
   keeper(slug: string): Outcome {
     const project = this.store.projects().find((p) => p.slug === slug)
     if (!project) return { refused: `no project ${slug} on the board` }
-    // Listed, or started so lately Rex may not list it yet: two quick u's start one keeper.
-    if (keeperWrites(this.store.labelOf(project.id, KEEPER_BLOCK), this.store.labelOf(project.id, KEEPER_AT), this.watcher.listed)) return { refused: `the keeper is already writing ${project.name}'s update` }
+    // Listed, or opened so lately Rex may not list it yet: two quick u's start one keeper.
+    if (keeperWrites(this.store.labelOf(project.id, KEEPER_BLOCK), this.store.labelOf(project.id, KEEPER_OPENED) ?? this.store.labelOf(project.id, KEEPER_AT), this.watcher.listed)) return { refused: `the keeper is already writing ${project.name}'s update` }
     enqueue({ kind: "keeper", issue: project.id, project: slug })
     return { text: `asked the keeper for ${project.name}'s update: it's posted in the project's thread` }
   }

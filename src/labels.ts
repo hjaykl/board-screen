@@ -257,10 +257,14 @@ export const AGENTS = "agents" as const
 export const APPROVAL = "approval" as const
 /** The keeper writing the project's update (DEV-100, src/keeper.ts): when its last run started
  *  (KEEPER_AT, written before its tab opens and kept after it, for the hour between runs); its pane
- *  while it writes (KEEPER_BLOCK); and when the last run whose update was posted started
- *  (KEEPER_POSTED, what the next one counts landings from). */
+ *  while it writes (KEEPER_BLOCK) and when that was written (KEEPER_OPENED, what Rex not listing it
+ *  yet is counted from, DEV-14132); how many runs in a row ended without an update (KEEPER_FAILED,
+ *  DEV-14132); and when the last run whose update was posted started (KEEPER_POSTED, what the next
+ *  one counts landings from). */
 export const KEEPER_AT = "keeper.at" as const
 export const KEEPER_BLOCK = "keeper.block" as const
+export const KEEPER_FAILED = "keeper.failed" as const
+export const KEEPER_OPENED = "keeper.opened" as const
 export const KEEPER_POSTED = "keeper.posted" as const
 /** `project` on a project's root (KINDS.project), `todo` on a to-do's; on a reply, what kind of event
  *  it is (KINDS). */

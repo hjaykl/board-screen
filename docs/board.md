@@ -54,7 +54,9 @@ Its first line stands alone on Home; then Built, In flight, Next and Waiting on 
 ### The keeper at work on a project
 
 Labels on its root: `keeper.block`, its pane while it writes the update;
+`keeper.opened`, when `keeper.block` was written, what Rex's grace for listing a new pane counts from (DEV-14132);
 `keeper.at`, when its last run started, written before its tab opens and kept after it (runs that weren't asked for, and starts that failed, are an hour apart);
+`keeper.failed`, how many runs in a row ended without an update: at 3 it runs unasked only once an issue lands after its last run (DEV-14132), and an update removes it;
 `keeper.posted`, when the last run whose update was posted started: the next run counts landings from it, so a run that posted nothing covers nothing.
 
 ### An issue's project
@@ -278,7 +280,7 @@ An agent's follow-up gets none.
 ### A project's settings
 
 Labels on its root, each a block under [Project settings](#project-settings);
-the keeper's `keeper.block`, `keeper.at` and `keeper.posted` are there too, but aren't settings.
+the keeper's `keeper.block`, `keeper.opened`, `keeper.at`, `keeper.failed` and `keeper.posted` are there too, but aren't settings.
 
 ### A day of the log
 

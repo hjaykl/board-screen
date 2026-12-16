@@ -13,6 +13,7 @@ import {
   KEEPER_LIMIT,
   KEEPER_MAX_WAIT,
   KEEPER_QUIET,
+  KEEPER_TRIES,
   keeperBrief,
   keeperDue,
   keeperFacts,
@@ -39,7 +40,7 @@ const MIN = 60_000
 // ---- when it runs
 
 test("the keeper is due once a burst of landings has gone quiet, and at most once an hour", () => {
-  const due = (o: Partial<Parameters<typeof keeperDue>[0]>) => keeperDue({ lastRun: null, posted: null, updateAt: iso(T - 300 * MIN), doneAts: [], running: false, now: T, ...o })
+  const due = (o: Partial<Parameters<typeof keeperDue>[0]>) => keeperDue({ failed: 0, lastRun: null, posted: null, updateAt: iso(T - 300 * MIN), doneAts: [], running: false, now: T, ...o })
   expect(due({})).toBe(false) // nothing landed
   expect(due({ doneAts: [null, iso(T - 400 * MIN)] })).toBe(false) // only before the last update, or with no time
   expect(due({ doneAts: [iso(T - 30 * MIN), iso(T - 2 * MIN)] })).toBe(false) // the burst is still going
@@ -60,7 +61,7 @@ test("the keeper is due once a burst of landings has gone quiet, and at most onc
 })
 
 test("a busy stretch that never goes quiet still gets a run once its oldest uncovered landing is an hour old (DEV-14988)", () => {
-  const due = (o: Partial<Parameters<typeof keeperDue>[0]>) => keeperDue({ lastRun: null, posted: null, updateAt: iso(T - 300 * MIN), doneAts: [], running: false, now: T, ...o })
+  const due = (o: Partial<Parameters<typeof keeperDue>[0]>) => keeperDue({ failed: 0, lastRun: null, posted: null, updateAt: iso(T - 300 * MIN), doneAts: [], running: false, now: T, ...o })
   // A landing every few minutes: never 10 quiet minutes.
   const busy = (oldest: number) => Array.from({ length: Math.floor(oldest / 5) + 1 }, (_, k) => iso(T - k * 5 * MIN)).concat(iso(T - oldest * MIN))
   expect(due({ doneAts: busy(50) })).toBe(false)
@@ -69,6 +70,14 @@ test("a busy stretch that never goes quiet still gets a run once its oldest unco
   expect(due({ lastRun: iso(T - 30 * MIN), posted: null, doneAts: busy(KEEPER_MAX_WAIT / MIN) })).toBe(false)
   // What the last run covered doesn't count toward the hour.
   expect(due({ lastRun: iso(T - KEEPER_EVERY), posted: iso(T - 50 * MIN), doneAts: busy(90) })).toBe(false)
+})
+
+test("after KEEPER_TRIES runs in a row that posted nothing, the keeper runs unasked only once something lands after the last (DEV-14132)", () => {
+  const due = (o: Partial<Parameters<typeof keeperDue>[0]>) => keeperDue({ failed: 0, lastRun: iso(T - 2 * KEEPER_EVERY), posted: null, updateAt: iso(T - 300 * MIN), doneAts: [iso(T - 3 * KEEPER_EVERY)], running: false, now: T, ...o })
+  expect(due({ failed: KEEPER_TRIES - 1 })).toBe(true) // the hour is up: another try
+  expect(due({ failed: KEEPER_TRIES })).toBe(false) // the same landings, a broken keeper: no more
+  expect(due({ failed: KEEPER_TRIES + 2 })).toBe(false)
+  expect(due({ failed: KEEPER_TRIES, doneAts: [iso(T - 3 * KEEPER_EVERY), iso(T - 30 * MIN)] })).toBe(true) // something new landed
 })
 
 test("a review waiting for room is said as such, not as an agent review (DEV-14988)", () => {
@@ -325,4 +334,117 @@ test("a start that fails waits: the hour once the board has its time, five minut
   await runner.look([], Date.now() + 6 * MIN)
   await until(() => calls.spawn.length === 2)
   expect(calls.spawn).toHaveLength(2)
+})
+
+test("a keeper whose start took longer than Rex's grace isn't called gone: the grace counts from its tab opening (DEV-14132)", async () => {
+  const { store, runner, now } = setup()
+  // Its run started a minute ago (the thread read, the wait for other tabs, a slow spawn); its tab
+  // opened 5 seconds ago, and Rex doesn't list it yet.
+  store.relabel("100", { "keeper.block": "block:k", "keeper.at": iso(now - MIN), "keeper.opened": iso(now - 5000) })
+  await runner.look([], now)
+  await Bun.sleep(20)
+  expect(store.labels("100")["keeper.block"]).toBe("block:k")
+  expect(runner.lastError).toBeNull()
+  // Still unlisted 20 seconds after it opened: gone.
+  await runner.look([], now + 20_000)
+  await until(() => !store.labels("100")["keeper.block"])
+  expect(runner.lastError).toContain("its tab closed")
+  expect(store.labels("100")["keeper.opened"]).toBeUndefined()
+})
+
+test("a keeper started before keeper.opened existed counts the grace from its run's start, as before", async () => {
+  const { store, runner, now } = setup()
+  store.relabel("100", { "keeper.block": "block:k", "keeper.at": iso(now - MIN) })
+  await runner.look([], now)
+  await until(() => !store.labels("100")["keeper.block"])
+  expect(runner.lastError).toContain("its tab closed")
+})
+
+test("the runner writes when the keeper's tab opened with its pane", async () => {
+  const { store, runner, now } = setup()
+  await runner.look([], now)
+  await until(() => !!store.labels("100")["keeper.block"])
+  const l = store.labels("100")
+  expect(l["keeper.opened"]! >= l["keeper.at"]!).toBe(true)
+})
+
+test("an update that couldn't be read (a Rex timeout) is read again by the next look, not thrown away (DEV-14132)", async () => {
+  const { store, now } = setup()
+  let fails = 1
+  const runner = new Runner(store, CONFIG, mkdtempSync(join(tmpdir(), "keeper-")), undefined, { ...rex, answer: async (b: string) => (fails-- > 0 ? Promise.reject(new Error("rex timed out")) : answers[b] ?? "") })
+  const at = iso(now - 5 * MIN)
+  store.relabel("100", { "keeper.block": "block:k", "keeper.at": at, "keeper.opened": at })
+  answers["block:k"] = "All quiet."
+  rows = [{ block_id: "block:k", session_id: "s", state: "done", since: iso(now - MIN), agent: "claude" }]
+  await runner.look(rows, now)
+  await until(() => !!runner.lastError)
+  await Bun.sleep(20)
+  expect(runner.lastError).toContain("couldn't read p's update (rex timed out): the next look tries again")
+  expect(store.labels("100")["keeper.block"]).toBe("block:k")
+  expect(calls.closed).toEqual([])
+  await runner.look(rows, now)
+  await until(() => !store.labels("100")["keeper.block"])
+  expect(store.posted.map((p) => p.text)).toEqual(["All quiet."])
+  expect(store.labels("100")["keeper.posted"]).toBe(at)
+  expect(calls.closed).toEqual(["block:k"])
+})
+
+test("an update that still can't be read once the run is past its time is given up, and its tab closes", async () => {
+  const { store, now } = setup()
+  const runner = new Runner(store, CONFIG, mkdtempSync(join(tmpdir(), "keeper-")), undefined, { ...rex, answer: async () => Promise.reject(new Error("rex timed out")) })
+  store.relabel("100", { "keeper.block": "block:k", "keeper.at": iso(now - KEEPER_LIMIT - MIN) })
+  rows = [{ block_id: "block:k", session_id: "s", state: "done", since: iso(now - MIN), agent: "claude" }]
+  await runner.look(rows, now)
+  await until(() => !store.labels("100")["keeper.block"])
+  expect(store.posted).toEqual([])
+  expect(calls.closed).toEqual(["block:k"])
+  expect(runner.lastError).toContain("its transcript couldn't be read: rex timed out")
+  expect(store.labels("100")["keeper.failed"]).toBe("1")
+})
+
+test("a keeper that always fails stops after KEEPER_TRIES runs, until something new lands or Jacob asks; an update clears the count (DEV-14132)", async () => {
+  const { store, runner, now } = setup()
+  // Each run stops with an error, an hour after the last (its start put at the look's time).
+  let t = now
+  for (let k = 1; k <= KEEPER_TRIES; k++) {
+    await runner.look([], t)
+    await until(() => !!store.labels("100")["keeper.block"])
+    expect(calls.spawn).toHaveLength(k)
+    store.relabel("100", { "keeper.at": iso(t), "keeper.opened": iso(t) })
+    const block = store.labels("100")["keeper.block"]!
+    await runner.look([{ block_id: block, session_id: "s", state: "error", since: iso(t + MIN), agent: "claude" }], t + 5 * MIN)
+    await until(() => !store.labels("100")["keeper.block"])
+    expect(store.labels("100")["keeper.failed"]).toBe(String(k))
+    t += KEEPER_EVERY + MIN
+  }
+  expect(runner.lastError).toContain(`posted nothing ${KEEPER_TRIES} runs in a row, so it runs again when an issue lands, or when you press u`)
+  // The hour is up, but nothing new landed: no fourth.
+  await runner.look([], t)
+  await Bun.sleep(20)
+  expect(calls.spawn).toHaveLength(KEEPER_TRIES)
+
+  // Jacob asks: it runs, and an update clears the count.
+  await runner.handle({ kind: "keeper", issue: "100", project: "p" })
+  expect(calls.spawn).toHaveLength(KEEPER_TRIES + 1)
+  const block = store.labels("100")["keeper.block"]!
+  answers[block] = "All quiet."
+  rows = [{ block_id: block, session_id: "s", state: "done", since: iso(Date.now() + 1000), agent: "claude" }]
+  await runner.look(rows, Date.now())
+  await until(() => !store.labels("100")["keeper.block"])
+  expect(store.posted.map((p) => p.text)).toEqual(["All quiet."])
+  expect(store.labels("100")["keeper.failed"]).toBeUndefined()
+})
+
+test("a stopped keeper runs again, unasked, once an issue lands after its last run (DEV-14132)", async () => {
+  const { store, runner, now } = setup()
+  const last = iso(now - 2 * KEEPER_EVERY)
+  store.relabel("100", { "keeper.at": last, "keeper.failed": String(KEEPER_TRIES) })
+  for (const id of ["1", "2", "3"]) store.relabel(id, { "done.at": iso(now - 3 * KEEPER_EVERY) })
+  await runner.look([], now)
+  await Bun.sleep(20)
+  expect(calls.spawn).toHaveLength(0)
+  store.relabel("4", { status: "done", "done.at": iso(now - 30 * MIN) })
+  await runner.look([], now)
+  await until(() => calls.spawn.length === 1)
+  expect(calls.spawn).toHaveLength(1)
 })

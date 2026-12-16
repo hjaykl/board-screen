@@ -380,12 +380,19 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   is and changes nothing there. When its turn ends done, its last reply is posted and its tab
   closes. Ended any other way (its tab gone, an error, past 30 minutes) nothing is posted, since its
   last words may be a half-done turn or an error message, and the runner says why; what landed before
-  that run counts for the next. Its pane, when its run started and when the last run that posted
-  started are labels on the project's root (`keeper.block`, `keeper.at`, `keeper.posted`), so a
-  restarted runner follows it. Its run's start is written before its tab opens, so a start that
-  fails waits the hour too (five minutes when the board refused even that), never a try a second.
-  A keeper started in the last 15 seconds counts as writing though Rex doesn't list it yet, so two
-  quick `u`s start one.
+  that run counts for the next. A finished update whose transcript can't be read just then (a Rex
+  timeout) is read again by the next look, until the run is past its 30 minutes. Its pane and when
+  that opened, when its run started, how many runs in a row posted nothing and when the last run that
+  posted started are labels on the project's root (`keeper.block`, `keeper.opened`, `keeper.at`,
+  `keeper.failed`, `keeper.posted`), so a restarted runner follows it. Its run's start is written
+  before its tab opens, so a start that fails waits the hour too (five minutes when the board refused
+  even that), never a try a second. A keeper whose tab opened in the last 15 seconds counts as writing
+  though Rex doesn't list it yet, so two quick `u`s start one; counted from the tab opening, not the
+  run's start, since the start (the thread read, the wait for other tabs, the spawn) can take longer
+  than that (DEV-14132).
+- **When it keeps failing:** after 3 runs in a row that posted nothing (a broken profile, an agent
+  that errors), it no longer runs unasked on the same landings every hour: only once an issue lands
+  after its last run, or when Jacob presses `u`. An update posted clears the count (DEV-14132).
 - **The agents limit:** it doesn't count against a project's `agents`. It isn't an issue's agent, there
   is at most one per project and it runs a few minutes at most once an hour. DEV-13287 makes the limit
   count reviewers, not every agent, so that doesn't change it.

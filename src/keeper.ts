@@ -12,11 +12,14 @@
 //     old, so a busy stretch that never goes quiet still gets one (DEV-14988), and at most once every
 //     KEEPER_EVERY;
 //   - when Jacob asks (`u` on a project, `issue keeper <project>`), whenever no keeper is writing.
+// After KEEPER_TRIES runs in a row that posted nothing, it runs unasked again only once something lands
+// after the last of them (DEV-14132); Jacob's `u` still runs it.
 // It isn't an issue's agent, so it doesn't count against the project's `agents` limit.
 //
-// On the project's root: keeper.block (its pane, while it writes), keeper.at (when its last run
-// started: written before its tab opens, so a start that fails waits the hour too) and keeper.posted
-// (when the last run whose update was posted started: a run that posted nothing covers nothing).
+// On the project's root: keeper.block (its pane, while it writes) and keeper.opened (when that was
+// written), keeper.at (when its last run started: written before its tab opens, so a start that fails
+// waits the hour too), keeper.failed (how many runs in a row posted nothing) and keeper.posted (when
+// the last run whose update was posted started: a run that posted nothing covers nothing).
 // Pure: the rule, the facts and the brief; the runner acts on them.
 
 import {
@@ -44,6 +47,10 @@ export const KEEPER_MAX_WAIT = 3600_000
 export const KEEPER_EVERY = 3600_000
 /** How long a run may take before the runner gives up on it and closes its tab: a short turn. */
 export const KEEPER_LIMIT = 30 * 60_000
+/** How many runs in a row may end without an update before the keeper stops running unasked until
+ *  something new lands (DEV-14132): one that always fails (a broken profile, an agent that errors)
+ *  ran a real agent turn every hour for ever, since it never moved keeper.posted. */
+export const KEEPER_TRIES = 3
 
 /** What the keeper's last update covered up to: when the last run that posted one started (it was
  *  briefed then), else the project's latest reply (an update written by hand, before there was a
@@ -57,10 +64,12 @@ const after = (doneAt: string | null, since: string | null): doneAt is string =>
 /** Whether a project's keeper should run now, unasked: an issue of the project landed since its last
  *  update was posted, the last landing was KEEPER_QUIET ago (so a burst of landings gets one run) or
  *  the first one not yet covered KEEPER_MAX_WAIT ago (so a burst that never goes quiet gets one), its
- *  last run (or start that failed) was KEEPER_EVERY ago, and none is writing now. `doneAts`: its
- *  issues' done.at labels; `lastRun`: keeper.at; `posted`: keeper.posted. */
+ *  last run (or start that failed) was KEEPER_EVERY ago, none is writing now, and, after KEEPER_TRIES
+ *  runs in a row that posted nothing, something landed after the last of them. `doneAts`: its
+ *  issues' done.at labels; `lastRun`: keeper.at; `posted`: keeper.posted; `failed`: keeper.failed. */
 export function keeperDue(o: {
   doneAts: (string | null)[]
+  failed: number
   lastRun: string | null
   now: number
   posted: string | null
@@ -71,18 +80,25 @@ export function keeperDue(o: {
   const since = keeperSince(o.posted, o.updateAt)
   const landed = o.doneAts.filter((d) => after(d, since))
   if (!landed.length) return false
+  if (o.failed >= KEEPER_TRIES && !landed.some((d) => after(d, o.lastRun))) return false
   const times = landed.map((d) => Date.parse(d))
   if (o.now - Math.max(...times) < KEEPER_QUIET && o.now - Math.min(...times) < KEEPER_MAX_WAIT) return false
   return o.lastRun === null || o.now - Date.parse(o.lastRun) >= KEEPER_EVERY
 }
 
-/** Whether the keeper labelled on a project still writes: its pane is listed, or it started so lately
+/** Whether the keeper labelled on a project still writes: its pane is listed, or it opened so lately
  *  that Rex may not list it yet (the agents were listed before it opened), as a turn's pane missing
- *  that long isn't over yet (judge). */
-export function keeperWrites(block: string | null, at: string | null, listed: (block: string) => boolean, now = Date.now()): boolean {
+ *  that long isn't over yet (judge). `opened`: keeper.opened, when keeper.block was written; else
+ *  keeper.at, for a keeper started before there was keeper.opened. Counted from the run's start, a
+ *  start slower than the grace (the thread read, the wait for other tabs, the spawn) was called gone
+ *  as it opened (DEV-14132). */
+export function keeperWrites(block: string | null, opened: string | null, listed: (block: string) => boolean, now = Date.now()): boolean {
   if (!block) return false
-  return listed(block) || now - Date.parse(at ?? "") <= TURN_ENDS_AFTER_GONE
+  return listed(block) || now - Date.parse(opened ?? "") <= TURN_ENDS_AFTER_GONE
 }
+
+/** keeper.failed as a count: 0 when it's missing or broken. */
+export const keeperFailed = (label: string | null) => Math.max(0, Number.parseInt(label ?? "", 10) || 0)
 
 type Line = { key: string; title: string; at?: string }
 

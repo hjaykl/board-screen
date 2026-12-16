@@ -122,11 +122,15 @@ import {
   LOG_FIELD,
   LogField,
 } from "./overlays/log"
-import { MilestonePicker } from "./overlays/milestone"
+import {
+  overlayActions,
+  overlayOf,
+} from "./overlays/list"
 import {
   NEW_ISSUE,
   NewIssue,
 } from "./overlays/new"
+import type { Given } from "./overlays/overlay"
 import { Picker } from "./overlays/pick"
 import { SearchField } from "./overlays/search"
 import { NewTodo } from "./overlays/todo"
@@ -705,7 +709,16 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     const opened = (openUrl ?? openInBrowser)(url)
     setNote(opened ? { text: `opened ${url}${links.length > 1 ? ` (${at + 1} of ${links.length}: gx for the next)` : ""}` } : { text: `couldn't open ${url}`, bad: true })
   }
+  // What an overlay is drawn with and acts on, and the one that is open.
+  const given: Given = {
+    mpick,
+    projects,
+    setMode,
+    width,
+  }
+  const overlay = overlayOf(mode)
   const act: Record<Action, (key: KeyEvent) => void> = {
+    ...overlayActions(given),
     quit,
     // anywhere
     allIssues: () => setStack((s) => [...s.filter((v) => v.kind === "home"), { kind: "board", project: null, tab: "board" }]),
@@ -849,10 +862,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     blockerDown: () => setBlocking((x) => x && { ...x, at: Math.min(choices.length - 1, x.at + 1) }),
     blockerUp: () => setBlocking((x) => x && { ...x, at: Math.max(0, x.at - 1) }),
     closeBlockers: () => (setMode("normal"), setBlocking(null)),
-    milestoneDown: () => mpick.move(1),
-    milestoneUp: () => mpick.move(-1),
-    milestoneSet: () => void mpick.choose(),
-    closeMilestone: mpick.close,
     dropSearch: () => (setQuery(""), setMode("normal")),
     filterDown: () => filt.move(1),
     filterUp: () => filt.move(-1),
@@ -907,6 +916,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
 
   useEffect(() => {
     if (mode === "insert") (field.current?.focus(), msg.sync())
+    overlay?.focus?.(given)
     if (mode === "new") newField.current?.focus()
     if (mode === "log") logField.current?.focus()
     if (mode === "todo") todos.newField.current?.focus()
@@ -994,9 +1004,9 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   ) : null
   // The search field and the filter picker sit under the board, which shrinks to make room, so it
   // stays whole while they change it.
-  const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, filt.values(filt.field).length) : 0
+  const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, filt.values(filt.field).length) : (overlay?.boardLines?.(given) ?? 0)
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
-  const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" || mode === "linear" ? NEW_ISSUE : mode === "log" ? LOG_FIELD : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : mode === "milestone" ? 1 + mpick.choices.length : 0
+  const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" || mode === "linear" ? NEW_ISSUE : mode === "log" ? LOG_FIELD : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : (overlay?.homeLines?.(given) ?? 0)
   const bodyH = height - 1 - footerH - (head ? projectHeadLines(headRows) : 0) - (row ? 1 : 0) - overlayH
   // An issue's milestone as its thread's header shows it (DEV-13974): its name, or its slug marked
   // unknown when its project doesn't define it; a sub-issue's comes from its parent.
@@ -1106,9 +1116,9 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
             onSubmit={() => void toggleBlocker()}
           />
         ) : null}
-        {mode === "milestone" && mpick.issue && mpick.project ? <MilestonePicker issue={mpick.issue} project={projects.find((x) => x.slug === mpick.project)?.name ?? mpick.project} choices={mpick.choices} at={mpick.at} width={width} /> : null}
         {mode === "filter" ? <FilterPicker field={filt.field} values={filt.values(filt.field)} at={filt.at} width={width} /> : null}
         {mode === "search" ? <SearchField field={searchField} width={width} onQuery={() => setQuery(searchField.current?.plainText ?? "")} onSubmit={() => setMode("normal")} /> : null}
+        {overlay?.draw(given)}
         {footer}
       </box>
       {mode === "help" ? <Help scroll={helpScroll} /> : null}

@@ -1,6 +1,8 @@
 // Where Jacob is on the screen and what he is doing there: the types the App (src/ui/app.tsx) and
 // its views share.
 
+import type { OverlayMode } from "./overlays/list"
+
 // A board view has tabs, [ and ] switch them: the kanban, and the backlog as a plain list.
 export type Tab = "board" | "backlog"
 export const TABS: { tab: Tab; name: string }[] = [
@@ -10,10 +12,11 @@ export const TABS: { tab: Tab; name: string }[] = [
 
 export type BoardView = { kind: "board"; project: string | null; tab: Tab }
 export type View = { kind: "home" } | BoardView | { kind: "thread"; id: string }
-/** What the keys mean right now: moving (normal, first), typing a message (insert), or one of the
- *  overlays. One a line, in name order. */
+/** What the keys mean right now: moving (normal, first), typing a message (insert), a question on the
+ *  bottom line, Help, or one of the overlays, which are list.ts's. One a line, in name order. */
 export type Mode =
   | "normal"
+  | OverlayMode
   | "blockers"
   | "confirm"
   | "filter"
@@ -22,7 +25,6 @@ export type Mode =
   | "insert"
   | "linear"
   | "log"
-  | "milestone"
   | "new"
   | "pick"
   | "search"

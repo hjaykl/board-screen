@@ -1,9 +1,15 @@
 // Every key of the screen, in one table (DEV-10482): where it applies, the key, what it does, its
 // help text. The App's key handler dispatches from it, Help (help.tsx) and the bottom line's
 // hints are drawn from it, and `npm run tidy` writes docs/keys.md from it (test/keys.test.ts checks
-// that). They were three lists that had drifted apart; a key added here is in all of them.
+// that). They were three lists that had drifted apart; a key added here is in all of them. The rows of
+// an overlay in overlays/list.ts are in its own file, and join the table from there (DEV-15412).
 
 import { SCREEN_COMMANDS } from "../field"
+import {
+  type OverlayMode,
+  overlayOf,
+  OVERLAYS,
+} from "./overlays/list"
 import type {
   Mode,
   View,
@@ -27,7 +33,7 @@ export type ThreadAt = "review" | "working" | "planning" | "done" | "relation" |
 /** A bottom line of hints: one per view, and one per mode. */
 export type Line = "home" | "home.todo" | "board" | "backlog" | `thread.${ThreadAt}` | "changes" | Exclude<Mode, "normal" | "stopped">
 
-type Row = {
+export type Row = {
   /** The key as Help and docs/keys.md show it. */
   label: string
   /** What it does, as Help and docs/keys.md say it. */
@@ -44,6 +50,8 @@ type Row = {
   /** What it says in that line: short, the key first. Null leaves it out of that line. */
   hint?: string | ((c: { line: Line; split: boolean }) => string | null)
 }
+/** What a line of hints says, in order: a row's `id`, or words that name no key. */
+export type Hints = readonly (string | { say: string })[]
 type Section = {
   map: MapName
   /** Its heading in Help and docs/keys.md; without one it is shown only in its own line of hints. */
@@ -173,6 +181,7 @@ export const KEYS = [
     ],
   },
   // The overlays: each says its keys on the bottom line while it is open.
+  ...OVERLAYS.map(({ mode, by, rows }) => ({ map: mode, by, rows })),
   {
     map: "new",
     rows: [
@@ -228,16 +237,6 @@ export const KEYS = [
       { id: "blockers.choose", label: "↑ ↓", does: "choose", hint: "↑↓ choose", keys: { down: "blockerDown", "ctrl+n": "blockerDown", up: "blockerUp", "ctrl+p": "blockerUp" } },
       { id: "blockers.toggle", label: "enter", does: "add or remove", hint: "enter adds or removes" },
       { id: "blockers.done", label: "esc", does: "done", hint: "esc done", keys: { escape: "closeBlockers" } },
-    ],
-  },
-  {
-    // M: an issue's milestone (DEV-13974).
-    map: "milestone",
-    by: "name",
-    rows: [
-      { id: "milestone.choose", label: "j k", does: "choose", hint: "j/k choose", keys: { j: "milestoneDown", down: "milestoneDown", k: "milestoneUp", up: "milestoneUp" } },
-      { id: "milestone.set", label: "enter", does: "put it there", hint: "enter puts it there", keys: { return: "milestoneSet" } },
-      { id: "milestone.cancel", label: "esc", does: "cancel", hint: "esc cancel", keys: { escape: "closeMilestone" } },
     ],
   },
   {
@@ -298,7 +297,8 @@ export const KEYS = [
 ] as const satisfies readonly Section[]
 
 type RowOf<S> = S extends { rows: readonly (infer R)[] } ? R : never
-type ActionsOf<R> = R extends { keys: infer K } ? K[keyof K] : never
+/** The actions the keys of rows `R` are bound to. */
+export type ActionsOf<R> = R extends { keys: infer K } ? K[keyof K] : never
 /** Every action a key can be bound to: the App gives each one its code. */
 export type Action = ActionsOf<RowOf<(typeof KEYS)[number]>>
 
@@ -362,7 +362,8 @@ export function press(maps: readonly MapName[], key: KeyEvent, pending: string):
 // Each line's hints, in the order it shows them, not name order: a row's `id`, or words that name no
 // key. A line fits 80 columns and ends in `? keys` where `?` works, since Help lists every key at any
 // size (DEV-1255, DEV-10579, DEV-12017).
-const LINES: Record<Line, readonly (string | { say: string })[]> = {
+const LINES: Record<Line, Hints> = {
+  ...(Object.fromEntries(OVERLAYS.map((o) => [o.mode, o.hints])) as Record<OverlayMode, Hints>),
   home: ["home.move", "home.open", "approve", "diff", "board", "home.new", "help"],
   // On a to-do's row (DEV-160): it has no issue keys, and x finishes it.
   "home.todo": ["home.move", "todo.done", "home.open", "todo.new", "todo.all", "help", "quit"],
@@ -386,7 +387,6 @@ const LINES: Record<Line, readonly (string | { say: string })[]> = {
   linear: [{ say: "paste a link, or type ENG-482" }, "linear.import", "linear.cancel"],
   pick: ["pick.choose", "pick.assign", "pick.cancel"],
   blockers: [{ say: "type to search" }, "blockers.choose", "blockers.toggle", "blockers.done"],
-  milestone: ["milestone.choose", "milestone.set", "milestone.cancel"],
   search: [{ say: "type to search by number or title" }, "search.keep", "search.drop"],
   filter: ["filter.choose", "filter.field", "filter.all", "filter.done"],
   help: ["help.scroll", "help.close"],
@@ -424,7 +424,9 @@ export function hintLine(line: Line, split = false): string {
  *  selected row is a to-do. */
 export function hints(view: View, mode: Mode, split: boolean, focusThread: boolean, changes = false, at: ThreadAt = "other", todo = false): string {
   if (mode === "insert") return hintLine(changes ? "changes" : "insert")
-  if (mode === "new" || mode === "log" || mode === "pick" || mode === "blockers" || mode === "milestone" || mode === "search" || mode === "filter" || mode === "todo" || mode === "finish" || mode === "linear") return hintLine(mode)
+  const overlay = overlayOf(mode)
+  if (overlay) return hintLine(overlay.mode)
+  if (mode === "new" || mode === "log" || mode === "pick" || mode === "blockers" || mode === "search" || mode === "filter" || mode === "todo" || mode === "finish" || mode === "linear") return hintLine(mode)
   if (view.kind === "home") return hintLine(todo ? "home.todo" : "home")
   if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)

@@ -555,6 +555,14 @@ test("with pull requests on, a repo that isn't there is refused, not checked in 
   expect(b.posted.at(-1)?.labels).toMatchObject({ kind: "repo-missing" })
 })
 
+test("with pull requests on, a repo that isn't there takes off a review.due it waited with (DEV-13870)", async () => {
+  const b = board({ repo: "gone", review: "agent", "review.due": "2026-12-01T10:00:00.000Z" }, { prs: "on" })
+  const r = new Runner(b, CONFIG(repo))
+  await expect(r.approve(b.issue("1"), repo)).rejects.toThrow("the config has no repo `gone`")
+  expect(b.labels("1")).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(b.labels("1")["review.due"]).toBeUndefined()
+})
+
 test("a fresh approval of work that names the board starts its count again", async () => {
   commit(wt, "c", "// DEV-31\n", "Retry the fetch")
   const b = board({ approved: "jacob", "approved.at": "2026-12-15T09:00:00.000Z", "approved.fails": "3", "approved.drop": "[\"7\"]" }, { prs: "on" })

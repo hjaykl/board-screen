@@ -163,7 +163,7 @@ export async function toPr(c: Ctx, issue: Issue, why: string, by: Approver, drop
     return pushToPr(c, issue, by, off)
   }
   const repo = c.repoOf(issue)
-  await c.refuseNoRepo(issue, "merge", yourReview(), off)
+  await c.refuseNoRepo(issue, "merge", yourReview(), [REVIEW_DUE, ...off]) // his review: one that waited for room doesn't (DEV-13870)
   const worker = c.blockOf(issue)
   const running = !!worker && c.rows.has(worker)
   // Mid-turn: asked once that turn is over (finished, landWaiting). Jacob's own `a` keeps its

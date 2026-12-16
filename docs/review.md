@@ -106,7 +106,8 @@ not, closes its new tab when the issue left review while it opened (DEV-13867, `
 `src/review.ts`): Jacob's `x` or a move to In Progress puts it back with its worker, not In Review. An
 `R` may start from In Progress, so the test is a status that is neither the one the start saw nor In
 Review: a hand-off meanwhile is still its review. Leaving review any other way (a move, a landing, Jacob's `x`)
-takes `review.due` off, so a later wait starts at the back; a move out of review takes the waiting review's `review=agent` and `review.asked` with it, since no reviewer is behind them. A landing takes `review.due` off when it starts, however it ends.
+takes `review.due` off, so a later wait starts at the back; a move out of review takes the waiting review's `review=agent` and `review.asked` with it, since no reviewer is behind them. A landing takes `review.due` off when it starts, however it ends, and a refusal for a missing repo does too; one a restart cut
+off is Jacob's review again (`review=you`, no `review.due`), unless a reviewer is at work on it (DEV-13870).
 
 Findings that can't reach the worker (its tab is gone), and a reviewer that can't start, leave it
 with Jacob too. Moving the issue to done closes a reviewer still at work.

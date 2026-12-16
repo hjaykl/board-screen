@@ -87,6 +87,7 @@ import {
   PUSH,
   REBASE_LABELS,
   REVIEW,
+  REVIEW_BLOCK,
   REVIEW_BY,
   REVIEW_DUE,
   REVIEW_FIX,
@@ -137,7 +138,9 @@ export async function landWaiting(c: Ctx, issue: Issue) {
 }
 
 /** A landing interrupted by a restart leaves its label behind: it goes, and the issue is Jacob's
- *  again (approve again). */
+ *  again (approve again). A review that waited for room when he approved (review=agent, and
+ *  review.due unless startLanding took it off) is his too, with no reviewer at work: left as it was,
+ *  the issue would sit out of Needs you, or the old review would start (DEV-13870). */
 export function unstick(c: Ctx) {
   for (const issue of c.store.issues()) {
     const key = `cut-off:${issue.id}:${c.store.labelOf(issue.id, MERGE_AT)}`
@@ -149,6 +152,8 @@ export function unstick(c: Ctx) {
     // would sit unpushed, out of Needs you. Its thread says so; `a` pushes it, or finds it pushed.
     const state = c.store.labelOf(issue.id, PR_STATE)
     const fix = c.store.labelOf(issue.id, PR) !== null && (state === "draft" || state === "ready")
+    const reviewer = c.store.labelOf(issue.id, REVIEW_BLOCK) !== null || c.reviewStarts.has(issue.id)
+    const waited = !reviewer && (c.store.labelOf(issue.id, REVIEW) === "agent" || c.store.labelOf(issue.id, REVIEW_DUE) !== null)
     const said = fix ? c.note(issue, `**The push of its fix to PR #${prList(c.store.labelOf(issue.id, PR))[0]} was cut off** (the runner stopped, or it failed partway), so it's in your review: \`a\` pushes it (or, if it was pushed already, gives it back to its PR).`, { [AUTHOR]: "runner" }, key) : Promise.resolve(true)
     void said
       .then(() => c.store.label(
@@ -156,12 +161,13 @@ export function unstick(c: Ctx) {
         {
           ...waitsForYou(),
           ...back.set,
-          ...(fix ? yourReview() : {}),
+          ...(fix || waited ? yourReview() : {}),
         },
         [
           MERGE,
           MERGE_AT,
           REVIEW_BY,
+          ...(waited ? [REVIEW_DUE] : []),
           REVIEW_SKIP,
           ...APPROVED_LABELS,
           ...back.unset,

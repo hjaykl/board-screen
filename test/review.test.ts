@@ -1101,6 +1101,38 @@ test("a landing that fails for Jacob to sort out takes the old review.due off", 
   expect(s.store.dev9["review.due"]).toBeUndefined()
 })
 
+test("a landing a restart cut off, approved while its review waited for room, is his review, and that review doesn't start (DEV-13870)", async () => {
+  const { Runner } = await import("../src/runner")
+  const { hisReview } = await import("../src/model")
+  for (const due of [{ "review.due": "2026-12-01T10:00:00.000Z" }, {}]) {
+    const s = setup()
+    const deps = waitingWithRoom(s)
+    s.store.relabel("11", { status: "backlog" })
+    // as a runner stopped mid-landing leaves it: startLanding took review.due off, an older one didn't
+    s.store.relabel("9", { "review.due": undefined, ...due, merge: "running", "merge.at": "2026-12-16T10:00:00.000Z", approved: "jacob", "approved.at": "2026-12-16T10:00:00.000Z" })
+    const runner = new Runner(s.store, s.config, s.dir, undefined, deps)
+    await runner.tick()
+    await until(() => !s.store.dev9.merge)
+    await runner.tick()
+    await runner.started()
+    expect(s.store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you" })
+    expect(s.store.dev9["review.due"]).toBeUndefined()
+    expect(hisReview(s.store.issue("9"))).toBe(true)
+    expect(calls.spawn.filter((o) => o.label === "DEV-9 review")).toEqual([])
+  }
+})
+
+test("a landing a restart cut off while its reviewer is at work leaves that review alone", async () => {
+  const { Runner } = await import("../src/runner")
+  const s = setup()
+  s.store.relabel("9", { status: "review", review: "agent", "review.block": "block:rev", "review.at": new Date().toISOString(), merge: "running", "merge.at": "2026-12-16T10:00:00.000Z" })
+  rows = [{ block_id: "block:rev", session_id: "s", state: "working", agent: "pi" }]
+  const runner = new Runner(s.store, s.config, s.dir, undefined, rex)
+  await runner.tick()
+  await until(() => !s.store.dev9.merge)
+  expect(s.store.dev9).toMatchObject({ status: "review", review: "agent", "review.block": "block:rev" })
+})
+
 test("a hand-off while R's review waits for room keeps that review, Jacob's, even with every stage off", async () => {
   const { Runner } = await import("../src/runner")
   const { enqueue } = await import("../src/requests")

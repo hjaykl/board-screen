@@ -62,6 +62,15 @@ function branch(): string {
   return b && b !== "HEAD" ? b : basename(process.cwd())
 }
 
+/** Passes a signal to the command's whole process group (DEV-13679): the command is usually the `sh
+ *  -c` of a package.json script, and signalling only that left `bun test` under it running, uncounted,
+ *  once the slot was given back. */
+function signalGroup(pid: number, sig: NodeJS.Signals) {
+  try {
+    process.kill(-pid, sig)
+  } catch {} // already gone: its exit is on its way
+}
+
 let release = () => {}
 process.on("exit", () => release())
 let child: ReturnType<typeof spawn> | null = null
@@ -69,7 +78,7 @@ let stopped = false
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.on(sig, () => {
     stopped = true
-    if (child) return void child.kill(sig) // its exit ends this one, with the slot given back
+    if (child?.pid) return void signalGroup(child.pid, sig) // its exit ends this one, with the slot given back
     release()
     process.exit(128 + constants.signals[sig])
   })
@@ -136,7 +145,9 @@ async function remember(code: number) {
   }
 }
 
-child = spawn(args[0]!, args.slice(1), { stdio: "inherit", env: { ...process.env, TEST_SLOT_HELD: "1" } })
+// Its own process group, so that a stop reaches everything under it (signalGroup). Ctrl-C in the
+// terminal then reaches this process alone, which passes it on.
+child = spawn(args[0]!, args.slice(1), { stdio: "inherit", detached: true, env: { ...process.env, TEST_SLOT_HELD: "1" } })
 child.on("error", (err) => {
   console.error(`test-slot: couldn't run ${args[0]}: ${err.message}`)
   process.exit(127)

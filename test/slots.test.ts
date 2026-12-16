@@ -6,9 +6,11 @@ import {
   test,
 } from "bun:test"
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -134,6 +136,36 @@ test("bin/test-slot waits for a slot, then runs the command with its output and 
   expect(await new Response(p.stdout).text()).toBe("out 1\n")
   expect(await text()).toBe("err\n")
   expect(readdirSync(dir).filter((f) => !f.startsWith("."))).toEqual([]) // its slot is given back
+})
+
+/** Whether a process is still running, waiting (up to 10 s) for one that is stopping. */
+async function stillRuns(pid: number): Promise<boolean> {
+  for (let i = 0; i < 200; i++) {
+    try {
+      process.kill(pid, 0)
+    } catch {
+      return false
+    }
+    await Bun.sleep(50)
+  }
+  return true
+}
+
+// DEV-13679: the command is usually an `sh -c`, and the tests run under it.
+test("bin/test-slot stopped passes the stop to everything under its command, not only the command", async () => {
+  const state = fresh()
+  mkdirSync(state, { recursive: true })
+  writeFileSync(join(state, "config.json"), JSON.stringify({ testSlots: 1 }))
+  const pidFile = join(state, "under.pid")
+  const p = slotRun(["sh", "-c", `sleep 30 & echo $! > ${pidFile}; wait`], state)
+  while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8").trim()) await Bun.sleep(20)
+  const under = Number(readFileSync(pidFile, "utf8"))
+  p.kill("SIGTERM")
+  expect(await p.exited).toBe(128 + 15)
+  const runs = await stillRuns(under)
+  if (runs) process.kill(under, "SIGKILL")
+  expect(runs).toBe(false)
+  expect(readdirSync(join(state, "test-slots")).filter((f) => !f.startsWith("."))).toEqual([]) // and its slot is given back
 })
 
 test("bin/test-slot inside a run that holds a slot runs at once", async () => {

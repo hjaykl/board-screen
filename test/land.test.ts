@@ -146,12 +146,40 @@ test("tests stopped at their timeout land nothing, even when they exit 0 on the 
   expect(git(repo, "rev-parse", "main")).toBe(main)
 })
 
-// The timeout stops the shell, but a test process under it keeps the output pipes open: the landing
-// must not wait for it (review 4 of DEV-14204, when the timeout stopped closing them).
-test("tests stopped at their timeout land nothing while a process under them still runs", async () => {
+/** Whether a process is still running, waiting (up to 10 s) for one that is stopping. */
+async function stillRuns(pid: number): Promise<boolean> {
+  for (let i = 0; i < 200; i++) {
+    try {
+      process.kill(pid, 0)
+    } catch {
+      return false
+    }
+    await Bun.sleep(50)
+  }
+  return true
+}
+
+// The timeout stopped only the shell, and the tests under it ran on after the slot was given back
+// (DEV-13679): it stops the command's whole process group.
+test("tests stopped at their timeout are stopped with every process under them", async () => {
   const main = git(repo, "rev-parse", "main")
   const pid = join(tmp, `sleep-${n}.pid`)
   const e = await land({ root, repo, branch: "issue-1", push: false, test: `sleep 20 & echo $! > ${pid}; wait`, testTimeout: 500 }).catch((e) => e)
+  const sleeper = Number(readFileSync(pid, "utf8"))
+  const runs = await stillRuns(sleeper)
+  if (runs) process.kill(sleeper, "SIGKILL")
+  expect(e.step).toBe("tests")
+  expect(e.output).toContain("stopped after")
+  expect(runs).toBe(false)
+  expect(git(repo, "rev-parse", "main")).toBe(main)
+})
+
+// A test process that ignores the stop keeps the output pipes open: the landing must not wait for it
+// (review 4 of DEV-14204, when the timeout stopped closing them).
+test("tests stopped at their timeout land nothing while a process under them ignores the stop", async () => {
+  const main = git(repo, "rev-parse", "main")
+  const pid = join(tmp, `sleep-${n}.pid`)
+  const e = await land({ root, repo, branch: "issue-1", push: false, test: `(trap '' TERM; exec sleep 20) & echo $! > ${pid}; wait`, testTimeout: 500 }).catch((e) => e)
   const sleeper = Number(readFileSync(pid, "utf8"))
   let alive = true
   try {

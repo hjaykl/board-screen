@@ -4,7 +4,10 @@
 // team's repo, only once the leak check passes, DEV-12806). If any step fails nothing lands: main and origin stay as they were, and the error says which step and why.
 // Plain git, like src/worktrees.ts; nothing here knows about the board or Rex.
 
-import { execFile } from "node:child_process"
+import {
+  execFile,
+  spawn,
+} from "node:child_process"
 import {
   existsSync,
   readFileSync,
@@ -81,29 +84,66 @@ type Run = { code: number; out: string; overflow?: boolean }
  *  pre-push…) with this environment, and with a committed core.hooksPath they come from the branch
  *  (DEV-11013). A run stopped at its timeout has failed whatever its exit code: a command that
  *  exits 0 on SIGTERM (turbo did, DEV-14204) would otherwise land untested work. The timeout closes
- *  the output pipes as well as stopping the command, as execFile's own did: the processes under it
+ *  the output pipes as well as stopping the command, as execFile's timeout did: the processes under it
  *  (the tests themselves) hold them open, and a hung one would hold the landing, its slot and the
- *  landings behind it for as long as it hangs. */
+ *  landings behind it for as long as it hangs. The command starts in a process group of its own, and
+ *  the timeout stops the whole group (DEV-13679): stopping only the `sh -c` of a test command left
+ *  `bun test` under it running after its slot had been given back. Being its own group, it no longer
+ *  gets the runner's Ctrl-C from the tab, so a runner that exits stops the groups still running. */
 function run(cmd: string, args: string[], cwd: string, o: { timeout?: number; env?: NodeJS.ProcessEnv } = {}): Promise<Run> {
   const timeout = o.timeout ?? 60000
   return new Promise((resolve) => {
+    // spawn, not execFile: Bun's execFile doesn't start a group of its own for `detached`.
+    const child = spawn(cmd, args, { cwd, env: o.env ?? withoutBoard(process.env), detached: true, stdio: ["ignore", "pipe", "pipe"] })
+    const group = child.pid ?? 0
+    if (group) groups.add(group)
     let late = false
-    const child = execFile(cmd, args, { cwd, maxBuffer: MAX_OUTPUT, env: o.env ?? withoutBoard(process.env) }, (err, stdout, stderr) => {
+    let overflow = false
+    let done = false
+    const out = { stdout: [] as Buffer[], stderr: [] as Buffer[] }
+    const size = { stdout: 0, stderr: 0 }
+    for (const name of ["stdout", "stderr"] as const) {
+      child[name].on("data", (chunk: Buffer) => {
+        size[name] += chunk.length
+        if (size[name] > MAX_OUTPUT && !overflow) {
+          overflow = true
+          stopGroup(group)
+        }
+        if (!overflow) out[name].push(chunk)
+      })
+    }
+    const finish = (r: Run) => {
+      if (done) return
+      done = true
       clearTimeout(timer)
-      const out = `${stdout}${stderr ? (stdout ? "\n" : "") + stderr : ""}`.trim()
-      const e = err as (NodeJS.ErrnoException & { code?: number | string }) | null
-      if (e?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ code: 1, out: stderr.trim(), overflow: true })
-      if (late) return resolve({ code: typeof e?.code === "number" && e.code !== 0 ? e.code : 1, out: `${out}\n(stopped after ${Math.round(timeout / 1000)}s)`.trim() })
-      if (!e) return resolve({ code: 0, out })
-      resolve({ code: typeof e.code === "number" ? e.code : 1, out: out || e.message })
+      groups.delete(group)
+      resolve(r)
+    }
+    child.on("error", (err) => finish({ code: 1, out: err.message }))
+    child.on("close", (code) => {
+      const stdout = Buffer.concat(out.stdout).toString()
+      const stderr = Buffer.concat(out.stderr).toString()
+      const text = `${stdout}${stderr ? (stdout ? "\n" : "") + stderr : ""}`.trim()
+      if (overflow) return finish({ code: 1, out: stderr.trim(), overflow: true })
+      if (late) return finish({ code: code ? code : 1, out: `${text}\n(stopped after ${Math.round(timeout / 1000)}s)`.trim() })
+      finish({ code: code ?? 1, out: text || (code === 0 ? "" : `Command failed: ${[cmd, ...args].join(" ")}`) })
     })
     const timer = setTimeout(() => {
       late = true
-      child.stdout?.destroy()
-      child.stderr?.destroy()
-      child.kill("SIGTERM")
+      child.stdout.destroy()
+      child.stderr.destroy()
+      stopGroup(group)
     }, timeout)
   })
+}
+/** The process groups of the commands running now, stopped if the runner exits while they run. */
+const groups = new Set<number>()
+process.on("exit", () => groups.forEach(stopGroup))
+function stopGroup(pid: number) {
+  if (!pid) return
+  try {
+    process.kill(-pid, "SIGTERM")
+  } catch {} // already gone
 }
 const git = (cwd: string, ...args: string[]) => run("git", args, cwd)
 async function must(step: Step, why: string, p: Promise<Run>): Promise<string> {

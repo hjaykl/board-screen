@@ -109,6 +109,11 @@ run queues without being told; `bun test test/x.test.ts` alone doesn't. The slot
 state folder's `test-slots/`, so every checkout and worktree shares them. A run whose process is gone
 (killed, crashed) loses its slot to the next one to look, so nothing waits for ever.
 
+A slot counts everything its run starts, so a run that is stopped stops all of it (DEV-13679): the
+command starts in a process group of its own, and a stop (`bin/test-slot` sent INT, TERM or HUP, or the
+landing's tests at their timeout) goes to the whole group, not only the `sh -c` of a package.json
+script, which would leave `bun test` under it running after the slot was given back.
+
 A run that has to wait says so once, on stderr, with who holds the slots: the branch each run is on,
 or `landing`:
 

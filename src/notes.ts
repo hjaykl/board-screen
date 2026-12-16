@@ -122,38 +122,70 @@ export type NotLandedNote = {
   stands?: boolean
 }
 
-/** What the worker is told when Jacob's approval didn't land because of its branch. The note names
- *  what to change. */
-export function notLandedForWorker({ branch, cli, error: e, key, light = false, onto, pr = true, priv = null, retry = false, stands = false }: NotLandedNote): string {
-  const leak = e.step === "leak"
-  const fix =
-    e.step === "rebase"
-      ? `Rebase your branch onto ${onto} yourself (\`git rebase ${onto}\`), resolve the conflicts, and check the tests still pass.`
-      : e.step === "tests"
-        ? `Your branch is now rebased onto ${onto} (the rebase worked), and the tests fail there. Fix them on ${branch}.`
-        : leak
-          ? `Take the board out of each, in the commit that brought it: every commit on ${branch} is pushed, so a commit on top that removes it isn't enough. Fix each line or file name in the commit that added it (\`git commit --fixup <commit>\`, then \`GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash ${onto}\`), reword the messages, or squash the branch into commits with clean messages, until no commit's message, line or file name names the board, its keys, its name or its links.`
-          : "Commit (or drop) your uncommitted changes."
+/** What the worker is told when Jacob's approval didn't land because of its branch: a paragraph a
+ *  function, in the order it reads them, the empty ones left out. */
+export function notLandedForWorker({ light = false, pr = true, priv = null, retry = false, stands = false, ...rest }: NotLandedNote): string {
+  const o: NotLandedFacts = { ...rest, light, pr, priv, retry, stands }
   return [
-    pr
-      ? `Jacob approved your work on ${key}, but it can't go to a pull request: ${e.message}. Nothing was pushed.`
-      : leak
-        ? `Jacob approved your work on ${key}, but it can't be pushed to the team's ${onto}: ${e.message}. Nothing was pushed.`
-        : `${mergeErrorStart(key)} ${e.message}. Nothing landed on ${onto}.`,
-    e.output ? `${leak ? "What names it:" : "The output:"}\n\n${tail(e.output)}` : "",
-    fix,
-    priv ? privateRule(priv.keys, priv.linear) : "",
-    light
-      ? `Hand off only the rebase, with no new work: keep the approved commits (no commit added, dropped, moved or squashed), resolve the conflicts, and change beyond them only what ${onto}'s changes make necessary (a name, a call, a test expectation), in the commit it belongs to, saying each in your hand-off. Then the reviewer reads only what differs from the approved commits, and when the patches come out the same as approved it lands with no review at all; more than a rebase needs (over ${EDIT_LINES} lines or ${EDIT_FILES} files beyond the conflicts) gets a full review again.`
-      : "",
-    // DEV-14988: a failure from outside the code (the machine, a flaky test) has nothing to fix.
-    retry
-      ? `If the failure came from outside the code (the machine running out of processes, say, or a flaky test) and the tests pass now with nothing changed, leave ${branch} as it is (no commit, no rebase, nothing uncommitted) and end your turn saying so, without \`${cli} ready\`: the runner lands it again by itself. That's once: if the tests fail again on the same commit, fix it and hand off.`
-      : "",
-    `${retry ? "Otherwise, commit" : "Then commit"} and hand off again with \`${cli} ready "what you changed"\`: ${light ? `the reviewer reads what the rebase changed, and when it passes it merges${stands ? " (Jacob's approval stands)" : ""}.` : stands ? `the reviewer reads the fix, and when it passes it ${pr ? "goes on to its pull request" : "merges"} (Jacob's approval stands). Change only what the fix needs.` : "it goes through review again."}`,
+    whatHappened(o),
+    whatItSaid(o),
+    howToFix(o),
+    teamsRule(o),
+    onlyTheRebase(o),
+    nothingToFix(o),
+    handOffAgain(o),
   ]
     .filter(Boolean)
     .join("\n\n")
+}
+
+/** NotLandedNote with what it left out filled in, for its paragraphs. */
+type NotLandedFacts = Required<NotLandedNote>
+
+function whatHappened({ error, key, onto, pr }: NotLandedFacts): string {
+  if (pr) return `Jacob approved your work on ${key}, but it can't go to a pull request: ${error.message}. Nothing was pushed.`
+  if (error.step === "leak") return `Jacob approved your work on ${key}, but it can't be pushed to the team's ${onto}: ${error.message}. Nothing was pushed.`
+  return `${mergeErrorStart(key)} ${error.message}. Nothing landed on ${onto}.`
+}
+
+function whatItSaid({ error }: NotLandedFacts): string {
+  if (!error.output) return ""
+  return `${error.step === "leak" ? "What names it:" : "The output:"}\n\n${tail(error.output)}`
+}
+
+/** What to change, by the step it stopped at. */
+function howToFix({ branch, error, onto }: NotLandedFacts): string {
+  if (error.step === "rebase") return `Rebase your branch onto ${onto} yourself (\`git rebase ${onto}\`), resolve the conflicts, and check the tests still pass.`
+  if (error.step === "tests") return `Your branch is now rebased onto ${onto} (the rebase worked), and the tests fail there. Fix them on ${branch}.`
+  if (error.step === "leak")
+    return `Take the board out of each, in the commit that brought it: every commit on ${branch} is pushed, so a commit on top that removes it isn't enough. Fix each line or file name in the commit that added it (\`git commit --fixup <commit>\`, then \`GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash ${onto}\`), reword the messages, or squash the branch into commits with clean messages, until no commit's message, line or file name names the board, its keys, its name or its links.`
+  return "Commit (or drop) your uncommitted changes."
+}
+
+function teamsRule({ priv }: NotLandedFacts): string {
+  return priv ? privateRule(priv.keys, priv.linear) : ""
+}
+
+/** For a lighter review of the rebase alone (DEV-14231, DEV-15075). */
+function onlyTheRebase({ light, onto }: NotLandedFacts): string {
+  if (!light) return ""
+  return `Hand off only the rebase, with no new work: keep the approved commits (no commit added, dropped, moved or squashed), resolve the conflicts, and change beyond them only what ${onto}'s changes make necessary (a name, a call, a test expectation), in the commit it belongs to, saying each in your hand-off. Then the reviewer reads only what differs from the approved commits, and when the patches come out the same as approved it lands with no review at all; more than a rebase needs (over ${EDIT_LINES} lines or ${EDIT_FILES} files beyond the conflicts) gets a full review again.`
+}
+
+/** DEV-14988: a failure from outside the code (the machine, a flaky test) has nothing to fix. */
+function nothingToFix({ branch, cli, retry }: NotLandedFacts): string {
+  if (!retry) return ""
+  return `If the failure came from outside the code (the machine running out of processes, say, or a flaky test) and the tests pass now with nothing changed, leave ${branch} as it is (no commit, no rebase, nothing uncommitted) and end your turn saying so, without \`${cli} ready\`: the runner lands it again by itself. That's once: if the tests fail again on the same commit, fix it and hand off.`
+}
+
+/** The command that hands it off, and what follows. */
+function handOffAgain({ cli, light, pr, retry, stands }: NotLandedFacts): string {
+  const then = light
+    ? `the reviewer reads what the rebase changed, and when it passes it merges${stands ? " (Jacob's approval stands)" : ""}.`
+    : stands
+      ? `the reviewer reads the fix, and when it passes it ${pr ? "goes on to its pull request" : "merges"} (Jacob's approval stands). Change only what the fix needs.`
+      : "it goes through review again."
+  return `${retry ? "Otherwise, commit" : "Then commit"} and hand off again with \`${cli} ready "what you changed"\`: ${then}`
 }
 
 // ---- a pull request (DEV-12682), with pull requests on

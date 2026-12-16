@@ -670,8 +670,10 @@ answers there, and nothing acts on them without his go, requested changes includ
   approval with nothing written aren't a teammate's say: `pr.seen.*` move past them quietly.
 - **When.** A review at once (one submission, its say complete); loose comments once the newest has
   had five minutes with no other, so a burst is one view. Feedback that comes while the worker is at
-  work (a turn open, a landing), while the PR is a draft, or while a view waits for him, waits too,
-  unseen, until the issue is back at `◇ PR #14`.
+  work (a turn open, a landing, an update or a push to its PR), while the PR is a draft, or while a
+  view waits for him, waits too, unseen, until the issue is back at `◇ PR #14`. Failing checks and
+  conflicts aren't feedback: while a view waits for him they go to the worker as before, and the view
+  is his again once the fix is back with its PR.
 - **The worker's view.** It is asked, in a turn of its own (`pr.view`), only for its view: what it
   would change, what it would push back on, and why, headed **Would change** and **Would push back
   on**, a bullet a point. It is told not to edit, commit, push, hand off, or reply, resolve or react on
@@ -695,8 +697,8 @@ answers there, and nothing acts on them without his go, requested changes includ
 - **His keys there** (bottom line `x make changes · a no changes · i write to ask · gx open PR`):
   **`x`** opens the message field with `Make the changes you proposed.`, to send or edit; sending is
   his go, as `x` in his review: back to In Progress with the worker, then a hand-off and the reviewer
-  as for any change (pushing the fix to the same PR is DEV-12697's: until it lands, the approved fix
-  comes back to his review saying so). **Writing** asks the worker more and leaves it his. **`a`**
+  as for any change, and the approved fix is pushed to the same PR ([Checks, conflicts and
+  fixes](#checks-conflicts-and-fixes)). **Writing** asks the worker more and leaves it his. **`a`**
   means no changes: the event `◇ no changes: PR #14 is the team's again`, and it's `◇ PR #14` again.
   Moving the issue out of review, or its worker starting on its own (his words typed in its tab: back
   to In Progress, as in his review), ends the wait the same way as `x`.

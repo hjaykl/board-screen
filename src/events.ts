@@ -113,7 +113,8 @@ const LINES: Record<string, (r: Reply, l: Record<string, string>) => Line> = {
    *  what became of it (DEV-12726).
    *  DEV-12697: event=checks|failed, pr, url, why: its checks failed (sent to its agent), or it couldn't
    *  be updated or a fix pushed; event=updated, pr, url, into, scope=rebase|merge: its branch brought up
-   *  to date with its base and pushed; event=pushed, pr, url, commits: a fix pushed to it; event=theirs,
+   *  to date with its base and pushed; event=pushed, pr, url, commits: a fix pushed to it; event=back, pr,
+   *  url: a fix or Jacob's `a` with nothing new to push, back with its PR (review 1); event=theirs,
    *  pr, url, by: someone else pushed to its branch. */
   [KINDS.pr]: (r, l) => {
     const pr = `PR #${l[PR] ?? "?"}`
@@ -126,6 +127,7 @@ const LINES: Record<string, (r: Reply, l: Record<string, string>) => Line> = {
       const n = Number(l[COMMITS]) || 0
       return ev("◇", `fix pushed to ${pr} · ${n} commit${n === 1 ? "" : "s"}`, "handOff", fold)
     }
+    if (l[PR_EVENT] === "back") return ev("◇", `back with ${pr}: nothing new to push`, "info", fold)
     if (l[PR_EVENT] === "theirs") return ev("●", `${l[BY] ?? "someone"} pushed to ${pr}: its agent has it`, "warn", fold)
     if (l[PR_EVENT] === "ready") return ev("◇", `${pr} marked ready for review${by}: the team's`, "info", fold)
     if (l[PR_EVENT] === "draft") return ev("●", `${pr} is a draft again${l[BY] ? ` (${l[BY]})` : ""}: yours`, "warn", fold)

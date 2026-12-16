@@ -70,6 +70,7 @@ import {
   prListLabel,
 } from "../pr-link"
 import {
+  backToPr,
   pushLeased,
   pushToPr,
 } from "./pr-fix"
@@ -130,7 +131,8 @@ const byLabel = (by: Approver) => (typeof by === "object" ? "jacob" : by)
  *  commits are checked for the board (a leak there is the worker's, before it is asked for
  *  anything), then its worker writes the PR's description. With no worker running, nobody can write
  *  it: that's Jacob's. With its PR open already, it's a fix for that PR, pushed to it (DEV-12697,
- *  src/runner/pr-fix.ts); his own `a` with nothing new to push is refused.
+ *  src/runner/pr-fix.ts); his own `a` with nothing new to push gives it back to its PR (backToPr),
+ *  and is refused when its PR has it already.
  *  `off`: labels closed in the same write as whatever comes next (landWaiting's ended turn: then it
  *  isn't mid-turn), so a runner stopped before that write finds the turn still open and does it all
  *  again. */
@@ -150,9 +152,14 @@ export async function toPr(c: Ctx, issue: Issue, why: string, by: Approver, drop
   const open = c.store.labelOf(issue.id, PR)
   const branch = c.store.labelOf(issue.id, BRANCH)
   if (open && (c.store.labelOf(issue.id, PR_STATE) === "draft" || c.store.labelOf(issue.id, PR_STATE) === "ready")) {
-    // His `a` with nothing new for the PR isn't a fix to push (marking a draft ready is DEV-12700's).
+    // His `a` with nothing new for the PR: in his review (a failure that was his, its checks failing
+    // too often), it gives it back to its PR, which tries again; at review=pr already, there is nothing
+    // to do (marking a draft ready is DEV-12700's).
     const tip = branch ? await worktrees.tip(c.repoOf(issue), branch).catch(() => null) : null
-    if (by === "you" && tip === c.store.labelOf(issue.id, PR_HEAD)) throw new Error(`its PR #${open} is open already, with nothing new to push`)
+    if (by === "you" && tip === c.store.labelOf(issue.id, PR_HEAD)) {
+      if (c.store.labelOf(issue.id, REVIEW) === "pr") throw new Error(`its PR #${open} is open already, with nothing new to push`)
+      return backToPr(c, issue, off)
+    }
     return pushToPr(c, issue, by, off)
   }
   const repo = c.repoOf(issue)

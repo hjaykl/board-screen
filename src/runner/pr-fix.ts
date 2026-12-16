@@ -5,8 +5,8 @@
 // - Its checks failed on its head (required ones; all, in a repo with none): to the worker as a failed
 //   landing is (landing.ts, notLanded), the failing checks' names and the tails of their logs, Jacob's
 //   approval standing. Once per head commit: pr.ci, written with the issue's move to In Progress.
-// - It conflicts with its base, or is behind a base that must be up to date: its branch is brought up
-//   to date in the worktree the project's way (pr.update: rebase, or merge), in the background, one
+// - It conflicts with its base, or is behind a base that must be up to date, its worker not in a turn:
+//   its branch is brought up to date in the worktree the project's way (pr.update: rebase, or merge), in the background, one
 //   at a time per repo with landings. Clean, the tests and the leak check run and it's pushed with the
 //   lease; conflicting (or tests failing, or a leak), to the worker as a conflicted landing.
 // - Someone else pushed to its branch: never pushed over. Once its worker is idle their commits are
@@ -18,8 +18,11 @@
 //
 // Restart safety: what it must not do twice is on the board. A failure sent is pr.ci (and a keyed
 // note); a push is pr.push then pr.head (pushLeased), and a push a stop kept from its pr.head is taken
-// as the runner's own (prDue's `ours`); an update needs no other record, since the next read finds the
-// conflict again; a fix's push runs under merge=running, so one cut off is Jacob's to approve again.
+// as the runner's own (prDue's `ours`); someone else's push is believed only when origin agrees, since
+// a read can be from before the runner's own (review 1); an update writes pr.updating (the PR's head)
+// before it moves the branch, so one a stop cut off, rebased here but never pushed, is undone and done
+// afresh; a fix's push runs under merge=running, so one cut off is Jacob's to approve again, and his
+// `a` with nothing new gives the issue back to its PR (backToPr).
 
 import { approvedLabels } from "../approval"
 import type {
@@ -33,6 +36,7 @@ import {
   leakCheck,
   pushBranch,
   remoteHead,
+  undoUpdate,
   updatePr,
 } from "../land"
 import type { Issue } from "../model"
@@ -96,6 +100,7 @@ import {
   PR_PUSH,
   PR_THEIRS,
   PR_UPDATE,
+  PR_UPDATING,
   PR_URL,
   REVIEW,
   REVIEW_ASKED,
@@ -130,6 +135,9 @@ export async function pushLeased(c: Ctx, id: string, repo: string, branch: strin
   await pushBranch({ repo, branch, head, lease, mine })
 }
 
+/** The runner's PR of an issue: the first number of its pr label (pr=14, or pr=14,17 with several). */
+const prOf = (c: Ctx, id: string) => Number.parseInt(c.store.labelOf(id, PR) ?? "", 10)
+
 /** An open PR's address, from its repo's origin (the poll's last read has it, but not after a restart). */
 async function prUrl(c: Ctx, repo: string, n: number): Promise<string> {
   const had = c.prLast.get(`${repo}#${n}`)?.url
@@ -152,8 +160,11 @@ async function approverFor(c: Ctx, issue: Issue): Promise<Approver> {
 }
 
 /** Whether its PR is the runner's to act on for checks and conflicts: in review at review=pr (not with
- *  its worker, nor in Jacob's review), and not being landed, opened or pushed. */
-const prHasIt = (c: Ctx, issue: Issue) => issue.status === "review" && c.store.labelOf(issue.id, REVIEW) === "pr" && !issue.merging && !c.merging.has(issue.id)
+ *  its worker, nor in Jacob's review), not being landed, opened or pushed, and its worker not in a turn
+ *  (Jacob wrote to it, or it was told of someone's push): a rebase never runs under it, and its failing
+ *  checks wait for that turn to end (review 1). `busy`: what this runner holds it for already. */
+const prHasIt = (c: Ctx, issue: Issue, busy = c.merging.has(issue.id)) =>
+  issue.status === "review" && c.store.labelOf(issue.id, REVIEW) === "pr" && !issue.merging && !busy && c.store.labelOf(issue.id, TURN) === null
 
 /** What an open PR the poll read needs, done (the order is src/pr-fix.ts's). `folder`: its repo. */
 export async function watchOpen(c: Ctx, issue: Issue, folder: string, gh: Repo, pr: Pr) {
@@ -184,7 +195,14 @@ export async function watchOpen(c: Ctx, issue: Issue, folder: string, gh: Repo, 
     c.log(`${issue.key}'s PR #${pr.number} is at ${due.sha.slice(0, 7)}, the runner's own push: that's its lease now`)
     return c.label(id, { [PR_HEAD]: due.sha }, [PR_PUSH])
   }
-  if (due.what === "theirs") return theirs(c, issue, folder, pr, due.sha, due.by)
+  if (due.what === "theirs") {
+    // GitHub's word is checked against origin first: a read answered from before the runner's own
+    // push (sent before it, or GitHub not caught up yet) names the PR's old head (review 1).
+    const branch = c.store.labelOf(id, BRANCH) ?? pr.head
+    const there = await remoteHead(folder, branch).catch(() => null)
+    if (there !== due.sha) return c.log(`${issue.key}'s PR #${pr.number} reads as at ${due.sha.slice(0, 7)}, but origin's ${branch} is at ${there?.slice(0, 7) ?? "(unreachable)"}: a stale read, looked at again next time`)
+    return theirs(c, issue, folder, pr, due.sha, due.by)
+  }
   if (!prHasIt(c, issue)) return
   if (due.what === "update") return updateSoon(c, issue, folder, pr, due.why)
   // Its failing checks, to the worker, with every failed run's log.
@@ -272,12 +290,44 @@ function updateSoon(c: Ctx, issue: Issue, folder: string, pr: Pr, why: "conflict
   c.landings.set(folder, job)
 }
 
+/** An update that won't be pushed: its branch back at `to`, what the PR has, and pr.updating gone.
+ *  One that can't be undone keeps pr.updating, so the next read tries again, and is said. */
+async function putBack(c: Ctx, issue: Issue, repo: string, branch: string, to: string) {
+  try {
+    await undoUpdate({ repo, branch, to })
+    await c.label(issue.id, {}, [PR_UPDATING])
+  } catch (err) {
+    c.warn(`couldn't put ${issue.key}'s ${branch} back at ${to.slice(0, 7)} after an update that wasn't pushed: ${(err as Error).message}`)
+  }
+}
+
+/** Whether an update queued for `pr` should go on, re-read now: still the PR's (in review at
+ *  review=pr, its worker not in a turn), the same PR, at the head the update was for. */
+const stillDue = (c: Ctx, id: string, pr: Pr) => {
+  const issue = c.store.find(id)
+  return !!issue && prHasIt(c, issue, false) && prOf(c, id) === pr.number && c.store.labelOf(id, PR_HEAD) === pr.headSha
+}
+
+/** Why an update failed is only that origin couldn't be reached (a fetch, the lease's ls-remote): it
+ *  waits for the next read rather than going to Jacob, who could do nothing about it (review 1). */
+const unreachable = (e: LandError) => e.step === "push" && /^couldn't (fetch|reach) origin/.test(e.message)
+
 async function updateIt(c: Ctx, id: string, repo: string, pr: Pr, why: "conflict" | "behind") {
   const issue = c.store.find(id)
-  // Re-read after the queue: moved on, or its PR replaced or pushed to, meanwhile.
-  if (!issue || issue.status !== "review" || c.store.labelOf(id, REVIEW) !== "pr" || c.store.labelOf(id, PR) !== String(pr.number) || c.store.labelOf(id, PR_HEAD) !== pr.headSha) return
+  // Re-read after the queue: moved on, its PR replaced or pushed to, or its worker in a turn, meanwhile.
+  if (!issue || !stillDue(c, id, pr)) return
   const branch = c.store.labelOf(id, BRANCH)
   if (!branch) return
+  // An update of its own a stop cut off (pr.updating, the head it was for): rebased or merged here but
+  // never pushed. Undone, so the branch is what the PR has again, and done afresh below.
+  if (c.store.labelOf(id, PR_UPDATING) === pr.headSha) {
+    try {
+      await undoUpdate({ repo, branch, to: pr.headSha })
+    } catch (err) {
+      c.warn(`couldn't undo ${issue.key}'s update cut off by a stop, so its PR #${pr.number} isn't updated: ${(err as Error).message}`)
+      return
+    }
+  }
   // Only what the PR has: work in its branch that isn't pushed hasn't been through review.
   const tip = (await worktrees.tip(repo, branch).catch(() => null))?.replace(/\+dirty$/, "") ?? null
   if (tip !== pr.headSha) {
@@ -290,10 +340,19 @@ async function updateIt(c: Ctx, id: string, repo: string, pr: Pr, why: "conflict
   const onto = `origin/${pr.base}`
   const failed = async (err: unknown) => {
     const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
+    if (unreachable(e)) {
+      // Nothing to hand anyone: the branch goes back to what the PR has, and the next read tries again.
+      await putBack(c, issue, repo, branch, pr.headSha)
+      return c.warn(`couldn't bring ${issue.key}'s PR #${pr.number} up to date, so it's tried again at the next read: ${e.message}`)
+    }
     const fresh = c.store.find(id) ?? issue
     const by = await approverFor(c, fresh)
-    return notLanded(c, fresh, branch, e, by, [], { event: "failed", merge: how === "merge", number: pr.number, url: pr.url })
+    await notLanded(c, fresh, branch, e, by, [], { event: "failed", merge: how === "merge", number: pr.number, url: pr.url })
+    // The worker has it as it is now (a conflict undone; tests failing on the rebased branch, which is its to fix).
+    await c.label(id, {}, [PR_UPDATING])
   }
+  // Before anything moves the branch: a stop from here on leaves this, and the next read undoes it.
+  await c.label(id, { [PR_UPDATING]: pr.headSha })
   let r: Awaited<ReturnType<typeof updatePr>>
   try {
     c.log(`${issue.key}'s PR #${pr.number} ${why === "conflict" ? "conflicts with" : "is behind"} ${pr.base}: ${how === "rebase" ? "rebasing onto" : "merging in"} ${onto}`)
@@ -310,16 +369,22 @@ async function updateIt(c: Ctx, id: string, repo: string, pr: Pr, why: "conflict
   } catch (err) {
     return failed(err)
   }
-  if (!r.changed) return c.log(`${issue.key}'s ${branch} is on ${onto} already: GitHub will see it`)
-  // Moved on while it rebased and tested (up to 15 minutes): nothing is pushed.
-  const now = c.store.find(id)
-  if (!now || now.status !== "review" || c.store.labelOf(id, REVIEW) !== "pr" || c.store.labelOf(id, PR_HEAD) !== pr.headSha) return c.log(`${issue.key} moved on while its branch was updated: nothing pushed`)
+  if (!r.changed) {
+    await c.label(id, {}, [PR_UPDATING])
+    return c.log(`${issue.key}'s ${branch} is on ${onto} already: GitHub will see it`)
+  }
+  // Moved on while it rebased and tested (up to 15 minutes), or its worker began a turn: nothing is
+  // pushed, and the branch goes back to what the PR has, so nothing unreviewed is left in it.
+  if (!stillDue(c, id, pr)) {
+    await putBack(c, issue, repo, branch, pr.headSha)
+    return c.log(`${issue.key} moved on while its branch was updated: nothing pushed, and its branch is back at ${pr.headSha.slice(0, 7)}`)
+  }
   try {
     await pushLeased(c, id, repo, branch, r.head)
   } catch (err) {
     return failed(err)
   }
-  await c.label(id, { [PR_HEAD]: r.head }, [PR_PUSH, PR_THEIRS])
+  await c.label(id, { [PR_HEAD]: r.head }, [PR_PUSH, PR_THEIRS, PR_UPDATING])
   await c.note(
     issue,
     updatedText({ base: pr.base, how, number: pr.number, test: r.test, url: pr.url, why }),
@@ -336,6 +401,36 @@ async function updateIt(c: Ctx, id: string, repo: string, pr: Pr, why: "conflict
   )
   c.log(`${issue.key}'s PR #${pr.number}: ${branch} ${how === "rebase" ? "rebased onto" : "merged with"} ${onto} and pushed (${r.head.slice(0, 7)})`)
   pollSoon(c, repo)
+}
+
+/** Jacob's `a` on an issue in his review whose branch is what its open PR has (DEV-12697 review 1):
+ *  nothing to push, so it goes back to its PR, which looks at it afresh. His new approval replaces
+ *  what came before it: the count of failures goes, and so does pr.ci, so checks that still fail on
+ *  that commit go to the worker again (his `a` tries again), and a conflict is updated again. */
+export async function backToPr(c: Ctx, issue: Issue, off: readonly Label[] = []) {
+  const n = prOf(c, issue.id)
+  const url = await prUrl(c, c.repoOf(issue), n)
+  await c.note(issue, `**Approved: nothing new to push, so it's back with PR #${n}**: ${url}\n\nIts checks and whether it can merge are looked at afresh: checks that still fail go to its agent again.`, {
+    [AUTHOR]: "runner",
+    [KIND]: KINDS.pr,
+    [PR]: String(n),
+    [PR_EVENT]: "back",
+    [PR_URL]: url,
+  })
+  const set = { [REVIEW]: "pr", [STATUS]: "review" }
+  await c.label(issue.id, set, [
+    PR_CI,
+    REVIEW_ASKED,
+    REVIEW_BY,
+    REVIEW_DUE,
+    REVIEW_FIX,
+    REVIEW_SKIP,
+    ...APPROVED_LABELS,
+    ...off.filter((k) => !(k in set)),
+    ...WAITING_LABELS,
+  ])
+  c.log(`${issue.key} approved with nothing new to push: back with its PR #${n}`)
+  pollSoon(c, c.repoOf(issue))
 }
 
 /** The worker's fix of an open PR, let through (`by`: the reviewer with Jacob's approval standing, his
@@ -381,7 +476,7 @@ async function pushIt(c: Ctx, id: string, repo: string, by: Approver) {
   if (!issue) return
   const off = withdrawn(c, id, by)
   if (off) return stop(c, issue, off)
-  const n = Number(c.store.labelOf(id, PR))
+  const n = prOf(c, id)
   const url = await prUrl(c, repo, n)
   const branch = c.store.labelOf(id, BRANCH)
   const fail = (e: unknown) => notLanded(c, issue, branch ?? "", e instanceof LandError ? e : new LandError("repo", (e as Error).message), by, [], { event: "failed", number: n, url })
@@ -406,7 +501,7 @@ async function pushIt(c: Ctx, id: string, repo: string, by: Approver) {
       return fail(err)
     }
     // Before anything that can fail: the next push's lease is what this one pushed.
-    await c.label(id, { [PR_HEAD]: fix.head }, [PR_PUSH, PR_THEIRS])
+    await c.label(id, { [PR_HEAD]: fix.head }, [PR_PUSH, PR_THEIRS, PR_UPDATING])
   }
   await c.note(
     issue,
@@ -416,7 +511,7 @@ async function pushIt(c: Ctx, id: string, repo: string, by: Approver) {
       [COMMITS]: String(fix.commits),
       [KIND]: KINDS.pr,
       [PR]: String(n),
-      [PR_EVENT]: "pushed",
+      [PR_EVENT]: nothing ? "back" : "pushed",
       [PR_URL]: url,
     },
     nothing ? undefined : prEventKey(id, n, "pushed", fix.head),

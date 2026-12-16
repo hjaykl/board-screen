@@ -35,7 +35,9 @@ import {
 import { PR_POLL } from "../src/pr-state"
 import { Runner } from "../src/runner"
 import { onward } from "../src/runner/reviews"
-import { ensure } from "../src/worktrees"
+import {
+  ensure,
+} from "../src/worktrees"
 import {
   FakeStore,
   GIT_TIMEOUT,
@@ -415,10 +417,9 @@ test("the worker's fix, passed by the reviewer with Jacob's approval standing, i
   expect(toItem(reply("e", ev.text, ev.labels))).toMatchObject({ icon: "◇", line: "fix pushed to PR #14 · 2 commits" })
 }, GIT_TIMEOUT)
 
-test("without his approval standing it waits in his review, and his `a` pushes it; with nothing new, `a` is refused", async () => {
+test("without his approval standing it waits in his review, and his `a` pushes it", async () => {
   const b = board({ status: "review", review: "you", waiting: "you" })
   await b.runner.tick()
-  await expect(b.runner.approve(b.store.issue("9"), repo)).rejects.toThrow("its PR #14 is open already, with nothing new to push")
   commit(wt, "fix", "fix\n", "Count the retries from one")
   const fix = git(wt, "rev-parse", "HEAD")
   await b.runner.approve(b.store.issue("9"), repo)
@@ -460,4 +461,131 @@ test("a push a stop kept from its label is taken as the runner's own, not someon
   expect(b.labels["pr.push"]).toBeUndefined()
   expect(b.labels["pr.theirs"]).toBeUndefined()
   expect(b.sent).toHaveLength(0)
+}, GIT_TIMEOUT)
+
+// ---- review 1
+
+test("a stale read after the runner's own push isn't taken for someone else's: origin is asked first", async () => {
+  // After a fix: GitHub still names the PR's old head.
+  const b = board({ status: "review", review: "you", waiting: "you" })
+  commit(wt, "fix", "fix\n", "Count the retries from one")
+  const fix = git(wt, "rev-parse", "HEAD")
+  await b.runner.tick()
+  await b.runner.approve(b.store.issue("9"), repo)
+  await b.runner.landed()
+  expect(b.labels["pr.head"]).toBe(fix)
+  b.gh.pr = node({ sha: head }) // stale
+  await b.look()
+  expect(b.labels).toMatchObject({ "pr.head": fix, status: "review", review: "pr" })
+  expect(b.labels["pr.theirs"]).toBeUndefined()
+  expect(b.prEvents().some((e) => e.labels?.event === "theirs")).toBe(false)
+  expect(b.sent).toHaveLength(0)
+
+  // After an update: the same.
+  commit(other, "b", "teammate's\n")
+  git(other, "push", "-q", "origin", "main")
+  b.gh.pr = node({ sha: fix, mergeable: "CONFLICTING" })
+  await b.look()
+  const updated = git(origin, "rev-parse", BRANCH)
+  expect(b.labels["pr.head"]).toBe(updated)
+  b.gh.pr = node({ sha: fix, mergeable: "CONFLICTING" }) // stale: GitHub hasn't caught up
+  await b.look()
+  expect(b.labels["pr.head"]).toBe(updated)
+  expect(b.labels["pr.theirs"]).toBeUndefined()
+  expect(git(origin, "rev-parse", BRANCH)).toBe(updated)
+  expect(b.sent).toHaveLength(0)
+}, GIT_TIMEOUT)
+
+test("his `a` with nothing new gives it back to its PR, which tries again: after the fourth checks failure", async () => {
+  const b = board({ "approved.fails": "3", approved: "jacob", "approved.at": "2026-12-15T09:00:00Z" })
+  b.gh.pr = node({ checks: [check("test", "FAILURE")] })
+  await b.look()
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you", "pr.ci": head }) // too often: his
+  expect(b.sent).toHaveLength(0)
+
+  // The check passes on a re-run; his `a` hands it back to the PR.
+  b.gh.pr = node({ checks: [{ ...check("test", "SUCCESS", 45), startedAt: "2026-12-15T11:00:00Z" }] })
+  await b.runner.tick()
+  await b.runner.approve(b.store.issue("9"), repo)
+  expect(b.labels).toMatchObject({ status: "review", review: "pr" })
+  expect(b.labels.waiting).toBeUndefined()
+  expect(b.labels["pr.ci"]).toBeUndefined()
+  expect(b.labels["approved.fails"]).toBeUndefined()
+  const ev = b.prEvents().at(-1)!
+  expect(toItem(reply("e", ev.text, ev.labels))).toMatchObject({ line: "back with PR #14: nothing new to push" })
+  await b.look()
+  expect(b.sent).toHaveLength(0)
+  // At its PR already, `a` has nothing to do.
+  await expect(b.runner.approve(b.store.issue("9"), repo)).rejects.toThrow("its PR #14 is open already, with nothing new to push")
+}, GIT_TIMEOUT)
+
+test("origin unreachable during an update waits for the next read: not Jacob's, and the branch as the PR has it", async () => {
+  const b = board()
+  commit(other, "b", "teammate's\n")
+  git(other, "push", "-q", "origin", "main")
+  b.gh.pr = node({ mergeable: "CONFLICTING" })
+  const away = `${origin}.away`
+  execFileSync("mv", [origin, away])
+  await b.look()
+  expect(b.labels).toMatchObject({ status: "review", review: "pr", "pr.head": head })
+  expect(b.labels.waiting).toBeUndefined()
+  expect(b.labels["pr.updating"]).toBeUndefined()
+  expect(git(wt, "rev-parse", "HEAD")).toBe(head)
+  execFileSync("mv", [away, origin])
+  await b.look()
+  expect(git(origin, "log", "--format=%s", "-2", BRANCH).split("\n")).toEqual(["Retry the fetch", "b"])
+}, GIT_TIMEOUT)
+
+test("an update a stop cut off between its rebase and its push is undone, then done afresh", async () => {
+  const b = board({ "pr.updating": head })
+  commit(other, "b", "teammate's\n")
+  git(other, "push", "-q", "origin", "main")
+  // What the stopped runner left: the branch rebased here, never pushed.
+  git(wt, "fetch", "-q", "origin")
+  git(wt, "rebase", "-q", "origin/main")
+  expect(git(wt, "rev-parse", "HEAD")).not.toBe(head)
+  b.gh.pr = node({ mergeable: "CONFLICTING" })
+  await b.look()
+  const now = git(origin, "rev-parse", BRANCH)
+  expect(now).not.toBe(head)
+  expect(git(origin, "log", "--format=%s", "-3", BRANCH).split("\n")).toEqual(["Retry the fetch", "b", "a"])
+  expect(b.labels["pr.head"]).toBe(now)
+  expect(b.labels["pr.updating"]).toBeUndefined()
+}, GIT_TIMEOUT)
+
+test("an update waits while its worker is in a turn, and checks again once its turn in the queue comes", async () => {
+  const b = board({ "turn.at": new Date().toISOString() })
+  commit(other, "b", "teammate's\n")
+  git(other, "push", "-q", "origin", "main")
+  b.gh.pr = node({ mergeable: "CONFLICTING" })
+  await b.look()
+  expect(git(wt, "rev-parse", "HEAD")).toBe(head) // not rebased under it
+  expect(git(origin, "rev-parse", BRANCH)).toBe(head)
+
+  // Its turn ends; a new one opens after the update is queued and before it runs: nothing done.
+  b.store.relabel("9", { "turn.at": undefined })
+  const c = (b.runner as any).c
+  c.landings.set(repo, Promise.resolve().then(() => b.store.relabel("9", { "turn.at": new Date().toISOString() })))
+  // The turn opens after the update is queued and before it runs: re-checked after the queue.
+  await b.look()
+  expect(git(origin, "rev-parse", BRANCH)).toBe(head)
+  expect(git(wt, "rev-parse", "HEAD")).toBe(head)
+  expect(b.labels["pr.updating"]).toBeUndefined()
+}, GIT_TIMEOUT)
+
+test("a turn that begins while an update tests: nothing pushed, the branch put back as the PR has it", async () => {
+  const b = board({}, fakeGh(), undefined, { test: "sleep 1" })
+  commit(other, "b", "teammate's\n")
+  git(other, "push", "-q", "origin", "main")
+  b.gh.pr = node({ mergeable: "CONFLICTING" })
+  const looking = b.look()
+  for (let i = 0; i < 500 && !b.labels["pr.updating"]; i++) await Bun.sleep(10)
+  expect(b.labels["pr.updating"]).toBe(head)
+  b.store.relabel("9", { "turn.at": new Date().toISOString() }) // Jacob wrote to its worker
+  await looking
+  await b.runner.landed()
+  expect(git(origin, "rev-parse", BRANCH)).toBe(head)
+  expect(git(wt, "rev-parse", "HEAD")).toBe(head)
+  expect(b.labels["pr.updating"]).toBeUndefined()
+  expect(b.labels).toMatchObject({ status: "review", review: "pr", "pr.head": head })
 }, GIT_TIMEOUT)

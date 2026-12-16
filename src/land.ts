@@ -505,6 +505,26 @@ export async function updatePr(o: UpdatePrOptions): Promise<{ head: string; chan
   return { head, changed: true, test }
 }
 
+/** Puts an open pull request's branch back at `to`, the commit the PR has, in the worktree that has
+ *  it checked out (DEV-12697 review 1): an update of the runner's own (updatePr), rebased or merged but
+ *  not pushed, because the runner stopped or the issue moved on meanwhile. A rebase or merge still
+ *  under way there is undone first. `git reset --keep`, never --hard: uncommitted changes in the way
+ *  make it refuse (step `dirty`), and nothing of anyone's is thrown away but the update's own commits.
+ *  Nothing to do when the branch is at `to` already. */
+export async function undoUpdate(o: { repo: string; branch: string; to: string }): Promise<void> {
+  const dir = await checkedOut(o.repo, o.branch)
+  if (!dir) {
+    // No worktree has it: the branch is moved by name.
+    await must("repo", `couldn't put ${o.branch} back at ${o.to.slice(0, 7)}`, git(o.repo, "update-ref", `refs/heads/${o.branch}`, o.to))
+    return
+  }
+  const what = await underWay(dir)
+  if (what === "rebase") await must("rebase", "couldn't undo the update's rebase", git(dir, "rebase", "--abort"))
+  else if (what === "merge") await must("rebase", "couldn't undo the update's merge", git(dir, "merge", "--abort"))
+  if ((await must("repo", `couldn't read ${o.branch}`, git(dir, "rev-parse", "HEAD"))) === o.to) return
+  await must("dirty", `couldn't put ${o.branch} back at ${o.to.slice(0, 7)}`, git(dir, "reset", "--keep", "--quiet", o.to))
+}
+
 /** What a fix on its way to an open pull request is (DEV-12697): the branch's commit, and how many
  *  commits it has that origin's main hasn't. Throws step `dirty` when its worktree has uncommitted
  *  changes (the worker's to commit), `rebase` when it doesn't have `keep` (someone else's push to the

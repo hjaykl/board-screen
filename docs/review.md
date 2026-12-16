@@ -425,7 +425,7 @@ issue is.
    review again; moved elsewhere (back to work), it keeps the status he gave it, so its worker's next
    turns reach him as any other's do. With its PR open already, an approval is a fix for that PR, pushed to it
    ([Checks, conflicts and fixes](#checks-conflicts-and-fixes)); his own `a` with nothing new to push
-   is refused.
+   gives it back to its PR, and is refused when its PR has it already.
 3. **As a landing, up to the fast-forward, against the remote**, once that turn ends, under
    `merge=running` (one at a time per repo): fetch origin, rebase the branch onto `origin/main` in its
    worktree, the project's tests, then the leak check again (the rebased commits) and of the PR's
@@ -595,8 +595,9 @@ in `src/pr-fix.ts`; `docs/proposals/pr-stage.md`, "Ready: the team's"), in this 
 
 1. **Its own push, unlabelled.** The PR's head is what the runner was about to push (`pr.push`) when
    it stopped: it becomes `pr.head`, as an opening cut off finds it.
-2. **Someone else pushed to its branch** (its head is neither `pr.head` nor `pr.push`). The runner never
-   pushes over it. Once the worker is idle (no turn open), their commits are fetched
+2. **Someone else pushed to its branch** (its head is neither `pr.head` nor `pr.push`, and origin agrees:
+   a read answered from before the runner's own push, or GitHub not caught up with it yet, names the
+   old head, so `git ls-remote` is asked first). The runner never pushes over it. Once the worker is idle (no turn open), their commits are fetched
    (`origin/<branch>`), and its branch fast-forwarded to them in the worktree when nothing would be
    lost (its own commits all in theirs, nothing uncommitted, nothing under way); otherwise the branch
    is left as it was. Their commit becomes `pr.head`, the next push's lease, and `pr.theirs` says who;
@@ -606,21 +607,25 @@ in `src/pr-fix.ts`; `docs/proposals/pr-stage.md`, "Ready: the team's"), in this 
    their commits isn't pushed: it goes back to the worker to rebase.
 3. **A conflict with its base** (`mergeable: CONFLICTING`), **or behind a base that must be up to date**
    (`mergeStateStatus: BEHIND`, which GitHub reports only where the branch's protection requires it).
-   Only while the PR has it (`review=pr`, in review) and its branch here is what the PR has (work not
-   pushed hasn't been reviewed). In the background, one at a time per repo with landings: fetch, then
+   Only while the PR has it (`review=pr`, in review, its worker not in a turn: a rebase never runs
+   under it) and its branch here is what the PR has (work not pushed hasn't been reviewed); checked
+   again once its turn in the queue comes. In the background, one at a time per repo with landings,
+   `pr.updating` (the PR's head) written first: fetch, then
    the project's `pr.update` way, `rebase` onto `origin/<base>` (the default) or `merge` it in; clean,
    the tests and the leak check, then a push with the lease: `◇ PR #14 rebased onto main and pushed`
    (`event=updated`). A conflict (undone), failing tests, uncommitted work or a leak go to the worker
-   as a failed landing, told to update the same way; anything else (origin unreachable, the lease
-   refused) is Jacob's review. Behind but clean without that protection isn't touched: a push runs
-   the checks again and may dismiss the team's approvals. Nothing is written while it runs, so a stop
-   leaves nothing behind: the next read finds the conflict again.
+   as a failed landing, told to update the same way; origin unreachable waits for the next read (the
+   branch put back); anything else (the lease refused) is Jacob's review. Behind but clean without
+   that protection isn't touched: a push runs the checks again and may dismiss the team's approvals.
+   An update that isn't pushed (the issue moved on meanwhile, or its worker began a turn) puts the
+   branch back at the PR's head (`git reset --keep`), and one a stop cut off is found by `pr.updating`
+   still naming the PR's head, undone the same way, and done afresh.
 4. **Its checks failed** on its head: each check's latest run only (a commit carries a run per event),
    the required ones (read once from the base's rules), or every check in a repo with none. Sent once
    every check that counts has finished, so one message carries every failure, and once per head
    commit (`pr.ci`, written as the issue goes to the worker, and the note keyed `ci:<issue>:<sha>`), so
    a re-run that fails the same way isn't sent again. Only while the PR has it: a failure while the
-   worker or Jacob has the issue waits until it's back. It goes as a failed landing does (`✕ PR #14:
+   worker or Jacob has the issue, or its worker is in a turn, waits until it's back. It goes as a failed landing does (`✕ PR #14:
    checks failed on abc1234: test: to its agent`, `event=checks`): In Progress, the failing checks'
    names and addresses and the tail of each failed run's log (`gh run view --log-failed`), the worker
    asked for new commits on top and not to push. A check that isn't required is named, not sent.
@@ -633,7 +638,10 @@ to the same PR, in the background under `merge=running`: uncommitted work or a l
 worker, then the push with the lease (`pr.push`, then `pr.head`), and the issue is its PR's again
 (`review=pr`): `◇ fix pushed to PR #14 · 2 commits` (`event=pushed`). Nothing new to push (a check that
 failed on its own, say) is said, and it's back with the PR all the same. A push refused (someone else
-pushed meanwhile) is never forced: his review, `event=failed`. Nothing is rebased: an open PR's branch
+pushed meanwhile) is never forced: his review, `event=failed`. In his review (anything his, or checks
+failing too often), his `a` with nothing new to push gives it back to its PR (`◇ back with PR #14:
+nothing new to push`, `event=back`): a new approval, so the count of failures and `pr.ci` go, and
+checks still failing on that commit go to the worker again, a conflict is updated again. Nothing is rebased: an open PR's branch
 moves onto its base only when GitHub needs it (3). The count of failures since his approval
 (`approved.fails`) carries over the push, so a fix that keeps failing its checks is his after
 `RETRIES`.

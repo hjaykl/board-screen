@@ -148,6 +148,9 @@ export const PR_THEIRS = "pr.theirs" as const
 /** How many times the worker has been asked to write the PR's description again since the approval,
  *  because the last one named the board. */
 export const PR_TRIES = "pr.tries" as const
+/** While the runner brings its open PR's branch up to date (DEV-12697 review 1): the commit the PR had
+ *  then. Found after a stop, with its branch elsewhere, that update was the runner's own, and is undone. */
+export const PR_UPDATING = "pr.updating" as const
 /** Its project's slug; on a project's root, the project's own. */
 export const PROJECT = "project" as const
 /** Where its agent works: a folder from the config's `repos`. */

@@ -663,12 +663,17 @@ test("a commit made after an identical hand-off, in the same turn, gets a full r
   const now = git(repo, "rev-parse", "issue-9")
   await turnEnds(b)
   expect(git(repo, "show", "main:a")).toBe("1") // nothing landed
-  expect(b.labels).toMatchObject({ status: "review", review: "agent", "review.round": "1", approved: "jacob" })
+  expect(b.labels).toMatchObject({ status: "review", review: "agent", approved: "jacob" })
+  expect(b.labels["review.due"]).toBeTruthy()
   for (const k of ["review.skip", "review.by", "turn.at", "approved.head", "review.rebase"] as const) expect(b.labels[k]).toBeUndefined()
+  await b.runner.tick() // the look starts the review that's due
+  await until(() => !!b.labels["review.block"] && b.runner.idle())
   const check = b.posted.filter((p) => p.labels?.kind === "rebase-check").at(-1)!
   expect(check.labels).toMatchObject({ scope: "full" })
   expect(check.labels!.why).toMatch(/^the branch moved after the check: a commit was added since the approval, [0-9a-f]{7} c$/)
   expect(check.text).toStartWith(`**Its branch moved after the hand-off's check** (from ${head.slice(0, 7)} to ${now.slice(0, 7)}), so it was checked again before landing. **A full review**`)
+  expect(b.labels).toMatchObject({ review: "agent", "review.round": "1", approved: "jacob" })
+  expect(b.labels["review.due"]).toBeUndefined()
   expect(b.briefs).toHaveLength(1)
   expect(b.briefs[0]).not.toContain("rebase review")
   await b.verdict("VERDICT: approve")
@@ -677,6 +682,66 @@ test("a commit made after an identical hand-off, in the same turn, gets a full r
   const merged = b.posted.find((p) => p.labels?.kind === "merged")!
   expect(merged.labels!.scope).toBeUndefined()
   expect(merged.text).not.toContain("no review")
+}, GIT_TIMEOUT)
+
+test("a look while the write that makes the new review due is on its way starts the review once, Jacob's approval kept", async () => {
+  const { b } = await skipped()
+  commit(wt, "c", "after ready\n")
+  // The board takes its time over the write that closes the turn: the labels show here at once.
+  const board = b.store.board
+  const label = board.label.bind(board)
+  let release = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  let seen = false
+  board.label = async (id, o) => {
+    if (o.set?.["review.due"] && !seen) {
+      seen = true
+      await held
+    }
+    return label(id, o)
+  }
+  b.worker("done", "Rebased.")
+  await b.runner.tick()
+  await until(() => seen)
+  await b.runner.tick() // a look meanwhile: it sees the review due, and starts it
+  await until(() => b.briefs.length === 1)
+  release()
+  await until(() => !!b.labels["review.block"] && b.runner.idle())
+  await b.runner.tick()
+  expect(b.briefs).toHaveLength(1)
+  expect(b.labels).toMatchObject({ status: "review", review: "agent", approved: "jacob" })
+  expect(b.labels["approved.at"]).toBeTruthy()
+  expect(b.posted.some((p) => /didn't start/.test(p.text))).toBe(false)
+}, GIT_TIMEOUT)
+
+test("a turn that opens while the moved branch is checked again is left alone: no review, nothing landed", async () => {
+  const { b } = await skipped()
+  commit(wt, "c", "after ready\n")
+  // Jacob writes to it while the re-check's note is on its way: a new turn, his approval taken back.
+  const board = b.store.board
+  const reply = board.reply.bind(board)
+  let release = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  let seen = false
+  board.reply = async (id, input) => {
+    if (typeof input === "object" && input.labels?.kind === "rebase-check" && /moved/.test(input.text) && !seen) {
+      seen = true
+      await held
+    }
+    return reply(id, input)
+  }
+  b.worker("done", "Rebased.")
+  await b.runner.tick()
+  await until(() => seen)
+  const turn = later()
+  b.store.relabel("9", { "turn.at": turn, status: "progress", review: undefined, "review.by": undefined, approved: undefined, "approved.at": undefined })
+  release()
+  await until(() => b.runner.idle())
+  expect(b.labels).toMatchObject({ "turn.at": turn, status: "progress" })
+  expect(b.labels.review).toBeUndefined()
+  expect(b.labels["review.due"]).toBeUndefined()
+  expect(b.briefs).toEqual([])
+  expect(git(repo, "show", "main:a")).toBe("1")
 }, GIT_TIMEOUT)
 
 test("a branch that moved after an identical hand-off but is still the same patches lands, saying it was checked again", async () => {
@@ -699,6 +764,7 @@ test("uncommitted work left after an identical hand-off gets a review too", asyn
   await turnEnds(b)
   expect(git(repo, "show", "main:a")).toBe("1")
   expect(b.labels).toMatchObject({ status: "review", review: "agent" })
+  expect(b.labels["review.due"]).toBeTruthy()
   expect(b.posted.filter((p) => p.labels?.kind === "rebase-check").at(-1)!.text).toContain("with uncommitted changes")
 }, GIT_TIMEOUT)
 

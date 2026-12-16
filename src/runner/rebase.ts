@@ -17,8 +17,6 @@ import {
 } from "./context"
 import {
   hasRoom,
-  review,
-  reviewerDidntStart,
   waitForRoom,
 } from "./reviews"
 import {
@@ -72,13 +70,20 @@ export async function rebaseCheck(c: Ctx, issue: Issue): Promise<Rebased | null>
  *  moved to the new commit; anything else is reviewed (a rebase review or a full one, as the
  *  reviewer's start checks again), or, with the project's agent review off, is Jacob's. The thread
  *  says which. The turn closes in the same write that gives it its review, so a runner stopped
- *  before then checks it again. */
+ *  before then checks it again; the review is left due, for the look's startWaiting to start, so
+ *  only one path starts it (review 1).
+ *  Git, the comparison and the note take a while, and the issue can move on meanwhile (Jacob's
+ *  message opening a new turn, his `x`, a re-assign: DEV-11059's race). False, and nothing written,
+ *  unless it is still in the turn that ended, in the same block, waiting at review=handoff. */
 export async function skipHolds(c: Ctx, issue: Issue): Promise<boolean> {
   const skip = c.store.labelOf(issue.id, REVIEW_SKIP)
   if (skip === null) return true
+  const turn = c.store.labelOf(issue.id, TURN)
+  const block = c.blockOf(issue)
+  const still = () => c.store.labelOf(issue.id, TURN) === turn && c.blockOf(issue) === block && c.store.labelOf(issue.id, REVIEW) === "handoff" && c.store.labelOf(issue.id, REVIEW_SKIP) === skip
   const branch = c.store.labelOf(issue.id, BRANCH)
   const tip = branch ? await worktrees.tip(c.repoOf(issue), branch).catch(() => null) : null
-  if (tip !== null && tip === skip) return true
+  if (tip !== null && tip === skip) return still()
   const check = await rebaseCheck(c, issue)
   const scope = check?.scope ?? "full"
   const why = check?.why ?? "nothing approved to compare it with"
@@ -89,6 +94,10 @@ export async function skipHolds(c: Ctx, issue: Issue): Promise<boolean> {
     [SCOPE]: scope,
     [WHY]: labelText(`the branch moved after the check: ${why}`, 200),
   }, `rebase-recheck:${issue.id}:${skip}:${tip ?? "none"}`)
+  if (!still()) {
+    c.log(`${issue.key} moved on while its branch was checked again: left as it is now`)
+    return false
+  }
   if (check?.scope === "identical") {
     await c.label(issue.id, { [REVIEW_SKIP]: check.head })
     return true
@@ -98,10 +107,12 @@ export async function skipHolds(c: Ctx, issue: Issue): Promise<boolean> {
     await c.label(issue.id, yourReview(), [...closed, ...APPROVED_LABELS])
     return false
   }
-  // Due, as a review that waits for room is, in the write that closes the turn: if the runner stops
-  // before the reviewer starts, a look's startWaiting starts it.
+  // Due, as a review that waits for room is, in the write that closes the turn: the look's
+  // startWaiting starts it, now if there's room, else when there is, and only it (review 1: starting
+  // it here too raced a look that saw the labels before the board answered, and the loser's "didn't
+  // start" took Jacob's approval). With no room, the thread says it waits.
   await c.label(issue.id, { [REVIEW]: "agent", [REVIEW_DUE]: new Date().toISOString(), [STATUS]: "review" }, [...closed, ...WAITING_LABELS])
   const now = c.store.find(issue.id) ?? issue
-  await (hasRoom(c, now) ? review(c, now, 1, c.repoOf(now)) : waitForRoom(c, now, "first")).catch((err) => reviewerDidntStart(c, now, err))
+  if (!hasRoom(c, now)) await waitForRoom(c, now, "first")
   return false
 }

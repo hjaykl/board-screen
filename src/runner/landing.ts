@@ -117,9 +117,18 @@ import {
  *  next, so a runner stopped between them, or a write the board doesn't take, leaves the turn open
  *  and the next look does all of it again. */
 export async function landWaiting(c: Ctx, issue: Issue) {
-  const who = c.store.labelOf(issue.id, REVIEW_BY)
-  const stands = c.standing(issue)
-  const takenBack = (who === "jacob" && !stands) || (who === "you" && c.store.labelOf(issue.id, APPROVED) !== "jacob")
+  const cleared = () => {
+    const who = c.store.labelOf(issue.id, REVIEW_BY)
+    const stands = c.standing(issue)
+    return { who, stands, takenBack: (who === "jacob" && !stands) || (who === "you" && c.store.labelOf(issue.id, APPROVED) !== "jacob") }
+  }
+  let { who, stands, takenBack } = cleared()
+  // Cleared without a review, at a hand-off mid-turn: a branch that moved since is checked again
+  // (DEV-14604). That takes a while, so who cleared it is read again after.
+  if (!takenBack) {
+    if (!(await skipHolds(c, issue))) return
+    ;({ who, stands, takenBack } = cleared())
+  }
   if (takenBack)
     return c.store.label(issue.id, yourReview(), [
       REVIEW_BY,
@@ -128,8 +137,6 @@ export async function landWaiting(c: Ctx, issue: Issue) {
       TURN_NOTE,
       ...APPROVED_LABELS,
     ])
-  // Cleared without a review, at a hand-off mid-turn: a branch that moved since is checked again (DEV-14604).
-  if (!(await skipHolds(c, issue))) return
   const by: Approver = who === "jacob" ? { stands: stands! } : who === "you" ? "you" : who === "agent" ? "agent" : "none"
   // His `a` given mid-turn saved the needs he said to drop (toPr): they go on with it.
   const drop = who === "you" ? dropsOf(c.store.labelOf(issue.id, APPROVED_DROP), c.store.openNeeds(issue.id)) : []

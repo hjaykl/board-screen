@@ -596,7 +596,7 @@ export class Actions {
   }
 
   /** Jacob's answer to a question about a change in Linear (DEV-13125, `linear.ask`, enter on its row in
-   *  Needs you): yes does what it asks (canceled: cancels the issue with the reason; done: moves it to
+   *  Needs you, or `issue answer`, DEV-14909): yes does what it asks (canceled: cancels the issue with the reason; done: moves it to
    *  Done; reassigned: nothing, its agent carries on), no does nothing; either way the question goes.
    *  A yes the board doesn't take leaves the question, to be answered again. The look doesn't ask it
    *  again (`linear.asked`), even when the entry it came from grows. `repo`: the issue's repo folder.

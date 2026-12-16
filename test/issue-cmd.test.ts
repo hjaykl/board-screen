@@ -242,6 +242,37 @@ test("cancel: its task is canceled, what waits on it is named, and a finished on
   expect((await run("cancel", ["DEV-12"])).out).toBe("canceled DEV-12")
 })
 
+test("answer is enter on a question about Linear: yes does what it asks, no only clears it; a yes to Done asks what a move there asks (DEV-14909)", async () => {
+  const { run, store } = world()
+  const ask = (kind: string) => ({ linear: "ENG-1", "linear.ask": kind, "linear.ask.at": "2026-12-15T09:00:00.000Z" })
+  store.put(task("40", { status: "progress", ...ask("canceled") }))
+  store.put(task("41", { status: "review", ...ask("reassigned") }))
+  store.put(task("42", { status: "review", ...ask("done") }, { task: { needs: ["10"] } }))
+  // Without yes or no it says the question; an issue with none is refused.
+  expect(await run("answer", ["DEV-40"])).toMatchObject({ code: 2, out: expect.stringMatching(/^ENG-1 was canceled in Linear: cancel DEV-40\? Answer yes or no: issue answer DEV-40 yes\|no\n/) })
+  expect(await run("answer", ["DEV-10", "yes"])).toEqual({ code: 1, out: "DEV-10 has no question about Linear" })
+  expect(await run("answer", ["DEV-40", "yes"])).toEqual({ code: 0, out: 'answered "ENG-1 was canceled in Linear: cancel DEV-40?" yes: canceled DEV-40' })
+  expect(store.board.wrote("cancel")).toEqual([{ id: "40", reason: "canceled in Linear (ENG-1)" }])
+  expect(store.issue("40").linearAsk).toBeNull()
+  expect(await run("answer", ["DEV-41", "no"])).toEqual({ code: 0, out: 'answered "ENG-1 is someone else\'s in Linear now: carry on with DEV-41?" no: DEV-41 stays as it is' })
+  expect(store.issue("41").linearAsk).toBeNull()
+  expect(store.labels("41").status).toBe("review")
+  // Into Done while it waits on DEV-10: asked, and the question stays until --yes.
+  expect(await run("answer", ["DEV-42", "yes"])).toEqual({ code: 1, out: "DEV-42 still waits on DEV-10: Done anyway? (--yes moves it all the same, dropping what it waits on)" })
+  expect(store.issue("42").linearAsk?.kind).toBe("done")
+  expect(store.labels("42").status).toBe("review")
+  expect(await run("answer", ["DEV-42", "yes", "--yes"])).toEqual({ code: 0, out: 'answered "ENG-1 is done in Linear: Done here?" yes: DEV-42 is Done' })
+  expect(store.labels("42").status).toBe("done")
+  expect(store.issue("42").needs).toEqual([])
+  expect(store.issue("42").linearAsk).toBeNull()
+  // A yes to Done is a move: not made blind to the panes.
+  const blind = world({ panes: "rex: no server" })
+  blind.store.put(task("42", { status: "review", ...ask("done") }))
+  expect(await blind.run("answer", ["DEV-42", "yes"])).toEqual({ code: 1, out: "DEV-42 isn't Done: the question stays: couldn't tell whether DEV-42's agent runs (rex: no server)" })
+  expect(blind.store.labels("42")["linear.ask"]).toBe("done")
+  expect(needsPanes("answer", [])).toBe(true)
+})
+
 test("reply is writing in its thread: posted as Jacob, then sent to its running agent; --changes sends a review back", async () => {
   const { run, store, queued } = world()
   expect(await run("reply", ["DEV-12", "Carry", "on."])).toEqual({ code: 0, out: "posted to DEV-12's thread and sent to claude" })

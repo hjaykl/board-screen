@@ -18,6 +18,9 @@
 //                                 with commits not on main): its needs are dropped
 //   needs DEV-n +DEV-a -DEV-b
 //   cancel DEV-n [--reason …]
+//   answer DEV-n yes|no [--yes]   its question about Linear (DEV-14909), as enter on its Needs-you
+//                                 row answers it; a yes to Done asks what a move there asks: --yes
+//                                 answers that yes too, dropping what it waits on
 //   reply DEV-n "text"|- [--changes]   as Jacob, as writing in its thread does: on to its agent
 //   send DEV-n "/command"      one of its agent's own /commands, typed into its pane, never on the
 //                              board; words go by reply, which posts them and checks they arrive
@@ -84,7 +87,9 @@ import {
   roomText,
   startOrder,
 } from "./starting"
+import { linearQuestion } from "./linear-look"
 import {
+  LINEAR,
   MILESTONE,
   REPO,
   REX_BLOCK,
@@ -94,6 +99,7 @@ import {
 /** Jacob's commands, beside the agents' own (ready, thread, follow-up, runner) and `new`, which is the
  *  agent's when it's run in an agent's worktree or pane (src/issue-main.ts). One a line, in name order. */
 export const JACOB_COMMANDS = [
+  "answer",
   "assign",
   "cancel",
   "cost",
@@ -116,6 +122,7 @@ export const isJacobCommand = (c: string | undefined): c is JacobCommand => (JAC
 
 /** Commands that ask Rex whether an issue's agent runs before they act (Eyes, src/actions.ts). */
 export const NEEDS_PANES: readonly JacobCommand[] = [
+  "answer",
   "assign",
   "move",
   "next",
@@ -160,6 +167,7 @@ export const USAGE_JACOB = [
   "       issue move DEV-n backlog|todo|progress|review|done [--yes]",
   "       issue needs DEV-n +DEV-a -DEV-b",
   '       issue cancel DEV-n [--reason "…"]',
+  "       issue answer DEV-n yes|no [--yes]    (its question about Linear)",
   '       issue reply DEV-n "text" [--changes]   (as Jacob; `-` reads stdin)',
   '       issue send DEV-n "/model opus"       (typed into its agent\'s pane, not posted)',
   "       issue assign DEV-n [--profile p]",
@@ -416,6 +424,29 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     if (rest.length) return usage(`cancel takes --reason "…", not ${rest[0]}`)
     const r = await c.actions.cancel(i, o.opts.reason?.trim() || "canceled")
     return "refused" in r ? no(r.refused) : done(r.text)
+  }
+
+  if (cmd === "answer") {
+    const o = parseOptions(args, [], ["yes"])
+    if (typeof o === "string") return usage(o)
+    const got = one(o)
+    if (!Array.isArray(got)) return got
+    const [i, rest] = got
+    const asked = i.linearAsk ? linearQuestion(i.linearAsk.kind, c.store.labelOf(i.id, LINEAR) ?? "its Linear issue", i.key) : null
+    const yes = rest.length === 1 ? { yes: true, no: false }[rest[0]!.toLowerCase()] : undefined
+    if (!asked) return no(`${i.key} has no question about Linear`)
+    if (yes === undefined) return usage(`${asked} Answer yes or no: issue answer ${i.key} yes|no`)
+    // A yes to Done moves it, which touches its agent, as `move` does: not blind to the panes.
+    const b = yes && i.linearAsk?.kind === "done" ? blind(i, `${i.key} isn't Done: the question stays`) : null
+    if (b) return b
+    let r = await c.actions.answerLinear(i, yes, folder(i))
+    if ("question" in r) {
+      if (!o.on.has("yes")) return no(`${r.question} (--yes moves it all the same${r.drop.length ? ", dropping what it waits on" : ""})`, { question: r.question })
+      r = await c.actions.answerLinear(i, true, folder(i), r.drop)
+    }
+    if ("question" in r) return no(r.question) // never: with a drop given, it asks nothing
+    if ("refused" in r) return no(c.said.length ? `${r.refused} (${said("")})` : r.refused)
+    return done(`answered "${asked}" ${yes ? "yes" : "no"}: ${r.text}`)
   }
 
   if (cmd === "reply") {

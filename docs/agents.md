@@ -477,7 +477,7 @@ sentence a line (a long sentence goes on to a new line after its semicolons).
 Each takes `--json` (`{"ok": true, "text": …}`, with the issues where it reads them, or `{"ok":
 false, "error": …}`). A refusal goes to stderr with exit 1, a usage error exit 2. What touches an
 agent (a message, a start, Done's clear-up) waits in the queue for the runner, which `issue` says
-when none runs. `move`, `reply`, `send`, `assign`, `resurrect` and `list --waiting` list the agents' panes first, as
+when none runs. `answer`, `move`, `reply`, `send`, `assign`, `resurrect` and `list --waiting` list the agents' panes first, as
 the screen does every second, and refuse rather than guess when Rex doesn't answer.
 
 These read and write the board as Jacob, with the screen's credentials: `bin/issue` finds them as
@@ -486,6 +486,13 @@ file), unless `BOARD_URL` and `BOARD_TOKEN` are set. The agents' commands above 
 new` is the agent's in an issue's agent's or reviewer's pane, or in an issue's worktree on
 `issue-<n>` or a branch that is an issue's `branch` label (DEV-13335), and Jacob's anywhere else, such as
 a feature branch of his own checkout.
+
+#### `issue answer`
+
+`issue answer DEV-n yes|no [--yes]`
+
+`enter` on a question about Linear in Needs you (DEV-14909): yes does what it asks, no only clears it ([linear.md](linear.md#the-look));
+a yes to Done asks what `issue move` into Done asks, and `--yes` answers that yes too, dropping those needs; without yes or no it says the question.
 
 #### `issue assign`
 

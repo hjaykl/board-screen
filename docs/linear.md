@@ -182,6 +182,9 @@ it copies the key and title):
   sub-issues can't be canceled), it stays.
 - **no** (any other key) clears it, and nothing else.
 
+`issue answer DEV-n yes|no` answers it from a shell, through the same `Actions.answerLinear`; a yes to
+Done that asks first is answered by `--yes` (DEV-14909, [agents.md](agents.md#issue-answer)).
+
 The answer is to the question he was shown: if the look replaced it while the yes/no was open (a
 cancellation outranking a reassignment) or withdrew it, the answer is refused and the question there
 now stays, to be answered from its row (DEV-14985).

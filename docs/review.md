@@ -334,7 +334,11 @@ the worker's commit is compared with that replay exactly, whitespace included:
   have done itself): no review. It lands as the reviewer's approval would land it, the approval
   standing, and the thread says so: `↻ rebase only, identical patches: no review`, then `✓ rebase
   only, identical patches: landed without review · merged into main (2 commits)`. Landing still runs
-  the tests on the rebased code.
+  the tests on the rebased code. A hand-off made mid-turn lands only once that turn ends, so the
+  commit it compared is kept (`review.skip`) and checked first (DEV-14604): a branch that moved since
+  (a commit made after `issue ready`, or uncommitted work) is compared again, and lands only if it is
+  still identical; anything else gets its review now, or with agent review off, Jacob's, the thread
+  saying `the branch moved after the check`.
 - **The same commits, changed in their conflicts and at most a little beyond them**: a **rebase
   review**. The same reviewer profile, with a brief that hands it `git range-diff` of the approved
   commits against the new ones: per commit, the change to the change, which shows every difference,

@@ -27,7 +27,8 @@
 //                  through its fix round too
 //   review.rebase  this review is a rebase review: after an approved landing's rebase failed, it
 //                  reads what the worker's rebase changed (DEV-14231, src/rebase.ts)
-//   review.skip    identical: cleared to land without a review, the rebase's patches the same
+//   review.skip    cleared to land without a review, the rebase's patches the same: the commit
+//                  compared, which the branch must still be at when it lands (DEV-14604)
 //   tests.passed   the project's tests passed on exactly the branch's code, run by the board, and
 //                  tests.at when (DEV-14206, src/evidence.ts): the brief says so (testsPart)
 // Its verdict: a reply labelled author=<reviewer profile>, kind=review, verdict=approve|changes,

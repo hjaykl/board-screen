@@ -57,6 +57,7 @@ import {
   watchLate,
 } from "./late"
 import { toAgent } from "./messages"
+import { skipHolds } from "./rebase"
 import {
   giveBack,
   toPr,
@@ -127,6 +128,8 @@ export async function landWaiting(c: Ctx, issue: Issue) {
       TURN_NOTE,
       ...APPROVED_LABELS,
     ])
+  // Cleared without a review, at a hand-off mid-turn: a branch that moved since is checked again (DEV-14604).
+  if (!(await skipHolds(c, issue))) return
   const by: Approver = who === "jacob" ? { stands: stands! } : who === "you" ? "you" : who === "agent" ? "agent" : "none"
   // His `a` given mid-turn saved the needs he said to drop (toPr): they go on with it.
   const drop = who === "you" ? dropsOf(c.store.labelOf(issue.id, APPROVED_DROP), c.store.openNeeds(issue.id)) : []
@@ -289,7 +292,7 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
     return notLanded(c, issue, branch, e, by, [], "landing")
   }
   // Cleared without a review: the hand-off only rebased the approved commits (DEV-14231).
-  const skipped = c.store.labelOf(id, REVIEW_SKIP) === "identical"
+  const skipped = c.store.labelOf(id, REVIEW_SKIP) !== null
   await c.note(issue, landedText(branch, r, by, skipped), { ...landedLabels(r, approverName(c, issue, by), typeof by === "object" ? by.stands : null), ...(skipped ? { [SCOPE]: "identical" } : {}) }, `merged:${id}:${r.to}`)
   c.log(r.already ? `${issue.key} was already on ${r.base}` : `landed ${issue.key} on ${r.base} (${r.to.slice(0, 7)})`)
   // It has landed whatever the board says now; an issue left in review is his to approve again, which

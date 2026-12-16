@@ -311,7 +311,7 @@ async function toItsReview(c: Ctx, issue: Issue, text: string, id: string) {
       [WHY]: labelText(check.why, 200),
     }, `rebase-check:${id}`)
     c.log(`${issue.key}'s hand-off after a rebase: ${check.scope === "identical" ? "identical patches, no review" : `a ${check.scope} review`} (${check.why})`)
-    if (check.scope === "identical") return onward(c, issue, "agent", true)
+    if (check.scope === "identical") return onward(c, issue, "agent", check.head)
     // Not a rebase of what was approved: from here it is reviewed as any work is.
     if (check.scope === "full") await c.label(issue.id, {}, REBASE_LABELS)
   }

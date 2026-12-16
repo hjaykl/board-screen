@@ -225,6 +225,19 @@ export function rebaseBriefPart(o: {
     .join("\n\n")
 }
 
+/** The rebase check's note when the branch moved between a hand-off's identical check and its
+ *  landing (DEV-14604: a commit made after `issue ready`, in the same turn): from the commit compared
+ *  to the one there now (null: no commit to read), and what checking it again found (null: nothing
+ *  approved to compare with any more, so a full review). */
+export function movedText(from: string, to: string | null, c: Check | null): string {
+  const tip = to === null ? "no commit it can read" : to.endsWith("+dirty") ? `${to.slice(0, 7)} with uncommitted changes` : to.slice(0, 7)
+  // A skip written before DEV-14604 says only `identical`, not which commit.
+  const was = /^[0-9a-f]{7,}$/.test(from) ? `from ${from.slice(0, 7)} ` : ""
+  const moved = `**Its branch moved after the hand-off's check** (${was}to ${tip}), so it was checked again before landing.`
+  if (c?.scope === "identical") return `${moved} Still the same commits as approved: it lands without another review.`
+  return `${moved} ${c ? checkText(c) : "**A full review**: there is nothing approved to compare it with any more."}`
+}
+
 /** The rebase check's note in the thread: which review the hand-off gets, and why (its event line
  *  says the same, src/events.ts); for a rebase review with edits beyond the conflicts, each by file. */
 export function checkText(c: Check): string {

@@ -198,7 +198,8 @@ export const REVIEW_DUE = "review.due" as const
 /** The review under way is a rebase review: it reads what the rebase changed (DEV-14231). */
 export const REVIEW_REBASE = "review.rebase" as const
 /** Cleared to land without a review because the hand-off only rebased the approved commits, with
- *  identical patches (DEV-14231): `identical`, until it lands or doesn't. */
+ *  identical patches (DEV-14231): the branch's commit that was compared, until it lands or doesn't.
+ *  A branch that moved from it by then is checked again (DEV-14604, src/runner/rebase.ts skipHolds). */
 export const REVIEW_SKIP = "review.skip" as const
 /** Its agent's Rex pane, once started. */
 export const REX_BLOCK = "rex.block" as const

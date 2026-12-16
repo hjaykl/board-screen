@@ -32,6 +32,7 @@ import {
   EDIT_FILES,
   EDIT_LINES,
   keptOutside,
+  movedText,
   outsideConflicts,
   type Pair,
   rebaseBriefPart,
@@ -174,6 +175,17 @@ test("the thread tells a rebase review from a full one, and says why a review wa
   const merged = toItem(reply("1", "x", { author: "runner", kind: "merged", by: "jacob", stands: "2026-12-15T10:02:00Z", into: "main", commits: "2", scope: "identical" }))
   expect(line(merged)).toBe("✓ rebase only, identical patches: landed without review · merged into main (2 commits)")
   expect(checkText({ scope: "identical", why: "", files: [], edits: [] })).toBe("**Rebase only, identical patches**: the same commits as approved, so it lands without another review.")
+})
+
+test("a branch that moved after its identical check says from where to where, and what checking it again found (DEV-14604)", () => {
+  const a = "1a2b3c4d5e6f".padEnd(40, "0")
+  const b = "9f8e7d6c5b4a".padEnd(40, "0")
+  const moved = "**Its branch moved after the hand-off's check** (from 1a2b3c4 to 9f8e7d6), so it was checked again before landing."
+  expect(movedText(a, b, { scope: "identical", why: "", files: [], edits: [] })).toBe(`${moved} Still the same commits as approved: it lands without another review.`)
+  expect(movedText(a, b, { scope: "full", why: "a commit was added since the approval, 9f8e7d6 c", files: [], edits: [] })).toBe(`${moved} **A full review**: not only a rebase of what was approved: a commit was added since the approval, 9f8e7d6 c.`)
+  expect(movedText(a, `${b}+dirty`, null)).toBe("**Its branch moved after the hand-off's check** (from 1a2b3c4 to 9f8e7d6 with uncommitted changes), so it was checked again before landing. **A full review**: there is nothing approved to compare it with any more.")
+  // A skip from before DEV-14604 named no commit; a branch gone has none to read.
+  expect(movedText("identical", null, null)).toStartWith("**Its branch moved after the hand-off's check** (to no commit it can read)")
 })
 
 // ---- git's facts, in throwaway repos

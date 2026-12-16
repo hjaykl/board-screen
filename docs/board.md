@@ -172,7 +172,7 @@ while the reviewer works `review.block` and `review.at`;
 `review.fix` while the worker answers findings;
 `review.asked` when Jacob asked for it (`R`);
 `review.due`, since when its review waits for room in its project (`agents`, with `review=agent`), gone once the reviewer starts (DEV-13287);
-`review.rebase=1` while a rebase review is under way, and `review.skip=identical` on one cleared to land without a review, its hand-off only rebasing the approved commits (DEV-14231);
+`review.rebase=1` while a rebase review is under way, and `review.skip=<commit>` on one cleared to land without a review, its hand-off only rebasing the approved commits (DEV-14231): the branch's commit that check compared, which it must still be at when it lands, or it is checked again (DEV-14604);
 `tests.passed=<tree>` and `tests.at`, set at hand-off and when its reviewer starts when the project's tests passed on exactly the branch's code, run by the board (the code's fingerprint and when; gone when there was no such pass, DEV-14206: [review.md](review.md#test-results-as-evidence)).
 
 ### A review's verdict

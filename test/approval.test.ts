@@ -611,7 +611,7 @@ test("a review asked for after a skip clears it: the landing says it was reviewe
   // The identical hand-off, cleared to land once the worker's turn ends.
   enqueue({ kind: "ready", issue: "", block: "block:w", text: "Rebased.", id: "skip1" }, state)
   await b.runner.tick()
-  expect(b.labels).toMatchObject({ review: "handoff", "review.skip": "identical" })
+  expect(b.labels).toMatchObject({ review: "handoff", "review.skip": git(repo, "rev-parse", "issue-9") })
   enqueue({ kind: "review", issue: "9", repo: repo }, state) // Jacob's R
   await b.runner.tick()
   expect(b.labels["review.skip"]).toBeUndefined()
@@ -624,6 +624,94 @@ test("a review asked for after a skip clears it: the landing says it was reviewe
   const merged = b.posted.find((p) => p.labels?.kind === "merged")!
   expect(merged.labels!.scope).toBeUndefined()
   expect(merged.text).not.toContain("no review")
+}, GIT_TIMEOUT)
+
+// ---- DEV-14604: an identical hand-off is checked again before it lands
+
+/** Approved, its landing's rebase failed, and the worker's rebase of it handed off with identical
+ *  patches mid-turn: cleared to land once that turn ends (review=handoff). */
+async function skipped() {
+  const b = board()
+  await b.approve()
+  commit(repo, "a", "1\n") // main takes its change back, so the approved commit rebases as it was
+  git(wt, "rebase", "-q", "main")
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Rebased.", id: "skip1" }, state)
+  await b.runner.tick()
+  const head = git(repo, "rev-parse", "issue-9")
+  expect(b.labels).toMatchObject({ review: "handoff", "review.skip": head })
+  return { b, head }
+}
+/** The worker's turn ends, and what follows settles. */
+async function turnEnds(b: ReturnType<typeof board>) {
+  b.worker("done", "Rebased.")
+  await b.runner.tick()
+  await until(() => !b.labels["turn.at"] && b.runner.idle())
+  await b.runner.landed()
+}
+
+test("an identical hand-off whose branch is still at the commit it compared lands when the turn ends", async () => {
+  const { b } = await skipped()
+  await turnEnds(b)
+  expect(b.labels.status).toBe("done")
+  expect(b.posted.filter((p) => p.labels?.kind === "rebase-check")).toHaveLength(1) // not checked again
+  expect(b.briefs).toEqual([])
+}, GIT_TIMEOUT)
+
+test("a commit made after an identical hand-off, in the same turn, gets a full review, not landed unread", async () => {
+  const { b, head } = await skipped()
+  commit(wt, "c", "after ready\n")
+  const now = git(repo, "rev-parse", "issue-9")
+  await turnEnds(b)
+  expect(git(repo, "show", "main:a")).toBe("1") // nothing landed
+  expect(b.labels).toMatchObject({ status: "review", review: "agent", "review.round": "1", approved: "jacob" })
+  for (const k of ["review.skip", "review.by", "turn.at", "approved.head", "review.rebase"] as const) expect(b.labels[k]).toBeUndefined()
+  const check = b.posted.filter((p) => p.labels?.kind === "rebase-check").at(-1)!
+  expect(check.labels).toMatchObject({ scope: "full" })
+  expect(check.labels!.why).toMatch(/^the branch moved after the check: a commit was added since the approval, [0-9a-f]{7} c$/)
+  expect(check.text).toStartWith(`**Its branch moved after the hand-off's check** (from ${head.slice(0, 7)} to ${now.slice(0, 7)}), so it was checked again before landing. **A full review**`)
+  expect(b.briefs).toHaveLength(1)
+  expect(b.briefs[0]).not.toContain("rebase review")
+  await b.verdict("VERDICT: approve")
+  expect(b.labels.status).toBe("done")
+  expect(git(repo, "show", "main:c")).toBe("after ready")
+  const merged = b.posted.find((p) => p.labels?.kind === "merged")!
+  expect(merged.labels!.scope).toBeUndefined()
+  expect(merged.text).not.toContain("no review")
+}, GIT_TIMEOUT)
+
+test("a branch that moved after an identical hand-off but is still the same patches lands, saying it was checked again", async () => {
+  const { b, head } = await skipped()
+  git(wt, "commit", "-q", "--amend", "--no-edit", "--date=2000-01-01T00:00:00") // a new commit, the same patch
+  const now = git(repo, "rev-parse", "issue-9")
+  expect(now).not.toBe(head)
+  await turnEnds(b)
+  expect(b.briefs).toEqual([])
+  expect(b.labels.status).toBe("done")
+  const check = b.posted.filter((p) => p.labels?.kind === "rebase-check").at(-1)!
+  expect(check.labels).toMatchObject({ scope: "identical" })
+  expect(check.text).toContain("Still the same commits as approved")
+  expect(b.posted.find((p) => p.labels?.kind === "merged")!.labels).toMatchObject({ scope: "identical" })
+}, GIT_TIMEOUT)
+
+test("uncommitted work left after an identical hand-off gets a review too", async () => {
+  const { b } = await skipped()
+  writeFileSync(join(wt, "a"), "half done\n")
+  await turnEnds(b)
+  expect(git(repo, "show", "main:a")).toBe("1")
+  expect(b.labels).toMatchObject({ status: "review", review: "agent" })
+  expect(b.posted.filter((p) => p.labels?.kind === "rebase-check").at(-1)!.text).toContain("with uncommitted changes")
+}, GIT_TIMEOUT)
+
+test("with agent review turned off meanwhile, a moved branch is Jacob's to review, its approval gone", async () => {
+  const { b } = await skipped()
+  commit(wt, "c", "after ready\n")
+  b.set({ "review.agent": "off" })
+  await turnEnds(b)
+  expect(git(repo, "show", "main:a")).toBe("1")
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(b.approvals()).toEqual([])
+  expect(b.labels["review.skip"]).toBeUndefined()
+  expect(b.briefs).toEqual([])
 }, GIT_TIMEOUT)
 
 // ---- DEV-14988: a landing whose tests failed for a reason outside the code

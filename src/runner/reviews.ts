@@ -466,14 +466,15 @@ export async function reviewerDidntStart(c: Ctx, issue: Issue, err: unknown) {
  *  request (src/runner/pr.ts). The thread says what was skipped.
  *  Past the reviewer with Jacob's approval standing, his stage is passed too; with no reviewer
  *  nobody checked the fix, so it doesn't stand. `skipped`: past the reviewer without one, since the
- *  hand-off only rebased the approved commits, with identical patches (DEV-14231, label
- *  review.skip until it lands, so the landing says so). */
-export async function onward(c: Ctx, issue: Issue, from: Stage | null, skipped = false) {
+ *  hand-off only rebased the approved commits, with identical patches (DEV-14231): the commit it
+ *  compared, kept as label review.skip until it lands, so the landing says so and, if the worker's
+ *  turn was still open, the branch is checked again should it have moved since (DEV-14604). */
+export async function onward(c: Ctx, issue: Issue, from: Stage | null, skipped: string | null = null) {
   const s = c.stagesFor(issue)
   const stands = from === "agent" ? c.standing(issue) : null
   if (stands && c.merging.has(issue.id)) return // he approved it again while the reviewer read it: it's landing
   const to = stageAfter(stands ? "you" : from, s)
-  if (skipped && to === "land") await c.label(issue.id, { [REVIEW_SKIP]: "identical" })
+  if (skipped && to === "land") await c.label(issue.id, { [REVIEW_SKIP]: skipped })
   if (to === "agent") return (hasRoom(c, issue) ? review(c, issue, 1, c.repoOf(issue)) : waitForRoom(c, issue, "first")).catch((err) => reviewerDidntStart(c, issue, err))
   if (to === "you")
     return c.label(issue.id, yourReview(), [

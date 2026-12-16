@@ -215,12 +215,18 @@ export async function watchOpen(c: Ctx, issue: Issue, folder: string, gh: Repo, 
   const fresh = c.store.find(id)
   if (!fresh || !prHasIt(c, fresh) || c.store.labelOf(id, PR_HEAD) !== pr.headSha) return // moved on while the logs were read
   const by = await approverFor(c, fresh)
-  await notLanded(c, fresh, branch, new LandError("checks", checksWhy(due.failed, pr.headSha), checksOutput(due.failed, due.others, logs)), by, [], {
-    also: { [PR_CI]: pr.headSha },
-    event: "checks",
-    key: ciKey(id, pr.headSha),
-    number: pr.number,
-    url: pr.url,
+  await notLanded(c, {
+    at: {
+      also: { [PR_CI]: pr.headSha },
+      event: "checks",
+      key: ciKey(id, pr.headSha),
+      number: pr.number,
+      url: pr.url,
+    },
+    branch,
+    by,
+    error: new LandError("checks", checksWhy(due.failed, pr.headSha), checksOutput(due.failed, due.others, logs)),
+    issue: fresh,
   })
   c.log(`${issue.key}'s PR #${pr.number}: its checks failed on ${pr.headSha.slice(0, 7)} (${due.failed.map((ch) => ch.name).join(", ")}): sent to its agent`)
 }
@@ -401,7 +407,13 @@ async function updateIt(c: Ctx, id: string, repo: string, pr: Pr, why: "conflict
     }
     const fresh = c.store.find(id) ?? issue
     const by = await approverFor(c, fresh)
-    await notLanded(c, fresh, branch, e, by, [], { event: "failed", merge: how === "merge", number: pr.number, url: pr.url })
+    await notLanded(c, {
+      at: { event: "failed", merge: how === "merge", number: pr.number, url: pr.url },
+      branch,
+      by,
+      error: e,
+      issue: fresh,
+    })
     // The worker has it as it is now (a conflict undone; tests failing on the rebased branch, which is its to fix).
     await c.label(id, {}, [PR_UPDATING])
   }
@@ -536,7 +548,14 @@ async function pushIt(c: Ctx, id: string, repo: string, by: Approver) {
   const n = prOf(c, id)
   const url = await prUrl(c, repo, n)
   const branch = c.store.labelOf(id, BRANCH)
-  const fail = (e: unknown) => notLanded(c, issue, branch ?? "", e instanceof LandError ? e : new LandError("repo", (e as Error).message), by, [], { event: "failed", number: n, url })
+  const fail = (e: unknown) =>
+    notLanded(c, {
+      at: { event: "failed", number: n, url },
+      branch: branch ?? "",
+      by,
+      error: e instanceof LandError ? e : new LandError("repo", (e as Error).message),
+      issue,
+    })
   if (!branch) return fail(new LandError("repo", "it has no branch"))
   const lease = c.store.labelOf(id, PR_HEAD)
   let fix: { head: string; commits: number }

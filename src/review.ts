@@ -160,10 +160,25 @@ export function reviewNumber(replies: Reply[], at: string | null = null): number
   return replies.filter((r) => r.kind === KINDS.review && (at === null || r.at < at)).length + 1
 }
 
-/** The verdict as the thread shows it. `round` is its place in the run of fix rounds (it decides
- *  whether it goes back to the worker) of the project's `rounds`, `number` its place in the issue's
- *  life. `rebase`: a rebase review (DEV-14231), which read only what the rebase changed. */
-export function verdictText(v: Verdict, round: number, rounds: number, to: "worker" | "you", number = round, rebase = false): string {
+/** What verdictText() is told: a field a line, in name order. */
+type VerdictTextOptions = {
+  /** Its place in the issue's life. Its round unless it says. */
+  number?: number
+  /** A rebase review (DEV-14231), which read only what the rebase changed. No unless it says. */
+  rebase?: boolean
+  /** Its place in the run of fix rounds, which decides whether it goes back to the worker. */
+  round: number
+  /** The project's rounds. */
+  rounds: number
+  /** Who it goes to. */
+  to: "worker" | "you"
+  /** The verdict. */
+  verdict: Verdict
+}
+
+/** The verdict as the thread shows it. */
+export function verdictText({ number, rebase = false, round, rounds, to, verdict: v }: VerdictTextOptions): string {
+  number ??= round
   const which = rebase ? `rebase review ${number}` : `review ${number}`
   const head =
     v.verdict === "approve"
@@ -174,10 +189,25 @@ export function verdictText(v: Verdict, round: number, rounds: number, to: "work
   return v.findings ? `${head}\n\n${v.findings}` : head
 }
 
+/** What findingsForWorker() is told: a field a line, in name order. */
+type FindingsNote = {
+  /** The command it hands off with. */
+  cli: string
+  /** The reviewer's findings. */
+  findings: string
+  /** Where the repo is a team's, the rule again: it asks for commits (DEV-12676). Null where it isn't. */
+  priv?: Private | null
+  /** The reviewer's name. */
+  reviewer: string
+  /** Its place in the run of fix rounds. */
+  round: number
+  /** The project's rounds. */
+  rounds: number
+}
+
 /** What the worker is sent: the findings, to fix or answer, then hand off again (`issue ready`),
- *  which is the next review. Where the repo is a team's (`priv`), the rule again: it asks for commits
- *  (DEV-12676). */
-export function findingsForWorker(reviewer: string, round: number, rounds: number, findings: string, cli: string, priv: Private | null = null): string {
+ *  which is the next review. */
+export function findingsForWorker({ cli, findings, priv = null, reviewer, round, rounds }: FindingsNote): string {
   return [
     `A reviewer (${reviewer}) read your work on this issue with a fresh context and asks for changes (review ${round} of ${rounds}):`,
     findings,

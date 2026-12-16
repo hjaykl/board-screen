@@ -32,7 +32,18 @@ export function useFilter(p: {
   const [filt, setFilt] = useState<Omit<Filter, "project">>({ team: null, milestone: null, repo: null, query: "" })
   const [filtering, setFiltering] = useState<{ field: number; at: number }>({ field: 0, at: 0 })
   const repoNames = Object.keys(p.config.repos)
-  const values = (f: FilterField) => [{ value: null as string | null, name: "all" }, ...filterValues(f, p.issues, p.projects, p.config.teams, repoNames, { milestones: p.milestones ?? [], project: p.boardProject })]
+  const values = (f: FilterField) => [
+    { value: null as string | null, name: "all" },
+    ...filterValues({
+      field: f,
+      issues: p.issues,
+      milestones: p.milestones ?? [],
+      project: p.boardProject,
+      projects: p.projects,
+      repos: repoNames,
+      teams: p.config.teams,
+    }),
+  ]
   // A milestone counts only while it is of the project set (or none is): `none` (no milestone) always.
   const milestone = filt.milestone && (!p.boardProject || filt.milestone === NO_MILESTONE || filt.milestone.startsWith(`${p.boardProject}/`)) ? filt.milestone : null
   const now = (f: FilterField) => (f === "project" ? p.boardProject : f === "milestone" ? milestone : filt[f])

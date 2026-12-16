@@ -59,9 +59,9 @@ test("changes go to the worker until the project's last round, then to Jacob; ap
   expect(next(changes, 1, 4, false)).toBe("you") // no worker to send them to
   expect(next({ verdict: "approve", findings: "" }, 1, 4, true)).toBe("you")
   expect(next({ verdict: "unclear", findings: "?" }, 1, 4, true)).toBe("you")
-  expect(verdictText(changes, 4, 4, "you")).toContain("no agreement after 4 reviews")
-  expect(verdictText(changes, 2, 2, "you")).toContain("no agreement after 2 reviews")
-  expect(verdictText(changes, 2, 4, "you")).not.toContain("no agreement") // Jacob's because no worker ran
+  expect(verdictText({ verdict: changes, round: 4, rounds: 4, to: "you" })).toContain("no agreement after 4 reviews")
+  expect(verdictText({ verdict: changes, round: 2, rounds: 2, to: "you" })).toContain("no agreement after 2 reviews")
+  expect(verdictText({ verdict: changes, round: 2, rounds: 4, to: "you" })).not.toContain("no agreement") // Jacob's because no worker ran
 })
 
 test("a project's review rounds (DEV-15154): a whole number of at least 1, else 4, the invalid said", () => {
@@ -121,8 +121,8 @@ test("with pull requests on, the reviewer is told the rule, and a break of it is
   expect(b).toContain("A commit message (`git log main..HEAD`) or a line the diff adds that names the board, its keys, its name or its links is a finding")
   expect(reviewBrief({ issue: issue(), replies: [], branch: "issue-9", base: "main", round: 1, rounds: 4 })).not.toContain("Never write the board")
   // the findings ask for commits: the rule again
-  expect(findingsForWorker("pi", 1, 4, "- x", "/x/bin/issue", { keys: ["DEV"], linear: null })).toContain("Never write the board")
-  expect(findingsForWorker("pi", 1, 4, "- x", "/x/bin/issue")).not.toContain("Never write the board")
+  expect(findingsForWorker({ reviewer: "pi", round: 1, rounds: 4, findings: "- x", cli: "/x/bin/issue", priv: { keys: ["DEV"], linear: null } })).toContain("Never write the board")
+  expect(findingsForWorker({ reviewer: "pi", round: 1, rounds: 4, findings: "- x", cli: "/x/bin/issue" })).not.toContain("Never write the board")
 })
 
 test("an issue a reviewer has isn't Jacob's review yet", () => {

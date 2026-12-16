@@ -318,7 +318,13 @@ async function toItsReview(c: Ctx, issue: Issue, text: string, id: string) {
   try {
     if (!hasRoom(c, issue)) return await waitForRoom(c, issue, fixing ? "fix" : "first")
     const last = fixing ? { findings: lastVerdict(await c.store.thread(issue.id))?.text ?? "", answer: text } : null
-    await review(c, issue, round, c.repoOf(issue), last, asked)
+    await review(c, {
+      asked,
+      issue,
+      last,
+      repo: c.repoOf(issue),
+      round,
+    })
   } catch (err) {
     await reviewerDidntStart(c, issue, err)
   }

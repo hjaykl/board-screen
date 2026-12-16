@@ -378,9 +378,26 @@ export function hintLine(line: Line, split = false): string {
   return said.filter((s) => s !== null).join(" · ")
 }
 
-/** The line for where Jacob is and what he is doing; `at`, what a thread's issue is at; `todo`, Home's
- *  selected row is a to-do. */
-export function hints(view: View, mode: Mode, split: boolean, focusThread: boolean, changes = false, at: ThreadAt = "other", todo = false): string {
+/** What hints() is told: a field a line, in name order. */
+type HintsOptions = {
+  /** What a thread's issue is at. Other unless it says. */
+  at?: ThreadAt
+  /** He is writing what to change (x): sending it asks for changes. No unless it says. */
+  changes?: boolean
+  /** The thread has the focus, in a split. */
+  focusThread: boolean
+  /** What he is doing. */
+  mode: Mode
+  /** The board is split, with a thread beside it. */
+  split: boolean
+  /** Home's selected row is a to-do. No unless it says. */
+  todo?: boolean
+  /** Where he is. */
+  view: View
+}
+
+/** The line for where Jacob is and what he is doing. */
+export function hints({ at = "other", changes = false, focusThread, mode, split, todo = false, view }: HintsOptions): string {
   if (mode === "insert") return hintLine(changes ? "changes" : "insert")
   const overlay = overlayOf(mode)
   if (overlay) return hintLine(overlay.mode)

@@ -131,7 +131,7 @@ test("projects: counted from their top-level issues; finished ones drop out", ()
     toIssue(task("3", { project: "screen", parent: "2" }), [team])!, // a sub-issue: not counted
     toIssue(task("4", { project: "old", status: "done" }), [team])!,
   ]
-  const rows = projectRows([p1, p2], issues, new Set(["2"]))
+  const rows = projectRows({ projects: [p1, p2], issues, working: new Set(["2"]) })
   expect(rows.map((r) => [r.project.slug, r.done, r.total, r.youCount, r.working])).toEqual([["screen", 1, 2, 1, 1]])
 })
 
@@ -143,7 +143,7 @@ test("projects: a sub-issue's marks count on its parent's project; progress stay
     toIssue(task("3", { parent: "2" }), [team])!, // a grandchild
     toIssue(task("4", { project: "screen", status: "done" }), [team])!,
   ]
-  const rows = projectRows([p1], issues, new Set(["3"]))
+  const rows = projectRows({ projects: [p1], issues, working: new Set(["3"]) })
   expect(rows.map((r) => [r.done, r.total, r.youCount, r.working])).toEqual([[1, 2, 1, 1]])
 })
 
@@ -155,7 +155,7 @@ test("projects: a parent counts as done by its sub-issues; two issues naming eac
     toIssue(task("110", { project: "screen", parent: "111" }), [team])!,
     toIssue(task("111", { project: "screen", parent: "110" }), [team])!,
   ]
-  expect(projectRows([p1], issues, new Set()).map((r) => [r.done, r.total])).toEqual([[1, 3]])
+  expect(projectRows({ projects: [p1], issues, working: new Set() }).map((r) => [r.done, r.total])).toEqual([[1, 3]])
 })
 
 test("moving between columns stops at the ends", () => {
@@ -314,14 +314,14 @@ describe("the filter row", () => {
   test("its values: teams, projects by name then loose slugs, repos from the config and issues", () => {
     const projects = [{ slug: "screen", id: "9", name: "Board screen", about: "", branch: null, update: null, updateAt: null }]
     const issues = [issue("1", "a", { project: "lab", repo: "lab" }), issue("2", "b", { project: "screen" })]
-    expect(filterValues("team", issues, projects, teams, []).map((v) => v.name)).toEqual(["Dev", "Home"])
-    expect(filterValues("project", issues, projects, teams, [])).toEqual([{ value: "screen", name: "Board screen" }, { value: "lab", name: "lab" }])
-    expect(filterValues("repo", issues, projects, teams, ["dotfiles", "lab"]).map((v) => v.value)).toEqual(["dotfiles", "lab"])
+    expect(filterValues({ field: "team", issues, projects, teams, repos: [] }).map((v) => v.name)).toEqual(["Dev", "Home"])
+    expect(filterValues({ field: "project", issues, projects, teams, repos: [] })).toEqual([{ value: "screen", name: "Board screen" }, { value: "lab", name: "lab" }])
+    expect(filterValues({ field: "repo", issues, projects, teams, repos: ["dotfiles", "lab"] }).map((v) => v.value)).toEqual(["dotfiles", "lab"])
   })
 
   test("a repo only issues name, not the config, comes after the config's and says so (DEV-11316)", () => {
     const issues = [issue("1", "a", { repo: "nope" }), issue("2", "b", { repo: "lab" }), issue("3", "c", { repo: "abc" })]
-    expect(filterValues("repo", issues, [], teams, ["lab", "dotfiles"])).toEqual([
+    expect(filterValues({ field: "repo", issues, projects: [], teams, repos: ["lab", "dotfiles"] })).toEqual([
       { value: "dotfiles", name: "dotfiles" },
       { value: "lab", name: "lab" },
       { value: "abc", name: "abc ✕ not in config", stray: true },

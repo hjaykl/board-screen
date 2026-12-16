@@ -76,7 +76,7 @@ test("a review waiting for room is said as such, not as an agent review (DEV-149
     issue("1", { title: "Waits", status: "review", project: "p", review: "agent", reviewDue: iso(T - 5 * MIN) }),
     issue("2", { title: "Read", status: "review", project: "p", review: "agent" }),
   ]
-  expect(keeperFacts("p", issues, null).inFlight.map((x) => x.where)).toEqual(["In Review, its reviewer waits for room", "In Review, agent review"])
+  expect(keeperFacts({ slug: "p", issues, since: null }).inFlight.map((x) => x.where)).toEqual(["In Review, its reviewer waits for room", "In Review, agent review"])
 })
 
 // ---- what it's told
@@ -86,11 +86,11 @@ test("the keeper's next is in the runner's start order: the current milestone's 
   const goal = [17, 18].map((n) => issue(String(n), { status: "todo", project: "p", milestone: "laptop", createdAt: iso(T - (20 - n) * MIN) }))
   const issues = [...loose, ...goal]
   const laptop: Milestone = { id: "m1", project: "p", slug: "laptop", name: "Work laptop", doneWhen: "", order: 1, target: null, createdAt: iso(T - 200 * MIN) }
-  const f = keeperFacts("p", issues, null, new Map(), [], [laptop])
+  const f = keeperFacts({ slug: "p", issues, since: null, blocked: new Map(), todos: [], milestones: [laptop] })
   expect(f.next.map((x) => x.key).slice(0, 4)).toEqual(["DEV-17", "DEV-18", "DEV-1", "DEV-2"])
   expect(f.next.map((x) => x.key)).toEqual([...issues].sort(startOrder(milestoneRank([laptop], issues, []))).map((i) => i.key))
   // With no milestones, oldest first.
-  expect(keeperFacts("p", issues, null).next.map((x) => x.key).slice(0, 3)).toEqual(["DEV-1", "DEV-2", "DEV-3"])
+  expect(keeperFacts({ slug: "p", issues, since: null }).next.map((x) => x.key).slice(0, 3)).toEqual(["DEV-1", "DEV-2", "DEV-3"])
   const brief = keeperBrief({ project: { slug: "p", id: "100", name: "P", about: "", branch: null, update: null, updateAt: null }, facts: f, replies: [], cli: "issue" })
   expect(brief).toMatch(/next to start, in the order the runner starts them[^\n]*\n {2}- DEV-17/)
 })
@@ -108,7 +108,7 @@ test("the keeper's brief counts from the issues: progress, landed since, in flig
     issue("8", { title: "Gone", status: "canceled", project: "p" }),
     issue("9", { title: "Elsewhere", status: "done", project: "q", doneAt: iso(T - 60 * MIN) }),
   ]
-  const f = keeperFacts("p", issues, since)
+  const f = keeperFacts({ slug: "p", issues, since })
   expect([f.done, f.total, f.todo, f.backlog]).toEqual([2, 7, 2, 1])
   expect(f.landed.map((x) => x.key)).toEqual(["DEV-2"])
   expect(f.inFlight).toEqual([
@@ -119,7 +119,7 @@ test("the keeper's brief counts from the issues: progress, landed since, in flig
   expect(f.next.map((x) => x.key)).toEqual(["DEV-5"])
   // An agent at a question in its tab, and Jacob's open to-dos in the project, are his too.
   const todo = (id: string, project: string | null, done = false) => ({ id, key: `DEV-${id}`, team: issues[0]!.team, title: `To-do ${id}`, why: "", project, due: null, from: null, done, canceled: false, milestone: null, createdAt: since })
-  const g = keeperFacts("p", issues, since, new Map([["4", { msg: "trust this folder", since }]]), [todo("20", "p"), todo("21", "p", true), todo("22", "q")])
+  const g = keeperFacts({ slug: "p", issues, since, blocked: new Map([["4", { msg: "trust this folder", since }]]), todos: [todo("20", "p"), todo("21", "p", true), todo("22", "q")] })
   expect(g.waiting.map((x) => [x.key, x.why])).toEqual([["DEV-3", "your review"], ["DEV-4", "a question in its tab"]])
   expect(g.todos.map((x) => x.key)).toEqual(["DEV-20"])
   expect(keeperBrief({ project: { slug: "p", id: "100", name: "P", about: "", branch: null, update: null, updateAt: null }, facts: g, replies: [], cli: "issue" })).toContain("DEV-20 To-do 20")

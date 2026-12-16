@@ -82,7 +82,14 @@ function startKeeper(c: Ctx, project: Project): Promise<void> {
     const at = new Date().toISOString()
     await c.label(project.id, { [KEEPER_AT]: at })
     const since = keeperSince(c.store.labelOf(project.id, KEEPER_POSTED), project.updateAt)
-    const facts = keeperFacts(project.slug, c.store.issues(), since, blockedNow(c), c.store.todos(), c.store.milestones())
+    const facts = keeperFacts({
+      blocked: blockedNow(c),
+      issues: c.store.issues(),
+      milestones: c.store.milestones(),
+      since,
+      slug: project.slug,
+      todos: c.store.todos(),
+    })
     const replies = await c.store.thread(project.id)
     const brief = keeperBrief({
       cli: ISSUE_CLI,

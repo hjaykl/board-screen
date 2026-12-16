@@ -140,13 +140,25 @@ export async function landWaiting(c: Ctx, issue: Issue) {
   const by: Approver = who === "jacob" ? { stands: stands! } : who === "you" ? "you" : who === "agent" ? "agent" : "none"
   // His `a` given mid-turn saved the needs he said to drop (toPr): they go on with it.
   const drop = who === "you" ? dropsOf(c.store.labelOf(issue.id, APPROVED_DROP), c.store.openNeeds(issue.id)) : []
-  if (c.stagesFor(issue).prs) return toPr(c, issue, "", by, drop, [TURN, TURN_NOTE, REVIEW_BY])
-  await startLanding(c, issue, c.repoOf(issue), by, [], [
-    REVIEW,
-    REVIEW_BY,
-    REVIEW_DUE,
-    TURN,
-  ])
+  if (c.stagesFor(issue).prs)
+    return toPr(c, {
+      by,
+      drop,
+      issue,
+      off: [TURN, TURN_NOTE, REVIEW_BY],
+      why: "",
+    })
+  await startLanding(c, {
+    by,
+    given: [
+      REVIEW,
+      REVIEW_BY,
+      REVIEW_DUE,
+      TURN,
+    ],
+    issue,
+    repo: c.repoOf(issue),
+  })
 }
 
 /** A landing interrupted by a restart leaves its label behind: it goes, and the issue is Jacob's
@@ -214,17 +226,43 @@ export async function approve(c: Ctx, issue: Issue, repo: string, drop: string[]
   // Approved again while it lands (a second screen's `a`, DEV-10160): the same approval, not a failure.
   if (c.merging.has(issue.id) || issue.merging) return c.log(`${issue.key} was approved again while it lands: nothing more to do`)
   if (issue.status !== "review") throw new Error(`${issue.key} isn't in review`)
-  if (c.stagesFor(issue).prs) return toPr(c, issue, "Approved", "you", drop)
-  return startLanding(c, issue, repo, "you", drop)
+  if (c.stagesFor(issue).prs)
+    return toPr(c, {
+      by: "you",
+      drop,
+      issue,
+      why: "Approved",
+    })
+  return startLanding(c, {
+    by: "you",
+    drop,
+    issue,
+    repo,
+  })
 }
 
-/** Lands it in the background (one at a time per repo), then Done. `by`: who approved it (Jacob,
- *  the reviewer, or nobody when no stage is on), which the thread says. Jacob's `a` is kept on the
+/** What startLanding() is told: a field a line, in name order. */
+type StartLandingOptions = {
+  /** Labels set in the same write. None unless it says. */
+  also?: Record<string, string>
+  /** Who approved it (Jacob, the reviewer, or nobody when no stage is on), which the thread says. */
+  by: Approver
+  /** The needs Jacob said to drop with his `a`. None unless it says. */
+  drop?: string[]
+  /** Labels closed in the same write. None unless it says. */
+  given?: readonly Label[]
+  /** The issue. */
+  issue: Issue
+  /** Its repo. */
+  repo: string
+}
+
+/** Lands it in the background (one at a time per repo), then Done. Jacob's `a` is kept on the
  *  issue from here, so it can stand if this landing fails (src/approval.ts); the reviewer's keeps
  *  the count of landings failed since (approved.fails), which caps its lighter reviews after a rebase
- *  (DEV-14231). `off`: labels that go in the same write. Throws, landing nothing, when the board
- *  doesn't take that. */
-export async function startLanding(c: Ctx, issue: Issue, repo: string, by: Approver, drop: string[] = [], given: readonly Label[] = [], also: Record<string, string> = {}) {
+ *  (DEV-14231). Throws, landing nothing, when the board doesn't take the labels that go in the same
+ *  write. */
+export async function startLanding(c: Ctx, { also = {}, by, drop = [], given = [], issue, repo }: StartLandingOptions) {
   // A review that waited for room (DEV-13287) doesn't any more, whichever way this landing ends.
   const due = c.store.labelOf(issue.id, REVIEW_DUE) !== null ? [...given, REVIEW_DUE] : given
   // Jacob's own `a` is his review: a skip a hand-off left (review.skip, DEV-14231) isn't this landing's.
@@ -296,7 +334,13 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
     })
   } catch (err) {
     const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
-    return notLanded(c, issue, branch, e, by, [], "landing")
+    return notLanded(c, {
+      at: "landing",
+      branch,
+      by,
+      error: e,
+      issue,
+    })
   }
   // Cleared without a review: the hand-off only rebased the approved commits (DEV-14231).
   const skipped = c.store.labelOf(id, REVIEW_SKIP) !== null
@@ -356,6 +400,22 @@ export type NotLandedAt =
       url: string
     }
 
+/** What notLanded() is told: a field a line, in name order. */
+type NotLandedOptions = {
+  /** Where it failed. A pull request's opening unless it says. */
+  at?: NotLandedAt
+  /** Its branch. */
+  branch: string
+  /** Who approved it. */
+  by: Approver
+  /** Why it didn't land: the step, in a sentence, and the output. */
+  error: LandError
+  /** The issue. */
+  issue: Issue
+  /** Labels closed in the same write. None unless it says. */
+  off?: readonly Label[]
+}
+
 /** It didn't land, or (pull requests on) its pull request wasn't opened, or (DEV-12697) its open pull
  *  request's checks failed, or it couldn't be updated or have a fix pushed (`at`). A rebase that
  *  conflicts, tests that fail, uncommitted work, failing checks, or (a team's repo, before its pull
@@ -365,7 +425,7 @@ export type NotLandedAt =
  *  (src/approval.ts), until landing has failed too often: then it's his. A rebase that conflicted
  *  keeps what was approved (approved.head, approved.base), so the worker's rebase gets a lighter
  *  review (DEV-14231, lighterAfter). */
-export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by: Approver, off: readonly Label[] = [], at: NotLandedAt = "opening") {
+export async function notLanded(c: Ctx, { at = "opening", branch, by, error: e, issue, off = [] }: NotLandedOptions) {
   const out = e.output ? `\n\n\`\`\`\n${tail(e.output).replace(/```/g, "ˋˋˋ")}\n\`\`\`` : ""
   const worker = c.blockOf(issue)
   const running = !!worker && c.rows.has(worker)
@@ -551,6 +611,12 @@ export async function landAgain(c: Ctx, issue: Issue, off: readonly Label[]): Pr
     return true
   }
   await c.note(issue, `${agent} ended its turn without a hand-off, and ${branch} is as it was when the landing's tests failed (${short}): landing it again, its tests run again. Once: if they fail again, it's back to ${agent}, to fix and hand off.`, labels, key)
-  await startLanding(c, issue, c.repoOf(issue), by, [], off, { [MERGE_AGAIN]: "1" })
+  await startLanding(c, {
+    also: { [MERGE_AGAIN]: "1" },
+    by,
+    given: off,
+    issue,
+    repo: c.repoOf(issue),
+  })
   return true
 }

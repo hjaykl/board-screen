@@ -123,10 +123,25 @@ function whereOf(i: Issue): string {
   return `In Review, ${WHERE[i.review ?? "you"] ?? "your review"}`
 }
 
-/** The facts for project `slug` from every issue on the board. `since`: what its last update covered
- *  (keeperSince). `blocked`: the issues whose agent waits at a question in its tab (live, from Rex), so
- *  Waiting on you counts what Home counts; `todos`: Jacob's to-dos, of which the project's open ones go in. */
-export function keeperFacts(slug: string, issues: Issue[], since: string | null, blocked: Map<string, { msg: string; since: string }> = new Map(), todos: Todo[] = [], milestones: Milestone[] = []): KeeperFacts {
+/** What keeperFacts() is told: a field a line, in name order. */
+type KeeperFactsOptions = {
+  /** The issues whose agent waits at a question in its tab (live, from Rex), so Waiting on you counts
+   *  what Home counts. None unless it says. */
+  blocked?: Map<string, { msg: string; since: string }>
+  /** Every issue on the board. */
+  issues: Issue[]
+  /** The milestones, which order what's next. None unless it says. */
+  milestones?: Milestone[]
+  /** What its last update covered (keeperSince). */
+  since: string | null
+  /** The project's slug. */
+  slug: string
+  /** Jacob's to-dos, of which the project's open ones go in. None unless it says. */
+  todos?: Todo[]
+}
+
+/** The facts for a project from every issue on the board. */
+export function keeperFacts({ blocked = new Map(), issues, milestones = [], since, slug, todos = [] }: KeeperFactsOptions): KeeperFacts {
   const byId = new Map(issues.map((i) => [i.id, i]))
   const kids = subIssues(issues)
   const isKid = new Set([...kids.values()].flat().map((k) => k.id))

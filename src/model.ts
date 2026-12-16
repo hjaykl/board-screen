@@ -382,12 +382,30 @@ export function staleUpdate(updateAt: string | null, doneAts: (string | null)[],
   return doneAts.some((d) => d !== null && d > updateAt)
 }
 
+/** What projectRows() is told: a field a line, in name order. */
+type ProjectRowsOptions = {
+  /** The issues whose agent waits at a question in its tab (live, from Rex). None unless it says. */
+  blocked?: Map<string, { msg: string; since: string }>
+  /** Every issue on the board. */
+  issues: Issue[]
+  /** The milestones, for each project's current one. None unless it says. */
+  milestones?: Milestone[]
+  /** The time now. */
+  now?: number
+  /** The projects. */
+  projects: Project[]
+  /** The to-dos, which count towards a milestone. None unless it says. */
+  todos?: MilestoneTodo[]
+  /** The issues with an agent at work. */
+  working: Set<string>
+}
+
 /** The home view's projects: counted from their issues. Progress counts the top-level ones (a
  *  parent by its sub-issues' column, columnOf); the marks count sub-issues too, a sub-issue with
  *  no project of its own being its parent's (DEV-10063), so a sub-issue that waits for Jacob or has
  *  an agent at work shows on its project's row. Each has its current milestone (DEV-13974), when
  *  it has one. Projects with nothing open drop out. */
-export function projectRows(projects: Project[], issues: Issue[], working: Set<string>, blocked: Map<string, { msg: string; since: string }> = new Map(), m: { milestones: Milestone[]; todos: MilestoneTodo[] } = { milestones: [], todos: [] }, now = Date.now()): ProjectRow[] {
+export function projectRows({ blocked = new Map(), issues, milestones = [], now = Date.now(), projects, todos = [], working }: ProjectRowsOptions): ProjectRow[] {
   const byId = new Map(issues.map((i) => [i.id, i]))
   const kids = subIssues(issues)
   const isKid = new Set([...kids.values()].flat().map((k) => k.id))
@@ -402,7 +420,7 @@ export function projectRows(projects: Project[], issues: Issue[], working: Set<s
         youCount: needsYou(all, blocked).length,
         working: all.filter((i) => working.has(i.id)).length,
         stale: staleUpdate(project.updateAt, all.map((i) => i.doneAt), now),
-        milestone: currentMilestone(milestoneRows(project.slug, m.milestones, issues, m.todos)),
+        milestone: currentMilestone(milestoneRows(project.slug, milestones, issues, todos)),
       }
     })
     .filter((r) => r.total > r.done)
@@ -626,14 +644,33 @@ export function passes(i: Issue, f: Filter, parent?: Issue | null): boolean {
   return matchesQuery(i, f.query)
 }
 
+/** What filterValues() is told: a field a line, in name order. */
+type FilterValuesOptions = {
+  /** The field. */
+  field: FilterField
+  /** Every issue on the board. */
+  issues: Issue[]
+  /** The milestones, for the milestone field. None unless it says. */
+  milestones?: Milestone[]
+  /** The board's project, whose milestones the milestone field offers; null for every project's. Null
+   *  unless it says. */
+  project?: string | null
+  /** The projects. */
+  projects: Project[]
+  /** The repos in the config. */
+  repos: string[]
+  /** The config's teams. */
+  teams: Team[]
+}
+
 /** What a filter field can be set to, after "all" (null): the config's teams; the projects (those
  *  with a thread first, by name, then slugs only issues name); the repos in the config, then those
  *  only issues name. Each with the name the row shows. A repo the config doesn't have (a typo like
  *  `repo=nope`) is still there to filter by, but marked `stray` and named so, since starts, reviews
  *  and landings refuse its issues (DEV-9967, DEV-11316). */
-export function filterValues(field: FilterField, issues: Issue[], projects: Project[], teams: Team[], repos: string[], m: { milestones: Milestone[]; project: string | null } = { milestones: [], project: null }): { value: string; name: string; stray?: true }[] {
+export function filterValues({ field, issues, milestones = [], project = null, projects, repos, teams }: FilterValuesOptions): { value: string; name: string; stray?: true }[] {
   if (field === "team") return teams.map((t) => ({ value: t.key, name: t.name }))
-  if (field === "milestone") return milestoneValues(issues, projects, m.milestones, m.project)
+  if (field === "milestone") return milestoneValues(issues, projects, milestones, project)
   if (field === "project") {
     const named = [...projects].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.slug, name: p.name }))
     const known = new Set(named.map((p) => p.value))

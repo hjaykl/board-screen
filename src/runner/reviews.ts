@@ -144,7 +144,15 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
     ...APPROVED_LABELS,
   ])
   try {
-    await c.reply(issue.id, verdictText(v, round, rounds, to, number, rebase), {
+    const text = verdictText({
+      number,
+      rebase,
+      round,
+      rounds,
+      to,
+      verdict: v,
+    })
+    await c.reply(issue.id, text, {
       [AUTHOR]: reviewer,
       [KIND]: KINDS.review,
       [NUMBER]: String(number),
@@ -210,7 +218,15 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
   ])
   await close()
   try {
-    await toAgent(c, worker!, findingsForWorker(reviewer, round, rounds, v.findings, ISSUE_CLI, c.privateFor(issue)))
+    const text = findingsForWorker({
+      cli: ISSUE_CLI,
+      findings: v.findings,
+      priv: c.privateFor(issue),
+      reviewer,
+      round,
+      rounds,
+    })
+    await toAgent(c, worker!, text)
     c.log(`sent ${issue.key}'s findings to its agent`)
   } catch (err) {
     // They're Jacob's, but findings that were pasted may still arrive (DEV-13936, on a loaded
@@ -262,7 +278,13 @@ export async function askedReview(c: Ctx, issue: Issue, repo: string) {
   if (why) throw new Error(why)
   if (c.reviewStarts.has(issue.id)) throw new Error("its reviewer is already starting")
   if (!hasRoom(c, issue)) return waitForRoom(c, issue, "asked")
-  return review(c, issue, 1, repo, null, true)
+  return review(c, {
+    asked: true,
+    issue,
+    last: null,
+    repo,
+    round: 1,
+  })
 }
 
 /** Which review waits for room: a hand-off's first, a fix's next round (review.fix), or one Jacob
@@ -330,7 +352,13 @@ async function fromWaiting(c: Ctx, issue: Issue) {
   const round = fixing ? (Number(c.store.labelOf(issue.id, REVIEW_ROUND)) || 1) + 1 : 1
   const replies = fixing ? await c.store.thread(issue.id) : []
   const last = fixing ? { findings: lastVerdict(replies)?.text ?? "", answer: replies.findLast((r) => r.handOff)?.text ?? "" } : null
-  await openReview(c, issue, round, c.repoOf(issue), last, asked)
+  await openReview(c, {
+    asked,
+    issue,
+    last,
+    repo: c.repoOf(issue),
+    round,
+  })
 }
 
 /** A reviewer starting, kept in reviewStarts until it has (or hasn't): it counts against the limit
@@ -341,15 +369,29 @@ function track(c: Ctx, issue: Issue, job: Promise<void>): Promise<void> {
   return j
 }
 
+/** What review() is told: a field a line, in name order. */
+type ReviewOptions = {
+  /** Jacob asked for it (`R`, review.asked). No unless it says. */
+  asked?: boolean
+  /** The issue. */
+  issue: Issue
+  /** On a later round, the last findings and the worker's answer. None unless it says. */
+  last?: { findings: string; answer: string } | null
+  /** Its repo. */
+  repo: string
+  /** Its place in the run of fix rounds. */
+  round: number
+}
+
 /** Starts the reviewer on an issue: in its worktree (made if it has none), briefed with the issue,
  *  where its work is, on a later round the last findings and the worker's answer, and whether the
  *  board saw the project's tests pass on exactly this code (DEV-14206). */
-export function review(c: Ctx, issue: Issue, round: number, repo: string, last: { findings: string; answer: string } | null = null, asked = false): Promise<void> {
-  if (c.reviewStarts.has(issue.id)) return Promise.reject(new Error("its reviewer is already starting"))
-  return track(c, issue, openReview(c, issue, round, repo, last, asked))
+export function review(c: Ctx, o: ReviewOptions): Promise<void> {
+  if (c.reviewStarts.has(o.issue.id)) return Promise.reject(new Error("its reviewer is already starting"))
+  return track(c, o.issue, openReview(c, o))
 }
 
-async function openReview(c: Ctx, issue: Issue, round: number, repo: string, last: { findings: string; answer: string } | null, asked: boolean) {
+async function openReview(c: Ctx, { asked = false, issue, last = null, repo, round }: ReviewOptions) {
   const running = c.store.labelOf(issue.id, REVIEW_BLOCK)
   if (running && c.rows.has(running)) throw new Error("a reviewer is already on it")
   // The status this start began from, as it is now (a hand-off has just made it In Review; an R may
@@ -475,7 +517,7 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null, skipped: 
   if (stands && c.merging.has(issue.id)) return // he approved it again while the reviewer read it: it's landing
   const to = stageAfter(stands ? "you" : from, s)
   if (skipped && to === "land") await c.label(issue.id, { [REVIEW_SKIP]: skipped })
-  if (to === "agent") return (hasRoom(c, issue) ? review(c, issue, 1, c.repoOf(issue)) : waitForRoom(c, issue, "first")).catch((err) => reviewerDidntStart(c, issue, err))
+  if (to === "agent") return (hasRoom(c, issue) ? review(c, { issue, repo: c.repoOf(issue), round: 1 }) : waitForRoom(c, issue, "first")).catch((err) => reviewerDidntStart(c, issue, err))
   if (to === "you")
     return c.label(issue.id, yourReview(), [
       REVIEW_ASKED,
@@ -486,7 +528,7 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null, skipped: 
     ])
   const why = skipped ? `Rebase only, identical patches, so no review: ${stands ? "your approval stands" : "the reviewer approved, and your review is off"}` : stands ? "The reviewer passed the fix, and your approval stands" : from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
   const by: Approver = stands ? { stands } : from === "agent" ? "agent" : "none"
-  if (s.prs) return toPr(c, issue, why, by)
+  if (s.prs) return toPr(c, { by, issue, why })
   // Landing clears up at Done, closing the worker's tab: while the worker is still in a turn (the
   // one it handed off in), it waits for that turn to end (finished, landWaiting).
   const block = c.blockOf(issue)
@@ -497,5 +539,5 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null, skipped: 
       REVIEW_FIX,
       ...WAITING_LABELS,
     ])
-  return startLanding(c, issue, c.repoOf(issue), by)
+  return startLanding(c, { by, issue, repo: c.repoOf(issue) })
 }

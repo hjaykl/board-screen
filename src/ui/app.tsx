@@ -246,7 +246,14 @@ export function App({
   const blocked = watcher.blocked()
   const needs = needsYou(issues, blocked)
   const milestones = store.milestones()
-  const rows = projectRows(projects, issues, working, blocked, { milestones, todos: store.todos() })
+  const rows = projectRows({
+    blocked,
+    issues,
+    milestones,
+    projects,
+    todos: store.todos(),
+    working,
+  })
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [store.version])
   const kids = useMemo(() => subIssues(issues), [store.version])
   const youIds = new Set(needs.map((n) => n.issue.id))
@@ -1040,6 +1047,15 @@ export function App({
             : threadIssue.agent
               ? "working"
               : "other"
+  const hintsFor = {
+    at: threadAt,
+    changes,
+    focusThread,
+    mode,
+    split,
+    todo: !!homeTodo,
+    view: view.kind === "board" ? { ...view, tab } : view,
+  }
   // A failure too long for the line takes a second one rather than being cut (DEV-10160).
   const noteText = status ? noteLine(status) : null
   const footerH = status?.bad && noteText && Bun.stringWidth(noteText) > width - 2 ? 2 : 1
@@ -1052,7 +1068,7 @@ export function App({
       ) : mode === "stopped" && stoppedAsk ? (
         <text fg={t.you} selectable={false}>{fit(`? ${stoppedAsk.text}`, width - 2)}</text>
       ) : (
-        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{noteText ? wrap(noteText, width - 2, footerH) : fit((mode === "insert" && !changes && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(view.kind === "board" ? { ...view, tab } : view, mode, split, focusThread, changes, threadAt, !!homeTodo), width - 2)}</text>
+        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{noteText ? wrap(noteText, width - 2, footerH) : fit((mode === "insert" && !changes && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(hintsFor), width - 2)}</text>
       )}
     </box>
   )

@@ -18,6 +18,7 @@ import {
   type Line,
   lookup,
   press,
+  type ThreadAt,
 } from "../src/ui/keys"
 import { OVERLAYS } from "../src/ui/overlays/list"
 
@@ -36,17 +37,17 @@ test("the hints say what they said before the table", () => {
   const home = { kind: "home" } as const
   const board = { kind: "board", project: null, tab: "board" } as const
   const backlog = { kind: "board", project: null, tab: "backlog" } as const
-  expect(hints(home, "normal", false, false)).toBe("j/k move · enter open · a approve · gd diff · b board · c new issue · ? keys")
-  expect(hints(board, "normal", false, false)).toBe("h/j/k/l move · enter open · s split · c new · A assign · < > move · ? keys")
-  expect(hints(backlog, "normal", true, false)).toBe("j/k move · enter open · tab thread · s zoom · A assign · > to todo · ? keys")
-  expect(hints(board, "normal", true, true)).toBe("i write · A assign · j/k scroll · r relations · ? keys")
-  expect(hints(board, "insert", false, false, true)).toBe("write what to change · enter sends it (back to In Progress) · ctrl+g editor · esc cancel")
-  expect(hints(board, "insert", false, false)).toBe("enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing")
-  expect(hints(board, "filter", false, false)).toBe("j/k choose · h/l team, project, repo, milestone · x all · enter done")
-  expect(hints(home, "normal", false, false, false, "other", true)).toBe("j/k move · x done · enter open · t to-do · T all to-dos · ? keys · q quit")
-  expect(hints(home, "todo", false, false)).toBe("end with due 2026-12-20, today or tomorrow for a date · enter makes it · esc cancel")
-  expect(hints(home, "finish", false, false)).toBe("a note, if you like · enter finishes it · esc cancel")
-  expect(hints({ kind: "board", project: null, tab: "prs" }, "normal", true, false)).toBe("enter thread · gx open · a ready · gc re-run checks · [ ] tabs · ? keys")
+  expect(hints({ view: home, mode: "normal", split: false, focusThread: false })).toBe("j/k move · enter open · a approve · gd diff · b board · c new issue · ? keys")
+  expect(hints({ view: board, mode: "normal", split: false, focusThread: false })).toBe("h/j/k/l move · enter open · s split · c new · A assign · < > move · ? keys")
+  expect(hints({ view: backlog, mode: "normal", split: true, focusThread: false })).toBe("j/k move · enter open · tab thread · s zoom · A assign · > to todo · ? keys")
+  expect(hints({ view: board, mode: "normal", split: true, focusThread: true })).toBe("i write · A assign · j/k scroll · r relations · ? keys")
+  expect(hints({ view: board, mode: "insert", split: false, focusThread: false, changes: true })).toBe("write what to change · enter sends it (back to In Progress) · ctrl+g editor · esc cancel")
+  expect(hints({ view: board, mode: "insert", split: false, focusThread: false })).toBe("enter send · ↑ earlier · @ mention · / command · ctrl+g editor · esc stop typing")
+  expect(hints({ view: board, mode: "filter", split: false, focusThread: false })).toBe("j/k choose · h/l team, project, repo, milestone · x all · enter done")
+  expect(hints({ view: home, mode: "normal", split: false, focusThread: false, changes: false, at: "other", todo: true })).toBe("j/k move · x done · enter open · t to-do · T all to-dos · ? keys · q quit")
+  expect(hints({ view: home, mode: "todo", split: false, focusThread: false })).toBe("end with due 2026-12-20, today or tomorrow for a date · enter makes it · esc cancel")
+  expect(hints({ view: home, mode: "finish", split: false, focusThread: false })).toBe("a note, if you like · enter finishes it · esc cancel")
+  expect(hints({ view: { kind: "board", project: null, tab: "prs" }, mode: "normal", split: true, focusThread: false })).toBe("enter thread · gx open · a ready · gc re-run checks · [ ] tabs · ? keys")
   expect(hintLine("help")).toBe("j/k scroll · any other key closes")
   expect(hintLine("confirm")).toBe("y yes · any other key no")
 })
@@ -109,7 +110,7 @@ test("g and z start a sequence; after g a key that makes none is itself, after z
 
 test("a thread's hints are the few its issue's state calls for, ? keys last, and fit 80 columns (DEV-10160)", () => {
   const thread = { kind: "thread", id: "1" } as const
-  const at = (a: Parameters<typeof hints>[5]) => hints(thread, "normal", false, false, false, a)
+  const at = (a: ThreadAt) => hints({ view: thread, mode: "normal", split: false, focusThread: false, changes: false, at: a })
   expect(at("review")).toBe("a approve · x request changes · gd diff · i write · j/k scroll · ? keys")
   expect(at("working")).toBe("i write · gt agent's tab · gd diff · R review · [ ] prev/next · ? keys")
   expect(at("planning")).toBe("A assign · i write · B blockers · C sub-issue · < > move · ? keys")
@@ -117,7 +118,7 @@ test("a thread's hints are the few its issue's state calls for, ? keys last, and
   expect(at("relation")).toBe("r next · enter opens it · esc lets go")
   for (const a of ["review", "working", "planning", "done", "relation", "other"] as const) expect(at(a).length).toBeLessThanOrEqual(78)
   // The split's thread: [ ] are the board's tabs there.
-  expect(hints({ kind: "board", project: null, tab: "board" }, "normal", true, true, false, "done")).toBe("i write · y copy · j/k scroll · ? keys")
+  expect(hints({ view: { kind: "board", project: null, tab: "board" }, mode: "normal", split: true, focusThread: true, changes: false, at: "done" })).toBe("i write · y copy · j/k scroll · ? keys")
 })
 
 test("gg and G take a thread to its top and bottom; gx opens a link (DEV-10160)", () => {

@@ -162,7 +162,7 @@ test("a lighter review follows only a failed rebase, of an approval that stands 
 })
 
 test("the thread tells a rebase review from a full one, and says why a review was skipped", () => {
-  const verdict = (v: "approve" | "changes" | "unclear", labels = {}) => toItem(reply("1", verdictText({ verdict: v, findings: "" }, 1, 4, "worker", 3, true), { author: "pi", kind: "review", verdict: v, round: "1", number: "3", to: "worker", scope: "rebase", ...labels }))
+  const verdict = (v: "approve" | "changes" | "unclear", labels = {}) => toItem(reply("1", verdictText({ verdict: { verdict: v, findings: "" }, round: 1, rounds: 4, to: "worker", number: 3, rebase: true }), { author: "pi", kind: "review", verdict: v, round: "1", number: "3", to: "worker", scope: "rebase", ...labels }))
   const line = (i: ReturnType<typeof toItem>) => (i.type === "event" ? `${i.icon} ${i.line}` : "message")
   expect(line(verdict("approve"))).toBe("✓ pi: the rebase keeps both sides (rebase review 3)")
   expect(line(verdict("changes"))).toBe("✕ pi asked for changes to the rebase (rebase review 3) · sent to the worker")

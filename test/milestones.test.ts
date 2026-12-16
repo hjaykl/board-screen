@@ -132,7 +132,7 @@ test("the filter: a milestone of the project, or none; a sub-issue takes its par
   expect(passes(issue("4", { project: "other", milestone: "a" }), { ...f, milestone: milestoneKey("board", "a") })).toBe(false)
   expect(passes(inBoard("3"), { ...f, milestone: NO_MILESTONE })).toBe(true)
   expect(passes(parent, { ...f, milestone: NO_MILESTONE })).toBe(false)
-  const values = filterValues("milestone", [parent, inBoard("5", { milestone: "typo" })], [], [DEV], [], { milestones: [ms("1", "a", 1, { name: "Work laptop" })], project: "board" })
+  const values = filterValues({ field: "milestone", issues: [parent, inBoard("5", { milestone: "typo" })], projects: [], teams: [DEV], repos: [], milestones: [ms("1", "a", 1, { name: "Work laptop" })], project: "board" })
   expect(values).toEqual([
     { value: "board/a", name: "Work laptop" },
     { value: "board/typo", name: "typo ✕ unknown", stray: true },

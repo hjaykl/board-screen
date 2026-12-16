@@ -123,6 +123,22 @@ export const PR_FILE = "board-pr.md"
  *  (his approval standing through a fix), the reviewer (`agent`), or `none`. */
 const byLabel = (by: Approver) => (typeof by === "object" ? "jacob" : by)
 
+/** What toPr() is told: a field a line, in name order. */
+type ToPrOptions = {
+  /** Who approved it. */
+  by: Approver
+  /** The needs Jacob said to drop with his `a`, kept with his approval. None unless it says. */
+  drop?: string[]
+  /** The issue. */
+  issue: Issue
+  /** Labels closed in the same write as whatever comes next (landWaiting's ended turn: then it isn't
+   *  mid-turn), so a runner stopped before that write finds the turn still open and does it all
+   *  again. None unless it says. */
+  off?: readonly Label[]
+  /** What the thread's note starts with, when it is Jacob's for want of a branch. */
+  why: string
+}
+
 /** Approved work, in a project with pull requests on, on its way to a draft pull request. Refused,
  *  as a landing is, when its repo isn't there. A worker mid-turn (the turn it handed off in, a
  *  reviewer's approval note's) is waited for first (review=handoff, then landWaiting), so a sub-issue's
@@ -132,11 +148,8 @@ const byLabel = (by: Approver) => (typeof by === "object" ? "jacob" : by)
  *  anything), then its worker writes the PR's description. With no worker running, nobody can write
  *  it: that's Jacob's. With its PR open already, it's a fix for that PR, pushed to it (DEV-12697,
  *  src/runner/pr-fix.ts); his own `a` with nothing new to push gives it back to its PR (backToPr),
- *  and is refused when its PR has it already.
- *  `off`: labels closed in the same write as whatever comes next (landWaiting's ended turn: then it
- *  isn't mid-turn), so a runner stopped before that write finds the turn still open and does it all
- *  again. */
-export async function toPr(c: Ctx, issue: Issue, why: string, by: Approver, drop: string[] = [], off: readonly Label[] = []) {
+ *  and is refused when its PR has it already. */
+export async function toPr(c: Ctx, { by, drop = [], issue, off = [], why }: ToPrOptions) {
   // Approved again while its description is written (a second screen's `a`): the same approval. Not
   // once a message of his has opened a turn since: that opening is over, and this approval is new.
   const writing = c.store.labelOf(issue.id, PR_TEXT)
@@ -189,7 +202,14 @@ export async function toPr(c: Ctx, issue: Issue, why: string, by: Approver, drop
     )
   }
   const parent = c.store.parentBranchOf(issue)
-  if (parent && (await worktrees.hasBranch(repo, parent))) return startLanding(c, issue, repo, by, drop, off.length ? [REVIEW, REVIEW_DUE, ...off] : [])
+  if (parent && (await worktrees.hasBranch(repo, parent)))
+    return startLanding(c, {
+      by,
+      drop,
+      given: off.length ? [REVIEW, REVIEW_DUE, ...off] : [],
+      issue,
+      repo,
+    })
   if (!branch) return his(`${why ? `${why}. ` : ""}It has no branch, so there's no pull request to open. It's in your review.`)
   c.merging.add(issue.id) // a second `a` while it's checked is the same approval
   try {
@@ -202,10 +222,24 @@ export async function toPr(c: Ctx, issue: Issue, why: string, by: Approver, drop
         const set = approvedLabels(new Date().toISOString(), drop)
         await c.label(issue.id, set, APPROVED_LABELS.filter((k) => !(k in set)))
       }
-      return await notLanded(c, issue, branch, e, by, off)
+      return await notLanded(c, {
+        branch,
+        by,
+        error: e,
+        issue,
+        off,
+      })
     }
     if (!running) return await his(`**${approvedBy(by)}, but it can't go to a pull request yet**: its agent isn't running, and it writes the pull request's description. It's in your review: start its agent (A), then approve again.`)
-    await askText(c, issue, repo, branch, worker!, by, drop, { off })
+    await askText(c, {
+      branch,
+      by,
+      drop,
+      issue,
+      off,
+      repo,
+      worker: worker!,
+    })
   } finally {
     c.merging.delete(issue.id)
   }
@@ -238,11 +272,33 @@ async function textFile(c: Ctx, repo: string, branch: string): Promise<{ file: s
   return { file: join(await git(wt.path, ["rev-parse", "--absolute-git-dir"]), PR_FILE), dir: wt.path }
 }
 
+/** What askText() is told: a field a line, in name order. */
+type AskTextOptions = {
+  /** Its branch. */
+  branch: string
+  /** Who approved it. */
+  by: Approver
+  /** The needs Jacob said to drop with his `a`, kept with his approval. */
+  drop: string[]
+  /** The issue. */
+  issue: Issue
+  /** What named the board in the description it wrote last time. None unless it says. */
+  leaked?: string
+  /** Labels closed in the same write. None unless it says. */
+  off?: readonly Label[]
+  /** Its repo. */
+  repo: string
+  /** Labels that go in the same write. None unless it says. */
+  set?: Record<string, string>
+  /** The worker's block, which is asked. */
+  worker: string
+}
+
 /** Asks the worker for the PR's description, in a turn of its own (pr.text: that turn's TURN), whose
  *  end opens the PR (opening). Who approved goes in review.by, and Jacob's `a` is kept on the issue,
- *  so it stands if the opening then fails at a step that's the worker's. `leaked`: what named the
- *  board in the description it wrote last time. A message that doesn't reach it leaves it Jacob's. */
-async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worker: string, by: Approver, drop: string[], o: { leaked?: string; set?: Record<string, string>; off?: readonly Label[] } = {}) {
+ *  so it stands if the opening then fails at a step that's the worker's. A message that doesn't reach
+ *  it leaves it Jacob's. */
+async function askText(c: Ctx, { branch, by, drop, issue, repo, worker, ...o }: AskTextOptions) {
   const leaked = o.leaked ?? null
   const { file, dir } = await textFile(c, repo, branch)
   // The message, first: landedSubs reads the board, and one that fails then has written nothing, so
@@ -451,7 +507,13 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   const off = withdrawn(c, id, by)
   if (off) return stop(c, issue, off)
   const branch = c.store.labelOf(id, BRANCH)
-  const fail = (e: unknown) => notLanded(c, issue, branch ?? "", e instanceof LandError ? e : new LandError("repo", (e as Error).message), by)
+  const fail = (e: unknown) =>
+    notLanded(c, {
+      branch: branch ?? "",
+      by,
+      error: e instanceof LandError ? e : new LandError("repo", (e as Error).message),
+      issue,
+    })
   if (!branch) return fail(new LandError("repo", "it has no branch"))
   let text: string
   let prepared: Prepared | null = null
@@ -489,7 +551,17 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   const subs = await landedSubs(c, issue)
   const body = prBody(text, closesOf(c, issue, subs))
   const leaks = prLeaks({ title, body }, c.leakRules())
-  if (leaks.length) return textLeaked(c, issue, repo, branch, by, leaks.some((l) => l.where === "the PR's title"), leakSummary(leaks), leakList(leaks), prepared.onto)
+  if (leaks.length)
+    return textLeaked(c, {
+      branch,
+      by,
+      inTitle: leaks.some((l) => l.where === "the PR's title"),
+      issue,
+      list: leakList(leaks),
+      onto: prepared.onto,
+      repo,
+      summary: leakSummary(leaks),
+    })
   // What the runner pushed, now or before a stop: a PR whose head is one of them is its own.
   const ours = new Set([prepared.head, ...[c.store.labelOf(id, PR_HEAD), c.store.labelOf(id, PR_PUSH)].filter((x): x is string => !!x)])
   try {
@@ -547,17 +619,52 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
     await c.label(sub.id, { [PR]: prListLabel([...prList(c.store.labelOf(sub.id, PR)), pr.number])! }).catch((err) => c.fail(`${issue.key}'s PR #${pr.number} opened, but ${sub.key} couldn't be labelled with it: ${(err as Error).message}`))
 }
 
+/** What textLeaked() is told: a field a line, in name order. */
+type TextLeakedOptions = {
+  /** Its branch. */
+  branch: string
+  /** Who approved it. */
+  by: Approver
+  /** Whether the title (the issue's) is what names the board. */
+  inTitle: boolean
+  /** The issue. */
+  issue: Issue
+  /** What named the board, a line each (leakList). */
+  list: string
+  /** The branch the pull request goes to. */
+  onto: string
+  /** Its repo. */
+  repo: string
+  /** What named the board, in a sentence (leakSummary). */
+  summary: string
+}
+
 /** The PR's title or body names the board (the leak check, DEV-12676): nothing was pushed. The body
  *  is the worker's, so it's asked to write it again, with what named the board, at most RETRIES times
  *  for one approval; then, or when the title (the issue's) is what names it, it's Jacob's. */
-async function textLeaked(c: Ctx, issue: Issue, repo: string, branch: string, by: Approver, inTitle: boolean, summary: string, list: string, onto: string) {
+async function textLeaked(c: Ctx, { branch, by, inTitle, issue, list, onto, repo, summary }: TextLeakedOptions) {
   const tries = Number(c.store.labelOf(issue.id, PR_TRIES)) || 0
   const worker = c.blockOf(issue)
   if (inTitle || tries >= RETRIES || !worker || !c.rows.has(worker)) {
     const why = inTitle ? `${summary}: the title is the issue's, so rename the issue` : summary
-    return notLanded(c, issue, branch, new LandError("github", why, list, onto), by)
+    return notLanded(c, {
+      branch,
+      by,
+      error: new LandError("github", why, list, onto),
+      issue,
+    })
   }
   await c.note(issue, `**${approvedBy(by)}, but its pull request's description ${summary.replace(/^it /, "")}**. Nothing was pushed. Its agent is asked to write it again.\n\n\`\`\`\n${list}\n\`\`\``, { [AUTHOR]: "runner" })
   // One write: the opening's labels go as the new turn's come, so nothing is left with neither.
-  await askText(c, issue, repo, branch, worker, by, [], { leaked: list, set: { [PR_TRIES]: String(tries + 1) }, off: [MERGE, MERGE_AT] })
+  await askText(c, {
+    branch,
+    by,
+    drop: [],
+    issue,
+    leaked: list,
+    off: [MERGE, MERGE_AT],
+    repo,
+    set: { [PR_TRIES]: String(tries + 1) },
+    worker,
+  })
 }

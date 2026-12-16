@@ -8,8 +8,8 @@
 // whole checkout.
 //
 // Each has its own packages, from the repo's worktree hook (.board/worktree-setup: the main checkout's
-// node_modules linked when the lockfile is the same, else `npm ci`), set up again when the package
-// files change.
+// node_modules linked when the lockfile is the same and that node_modules has what it asks for, else
+// `npm ci`), set up again when the package files change.
 
 import {
   existsSync,

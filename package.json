@@ -6,7 +6,7 @@
   "scripts": {
     "start": "bun src/main.tsx",
     "test": "bin/cached test:run",
-    "test:run": "bin/test-slot --evidence sh -c 'CI=1 bun test --timeout 30000 && CI=1 NO_COLOR=1 bun test --timeout 30000 test/frames.test.tsx'",
+    "test:run": "bin/test-slot --evidence sh -c 'CI=1 bun test --timeout 30000 && CI=1 NO_COLOR=1 bun test --timeout 30000 test/frames'",
     "check": "bin/cached check:run",
     "check:run": "bin/test-slot tsc --noEmit",
     "tidy": "bin/tidy"

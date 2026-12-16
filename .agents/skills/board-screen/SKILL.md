@@ -24,7 +24,7 @@ node_modules/.bin/bun test --timeout 30000 test/land.test.ts   # one file
 ```
 
 - Both must pass before every commit, not only the last one. `npm test` is `bun test` plus a second
-  run of `test/frames.test.tsx` under `NO_COLOR=1` (its own process: `src/ui/theme.ts` reads the
+  run of `test/frames/` under `NO_COLOR=1` (its own process: `src/ui/theme.ts` reads the
   variable once, on load), since some faults only show without colour.
 - `npm test` gives every test 30 s, not bun's 5 s (`--timeout`, DEV-12225): the heavy ones (69 frame
   renders, a landing in real git) pass 5 s when other agents load the machine. Bun starts each file
@@ -118,7 +118,7 @@ needs something there, say so in your hand-off. A new call into it goes in that 
 | a new label or reply kind | a constant in `src/labels.ts`, where its name goes in its section (never the name typed out), and what it means in `docs/board.md`, beside what it's closest to | `test/labels.test.ts` (that the doc names it, and that it's in name order) |
 | a state file | `src/requests.ts` (a reader and a writer), and the list in `docs/architecture.md` | `test/start.test.ts` |
 | git | `src/git.ts` (`git()`), `src/worktrees.ts`, `src/land.ts` | real git in a temporary repo |
-| what a view draws | `src/ui/home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` | `test/frames.test.tsx` (text frames) |
+| what a view draws | `src/ui/home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` | the view's or feature's file in `test/frames/` (text frames); a new feature gets its own, and what several files share is in `test/frames/screen.tsx` |
 | a key | a row in the table in `src/ui/keys.ts` (its map, label, help text, hint), its action in the App's `act` (`src/ui/app.tsx`); Help and the hints follow, and `npm run tidy` writes `docs/keys.md` from it (`test/keys.test.ts` checks it) | a frame test that presses it |
 | a colour or a mark | `src/ui/theme.ts`; every mark also has a shape or a word, since `NO_COLOR` turns colour off | |
 
@@ -153,5 +153,6 @@ needs something there, say so in your hand-off. A new call into it goes in that 
 
 Read the `board-design` skill (the brief: what is decided, Jacob's preferences), with `tui-design`
 for craft and `opentui` for the framework. Check a view at 80 and 120 columns and with `NO_COLOR=1`.
-Frame tests render the App to text (`test/frames.test.tsx`): add one for what you drew, asserting
-the lines that matter rather than a whole frame.
+Frame tests render the App to text (`test/frames/`, a file a view or feature; each one's first comment
+says what belongs in it): add one for what you drew, asserting the lines that matter rather than a
+whole frame.

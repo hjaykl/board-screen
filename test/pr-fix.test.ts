@@ -697,3 +697,66 @@ for (const state of ["ready", "draft"] as const)
     expect(git(origin, "rev-parse", BRANCH)).toBe(fix)
     expect(b.labels).toMatchObject({ review: "pr", "pr.head": fix, "pr.state": state })
   }, GIT_TIMEOUT)
+
+// ---- review 3
+
+/** An update started on a conflict, run to the point its tests are running (pr.updating names what it
+ *  made), with `test` as the project's tests. */
+async function updateTesting(test: string) {
+  const b = board({}, fakeGh(), undefined, { test })
+  commit(other, "b", "teammate's\n")
+  git(other, "push", "-q", "origin", "main")
+  b.gh.pr = node({ mergeable: "CONFLICTING" })
+  const looking = b.look()
+  for (let i = 0; i < 500 && !b.labels["pr.updating"]?.includes(" "); i++) await Bun.sleep(10)
+  return { b, looking }
+}
+
+const moves = {
+  "his x": { status: "progress", review: undefined, "turn.at": "2026-12-16T15:00:00Z", waiting: undefined },
+  "a message to its worker": { "turn.at": "2026-12-16T15:00:00Z" },
+  "a cancel": { status: "canceled" },
+} as const
+
+for (const [move, labels] of Object.entries(moves))
+  test(`an update whose tests fail after ${move} writes no approval, moves nothing and tells nobody`, async () => {
+    const { b, looking } = await updateTesting("sleep 1; exit 1")
+    b.store.relabel("9", labels)
+    const before = { ...b.labels }
+    const sentBefore = b.sent.length
+    const postedBefore = b.store.posted.length
+    await looking
+    await b.runner.landed()
+    expect(b.labels.approved).toBeUndefined()
+    expect(b.labels.status).toBe(before.status)
+    expect(b.labels.review).toBe(before.review)
+    expect(b.labels["turn.at"]).toBe(before["turn.at"])
+    expect(b.sent.length).toBe(sentBefore)
+    expect(b.store.posted.length).toBe(postedBefore)
+    expect(git(origin, "rev-parse", BRANCH)).toBe(head)
+    if (move === "a cancel") {
+      expect(git(wt, "rev-parse", "HEAD")).toBe(head) // no turn: the update undone
+      expect(b.labels["pr.updating"]).toBeUndefined()
+    }
+  }, GIT_TIMEOUT)
+
+for (const [move, labels] of [
+  ["handed off to the reviewer", { review: "agent" }],
+  ["canceled", { status: "canceled" }],
+] as const)
+  test(`a worker's commit on an update not pushed, the issue ${move}: its status, review and branch are left alone`, async () => {
+    const { b, looking } = await updateTesting("sleep 1")
+    b.store.relabel("9", labels)
+    commit(wt, "more", "more\n", "The worker's commit")
+    const mine = git(wt, "rev-parse", "HEAD")
+    const postedBefore = b.store.posted.length
+    await looking
+    await b.runner.landed()
+    expect(git(wt, "rev-parse", "HEAD")).toBe(mine)
+    expect(git(origin, "rev-parse", BRANCH)).toBe(head)
+    expect(b.labels).toMatchObject({ ...labels })
+    expect(b.labels.status).toBe(labels.status ?? "review")
+    expect(b.labels.review).toBe(labels.review ?? "pr")
+    expect(b.labels.waiting).toBeUndefined()
+    expect(b.store.posted.length).toBe(postedBefore)
+  }, GIT_TIMEOUT)

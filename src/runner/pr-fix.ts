@@ -304,7 +304,8 @@ const updating = (c: Ctx, id: string): { was: string; made: string | null } | nu
  *  commits). True when the branch is as the PR has it now, so an update may go on. Never under a turn
  *  (false: looked at again once it's over). Anything else on the branch (the worker committed on top
  *  of it, or has a rebase of its own under way) is left as it is, and the issue is Jacob's to look at,
- *  saying so. An undo uncommitted changes refuse waits, said once. */
+ *  saying so, while its PR still has it (in review at review=pr); moved on, nothing of it moves
+ *  (review 3). An undo uncommitted changes refuse waits, said once. */
 async function settle(c: Ctx, issue: Issue, repo: string, branch: string, pr: Pr): Promise<boolean> {
   const id = issue.id
   const u = updating(c, id)
@@ -326,6 +327,14 @@ async function settle(c: Ctx, issue: Issue, repo: string, branch: string, pr: Pr
   if (r === "undone") {
     await c.label(id, {}, [PR_UPDATING])
     return true
+  }
+  // Only while its PR still has it is it his: moved on (handed off to the reviewer, canceled, In
+  // Progress), its status, review and branch are left alone, pr.updating with them (a fix's push
+  // clears it), and the worker's commits go the way the issue does (review 3).
+  const now = c.store.find(id)
+  if (now?.status !== "review" || c.store.labelOf(id, REVIEW) !== "pr") {
+    c.log(`${issue.key}'s ${branch} has work on top of an update that wasn't pushed, and it has moved on: left as it is`)
+    return false
   }
   const url = pr.url
   await c.note(
@@ -382,6 +391,13 @@ async function updateIt(c: Ctx, id: string, repo: string, pr: Pr, why: "conflict
       // Nothing to hand anyone: the branch goes back to what the PR has, and the next read tries again.
       await settle(c, c.store.find(id) ?? issue, repo, branch, pr)
       return c.warn(`couldn't bring ${issue.key}'s PR #${pr.number} up to date, so it's tried again at the next read: ${e.message}`)
+    }
+    // Moved on meanwhile (his x or a message opened a turn, it was canceled, its worker began one): the
+    // failure is nobody's to hand on, and above all no approval is written for work he hasn't seen
+    // (review 3). Settled as an update that wasn't pushed is.
+    if (!stillDue(c, id, pr)) {
+      const back = await settle(c, c.store.find(id) ?? issue, repo, branch, pr)
+      return c.log(`${issue.key} moved on while its branch was updated, and the update failed (${e.message}): nothing said or moved${back ? `, and its branch is back at ${pr.headSha.slice(0, 7)}` : ""}`)
     }
     const fresh = c.store.find(id) ?? issue
     const by = await approverFor(c, fresh)

@@ -622,8 +622,11 @@ in `src/pr-fix.ts`; `docs/proposals/pr-stage.md`, "Ready: the team's"), in this 
    branch put back at the PR's head (`git reset --keep`; the runner's own rebase still under way,
    named in the reflog, aborted), only when nothing else is on it: the branch exactly at the commit
    the update made, and never under a turn (looked at again once it's over). Anything else (a commit
-   of the worker's on top, a rebase of its own) is never undone: the branch is left as it is and the
-   issue is Jacob's review, saying so (`event=failed`), where `a` pushes it as it is. An undo that
+   of the worker's on top, a rebase of its own) is never undone: the branch is left as it is and, while
+   the PR still has the issue (in review at `review=pr`), it's Jacob's review, saying so
+   (`event=failed`), where `a` pushes it as it is; moved on (handed off, canceled, In Progress), its
+   status and review are left alone too. An update that fails once the issue has moved on is settled
+   the same way: no approval written, nothing moved, nobody told. An undo that
    uncommitted changes refuse waits, said once in the runner's tab.
 4. **Its checks failed** on its head: each check's latest run only (a commit carries a run per event),
    the required ones (read once from the base's rules), or every check in a repo with none. Sent once

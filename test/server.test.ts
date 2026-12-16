@@ -36,6 +36,7 @@ import {
   parseSettings,
   readSettings,
 } from "../src/server/settings"
+import { startWait } from "../src/server-main"
 import { freePort } from "./ports"
 
 const dirs: string[] = []
@@ -193,7 +194,8 @@ describe("bin/board-server", () => {
     writeFileSync(join(dir, "settings"), `board_url=http://127.0.0.1:${port}/api/board\nme=jacob\ncallers_file=${dir}/callers.env\nboard_server=${dir}/board\n`)
     ensureCallers(join(dir, "callers.env"), ["jacob"])
     const run = async (...args: string[]) => {
-      const p = Bun.spawn([BIN, ...args], { env: { ...process.env, VB_SETTINGS: join(dir, "settings") }, stdout: "pipe", stderr: "pipe" })
+      // start waits 45 s, not 15, for a server that a loaded machine brings up slowly (DEV-15687).
+      const p = Bun.spawn([BIN, ...args], { env: { ...process.env, VB_SETTINGS: join(dir, "settings"), BOARD_SERVER_WAIT: "45" }, stdout: "pipe", stderr: "pipe" })
       const [out, err] = [await new Response(p.stdout).text(), await new Response(p.stderr).text()]
       return { code: await p.exited, out: out + err }
     }
@@ -205,7 +207,7 @@ describe("bin/board-server", () => {
     try {
       expect((await m.run("status")).code).toBe(1)
       const [a, b] = await Promise.all([m.run("start"), m.run("start")]) // two starters at once: one server
-      expect([a.code, b.code]).toEqual([0, 0])
+      expect([a, b]).toMatchObject([{ code: 0 }, { code: 0 }]) // a failure prints what start said
       expect((await m.run("start")).out).toContain("running at")
       const st = await m.run("status")
       expect(st.code).toBe(0)
@@ -220,7 +222,7 @@ describe("bin/board-server", () => {
     } finally {
       await m.run("stop")
     }
-  }, 30000)
+  }, 120000) // its starts may each wait 45 s
 
   test("stops and restarts a server whose supervisor was killed with KILL, by its group or by its port (DEV-12867)", async () => {
     const m = machine()
@@ -232,10 +234,10 @@ describe("bin/board-server", () => {
       expect(await healthz()).toBe(true) // its server runs on, orphaned
     }
     try {
-      expect((await m.run("start")).code).toBe(0)
+      expect(await m.run("start")).toMatchObject({ code: 0 })
       await killSupervisor()
       const r = await m.run("restart")
-      expect(r.code).toBe(0)
+      expect(r).toMatchObject({ code: 0 })
       expect(r.out).toContain("stopped (the server its supervisor left, process ")
       expect(r.out).toContain("started at")
       // Without the pid file it is found by what listens on the port.
@@ -248,7 +250,7 @@ describe("bin/board-server", () => {
     } finally {
       await m.run("stop")
     }
-  }, 30000)
+  }, 120000) // its starts may each wait 45 s
 
   test("leaves alone another folder's board on its port: stop and restart refuse, naming its process (DEV-12867)", async () => {
     const a = machine()
@@ -257,7 +259,7 @@ describe("bin/board-server", () => {
     writeFileSync(join(b.dir, "settings"), `board_url=http://127.0.0.1:${a.port}/api/board\nme=jacob\ncallers_file=${b.dir}/callers.env\nboard_server=${b.dir}/board\n`)
     const healthz = async () => (await fetch(`http://127.0.0.1:${a.port}/healthz`).then((r) => r.ok, () => false))
     try {
-      expect((await a.run("start")).code).toBe(0)
+      expect(await a.run("start")).toMatchObject({ code: 0 })
       const supA = Number(readFileSync(join(a.dir, "board/server.pid"), "utf8"))
       for (const cmd of ["stop", "restart"]) {
         const r = await b.run(cmd)
@@ -272,7 +274,14 @@ describe("bin/board-server", () => {
       await a.run("stop")
       await b.run("stop")
     }
-  }, 30000)
+  }, 120000) // its starts may each wait 45 s
+
+  test("start waits 15 s for the board, or BOARD_SERVER_WAIT seconds (DEV-15687)", () => {
+    expect(startWait({})).toBe(15000)
+    expect(startWait({ BOARD_SERVER_WAIT: "45" })).toBe(45000)
+    expect(startWait({ BOARD_SERVER_WAIT: "soon" })).toBe(15000)
+    expect(startWait({ BOARD_SERVER_WAIT: "0" })).toBe(15000)
+  })
 
   test("says why when the settings keep no board here", async () => {
     const m = machine()

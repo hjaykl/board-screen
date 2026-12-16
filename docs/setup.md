@@ -207,7 +207,7 @@ that knows the callers file's secrets. It leaves out what the lab's adds for Git
 
 | Command | Does |
 | --- | --- |
-| `bin/board-server start` | starts it unless it answers; waits until it does |
+| `bin/board-server start` | starts it unless it answers; waits until it does, up to 15 s (`BOARD_SERVER_WAIT` seconds), then fails with the end of `server.log` |
 | `bin/board-server stop` | stops it and its supervisor, or a server whose supervisor was killed (found by its process group, or on its port when it keeps this folder's board); another folder's board on the port is left alone |
 | `bin/board-server restart` | both, onto the code checked out |
 | `bin/board-server status` | whether it answers, where it keeps the board |

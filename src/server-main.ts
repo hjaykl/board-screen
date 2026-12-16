@@ -3,6 +3,7 @@
 // `board_server=<folder>`, the folder that keeps it (src/server/settings.ts).
 //
 //   board-server start        start it in the background unless it answers already; waits until it does
+//                             (15 s, or $BOARD_SERVER_WAIT seconds)
 //   board-server stop         stop it, and a server whose supervisor died without it
 //   board-server restart      stop it and start it again (onto new code)
 //   board-server status       whether it answers, and where it keeps the board
@@ -218,9 +219,16 @@ async function supervise() {
   }
 }
 
+/** How long `start` waits for the board to answer: 15 s, or `BOARD_SERVER_WAIT` seconds. The tests give
+ *  it longer, since a server comes up slowly on a machine that other test runs load (DEV-15687). */
+export function startWait(env = process.env): number {
+  const s = Number(env.BOARD_SERVER_WAIT)
+  return s > 0 ? s * 1000 : 15000
+}
+
 /** Starts the supervisor, detached (its own session, so a closing tab doesn't take it), logging to
  *  server.log, unless the board answers already; then waits up to `ms` for it to answer. */
-async function start(quiet: boolean, ms = 15000): Promise<void> {
+async function start(quiet: boolean, ms = startWait()): Promise<void> {
   const b = localBoard()
   if (await healthy(b.url)) return void (quiet || console.log(`board-server: running at ${b.url}`))
   mkdirSync(b.server, { recursive: true, mode: 0o700 })

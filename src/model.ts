@@ -146,6 +146,20 @@ export type Reply = {
   who: string
 }
 
+/** Kinds of a reply without an author that aren't Jacob's words: his approval isn't a message, Linear's
+ *  events are the team's (DEV-13111), and a review is an agent's (it has an author; this keeps out one
+ *  that hasn't). One a line, in name order. */
+const NOT_HIS = new Set<string | null>([
+  KINDS.approval,
+  KINDS.linear,
+  KINDS.review,
+])
+
+/** Whether a reply is Jacob's own words (DEV-15721): what an agent he hands the thread to is told he
+ *  said (src/resurrect.ts unsent, src/review.ts reviewBrief). An unlabelled `Approved.`, from before the
+ *  labels, is: it stays a message (docs/board.md), and each caller says whether it wants it. */
+export const fromJacob = (r: Reply): boolean => !r.agent && !NOT_HIS.has(r.kind)
+
 const asStatus = (s: string | undefined): Status => ((STATUSES as readonly string[]).includes(s ?? "") ? (s as Status) : "todo")
 
 export function teamOf(channel: string, teams: Team[]): Team | undefined {

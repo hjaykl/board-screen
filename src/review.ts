@@ -42,6 +42,7 @@ import {
   privateRule,
 } from "./leak"
 import {
+  fromJacob,
   isOn,
   type Issue,
   profileText,
@@ -236,7 +237,7 @@ export function reviewBrief(o: {
   tests?: { at: string } | null // the project's tests passed on exactly this code, run by the board (DEV-14206)
 }): string {
   // Linear's events are the team's words, not Jacob's (DEV-13111): said apart, as Linear's.
-  const said = o.replies.filter((r) => !r.agent && r.kind !== KINDS.review && r.kind !== KINDS.approval && r.kind !== KINDS.linear)
+  const said = o.replies.filter(fromJacob)
   const linear = o.replies.filter((r) => r.kind === KINDS.linear)
   const priv = o.private
   return [

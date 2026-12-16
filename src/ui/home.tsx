@@ -88,6 +88,30 @@ export function reviewWhat(f: ReviewRow): string {
   return ["review", v, f.diff].filter(Boolean).join(" · ")
 }
 
+/** How a Needs-you row of each kind draws its "what" (DEV-15721): one entry a kind, in name order, so a
+ *  new kind is one entry. `loud`: in Jacob's colour (red when its agent's tab is gone), not dim. `own`:
+ *  the column is at least as wide as its words, which are all needed (DEV-12691: "closed without
+ *  merging", "mark it ready"). `wide`: with one in the list, the column takes half the row, as a
+ *  review's facts do. `what`: the words, from the row, its review facts and why it's stuck. */
+type RowKind = {
+  loud?: true
+  own?: true
+  wide?: true
+  what: (n: NeedsYou, f: ReviewRow | null, reason: (n: NeedsYou) => string) => string
+}
+const yourTurn = (_: NeedsYou, f: ReviewRow | null) => (f ? reviewWhat(f) : "your turn")
+const ROWS: Record<NeedsYou["kind"], RowKind> = {
+  answer: { what: () => "answered" },
+  leftover: { loud: true, wide: true, what: (n) => (n.issue.leftover?.why ?? "").replace(/^its /, "") }, // why a Done issue isn't cleared up
+  linear: { loud: true, what: (n) => `◇ ${n.msg} · enter` },
+  merged: { loud: true, own: true, what: (n) => `◇ ${n.msg} · enter` }, // DEV-12726: whether it finishes the issue
+  pr: { loud: true, own: true, wide: true, what: (n) => `● ${n.msg}` }, // DEV-12691
+  question: { loud: true, what: (n) => `⚠ ${n.msg} · gt` },
+  reply: { what: yourTurn },
+  review: { what: yourTurn },
+  stuck: { loud: true, what: (n, _, reason) => reason(n) },
+}
+
 /** One thing in Home's list: its lines, whether it counts as a row out of sight (a note doesn't), its
  *  place in j/k's order when it can be selected, the section it is in, and whether it is that
  *  section's heading. */
@@ -150,11 +174,10 @@ export function Home({
   const w = width - 4
   const rowFacts = needs.map(facts)
   // A review's "what" is longer (verdict, diff size): with one in the list, every row gives it room;
-  // so is why a Done issue isn't cleared up, and a PR's row (DEV-12691), whose few words are all
-  // needed ("closed without merging", "mark it ready"), so it gets at least its own width.
-  const prW = Math.max(0, ...needs.map((n) => (n.kind === "pr" ? Bun.stringWidth(`● ${n.msg}`) + 1 : n.kind === "merged" ? Bun.stringWidth(`◇ ${n.msg} · enter`) + 1 : 0)))
+  // so does a `wide` kind's (ROWS), and an `own` kind's gets at least its own width.
+  const ownW = Math.max(0, ...needs.map((n, k) => (ROWS[n.kind].own ? Bun.stringWidth(ROWS[n.kind].what(n, rowFacts[k] ?? null, reason)) + 1 : 0)))
   // Past the usual most when it needs it: the question whether a merged PR finishes the issue (DEV-12726).
-  const wantW = Math.max(prW, Math.min(46, Math.max(rowFacts.some(Boolean) || needs.some((n) => n.kind === "leftover" || n.kind === "pr") ? Math.max(24, Math.floor(w / 2) - 10) : 24, prW)))
+  const wantW = Math.max(ownW, Math.min(46, Math.max(rowFacts.some(Boolean) || needs.some((n) => ROWS[n.kind].wide) ? Math.max(24, Math.floor(w / 2) - 10) : 24, ownW)))
   const keyW = keyWidth([...needs.map((n) => n.issue.key), ...waited.map((x) => x.issues[0]!.key)])
   // Narrow, the state gives way before the title: at 40 columns the title went and the state stayed,
   // so a row said what was wrong but not with what (DEV-10160).
@@ -188,8 +211,8 @@ export function Home({
       section: "Needs you",
       draw: () => {
         const on = row === k
-        const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : n.kind === "stuck" ? reason(n) : n.kind === "answer" ? "answered" : n.kind === "leftover" ? (n.issue.leftover?.why ?? "").replace(/^its /, "") : n.kind === "linear" || n.kind === "merged" ? `◇ ${n.msg} · enter` : n.kind === "pr" ? `● ${n.msg}` : f ? reviewWhat(f) : "your turn"
-        const whatC = n.kind === "question" || n.kind === "stuck" || n.kind === "leftover" || n.kind === "linear" || n.kind === "merged" || n.kind === "pr" ? (n.issue.stuck?.kind === "gone" ? t.bad : t.you) : t.dim
+        const what = ROWS[n.kind].what(n, f ?? null, reason)
+        const whatC = ROWS[n.kind].loud ? (n.issue.stuck?.kind === "gone" ? t.bad : t.you) : t.dim
         return (
           <box key={n.issue.id} flexDirection="column" height={f ? 2 : 1} backgroundColor={on ? t.selBg : undefined}>
             <box flexDirection="row" height={1}>

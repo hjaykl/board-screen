@@ -492,7 +492,7 @@ a feature branch of his own checkout.
 `issue answer DEV-n yes|no [--yes]`
 
 `enter` on a question about Linear in Needs you (DEV-14909): yes does what it asks, no only clears it ([linear.md](linear.md#the-look));
-a yes to Done asks what `issue move` into Done asks, and `--yes` answers that yes too, dropping those needs; without yes or no it says the question.
+a yes to Done asks what `issue move` into Done asks (a repo the config doesn't have included), and `--yes` answers that yes too, dropping those needs; without yes or no it says the question.
 
 #### `issue assign`
 

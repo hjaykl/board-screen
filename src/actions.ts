@@ -601,10 +601,11 @@ export class Actions {
    *  A yes the board doesn't take leaves the question, to be answered again. The look doesn't ask it
    *  again (`linear.asked`), even when the entry it came from grows. `repo`: the issue's repo folder.
    *  A yes to Done is a move to Done like any other: what stands before it (beforeMove) is refused or
-   *  asked first, and `drop`, the needs a yes to that drops, answers it. `issue` is as he was asked
+   *  asked first, and `drop`, the needs a yes to that drops, answers it; `noRepo`, why the issue's repo
+   *  isn't the config's, is asked about as a move asks it, never a silent Done (DEV-9967). `issue` is as he was asked
    *  (the screen keeps it from enter): the answer is to that question, so one the look replaced or
    *  withdrew in the meantime is refused, never cleared unseen (DEV-14985). */
-  async answerLinear(asked: Issue, yes: boolean, repo: string, drop?: string[]): Promise<Outcome | { question: string; drop: string[] }> {
+  async answerLinear(asked: Issue, yes: boolean, repo: string, drop?: string[], noRepo: string | null = null): Promise<Outcome | { question: string; drop: string[] }> {
     const issue = this.store.find(asked.id) ?? asked
     const ask = issue.linearAsk
     if (!asked.linearAsk) return { refused: `${issue.key} has no question about Linear` }
@@ -618,7 +619,7 @@ export class Actions {
       did = r.text
     } else if (yes && ask.kind === "done") {
       if (!drop) {
-        const q = await this.beforeMove(issue, "done", repo)
+        const q = await this.beforeMove(issue, "done", repo, noRepo)
         if (q) return q
       }
       if (!(await this.move(issue, "done", repo, drop ?? []))) return { refused: `${issue.key} isn't Done: the question stays` } // the watcher said why
@@ -636,13 +637,13 @@ export class Actions {
    *  Needs you): yes moves it to Done (a move like any other: what stands before it is refused or
    *  asked first, and `drop` answers that), no leaves it where it is; either way the question goes,
    *  and isn't asked again (it comes from that PR's merge, which is seen once). A yes the board
-   *  doesn't take leaves the question. `repo`: the issue's repo folder. */
-  async answerMerged(issue: Issue, yes: boolean, repo: string, drop?: string[]): Promise<Outcome | { question: string; drop: string[] }> {
+   *  doesn't take leaves the question. `repo`: the issue's repo folder; `noRepo`, as answerLinear's. */
+  async answerMerged(issue: Issue, yes: boolean, repo: string, drop?: string[], noRepo: string | null = null): Promise<Outcome | { question: string; drop: string[] }> {
     if (!issue.prAsk) return { refused: `${issue.key} has no question about a merged PR` }
     let did = `${issue.key} stays as it is`
     if (yes) {
       if (!drop) {
-        const q = await this.beforeMove(issue, "done", repo)
+        const q = await this.beforeMove(issue, "done", repo, noRepo)
         if (q) return q
       }
       if (!(await this.move(issue, "done", repo, drop ?? []))) return { refused: `${issue.key} isn't Done: the question stays` } // the watcher said why

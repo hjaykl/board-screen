@@ -273,6 +273,23 @@ test("answer is enter on a question about Linear: yes does what it asks, no only
   expect(needsPanes("answer", [])).toBe(true)
 })
 
+test("answer's yes to Done asks about a repo the config doesn't have, as move does, and says what Actions said (DEV-14909 review 1)", async () => {
+  const { run, store } = world()
+  const ask = { linear: "ENG-1", "linear.ask": "done", "linear.ask.at": "2026-12-15T09:00:00.000Z" }
+  store.put(task("43", { status: "review", repo: "typo", branch: "issue-43", ...ask }))
+  const moved = await run("move", ["DEV-43", "done"])
+  const answered = await run("answer", ["DEV-43", "yes"])
+  expect(moved.code).toBe(1)
+  expect(answered).toEqual({ code: 1, out: moved.out })
+  expect(answered.out).toContain("the config has no repo `typo`")
+  expect(store.labels("43").status).toBe("review")
+  expect(store.issue("43").linearAsk?.kind).toBe("done")
+  // A dropped need its thread couldn't note: said, not lost behind the success.
+  store.put(task("44", { status: "review", ...ask }, { task: { needs: ["10"] } }))
+  store.board.refuse("reply", "board down")
+  expect(await run("answer", ["DEV-44", "yes", "--yes"])).toEqual({ code: 0, out: 'answered "ENG-1 is done in Linear: Done here?" yes: DEV-44 is Done (couldn\'t note in DEV-44\'s thread what was dropped: board down)' })
+})
+
 test("reply is writing in its thread: posted as Jacob, then sent to its running agent; --changes sends a review back", async () => {
   const { run, store, queued } = world()
   expect(await run("reply", ["DEV-12", "Carry", "on."])).toEqual({ code: 0, out: "posted to DEV-12's thread and sent to claude" })

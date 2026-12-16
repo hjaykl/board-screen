@@ -513,11 +513,11 @@ export function App({
   }
   // A question about Linear (DEV-13125).
   const answerLinear = (i: Issue) => {
-    if (i.linearAsk) askYesNo(linearQuestion(i.linearAsk.kind, store.labelOf(i.id, LINEAR) ?? "its Linear issue", i.key), (yes, drop) => actions.answerLinear(i, yes, cwdFor(i), drop))
+    if (i.linearAsk) askYesNo(linearQuestion(i.linearAsk.kind, store.labelOf(i.id, LINEAR) ?? "its Linear issue", i.key), (yes, drop) => actions.answerLinear(i, yes, cwdFor(i), drop, repoProblem(config, repoName(i))))
   }
   // Whether a merged PR he didn't open finishes it (DEV-12726).
   const answerMerged = (i: Issue) => {
-    if (i.prAsk) askYesNo(`${prAskWhat(i.prAsk).replace(/: Done\?$/, "")}: is ${i.key} Done?`, (yes, drop) => actions.answerMerged(i, yes, cwdFor(i), drop))
+    if (i.prAsk) askYesNo(`${prAskWhat(i.prAsk).replace(/: Done\?$/, "")}: is ${i.key} Done?`, (yes, drop) => actions.answerMerged(i, yes, cwdFor(i), drop, repoProblem(config, repoName(i))))
   }
   const cwdFor = (i: Issue) => repoCwd(config, repoName(i))
   // Assigning (A, /agent): an issue naming a repo that isn't there is assigned all the same, but

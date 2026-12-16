@@ -226,6 +226,14 @@ test("yes to Done? is a move to Done; the question goes with it", async () => {
   expect(await actions.answerMerged(store.issue("9"), true, "/nowhere")).toEqual({ refused: "DEV-9 has no question about a merged PR" })
 })
 
+test("yes to Done? on an issue whose repo the config doesn't have asks first, as a move does (DEV-14909 review 1)", async () => {
+  const store = new FakeStore([project("1", "p", {}), task("9", { project: "p", status: "progress", branch: "issue-9", repo: "typo", pr: "21", "pr.merged": "21", "pr.ask": "21", "pr.ask.at": "2026-12-16T12:00:00Z" })])
+  const actions = new Actions(store, new Watcher(store))
+  expect(await actions.answerMerged(store.issue("9"), true, "/nowhere", undefined, "the config has no repo `typo`")).toMatchObject({ question: expect.stringContaining("the config has no repo `typo`") })
+  expect(store.labels("9").status).toBe("progress")
+  expect(store.labels("9")["pr.ask"]).toBe("21")
+})
+
 test("at review=pr, several closing PRs: Done when the last merges", async () => {
   const b = board({ status: "review", review: "pr", pr: "14", "pr.state": "ready", "pr.head": "abc" })
   b.gh.set(14, { title: "ENG-482 Add a retry", headRefName: BRANCH, author: { login: "hjaykl" } })

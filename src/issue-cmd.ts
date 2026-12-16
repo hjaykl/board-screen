@@ -439,14 +439,15 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     // A yes to Done moves it, which touches its agent, as `move` does: not blind to the panes.
     const b = yes && i.linearAsk?.kind === "done" ? blind(i, `${i.key} isn't Done: the question stays`) : null
     if (b) return b
-    let r = await c.actions.answerLinear(i, yes, folder(i))
+    const noRepo = repoProblem(c.config, repoName(i))
+    let r = await c.actions.answerLinear(i, yes, folder(i), undefined, noRepo)
     if ("question" in r) {
       if (!o.on.has("yes")) return no(`${r.question} (--yes moves it all the same${r.drop.length ? ", dropping what it waits on" : ""})`, { question: r.question })
-      r = await c.actions.answerLinear(i, true, folder(i), r.drop)
+      r = await c.actions.answerLinear(i, true, folder(i), r.drop, noRepo)
     }
     if ("question" in r) return no(r.question) // never: with a drop given, it asks nothing
     if ("refused" in r) return no(c.said.length ? `${r.refused} (${said("")})` : r.refused)
-    return done(`answered "${asked}" ${yes ? "yes" : "no"}: ${r.text}`)
+    return done(`answered "${asked}" ${yes ? "yes" : "no"}: ${r.text}${c.said.length ? ` (${said("")})` : ""}`)
   }
 
   if (cmd === "reply") {

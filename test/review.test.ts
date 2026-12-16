@@ -1085,6 +1085,46 @@ test("a review that waited and left review another way doesn't keep its place, n
   expect(hisReview(s.store.issue("9"))).toBe(true)
 })
 
+test("an R review's fix round that waited for room, moved out of review, is still his: its next review's approval comes to him (DEV-14082)", async () => {
+  const { Runner } = await import("../src/runner")
+  const { Watcher } = await import("../src/watch")
+  const { Actions } = await import("../src/actions")
+  const { enqueue } = await import("../src/requests")
+  const s = setup()
+  work(s.r)
+  s.store.settings({ "review.agent": "off", "review.you": "off", test: "none" })
+  // his R asked for changes; the fix's hand-off found no room, so review 2 waits
+  s.store.relabel("9", { status: "review", review: "agent", "review.asked": "1", "review.fix": "1", "review.round": "1", "review.due": "2026-12-01T10:00:00.000Z" })
+  const actions = new Actions(s.store, new Watcher(s.store))
+  await actions.move(s.store.issue("9"), "progress", s.r.dir)
+  expect(s.store.dev9).toMatchObject({ status: "progress", "review.asked": "1", "review.fix": "1" })
+  for (const k of ["review.due", "review"] as const) expect(s.store.dev9[k]).toBeUndefined()
+
+  // the worker hands off again, with room now: review 2 is still the one he asked for
+  const runner = new Runner(s.store, s.config, s.dir, undefined, rex)
+  rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  enqueue({ kind: "ready", issue: "", block: "block:w", text: "Fixed.", id: "f1" }, s.dir)
+  await runner.tick()
+  expect(calls.spawn).toHaveLength(1)
+  expect(s.store.dev9).toMatchObject({ review: "agent", "review.round": "2", "review.asked": "1" })
+  rows = [rows[0]!, { block_id: "block:rev1", session_id: "s", state: "done", since: later(), agent: "pi" }]
+  answers["block:rev1"] = "VERDICT: approve\nFixed."
+  await runner.tick()
+  await until(() => s.store.dev9.review === "you")
+  await runner.landed()
+  expect(s.store.dev9).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(s.store.dev9.merge).toBeUndefined()
+})
+
+test("a waiting fix round moved to Done takes his R with it, as review.fix goes too (DEV-14082)", async () => {
+  const { Watcher } = await import("../src/watch")
+  const { Actions } = await import("../src/actions")
+  const s = setup()
+  s.store.relabel("9", { status: "review", review: "agent", "review.asked": "1", "review.fix": "1", "review.round": "1", "review.due": "2026-12-01T10:00:00.000Z" })
+  await new Actions(s.store, new Watcher(s.store)).move(s.store.issue("9"), "done", s.r.dir)
+  for (const k of ["review.due", "review", "review.asked", "review.fix"] as const) expect(s.store.dev9[k]).toBeUndefined()
+})
+
 test("a landing that fails for Jacob to sort out takes the old review.due off", async () => {
   const { Runner } = await import("../src/runner")
   const s = setup()

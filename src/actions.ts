@@ -882,8 +882,12 @@ export class Actions {
     // Out of review a review waiting for room doesn't wait any more (DEV-13287): a later one starts
     // afresh. Its review=agent goes too, with no reviewer behind it to clear it: left, the worker's
     // turns would be taken as the reviewer's (no waiting=you), and back in review nothing would start.
+    // His R (review.asked) goes with it, unless review.fix stays: then the wait was a fix round, and
+    // the next hand-off's review is still the one he asked for, its verdict his (DEV-14082).
     const waited = status !== "review" && this.store.labelOf(issue.id, REVIEW_DUE) !== null
-    const due = waited ? [REVIEW_DUE, ...(this.store.labelOf(issue.id, REVIEW) === "agent" && this.store.labelOf(issue.id, REVIEW_BLOCK) === null ? [REVIEW, REVIEW_ASKED] : [])] : []
+    const fixStays = status !== "done" && this.store.labelOf(issue.id, REVIEW_FIX) !== null
+    const waitingReview = this.store.labelOf(issue.id, REVIEW) === "agent" && this.store.labelOf(issue.id, REVIEW_BLOCK) === null
+    const due = waited ? [REVIEW_DUE, ...(waitingReview ? [REVIEW, ...(fixStays ? [] : [REVIEW_ASKED])] : [])] : []
     const done = [
       REVIEW,
       REVIEW_FIX,

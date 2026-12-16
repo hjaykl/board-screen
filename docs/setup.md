@@ -8,6 +8,10 @@ runner and the agents work against it exactly as they do against the lab's (DEV-
 `bin/board-setup` does most of it. It's safe to run again whenever: it keeps what's there and says
 what's still missing.
 
+For the work laptop, follow [work.md](work.md): the whole sitting in order, with the config, costs,
+Linear and privacy that are particular to it. To hand setting up a machine or a repo to an agent,
+give it [onboarding.md](onboarding.md).
+
 ## What it needs first
 
 Setup names what it can't find, but it can't install these:

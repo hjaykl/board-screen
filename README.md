@@ -109,7 +109,9 @@ The pieces and how a request moves through them: [docs/architecture.md](docs/arc
 | [docs/config.md](docs/config.md) | the config file, the reviewer, a new worktree's setup |
 | [docs/linear.md](docs/linear.md) | importing an issue from Linear (`issue linear`), its labels, twice, sub-issues, the branch |
 | [docs/log.md](docs/log.md) | the daily log: a thread a day in the log channel |
+| [docs/onboarding.md](docs/onboarding.md) | for an agent: setting the board up on a machine and onboarding a repo, with its hard rules |
 | [docs/review.md](docs/review.md) | agent review, the stages, Jacob's review, landing |
 | [docs/runner.md](docs/runner.md) | how the runner starts, restarts after a crash, and moves itself to new code |
 | [docs/screen.md](docs/screen.md) | sub-issues, blockers, search and filter, the message field, copying |
 | [docs/setup.md](docs/setup.md) | a new machine with a board of its own (the work laptop): setup, the board server, adding a work repo, the internal-only rule |
+| [docs/work.md](docs/work.md) | the work laptop: a checklist in order, a config that keeps the API bill down, Linear, privacy, sleep, the first day |

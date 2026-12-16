@@ -1,0 +1,480 @@
+# The work laptop
+
+A checklist for setting the board up on the work laptop in one sitting, in order. Each step has the
+command and how to tell it worked. Then: a starting config that keeps the API bill down, and what an
+issue costs with it; Linear; several Linear projects on one repo; what keeps the board private; what a
+closed lid does; and a plan for the first day.
+
+How it differs from the lab ([the PR proposal](proposals/pr-stage.md#6-the-work-machine), section
+6): the board is a server of its own on the laptop, not the lab's. The repos are the team's, on GitHub,
+and approved work goes to a draft pull request (`prs=on`), never to main. The agents run on the work
+API key and the work Copilot plan, not Claude Max. And nothing the team sees may name the board.
+
+Written on Jacob's own machine (DEV-12732): no work code or data may reach it, so the steps haven't
+been run on the laptop yet. Where a step doesn't do what it says, fix the doc.
+
+**Two rules hold throughout.** Nothing work-specific goes in the dotfiles, which are public. And no
+key goes in any file (Linear's, the API key, GitHub's): the keychain or the tool's own login keeps
+each one.
+
+## What to have to hand
+
+- The work Anthropic account: either a Claude Console login in the work organization (Claude Code
+  signs in with it) or an API key. Know which, and what the monthly limit is ($300).
+- GitHub: an account in the org, which you can sign in to with SSO in a browser, and its Copilot
+  seat.
+- The team's repo's clone URL, and the command its CI runs for the unit tests.
+- Linear: whether members may make API keys (workspace settings → API). If not, see
+  [Linear at work](#linear-at-work).
+
+## The checklist
+
+### 1. The dotfiles
+
+```sh
+git clone https://github.com/hjaykl/dotfiles ~/.dotfiles
+~/.dotfiles/install.sh
+```
+
+Homebrew, the Brewfile, stow's links, Node (nvm), Claude Code, Hunk and pi. Don't set
+`GITEA_MCP_URL` or `KAGI_API_KEY` here: the lab's Gitea isn't reachable from work, and Kagi is a
+personal key.
+
+**It worked when** `ls -l ~/.config/rex/agents/lib.lua` is a link into `~/.dotfiles`, `hunk --version`
+answers, and `git -C ~/.dotfiles status --short` prints nothing. Check that last one again at the
+end. Anything it lists is something on its way into the public repo.
+
+### 2. Rex
+
+Install the Rex app by hand, switch it to the snapshot channel (Settings → General → App Version),
+then run **Install Rex for Agents** from its command palette (the `dotfiles` skill says why).
+
+**It worked when** `rex whoami` answers in a Rex tab.
+
+### 3. The agents' two accounts: Claude Code on the API key, pi on Copilot
+
+Two budgets pay for the agents: the Claude API key ($300 a month) and Copilot's monthly credits
+(about 50,000, roughly $500), which mostly go unused. Claude Code uses the first, pi the second
+([The starting config](#the-starting-config-and-why) says who runs on which).
+
+**Claude Code.** 
+Run `claude` once, then `/login`, and pick **Anthropic Console account**, in the work organization.
+That makes a per-user key in the organization's Claude Code workspace, which is the one workspace where
+an admin can set a per-user monthly spend limit. Ask for $300 there, so a runaway agent stops at the
+limit, not at the invoice.
+
+With an API key instead of a login: store it in the keychain and have Claude Code read it from there,
+in `~/.claude/settings.json` (on this machine only, never in the dotfiles):
+
+```sh
+security add-generic-password -s anthropic-work -a work -w     # asks for the key; not in history
+```
+
+```json
+"apiKeyHelper": "security find-generic-password -s anthropic-work -w"
+```
+
+Agents start from Rex, not your shell, so an `ANTHROPIC_API_KEY` in `.zshrc` may not reach them. The
+helper always does.
+
+**It worked when** `/status` in `claude` names the work organization, or the API key from the
+helper, and not a Claude Max login. Leave `claude` with `/exit`.
+
+**pi, on Copilot.** The dotfiles' `install.sh` installed pi and its Rex extension. Run `pi` once, then
+`/login`, pick **GitHub Copilot**, press Enter for github.com (or give the company's GitHub Enterprise
+Server domain), and approve the device code in the browser as the work GitHub account. The token goes
+in `~/.pi/agent/auth.json`, which stow never folds into the dotfiles (`.stow-local-ignore`).
+
+```sh
+pi --list-models github-copilot
+```
+
+**It worked when** that lists the models the work plan offers. Pick the worker's model from it (step
+7). A model missing there, or `model not supported` later, is the org's Copilot policy, or a model you
+have to enable once in VS Code's Copilot Chat model picker. Leave `pi` with `/quit`.
+
+### 4. GitHub, logged in with SSO
+
+```sh
+gh auth login --hostname github.com --git-protocol https --web
+```
+
+Approve it in the browser. If the org enforces SAML SSO, the page offers to **Authorize** the token for
+the org: do it. GitHub CLI is GitHub's own OAuth app, so the org's third-party app restrictions don't
+block it.
+
+**It worked when** `gh auth status` says logged in, and `gh repo view <org>/<repo> --json name` prints
+the repo's name. If you see `Resource protected by organization SAML enforcement`, the token isn't
+authorized: run `gh auth refresh -h github.com` and authorize the org on that page.
+
+### 5. The board
+
+```sh
+git clone https://github.com/hjaykl/board-screen ~/Dev/board-screen
+~/Dev/board-screen/bin/board-setup
+```
+
+That gives you a board server on `127.0.0.1:4180`, `~/.config/vb/settings` and `callers.env`
+pointing at it, a config from the template, and a first project, **Setup**
+([setup.md](setup.md#from-a-fresh-machine-to-a-working-board) has the details).
+
+**It worked when** it ends `Done: bin/board-screen opens it.`, with a ✓ on every line. The settings have
+a `board_server=` line, `bin/board-server status` says `running`, and `stat -f %Lp
+~/.config/vb/callers.env` says `600`.
+
+### 6. The work repo
+
+```sh
+gh repo clone <org>/<repo> ~/Dev/<repo>
+```
+
+Under `~/Dev`, so agents' worktrees go in `~/Dev/.worktrees/<repo>/<branch>`. The dotfiles also trust
+`~/Dev` for Claude Code and pi (`~/.config/agents/trusted-roots`), so no agent stops at "trust this
+folder".
+
+Find the setup a fresh checkout needs (`npm ci`, `pnpm install --frozen-lockfile`, `uv sync`, …) and
+the fastest test command that needs no network or service. Then try both in a throwaway worktree, as
+an agent will get one:
+
+```sh
+cd ~/Dev/<repo>
+git worktree add /tmp/try-setup HEAD --detach
+(cd /tmp/try-setup && <setup command> && <test command>)
+git worktree remove --force /tmp/try-setup
+```
+
+**It worked when** both pass there with no hand-made files. If the tests need a `.env` or a service,
+pick a command that doesn't (the unit tests), and note what's missing for later.
+
+### 7. The config
+
+Edit `~/.config/board-screen/config.json` ([config.md](config.md)) to this shape:
+
+```json
+{
+  "teams": [{ "channel": "eng", "key": "JB", "name": "Eng" }],
+  "profiles": {
+    "copilot": { "agent": "pi", "model": "github-copilot/gpt-5.3-codex" },
+    "copilot-small": { "agent": "pi", "model": "github-copilot/claude-haiku-4.5" },
+    "opus": { "agent": "claude", "model": "opus" },
+    "sonnet": { "agent": "claude", "model": "sonnet" }
+  },
+  "defaultProfile": "copilot",
+  "reviewer": "sonnet",
+  "keeper": "copilot-small",
+  "repos": {
+    "app": { "path": "~/Dev/app", "worktreeSetup": "npm ci", "private": true }
+  },
+  "cwd": "~/Dev/app",
+  "linear": {
+    "teams": { "ENG": { "team": "JB", "project": "app-misc" } },
+    "projects": { "New sign-up flow": "signup", "Discounts page": "discounts" }
+  }
+}
+```
+
+- **The team.** Its channel is a name of your own (`eng`). Never `work`: that channel belongs to
+  another dispatcher ([config.md](config.md)). Its **key** must not appear anywhere in the team's
+  world: the leak check refuses anything that carries `<key>-<number>`. So it can't be the Linear team's
+  key (`ENG`), or every PR titled `ENG-482 …` would be refused. Check a candidate:
+  `git -C ~/Dev/app log --all --format=%B | grep -cE '\bJB-[0-9]+'` should print `0`.
+- **Profiles.** A pi profile names Copilot in its model, as `github-copilot/<model id>` from step 3's
+  list. The board passes the model on as `pi --model <model>`, and `effort` as `pi --thinking <level>`
+  (`off` to `xhigh`). The two models above are what Jacob's own Copilot lists. Use the work plan's,
+  and prefer its strongest coding model for `copilot`. A Claude profile names a Claude Code model
+  (`opus`, `sonnet`). No Fable. The template's `claude` and Fable `reviewer` go. See [The starting
+  config](#the-starting-config-and-why).
+- **The repo.** `"private": true` and `worktreeSetup`: [Private by default](#private-by-default).
+  `branchPrefix` (`"jacob/"`) only if the team names branches that way. An import's Linear branch
+  name already has the workspace's prefix.
+- **`cwd`.** With one work repo, point `cwd` at it. An issue with no `repo` label then still works in
+  a worktree of it, and the leak check covers it, which matters for Linear imports today (DEV-16765).
+  With `~/Dev` such an agent would work in `~/Dev` itself, with no worktree.
+- **`linear`.** Each Linear project maps to a board project of its own (`projects`), and the Linear
+  team to the repo's project for strays (`app-misc`), so no import lands with no project (DEV-16762):
+  [Several Linear projects](#several-linear-projects-on-one-repo).
+
+**It worked when** `~/Dev/board-screen/bin/issue list` answers without a config error.
+
+### 8. The Linear key
+
+As [setup.md](setup.md#linear) says: a personal key with **Read** only, for only the team's Linear
+teams, in the keychain:
+
+```sh
+security add-generic-password -s board-screen-linear -a <workspace> -w    # asks for the key
+```
+
+**It worked when** `security find-generic-password -s board-screen-linear >/dev/null && echo stored`
+prints `stored`. Don't use `-w` to check: it prints the key.
+
+### 9. The runner and the screen
+
+The runner reads the config when it starts, so restart it after every change to the config:
+
+```sh
+~/Dev/board-screen/bin/issue runner restart
+```
+
+Open the screen with `cmd+j` (or `~/Dev/board-screen/bin/board-screen`).
+
+**It worked when** the screen's top line has no `◌` mark: no `runner failing`, `dotfiles lack …`,
+`no Linear key in the keychain`, or `gh` complaint (the runner checks `gh auth status` at start).
+
+### 10. The projects
+
+One board project for each Linear project you work on, and one for the repo's strays
+([below](#several-linear-projects-on-one-repo)). A project is a thread in the team's channel.
+Projects and their labels are posted as you, with the dotfiles' `vb-as`. For each one (here the
+Linear project "New sign-up flow", slug `signup`, the same slug as in the config's `linear.projects`):
+
+```sh
+vb-as jacob post eng "$(printf 'New sign-up flow\n\nThe Linear project, in the app repo.')" --label kind=project --label project=signup
+vb-as jacob label <id> prs=on                # approved work goes to a draft PR, never main
+vb-as jacob label <id> review.rounds=2       # one round back to the worker, then yours
+vb-as jacob label <id> agents=1              # workers and reviewers together; caps add up per repo
+vb-as jacob label <id> test="npm test"       # the command from step 6: the same on every project of the repo
+```
+
+`<id>` is what `post` printed. Then the same for `app-misc` ("App: the rest"). If the Linear project
+has milestones, make the same ones on the board (the import doesn't bring them yet):
+
+```sh
+~/Dev/board-screen/bin/issue milestone new signup "Beta" --done-when "as Linear says"
+```
+
+**It worked when** `b` on the screen shows the projects, and `issue list --project signup` answers.
+
+### 11. Before the first issue
+
+- `git -C ~/.dotfiles status --short` prints nothing.
+- `git -C ~/Dev/app status --short` prints nothing: no `.board/` folder, nothing untracked.
+- `gh auth status` is logged in, and the screen's top line is clear.
+
+## The starting config, and why
+
+There are two budgets: the Claude API key, $300 a month, and Copilot's credits, about $500 a month,
+mostly unused. So the starting config puts **the workers on pi through Copilot and the reviewer on
+Claude through the API key**:
+
+- **The worker is most of the cost.** Here a worker was about $2 of a typical issue's $2.90 (below),
+  and the long tail is long worker sessions. That belongs on the budget that goes unused.
+- **The review wants another model anyway** ([config.md](config.md)): a Copilot model writing and a
+  Claude model reviewing is a real second opinion, at about $0.50 a review on Sonnet.
+- **The other way round** makes sense if the plan's Copilot models do worse at long agentic work than
+  Claude: a weak worker costs more in rounds and your time than its tokens. Then make `opus` the
+  default and the reviewer a Copilot profile. Day one tells you which.
+
+Either way, how many turns and how many tokens a pricey model reads is what the rest of the table is
+about.
+
+| Setting | Start with | Why |
+| --- | --- | --- |
+| worker profile | `copilot` (pi, the plan's best coding model) | Off the API key. Keep `opus` (Opus 5.5, named outright so Claude Code's default doesn't decide) for an issue Copilot's model gets wrong (`A`, then pick it): about $2 a worker here |
+| reviewer | `sonnet` (Sonnet 5.5, on the API key) | Another model than the worker's, so a second opinion, at about a quarter of Fable's cost: about $0.50 a review, against $1.85 on Fable |
+| Fable | not in the config | Twice Opus's price per token. Add a profile for one hard issue, by hand |
+| `agents=1` | per project, **2 at most across one repo** | Caps how much runs at once, so how fast money goes. Reviewers count toward it too. The caps add up: three projects on one repo at `agents=1` let three agents run at once, so keep a project you aren't focused on in Backlog, where nothing starts. Not `agents=0`: anything under 1 reads as the default, 3 |
+| `review.rounds=2` | not the default 4 | One review, one fix, a second review, then yours. Here an issue had 1.7 reviews on average, and the long tail (7 rounds) is where the money goes |
+| `review.you` | on (the default) | Nothing reaches a PR without your `a` |
+| keeper | `copilot-small` (pi, a small Copilot model) | It can't be turned off (DEV-16768). It runs at most once an hour after issues go Done, which with PRs is when their PR merges: about $1 a run on Fable here. A short turn that only reads, so a small model will do, off the API key |
+| tests | `test=` the unit tests, quiet | Work repos have no test cache, and shouldn't get one: board-screen's (Turborepo, and its evidence via `bin/test-slot`) would mean committing board files to the team's repo. So the reviewer and the PR's opening each run the tests again. What costs tokens is how much the output says, since agents read it: pick a reporter that prints failures, not every test |
+| `effort` | unset | A profile's `"effort": "medium"` (pi: `--thinking`) is the next lever if a month runs hot |
+
+### What an issue costs
+
+Measured from the Claude Code transcripts of 178 of board-screen's own issues on Jacob's machine
+(16 Dec 2026), each turn's tokens priced at the API's list prices. The worker ran on Opus 5.5 and the
+reviewer on Fable 5.2, with 4 rounds:
+
+| | median | mean | 1 in 10 over |
+| --- | --- | --- | --- |
+| as run here (Opus worker, Fable reviewer, up to 4 rounds) | $4.85 | $7.61 | $18.70 |
+| the same tokens, Opus worker + Sonnet reviewer, at most 2 reviews | **$2.90** | **$4.40** | **$9.40** |
+| the same tokens, all on Sonnet | about $1.50 | about $2.30 | |
+
+With the worker on Copilot, the API key pays for the reviews: **about $0.50 to $1 an issue** (one or
+two Sonnet reviews), so $300 covers a few hundred issues' reviews, less whatever you use `claude`
+for yourself on the same account. If you go the other way round (Opus workers on the API key), **expect
+about $3 to $5 an issue**, $10 or more for one in ten: 60 to 100 issues a month.
+
+What an issue costs in Copilot credits can't be measured here: Jacob's machine has no pi worker
+history on Copilot, and Copilot counts requests by each model's multiplier, not tokens. Find out on day
+one (below). For the first week, a sensible pace is **two or three issues a day** either way.
+
+Take it as rough:
+
+- board-screen is heavy for an agent: long docs and briefs, and a big test suite. A small fix in a
+  work repo may cost less, but an unfamiliar codebase means more reading.
+- Nearly half of a worker's cost is cache reads: a long session re-reading its context. A fresh
+  issue costs less than one that drags on.
+- The re-priced rows assume another model would use the same tokens. Sonnet may take more turns.
+- The PR stage adds turns these numbers barely have: the PR's description, failing checks sent to
+  the worker, teammates' feedback you send on.
+
+### Where you see what you've spent
+
+- **The Claude Console**, Usage and Cost (`platform.claude.com`). Spend limits are there too, with
+  an email when spending reaches an amount you choose. With a Console login, the Claude Code
+  workspace shows your own key's spend.
+- **Copilot's credits**: GitHub's Copilot usage page (your account's settings, Billing and
+  licensing → usage, or the org's billing page if the org pays), which counts premium requests by
+  model.
+- **One agent:** `/cost` in a Claude Code tab (its own count, for that session). pi shows its own
+  token count in its footer.
+- **The board shows nothing** of what an issue cost. DEV-16771 would add it.
+
+Look at both daily for the first week, and compare them with the issues done.
+
+### What's different with a pi agent
+
+The board treats pi as it does Claude Code, with these differences (pi was tried end to end against a
+real pi in DEV-98, [agents.md](agents.md)):
+
+- **Trust.** The dotfiles' `agent-trust` trusts `~/Dev` for both (`~/.pi/agent/trust.json` for pi),
+  and the board trusts each new worktree before its tab opens, so neither stops at a trust prompt.
+- **Transcripts.** pi's session is `~/.pi/agent/sessions/<folder>/<time>_<id>.jsonl`, found from its
+  `resume` label: the thread's live steps, its last reply and the stuck check's progress read it.
+- **Messages.** A message to a pi agent counts as delivered when its prompt box empties, not when its
+  transcript shows it, so a delivery called failed is never claimed late ("reached the agent after
+  all" never comes for pi).
+- **Resuming.** Rex resumes it with `pi --session <id>` (the dotfiles' `rex.ts` extension tells Rex
+  how), and resurrecting does the same.
+- **`issue ready`.** The same: the brief tells it the command, and pi runs it with its bash tool.
+- **Errors.** A Copilot rate limit or overload shows as `error` while pi retries. The board ends the
+  turn only once the error has lasted 30 s. A turn that ends there is posted, and the issue is yours:
+  write to it to carry on, or `A` it to `opus`.
+- **Instructions.** pi reads `AGENTS.md` or `CLAUDE.md` in the folders above where it starts, so the
+  repo notes in `~/Dev/.worktrees/<repo>/CLAUDE.md` ([Private by default](#private-by-default))
+  reach it too.
+- **No permission prompts.** pi runs any command without asking. The brief's rules (no push, the
+  board stays private) and the leak check before every push are what hold it, as they hold a Claude
+  agent.
+
+## Linear at work
+
+The board reads Linear and writes nothing to it ([linear.md](linear.md)).
+
+- **The key**: Read only, in the keychain (step 8). Never in a file, an issue or a thread.
+- **Where an import lands**: `linear.projects` maps each Linear project to its board project, and
+  `linear.teams` the Linear team to the board team and the strays' project (step 7).
+- **Bringing an issue in**: `I` on the board (paste its link or key), or
+  `issue linear ENG-482` (in Backlog; `--status todo` only when you mean it to start). Then give it
+  its repo, and its milestone if its Linear issue has one, neither of which the import sets yet
+  (DEV-16765):
+
+  ```sh
+  issue edit JB-12 --repo app
+  issue milestone set JB-12 beta
+  ```
+
+- **Assign it to yourself in Linear first.** Otherwise the look asks whether to carry on when it sees
+  it isn't yours.
+- **What syncs back**: nothing from the board. The PR carries the Linear key: its title is `ENG-482
+  <title>`, its branch is Linear's suggested name, and its body says `Closes ENG-482`. So the team's
+  Linear GitHub integration moves the Linear issue (to in progress or review when the PR opens, Done
+  when it merges, by the team's settings), as it would for any PR of yours.
+- **What comes in**: every 5 minutes the runner looks at each open imported issue, and teammates'
+  comments, state changes, renames and reassignments appear in its thread as `◇` events. A cancel,
+  Done or reassignment is a question in Needs you. Nothing moves by itself, and nothing reaches the
+  agent.
+- **If members can't make keys**: `issue new` by hand, then `issue edit JB-12 --linear ENG-482`, which
+  sets the key from the text alone. The PR is still named by it.
+
+## Several Linear projects on one repo
+
+Often there are several Linear projects ("New sign-up flow", "Discounts page") on one repo, plus odd
+issues in none. Use **one board project per Linear project**, even when several share a repo, mapped
+in the config's `linear.projects`:
+
+- **Board milestones are the Linear project's milestones.** Make the same ones on the board
+  (`issue milestone new`), and the current one's issues start first
+  ([agents.md](agents.md#start-order)).
+- **To see everything in one codebase**, use the all-issues board (`b`) with the filter row's repo
+  field: `f`, `h`/`l` to `repo`, `j`/`k` to the repo, `enter` ([screen.md](screen.md#search-and-the-filter-row)).
+  It goes by each issue's `repo` label, so give imports theirs (DEV-16765).
+- **Each project on a shared repo needs the same `test` and `prs` labels**, set on each, and
+  `review.rounds=2` likewise. A project without `prs=on` would land on your local main.
+- **Each has its own small `agents` cap, and the caps add up across the projects on one repo**: three
+  projects at `agents=1` can run three agents in the same code at once, three times the spend. Keep
+  the sum to 2, and leave the projects you aren't focused on in Backlog.
+- **Odd issues in no Linear project** go in a project per repo for the strays (`app-misc`, the Linear
+  team's project in step 7), so they still get the repo's test command and PRs.
+- **Non-code things** ("ask Sam for the API key") are to-dos (`t`), not issues. An issue that waits
+  on one says so (`issue needs`), and the to-do is in Needs you.
+
+**Never leave an issue with no project** (DEV-16762). Project settings are read from the project, so
+an approved issue with none gets the defaults: no PR, and it **lands on your local main**, where
+nothing checks it for the board. Every work issue needs `--project` (or `issue edit --project
+app-misc`).
+
+## Private by default
+
+The board is Jacob's own tool. Its keys (`JB-12`), its name and its address must never reach what the
+team sees: commits, code, comments, branch names, files, PR titles and bodies
+([setup.md](setup.md#the-internal-only-rule)). The team sees the Linear key or no key. Step by step:
+
+| Where | What keeps it private |
+| --- | --- |
+| the repo's entry | `"private": true`: agents' briefs carry the rule and don't open with the board's key, the reviewer makes a breach a finding, and the leak check runs before anything is pushed. `prs=on` does the same anyway: set both |
+| a new worktree | `worktreeSetup` in the config. **Never a committed `.board/` folder**, which names the tool in the team's repo |
+| repo-specific notes for agents | never in the repo (no `AGENTS.md` or `CLAUDE.md` commit). Claude Code also reads `CLAUDE.md` in the folders above where it starts, so a `~/Dev/.worktrees/<repo>/CLAUDE.md` reaches every agent and reviewer there without touching the repo (`/memory` in an agent's tab lists it) |
+| branches | Linear's branch name, else a slug of the title (`branchPrefix` before it), never `issue-<n>` once `prs=on` |
+| commits | the briefs' rule; the leak check reads every commit message and added line before the PR, and again after the rebase |
+| the PR | `ENG-482 <title>` or the title alone; the worker writes the body for the team, and it's checked too. It's opened as you, as a draft |
+| the team key | unlike anything in the team's world (step 7), or the leak check flags Linear keys |
+| the dotfiles | nothing work-specific: `git -C ~/.dotfiles status --short` stays empty |
+| the board, tabs, worktrees, logs | on the laptop only, at `127.0.0.1` |
+
+The leak check refuses a push and says why in the issue's thread: the worker is told to fix it, or the
+description is asked for again. Read the diff (`gd`) before your `a` all the same.
+
+## When the lid closes
+
+macOS stops every process while it sleeps, and starts them again on waking. Nothing is lost:
+
+- **The board server** carries on where it was, with its data in SQLite on disk.
+- **The runner** carries on with its next look. It counts as alive by its process, not by its
+  heartbeat's age, so it isn't restarted. A Linear look or GitHub poll that fails while the network
+  comes back is said once on the top line and tried at the next look.
+- **An agent mid-turn** loses its connection to the API. Claude Code retries, and usually goes on by
+  itself. If it gives up, its turn ends with an error in its tab. Then write to it (`enter`, then
+  "carry on") and it starts a new turn.
+- **False alarms on waking**: an agent paused overnight can show `⚠ working 600m` for a minute or two,
+  because the stuck clocks count the sleep. It clears once the agent writes to its transcript again.
+  Only the Machines work fixes that (DEV-14523); until then, ignore one that clears by itself.
+
+What to do: close the lid when you like. To keep agents working through a meeting, keep it open on
+power, with `caffeinate -i` in a tab while they work (closing the lid sleeps the Mac anyway, unless an
+external display keeps it in clamshell mode). On opening, look at Needs you.
+
+## Day one: one small issue, end to end
+
+Before anything bigger, take one small, low-risk Linear issue all the way: a copy change, a missing
+test, a small bug with an obvious fix. Pick one where a mistake costs nothing.
+
+1. **In**: assign it to yourself in Linear. `I` on the board and paste its link, then
+   `issue edit <key> --repo app`, and `M` for its milestone if it has one. Read its thread: Linear's text, and its
+   comments folded under `◇`.
+2. **Agent**: `A` (the `copilot` profile), then `>` to Todo. Watch it start: a worktree in
+   `~/Dev/.worktrees/app/<Linear branch>`, the setup's log in
+   `~/.local/state/board-screen/worktrees/app/<branch>.log`, a tab named after the issue.
+3. **Review**: it hands off, the Sonnet reviewer reviews, and the issue comes to you. Read the diff
+   with `gd` (Hunk): check the commit messages and comments carry no `JB-` key.
+4. **Approve**: `a`. The worker writes the PR's description, then the runner rebases onto
+   `origin/main`, runs the tests, runs the leak check and pushes. Home shows `● PR #n` when it's
+   yours. Open it on GitHub. Check the title (`ENG-482 …`), the branch, and the body.
+5. **Ready**: when it reads well, `a` again (or "Ready for review" on GitHub). Teammates' comments
+   come to the worker for its view, then to you. Only your go (`x`) sends it work.
+6. **Count it**: look at the Console's spend and Copilot's usage page for the day, against the one
+   issue. That's the first number for what an issue costs in Copilot credits. Judge the Copilot
+   worker too. If the review found much to fix, try the next issue on `opus`.
+
+If it went well, take two or three more the next day, with `agents=2`.
+
+## Not built yet
+
+- The import sets no repo (DEV-16765), and brings no Linear milestones.
+- An issue with no project lands on local main (DEV-16762).
+- The keeper can't be turned off (DEV-16768).
+- No spend on the board (DEV-16771).
+- A laptop that sleeps: the stuck clocks count the sleep (DEV-14523).

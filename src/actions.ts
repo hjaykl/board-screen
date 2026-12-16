@@ -104,6 +104,7 @@ import {
   ORDER,
   PARENT,
   PR_ASK_LABELS,
+  PR_BRANCH,
   PROJECT,
   REPO,
   RESUME,
@@ -830,7 +831,8 @@ export class Actions {
   private async prMergedOf(issue: Issue): Promise<boolean> {
     if (!issue.pr || !this.prsOn(issue)) return false
     if (prMerged(issue.pr)) return true
-    return prMerged(issue.pr, await this.store.thread(issue.id).catch(() => []))
+    const onBranch = Number(this.store.labelOf(issue.id, PR_BRANCH)) || null
+    return prMerged(issue.pr, await this.store.thread(issue.id).catch(() => []), onBranch)
   }
 
   /** Moves an issue to a status, which takes back an approval of Jacob's standing through a fix. Into done, the runner completes its task (what needs it turns

@@ -115,6 +115,10 @@ export const PR_ASK_AT = "pr.ask.at" as const
 /** When pr.state last changed (the PR opened, or the poll saw it move, DEV-12691): how long its
  *  Needs-you row has waited. */
 export const PR_AT = "pr.at" as const
+/** The linked PR whose head is its own branch (DEV-12726: a teammate's PR from the agent's pushed
+ *  branch): its merge merges the agent's work, and its branch is no longer only the runner's to
+ *  rebase. Gone when that PR is unlinked. */
+export const PR_BRANCH = "pr.branch" as const
 /** Who last made its PR a draft again or closed it (DEV-12700), as GitHub's timeline names them: its
  *  Needs-you row says who. Gone with any other move. */
 export const PR_BY = "pr.by" as const

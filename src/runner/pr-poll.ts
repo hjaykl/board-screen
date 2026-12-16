@@ -46,6 +46,7 @@ import {
   closingMerged,
   findable,
   findPrs,
+  finishedNow,
   prsOf,
   refMerged,
   toRead,
@@ -187,4 +188,6 @@ async function followOwn(c: Ctx, issue: Issue, folder: string, pr: Pr, had: stri
   await c.reply(id, prMovedText(change.move, { number: pr.number, url: pr.url, by: change.by, draft: pr.draft }), prLabels(change.move, pr.number, pr.url, change.by), change.key)
   await c.label(id, { [PR_STATE]: change.to, [PR_AT]: at, ...who }, unwho)
   c.log(`${issue.key}'s PR #${pr.number}: ${change.move}${change.by ? ` by ${change.by}` : ""}`)
+  // Closed while the linked PRs that close it have merged (a teammate's replaced it): Done? is his.
+  if (change.move === "closed") await finishedNow(c, issue, folder)
 }

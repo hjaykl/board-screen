@@ -30,6 +30,9 @@ test("Linear's words: closing, referring, and skip; a closing word outranks a re
   expect(links({ body: "closes: ENG-482, ENG-5" })).toEqual(["9 close ENG-482", "10 close ENG-5"])
   expect(links({ body: "Resolves ENG-482 and ENG-5" })).toEqual(["9 close ENG-482", "10 close ENG-5"])
   expect(links({ body: "Fixes https://linear.app/acme/issue/ENG-482/add-a-retry" })).toEqual(["9 close ENG-482"])
+  // As a Markdown link, as PR bodies often have it (review 1).
+  expect(links({ body: "Fixes [ENG-482](https://linear.app/acme/issue/ENG-482/add-a-retry), [ENG-5](https://linear.app/acme/issue/ENG-5)" })).toEqual(["9 close ENG-482", "10 close ENG-5"])
+  expect(links({ body: "Part of [ENG-482](https://linear.app/acme/issue/ENG-482)" })).toEqual(["9 ref ENG-482"])
   for (const w of ["Part of", "ref", "Relates to", "contributes to", "Towards"]) expect(links({ body: `${w} ENG-482` })).toEqual(["9 ref ENG-482"])
   expect(links({ title: "ENG-482 Add a retry", body: "Part of ENG-482" })).toEqual(["9 ref ENG-482"])
   expect(links({ body: "Part of ENG-482. Fixes ENG-482" })).toEqual(["9 close ENG-482"])

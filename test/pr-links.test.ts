@@ -29,6 +29,7 @@ import { needsYou } from "../src/model"
 import { PR_FIND } from "../src/pr-link"
 import { PR_POLL } from "../src/pr-state"
 import { Runner } from "../src/runner"
+import { rebaseAtHandOff } from "../src/runner/handoff"
 import { Watcher } from "../src/watch"
 import {
   FakeStore,
@@ -302,4 +303,83 @@ test("a restart between a link's event and its label links it once", async () =>
   await again.look()
   expect(again.labels().pr).toBe("21")
   expect(again.prEvents()).toHaveLength(1)
+}, GIT_TIMEOUT)
+
+// ---- review 1
+
+test("Done? asks about the agent's unmerged commits when the merged PR came from another branch, not from its own", async () => {
+  git(repo, "checkout", "-q", "-b", BRANCH)
+  writeFileSync(join(repo, "retry"), "retry()\n")
+  git(repo, "add", ".")
+  git(repo, "commit", "-qm", "Retry the fetch")
+  git(repo, "checkout", "-q", "main")
+  const b = board()
+  b.gh.set(21, { title: "ENG-482 Another way", state: "MERGED", mergedBy: { login: "sam" }, updatedAt: new Date(T0 - 60_000).toISOString() })
+  await b.look()
+  expect(b.labels()).toMatchObject({ "pr.ask": "21" })
+  expect(b.labels()["pr.branch"]).toBeUndefined()
+  const actions = new Actions(b.store, new Watcher(b.store))
+  expect((await actions.beforeDone(b.store.issue("9"), repo))?.question).toBe(`${BRANCH} has 1 commit not on origin/main: Done anyway?`)
+  expect(await actions.answerMerged(b.store.issue("9"), true, repo)).toMatchObject({ question: `${BRANCH} has 1 commit not on origin/main: Done anyway?` })
+  expect(b.labels().status).toBe("progress")
+
+  // A teammate's PR from the agent's own branch, squash-merged: that's the agent's work merged.
+  const c = board({}, fakeGh(), new FakeStore([project("1", "p", { test: "none", prs: "on" }), task("9", { project: "p", status: "progress", branch: BRANCH, linear: "ENG-482" }, { text: "Add a retry" })]))
+  c.gh.set(24, { headRefName: BRANCH, state: "MERGED", mergedBy: { login: "sam" }, updatedAt: new Date(T0 - 60_000).toISOString() })
+  await c.look()
+  expect(c.labels()).toMatchObject({ pr: "24", "pr.branch": "24", "pr.ask": "24" })
+  expect(await new Actions(c.store, new Watcher(c.store)).beforeDone(c.store.issue("9"), repo)).toBeNull()
+}, GIT_TIMEOUT)
+
+test("a linked PR merging while its own PR's description is being written asks, never Done mid-opening", async () => {
+  const b = board({ status: "review", review: "pr", "pr.text": "2026-12-16T11:59:00Z", "pr.sent": "2026-12-16T11:59:00Z" })
+  b.gh.set(21, { title: "ENG-482 Another way" })
+  await b.look()
+  expect(b.labels().pr).toBe("21")
+  b.gh.set(21, { title: "ENG-482 Another way", state: "MERGED", mergedBy: { login: "sam" } })
+  await b.look(PR_POLL.every + 1)
+  expect(b.labels()).toMatchObject({ status: "review", review: "pr", "pr.ask": "21", "pr.text": "2026-12-16T11:59:00Z" })
+  expect(needsYou(b.store.issues()).map((r) => r.kind)).toEqual(["merged"])
+}, GIT_TIMEOUT)
+
+test("its own PR closed unmerged doesn't hold up Done: a linked PR merged asks, in either order", async () => {
+  // Closed first, then the linked one merges.
+  const b = board({ status: "review", review: "pr", pr: "14", "pr.state": "ready", "pr.head": "abc" })
+  b.gh.set(14, { headRefName: BRANCH })
+  b.gh.set(21, { title: "ENG-482 Another way" })
+  await b.look()
+  b.gh.set(14, { headRefName: BRANCH, state: "CLOSED" })
+  await b.look(PR_POLL.every + 1)
+  expect(b.labels()).toMatchObject({ pr: "14,21", "pr.state": "closed" })
+  expect(b.labels()["pr.ask"]).toBeUndefined()
+  b.gh.set(21, { title: "ENG-482 Another way", state: "MERGED", mergedBy: { login: "sam" } })
+  await b.look(PR_POLL.every + 1)
+  expect(b.prEvents().at(-1)!.text).not.toContain("It waits for")
+  expect(b.labels()).toMatchObject({ status: "review", "pr.ask": "21", "pr.merged": "21" })
+  expect(needsYou(b.store.issues()).map((r) => r.msg)).toEqual(["PR #21 merged and closes ENG-482: Done?"])
+
+  // The linked one merges first (it waits for #14), then #14 closes.
+  const c = board({ status: "review", review: "pr", pr: "14", "pr.state": "ready", "pr.head": "abc" })
+  c.gh.set(14, { headRefName: BRANCH })
+  c.gh.set(21, { title: "ENG-482 Another way" })
+  await c.look()
+  c.gh.set(21, { title: "ENG-482 Another way", state: "MERGED", mergedBy: { login: "sam" } })
+  await c.look(PR_POLL.every + 1)
+  expect(c.labels()["pr.ask"]).toBeUndefined() // waits for #14
+  c.gh.set(14, { headRefName: BRANCH, state: "CLOSED" })
+  await c.look(PR_POLL.every + 1)
+  expect(c.labels()).toMatchObject({ status: "review", "pr.state": "closed", "pr.ask": "21" })
+}, GIT_TIMEOUT)
+
+test("the hand-off's rebase isn't turned off by a linked PR naming its key, only by its own PR or one from its branch", async () => {
+  git(repo, "branch", BRANCH)
+  const runs = async (extra: Labels) => {
+    const b = board({ status: "review", review: "agent", ...extra })
+    return rebaseAtHandOff((b.runner as any).c, b.store.issue("9"), false)
+  }
+  // Tried (null is "not tried"): here there's nothing to rebase onto, but it looked.
+  expect(await runs({ pr: "21" })).not.toBeNull()
+  expect(await runs({ pr: "21", "pr.merged": "21" })).not.toBeNull()
+  expect(await runs({ pr: "24", "pr.branch": "24" })).toBeNull()
+  expect(await runs({ pr: "14", "pr.state": "ready" })).toBeNull()
 }, GIT_TIMEOUT)

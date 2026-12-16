@@ -38,8 +38,9 @@ const CLOSING = ["close", "closes", "closed", "closing", "complete", "completes"
 const REFERRING = ["contributes to", "part of", "ref", "references", "refs", "related to", "relates to", "towards"]
 const SKIPPING = ["ignore", "skip"]
 
-/** A key, or a Linear link to one (`https://linear.app/acme/issue/ENG-482/add-a-retry`). */
-const REF = String.raw`(?:https?://linear\.app/[^\s/]+/issue/)?[A-Za-z][A-Za-z0-9]*-\d+(?:/[^\s,]*)?`
+/** A key, or a Linear link to one (`https://linear.app/acme/issue/ENG-482/add-a-retry`), either of
+ *  them as a Markdown link's text (`[ENG-482](https://linear.app/…)`), as PR bodies often have it. */
+const REF = String.raw`\[?(?:https?://linear\.app/[^\s/]+/issue/)?[A-Za-z][A-Za-z0-9]*-\d+(?:/[^\s,\])]*)?\]?(?:\([^)\s]*\))?`
 /** Keys one after another: `ENG-1, ENG-2 and ENG-3`, `ENG-1 & ENG-2`. */
 const LIST = String.raw`${REF}(?:\s*(?:,|&|\band\b)?\s*${REF})*`
 

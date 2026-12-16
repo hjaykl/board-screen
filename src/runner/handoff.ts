@@ -16,7 +16,8 @@ import type { Ctx } from "./context"
 import { fetched } from "./worktree"
 import {
   BRANCH,
-  PR,
+  PR_BRANCH,
+  PR_STATE,
   PR_TEXT,
   REVIEW,
   REVIEW_BLOCK,
@@ -34,7 +35,8 @@ export async function rebaseAtHandOff(c: Ctx, issue: Issue, same: boolean): Prom
   const skip = noRebase({
     same,
     branch: l(BRANCH) !== null,
-    pr: l(PR) !== null,
+    // Its own PR (pr.state), or a linked one from its branch (DEV-12726); not any PR naming its key.
+    pr: l(PR_STATE) !== null || l(PR_BRANCH) !== null,
     approved: issue.merging || c.merging.has(issue.id) || review === "handoff" || review === "pr" || l(PR_TEXT) !== null,
     reviewing: (!!reviewer && c.rows.has(reviewer)) || c.reviewStarts.has(issue.id),
   })

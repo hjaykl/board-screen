@@ -551,10 +551,10 @@ merged while it was stopped is still seen), and reads each one's title, branch a
 
 | The PR says | Link |
 | --- | --- |
-| a closing word and the key (`Fixes ENG-482`, `Closes ENG-1, ENG-2 and ENG-3`, a `linear.app/…/issue/ENG-482/…` link), or the key in its title or branch | closes it: `pr=` |
+| a closing word and the key (`Fixes ENG-482`, `Closes ENG-1, ENG-2 and ENG-3`, a `linear.app/…/issue/ENG-482/…` link, either as a Markdown link's text, `[ENG-482](…)`), or the key in its title or branch | closes it: `pr=` |
 | `ref`, `refs`, `references`, `part of`, `contributes to`, `relates to`, `related to`, `towards` and the key | only refers to it: `pr.ref=`, shown, never finishing it |
 | `skip ENG-482` or `ignore ENG-482` | nothing, whatever else names it |
-| a head branch equal to an issue's `branch` label (a teammate's PR from the agent's pushed branch) | closes it |
+| a head branch equal to an issue's `branch` label (a teammate's PR from the agent's pushed branch) | closes it, and `pr.branch=` names it |
 
 A closing word outranks a referring one, and either outranks the key in the title or branch. The key
 alone in the body, without a word, links nothing (Linear's rule). A link is the event `◇ PR #21 by sam
@@ -571,10 +571,20 @@ them too.
 | GitHub says of a linked PR | The board does |
 | --- | --- |
 | a closing one merged, others that close it still open | event `✓ PR #21 merged by sam into main` saying what it waits for; `pr.merged`. **Done when the last merges** (Linear's rule), the runner's own included |
-| the last closing one merged, the issue at `review=pr` (or the last was the runner's own) | Done as the runner's own merging is: the task, the tab, the worktree, main caught up |
-| the last closing one merged, the issue anywhere else (In Progress, Todo, Jacob's review, Backlog) | it doesn't move: `pr.ask=<n>`, a Needs-you row `PR #21 merged and closes ENG-482: Done?`. **enter** on it opens the yes/no (`y` already copies an issue's key and title, so it isn't the key, as the Linear question's isn't): yes moves it to Done (what a move to Done asks first is asked), no leaves it; either way the question goes, and isn't asked again |
-| closed without merging | it drops out of its list: event `✕ PR #21 closed without merging: no longer linked`. If every PR left that closes it has merged, that finishes it, as above. (The runner's own closing is his, as before) |
+| the last closing one merged, the issue at `review=pr` with its own PR open or merged (or the last was the runner's own) | Done as the runner's own merging is: the task, the tab, the worktree, main caught up |
+| the last closing one merged, the issue anywhere else (In Progress, Todo, Jacob's review, Backlog), or at `review=pr` while its own PR is being opened (its description written or pushed: its approved work isn't on GitHub yet) or after its own closed unmerged | it doesn't move: `pr.ask=<n>`, a Needs-you row `PR #21 merged and closes ENG-482: Done?`. **enter** on it opens the yes/no (`y` already copies an issue's key and title, so it isn't the key, as the Linear question's isn't): yes moves it to Done (what a move to Done asks first is asked), no leaves it; either way the question goes, and isn't asked again |
+| closed without merging | it drops out of its list: event `✕ PR #21 closed without merging: no longer linked`. If every PR left that closes it has merged, that finishes it, as above |
 | one that only refers to it merged | event `◇ PR #22 merged by lee: it only referred to this`; `pr.merged`, nothing moves |
+
+The runner's own PR closed without merging stays first on `pr` (his row says so, as before), but it is
+no longer waited for: a teammate may have replaced it with a PR of their own. So once the linked ones
+that close the issue have merged, in either order, he's asked whether it's Done.
+
+Merged means the agent's work merged only for a PR from its branch ([above](#following-the-pull-request),
+DEV-12694): its own, or `pr.branch`. A linked PR from another branch merging doesn't, so `>`, and a yes
+to the question, still ask about the branch's commits not on main. Likewise the hand-off's rebase
+(DEV-15260) is off only once its own PR or `pr.branch` is there: a PR that only names its key doesn't
+make the branch anyone else's.
 
 A sub-issue that landed on its parent's branch gets the parent's PR on its own `pr` when the PR opens:
 it is already Done, so nothing follows it, and the PR's `Closes` line names its Linear key.

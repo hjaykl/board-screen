@@ -33,7 +33,6 @@ import {
   prMergedText,
 } from "../notes"
 import {
-  allMerged,
   type Found,
   type Link,
   linksOf,
@@ -51,6 +50,7 @@ import {
   PR,
   PR_ASK,
   PR_ASK_AT,
+  PR_BRANCH,
   PR_MERGED,
   PR_PUSH,
   PR_REF,
@@ -87,8 +87,20 @@ export function toRead(p: Prs): number[] {
   return out
 }
 
-/** Whether an issue is its PR's: In Review at review=pr, so a PR's merge may finish it. */
-const atPr = (c: Ctx, issue: Issue) => issue.status === "review" && c.store.labelOf(issue.id, REVIEW) === "pr"
+/** Whether an issue is its PR's, so a PR's merge may finish it by itself: In Review at review=pr,
+ *  with its own PR open or merged. Not while its own is being opened (review=pr from the description's
+ *  turn on, before any PR: its approved work isn't pushed yet), nor once its own closed unmerged (his,
+ *  a Needs-you row): then a linked PR's merge asks him. */
+function atPr(c: Ctx, issue: Issue): boolean {
+  const l = (k: Parameters<typeof c.store.labelOf>[1]) => c.store.labelOf(issue.id, k)
+  const own = l(PR_STATE)
+  if (issue.status !== "review" || l(REVIEW) !== "pr" || l(PR_TEXT) !== null || l(PR_PUSH) !== null || c.prAsking.has(issue.id)) return false
+  return own === "draft" || own === "ready" || own === "merged"
+}
+
+/** The PRs that close the issue and haven't merged: what its Done waits for. Its own, closed without
+ *  merging, isn't one (a teammate's PR may have replaced it): his row says it's closed. */
+export const pending = (p: Prs) => p.closing.filter((n) => !p.merged.includes(n) && !(n === p.own && p.ownState === "closed"))
 
 /** Whether an issue can take a link now: open, and not being landed or opened. */
 const open = (c: Ctx, issue: Issue) => issue.status !== "done" && issue.status !== "canceled" && !issue.merging && !c.merging.has(issue.id)
@@ -134,7 +146,9 @@ async function link(c: Ctx, folder: string, pr: Pr, found: Found) {
   if (opening && pr.head === c.store.labelOf(issue.id, BRANCH)) return
   const o = { number: pr.number, url: pr.url, by: pr.author, how: found.how, via: found.via }
   await c.reply(issue.id, prLinkText("linked", { ...o, title: pr.title, moves: atPr(c, issue) }), prLinkLabels("linked", o), `pr:${issue.id}:${pr.number}:linked`)
-  await c.label(issue.id, found.how === "close" ? { [PR]: prListLabel([...p.closing, pr.number])! } : { [PR_REF]: prListLabel([...p.refs, pr.number])! })
+  // From its own branch: its merge merges the agent's work, and the branch is the PR's now.
+  const onBranch: Record<string, string> = found.how === "close" && pr.head === c.store.labelOf(issue.id, BRANCH) ? { [PR_BRANCH]: String(pr.number) } : {}
+  await c.label(issue.id, found.how === "close" ? { [PR]: prListLabel([...p.closing, pr.number])!, ...onBranch } : { [PR_REF]: prListLabel([...p.refs, pr.number])! })
   c.log(`${issue.key}: PR #${pr.number}${pr.author ? ` by ${pr.author}` : ""} linked by ${found.via}${found.how === "ref" ? " (refers to it)" : ""}`)
   if (pr.state !== "merged") return
   const now = c.store.find(issue.id)
@@ -149,7 +163,7 @@ export async function closingMerged(c: Ctx, issue: Issue, folder: string, pr: Pr
   const p = prsOf(c, issue.id)
   const own = p.own === pr.number
   const merged = [...p.merged, pr.number]
-  const waits = p.closing.filter((n) => !merged.includes(n))
+  const waits = pending({ ...p, merged })
   const then: MergedThen = waits.length ? { waits } : own || atPr(c, issue) ? { done: true } : { ask: true }
   const set: Record<string, string> = { [PR_MERGED]: prListLabel(merged)!, ...(own ? { [PR_STATE]: "merged" } : {}) }
   const o = { number: pr.number, url: pr.url, by: pr.mergedBy, into: pr.base, commits: pr.commits ?? null }
@@ -192,12 +206,23 @@ export async function unlink(c: Ctx, issue: Issue, folder: string, pr: Pr, how: 
   const left = (how === "close" ? p.closing : p.refs).filter((n) => n !== pr.number)
   const label = how === "close" ? PR : PR_REF
   const value = prListLabel(left)
-  await c.label(issue.id, value ? { [label]: value } : {}, value ? [] : [label])
+  const branchOff = c.store.labelOf(issue.id, PR_BRANCH) === String(pr.number) ? [PR_BRANCH] : []
+  await c.label(issue.id, value ? { [label]: value } : {}, [...(value ? [] : [label]), ...branchOff])
   c.log(`${issue.key}: PR #${pr.number} closed without merging, no longer linked`)
-  if (how !== "close" || !allMerged(left, p.merged)) return
-  // What finished it is the last of them to merge, before this close.
-  if ((p.own !== null && p.ownState === "merged") || atPr(c, issue)) await doneNow(c, issue, folder)
-  else await c.label(issue.id, asked(left.at(-1)!))
+  if (how === "close") await finishedNow(c, issue, folder)
+}
+
+/** After a PR that closes the issue closed without merging (a linked one dropping out, or its own):
+ *  if what's left has merged, that was the last merge. Done when its own merged or it's its PR's,
+ *  else he's asked, about the last of them to merge. Nothing when none merged. */
+export async function finishedNow(c: Ctx, issue: Issue, folder: string) {
+  const fresh = c.store.find(issue.id)
+  if (!fresh) return
+  const p = prsOf(c, issue.id)
+  const merged = p.closing.filter((n) => p.merged.includes(n))
+  if (!merged.length || pending(p).length || c.store.labelOf(issue.id, PR_ASK) !== null) return
+  if ((p.own !== null && p.ownState === "merged") || atPr(c, fresh)) await doneNow(c, fresh, folder)
+  else await c.label(issue.id, asked(merged.at(-1)!))
 }
 
 /** Done now that the last PR that closes it has merged (one closed without merging was all it waited

@@ -99,6 +99,8 @@ function MilestoneLine({ rows, width }: { rows: MilestoneRow[]; width: number })
 // ---- Board
 
 export const BACKLOG: (typeof COLUMNS)[number] = { status: "backlog", name: "Backlog", icon: "◌" }
+/** The backlog's list of canceled issues a search matches, under its own (DEV-11178). */
+export const CANCELED: (typeof COLUMNS)[number] = { status: "canceled", name: "Canceled", icon: "✕" }
 
 /** The board view's tabs, `tabs` those shown (PRs only where pull requests are on, DEV-12729). */
 export function Tabs({ at, tabs = TABS }: { at: Tab; tabs?: typeof TABS }) {
@@ -229,7 +231,7 @@ export function Board(p: {
     return { m: f ? familyMark(own, f, p.frame) : own, fold: f ? (p.open.has(i.id) ? "▾ " : "▸ ") : "", depth: Math.min(depth, 3), ind: Math.min(depth, 3) * INDENT, key: icon ? `${icon} ${i.key}` : i.key, icon }
   }
   const total = p.columns.reduce((n, c) => n + c.issues.length, 0)
-  const backlog = p.columns.length === 1 && p.columns[0]!.status === "backlog"
+  const backlog = p.columns[0]?.status === "backlog"
   if (!total && p.filtered) return <text fg={t.dim}>Nothing here matches. esc drops the search · f changes the filter.</text>
   if (!total) {
     const where = p.empty ? ` in ${p.empty}` : ""
@@ -249,6 +251,7 @@ export function Board(p: {
           const i = l.issue
           const on = p.selected?.id === i.id
           const { m, fold, ind, key } = cardOf(l.col, i)
+          const gone = l.col.status === "canceled" // dimmed: out of sight but for the search
           const kw = keyW && key !== i.key ? keyW + 2 : keyW
           const titleW = p.width - 20 - kw - ind - Bun.stringWidth(fold)
           return (
@@ -256,7 +259,7 @@ export function Board(p: {
               <text fg={on ? t.accent : t.faint} selectable={false}>{(on ? "▌" : " ") + " ".repeat(ind)}</text>
               {kw ? <text fg={t.dim}>{pad(key, kw)}</text> : null}
               {fold ? <text fg={t.dim} selectable={false}>{fold}</text> : null}
-              <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, titleW - 2), titleW)}</text>
+              <text id={TITLE + i.id} fg={gone ? t.dim : t.text}>{pad(fit(i.title, titleW - 2), titleW)}</text>
               <MarkText f={fitMark(m, p.width - 1 - ind - kw - Bun.stringWidth(fold) - titleW)} />
             </box>
           )

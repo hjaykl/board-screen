@@ -8,6 +8,7 @@ import {
   filled,
   frame,
   LAB,
+  old,
 } from "./screen"
 
 test("a board view has one filter row: team, project, repo", async () => {
@@ -42,6 +43,27 @@ test("the search says what it finds in the other tab", async () => {
   console.log(f)
   expect(f).toContain("Nothing here matches")
   expect(f).toMatch(/0 found · 1 in the backlog/)
+})
+
+test("the search names canceled matches, and the backlog lists them under its own only while it searches (DEV-11178)", async () => {
+  const made = () => {
+    const m = filled()
+    m.store.put(old("7", "Duplicate of the backlog view", { project: "screen", status: "backlog" }, { task: { state: "canceled" } }))
+    return m
+  }
+  const board = await frame(100, 16, ["b", "/", "7"], made())
+  console.log(board)
+  expect(board).toContain("Nothing here matches")
+  expect(board).toMatch(/0 found · 1 canceled/)
+  const backlog = await frame(100, 16, ["b", "]", "/", "v", "i", "e", "w"], made())
+  console.log(backlog)
+  expect(backlog).toMatch(/1 found · 1 canceled/)
+  expect(backlog).toMatch(/◌ Backlog 1[^]*DEV-6 +Backlog view[^]*✕ Canceled 1[^]*DEV-7 +Duplicate of the backlog view/)
+  const kept = await frame(100, 16, ["b", "]", "/", "v", "i", "e", "w", "return", "j", "return"], made())
+  expect(kept).toMatch(/DEV-7 +Duplicate of the backlog view[^\n]*\n Canceled · screen/) // j reaches it, enter opens its thread
+  const none = await frame(100, 16, ["b", "]"], made())
+  expect(none).not.toContain("Canceled")
+  expect(none).not.toContain("Duplicate")
 })
 
 test("f sets the project from the row's values, and j/k apply as they move", async () => {

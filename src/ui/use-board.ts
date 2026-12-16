@@ -12,7 +12,10 @@ import {
   passes,
   type Status,
 } from "../model"
-import { BACKLOG } from "./board"
+import {
+  BACKLOG,
+  CANCELED,
+} from "./board"
 import type { Note } from "./home"
 import type { Tab } from "./view"
 
@@ -41,16 +44,21 @@ export function useBoard(p: {
   const [open, setOpen] = useState<Set<string>>(() => new Set())
 
   const parentOf = (i: Issue) => (i.parent ? (byId.get(i.parent) ?? null) : null)
-  const statuses = tab === "backlog" ? [BACKLOG] : COLUMNS
+  const passing = (i: Issue) => passes(i, filter, parentOf(i))
+  // Canceled issues are out of sight, but a search names those it matches, and the backlog lists
+  // them under its own, dimmed, while it has text (DEV-11178): cleaning up has to reach them.
+  const searching = !!filter.query.trim()
+  const canceled = searching ? issues.filter((i) => i.status === "canceled" && passing(i)).length : 0
+  const statuses = tab === "backlog" ? (canceled ? [BACKLOG, CANCELED] : [BACKLOG]) : COLUMNS
   // A parent is in the column its sub-issues put it in (columnOf, DEV-10063), any other issue in its own.
   const column = (i: Issue) => columnOf(i, kids)
   const inTab = (i: Issue, cols: { status: Status }[]) => cols.some((c) => c.status === column(i))
-  const passing = (i: Issue) => passes(i, filter, parentOf(i))
   const onView = (i: Issue) => inTab(i, statuses) && passing(i)
   // A sub-issue is a card of its own only when none of its parents is on this view; otherwise it
   // is under its parent, shown when the parent's fold is open. A parent label that loops counts as
-  // none (ancestorIs), so two issues naming each other are both cards (DEV-10063).
-  const shown = (i: Issue) => onView(i) && !ancestorIs(i, byId, onView)
+  // none (ancestorIs), so two issues naming each other are both cards (DEV-10063). A canceled one is
+  // always a card of its own, since no parent's fold lists it (subIssues).
+  const shown = (i: Issue) => onView(i) && (i.status === "canceled" || !ancestorIs(i, byId, onView))
   const columns = statuses.map((c) => {
     const top = issues.filter((i) => column(i) === c.status && shown(i)).sort((a, b) => (c.status === "done" ? Number(b.id) - Number(a.id) : Number(a.id) - Number(b.id)))
     const rows = foldRows(top, kids, open)
@@ -58,9 +66,10 @@ export function useBoard(p: {
   })
   const flat = columns.flatMap((c) => c.issues)
   const depthOf = (i: Issue) => columns.find((c) => c.depth.has(i.id))?.depth.get(i.id) ?? 0
-  const found = columns.reduce((n, c) => n + c.count, 0)
+  // What the search found, canceled ones aside: the count names those on its own.
+  const found = columns.reduce((n, c) => n + (c.status === "canceled" ? 0 : c.count), 0)
   // How many the search finds in the other tab, so a miss on this one says where to look.
-  const elsewhere = filter.query.trim() ? issues.filter((i) => passing(i) && inTab(i, tab === "backlog" ? COLUMNS : [BACKLOG]) && !ancestorIs(i, byId, passing)).length : 0
+  const elsewhere = searching ? issues.filter((i) => passing(i) && inTab(i, tab === "backlog" ? COLUMNS : [BACKLOG]) && !ancestorIs(i, byId, passing)).length : 0
   const selected = (sel && flat.find((i) => i.id === sel)) || flat[0] || null
 
   const move = (dx: number, dy: number) => {
@@ -123,6 +132,7 @@ export function useBoard(p: {
     flat,
     found,
     elsewhere,
+    canceled,
     selected,
     open,
     /** Selects a card by its issue's ID (a new issue, once made). */

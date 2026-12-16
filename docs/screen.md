@@ -292,7 +292,11 @@ find replies by label, and the feed keeps them current.
 
 A board view (all issues, or a project's) has one header row under the top line: `team all ·
 project all · repo all · milestone all`, and the search when there is one, with how many it found (and how many the
-other tab has: `2 found · 1 in the backlog`). The count always shows whole: when the row is too
+other tab has: `2 found · 1 in the backlog`). Canceled issues are out of sight on both tabs, but the
+count names those the search matches (`0 found · 1 canceled`), and while the search has text the
+Backlog tab lists them under the backlog, dimmed, as `✕ Canceled 1` (DEV-11178): cleaning up (a
+duplicate is canceled) has to reach them, and `j`/`k` and `enter` do. An empty search hides them again.
+The count always shows whole: when the row is too
 narrow for it, fields left at all go first (the one `f` is on stays), then the values shorten, then
 the search's own text is cut (DEV-13974 review 1).
 

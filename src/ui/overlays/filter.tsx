@@ -42,11 +42,13 @@ export const filter: Overlay<"filter", typeof rows> = {
 }
 
 /** The board view's one header row: team, project, repo and milestone (each "all" unless set), and
- *  the search with how many it found. `focus`: the field f is changing. The count is what the search
+ *  the search with how many it found, in the other tab, and canceled (which the backlog lists while
+ *  it searches, DEV-11178). `focus`: the field f is changing. The count is what the search
  *  is for, so it is made room for first (DEV-13974 review 1: a fourth field squeezed it to `1…` at 80
  *  columns): fields left at all go (the one f is on stays), then the values shorten to 12, and only
  *  then is the search's own text cut, never its count. */
 export function FilterRow(p: {
+  canceled: number
   elsewhere: number
   filter: Filter
   focus: FilterField | null
@@ -58,7 +60,7 @@ export function FilterRow(p: {
 }) {
   const q = p.filter.query.trim()
   const other = p.tab === "backlog" ? "on the board" : "in the backlog"
-  const count = q ? `  ${p.found} found${p.elsewhere ? ` · ${p.elsewhere} ${other}` : ""}` : ""
+  const count = q ? `  ${p.found} found${p.elsewhere ? ` · ${p.elsewhere} ${other}` : ""}${p.canceled ? ` · ${p.canceled} canceled` : ""}` : ""
   const want = q || p.searching ? Bun.stringWidth(`/ ${q}${count}`) : 0
   const widthOf = (fields: readonly FilterField[], nameW: number) => fields.reduce((n, f, k) => n + (k ? 3 : 0) + f.length + 1 + Bun.stringWidth(fit(p.names(f), nameW)), 0)
   const setOnly = FILTER_FIELDS.filter((f) => p.filter[f] || p.focus === f)

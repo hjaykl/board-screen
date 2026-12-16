@@ -1079,6 +1079,7 @@ export function App({
   const head = project && !(split && focusThread) ? <ProjectHead project={project} width={width - 2} milestones={headRows} /> : null
   const row = view.kind === "board" ? (
     <FilterRow
+      canceled={onPrs ? 0 : board.canceled}
       elsewhere={onPrs ? 0 : board.elsewhere}
       filter={filter}
       focus={mode === "filter" ? filt.field : null}

@@ -22,7 +22,9 @@ each one.
 - The work Anthropic account: either a Claude Console login in the work organization (Claude Code
   signs in with it) or an API key. Know which, and what the monthly limit is ($300).
 - GitHub: an account in the org, which you can sign in to with SSO in a browser, and its Copilot
-  seat.
+  seat. Ask the admin what the 50,000 credits are: your own user-level budget, which stops you
+  there, or a share of the org's pool, past which paid usage goes on by default
+  ([Where you see what you've spent](#where-you-see-what-youve-spent)).
 - The team's repo's clone URL, and the command its CI runs for the unit tests.
 - Linear: whether members may make API keys (workspace settings → API). If not, see
   [Linear at work](#linear-at-work).
@@ -31,12 +33,23 @@ each one.
 
 ### 1. The dotfiles
 
+The laptop probably has them already (the `dotfiles` skill says they run there). Then bring them up to
+date and run the install again, which is safe to repeat:
+
+```sh
+git -C ~/.dotfiles status --short      # should print nothing; commit or put aside what it lists first
+git -C ~/.dotfiles pull
+~/.dotfiles/install.sh
+```
+
+On a laptop without them:
+
 ```sh
 git clone https://github.com/hjaykl/dotfiles ~/.dotfiles
 ~/.dotfiles/install.sh
 ```
 
-Homebrew, the Brewfile, stow's links, Node (nvm), Claude Code, Hunk and pi. Don't set
+The install covers Homebrew, the Brewfile, stow's links, Node (nvm), Claude Code, Hunk and pi. Don't set
 `GITEA_MCP_URL` or `KAGI_API_KEY` here: the lab's Gitea isn't reachable from work, and Kagi is a
 personal key.
 
@@ -46,7 +59,7 @@ end. Anything it lists is something on its way into the public repo.
 
 ### 2. Rex
 
-Install the Rex app by hand, switch it to the snapshot channel (Settings → General → App Version),
+If Rex is already there, skip to the check. Otherwise install the Rex app by hand, switch it to the snapshot channel (Settings → General → App Version),
 then run **Install Rex for Agents** from its command palette (the `dotfiles` skill says why).
 
 **It worked when** `rex whoami` answers in a Rex tab.
@@ -57,14 +70,26 @@ Two budgets pay for the agents: the Claude API key ($300 a month) and Copilot's 
 (about 50,000, roughly $500), which mostly go unused. Claude Code uses the first, pi the second
 ([The starting config](#the-starting-config-and-why) says who runs on which).
 
-**Claude Code.** 
-Run `claude` once, then `/login`, and pick **Anthropic Console account**, in the work organization.
-That makes a per-user key in the organization's Claude Code workspace, which is the one workspace where
-an admin can set a per-user monthly spend limit. Ask for $300 there, so a runaway agent stops at the
-limit, not at the invoice.
+**Claude Code.** What stops a runaway agent at $300 is a spend limit on the workspace its key is
+in, so the login has to put the spend where a limit applies. Run `claude` once, then `/login`, and
+pick **Anthropic Console account**, in the work organization. Claude Code (2.1.242 and later) then asks
+how to sign in:
 
-With an API key instead of a login: store it in the keychain and have Claude Code read it from there,
-in `~/.claude/settings.json` (on this machine only, never in the dotfiles):
+- Pick **Create an API key** (labelled `(legacy)`). It makes a key of your own in the organization's
+  **Claude Code** workspace, the one workspace with per-user monthly spend limits. Ask the admin for
+  $300 on yours.
+- Not **Sign in with your Console account** (labelled `(recommended)`). It keeps an OAuth login and
+  makes no API key, and Anthropic's workspaces page warns that a limit may not count or stop Claude
+  Code use by someone signed in with a Console account. So the $300 limit may not hold.
+
+Check it in the Console (`platform.claude.com`): **API keys** lists your new key under the Claude
+Code workspace, and once an agent has run, **Usage** filtered to that workspace shows its spend.
+
+With an API key the admin gives you instead: the limit that applies is the monthly spend limit of the
+workspace the key was made in, as well as the organization's. A key in the default workspace may
+have no limit of its own, so ask for one in a workspace with a $300 monthly limit. Store the key in
+the keychain and have Claude Code read it from there, in `~/.claude/settings.json` (on this machine
+only, never in the dotfiles):
 
 ```sh
 security add-generic-password -s anthropic-work -a work -w     # asks for the key; not in history
@@ -77,8 +102,9 @@ security add-generic-password -s anthropic-work -a work -w     # asks for the ke
 Agents start from Rex, not your shell, so an `ANTHROPIC_API_KEY` in `.zshrc` may not reach them. The
 helper always does.
 
-**It worked when** `/status` in `claude` names the work organization, or the API key from the
-helper, and not a Claude Max login. Leave `claude` with `/exit`.
+**It worked when** `/status` in `claude` shows an API key (the one the login made, or the helper's)
+in the work organization, not a Claude Max login and not a Console profile login. Leave `claude` with
+`/exit`.
 
 **pi, on Copilot.** The dotfiles' `install.sh` installed pi and its Rex extension. Run `pi` once, then
 `/login`, pick **GitHub Copilot**, press Enter for github.com (or give the company's GitHub Enterprise
@@ -253,12 +279,16 @@ has milestones, make the same ones on the board (the import doesn't bring them y
 
 ## The starting config, and why
 
-There are two budgets: the Claude API key, $300 a month, and Copilot's credits, about $500 a month,
-mostly unused. So the starting config puts **the workers on pi through Copilot and the reviewer on
-Claude through the API key**:
+There are two budgets: the Claude API key, $300 a month, and Copilot's credits, about 50,000 a month
+($500 at 1 credit = $0.01), mostly unused. Both charge by the token: since 1 June 2026 Copilot
+prices each model's input, cached and output tokens, as the API does. So a long worker session uses
+up credits just as it would the API key. The starting config puts **the workers on pi through Copilot
+and the reviewer on Claude through the API key**:
 
 - **The worker is most of the cost.** Here a worker was about $2 of a typical issue's $2.90 (below),
-  and the long tail is long worker sessions. That belongs on the budget that goes unused.
+  and the long tail is long worker sessions. Most of that belongs on the bigger budget, the one that
+  goes unused. It's still money: about 110 to 170 credits a typical issue, more for a long one
+  ([What an issue costs](#what-an-issue-costs)).
 - **The review wants another model anyway** ([config.md](config.md)): a Copilot model writing and a
   Claude model reviewing is a real second opinion, at about $0.50 a review on Sonnet.
 - **The other way round** makes sense if the plan's Copilot models do worse at long agentic work than
@@ -270,13 +300,13 @@ about.
 
 | Setting | Start with | Why |
 | --- | --- | --- |
-| worker profile | `copilot` (pi, the plan's best coding model) | Off the API key. Keep `opus` (Opus 5.5, named outright so Claude Code's default doesn't decide) for an issue Copilot's model gets wrong (`A`, then pick it): about $2 a worker here |
+| worker profile | `copilot` (pi, the plan's best coding model) | Off the API key, onto Copilot's credits. Its rates are on GitHub's models and pricing page: compare before you pick. Keep `opus` (Opus 5.5, named outright so Claude Code's default doesn't decide) for an issue Copilot's model gets wrong (`A`, then pick it): about $2 a worker here |
 | reviewer | `sonnet` (Sonnet 5.5, on the API key) | Another model than the worker's, so a second opinion, at about a quarter of Fable's cost: about $0.50 a review, against $1.85 on Fable |
 | Fable | not in the config | Twice Opus's price per token. Add a profile for one hard issue, by hand |
 | `agents=1` | per project, **2 at most across one repo** | Caps how much runs at once, so how fast money goes. Reviewers count toward it too. The caps add up: three projects on one repo at `agents=1` let three agents run at once, so keep a project you aren't focused on in Backlog, where nothing starts. Not `agents=0`: anything under 1 reads as the default, 3 |
 | `review.rounds=2` | not the default 4 | One review, one fix, a second review, then yours. Here an issue had 1.7 reviews on average, and the long tail (7 rounds) is where the money goes |
 | `review.you` | on (the default) | Nothing reaches a PR without your `a` |
-| keeper | `copilot-small` (pi, a small Copilot model) | It can't be turned off (DEV-16768). It runs at most once an hour after issues go Done, which with PRs is when their PR merges: about $1 a run on Fable here. A short turn that only reads, so a small model will do, off the API key |
+| keeper | `copilot-small` (pi, a small Copilot model) | It can't be turned off (DEV-16768). It runs at most once an hour after issues go Done, which with PRs is when their PR merges: about $1 a run on Fable here, about 12 credits on Copilot's Claude Haiku 4.5, and less on Haiku 5.5 if the plan has it. A short turn that only reads, so a small model will do |
 | tests | `test=` the unit tests, quiet | Work repos have no test cache, and shouldn't get one: board-screen's (Turborepo, and its evidence via `bin/test-slot`) would mean committing board files to the team's repo. So the reviewer and the PR's opening each run the tests again. What costs tokens is how much the output says, since agents read it: pick a reporter that prints failures, not every test |
 | `effort` | unset | A profile's `"effort": "medium"` (pi: `--thinking`) is the next lever if a month runs hot |
 
@@ -297,9 +327,20 @@ two Sonnet reviews), so $300 covers a few hundred issues' reviews, less whatever
 for yourself on the same account. If you go the other way round (Opus workers on the API key), **expect
 about $3 to $5 an issue**, $10 or more for one in ten: 60 to 100 issues a month.
 
-What an issue costs in Copilot credits can't be measured here: Jacob's machine has no pi worker
-history on Copilot, and Copilot counts requests by each model's multiplier, not tokens. Find out on day
-one (below). For the first week, a sensible pace is **two or three issues a day** either way.
+In Copilot credits, the same worker tokens re-priced at the rates on GitHub's
+[models and pricing](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)
+page (December 2026; 1 credit = $0.01):
+
+| the worker on Copilot's | median | mean | 1 in 10 over |
+| --- | --- | --- | --- |
+| Claude Opus 5.5 | about 170 credits | about 315 | 750 |
+| GPT-5.3-Codex | about 110 | about 225 | 550 |
+| Claude Sonnet 5.5 | about 85 | about 160 | 375 |
+
+So 50,000 credits is roughly 150 to 300 issues' workers a month, depending on the model. The Claude
+rows are the closest to true, since the tokens were counted by a Claude model. A GPT model counts
+tokens its own way and works differently, so its row is the roughest. Day one gives the first real
+number (below). For the first week, a sensible pace is **two or three issues a day** either way.
 
 Take it as rough:
 
@@ -316,9 +357,13 @@ Take it as rough:
 - **The Claude Console**, Usage and Cost (`platform.claude.com`). Spend limits are there too, with
   an email when spending reaches an amount you choose. With a Console login, the Claude Code
   workspace shows your own key's spend.
-- **Copilot's credits**: GitHub's Copilot usage page (your account's settings, Billing and
-  licensing → usage, or the org's billing page if the org pays), which counts premium requests by
-  model.
+- **Copilot's credits**: GitHub's usage page (your account's Settings → Billing and licensing →
+  Usage, or the org's billing pages if the org pays), which shows AI credits by model.
+- **What stops Copilot spending.** On Copilot Business and Enterprise each seat adds 1,900 or 3,900
+  credits a month to a pool shared by the whole org, and **paid usage past the pool is on by
+  default**. So check with the admin that the 50,000 is a **user-level budget** on you: GitHub says
+  those always stop at their limit. If it's only your share of the pool, your agents can draw on
+  your teammates' credits and then on paid usage.
 - **One agent:** `/cost` in a Claude Code tab (its own count, for that session). pi shows its own
   token count in its footer.
 - **The board shows nothing** of what an issue cost. DEV-16771 would add it.
@@ -367,8 +412,10 @@ The board reads Linear and writes nothing to it ([linear.md](linear.md)).
   issue milestone set JB-12 beta
   ```
 
-- **Assign it to yourself in Linear first.** Otherwise the look asks whether to carry on when it sees
-  it isn't yours.
+- **Assign it to yourself in Linear first.** The look asks whether to carry on only when an issue
+  that was yours in Linear is reassigned to someone else (`src/linear-look.ts`). An issue that was
+  never yours gets no question when someone else takes it, just a `◇ … is now sam's in Linear`
+  event in its thread. Nothing warns you that you're working on someone else's issue.
 - **What syncs back**: nothing from the board. The PR carries the Linear key: its title is `ENG-482
   <title>`, its branch is Linear's suggested name, and its body says `Closes ENG-482`. So the team's
   Linear GitHub integration moves the Linear issue (to in progress or review when the PR opens, Done
@@ -466,10 +513,12 @@ test, a small bug with an obvious fix. Pick one where a mistake costs nothing.
 5. **Ready**: when it reads well, `a` again (or "Ready for review" on GitHub). Teammates' comments
    come to the worker for its view, then to you. Only your go (`x`) sends it work.
 6. **Count it**: look at the Console's spend and Copilot's usage page for the day, against the one
-   issue. That's the first number for what an issue costs in Copilot credits. Judge the Copilot
-   worker too. If the review found much to fix, try the next issue on `opus`.
+   issue. That's the first real number for the worker's credits, to set against the estimate above
+   (about 110 to 170 for a typical issue). A long session burns credits as it would API money. Judge
+   the Copilot worker too. If the review found much to fix, try the next issue on `opus`.
 
-If it went well, take two or three more the next day, with `agents=2`.
+If it went well, take two or three more the next day. Raise the project to `agents=2` only while it's
+the one project of that repo with work in Todo.
 
 ## Not built yet
 

@@ -110,9 +110,7 @@ import {
   runnerMark,
 } from "./home"
 import { Help } from "./help"
-import {
-  FilterRow,
-} from "./overlays/filter"
+import { FilterRow } from "./overlays/filter"
 import {
   overlayActions,
   overlayOf,
@@ -842,12 +840,13 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
       setChanges(false)
       setMode("normal")
     },
-    // the overlays
+    // Help
     helpDown: () => helpScroll.current?.scrollBy(1),
     helpUp: () => helpScroll.current?.scrollBy(-1),
     helpPageDown: () => helpScroll.current?.scrollBy(0.5, "viewport"),
     helpPageUp: () => helpScroll.current?.scrollBy(-0.5, "viewport"),
     closeHelp: () => setMode("normal"),
+    // the questions on the bottom line
     yes: () => (endConfirm(), ask?.yes()),
     no: () => (endConfirm(), ask?.no?.()),
     slashCommand: () => endSlash((s, i) => toAgent(i, s.raw, s.text)),
@@ -967,9 +966,9 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   ) : null
   // The search field and the filter picker sit under the board, which shrinks to make room, so it
   // stays whole while they change it.
-  const overlayH = (overlay?.boardLines?.(given) ?? 0)
-  // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
-  const homeOverlayH = (overlay?.homeLines?.(given) ?? 0)
+  const overlayH = overlay?.boardLines?.(given) ?? 0
+  // What c, A, B and others open takes lines from Home's list, so the row they act on stays in sight.
+  const homeOverlayH = overlay?.homeLines?.(given) ?? 0
   const bodyH = height - 1 - footerH - (head ? projectHeadLines(headRows) : 0) - (row ? 1 : 0) - overlayH
   // An issue's milestone as its thread's header shows it (DEV-13974): its name, or its slug marked
   // unknown when its project doesn't define it; a sub-issue's comes from its parent.

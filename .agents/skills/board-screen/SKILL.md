@@ -120,7 +120,7 @@ needs something there, say so in your hand-off. A new call into it goes in that 
 | git | `src/git.ts` (`git()`), `src/worktrees.ts`, `src/land.ts` | real git in a temporary repo |
 | what a view draws | `src/ui/home.tsx`, `board.tsx`, `thread.tsx`, `help.tsx` | the view's or feature's file in `test/frames/` (text frames); a new feature gets its own, and what several files share is in `test/frames/screen.tsx` |
 | an overlay (what opens to pick or type something) | one object in a file of its own in `src/ui/overlays/` (`overlay.ts` says what it has: its keys, hints, lines, focus, actions, drawing), and a line in `list.ts`; its state is a hook, `src/ui/use-<name>.ts`, which the App calls and hands over in `given` | `test/frames/overlays.test.tsx`: each of its keys, at 80×24 and over a long Home |
-| a key | a row in the table in `src/ui/keys.ts` (its map, label, help text, hint), its action in the App's `act` (`src/ui/app.tsx`); Help and the hints follow, and `npm run tidy` writes `docs/keys.md` from it (`test/keys.test.ts` checks it) | a frame test that presses it |
+| a key | a row in the table in `src/ui/keys.ts` (its map, label, help text, hint), its action in the App's `act` (`src/ui/app.tsx`), or for an overlay's key both in its own file; Help and the hints follow, and `npm run tidy` writes `docs/keys.md` from it (`test/keys.test.ts` checks it) | a frame test that presses it |
 | a colour or a mark | `src/ui/theme.ts`; every mark also has a shape or a word, since `NO_COLOR` turns colour off | |
 
 ## Conventions

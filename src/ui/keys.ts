@@ -1,8 +1,8 @@
 // Every key of the screen, in one table (DEV-10482): where it applies, the key, what it does, its
 // help text. The App's key handler dispatches from it, Help (help.tsx) and the bottom line's
 // hints are drawn from it, and `npm run tidy` writes docs/keys.md from it (test/keys.test.ts checks
-// that). They were three lists that had drifted apart; a key added here is in all of them. The rows of
-// an overlay in overlays/list.ts are in its own file, and join the table from there (DEV-15412).
+// that). They were three lists that had drifted apart; a key added here is in all of them. An
+// overlay's rows and hints are in its own file, and join the table from overlays/list.ts (DEV-15412).
 
 import { SCREEN_COMMANDS } from "../field"
 import {

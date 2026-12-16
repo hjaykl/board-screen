@@ -4,17 +4,22 @@ import {
   expect,
   test,
 } from "bun:test"
-import { readFileSync } from "node:fs"
+import {
+  readdirSync,
+  readFileSync,
+} from "node:fs"
 import { join } from "node:path"
 import {
   HELP,
   hintLine,
   hints,
+  KEYS,
   keysDoc,
   type Line,
   lookup,
   press,
 } from "../src/ui/keys"
+import { OVERLAYS } from "../src/ui/overlays/list"
 
 const key = (name: string, mods: { ctrl?: boolean; shift?: boolean } = {}) => ({ name, ...mods })
 
@@ -118,4 +123,15 @@ test("gg and G take a thread to its top and bottom; gx opens a link (DEV-10160)"
   expect(press(thread, key("g"), "g")).toEqual({ action: "threadTop" })
   expect(press(thread, key("g", { shift: true }), "")).toEqual({ action: "threadBottom" })
   expect(press(thread, key("x"), "g")).toEqual({ action: "openLink" })
+})
+
+test("every overlay's file is in the list, in name order, and its actions are its own (DEV-15412)", () => {
+  const files = readdirSync(join(import.meta.dir, "..", "src/ui/overlays")).filter((f) => f.endsWith(".tsx")).map((f) => f.replace(".tsx", "")).sort()
+  expect(OVERLAYS.map((o): string => o.mode)).toEqual(files)
+  // Two with one name would both run the last one's code.
+  const bound = (rows: readonly object[]) => [...new Set(rows.flatMap((r) => ("keys" in r ? Object.values(r.keys as Record<string, string>) : [])))]
+  for (const o of OVERLAYS) {
+    const others = KEYS.filter((s) => s.map !== o.mode).flatMap((s) => bound(s.rows))
+    expect(bound(o.rows).filter((a) => others.includes(a))).toEqual([])
+  }
 })

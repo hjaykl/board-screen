@@ -72,6 +72,7 @@ export type Request =
       kind: "file"
       block?: string
       body?: string
+      branch?: string
       id: string
       issue: string
       needs?: string[]
@@ -81,7 +82,7 @@ export type Request =
   // A Done issue's resurrected agent's work needs another landing (`issue follow-up`, DEV-828): a
   // follow-up issue linked to it, which the agent moves onto. Found as `ready` finds its issue;
   // answered as `thread` (where the agent works now).
-  | { kind: "followUp"; issue: string; block?: string; text: string; id: string }
+  | { kind: "followUp"; issue: string; block?: string; branch?: string; text: string; id: string }
   // Jacob asked for a project's update now (`u`, `issue keeper`, DEV-100): the keeper writes it,
   // unless one is writing already. `issue` is the project's root, `project` its slug.
   | { kind: "keeper"; issue: string; project: string }
@@ -91,6 +92,7 @@ export type Request =
   | {
       kind: "log"
       block?: string
+      branch?: string
       entry: AgentEntry
       id: string
       issue: string
@@ -101,9 +103,10 @@ export type Request =
   // says it. `id` keys what it says if that fails.
   | { kind: "prReady"; issue: string; id: string }
   // The agent says its work is finished (`issue ready`): its summary is posted and the issue moves
-  // to In Review. Its issue is the one whose agent runs in `block`, else `issue` (from its branch).
+  // to In Review. Its issue is the one whose agent runs in `block`, else `issue` (from its branch
+  // issue-<n>), else the one whose `branch` label is `branch` (a branch with another name, DEV-13335).
   // Answered as `thread`: handed off, or why not.
-  | { kind: "ready"; issue: string; block?: string; text: string; id: string }
+  | { kind: "ready"; issue: string; block?: string; branch?: string; text: string; id: string }
   // Resurrect the issue's agent whose tab closed, in the same conversation (its `resume` label),
   // told what Jacob wrote meanwhile (DEV-96). A pane that's still open is only brought into view.
   | { kind: "resurrect"; issue: string; repo: string }
@@ -111,7 +114,7 @@ export type Request =
   | { kind: "send"; issue: string; text: string; upto?: string } // a message (upto: its reply's board ID): opens a turn
   // An agent reads its issue's thread (`issue thread`, DEV-1280): the runner answers in
   // answers/<id>.json (writeAnswer), as Markdown, only the messages after `since` when given.
-  | { kind: "thread"; issue: string; block?: string; id: string; since?: string }
+  | { kind: "thread"; issue: string; block?: string; branch?: string; id: string; since?: string }
 export type Queued = { file: string; req: Request }
 
 export function writeAtomic(path: string, data: string) {

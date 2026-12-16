@@ -121,3 +121,12 @@ const STATUS_NAMES: Record<string, "backlog" | "todo" | "progress" | "review" | 
   cancelled: "canceled",
 }
 export const asStatus = (s: string) => STATUS_NAMES[s.trim().toLowerCase().replace(/\s+/g, "-")] ?? null
+
+/** What an agent's request says of the branch it runs on: `issue-<n>` names its issue; any other
+ *  name (with pull requests on, one from the title, DEV-12673) is sent as it is, for the runner to
+ *  find the issue whose `branch` label it is (DEV-13335). A detached HEAD, or none, says nothing. */
+export function fromBranch(name: string): { issue: string; branch?: string } {
+  const n = name.match(/^issue-(\d+)$/)?.[1]
+  if (n) return { issue: n }
+  return name && name !== "HEAD" ? { issue: "", branch: name } : { issue: "" }
+}

@@ -417,8 +417,9 @@ DEV-14231, DEV-15075). Once it is In Review it is handed off: when
 what comes next fails (a landing is refused, the board doesn't take its next stage), the answer says so and that it
 needn't hand off again, and Jacob is told (DEV-11390). A turn that ends without it is only a turn, and the
 issue stays In Progress. `issue` needs no board secret: it finds its issue from the pane it runs in
-(`$REX_BLOCK`, the issue's `rex.block`), else from its branch when that is `issue-<n>` (a branch named from
-the title, with pull requests on, isn't read: the pane is needed there), and asks the runner
+(`$REX_BLOCK`, the issue's `rex.block`), else from its branch: `issue-<n>` names it, and any other name
+(with pull requests on, one from the title) is sent along for the runner to find the issue whose `branch`
+label it is, the open one when a Done one shares it (DEV-13335). It asks the runner
 through the queue, then waits a few seconds to say whether the runner did it (or that it is queued,
 when no runner runs).
 
@@ -465,8 +466,8 @@ These read and write the board as Jacob, with the screen's credentials: `bin/iss
 `bin/board-screen` does (`bin/board-env`: `~/.config/vb/settings`, or `VB_SETTINGS`, and its callers
 file), unless `BOARD_URL` and `BOARD_TOKEN` are set. The agents' commands above need neither. `issue
 new` is the agent's in an issue's agent's or reviewer's pane, or in an issue's worktree on
-`issue-<n>` (a branch named from the title, with pull requests on, isn't read: there it needs the
-pane, DEV-13335), and Jacob's anywhere else.
+`issue-<n>` or a branch that is an issue's `branch` label (DEV-13335), and Jacob's anywhere else, such as
+a feature branch of his own checkout.
 
 #### `issue assign`
 

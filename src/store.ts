@@ -35,6 +35,7 @@ import {
   BRANCH,
   DAY,
   DUE,
+  FOLLOWED,
   FROM,
   KIND,
   KINDS,
@@ -236,6 +237,12 @@ export class Store {
   }
 
   private branchLabel = (id: string) => this.labelOf(id, BRANCH)
+
+  /** The issues whose `branch` label is `branch`, but for a Done one its follow-up moved on from
+   *  (FOLLOWED: the branch and its agent are the follow-up's now). Oldest first. */
+  onBranch(branch: string): Issue[] {
+    return this.issues().filter((i) => this.branchLabel(i.id) === branch && !this.labelOf(i.id, FOLLOWED))
+  }
 
   /** A label on a project's root (its settings: prs, push, test), by its slug; null when
    *  there's no such project or label. */

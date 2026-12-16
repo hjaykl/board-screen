@@ -111,12 +111,23 @@ export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "th
 }
 
 /** The issue an agent's request is about: the one whose agent runs in its pane (with `reviewer`,
- *  or whose reviewer does), else its branch's (`req.issue`). */
-function agentIssue(c: Ctx, req: { issue: string; block?: string }, reviewer = false): Issue {
+ *  or whose reviewer does), else its branch's: issue-<n>'s (`req.issue`), or the one whose `branch`
+ *  label is `req.branch` (DEV-13335), an open one when a Done one shares it. */
+function agentIssue(c: Ctx, req: { issue: string; block?: string; branch?: string }, reviewer = false): Issue {
   const mine = (i: Issue) => c.blockOf(i) === req.block || (reviewer && c.store.labelOf(i.id, REVIEW_BLOCK) === req.block)
-  const issue = (req.block ? c.store.issues().find(mine) : undefined) ?? c.store.find(req.issue)
-  if (!issue) throw new Error(req.block ? `no issue has the agent in ${req.block}` : "no such issue on the board")
+  const issue = (req.block ? c.store.issues().find(mine) : undefined) ?? c.store.find(req.issue) ?? (req.branch ? onBranch(c, req.branch) : undefined)
+  if (!issue) throw new Error(req.block ? `no issue has the agent in ${req.block}${req.branch ? `, and none is on branch ${req.branch}` : ""}` : req.branch ? `no issue is on branch ${req.branch}` : "no such issue on the board")
   return issue
+}
+
+/** The issue on `branch` (Store.onBranch); with several, the one still open, else none but a refusal
+ *  that names them. */
+function onBranch(c: Ctx, branch: string): Issue | undefined {
+  const on = c.store.onBranch(branch)
+  if (on.length <= 1) return on[0]
+  const open = on.filter((i) => i.status !== "done" && i.status !== "canceled")
+  if (open.length === 1) return open[0]
+  throw new Error(`${on.map((i) => i.key).join(", ")} are all on branch ${branch}: run \`issue\` from your agent's pane`)
 }
 
 /** Who in the issue's thread an agent's request is from: its reviewer when it runs in the
@@ -129,14 +140,14 @@ function authorOf(c: Ctx, issue: Issue, block?: string): string {
 /** Answers an agent's request (`issue ready|thread|new|follow-up|log`) in answers/<id>.json, which its
  *  `issue` prints: what it did, or why it couldn't. A refusal is the agent's to act on, not the
  *  runner's error; the board not taking a write is both. */
-async function answer(c: Ctx, req: { kind: string; id: string; issue: string }, fn: () => Promise<string>) {
+async function answer(c: Ctx, req: { kind: string; id: string; issue: string; branch?: string }, fn: () => Promise<string>) {
   try {
     writeAnswer(req.id, { ok: true, text: await fn() }, c.stateDir)
   } catch (err) {
     const error = (err as Error).message
     writeAnswer(req.id, { ok: false, error }, c.stateDir)
-    if (err instanceof WriteError) c.fail(`couldn't do what an agent asked (${req.kind}, #${req.issue || "?"}): ${error}`)
-    else c.log(`refused an agent's ${req.kind} (#${req.issue || "?"}): ${error}`)
+    if (err instanceof WriteError) c.fail(`couldn't do what an agent asked (${req.kind}, ${req.issue ? `#${req.issue}` : (req.branch ?? "?")}): ${error}`)
+    else c.log(`refused an agent's ${req.kind} (${req.issue ? `#${req.issue}` : (req.branch ?? "?")}): ${error}`)
   }
 }
 

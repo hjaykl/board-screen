@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  fromBranch,
   parseNew,
   parseThread,
 } from "../src/issue-args"
@@ -50,6 +51,14 @@ test("issue thread takes only --since", () => {
   expect(parseThread(["--since", "#42"])).toEqual({ since: "42" })
   expect(parseThread(["--since=42"])).toEqual({ since: "42" })
   expect(typeof parseThread(["all"])).toBe("string")
+})
+
+test("the branch names its issue when it's issue-<n>, and is sent by name otherwise", () => {
+  expect(fromBranch("issue-12")).toEqual({ issue: "12" })
+  expect(fromBranch("eng-482-add-a-retry")).toEqual({ issue: "", branch: "eng-482-add-a-retry" })
+  expect(fromBranch("jacob/add-a-retry")).toEqual({ issue: "", branch: "jacob/add-a-retry" })
+  expect(fromBranch("HEAD")).toEqual({ issue: "" }) // detached
+  expect(fromBranch("")).toEqual({ issue: "" })
 })
 
 // ---- the thread as Markdown
@@ -119,6 +128,38 @@ test("issue thread: the issue is worked out from the agent's pane, its reviewer'
   expect(takeAnswer("t3", dir)).toMatchObject({ ok: true, text: expect.stringContaining("# DEV-9: Issue 9") })
   await r.handle({ kind: "thread", issue: "", block: "block:elsewhere", id: "t4" })
   expect(takeAnswer("t4", dir)).toEqual({ ok: false, error: "no issue has the agent in block:elsewhere" })
+})
+
+test("a branch with another name than issue-<n> finds the issue whose branch label it is (DEV-13335)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "thread-"))
+  const store = new FakeStore([
+    task("20", { status: "progress", agent: "claude", "rex.block": "block:a", branch: "add-a-retry" }, { text: "Add a retry" }),
+    // A Done issue whose follow-up carries on on its branch: the follow-up's.
+    task("21", { status: "done", branch: "fix-the-poll", followed: "22" }, { text: "Fix the poll" }),
+    task("22", { status: "progress", branch: "fix-the-poll" }, { text: "Fix the poll, again" }),
+    // A Done issue and an open one on the same name: the open one.
+    task("23", { status: "done", branch: "tidy" }, { text: "Tidy once" }),
+    task("24", { status: "progress", branch: "tidy" }, { text: "Tidy twice" }),
+    task("25", { status: "progress", branch: "both" }),
+    task("26", { status: "review", branch: "both" }),
+  ])
+  const r = new Runner(store, CONFIG, dir)
+  const thread = async (id: string, branch: string, block?: string) => {
+    await r.handle({ kind: "thread", issue: "", ...(block ? { block } : {}), branch, id })
+    return takeAnswer(id, dir)
+  }
+  expect(await thread("b1", "add-a-retry")).toMatchObject({ ok: true, text: expect.stringContaining("# DEV-20: Add a retry") })
+  // Out of its pane, in someone else's: still its branch.
+  expect(await thread("b2", "add-a-retry", "block:elsewhere")).toMatchObject({ ok: true, text: expect.stringContaining("# DEV-20") })
+  expect(await thread("b3", "fix-the-poll")).toMatchObject({ ok: true, text: expect.stringContaining("# DEV-22") })
+  expect(await thread("b4", "tidy")).toMatchObject({ ok: true, text: expect.stringContaining("# DEV-24") })
+  expect(await thread("b5", "both")).toEqual({ ok: false, error: "DEV-25, DEV-26 are all on branch both: run `issue` from your agent's pane" })
+  expect(await thread("b6", "jacob/mine")).toEqual({ ok: false, error: "no issue is on branch jacob/mine" })
+  expect(await thread("b7", "jacob/mine", "block:elsewhere")).toEqual({ ok: false, error: "no issue has the agent in block:elsewhere, and none is on branch jacob/mine" })
+  // A hand-off by branch moves that issue on.
+  await r.handle({ kind: "ready", issue: "", branch: "add-a-retry", text: "Done.", id: "b8" })
+  expect(takeAnswer("b8", dir)).toMatchObject({ ok: true })
+  expect(store.find("20")?.status).toBe("review")
 })
 
 test("issue new files in the issue's team and project, labelled from=, waiting on what it needs, noted in its thread, once", async () => {

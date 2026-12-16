@@ -43,6 +43,7 @@ import {
 import { loadConfig } from "./config"
 import { Linear } from "./linear"
 import {
+  fromBranch,
   parseLog,
   parseNew,
   parseThread,
@@ -91,14 +92,16 @@ const die = (why: string, code = 1): never => {
   process.exit(code)
 }
 
-function branchIssue(): string {
+/** What the branch checked out here says of the issue (fromBranch): issue-<n>'s, else its name. */
+function branchIssue(): { issue: string; branch?: string } {
   try {
-    const b = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
-    return b.match(/^issue-(\d+)$/)?.[1] ?? ""
+    return fromBranch(execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim())
   } catch {
-    return ""
+    return { issue: "" }
   }
 }
+let read: ReturnType<typeof branchIssue> | undefined
+const here = () => (read ??= branchIssue())
 
 const [cmd, ...rest] = process.argv.slice(2)
 if (cmd === "-h" || cmd === "--help" || cmd === "help") {
@@ -173,13 +176,14 @@ async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnTyp
   process.exit(r.code)
 }
 
-/** Whether `issue new` here is an agent filing from its issue: in an issue's worktree (its branch), or
- *  in the pane of an issue's agent or reviewer. Anywhere else it's Jacob's. */
+/** Whether `issue new` here is an agent filing from its issue: in an issue's worktree (on issue-<n>, or
+ *  a branch that is an issue's `branch` label), or in the pane of an issue's agent or reviewer.
+ *  Anywhere else, such as a feature branch of Jacob's own, it's Jacob's. */
 if (isJacobCommand(cmd) && cmd !== "new") await asJacob(cmd, rest)
 // Without the board to ask (no credentials, or it can't be read), it's the agent's, as it always was;
 // why it couldn't be read is kept, for when that can't tell the issue either.
 let unread: string | null = null
-if (cmd === "new" && !branchIssue() && process.env.BOARD_URL && process.env.BOARD_TOKEN) {
+if (cmd === "new" && !here().issue && process.env.BOARD_URL && process.env.BOARD_TOKEN) {
   const held = await (async () => {
     try {
       const config = loadConfig()
@@ -192,7 +196,9 @@ if (cmd === "new" && !branchIssue() && process.env.BOARD_URL && process.env.BOAR
     }
   })()
   const block = process.env.REX_BLOCK
-  const agents = !!block && !!held?.store.issues().some((i) => held.store.labelOf(i.id, REX_BLOCK) === block || held.store.labelOf(i.id, REVIEW_BLOCK) === block)
+  const agents =
+    (!!block && !!held?.store.issues().some((i) => held.store.labelOf(i.id, REX_BLOCK) === block || held.store.labelOf(i.id, REVIEW_BLOCK) === block)) ||
+    (!!here().branch && !!held?.store.onBranch(here().branch!).length)
   if (held && !agents) await asJacob("new", rest, held)
   held?.store.stop()
 }
@@ -230,9 +236,9 @@ const AGENTS_OWN: readonly (string | undefined)[] = [
 if (!AGENTS_OWN.includes(cmd)) die(cmd ? `no command ${cmd}\n${USAGE}` : USAGE, 2)
 
 const block = process.env.REX_BLOCK || undefined
-const issue = branchIssue()
+const { issue, branch } = here()
 const which = () => {
-  if (!block && !issue) die(`can't tell which issue this is: not in an agent's Rex pane, nor on a branch issue-<n>${unread ? `; and as Jacob's, the board couldn't be read: ${unread}` : ""}`)
+  if (!block && !issue && !branch) die(`can't tell which issue this is: not in an agent's Rex pane, nor on an issue's branch${unread ? `; and as Jacob's, the board couldn't be read: ${unread}` : ""}`)
 }
 
 /** What to say of a request still in the queue: what it does once the runner gets to it, and what in
@@ -280,20 +286,20 @@ if (cmd === "thread") {
   const a = parseThread(rest)
   if (typeof a === "string") throw die(`${a}\n${USAGE}`, 2)
   which()
-  await ask({ kind: "thread", issue, ...(block ? { block } : {}), id: crypto.randomUUID(), ...a })
+  await ask({ kind: "thread", issue, ...(block ? { block } : {}), ...(branch ? { branch } : {}), id: crypto.randomUUID(), ...a })
 }
 if (cmd === "new") {
   const a = await parseNew(rest)
   if (typeof a === "string") throw die(`${a}\n${USAGE}`, 2)
   which()
-  await ask({ kind: "file", issue, ...(block ? { block } : {}), id: crypto.randomUUID(), title: a.title, status: a.status, ...(a.body ? { body: a.body } : {}), ...(a.needs.length ? { needs: a.needs } : {}) })
+  await ask({ kind: "file", issue, ...(block ? { block } : {}), ...(branch ? { branch } : {}), id: crypto.randomUUID(), title: a.title, status: a.status, ...(a.body ? { body: a.body } : {}), ...(a.needs.length ? { needs: a.needs } : {}) })
 }
 
 if (cmd === "log") {
   const a = await parseLog(rest)
   if (typeof a === "string") throw die(`${a}\n${USAGE}`, 2)
   which()
-  await ask({ kind: "log", issue, ...(block ? { block } : {}), id: crypto.randomUUID(), ...a })
+  await ask({ kind: "log", issue, ...(block ? { block } : {}), ...(branch ? { branch } : {}), id: crypto.randomUUID(), ...a })
 }
 
 const text = (rest.length === 1 && rest[0] === "-" ? await Bun.stdin.text() : rest.join(" ")).trim()
@@ -301,7 +307,7 @@ if (cmd === "follow-up") {
   if (!text) die(`follow-up needs a title: what's left\n${USAGE}`, 2)
   which()
   // Its answer is where to work; a new worktree's setup can take a while.
-  await ask({ kind: "followUp", issue, ...(block ? { block } : {}), text, id: crypto.randomUUID() }, 120000)
+  await ask({ kind: "followUp", issue, ...(block ? { block } : {}), ...(branch ? { branch } : {}), text, id: crypto.randomUUID() }, 120000)
 }
 if (!text) die(`ready needs a summary of what changed\n${USAGE}`, 2)
 which()
@@ -309,4 +315,4 @@ which()
 // Answered once its reviewer has started, whose worktree may need setting up first, and its branch
 // rebased onto its base, after a fetch of up to 30s with pull requests on (DEV-15260): a conflict
 // there is the answer, so it is worth the wait. Under the agents' own two-minute limit on a command.
-await ask({ kind: "ready", issue, ...(block ? { block } : {}), text, id: crypto.randomUUID() }, 90000)
+await ask({ kind: "ready", issue, ...(block ? { block } : {}), ...(branch ? { branch } : {}), text, id: crypto.randomUUID() }, 90000)

@@ -39,7 +39,7 @@ afterEach(async () => {
   for (const close of closing.splice(0)) await close()
 })
 
-/** A runner looking at DEV-7 (claude in block:a), DEV-8 (in review) and DEV-9 (done, pi in
+/** A runner looking at DEV-7 (claude in block:a, on branch add-a-retry), DEV-8 (in review) and DEV-9 (done, pi in
  *  block:c, at work, so the runner doesn't clear up after it), in a project with no agent review, so a hand-off is Jacob's at once. It holds the lock
  *  as a running one does. The next message on the board is #100. `log`: it keeps a daily log. */
 function board(log = false) {
@@ -47,7 +47,7 @@ function board(log = false) {
   const store = new FakeStore(
     [
       project("1", "screen", { "review.agent": "off" }),
-      task("7", { status: "progress", agent: "claude", project: "screen", "rex.block": "block:a" }, { text: "Do it\nThe details." }),
+      task("7", { status: "progress", agent: "claude", project: "screen", "rex.block": "block:a", branch: "add-a-retry" }, { text: "Do it\nThe details." }),
       message("20", "7", "Please file a follow-up."),
       task("8", { status: "review", review: "you", project: "screen" }),
       task("9", { status: "done", agent: "pi", project: "screen", "rex.block": "block:c" }),
@@ -109,14 +109,19 @@ test("a refusal is the agent's to see: said on stderr, with a failing exit", asy
   expect([store.posted, store.created]).toEqual([[], []])
 }, 30000)
 
-test("outside an agent's pane the issue is its branch's; with neither, it says it can't tell", async () => {
+test("outside an agent's pane the issue is its branch's, issue-<n> or another name; with neither, it says it can't tell", async () => {
   const { dir } = board()
   const repo = temp("issue-cli-repo")
   const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } })
   git("init", "-q", "-b", "issue-8")
   git("commit", "-q", "--allow-empty", "-m", "first")
   expect((await issue(dir, ["thread"], { cwd: repo })).out).toStartWith("# DEV-8: #8")
+  // A branch named from the title (pull requests on, DEV-13335): the issue whose branch label it is.
+  git("checkout", "-q", "-b", "add-a-retry")
+  expect((await issue(dir, ["thread"], { cwd: repo })).out).toStartWith("# DEV-7: Do it")
   git("checkout", "-q", "-b", "elsewhere")
+  expect(await issue(dir, ["thread"], { cwd: repo })).toMatchObject({ code: 1, err: "issue: no issue is on branch elsewhere" })
+  git("checkout", "-q", "--detach")
   expect(await issue(dir, ["thread"], { cwd: repo })).toMatchObject({ code: 1, err: expect.stringContaining("can't tell which issue this is") })
 }, 30000)
 
@@ -161,5 +166,5 @@ test("new where the board can't be read and no issue is known says why the board
   const dir = temp("issue-cli")
   const r = await issue(dir, ["new", "More"]) // the tests' board address: nothing listens
   expect(r.code).toBe(1)
-  expect(r.err).toStartWith("issue: can't tell which issue this is: not in an agent's Rex pane, nor on a branch issue-<n>; and as Jacob's, the board couldn't be read: ")
+  expect(r.err).toStartWith("issue: can't tell which issue this is: not in an agent's Rex pane, nor on an issue's branch; and as Jacob's, the board couldn't be read: ")
 }, 30000)

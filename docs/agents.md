@@ -1,7 +1,37 @@
 # Agents
 
 When work starts, where an agent runs, what happens when it stops, is resurrected or gets stuck,
-and the `issue` command it uses to reach the board.
+and the `issue` command it uses to reach the board. First, the rules for an agent changing this repo
+while others do too.
+
+## Keeping parallel work apart
+
+Several agents change this repo at once, and a conflict costs a rebase, a test run and often another
+review. Three quarters of the places that collided before 16 Dec 2026 were only layout: two features
+adding to one long line, or at the end of one list ([the count](proposals/hotspots.md), DEV-15310).
+
+- **A list that grows has one entry a line, in name order.**
+  Add yours where its name goes, not at the end.
+  That goes for a type's fields, a component's props, the labels of a write and a list in a JSON file as much as for an array.
+  Where order means something (`KEYS`, `STAGES`), a comment says so: a new entry goes beside what it belongs with.
+- **After touching imports or keys, run `npm run tidy`.**
+  It puts each import's names one a line, in name order, and writes [keys.md](keys.md) from `src/ui/keys.ts` and the overlays.
+  Never sort or merge those by hand: after a conflict keep both sides and run it.
+- **Something new is a new file**, and its first comment says what it is for: a module, a concern of the runner's (`src/runner/`), an overlay (`src/ui/overlays/`, and its line in `list.ts`), a feature's test file (its frames in `test/frames/`).
+  A module's path goes in its piece's block in [architecture.md](architecture.md#the-pieces), where its name goes.
+  A test file or an overlay isn't listed in any doc.
+- **In the docs, a thing has a block of its own, a sentence a line**, or a short row of its own in a table.
+  Don't put a second thing in its line, don't repeat a list another doc or the code keeps (link to it), and don't write counts of files or tests.
+- **More than three arguments is one object**, with a type of its own, a field a line in name order (`LandOptions` in `src/land.ts`).
+  So is a write of more than three labels: one a line in name order, groups (`...WAITING_LABELS`) last.
+- **A test that fails for a reason your change didn't cause isn't yours to fix in your branch.**
+  Look for an issue about it (`issue list`), file one if there is none (`issue new`), and say so in your hand-off.
+  On 15 Dec 2026 six branches each fixed the same test their own way, and five then conflicted with the first to land.
+- **A refactor that touches many files lands alone.**
+  File it with `--needs` on what is in progress, and keep it out of a feature's branch.
+
+`test/tidy.test.ts`, `test/labels.test.ts` and `test/keys.test.ts` fail on an import, a label or an
+overlay out of place. Nothing checks the rest.
 
 ## Starting work
 

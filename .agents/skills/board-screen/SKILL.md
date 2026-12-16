@@ -26,8 +26,8 @@ node_modules/.bin/bun test --timeout 30000 test/land.test.ts   # one file
 - Both must pass before every commit, not only the last one. `npm test` is `bun test` plus a second
   run of `test/frames/` under `NO_COLOR=1` (its own process: `src/ui/theme.ts` reads the
   variable once, on load), since some faults only show without colour.
-- `npm test` gives every test 30 s, not bun's 5 s (`--timeout`, DEV-12225): the heavy ones (69 frame
-  renders, a landing in real git) pass 5 s when other agents load the machine. Bun starts each file
+- `npm test` gives every test 30 s, not bun's 5 s (`--timeout`, DEV-12225): the heavy ones (a file of
+  frame renders, a landing in real git) pass 5 s when other agents load the machine. Bun starts each file
   at its own default again, so neither a preload nor bunfig.toml can set it; run one heavy file with
   `--timeout 30000` too. Don't give a test its own shorter timeout unless it is about one.
 - Both go through `bin/test-slot`, the machine's queue for heavy runs (DEV-13285, `docs/config.md`):
@@ -108,23 +108,75 @@ needs something there, say so in your hand-off. A new call into it goes in that 
 
 ## Where things go
 
-| You are changing | It belongs in | Tested by |
-| --- | --- | --- |
-| a rule (when something starts, ends, counts as stuck; where a verdict goes) | a pure module: `starting`, `turns`, `stuck`, `review`, `approval`, `leak`, `resurrect`, `leftover`, `model` | that module's own test, with plain values |
-| words the runner posts or tells an agent | `notes.ts`, `review.ts`, `starting.ts`, `resurrect.ts`, `stuck.ts` (pure) | the same |
-| how the runner acts on a rule | the concern's module in `src/runner/` (`turns`, `reviews`, `landing`, `starts`, …), calling the pure module; `src/runner.ts` only for the look and the queue | a runner test over `FakeStore` (`test/fakes.ts`) and `RunnerDeps`, driven by `runner.look(rows)` |
-| a new request from the screen or `issue` | `Request` in `src/requests.ts`, `Runner.handle` (an agent's: `src/runner/agent-requests.ts`), then `src/actions.ts` or `src/issue-main.ts` | `test/runner.test.ts`, `test/issue.test.ts` |
-| something Jacob does (a key, or an `issue` command) | a method of `Actions` (`src/actions.ts`), which the key's handler in `src/ui/app.tsx` and the command in `src/issue-cmd.ts` both call: never a board write in either | `test/issue-cmd.test.ts`, `test/watch.test.ts` |
-| a new label or reply kind | a constant in `src/labels.ts`, where its name goes in its section (never the name typed out), and what it means in `docs/board.md`, beside what it's closest to | `test/labels.test.ts` (that the doc names it, and that it's in name order) |
-| a state file | `src/requests.ts` (a reader and a writer), and the list in `docs/architecture.md` | `test/start.test.ts` |
-| git | `src/git.ts` (`git()`), `src/worktrees.ts`, `src/land.ts` | real git in a temporary repo |
-| what a view draws | `src/ui/home.tsx`, `board.tsx`, `thread.tsx`, `help.tsx` | the view's or feature's file in `test/frames/` (text frames); a new feature gets its own, and what several files share is in `test/frames/screen.tsx` |
-| an overlay (what opens to pick or type something) | one object in a file of its own in `src/ui/overlays/` (`overlay.ts` says what it has: its keys, hints, lines, focus, actions, drawing), and a line in `list.ts`; its state is a hook, `src/ui/use-<name>.ts`, which the App calls and hands over in `given` | `test/frames/overlays.test.tsx`: each of its keys, at 80×24 and over a long Home |
-| a key | a row in the table in `src/ui/keys.ts` (its map, label, help text, hint), its action in the App's `act` (`src/ui/app.tsx`), or for an overlay's key both in its own file; Help and the hints follow, and `npm run tidy` writes `docs/keys.md` from it (`test/keys.test.ts` checks it) | a frame test that presses it |
-| a colour or a mark | `src/ui/theme.ts`; every mark also has a shape or a word, since `NO_COLOR` turns colour off | |
+What you are changing, where it belongs, and what tests it.
+
+### A rule
+
+When something starts, ends or counts as stuck, or where a verdict goes.
+It belongs in a pure module (its first comment says it's pure), such as `src/starting.ts` or `src/review.ts`.
+Tested by that module's own test, with plain values.
+
+### Words the runner posts or tells an agent
+
+A pure module too: `src/notes.ts` for a landing or a pull request, else the one with the rule they go with.
+Tested the same way.
+
+### How the runner acts on a rule
+
+The concern's module in `src/runner/`, calling the pure module; `src/runner.ts` only for the look and the queue.
+Tested by a runner test over `FakeStore` (`test/fakes.ts`) and `RunnerDeps`, driven by `runner.look(rows)`.
+
+### A new request from the screen or `issue`
+
+`Request` in `src/requests.ts` and `Runner.handle` (an agent's: `src/runner/agent-requests.ts`), then `src/actions.ts` or `src/issue-main.ts`.
+Tested by `test/runner.test.ts` and `test/issue.test.ts`.
+
+### Something Jacob does
+
+A key, or an `issue` command: a method of `Actions` (`src/actions.ts`), which the key's handler in `src/ui/app.tsx` and the command in `src/issue-cmd.ts` both call, never a board write in either.
+Tested by `test/issue-cmd.test.ts` and `test/watch.test.ts`.
+
+### A new label or reply kind
+
+A constant in `src/labels.ts`, where its name goes in its section (never the name typed out), and what it means in `docs/board.md`, beside what it's closest to.
+`test/labels.test.ts` checks that the doc names it and that it's in name order.
+
+### A state file
+
+`src/requests.ts` (a reader and a writer), and a line in `docs/architecture.md`'s list, where its name goes.
+Tested by `test/start.test.ts`.
+
+### Git
+
+`src/git.ts` (`git()`), `src/worktrees.ts`, `src/land.ts`.
+Tested on real git in a temporary repo.
+
+### What a view draws
+
+`src/ui/home.tsx`, `board.tsx`, `thread.tsx` or `help.tsx`.
+Tested by the view's or feature's file in `test/frames/` (text frames): a new feature gets its own, and what several files share is in `test/frames/screen.tsx`.
+
+### An overlay
+
+What opens to pick or type something: one object in a file of its own in `src/ui/overlays/` (`overlay.ts` says what it has: its keys, hints, lines, focus, actions and drawing), with its import and its line in `list.ts`, where its name goes.
+Its state is a hook, `src/ui/use-<name>.ts`, which the App calls and hands over in `given`.
+Tested by `test/frames/overlays.test.tsx`: each of its keys, at 80×24 and over a long Home.
+
+### A key
+
+A row in the table in `src/ui/keys.ts` (its map, label, help text, hint), beside what it belongs with, and its action in the App's `act` (`src/ui/app.tsx`); an overlay's key has both in the overlay's own file.
+Help and the hints follow, and `npm run tidy` writes `docs/keys.md` from it (`test/keys.test.ts` checks it).
+Tested by a frame test that presses it.
+
+### A colour or a mark
+
+`src/ui/theme.ts`; every mark also has a shape or a word, since `NO_COLOR` turns colour off.
 
 ## Conventions
 
+- **Keep parallel work apart.** Other agents change this repo while you do: follow the rules in
+  `docs/agents.md`, "Keeping parallel work apart" (lists one entry a line in name order, something new
+  in a new file, whose failing test to fix, what a refactor waits for).
 - **Comments say why, and which issue asked.** A function's doc comment gives the reason and the
   case it exists for (`DEV-96`), not a restatement of the code. When you change behaviour, change
   the comment and the doc in the same commit; the audit found most drift there.
@@ -135,8 +187,9 @@ needs something there, say so in your hand-off. A new call into it goes in that 
 - **An error is said once, where he will see it.** The runner's `fail()` puts it in the heartbeat
   (the screen's top line) and its tab; a failure about one issue also goes in that issue's thread.
   Don't swallow one, and don't retry for ever something that can't succeed.
-- **Small files with one job.** `ui/app.tsx` is already too large (filed): add a module beside it
-  rather than another piece of state. The runner is a core and a module per concern (`src/runner/`,
+- **Small files with one job.** Something new is a new file, whose first comment says what it is for.
+  `src/ui/app.tsx` is already too large (filed): add a hook, a view or an overlay beside it rather
+  than another piece of state. The runner is a core and a module per concern (`src/runner/`,
   DEV-10480): a new concern is a new module of functions of the context, not a method on `Runner`;
   work in flight it must track goes on the context, where its name goes among the other maps, and in
   `idle()` (`src/runner.ts`) and `test/idle.test.ts` when a move to a new version must wait for it.

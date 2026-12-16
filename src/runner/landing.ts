@@ -206,7 +206,17 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
     const parent = c.store.parentBranchOf(issue) // a sub-issue lands on its parent's branch
     // With pull requests on only a sub-issue lands, on its parent's branch: never main (DEV-12682).
     // A team's repo (DEV-12806): what push=true would send is checked for the board first.
-    r = await land({ repo, branch, parent, push: isOn(c.store.projectLabel(project, PUSH)), leaks: c.isPrivate(issue) ? c.leakRules() : null, test: c.store.projectLabel(project, TEST), slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() }, main: !c.stagesFor(issue).prs, evidence: c.stateDir ?? stateDir() })
+    r = await land({
+      branch,
+      evidence: c.stateDir ?? stateDir(),
+      leaks: c.isPrivate(issue) ? c.leakRules() : null,
+      main: !c.stagesFor(issue).prs,
+      parent,
+      push: isOn(c.store.projectLabel(project, PUSH)),
+      repo,
+      slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() },
+      test: c.store.projectLabel(project, TEST),
+    })
   } catch (err) {
     const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
     return notLanded(c, issue, branch, e, by, [], true)

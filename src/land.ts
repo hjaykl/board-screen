@@ -138,23 +138,49 @@ export function testCommand(dir: string): string | null {
   return null
 }
 
-/** Lands `branch` on the branch above it: `parent` (a sub-issue's parent's branch) when that
- *  exists, the same base its review diffed against, else the repo's main branch. Rebase onto it, run the tests (`test`, else what
- *  testCommand finds; "none" for none), fast-forward it, push when `push` and it is main (a
- *  parent's branch stays local: it reaches main when the parent is approved). A branch with no
- *  commits that aren't on it already is landed as it is (`already`), skipping all that. The tests
- *  take one of the machine's test slots (`slots`: its folder and how many), ahead of anyone waiting
- *  (DEV-13285): whatever the repo, a landing counts against the machine. With `leaks` (a team's
- *  repo, DEV-12806), a push to main sends nothing that names the board: every commit it would send
- *  is checked first (pushLeaks), after the rebase and before the tests. With `evidence` (the state
- *  folder, src/evidence.ts, DEV-14206), a pass the board saw on exactly the rebased code (main didn't
- *  move since the worker's tested run), of the same tests with the same NO_COLOR, stands for them, and
- *  they aren't run again. Their failure forgets any pass of that code; their pass isn't recorded here,
- *  since board-screen's may be its cache replaying one (its real runs record themselves, through
- *  bin/test-slot). Throws a LandError
+/** What land() is told: an option a line, in name order. */
+export type LandOptions = {
+  /** The branch to land. */
+  branch: string
+  /** The state folder (src/evidence.ts, DEV-14206): a pass the board saw on exactly the rebased code
+   *  (main didn't move since the worker's tested run), of the same tests with the same NO_COLOR, stands
+   *  for them, and they aren't run again. Their failure forgets any pass of that code; their pass isn't
+   *  recorded here, since board-screen's may be its cache replaying one (its real runs record
+   *  themselves, through bin/test-slot). Without it they always run. */
+  evidence?: string
+  /** A team's repo (DEV-12806): a push to main sends nothing that names the board. Every commit it
+   *  would send is checked against these first (pushLeaks), after the rebase and before the tests. */
+  leaks?: LeakRules | null
+  /** False with pull requests on: only a sub-issue lands here, on its parent's branch, never on main
+   *  (DEV-12682). */
+  main?: boolean
+  /** A sub-issue's parent's branch: landed on when it exists, else the repo's main branch is. */
+  parent?: string | null
+  /** Whether main is pushed once it has moved. Only main: a parent's branch stays local, and reaches
+   *  main when the parent is approved. */
+  push: boolean
+  /** The remote pushed to: origin unless it says. */
+  remote?: string
+  /** The repo's folder. */
+  repo: string
+  /** Where worktrees are made, when the branch's was removed by hand. */
+  root?: string
+  /** The machine's test slots, their folder and how many: the tests take one, ahead of anyone waiting
+   *  (DEV-13285). Whatever the repo, a landing counts against the machine. */
+  slots?: { dir: string; n: number }
+  /** The command that runs the tests, else what testCommand finds; "none" for none. */
+  test?: string | null
+  /** How long the tests may take (ms): 15 minutes unless it says. */
+  testTimeout?: number
+}
+
+/** Lands `branch` on the branch above it: `parent` when that exists, the same base its review diffed
+ *  against, else the repo's main branch. Rebase onto it, run the tests, fast-forward it, push when
+ *  `push` and it is main. A branch with no commits that aren't on it already is landed as it is
+ *  (`already`), skipping all that. LandOptions says what each option does. Throws a LandError
  *  when anything stops it, with nothing landed. A rebase that conflicts is undone; one that
  *  worked stays on the branch when the tests then fail (they failed on top of main). */
-export async function land(o: { repo: string; branch: string; push: boolean; leaks?: LeakRules | null; test?: string | null; testTimeout?: number; slots?: { dir: string; n: number }; evidence?: string; remote?: string; root?: string; parent?: string | null; main?: boolean }): Promise<Landed> {
+export async function land(o: LandOptions): Promise<Landed> {
   const { repo, branch } = o
   const remote = o.remote ?? "origin"
   if ((await git(repo, "rev-parse", "--show-toplevel")).code !== 0) throw new LandError("repo", `${repo} isn't a git repo`)

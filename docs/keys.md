@@ -62,14 +62,14 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `M` its milestone: one of its project's goals, or none (the runner starts the current one's issues first)
 - `C` new sub-issue
 - `< >` move a column (never out of Done)
-- `a` approve a review (merges); on a draft pull request, mark it ready for review
+- `a` approve a review (merges); on a draft pull request, mark it ready for review; on PR feedback, no changes
 - `gd` its diff in Hunk
 - `gt` its agent's tab
 
 ## Thread
 
 - `i` write (in your review: a question, it stays there)
-- `x` request changes (back to In Progress)
+- `x` request changes (back to In Progress); on PR feedback, your go
 - `j k` scroll
 - `ctrl+d/u` scroll half a page down, up
 - `gg G` the top, the bottom

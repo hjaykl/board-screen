@@ -535,8 +535,6 @@ A draft is his review (`prDraft`, `hisReview` in `src/model.ts`), and its thread
 - **`gx`**, with no message focused, opens the PR (its newest `kind=pr` event's `url`), whatever
   came after it in the thread.
 
-Not yet (filed): teammates' feedback (DEV-12718).
-
 ### PRs linked by their Linear key or branch
 
 A PR the runner didn't open is linked to an issue the way Linear links one (DEV-12726,
@@ -655,6 +653,44 @@ checks still failing on that commit go to the worker again, a conflict is update
 moves onto its base only when GitHub needs it (3). The count of failures since his approval
 (`approved.fails`) carries over the push, so a fix that keeps failing its checks is his after
 `RETRIES`.
+
+## Teammates' feedback
+
+Jacob, 2026-12-15: teammates' comments and reviews stay on GitHub. The agent reads them but never
+answers there, and nothing acts on them without his go, requested changes included (DEV-12718,
+`src/runner/pr-feedback.ts`, the rule in `src/pr-feedback.ts`; the proposal's "Ready: the team's").
+
+- **What counts.** Once its PR is ready (the team's), each poll compares GitHub's newest review, PR
+  comment and line comment with `pr.seen.*` (one number per kind: GitHub numbers each apart). Anything
+  newer is read (`GitHub.feedback`): submitted reviews of any kind with their line comments, and the
+  PR's comments, his own included. A bot's (GitHub calls its author one), a dismissed review and an
+  approval with nothing written aren't a teammate's say: `pr.seen.*` move past them quietly.
+- **When.** A review at once (one submission, its say complete); loose comments once the newest has
+  had five minutes with no other, so a burst is one view. Feedback that comes while the worker is at
+  work (a turn open, a landing), while the PR is a draft, or while a view waits for him, waits too,
+  unseen, until the issue is back at `◇ PR #14`.
+- **The worker's view.** It is asked, in a turn of its own (`pr.view`), only for its view: what it
+  would change, what it would push back on, and why, headed **Would change** and **Would push back
+  on**, a bullet a point. It is told not to edit, commit, push, hand off, or reply, resolve or react on
+  GitHub; `issue ready` in that turn is refused. The message goes in the background as Jacob's do;
+  until it arrives (`pr.view.sent`) it is only in the runner's memory, and a restarted runner drops
+  the turn so the next poll asks again (`pr.seen.*` never moved).
+- **Its answer** is posted as an event in place of its reply, the feedback (read again from GitHub)
+  and the view folded under it: `◇ sam asked for changes on PR #14 · claude would change 2, push back
+  on 1` (keyed by the newest IDs it covers, so a restart posts it once). Then `pr.seen.*` move to
+  those IDs and the issue is his (`pr.feedback`): `● PR #14` on its card, a Needs-you row (`sam asked
+  for changes on PR #14: x to make changes, a for none`), his review. With no worker running, or a
+  message that doesn't arrive, the feedback comes to him all the same, `· no view`, saying why.
+- **His keys there** (bottom line `x make changes · a no changes · i write to ask · gx open PR`):
+  **`x`** opens the message field with `Make the changes you proposed.`, to send or edit; sending is
+  his go, as `x` in his review: back to In Progress with the worker, then a hand-off and the reviewer
+  as for any change (pushing the fix to the same PR is DEV-12697's: until it lands, the approved fix
+  comes back to his review saying so). **Writing** asks the worker more and leaves it his. **`a`**
+  means no changes: the event `◇ no changes: PR #14 is the team's again`, and it's `◇ PR #14` again.
+  Moving the issue out of review, or its worker starting on its own (his words typed in its tab: back
+  to In Progress, as in his review), ends the wait the same way as `x`.
+- **Nothing is written to GitHub**: no replies, no resolved threads, no re-requested reviews.
+  Answering the team is his, on GitHub.
 
 ## The board stays private
 

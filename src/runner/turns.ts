@@ -51,14 +51,17 @@ import {
   giveBack,
   opening,
 } from "./pr"
+import { viewed } from "./pr-feedback"
 import {
   ASKED,
   AUTHOR,
   type Label,
   MERGE_RETRY_LABELS,
   MERGE_TURN,
+  PR_FEEDBACK_LABELS,
   PR_OPENING,
   PR_TEXT,
+  PR_VIEW,
   RESUME,
   REVIEW,
   REVIEW_BY,
@@ -144,6 +147,7 @@ export function turns(c: Ctx, now = Date.now()) {
           REVIEW,
           REVIEW_DUE,
           REVIEW_FIX,
+          ...(issue.pr?.feedback ? PR_FEEDBACK_LABELS : []), // working on it is his go (DEV-12718)
           ...WAITING_LABELS,
         ],
         back,
@@ -181,6 +185,9 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   const moved = () => c.store.labelOf(issue.id, TURN) !== turnAt || c.blockOf(issue) !== block
   let text = await c.lastReply(issue, block, state, "reply")
   if (state === "error" && !text) text = "(the agent stopped with an error; its tab has the details)"
+  // The turn it gave its view of teammates' feedback in (DEV-12718): its answer is the view's event,
+  // never a reply waiting for Jacob, a hand-off or more work.
+  if (c.store.labelOf(issue.id, PR_VIEW) === turnAt) return viewed(c, issue, text, moved())
   // The turn it wrote its pull request's description in (DEV-12682): its end opens the PR.
   const writing = c.store.labelOf(issue.id, PR_TEXT)
   if (state === "gone" && !text) {

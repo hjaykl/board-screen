@@ -100,6 +100,33 @@ export type Pr = PrHead & {
   requested?: string[]
 }
 export type Newest = { review: number | null; comment: number | null; line: number | null }
+/** Who wrote a piece of feedback, and whether GitHub calls them a bot (an app's comment isn't a
+ *  teammate's feedback, DEV-12718). */
+export type Author = { login: string; bot: boolean }
+/** A line comment, in the review it was sent with. `line`: where it sits in the file now, else
+ *  where it sat when written (null for one on the whole file). */
+export type LineComment = {
+  at: string | null
+  body: string
+  by: Author
+  id: number
+  line: number | null
+  path: string
+}
+/** A submitted review: its text and its line comments. */
+export type FeedbackReview = {
+  at: string | null
+  body: string
+  by: Author
+  id: number
+  lines: LineComment[]
+  state: Review["state"]
+}
+/** A comment on the PR itself (GitHub's conversation tab). */
+export type PrComment = { id: number; by: Author; body: string; at: string | null }
+/** A PR's feedback, as `feedback` reads it: its latest submitted reviews with their line comments,
+ *  and its latest comments, oldest first. */
+export type Feedback = { reviews: FeedbackReview[]; comments: PrComment[] }
 /** One move on a PR's timeline: its node ID (unique, so it keys the event it makes), who, when. */
 export type Move = { id: string; by: string | null; at: string | null }
 export type Moved = Partial<Record<"ready" | "draft" | "closed" | "reopened", Move>>
@@ -172,6 +199,29 @@ export function latestReviews(nodes: readonly any[]): Review[] {
     if (!had || (r.at ?? "") >= (had.at ?? "")) by.set(who, r)
   }
   return [...by.values()]
+}
+
+const authorOf = (a: any): Author => ({ login: login(a) ?? "ghost", bot: a?.__typename === "Bot" })
+
+/** A PR's feedback from a GraphQL read (FEEDBACK_QUERY): submitted reviews only (a PENDING one is
+ *  its author's unsent draft, line comments and all), oldest first. */
+export function feedbackOf(p: any): Feedback {
+  const reviews = nodes(p?.reviews)
+    .filter((r) => REVIEWS[String(r.state)] && typeof r.databaseId === "number")
+    .map((r): FeedbackReview => ({
+      id: r.databaseId,
+      by: authorOf(r.author),
+      state: REVIEWS[String(r.state)]!,
+      body: String(r.body ?? "").trim(),
+      at: time(r.submittedAt),
+      lines: nodes(r.comments)
+        .filter((c) => typeof c.databaseId === "number")
+        .map((c) => ({ id: c.databaseId, by: authorOf(c.author), body: String(c.body ?? "").trim(), path: String(c.path ?? ""), line: typeof c.line === "number" ? c.line : typeof c.originalLine === "number" ? c.originalLine : null, at: time(c.createdAt) })),
+    }))
+  const comments = nodes(p?.comments)
+    .filter((c) => typeof c.databaseId === "number")
+    .map((c): PrComment => ({ id: c.databaseId, by: authorOf(c.author), body: String(c.body ?? "").trim(), at: time(c.createdAt) }))
+  return { reviews, comments }
 }
 
 const mergeableOf = (m: unknown): Pr["mergeable"] => (m === "MERGEABLE" ? "clean" : m === "CONFLICTING" ? "conflict" : null)
@@ -287,6 +337,18 @@ const MERGED_QUERY = `query($owner: String!, $name: String!, $after: String) {
     pullRequests(states: [MERGED], first: 50, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes { number url title body state isDraft headRefName headRefOid baseRefName updatedAt author { login } mergedBy { login } }
+    }
+  }
+}`
+/** A PR's latest feedback (DEV-12718): the last 50 submitted reviews with up to 100 line comments
+ *  each, and the last 100 comments. Feedback older than that is older than anything the worker
+ *  hasn't given its view on, unless 50 reviews come between two polls. */
+const FEEDBACK_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviews(last: 50) { nodes { databaseId state body submittedAt author { __typename login }
+        comments(first: 100) { nodes { databaseId body path line originalLine createdAt author { __typename login } } } } }
+      comments(last: 100) { nodes { databaseId body createdAt author { __typename login } } }
     }
   }
 }`
@@ -483,8 +545,9 @@ export class GitHub {
   /** A GraphQL query of `repo` with its owner and name (and `vars`): its `data.repository`. Throws
    *  `notFound` when there's no such repo. `partial`: an answer whose only errors are things not
    *  found (a PR number that isn't there) is taken, with those null. */
-  private async graphql(repo: Repo, query: string, vars: Record<string, string> = {}, partial = false): Promise<any> {
-    const args = ["api", "graphql", "--hostname", repo.host, "-f", `query=${query}`, "-f", `owner=${repo.owner}`, "-f", `name=${repo.name}`, ...Object.entries(vars).flatMap(([k, v]) => ["-f", `${k}=${v}`])]
+  private async graphql(repo: Repo, query: string, vars: Record<string, string | number> = {}, partial = false): Promise<any> {
+    // A number goes with -F, which gh sends as one (an Int!); a string with -f, always a string.
+    const args = ["api", "graphql", "--hostname", repo.host, "-f", `query=${query}`, "-f", `owner=${repo.owner}`, "-f", `name=${repo.name}`, ...Object.entries(vars).flatMap(([k, v]) => [typeof v === "number" ? "-F" : "-f", `${k}=${v}`])]
     const onlyNotFound = (out: string) => {
       try {
         const j = JSON.parse(out) as { data?: { repository?: unknown }; errors?: { type?: string; path?: unknown[] }[] }
@@ -547,6 +610,15 @@ export class GitHub {
       for (const p of Object.values(r)) if (p) out.set(Number((p as any).number), prOf(p))
     }
     return out
+  }
+
+  /** PR `n`'s latest feedback: its submitted reviews with their line comments, and its comments
+   *  (DEV-12718). Read only when the tracked read's newest IDs say something is newer than the
+   *  worker has given its view on, and again when its view comes, to fold the feedback under it. */
+  async feedback(repo: Repo, n: number): Promise<Feedback> {
+    const r = await this.graphql(repo, FEEDBACK_QUERY, { number: n })
+    if (!r.pullRequest) throw new GhError("notFound", `${repoArg(repo)} has no PR #${n}`)
+    return feedbackOf(r.pullRequest)
   }
 
   /** Every open PR, paged to the end: how PRs it doesn't track yet are found, and the PRs tab's rows. */

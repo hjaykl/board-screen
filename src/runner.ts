@@ -116,6 +116,7 @@ import {
   checkGitHub,
   githubProblems,
 } from "./runner/github"
+import { viewUnasked } from "./runner/pr-feedback"
 import { pollPrs } from "./runner/pr-poll"
 import {
   linearProblems,
@@ -196,6 +197,7 @@ export class Runner {
       c.prAsking.size, // workers being asked for a pull request's description
       c.prPolls.size, // reads of GitHub's pull requests
       c.prReadies.size, // draft pull requests being marked ready
+      c.prViewing.size, // workers being asked for their view of teammates' feedback
       c.reviewStarts.size, // reviewers starting
       c.sends.size, // messages being delivered
       c.starts.size, // agents starting
@@ -311,6 +313,7 @@ export class Runner {
     await this.step("check gh for pull requests", () => checkGitHub(this.c, now))
     await this.step("follow the pull requests", () => pollPrs(this.c, now))
     await this.step("mark pull requests ready", () => readyAgain(this.c))
+    await this.step("ask again for views never asked for", () => viewUnasked(this.c))
     await this.step("look in Linear", () => lookInLinear(this.c, now))
   }
 

@@ -125,6 +125,12 @@ export const PR_BY = "pr.by" as const
 /** The head commit of its open PR whose failing checks went to its worker (DEV-12697): sent once per
  *  commit, so a check run again that fails the same way isn't sent again. */
 export const PR_CI = "pr.ci" as const
+/** Teammates' feedback on its PR waits for Jacob's go (DEV-12718): when its worker's view of it came
+ *  (PR_FEEDBACK), a Needs-you row from then; and what the feedback was (PR_FEEDBACK_WHAT: `sam asked for
+ *  changes on PR #14`), written when the worker is asked, for the row and the view's event. `x` (his go)
+ *  or `a` (no changes) takes both off. */
+export const PR_FEEDBACK = "pr.feedback" as const
+export const PR_FEEDBACK_WHAT = "pr.feedback.what" as const
 /** The PRs of its PR and PR_REF lists that have merged (DEV-12726): not read again, and Done once
  *  every PR that closes it is among them. */
 export const PR_MERGED = "pr.merged" as const
@@ -137,6 +143,12 @@ export const PR_READY = "pr.ready" as const
 /** PRs that only refer to it (`part of ENG-482`, DEV-12726): linked and shown, never finishing it.
  *  PR is those that close it: the runner's own first (the one PR_STATE describes), then any linked. */
 export const PR_REF = "pr.ref" as const
+/** The newest review, PR comment and line comment on its PR whose feedback its worker has given its
+ *  view on (DEV-12718), by GitHub's number, one per kind: GitHub numbers each kind apart, so one ID
+ *  across kinds would take a later review for one already seen. Unset: none yet. */
+export const PR_SEEN_COMMENT = "pr.seen.comment" as const
+export const PR_SEEN_LINE = "pr.seen.line" as const
+export const PR_SEEN_REVIEW = "pr.seen.review" as const
 /** The description's turn (its PR_TEXT) whose message has reached the worker: until then the
  *  message is only in the runner's memory, so a restarted runner gives the issue back (unstick). */
 export const PR_SENT = "pr.sent" as const
@@ -151,6 +163,15 @@ export const PR_TRIES = "pr.tries" as const
 /** While the runner brings its open PR's branch up to date (DEV-12697 review 1): the commit the PR had
  *  then. Found after a stop, with its branch elsewhere, that update was the runner's own, and is undone. */
 export const PR_UPDATING = "pr.updating" as const
+/** While its worker gives its view of teammates' feedback on its PR (DEV-12718): that turn's TURN
+ *  (PR_VIEW), so its answer is the view's event and not a hand-off or more work; the same once the
+ *  message has reached the worker (PR_VIEW_SENT: until then it's only in the runner's memory, and a
+ *  restarted runner asks again); and the newest review, comment and line comment it covers
+ *  (PR_VIEW_UPTO: `<review>,<comment>,<line>`, each a number or empty), which become pr.seen.* when
+ *  the view comes. */
+export const PR_VIEW = "pr.view" as const
+export const PR_VIEW_SENT = "pr.view.sent" as const
+export const PR_VIEW_UPTO = "pr.view.upto" as const
 /** Its project's slug; on a project's root, the project's own. */
 export const PROJECT = "project" as const
 /** Where its agent works: a folder from the config's `repos`. */
@@ -290,7 +311,7 @@ export const NUMBER = "number" as const
  *  and the date it aims for (TARGET: YYYY-MM-DD, shown, nothing enforced). MILESTONE too. */
 export const ORDER = "order" as const
 export const TARGET = "target" as const
-/** A pull request's event (KINDS.pr): what happened (opened), and its address; PR, COMMITS too. */
+/** A pull request's event (KINDS.pr): what happened (opened, ready, draft, closed, reopened, feedback, kept), and its address; PR, COMMITS too. */
 export const PR_EVENT = "event" as const
 export const PR_URL = "url" as const
 /** On a hand-off, its rebase onto its base before review (DEV-15260, src/handoff.ts): the base's
@@ -310,6 +331,13 @@ export const SCOPE = "scope" as const
 export const TO = "to" as const
 /** On the reply telling an issue a to-do it waited on is done: the to-do's ID (DEV-160). */
 export const TODO_DONE = "todo" as const
+/** On the event of a worker's view of teammates' feedback (KINDS.pr, event=feedback, DEV-12718): how
+ *  many changes it would make (VIEW_CHANGE) and push back on (VIEW_PUSH), absent when its answer didn't
+ *  say in the shape it was asked for, and the event's line (VIEW_WHAT: `sam asked for changes on PR #14
+ *  · claude would change 2, push back on 1`). */
+export const VIEW_CHANGE = "change" as const
+export const VIEW_PUSH = "push.back" as const
+export const VIEW_WHAT = "what" as const
 
 // ---- the daily log (DEV-133, src/log.ts): a thread a day in the log channel; PROJECT and AUTHOR too
 
@@ -484,11 +512,22 @@ export const PR_ASK_LABELS = [
   PR_ASK,
   PR_ASK_AT,
 ] as const
+/** Teammates' feedback waiting for Jacob's go (DEV-12718). */
+export const PR_FEEDBACK_LABELS = [
+  PR_FEEDBACK,
+  PR_FEEDBACK_WHAT,
+] as const
 /** A pull request's opening while the worker writes its description (src/runner/pr.ts). */
 export const PR_OPENING = [
   PR_SENT,
   PR_TEXT,
   PR_TRIES,
+] as const
+/** The worker's view of teammates' feedback, under way (DEV-12718, src/runner/pr-feedback.ts). */
+export const PR_VIEWING = [
+  PR_VIEW,
+  PR_VIEW_SENT,
+  PR_VIEW_UPTO,
 ] as const
 /** What a failed rebase keeps of the approval, for the hand-off after it (DEV-14231). */
 export const REBASE_LABELS = [

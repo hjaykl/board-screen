@@ -46,6 +46,7 @@ const WORK: Record<string, { start: (q: Quiet) => unknown; end: (q: Quiet) => un
   prAsking: { start: ({ c }) => c.prAsking.add("1"), end: ({ c }) => c.prAsking.delete("1") },
   prPolls: { start: ({ c }) => c.prPolls.set("/repo", job), end: ({ c }) => c.prPolls.delete("/repo") },
   prReadies: { start: ({ c }) => c.prReadies.set("1", job), end: ({ c }) => c.prReadies.delete("1") },
+  prViewing: { start: ({ c }) => c.prViewing.add("1"), end: ({ c }) => c.prViewing.delete("1") },
   queue: { start: ({ dir }) => enqueue({ kind: "review", issue: "1", repo: "/repo" }, dir), end: ({ dir }) => pending(dir).forEach(done) },
   reviewStarts: { start: ({ c }) => c.reviewStarts.set("1", job), end: ({ c }) => c.reviewStarts.delete("1") },
   sends: { start: ({ c }) => c.sends.set("block:a", job), end: ({ c }) => c.sends.delete("block:a") },

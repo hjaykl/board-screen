@@ -293,6 +293,10 @@ export class Ctx {
   // here that isn't what its PR has (<issue>:<commit>), so its conflict isn't updated.
   prUnread = new Set<string>()
   prOffHead = new Set<string>()
+  // Workers being asked for their view of teammates' feedback (src/runner/pr-feedback.ts, DEV-12718),
+  // by issue, until the message arrives or fails: what it must not lose is on the board (pr.view, and
+  // pr.seen.* only once the view comes), so a restart asks again.
+  prViewing = new Set<string>()
 
   constructor(
     readonly store: Store,

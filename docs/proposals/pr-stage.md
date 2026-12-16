@@ -8,8 +8,10 @@ merged meaning the PR merged, not git's ancestry (DEV-12694), the card's marks, 
 rows and `a` marking a draft ready (DEV-12700, [docs/review.md](../review.md#the-draft-on-the-screen)),
 a human's PR linked by its Linear key or branch, several PRs per issue (DEV-12726,
 [docs/review.md](../review.md#prs-linked-by-their-linear-key-or-branch)), the PRs tab (DEV-12729,
-[docs/screen.md](../screen.md#the-prs-tab)), and failing checks, conflicts and fixes pushed to the
-same PR (DEV-12697, [docs/review.md](../review.md#checks-conflicts-and-fixes)) are built; the rest isn't yet. It replaces the sketch in DEV-188, which waits on it. The build is filed as Backlog
+[docs/screen.md](../screen.md#the-prs-tab)), failing checks, conflicts and fixes pushed to the
+same PR (DEV-12697, [docs/review.md](../review.md#checks-conflicts-and-fixes)) and teammates' feedback
+with the worker's view, sent on only with his go (DEV-12718,
+[docs/review.md](../review.md#teammates-feedback)) are built; the rest isn't yet. It replaces the sketch in DEV-188, which waits on it. The build is filed as Backlog
 issues ([The build](#the-build)).
 
 Jacob, 2026-12-15: "'In review' also means in PR review, waiting for my team; this happens after my

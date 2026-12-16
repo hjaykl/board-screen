@@ -18,6 +18,7 @@
 //   without merging drops out.
 // - open: its failing checks, a conflict with its base and someone else's push are src/runner/pr-fix.ts's
 //   (DEV-12697).
+// - teammates' feedback on a ready PR goes to the worker for its view, then to Jacob (pr-feedback.ts).
 //
 // Restart safety: each event is keyed (pr:<issue>:<n>:<what>…, pr-state.ts) and posted before the label
 // that records it, so a runner stopped between them posts it again harmlessly and then labels. The
@@ -44,6 +45,7 @@ import {
   prChange,
 } from "../pr-state"
 import type { Ctx } from "./context"
+import { lookFeedback } from "./pr-feedback"
 import {
   closingMerged,
   findable,
@@ -132,7 +134,13 @@ async function readRepo(c: Ctx, folder: string, gh: Repo, ids: string[], now: nu
     c.prLast.set(`${folder}#${pr.number}`, pr)
     if (pr.state === "open" && pr.mergeable === null) unknown = true
   }
-  for (const id of ids) await follow(c, id, folder, gh, prs).catch((err) => c.fail(`couldn't follow ${c.store.keyOf(id)}'s pull requests: ${(err as Error).message}`))
+  for (const id of ids) {
+    await follow(c, id, folder, gh, prs).catch((err) => c.fail(`couldn't follow ${c.store.keyOf(id)}'s pull requests: ${(err as Error).message}`))
+    // Teammates' feedback on its own PR, once pr.state says it's the team's (DEV-12718).
+    const own = prsOf(c, id).own
+    const pr = own === null ? undefined : prs.get(own)
+    if (pr) await lookFeedback(c, id, folder, gh, pr, now).catch((err) => c.fail(`couldn't take the feedback on ${c.store.keyOf(id)}'s PR #${pr.number} to its agent: ${(err as Error).message}`))
+  }
   c.prNext.set(folder, nextPoll(now, c.prFast.get(folder) ?? 0, unknown))
 }
 

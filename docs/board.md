@@ -234,6 +234,10 @@ an update or push that failed is `event=failed`, `why`;
 `pr.updating=<the PR's head>` while its branch is being brought up to date, `<the PR's head> <the commit it made>` once rebased or merged (found after a stop, that update is undone only when the branch is exactly that commit, else the issue is Jacob's);
 a fix or Jacob's `a` with nothing new to push, back with its PR, is `event=back`;
 someone else's push to its branch is `event=theirs`, `by`, keyed `pr:<issue>:<number>:theirs:<sha>`, with `pr.theirs=<who>` (Jacob's Needs-you row while he's waited for; gone with the runner's next push) and `pr.head` their commit, the next push's lease.
+Teammates' feedback on a ready PR (DEV-12718, [Teammates' feedback](review.md#teammates-feedback)): `pr.seen.review`, `pr.seen.comment`, `pr.seen.line`, the newest review, PR comment and line comment its worker has given its view on, one GitHub number per kind;
+`pr.view`, the turn (its `turn.at`) in which the worker gives its view, `pr.view.sent`, the same once the message has reached it (without it, a restarted runner drops the turn and asks again), and `pr.view.upto=<review>,<comment>,<line>`, the newest of each kind it covers, which become `pr.seen.*` when the view comes;
+`pr.feedback`, when the view came: Jacob's go is awaited (`● PR #14`, a Needs-you row) until his `x` or `a`, and `pr.feedback.what`, what the feedback was (`sam asked for changes on PR #14`);
+with a reply `kind=pr`, `event=feedback`, `pr`, `url`, `what` (the event's line), `change` and `push.back` (how many changes the worker would make and push back on, when its answer says), keyed `pr:<issue>:<number>:feedback:<pr.view.upto>`, and his `a` on it a reply `kind=pr`, `event=kept`, `pr`, `by=jacob`, keyed `pr-kept:<issue>:<number>:<pr.feedback>`.
 
 ### A landing whose tests failed, back with its worker
 
@@ -352,6 +356,14 @@ long findings read from the start (DEV-10407).
 - `✕ PR #14 closed without merging by sam`
   - Kind: `pr`, `event=closed`
   - Colour: error
+
+- `◇ sam asked for changes on PR #14 · claude would change 2, push back on 1`, the feedback and the view folded
+  - Kind: `pr`, `event=feedback`, `what`, `change`, `push.back`
+  - Colour: warning
+
+- `◇ no changes: PR #14 is the team's again`
+  - Kind: `pr`, `event=kept`
+  - Colour: info
 
 - `✓ PR #14 merged by sam into main · 3 commits`, the address folded
   - Kind: `merged` with `pr`

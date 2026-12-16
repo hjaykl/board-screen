@@ -7,6 +7,7 @@
 import {
   type Issue,
   prDraft,
+  prFeedback,
   splitText,
 } from "../model"
 import {
@@ -76,6 +77,7 @@ import {
   PR_HEAD,
   PR_OPENING,
   PR_TEXT,
+  PR_VIEW,
   PROJECT,
   REBASE_LABELS,
   REPLY_TURN,
@@ -196,7 +198,7 @@ async function log(c: Ctx, req: Extract<Request, { kind: "log" }>): Promise<stri
  *  posted once however often the request is tried, and once a turn for the same text) and the issue
  *  moves to In Review. Handed off again while in Jacob's review with nothing changed since the
  *  reviewer read it (agents run it again after answering a question, DEV-10407), the summary is all:
- *  it stays his; so at his draft pull request, which stays his draft (DEV-12700). A pass of the project's tests the board saw on its code as it is now goes on the
+ *  it stays his; so at his draft pull request, which stays his draft (DEV-12700), and at teammates' feedback waiting for his go (DEV-12718). A pass of the project's tests the board saw on its code as it is now goes on the
  *  issue (tests.passed, src/runner/evidence.ts). First its branch is rebased onto its base
  *  (DEV-15260, src/runner/handoff.ts): one that conflicts is refused, back to the worker with the
  *  files, no review started and nothing posted but a note for Jacob; so is one with a rebase or
@@ -206,8 +208,9 @@ async function log(c: Ctx, req: Extract<Request, { kind: "log" }>): Promise<stri
 async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<string> {
   const issue = agentIssue(c, req)
   // His draft pull request is his review too (DEV-12700): a question there is answered and handed
-  // off again the same way, and it stays his draft.
-  const draft = prDraft(issue)
+  // off again the same way, and it stays his draft. So is teammates' feedback waiting for his go
+  // (DEV-12718): a question about it, answered, stays his.
+  const draft = prDraft(issue) || prFeedback(issue)
   const his = draft || (issue.status === "review" && c.store.labelOf(issue.id, REVIEW) === "you" && c.store.labelOf(issue.id, REVIEW_FIX) === null)
   if (issue.status === "done") throw new Error(`${issue.key} is already done: work that needs another landing goes on a follow-up issue (\`issue follow-up "what's left"\`), handed off from there`)
   if (issue.status === "canceled") throw new Error(`${issue.key} is already canceled`)
@@ -216,6 +219,9 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   // Only that turn: one Jacob's message opened since is real work, and a real hand-off.
   const writing = c.store.labelOf(issue.id, PR_TEXT)
   if (writing !== null && writing === c.store.labelOf(issue.id, TURN)) throw new Error(`${issue.key} isn't handed off: it's approved, and its pull request opens once you've written the description to the file you were told and replied in a line. Don't change or commit anything else`)
+  // Its turn of giving its view of teammates' feedback (DEV-12718): Jacob decides what changes.
+  const viewing = c.store.labelOf(issue.id, PR_VIEW)
+  if (viewing !== null && viewing === c.store.labelOf(issue.id, TURN)) throw new Error(`${issue.key} isn't handed off: you were asked only for your view of the feedback on its pull request. Answer with it, changing nothing; Jacob decides what happens next`)
   const text = req.text.trim()
   if (!text) throw new Error("ready needs a summary of what changed")
   const turn = c.store.labelOf(issue.id, TURN)
@@ -238,8 +244,9 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
       ...rebasedLabels(rebased),
     }, `ready:${req.id}`)
   if (same) {
-    const where = draft ? "his draft pull request" : "Jacob's review"
-    c.log(`${issue.key} was handed off again with nothing new since its review: it stays ${draft ? "your draft pull request" : "in your review"}`)
+    const at = prDraft(issue) ? "draft pull request" : "pull request's feedback"
+    const where = draft ? `his ${at}` : "Jacob's review"
+    c.log(`${issue.key} was handed off again with nothing new since its review: it stays ${draft ? `your ${at}` : "in your review"}`)
     return `nothing changed since its review, so it stays ${draft ? where : `in ${where}`}, with your summary on its thread`
   }
   // A real hand-off after a description's turn Jacob's message cut short: that opening is over, so
@@ -324,7 +331,7 @@ async function reviewedAlready(c: Ctx, issue: Issue): Promise<boolean> {
   const branch = c.store.labelOf(issue.id, BRANCH)
   // What was read: the reviewer's commit, or, at a draft PR, what was pushed to it too (pr.head:
   // opening it rebased the branch onto origin's main, so its tip is no longer the reviewed one).
-  const read = [c.store.labelOf(issue.id, REVIEW_HEAD), prDraft(issue) ? c.store.labelOf(issue.id, PR_HEAD) : null].filter((h): h is string => !!h && !h.endsWith("+dirty"))
+  const read = [c.store.labelOf(issue.id, REVIEW_HEAD), prDraft(issue) || prFeedback(issue) ? c.store.labelOf(issue.id, PR_HEAD) : null].filter((h): h is string => !!h && !h.endsWith("+dirty"))
   if (!read.length || !branch) return false
   const tip = await worktrees.tip(c.repoOf(issue), branch).catch(() => null)
   return tip !== null && read.includes(tip)

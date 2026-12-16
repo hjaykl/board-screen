@@ -56,6 +56,7 @@ import {
   passes,
   prAskWhat,
   prDraft,
+  prFeedback,
   type Project,
   projectOf,
   projectRows,
@@ -520,6 +521,8 @@ export function App({
   // Approving merges (the runner lands it); it asks first when the issue still waits on others, or
   // has nothing to land and the reviewer asked for changes.
   const approve = async (i: Issue) => {
+    // Teammates' feedback waiting for his go (DEV-12718): a is no changes, the PR the team's again.
+    if (prFeedback(i)) return void actions.noChanges(i).then((ok) => ok && setNote({ text: `no changes for ${i.key}: PR #${i.pr!.number} is the team's again` }))
     // A draft pull request: a marks it ready for review (DEV-12700), nothing to land or ask.
     if (prDraft(i)) return void (actions.markReady(i) && setNote({ text: `marking ${i.key}'s PR #${i.pr!.number} ready for review` }))
     if (i.merging) return setNote({ text: `${i.key} is already being merged`, bad: true })
@@ -956,6 +959,9 @@ export function App({
     requestChanges: () => {
       if (!threadIssue) return
       if (!hisReview(threadIssue)) return setNote({ text: `${threadIssue.key} isn't in your review: x requests changes on one that is` })
+      // His go on teammates' feedback (DEV-12718): the field opens with the go, to send as it is or edit
+      // ("…but keep the old name"). What he had typed already stays.
+      if (prFeedback(threadIssue) && !field.current?.plainText.trim()) (field.current?.setText(GO), field.current?.gotoBufferEnd())
       setChanges(true)
       setMode("insert")
     },
@@ -1103,6 +1109,8 @@ export function App({
     ? "other"
     : relAt !== null
       ? "relation"
+      : prFeedback(threadIssue)
+        ? "feedback"
       : prDraft(threadIssue)
         ? "pr"
       : hisReview(threadIssue)
@@ -1312,6 +1320,9 @@ const TITLE_MIN = 24
 
 /** How long a note (not a failure) stays on the bottom line. */
 const NOTE_MS = 5000
+
+/** What `x` on teammates' feedback opens the field with (DEV-12718): his go, as the worker proposed. */
+const GO = "Make the changes you proposed."
 
 /** A pane's rule with the issue it shows: `─ DEV-3  Its title ─────…`, `w` cells. */
 function rule(i: Issue, w: number, after = ""): string {

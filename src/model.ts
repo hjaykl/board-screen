@@ -40,6 +40,8 @@ import {
   PR_ASK_AT,
   PR_AT,
   PR_BY,
+  PR_FEEDBACK,
+  PR_FEEDBACK_WHAT,
   PR_STATE,
   PR_THEIRS,
   PROJECT,
@@ -93,7 +95,7 @@ export type Issue = {
   review: string | null // who has its review (label review): agent (a reviewer), you, pr (approved, with pull requests on: its PR has it; `team` read as pr), handoff: cleared to land, once its agent's turn ends
   reviewDue: string | null // its reviewer waits for one of its project's agents to finish, since when (label review.due, DEV-13287): only while In Review with review=agent
   merging: boolean // approved, and the runner is landing it (label merge)
-  pr: { number: number; state: string | null; at: string | null; by: string | null; count: number; theirs: string | null } | null // its pull request, with pull requests on (labels pr, pr.state, pr.at, pr.by, pr.theirs: DEV-12682, DEV-12691, DEV-12697, DEV-12700); count: how many it has (pr=14,17)
+  pr: IssuePr | null // its pull request, with pull requests on
   prAsk: { number: number; linear: string | null; at: string } | null // asks him whether it's Done: the PR whose merge left none that close it open, while it wasn't its PR's (labels pr.ask, pr.ask.at, linear: DEV-12726)
   approved: string | null // when Jacob approved it, while that stands (labels approved, approved.at; src/approval.ts)
   stuck: Stuck | null // its agent stopped making progress, and why (labels stuck, stuck.at, stuck.msg; src/stuck.ts)
@@ -104,6 +106,20 @@ export type Issue = {
   blockedBy: string[] // those that haven't completed: none unless the board says it's waiting (the store refines it)
   createdAt: string
   version: number
+}
+
+/** An issue's pull request (labels pr, pr.state, pr.at, pr.by: DEV-12682, DEV-12691, DEV-12700): the
+ *  first in pr, and how many it has (`count`, pr=14,17); teammates' feedback waiting for Jacob's go,
+ *  with its worker's view (pr.feedback, pr.feedback.what: when the view came, and what the feedback
+ *  was, DEV-12718); who else pushed to its branch (`theirs`, pr.theirs: DEV-12697). */
+export type IssuePr = {
+  at: string | null
+  by: string | null
+  count: number
+  feedback: { at: string; what: string } | null
+  number: number
+  state: string | null
+  theirs: string | null
 }
 
 export type Project = {
@@ -232,11 +248,16 @@ export function newest(known: Map<string, MessageView>, views: MessageView[]): b
  *  none, is his, as Needs you shows it. The screen asks this of his message (a question, or changes)
  *  and the runner of a worker that starts on its own (back to In Progress); DEV-10480 made the
  *  runner's one, which named the values that are his instead, this one. */
-export const hisReview = (i: Issue) => i.status === "review" && i.review !== "agent" && (i.review !== "pr" || prDraft(i)) && i.review !== "handoff" && !i.merging
+export const hisReview = (i: Issue) => i.status === "review" && i.review !== "agent" && (i.review !== "pr" || prDraft(i) || prFeedback(i)) && i.review !== "handoff" && !i.merging
 
 /** Whether its pull request is a draft, his until he marks it ready (DEV-12700): his review, where
  *  writing asks the worker, `x` asks for changes and `a` marks it ready. */
 export const prDraft = (i: Issue) => i.status === "review" && i.review === "pr" && i.pr?.state === "draft"
+
+/** Whether teammates' feedback on its pull request waits for his go, with its worker's view (DEV-12718):
+ *  his review, where `x` sends the worker to make the changes it proposed, writing asks it more, and `a`
+ *  keeps the PR as it is. */
+export const prFeedback = (i: Issue) => i.status === "review" && i.review === "pr" && !!i.pr?.feedback
 
 export type NeedsYou = {
   issue: Issue
@@ -254,10 +275,12 @@ export type NeedsYou = {
   msg?: string
 }
 
-/** What a pull request's Needs-you row says, while its PR is his (DEV-12691): a draft (his until he
- *  marks it ready), made a draft again by someone (DEV-12700: who, pr.by), or closed without merging
- *  (nothing moves until he says; who, when GitHub said). Null while it's the team's, or merged. */
+/** What a pull request's Needs-you row says, while its PR is his (DEV-12691): teammates' feedback with
+ *  its worker's view, waiting for his go (DEV-12718), a draft (his until he marks it ready), made a
+ *  draft again by someone (DEV-12700: who, pr.by), or closed without merging (nothing moves until he
+ *  says; who, when GitHub said). Null while it's the team's, or merged. */
 export function prWhat(pr: Issue["pr"]): string | null {
+  if (pr?.feedback) return `${pr.feedback.what}: x to make changes, a for none`
   if (pr?.state === "draft") return pr.by ? `${pr.by} made PR #${pr.number} a draft: mark it ready` : `draft PR #${pr.number}: mark it ready`
   if (pr?.state === "closed") return `PR #${pr.number} closed without merging${pr.by ? ` (by ${pr.by})` : ""}`
   return null
@@ -268,7 +291,9 @@ export function prWhat(pr: Issue["pr"]): string | null {
 function prOf(l: Record<string, string>): Issue["pr"] {
   const numbers = (l[PR] ?? "").split(",").map((n) => Number.parseInt(n, 10)).filter((n) => n > 0)
   if (!numbers.length) return null
-  return { number: numbers[0]!, state: l[PR_STATE] ?? null, at: l[PR_AT] ?? null, by: l[PR_BY] ?? null, count: numbers.length, theirs: l[PR_THEIRS] ?? null }
+  const at = l[PR_FEEDBACK]
+  const feedback = at ? { at, what: l[PR_FEEDBACK_WHAT] ?? `feedback on PR #${numbers[0]}` } : null
+  return { number: numbers[0]!, state: l[PR_STATE] ?? null, at: l[PR_AT] ?? null, by: l[PR_BY] ?? null, count: numbers.length, feedback, theirs: l[PR_THEIRS] ?? null }
 }
 /** What the row asking whether a merged PR finishes the issue says (DEV-12726). */
 export const prAskWhat = (ask: NonNullable<Issue["prAsk"]>) => `PR #${ask.number} merged and closes ${ask.linear ?? "it"}: Done?`
@@ -307,8 +332,9 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
     else if (i.status === "review" && i.review === "pr") {
       // Someone else pushed to it (DEV-12697): his to know, until he writes or it's pushed again.
       const what = prWhat(i.pr) ?? (i.waitingYou && i.pr?.theirs ? theirsWhat(i.pr.theirs, i.pr.number) : null)
-      // Since it became his (pr.at): the issue's own age says nothing of its PR's.
-      if (what) out.push({ issue: i, kind: "pr", since: i.pr?.at ?? i.waitingSince ?? i.createdAt, msg: what })
+      // Since it became his (pr.at, or when the view of the feedback came): the issue's own age says
+      // nothing of its PR's.
+      if (what) out.push({ issue: i, kind: "pr", since: (prFeedback(i) ? i.pr?.feedback?.at : null) ?? i.pr?.at ?? i.waitingSince ?? i.createdAt, msg: what })
     }
     else if (i.status === "review" && i.review === "handoff") continue // lands once its agent's turn ends
     else if (i.waitingYou) out.push({ issue: i, kind: i.status === "review" ? "review" : "reply", since: i.waitingSince ?? i.createdAt })

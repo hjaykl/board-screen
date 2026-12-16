@@ -50,6 +50,7 @@ import {
   milestoneSlug,
   parentCantMove,
   prDraft,
+  prFeedback,
   projectOf,
   reorder,
   repoOf,
@@ -103,8 +104,11 @@ import {
   MILESTONE,
   ORDER,
   PARENT,
+  PR,
   PR_ASK_LABELS,
   PR_BRANCH,
+  PR_EVENT,
+  PR_FEEDBACK_LABELS,
   PROJECT,
   REPO,
   RESUME,
@@ -209,8 +213,10 @@ export class Actions {
   /** Jacob approves an issue in review. The runner lands it (or, with pull requests on, gives it to its pull request), and
    *  the thread keeps his approval: one the board doesn't take isn't acted on. False, with the screen
    *  saying why, when it isn't approved. `drop`: needs he said to drop. `repo` is the issue's repo folder.
-   *  On a draft pull request it marks it ready instead (markReady). */
+   *  On a draft pull request it marks it ready instead (markReady); on teammates' feedback waiting for
+   *  his go, it says no changes (noChanges). */
   async approve(issue: Issue, repo: string, drop: string[] = []): Promise<boolean> {
+    if (prFeedback(issue)) return this.noChanges(issue)
     if (prDraft(issue)) return this.markReady(issue)
     const no = (why: string) => (this.watcher.say(why), false)
     if (issue.status !== "review") return no(`${issue.key} isn't in review`)
@@ -234,6 +240,24 @@ export class Actions {
   markReady(issue: Issue): boolean {
     if (!prDraft(issue)) return (this.watcher.say(`${issue.key} has no draft pull request to mark ready`), false)
     enqueue({ kind: "prReady", issue: issue.id, id: crypto.randomUUID() })
+    return true
+  }
+
+  /** Jacob wants no changes for teammates' feedback on an issue's pull request (`a` on it, DEV-12718):
+   *  the PR stays as it is, the team's again (◇ PR #14), and the thread says so. Answering the team is
+   *  his, on GitHub: nothing here writes there. The event is keyed by the view it answers, so two
+   *  screens saying it at once post it once. False, with the screen saying why, when there's no such
+   *  feedback or the board doesn't take it. */
+  async noChanges(issue: Issue): Promise<boolean> {
+    const fb = prFeedback(issue) ? issue.pr!.feedback! : null
+    if (!fb) return (this.watcher.say(`${issue.key} has no feedback on its pull request waiting for you`), false)
+    const n = issue.pr!.number
+    try {
+      await this.store.reply(issue.id, `No changes for ${fb.what}: PR #${n} stays as it is, the team's again.`, { [BY]: "jacob", [KIND]: KINDS.pr, [PR]: String(n), [PR_EVENT]: "kept" }, `pr-kept:${issue.id}:${n}:${fb.at}`)
+      await this.store.label(issue.id, {}, PR_FEEDBACK_LABELS)
+    } catch (err) {
+      return (this.watcher.say(`${issue.key}'s feedback is still yours: ${whyOf(err)}`), false)
+    }
     return true
   }
 
@@ -866,7 +890,9 @@ export class Actions {
       ...LINEAR_QUESTION_LABELS,
       ...WAITING_LABELS,
     ]
-    const unset = [...(status === "done" ? done : status === "todo" ? [START] : []), ...due]
+    // Out of review, teammates' feedback waits for his go no more (DEV-12718): he has moved on from it.
+    const feedback = status !== "review" && issue.pr?.feedback ? PR_FEEDBACK_LABELS : []
+    const unset = [...(status === "done" ? done : status === "todo" ? [START] : []), ...due, ...feedback]
     try {
       await this.store.label(issue.id, { [STATUS]: status }, [...unset, ...(this.approvalKept(issue) ? APPROVED_LABELS : [])])
     } catch (err) {
@@ -919,11 +945,14 @@ export class Actions {
     // His words are on the board, so the agent gets them whether or not the labels follow.
     const label = (set: Record<string, string>, unset: readonly Label[]) => this.store.label(issue.id, set, unset).catch((err) => this.watcher.say(`your message is on the board, but ${issue.key}'s labels didn't change: ${whyOf(err)}`))
     const due = this.store.labelOf(issue.id, REVIEW_DUE) !== null ? [REVIEW_DUE] : [] // a review waiting for room no longer does (DEV-13287)
+    // His go on teammates' feedback (DEV-12718) is these changes: it waits for him no more.
+    const feedback = issue.pr?.feedback ? PR_FEEDBACK_LABELS : []
     if (changes) await label({ [STATUS]: "progress" }, [
       REVIEW,
       REVIEW_FIX,
       ...back,
       ...due,
+      ...feedback,
       ...WAITING_LABELS,
     ])
     // Writing to a Done issue's agent is being there too: its tab doesn't go for being quiet now.

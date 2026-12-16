@@ -33,6 +33,7 @@ import {
   TESTS_AT,
   TO,
   VIA,
+  VIEW_WHAT,
   WHY,
 } from "./labels"
 
@@ -115,7 +116,9 @@ const LINES: Record<string, (r: Reply, l: Record<string, string>) => Line> = {
    *  be updated or a fix pushed; event=updated, pr, url, into, scope=rebase|merge: its branch brought up
    *  to date with its base and pushed; event=pushed, pr, url, commits: a fix pushed to it; event=back, pr,
    *  url: a fix or Jacob's `a` with nothing new to push, back with its PR (review 1); event=theirs,
-   *  pr, url, by: someone else pushed to its branch. */
+   *  pr, url, by: someone else pushed to its branch;
+   *  event=feedback, pr, url, what (its line), change, push.back: teammates' feedback with its worker's view,
+   *  his to decide (DEV-12718); event=kept, pr: his `a` on it, no changes. */
   [KINDS.pr]: (r, l) => {
     const pr = `PR #${l[PR] ?? "?"}`
     const by = l[BY] ? ` by ${l[BY]}` : ""
@@ -137,6 +140,8 @@ const LINES: Record<string, (r: Reply, l: Record<string, string>) => Line> = {
     if (l[PR_EVENT] === "linked") return ev("◇", `${pr}${by} is linked (${l[VIA] ?? "?"}${l[LINK] === "ref" ? ", without closing it" : ""})`, "info", fold)
     if (l[PR_EVENT] === "unlinked") return ev("✕", `${pr} closed without merging: no longer linked`, "bad", fold)
     if (l[PR_EVENT] === "merged") return ev("◇", `${pr} merged${by}: it only referred to this`, "info", fold)
+    if (l[PR_EVENT] === "feedback") return ev("◇", l[VIEW_WHAT] ?? `feedback on ${pr}`, "warn", { label: "feedback and view", text: rest(r.text) })
+    if (l[PR_EVENT] === "kept") return ev("◇", `no changes: ${pr} is the team's again`, "info")
     const n = Number(l[COMMITS]) || 0
     return ev("◇", `draft PR #${l[PR] ?? "?"} opened · ${n} commit${n === 1 ? "" : "s"}`, "handOff", fold)
   },

@@ -190,14 +190,15 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
 }
 
 /** An issue's mark while its pull request has it (DEV-12700; the proposal's "The draft is Jacob's"): `● PR #14`
- *  while it's a draft (his: he marks it ready), `◇ PR #14` once ready (the team's), `● PR #14 closed`
+ *  while it's a draft (his: he marks it ready) or teammates' feedback waits for his go (DEV-12718), `◇ PR #14` once ready (the team's), `● PR #14 closed`
  *  when closed without merging (his: nothing moves until he says), and `◇ 2 PRs` with several. Under
  *  NO_COLOR the shape says whose it is (● his, ◇ someone else's) and the words the rest. Before the PR
  *  is opened (its description being written), `◇ PR`. */
 export function prMark(pr: Issue["pr"]): Mark {
   if (!pr) return { s: "◇ PR", c: t.dim }
   const what = pr.count > 1 ? `${pr.count} PRs` : `PR #${pr.number}`
-  if (pr.state === "draft") return { s: `● ${what}`, c: t.you, live: true }
+  // Teammates' feedback with its worker's view waits for his go (DEV-12718), or it's a draft.
+  if (pr.feedback || pr.state === "draft") return { s: `● ${what}`, c: t.you, live: true }
   if (pr.state === "closed") return { s: `● ${what} closed`, short: "● closed", c: t.you, live: true }
   return { s: `◇ ${what}`, c: t.dim }
 }

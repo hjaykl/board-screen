@@ -233,8 +233,9 @@ first 2 and `+4 more · 3 Todo, 1 Backlog · za shows them`; `zo` `zc` `za` in t
 toggle its long groups (as they do a parent's sub-issues on the board), and `r` stops on the `+N more`
 line too, where `enter` shows the rest with the highlight on the first of them. The highlight stays
 on its issue whatever opens or folds above it, and folding a row away moves it to its group's
-`+N more`. In the split with the keys on the board, `za` is the board's fold, so the line doesn't
-offer it until `tab`. Each line keeps its status whole and cuts its title, so it fits at 60 columns.
+`+N more`. When the lines scroll, the top one shown carries its group's label too. In the split
+with the keys on the board, `za` and `enter` are the board's, so the line doesn't offer them until
+`tab`. Each line keeps its status whole and cuts its title, so it fits at 60 columns.
 
 `B` (on a card, a thread or a Needs-you row) opens the picker: its blockers first (`⊘`), then the
 issues that match what's typed (a number, `DEV-12`, or words of the title), newest first, except

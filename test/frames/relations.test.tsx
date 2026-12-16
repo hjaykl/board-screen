@@ -103,3 +103,29 @@ test("in the split with the keys on the board, a folded group doesn't offer za, 
   expect(board).not.toContain("za shows them")
   expect(await frame(100, 40, ["b", "l", "s", "tab"], related(6))).toContain("+4 more · 3 Todo, 1 Backlog · za shows them")
 })
+
+test("a window that starts inside a group labels its top line with the group and its count (review 2)", async () => {
+  // Nine blockers (Blocked by never folds) in the split's thread at 80×20: r ×9 scrolls the first away.
+  const blockers = filled()
+  for (let k = 0; k < 9; k++) blockers.store.put(old(String(80 + k), `Blocker ${k + 1}`, { status: "backlog" }))
+  blockers.store.retask("3", { state: "waiting", needs: Array.from({ length: 9 }, (_, k) => String(80 + k)) })
+  const scrolled = await frame(80, 20, ["b", "l", "s", "tab", ...Array(9).fill("r")], blockers)
+  console.log(scrolled)
+  expect(scrolled).not.toContain("DEV-80 ")
+  expect(scrolled).toMatch(/● your turn\s*\n\s+⊘ Blocked by 9\s+DEV-\d+ Blocker/)
+  // Both groups folded at 80×24, enter on Blocks' +4 more: the sub-issues left at the top keep theirs.
+  const opened = await frame(80, 24, ["b", "l", "s", "tab", ...Array(7).fill("r"), "return"], related(6, 6))
+  console.log(opened)
+  expect(opened).toMatch(/▌\s+DEV-72\s+PRs on the card/)
+  expect(opened).toMatch(/● your turn\s*\n\s+Sub-issues 6\s+DEV-62 Hotspots, step 3/)
+})
+
+test("a highlighted +N more doesn't offer enter once tab gives the keys back to the board", async () => {
+  // r: DEV-2, DEV-60, DEV-70, DEV-71, Blocks' +4 more.
+  const keys = ["b", "l", "s", "tab", ...Array(5).fill("r")]
+  expect(await frame(100, 40, keys, related(6))).toContain("+4 more · 3 Todo, 1 Backlog · enter shows them")
+  const board = await frame(100, 40, [...keys, "tab"], related(6))
+  console.log(board)
+  expect(board).toMatch(/\+4 more · 3 Todo, 1 Backlog\s*\n/)
+  expect(board).not.toContain("enter shows them")
+})

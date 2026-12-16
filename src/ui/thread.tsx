@@ -254,7 +254,8 @@ const LABEL_W = 16 // the longest label with a two-digit count, and a space
 
 /** Under a thread's header: the issue it is part of, what it waits on ("Blocked by"), its sub-issues
  *  and what waits on it ("Blocks"), in groups (src/ui/relations.ts, DEV-15345): each labelled with its
- *  count, a blank line between groups of more than one line, Blocks dimmer than the rest, and a long
+ *  count (on its first line, and on the first shown when the window starts inside it), a blank line
+ *  between groups of more than one line, Blocks dimmer than the rest, and a long
  *  Sub-issues or Blocks group folded to its first lines and `+N more · all Todo` (za or enter shows
  *  them). r highlights a line, enter opens it. Nothing when there are none. In at most `rows` lines:
  *  at 80×24 a split's thread with 4 sub-issues showed no message (DEV-12262), so more than fit drops
@@ -295,20 +296,25 @@ function Relations(p: {
         const on = p.at !== null && stops[p.at] === l
         const quiet = l.kind === "blocks" // what waits on it: the least urgent, so the dimmest
         const bar = <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+        // A group's label is on its first line, and on the window's first line too when the window
+        // starts partway through a group, so no line is left without one (review 2).
+        const top = shown.findIndex((x) => x.type !== "gap") === j
+        const count = l.type === "row" && l.count !== null ? l.count : top ? p.relations.filter((x) => x.kind === l.kind).length : null
+        const label = count === null ? "" : RELATION[l.kind] + (count > 1 ? ` ${count}` : "")
+        const labelS = <span fg={quiet ? t.dim : t.text} attributes={l.kind === "by" ? BOLD : undefined}>{pad(label, LABEL_W)}</span>
         if (l.type === "more") {
           const what = statusSummary(l.hidden.map((k) => statusOf(p.relations[k]!).status))
-          // za is the board's fold while the split's keys are on the board: no hint then, until tab.
-          const say = [`+${l.hidden.length} more`, what, ...(on ? ["enter shows them"] : p.keys ? ["za shows them"] : [])]
+          // za and enter are the board's while the split's keys are on the board: no hint then, until tab.
+          const say = [`+${l.hidden.length} more`, what, ...(!p.keys ? [] : on ? ["enter shows them"] : ["za shows them"])]
           const text = [say, say.slice(0, 2), say.slice(0, 1)].map((x) => x.join(" · ")).find((x) => Bun.stringWidth(x) <= room) ?? say[0]!
           return (
             <box key={`more-${l.kind}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
-              <text selectable={false}>{bar}{pad("", LABEL_W)}</text>
+              <text selectable={false}>{bar}{labelS}</text>
               <text fg={t.dim} selectable={false}>{fit(text, room)}</text>
             </box>
           )
         }
         const r = p.relations[l.at]!
-        const label = l.count === null ? "" : RELATION[r.kind] + (l.count > 1 ? ` ${l.count}` : "")
         // The status is kept whole and the title cut, so each line still says where its issue is.
         const { title, status } = statusOf(r)
         const tail = title ? ` · ${status}` : status
@@ -317,7 +323,7 @@ function Relations(p: {
           <box key={`${r.kind}-${r.id}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
             <text selectable={false}>
               {bar}
-              <span fg={quiet ? t.dim : t.text} attributes={r.kind === "by" ? BOLD : undefined}>{pad(label, LABEL_W)}</span>
+              {labelS}
             </text>
             <text>
               <span fg={t.dim}>{pad(keyOf(r), keyW)}</span>

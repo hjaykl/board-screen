@@ -89,7 +89,8 @@ test("the split's thread keeps a message and its field whatever its relation lin
   const far = await frame(80, 20, [...opened, ...Array(10).fill("r")], subs(10))
   console.log(far)
   expect(far).toMatch(/▌\s+DEV-69\s+Step 10/)
-  expect(far).not.toMatch(/Sub-issues 10\s+DEV-60/)
+  expect(far).not.toMatch(/DEV-60/)
+  expect(far).toMatch(/● your turn\s*\n\s+Sub-issues 10\s+DEV-64 Step 5/) // the window's top line says its group (review 2)
   expect(far).toContain("a reply from the agent")
 })
 

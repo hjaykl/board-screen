@@ -20,6 +20,7 @@ import {
   paneExists,
   resume,
   spawn,
+  transcriptAt,
   typeInto,
 } from "../agents"
 import { pinnedLink } from "../checkout"
@@ -128,6 +129,9 @@ export type RunnerDeps = {
   prompts: (row: AgentRow) => Prompt[] | null
   /** Resurrects an agent (DEV-96): a new tab running a resume line. */
   resume: typeof resume
+  /** When an agent's transcript was last written (ms), null when it can't be found: whether a long
+   *  turn is still making progress (DEV-15691). */
+  transcriptAt: (row: AgentRow) => number | null
   /** Opens a new agent's tab, a worker's or a reviewer's. */
   spawn: typeof spawn
   /** Types a line into an open pane: false when it's gone. */
@@ -152,6 +156,7 @@ export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({
   prompts: readPrompts,
   resume,
   spawn,
+  transcriptAt,
   typeInto,
   waits: WAITS,
   ...deps, // last, whatever its name: these win

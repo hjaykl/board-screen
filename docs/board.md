@@ -430,7 +430,7 @@ The keeper doesn't count: it isn't an issue's agent, and runs one short turn at 
 
 ### `working.limit=<minutes>`
 
-How long an agent's turn may run before it counts as stuck (default 60).
+How long an agent's turn may run before it counts as stuck (default 60), once it has also gone quiet for 20 minutes ([Stuck agents](agents.md#stuck-agents)).
 
 ### `test=<command>`
 

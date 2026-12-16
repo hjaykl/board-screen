@@ -4,7 +4,11 @@ import {
   expect,
   test,
 } from "bun:test"
-import { mkdtempSync } from "node:fs"
+import {
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AgentRow } from "../src/agents"
@@ -42,6 +46,7 @@ const facts = (o: Partial<StuckFacts> = {}): StuckFacts => ({
   asked: null,
   limit: 60,
   now: t,
+  progressAt: null,
   ...o,
 })
 
@@ -59,6 +64,28 @@ test("working: a turn open longer than the project's limit, the agent still at i
   expect(stuckNow(facts({ state: "working", turnAt: ago(MIN) }))).toBeNull()
   // in review too: the worker answering Jacob's notes
   expect(stuckNow(facts({ status: "review", state: "working", turnAt: ago(61 * MIN) }))).toEqual({ kind: "working" })
+})
+
+test("working: a long turn still making progress isn't stuck; only one gone quiet for 20 min is (DEV-15691)", () => {
+  const long = { state: "working", turnAt: ago(75 * MIN) }
+  // progress 5 min ago (its transcript written, a test run): long and active, not stuck
+  expect(stuckNow(facts({ ...long, progressAt: t - 5 * MIN }))).toBeNull()
+  expect(stuckNow(facts({ ...long, progressAt: t }))).toBeNull()
+  // quiet for over 20 min, or no progress to be seen: long and quiet, stuck
+  expect(stuckNow(facts({ ...long, progressAt: t - 21 * MIN }))).toEqual({ kind: "working" })
+  expect(stuckNow(facts({ ...long, progressAt: null }))).toEqual({ kind: "working" })
+  // the limit stays the floor: a short turn gone quiet isn't stuck
+  expect(stuckNow(facts({ state: "working", turnAt: ago(30 * MIN), progressAt: t - 25 * MIN }))).toBeNull()
+  // a short question inside a long, busy turn: neither
+  expect(stuckNow(facts({ state: "blocked", since: ago(MIN), turnAt: ago(75 * MIN), progressAt: t - MIN }))).toBeNull()
+  // active again: a working mark is cleared
+  const had = { kind: "working", msg: null }
+  expect(stuckLabels(had, stuckNow(facts({ ...long, progressAt: t - 21 * MIN })), at)).toBeNull()
+  expect(stuckLabels(had, stuckNow(facts({ ...long, progressAt: t - MIN })), at)?.unset).toContain("stuck")
+  // the other kinds don't ask for progress
+  expect(stuckNow(facts({ state: "blocked", since: ago(6 * MIN), progressAt: t }))).toEqual({ kind: "blocked" })
+  expect(stuckNow(facts({ waitingYou: true, asked: "no", waitingAt: ago(31 * MIN), progressAt: t }))).toEqual({ kind: "stopped" })
+  expect(stuckNow(facts({ state: "gone", goneSince: t - 3 * MIN, progressAt: t }))).toEqual({ kind: "gone" })
 })
 
 test("the working limit is the project's working.limit in minutes, else 60", () => {
@@ -175,8 +202,8 @@ test("a stuck issue is a Needs-you row, from when it got stuck; not once done", 
 type Row = { state: string; since?: string; msg?: string }
 /** A runner over `store` whose looks list `rows` (changed between looks through the map it returns):
  *  stuck(now) is one look, which judges them. */
-function runnerOn(store: FakeStore, rows: Record<string, Row>) {
-  const r = new Runner(store, { profiles: {}, reviewer: "x", repos: {}, cwd: tmpdir() }, mkdtempSync(join(tmpdir(), "stuck-state-")))
+function runnerOn(store: FakeStore, rows: Record<string, Row>, o: { state?: string; transcriptAt?: (row: AgentRow) => number | null } = {}) {
+  const r = new Runner(store, { profiles: {}, reviewer: "x", repos: {}, cwd: tmpdir() }, o.state ?? mkdtempSync(join(tmpdir(), "stuck-state-")), undefined, { transcriptAt: o.transcriptAt ?? (() => null) })
   const listed = new Map<string, AgentRow>(Object.entries(rows).map(([b, row]) => [b, { block_id: b, session_id: "s", agent: "claude", ...row }]))
   return { rows: listed, stuck: (now?: number) => r.look([...listed.values()], now) }
 }
@@ -256,4 +283,52 @@ test("a tab-gone mark survives a runner restart: kept, with its stuck.at, though
   r.rows.set("block:gone", { block_id: "block:gone", session_id: "s", agent: "claude", state: "idle" })
   await r.stuck()
   expect(store.labels("1").stuck).toBeUndefined()
+})
+
+test("the runner asks a long turn for progress: its transcript written, or its branch's tests queued or running (DEV-15691)", async () => {
+  const long = new Date(Date.now() - 75 * MIN).toISOString()
+  const store = new FakeStore([
+    task("1", { status: "progress", "rex.block": "block:a", "turn.at": long }), // its transcript written just now
+    task("2", { status: "progress", "rex.block": "block:b", "turn.at": long }), // its tests running
+    task("3", { status: "progress", "rex.block": "block:c", "turn.at": long }), // its tests queued
+    task("4", { status: "progress", "rex.block": "block:d", "turn.at": long }), // quiet
+    task("5", { status: "progress", "rex.block": "block:e", "turn.at": long }), // a dead run's slot
+  ])
+  const state = mkdtempSync(join(tmpdir(), "stuck-state-"))
+  const slots = join(state, "test-slots")
+  mkdirSync(slots)
+  const branch = (id: string) => store.branchOf(id)
+  writeFileSync(join(slots, "held-x.json"), JSON.stringify({ pid: process.pid, label: branch("2"), since: Date.now() }))
+  writeFileSync(join(slots, "wait-y.json"), JSON.stringify({ pid: process.pid, label: branch("3") }))
+  writeFileSync(join(slots, "held-z.json"), JSON.stringify({ pid: 2 ** 22 + 1, label: branch("5"), since: Date.now() }))
+  let written: Record<string, number> = { "block:a": Date.now() - MIN, "block:d": Date.now() - 30 * MIN }
+  const asked: string[] = []
+  const r = runnerOn(
+    store,
+    Object.fromEntries(["a", "b", "c", "d", "e"].map((x) => [`block:${x}`, { state: "working" }])),
+    {
+      state,
+      transcriptAt: (row) => {
+        asked.push(row.block_id)
+        return written[row.block_id] ?? null
+      },
+    },
+  )
+  await r.stuck()
+  expect(stuckLabel(store)).toEqual([null, null, null, "working", "working"])
+  // the tests running or queued answer for 2 and 3 without reading their transcripts
+  expect(asked.sort()).toEqual(["block:a", "block:d", "block:e"])
+  // DEV-4 shows progress again: its mark clears; DEV-1 goes quiet: marked
+  written = { "block:a": Date.now() - 25 * MIN, "block:d": Date.now() }
+  await r.stuck()
+  expect(stuckLabel(store)).toEqual(["working", null, null, null, "working"])
+})
+
+test("a short turn isn't asked for progress", async () => {
+  const store = new FakeStore([task("1", { status: "progress", "rex.block": "block:a", "turn.at": new Date(Date.now() - 10 * MIN).toISOString() })])
+  const asked: string[] = []
+  const r = runnerOn(store, { "block:a": { state: "working" } }, { transcriptAt: (row) => (asked.push(row.block_id), null) })
+  await r.stuck()
+  expect(asked).toEqual([])
+  expect(stuckLabel(store)).toEqual([null])
 })

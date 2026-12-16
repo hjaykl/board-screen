@@ -94,6 +94,23 @@ function live<T extends { pid: number }>(dir: string, kind: "held" | "wait", isA
   return out
 }
 
+/** Who holds a slot or waits for one (their labels: a branch, or `landing`), read without the lock
+ *  and without removing anything: the runner asks on every look whether an agent's tests are running
+ *  (DEV-15691), and a run that has died doesn't count. */
+export function inUse(dir: string, isAlive: (pid: number) => boolean = alive): string[] {
+  let names: string[]
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return [] // no run has queued yet
+  }
+  return names
+    .filter((n) => n.startsWith("held-") || n.startsWith("wait-"))
+    .map((n) => read<Holder>(join(dir, n)))
+    .filter((v): v is Holder => !!v && isAlive(v.pid))
+    .map((v) => v.label)
+}
+
 let seq = 0
 /** A waiter's id: landings (`first`) sort before everyone else, then by when they came. */
 const ticket = (first: boolean, now: number, pid: number) => `${first ? 0 : 1}-${String(now).padStart(15, "0")}-${pid}-${seq++}`

@@ -14,6 +14,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs"
 import {
@@ -227,6 +228,17 @@ export function sessionFile(row: AgentRow): string | null {
     }
   }
   return null
+}
+
+/** When its transcript was last written (ms), null when it can't be found: an agent that writes it
+ *  is making progress, however long its turn (DEV-15691, src/stuck.ts). */
+export function transcriptAt(row: AgentRow): number | null {
+  const f = sessionFile(row)
+  try {
+    return f ? statSync(f).mtimeMs : null
+  } catch {
+    return null
+  }
 }
 
 const short = (s: string, n = 70) => (s.length > n ? s.slice(0, n - 1) + "…" : s)

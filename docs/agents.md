@@ -327,7 +327,7 @@ keeps the reason on the issue (`stuck`, `stuck.at`), so it survives restarts:
 
 | Reason | When | Needs-you row · card |
 | --- | --- | --- |
-| `working` | its turn has run longer than the project's `working.limit` (default 60 min); a turn the runner opened on seeing the agent already at work counts from when Rex saw it start, which can be before the runner looked (after a restart) | `working 75 min` · `⚠ working 75m` (narrow: `⚠ working`) |
+| `working` | its turn has run longer than the project's `working.limit` (default 60 min) and has gone quiet: no progress for 20 min (below); a turn the runner opened on seeing the agent already at work counts from when Rex saw it start, which can be before the runner looked (after a restart) | `working 75 min` · `⚠ working 75m` (narrow: `⚠ working`) |
 | `blocked` | it has waited at a prompt in its tab (Rex's blocked state) for over 5 min | `waits in its tab: trust this folder` · `⚠ trust this folder` |
 | `stopped` | In Progress, its turn ended over 30 min ago without `issue ready` and without asking anything | `stopped without handing off` · `⚠ no hand-off` |
 | `gone` | In Progress and its tab has been gone for over 2 min | `tab gone · write to resurrect · A re-assign` · `✕ tab gone` |
@@ -336,6 +336,15 @@ Each is a Needs-you row on Home (`enter` opens the thread), and the reason is th
 clears when the agent moves on: its turn ends, Jacob writes to it (a new turn), it's answered in
 its tab, it's resurrected, it hands off, or the issue leaves In Progress. A turn that ended before
 the runner kept `asked` isn't judged `stopped`. The rules are `src/stuck.ts` (`test/stuck.test.ts`).
+
+A long turn isn't stuck while it is still getting somewhere (DEV-15691): a big refactor, or work
+that runs the tests twice a commit, passes an hour as a matter of course. Past the limit the runner
+asks for progress: its transcript written (the Claude or pi session in its `resume` label), or a
+test run for its branch queued or running in a test slot ([config.md](config.md#test-slots)), whose
+label is the branch. The slots cover a long test run, during which the transcript is still. Both
+are a file's time or a small folder read; a new commit isn't asked for, since it costs a git process
+an issue a look and making one writes the transcript anyway. A `working` mark clears once progress
+shows again.
 
 ## The project keeper
 

@@ -1,11 +1,16 @@
 // Stuck agents come to Jacob (DEV-624): an agent that stops making progress reaches Needs you on its
 // own, with the reason, instead of him noticing by looking. The runner decides it on every look, so
 // it happens with the screen closed, and keeps it on the issue (labels stuck=<kind>, stuck.at, and
-// stuck.msg for a question in its tab), so it survives restarts; it clears when the agent moves on.
+// stuck.msg for a question in its tab), so it survives restarts; it clears when the agent moves on,
+// or, for a long turn gone quiet, when it shows progress again.
 //
 // What counts as stuck:
 //   working  its turn has been open longer than the project's limit (its root's label
-//            working.limit, in minutes; default 60), the agent still at it
+//            working.limit, in minutes; default 60), the agent still at it, and it has gone quiet:
+//            no progress for QUIET_AFTER (DEV-15691). A long turn that is still getting somewhere
+//            (a big refactor, the tests run twice a commit) isn't stuck, and a mark that cried wolf
+//            taught Jacob to ignore it. Progress is its transcript being written, or a test run for
+//            its branch queued or running (src/runner/stuck.ts gathers them)
 //   blocked  it has waited at a prompt in its tab (Rex's blocked state) for over 5 minutes
 //   stopped  In Progress, its turn ended over 30 minutes ago without `issue ready` and without asking
 //            Jacob anything (label asked=no, written when the turn ended)
@@ -31,6 +36,8 @@ const MIN = 60_000
 export const WORKING_LIMIT = 60 // minutes
 export const BLOCKED_AFTER = 5 * MIN
 export const STOPPED_AFTER = 30 * MIN
+/** A long turn with no progress this long has gone quiet (DEV-15691). */
+export const QUIET_AFTER = 20 * MIN
 /** A pane missing this long is gone: not a blip while Rex restarts or lists. */
 export const GONE_AFTER = 2 * MIN
 
@@ -68,6 +75,9 @@ export type StuckFacts = {
   asked: string | null
   /** The project's working limit, in minutes. */
   limit: number
+  /** When its agent last showed progress (ms): its transcript last written, or now while a test run
+   *  for its branch is queued or running; null when none shows (DEV-15691). */
+  progressAt: number | null
   now: number
 }
 
@@ -76,14 +86,18 @@ const older = (iso: string | null | undefined, ms: number, now: number) => {
   return !Number.isNaN(t) && now - t > ms
 }
 
+/** Whether it has shown no progress for QUIET_AFTER. */
+const quiet = (f: StuckFacts) => f.progressAt === null || f.now - f.progressAt > QUIET_AFTER
+
 /** Whether, and why, an issue's agent is stuck now. The rules in order: a pane gone, a question
- *  waiting in its tab, a turn running too long, a turn that ended with nothing for Jacob. */
+ *  waiting in its tab, a turn running too long and gone quiet, a turn that ended with nothing for
+ *  Jacob. */
 export function stuckNow(f: StuckFacts): { kind: StuckKind; msg?: string } | null {
   if (f.status === "done" || f.status === "canceled" || f.status === "backlog") return null
   if (!f.block || f.starting) return null
   if (f.state === "gone") return f.status === "progress" && f.goneSince !== null && f.now - f.goneSince > GONE_AFTER ? { kind: "gone" } : null
   if (f.state === "blocked" && older(f.since, BLOCKED_AFTER, f.now)) return { kind: "blocked", ...(f.msg ? { msg: f.msg } : {}) }
-  if (f.turnAt && (f.state === "working" || f.state === "blocked") && older(f.turnAt, f.limit * MIN, f.now)) return { kind: "working" }
+  if (f.turnAt && (f.state === "working" || f.state === "blocked") && older(f.turnAt, f.limit * MIN, f.now) && quiet(f)) return { kind: "working" }
   if (f.status === "progress" && !f.turnAt && f.state !== "working" && f.waitingYou && f.asked === "no" && older(f.waitingAt, STOPPED_AFTER, f.now)) return { kind: "stopped" }
   return null
 }

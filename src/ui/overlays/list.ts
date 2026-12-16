@@ -4,11 +4,13 @@ import type {
   ActionsOf,
   KeyEvent,
 } from "../keys"
+import { log } from "./log"
 import { milestone } from "./milestone"
 import type { Given } from "./overlay"
 
 /** In name order. */
 export const OVERLAYS = [
+  log,
   milestone,
 ] as const
 

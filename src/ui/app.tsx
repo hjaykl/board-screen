@@ -119,10 +119,6 @@ import {
 import { FinishTodo } from "./overlays/finish"
 import { LinearImport } from "./overlays/linear"
 import {
-  LOG_FIELD,
-  LogField,
-} from "./overlays/log"
-import {
   overlayActions,
   overlayOf,
 } from "./overlays/list"
@@ -711,6 +707,9 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   }
   // What an overlay is drawn with and acts on, and the one that is open.
   const given: Given = {
+    editField,
+    logField,
+    logger,
     mpick,
     projects,
     setMode,
@@ -846,8 +845,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     },
     // the overlays
     closeNew: () => setMode("normal"),
-    logEditor: () => void editField(logField),
-    closeLog: () => setMode("normal"),
     closeTodo: () => setMode("normal"),
     closeLinear: importer.cancel,
     closeFinish: todos.cancelFinish,
@@ -918,7 +915,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     if (mode === "insert") (field.current?.focus(), msg.sync())
     overlay?.focus?.(given)
     if (mode === "new") newField.current?.focus()
-    if (mode === "log") logField.current?.focus()
     if (mode === "todo") todos.newField.current?.focus()
     if (mode === "linear") importer.field.current?.focus()
     if (mode === "finish") todos.finishField.current?.focus()
@@ -1006,7 +1002,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // stays whole while they change it.
   const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, filt.values(filt.field).length) : (overlay?.boardLines?.(given) ?? 0)
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
-  const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" || mode === "linear" ? NEW_ISSUE : mode === "log" ? LOG_FIELD : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : (overlay?.homeLines?.(given) ?? 0)
+  const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" || mode === "linear" ? NEW_ISSUE : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : (overlay?.homeLines?.(given) ?? 0)
   const bodyH = height - 1 - footerH - (head ? projectHeadLines(headRows) : 0) - (row ? 1 : 0) - overlayH
   // An issue's milestone as its thread's header shows it (DEV-13974): its name, or its slug marked
   // unknown when its project doesn't define it; a sub-issue's comes from its parent.
@@ -1096,7 +1092,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
         {mode === "new" ? (
           <NewIssue field={newField} team={(selected?.team ?? config.teams[0]!).key} project={boardProject} parent={subOf ? (byId.get(subOf) ?? null) : null} onSubmit={() => void createIssue()} />
         ) : null}
-        {mode === "log" ? <LogField field={logField} project={logger.project} onSubmit={() => void logger.submit()} /> : null}
         {mode === "todo" ? (
           <NewTodo field={todos.newField} team={todos.place().team.key} project={todos.place().project} from={todos.place().from?.key ?? null} onSubmit={() => void todos.create()} />
         ) : null}

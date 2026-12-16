@@ -190,16 +190,6 @@ export const KEYS = [
     ],
   },
   {
-    // n: an entry in today's log (DEV-133). Enter posts it, shift+enter is a new line.
-    map: "log",
-    rows: [
-      { id: "log.post", label: "enter", does: "log it", hint: "enter logs it" },
-      { id: "log.kind", label: "/meeting", does: "a first word /meeting, /decision or /done says its kind", hint: "/meeting /decision /done first" },
-      { id: "log.editor", label: "ctrl+g", does: "write it in $EDITOR", hint: "ctrl+g editor", keys: { "ctrl+g": "logEditor" } },
-      { id: "log.cancel", label: "esc", does: "cancel", hint: "esc cancel", keys: { escape: "closeLog" } },
-    ],
-  },
-  {
     map: "todo",
     rows: [
       { id: "todo.create", label: "enter", does: "make it", hint: "enter makes it" },
@@ -381,7 +371,6 @@ const LINES: Record<Line, Hints> = {
   insert: ["send", "history", "mention", "command", "editor", "stop"],
   changes: [{ say: "write what to change" }, "send", "editor", "stop"],
   new: ["new.create", "new.cancel"],
-  log: ["log.post", "log.kind", "log.editor", "log.cancel"],
   todo: [{ say: "end with due 2026-12-20, today or tomorrow for a date" }, "todo.create", "todo.cancel"],
   finish: [{ say: "a note, if you like" }, "finish.done", "finish.cancel"],
   linear: [{ say: "paste a link, or type ENG-482" }, "linear.import", "linear.cancel"],
@@ -426,7 +415,7 @@ export function hints(view: View, mode: Mode, split: boolean, focusThread: boole
   if (mode === "insert") return hintLine(changes ? "changes" : "insert")
   const overlay = overlayOf(mode)
   if (overlay) return hintLine(overlay.mode)
-  if (mode === "new" || mode === "log" || mode === "pick" || mode === "blockers" || mode === "search" || mode === "filter" || mode === "todo" || mode === "finish" || mode === "linear") return hintLine(mode)
+  if (mode === "new" || mode === "pick" || mode === "blockers" || mode === "search" || mode === "filter" || mode === "todo" || mode === "finish" || mode === "linear") return hintLine(mode)
   if (view.kind === "home") return hintLine(todo ? "home.todo" : "home")
   if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)

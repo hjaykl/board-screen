@@ -4,6 +4,7 @@
 //
 // keys.ts loads these files, so none of them may import it except for its types.
 
+import type { TextareaRenderable } from "@opentui/core"
 import type { Project } from "../../model"
 import type {
   ActionsOf,
@@ -11,11 +12,17 @@ import type {
   KeyEvent,
   Row,
 } from "../keys"
+import type { useLog } from "../use-log"
 import type { useMilestonePick } from "../use-milestone"
 
 /** What the App gives every overlay: where Jacob is, and the state each one's hook (src/ui/use-*.ts)
  *  holds, as of this render. One a line, in name order. */
 export type Given = {
+  /** Writes what a field holds in $EDITOR and puts it back. */
+  editField: (field: React.RefObject<TextareaRenderable | null>) => Promise<void>
+  /** n's, which its hook reads. */
+  logField: React.RefObject<TextareaRenderable | null>
+  logger: ReturnType<typeof useLog>
   mpick: ReturnType<typeof useMilestonePick>
   projects: Project[]
   setMode: (mode: "normal") => void

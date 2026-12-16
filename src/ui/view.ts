@@ -24,7 +24,6 @@ export type Mode =
   | "help"
   | "insert"
   | "linear"
-  | "log"
   | "new"
   | "pick"
   | "search"

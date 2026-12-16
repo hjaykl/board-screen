@@ -337,7 +337,7 @@ Rows are grouped by who has the PR, as Home groups issues, so the first group is
 
 | Group | Holds | Its row's mark |
 | --- | --- | --- |
-| Yours | an issue's own PR (the runner's: first in its `pr` label, while `pr.state` is set) while a draft (his to mark ready), closed without merging while the issue is in review (nothing moves until he says), or while the issue waits on him (teammates' feedback with the worker's view) | `● draft`, `● closed`, `● feedback` |
+| Yours | an issue's own PR (the runner's: first in its `pr` label, while `pr.state` is set) while a draft (his to mark ready), closed without merging while the issue is in review (nothing moves until he says), or while the issue waits on him, teammates' feedback with the worker's view among it (`pr.feedback`, DEV-12718) | `● draft`, `● closed`, `● feedback` |
 | With the worker | an issue's own PR, its issue back in progress (checks failed, conflicts, feedback he sent on) | `⠹ claude` while it works, else `◇ claude`, as its card |
 | With the team | an issue's own PR once ready, and any PR an issue only links (the rest of `pr`, and `pr.ref`: a teammate's, DEV-12726) | by GitHub, below |
 | Not from the board | an open PR no issue's `pr` or `pr.ref` names (Renovate, a teammate's) | by GitHub, below |

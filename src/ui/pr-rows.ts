@@ -11,6 +11,7 @@ import type {
 import {
   ago,
   type Issue,
+  prFeedback,
 } from "../model"
 
 /** Who has a PR. Yours: a draft of the board's (his to mark ready), one closed without merging, or
@@ -59,7 +60,8 @@ export function groupOf(pr: Pr, issue: Issue | null): Group {
   if (!ownPr(issue, pr.number)) return "team"
   if (issue.status === "progress" || issue.status === "todo") return "worker"
   if (pr.draft || pr.state === "closed") return "yours"
-  if (issue.waitingYou) return "yours"
+  // Teammates' feedback with its worker's view, waiting for his go (DEV-12718), is his.
+  if (issue.waitingYou || prFeedback(issue)) return "yours"
   return "team"
 }
 

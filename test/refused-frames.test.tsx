@@ -24,7 +24,17 @@ import {
   task,
 } from "./fakes"
 
-const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", keeper: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null }, testSlots: 3 }
+const config: Config = {
+  cwd: "/tmp",
+  defaultProfile: "claude",
+  keeper: "claude",
+  log: { channel: "log", export: null },
+  profiles: { claude: { agent: "claude" } },
+  repos: {},
+  reviewer: "claude",
+  teams: [{ channel: "dev", key: "DEV", name: "Dev" }],
+  testSlots: 3,
+}
 
 /** A screen over a board that refuses new issues and replies, until told to take them. DEV-3 is in
  *  progress with an agent (its pane listed when `running`), DEV-4 in Jacob's review. */

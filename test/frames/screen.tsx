@@ -15,7 +15,17 @@ import {
   task,
 } from "../fakes"
 
-export const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", keeper: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null }, testSlots: 3 }
+export const config: Config = {
+  cwd: "/tmp",
+  defaultProfile: "claude",
+  keeper: "claude",
+  log: { channel: "log", export: null },
+  profiles: { claude: { agent: "claude" } },
+  repos: {},
+  reviewer: "claude",
+  teams: [{ channel: "dev", key: "DEV", name: "Dev" }],
+  testSlots: 3,
+}
 
 export const HOUR = 3600e3
 export const ago = (ms: number) => new Date(Date.now() - ms).toISOString()

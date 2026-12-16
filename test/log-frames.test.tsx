@@ -15,7 +15,17 @@ import {
   task,
 } from "./fakes"
 
-const config: Config = { teams: [{ channel: "dev", key: "DEV", name: "Dev" }], profiles: { claude: { agent: "claude" } }, defaultProfile: "claude", reviewer: "claude", keeper: "claude", repos: {}, cwd: "/tmp", log: { channel: "log", export: null }, testSlots: 3 }
+const config: Config = {
+  cwd: "/tmp",
+  defaultProfile: "claude",
+  keeper: "claude",
+  log: { channel: "log", export: null },
+  profiles: { claude: { agent: "claude" } },
+  repos: {},
+  reviewer: "claude",
+  teams: [{ channel: "dev", key: "DEV", name: "Dev" }],
+  testSlots: 3,
+}
 
 function filled() {
   const store = new FakeStore([project("1", "screen", {}, { text: "Board screen\nThe TUI" }), task("2", { project: "screen", status: "todo" }, { text: "Write the README" }), task("3", { parent: "2", status: "todo" }, { text: "A sub-issue" })], { nextId: 10 })

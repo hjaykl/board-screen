@@ -132,7 +132,16 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
   const key = `review:${block}:${at}`.slice(0, 200)
   const now = new Date().toISOString()
   const rebase = c.store.labelOf(issue.id, REVIEW_REBASE) !== null // a rebase review (DEV-14231)
-  const toYou = () => c.label(issue.id, yourReview(now), [REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_REBASE, REVIEW_SKIP, ...APPROVED_LABELS])
+  const toYou = () => c.label(issue.id, yourReview(now), [
+    REVIEW_ASKED,
+    REVIEW_AT,
+    REVIEW_BLOCK,
+    REVIEW_DUE,
+    REVIEW_FIX,
+    REVIEW_REBASE,
+    REVIEW_SKIP,
+    ...APPROVED_LABELS,
+  ])
   try {
     await c.reply(issue.id, verdictText(v, round, rounds, to, number, rebase), { [AUTHOR]: reviewer, [KIND]: KINDS.review, [VERDICT]: v.verdict, [ROUND]: String(round), [NUMBER]: String(number), [TO]: to, ...(rebase ? { [SCOPE]: "rebase" } : {}) }, key)
   } catch (err) {
@@ -168,7 +177,12 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
     }
   }
   if (to === "you" && v.verdict === "approve" && !asked) {
-    await c.label(issue.id, {}, [REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX, REVIEW_REBASE])
+    await c.label(issue.id, {}, [
+      REVIEW_AT,
+      REVIEW_BLOCK,
+      REVIEW_FIX,
+      REVIEW_REBASE,
+    ])
     await close()
     return onward(c, issue, "agent")
   }
@@ -176,7 +190,15 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
     await toYou()
     return close()
   }
-  await c.label(issue.id, { [STATUS]: "progress", [REVIEW_FIX]: "1", [TURN]: now }, [REVIEW, REVIEW_BLOCK, REVIEW_AT, REVIEW_DUE, REVIEW_REBASE, ...UNDELIVERED_LABELS, ...WAITING_LABELS])
+  await c.label(issue.id, { [STATUS]: "progress", [REVIEW_FIX]: "1", [TURN]: now }, [
+    REVIEW,
+    REVIEW_AT,
+    REVIEW_BLOCK,
+    REVIEW_DUE,
+    REVIEW_REBASE,
+    ...UNDELIVERED_LABELS,
+    ...WAITING_LABELS,
+  ])
   await close()
   try {
     await toAgent(c, worker!, findingsForWorker(reviewer, round, rounds, v.findings, ISSUE_CLI, c.privateFor(issue)))
@@ -188,7 +210,23 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
     // What success keeps and his review takes off (R's, his standing approval) is kept for that.
     const mark = marked(err, "findings", now)
     const keep = mark[UNDELIVERED] === "unpasted" ? {} : kept((k) => c.store.labelOf(issue.id, k))
-    await c.label(issue.id, { ...yourReview(now), ...mark, ...keep }, [TURN, REVIEW_BLOCK, REVIEW_AT, REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...APPROVED_LABELS])
+    await c.label(
+      issue.id,
+      {
+        ...yourReview(now),
+        ...mark,
+        ...keep,
+      },
+      [
+        REVIEW_ASKED,
+        REVIEW_AT,
+        REVIEW_BLOCK,
+        REVIEW_DUE,
+        REVIEW_FIX,
+        TURN,
+        ...APPROVED_LABELS,
+      ],
+    )
     watchLate(c, issue, err, mark)
   }
 }
@@ -231,8 +269,17 @@ export const hasRoom = (c: Ctx, issue: Issue) => reviewRoom(c.store.issues(), is
  *  its thread and card say so. A review that waits already keeps its place. */
 export async function waitForRoom(c: Ctx, issue: Issue, kind: Waiting) {
   const at = c.store.labelOf(issue.id, REVIEW_DUE) ?? new Date().toISOString()
-  const set = { [REVIEW]: "agent", [REVIEW_DUE]: at, [STATUS]: "review", ...(kind === "asked" ? { [REVIEW_ASKED]: "1" } : {}) }
-  const unset = [...WAITING_LABELS, ...(kind === "fix" ? [] : [REVIEW_FIX]), ...(kind === "first" ? [REVIEW_ASKED] : [])]
+  const set = {
+    [REVIEW]: "agent",
+    [REVIEW_DUE]: at,
+    [STATUS]: "review",
+    ...(kind === "asked" ? { [REVIEW_ASKED]: "1" } : {}),
+  }
+  const unset = [
+    ...(kind === "first" ? [REVIEW_ASKED] : []),
+    ...(kind === "fix" ? [] : [REVIEW_FIX]),
+    ...WAITING_LABELS,
+  ]
   await c.label(issue.id, set, unset)
   const g = startFacts(c).group(issue)
   const max = maxAgents(c.store.projectLabel(g, AGENTS))
@@ -329,7 +376,34 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
     await c.deps.closeTab(r.block_id, r.session_id).catch((e) => c.fail(`couldn't close the reviewer tab just opened for ${issue.key}: ${(e as Error).message}`))
     return c.log(`${issue.key} moved on while its reviewer started: its tab closed`)
   }
-  await c.attach(issue, r, { [REVIEW]: "agent", [REVIEW_BLOCK]: r.block_id, [REVIEW_AT]: at, [REVIEW_ROUND]: String(round), [REVIEWER]: name, [STATUS]: "review", [BRANCH]: wt.branch, ...(asked ? { [REVIEW_ASKED]: "1" } : {}), ...(head ? { [REVIEW_HEAD]: head } : {}), ...(rebase ? { [REVIEW_REBASE]: "1" } : {}), ...tests.set }, [...tests.unset, ...WAITING_LABELS, REVIEW_FIX, REVIEW_DUE, REVIEW_SKIP, ...UNDELIVERED_LABELS, ...(asked ? APPROVED_LABELS : [REVIEW_ASKED]), ...(head ? [] : [REVIEW_HEAD]), ...(rebase ? [] : [REVIEW_REBASE])])
+  await c.attach(
+    issue,
+    r,
+    {
+      [BRANCH]: wt.branch,
+      [REVIEW]: "agent",
+      [REVIEW_AT]: at,
+      [REVIEW_BLOCK]: r.block_id,
+      [REVIEW_ROUND]: String(round),
+      [REVIEWER]: name,
+      [STATUS]: "review",
+      ...(asked ? { [REVIEW_ASKED]: "1" } : {}),
+      ...(head ? { [REVIEW_HEAD]: head } : {}),
+      ...(rebase ? { [REVIEW_REBASE]: "1" } : {}),
+      ...tests.set,
+    },
+    [
+      REVIEW_DUE,
+      REVIEW_FIX,
+      REVIEW_SKIP,
+      ...(asked ? APPROVED_LABELS : [REVIEW_ASKED]),
+      ...(head ? [] : [REVIEW_HEAD]),
+      ...(rebase ? [] : [REVIEW_REBASE]),
+      ...tests.unset,
+      ...UNDELIVERED_LABELS,
+      ...WAITING_LABELS,
+    ],
+  )
   c.log(`started ${name} reviewing ${issue.key} (review ${round}${rebase ? ", a rebase review" : ""})`)
 }
 
@@ -342,7 +416,12 @@ export async function reviewerDidntStart(c: Ctx, issue: Issue, err: unknown) {
   // review=agent (a review that waited for room, DEV-13287) would keep it out of his review: x and
   // a worker's own turn treat it as the reviewer's.
   const his: Record<string, string> = c.store.labelOf(issue.id, REVIEW) === "agent" ? { [REVIEW]: "you" } : {}
-  await c.label(issue.id, { ...waitsForYou(), ...his }, [REVIEW_FIX, REVIEW_DUE, REVIEW_SKIP, ...APPROVED_LABELS])
+  await c.label(issue.id, { ...waitsForYou(), ...his }, [
+    REVIEW_DUE,
+    REVIEW_FIX,
+    REVIEW_SKIP,
+    ...APPROVED_LABELS,
+  ])
 }
 
 /** Past stage `from` (null: just handed off), to the project's next stage that's on: the reviewer,
@@ -359,7 +438,14 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null, skipped =
   const to = stageAfter(stands ? "you" : from, s)
   if (skipped && to === "land") await c.label(issue.id, { [REVIEW_SKIP]: "identical" })
   if (to === "agent") return (hasRoom(c, issue) ? review(c, issue, 1, c.repoOf(issue)) : waitForRoom(c, issue, "first")).catch((err) => reviewerDidntStart(c, issue, err))
-  if (to === "you") return c.label(issue.id, yourReview(), [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, REVIEW_SKIP, ...APPROVED_LABELS])
+  if (to === "you")
+    return c.label(issue.id, yourReview(), [
+      REVIEW_ASKED,
+      REVIEW_DUE,
+      REVIEW_FIX,
+      REVIEW_SKIP,
+      ...APPROVED_LABELS,
+    ])
   const why = skipped ? `Rebase only, identical patches, so no review: ${stands ? "your approval stands" : "the reviewer approved, and your review is off"}` : stands ? "The reviewer passed the fix, and your approval stands" : from === "agent" ? "The reviewer approved, and your review is off for this project" : s.you ? "" : "Review is off for this project"
   const by: Approver = stands ? { stands } : from === "agent" ? "agent" : "none"
   if (s.prs) return toPr(c, issue, why, by)
@@ -367,6 +453,11 @@ export async function onward(c: Ctx, issue: Issue, from: Stage | null, skipped =
   // one it handed off in), it waits for that turn to end (finished, landWaiting).
   const block = c.blockOf(issue)
   if (block && c.rows.has(block) && c.store.labelOf(issue.id, TURN) !== null)
-    return c.label(issue.id, { [REVIEW]: "handoff", [REVIEW_BY]: typeof by === "object" ? "jacob" : by, [STATUS]: "review" }, [REVIEW_FIX, REVIEW_ASKED, REVIEW_DUE, ...WAITING_LABELS])
+    return c.label(issue.id, { [REVIEW]: "handoff", [REVIEW_BY]: typeof by === "object" ? "jacob" : by, [STATUS]: "review" }, [
+      REVIEW_ASKED,
+      REVIEW_DUE,
+      REVIEW_FIX,
+      ...WAITING_LABELS,
+    ])
   return startLanding(c, issue, c.repoOf(issue), by)
 }

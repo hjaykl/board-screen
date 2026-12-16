@@ -406,10 +406,10 @@ export const AFTER_DONE = [
 export const APPROVED_LABELS = [
   APPROVED,
   APPROVED_AT,
-  APPROVED_FAILS,
-  APPROVED_DROP,
-  APPROVED_HEAD,
   APPROVED_BASE,
+  APPROVED_DROP,
+  APPROVED_FAILS,
+  APPROVED_HEAD,
 ] as const
 /** The question about Linear open for Jacob: gone once answered or withdrawn. */
 export const LINEAR_ASK_LABELS = [

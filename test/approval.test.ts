@@ -441,7 +441,7 @@ test("with pull requests turned on meanwhile, the passed fix goes to its pull re
   expect(b.labels).toMatchObject({ status: "review", review: "pr", "review.by": "jacob" })
   expect(b.labels["pr.text"]).toBeDefined()
   expect(b.labels.waiting).toBeUndefined()
-  expect(b.approvals()).toEqual(["approved", "approved.at", "approved.fails", "approved.head", "approved.base"])
+  expect(b.approvals()).toEqual(["approved", "approved.at", "approved.base", "approved.fails", "approved.head"])
   expect(b.sent.at(-1)).toContain("write the pull request's description")
 }, GIT_TIMEOUT)
 

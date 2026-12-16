@@ -138,7 +138,9 @@ which is Jacob's to run unless his brief says yours.
    --status backlog --body -`. **Backlog only.** Include one tiny, safe one for a trial run (a doc
    fix, a missing test), and say it's that one. Each body says what and why, in plain words: no
    secrets, and at work no work code quoted beyond what the issue needs. If the project doesn't exist
-   yet, put the issues' titles and bodies in your hand-off instead.
+   yet, put the issues' titles and bodies in your hand-off instead. So too if you are yourself a board
+   issue's agent (Jacob started you from the board): there `issue new` files in your own issue's project
+   and takes no `--project` or `--repo` (`issue: no option --project`), wherever you run it.
 9. **The trial**, with Jacob's go: he moves the tiny issue to Todo. An agent should start in a
    worktree of the repo, and its setup's log is `~/.local/state/board-screen/worktrees/<repo>/<branch>.log`.
 
@@ -154,6 +156,9 @@ Everything above, and:
   (`<repo>-misc`). Each of a repo's projects gets the same `test`, `prs=on` and `review.rounds=2`,
   and a small `agents` cap. Say what the caps add up to per repo.
 - **No issue without a project** (DEV-16762): one with none would land on local main, unchecked.
+- **The git identity.** The agents commit as the repo's `user.name` and `user.email`, which the team
+  sees on the PR: check `git -C ~/Dev/<repo> config user.email` is the work address
+  ([work.md](work.md#6-the-work-repo)), and if it isn't, give Jacob the command.
 - **Cost.** Every turn you take is paid for, by his work API key or his Copilot credits. Read what
   you need and no more, and don't run the full test suite more than the onboarding needs.
 - **Nothing in the team's repo.** Its `git status --short` is empty when you're done, and so is

@@ -163,7 +163,12 @@ async function resurrectAgent(c: Ctx, issue: Issue, repo: string) {
     [STATUS]: status,
     ...(text ? { [TURN]: new Date().toISOString() } : {}),
   }
-  const unset = [...(text ? WAITING_LABELS : [TURN]), ...UNDELIVERED_LABELS, ...(done ? [LEFTOVER, LEFTOVER_AT] : [])] // a failed delivery is old news: the agent's told afresh
+  const unset = [
+    ...(done ? [LEFTOVER, LEFTOVER_AT] : []),
+    ...(text ? [] : [TURN]),
+    ...UNDELIVERED_LABELS, // a failed delivery is old news: the agent's told afresh
+    ...(text ? WAITING_LABELS : []),
+  ]
   // Its old pane isn't the runner's to close, whatever the board says.
   await (reused ? c.label(issue.id, set, unset) : c.attach(issue, r, set, unset))
   c.log(`resurrected ${issue.key}'s agent${reused ? " in its open pane" : ""}${missed.length ? `, with ${missed.length} message${missed.length === 1 ? "" : "s"} from while it was down` : ""}`)

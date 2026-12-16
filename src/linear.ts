@@ -90,7 +90,15 @@ export type LinearHistory = {
 
 /** An issue as the look reads it: where it is now (its description too, whose change a history entry
  *  only flags), and its history newer than `since`, newest first. */
-export type LinearLooked = { id: string; identifier: string; title: string; description: string; state: LinearState; assignee: LinearPerson | null; history: LinearHistory[] }
+export type LinearLooked = {
+  assignee: LinearPerson | null
+  description: string
+  history: LinearHistory[]
+  id: string
+  identifier: string
+  state: LinearState
+  title: string
+}
 /** What a look found: the issues by UUID, the UUIDs asked for that weren't in the answer, and the
  *  comments since, oldest first. */
 export type LinearLook = { issues: Map<string, LinearLooked>; missing: string[]; comments: LinearComment[] }

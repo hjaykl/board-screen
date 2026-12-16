@@ -141,7 +141,15 @@ export const waitingLine = (holders: Holder[]) =>
 
 /** Waits for a slot and returns what gives it back. `first`: the runner's landing, which goes
  *  ahead of everyone waiting. `onWait` is told the holders once, when it has to wait. */
-export async function take(o: { dir: string; n: number; label: string; first?: boolean; poll?: number; onWait?: (holders: Holder[]) => void; alive?: (pid: number) => boolean }): Promise<() => void> {
+export async function take(o: {
+  alive?: (pid: number) => boolean
+  dir: string
+  first?: boolean
+  label: string
+  n: number
+  onWait?: (holders: Holder[]) => void
+  poll?: number
+}): Promise<() => void> {
   const id = enter(o.dir, o.label, !!o.first, { alive: o.alive })
   let told = false
   try {

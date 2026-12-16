@@ -57,7 +57,8 @@ export function busyForWorker(r: Extract<HandOffRebase, { done: "busy" }>): stri
   return `not handed off: ${r.why}. Finish it (\`git rebase --continue\`, or commit the merge) or abort it, then hand off again. Nothing was handed off and no review started`
 }
 
-/** The refused hand-off's note in the thread, for Jacob: why no review started. */
+/** The refused hand-off's note in the thread, for Jacob: why no review started. The count of conflicts
+ *  (docs/proposals/hotspots.md) knows it by these words, as it has no kind. */
 export function conflictNote(agent: string, branch: string, r: Extract<HandOffRebase, { done: "conflict" }>): string {
   const why = r.files.length ? `conflicts in ${files(r.files)}` : lastLine(r.output) || "git stopped"
   return `↻ Not handed off: ${r.onto} moved, and ${branch} doesn't rebase onto it (${why}). Back to ${agent} to rebase; no review started.`

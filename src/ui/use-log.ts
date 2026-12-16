@@ -19,7 +19,14 @@ import { whyOf } from "../writes"
 import type { Note } from "./home"
 import type { Mode } from "./view"
 
-export function useLog(o: { store: Store; log: LogConfig; field: React.RefObject<TextareaRenderable | null>; setNote: (n: Note | null) => void; setMode: (m: Mode) => void; now?: () => Date }) {
+export function useLog(o: {
+  field: React.RefObject<TextareaRenderable | null>
+  log: LogConfig
+  now?: () => Date
+  setMode: (m: Mode) => void
+  setNote: (n: Note | null) => void
+  store: Store
+}) {
   const [project, setProject] = useState<string | null>(null) // the project the entry is in: the one on screen when n was pressed
   const busy = useRef(false) // posting: a second enter doesn't post it twice
 

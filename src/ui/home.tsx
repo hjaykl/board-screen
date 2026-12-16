@@ -91,7 +91,14 @@ export function reviewWhat(f: ReviewRow): string {
 /** One thing in Home's list: its lines, whether it counts as a row out of sight (a note doesn't), its
  *  place in j/k's order when it can be selected, the section it is in, and whether it is that
  *  section's heading. */
-type Item = { lines: number; counts: boolean; at?: number; section: Section; heading?: true; draw: () => React.ReactNode }
+type Item = {
+  at?: number
+  counts: boolean
+  draw: () => React.ReactNode
+  heading?: true
+  lines: number
+  section: Section
+}
 type Section = "Needs you" | "Your to-dos" | "Projects"
 
 /** The items that fit in `room` lines, as [from, to): the first ones, or as far down as it takes to

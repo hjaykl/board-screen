@@ -1005,7 +1005,16 @@ const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Dat
  *  and the config's teams and Linear map. `team`, `project`, `parent`, `status`: as `issue new` takes
  *  them, over the config's map. `withSubs`: bring its sub-issues as board sub-issues. `yes`: make a
  *  follow-up when its import is Done or canceled. */
-export type ImportOptions = { linear: LinearReader; config: { teams: Team[]; linear?: LinearConfig }; team?: string; project?: string; parent?: Issue; status?: "backlog" | "todo"; withSubs?: boolean; yes?: boolean }
+export type ImportOptions = {
+  config: { teams: Team[]; linear?: LinearConfig }
+  linear: LinearReader
+  parent?: Issue
+  project?: string
+  status?: "backlog" | "todo"
+  team?: string
+  withSubs?: boolean
+  yes?: boolean
+}
 export type LinearReader = Pick<Linear, "issue">
 
 /** What came of an import: the issue made, or the one it is already (`made` false), with what to say;

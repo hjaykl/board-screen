@@ -9,7 +9,21 @@ import { Linear } from "../src/linear"
 export type FakeUser = { id: string; name: string; displayName: string }
 export type FakeState = { id: string; name: string; type: string }
 export type FakeTeam = { id: string; key: string; name: string }
-export type FakeHistory = { id: string; createdAt: string; updatedAt: string; actor?: FakeUser | null; fromState?: FakeState | null; toState?: FakeState | null; fromAssignee?: FakeUser | null; toAssignee?: FakeUser | null; fromTitle?: string | null; toTitle?: string | null; fromTeam?: FakeTeam | null; toTeam?: FakeTeam | null; updatedDescription?: boolean | null }
+export type FakeHistory = {
+  actor?: FakeUser | null
+  createdAt: string
+  fromAssignee?: FakeUser | null
+  fromState?: FakeState | null
+  fromTeam?: FakeTeam | null
+  fromTitle?: string | null
+  id: string
+  toAssignee?: FakeUser | null
+  toState?: FakeState | null
+  toTeam?: FakeTeam | null
+  toTitle?: string | null
+  updatedAt: string
+  updatedDescription?: boolean | null
+}
 export type FakeIssue = {
   id: string
   identifier: string

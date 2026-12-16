@@ -219,7 +219,15 @@ if (cmd === "runner") {
     die(`couldn't restart the runner: ${(err as Error).message}`)
   }
 }
-if (cmd !== "ready" && cmd !== "thread" && cmd !== "new" && cmd !== "follow-up" && cmd !== "log") die(cmd ? `no command ${cmd}\n${USAGE}` : USAGE, 2)
+/** An agent's own commands, about its issue: one a line, in name order. */
+const AGENTS_OWN: readonly (string | undefined)[] = [
+  "follow-up",
+  "log",
+  "new",
+  "ready",
+  "thread",
+]
+if (!AGENTS_OWN.includes(cmd)) die(cmd ? `no command ${cmd}\n${USAGE}` : USAGE, 2)
 
 const block = process.env.REX_BLOCK || undefined
 const issue = branchIssue()

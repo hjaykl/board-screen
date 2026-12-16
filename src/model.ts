@@ -288,7 +288,15 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
 }
 
 /** `stale`: its update is over a day old and issues have landed since (DEV-100): Home dims it. */
-export type ProjectRow = { project: Project; done: number; total: number; youCount: number; working: number; stale: boolean; milestone: MilestoneRow | null }
+export type ProjectRow = {
+  done: number
+  milestone: MilestoneRow | null
+  project: Project
+  stale: boolean
+  total: number
+  working: number
+  youCount: number
+}
 
 /** How old an update may get, while issues land after it, before Home calls it stale (DEV-100). */
 export const STALE_AFTER = 24 * 3600_000
@@ -507,7 +515,13 @@ export function matchesQuery(i: Issue, query: string): boolean {
 /** The board's filter row: a team (its key), a project (its slug), a repo, a milestone (milestoneKey,
  *  or NO_MILESTONE), each null for all, and the / search. The milestone comes last in the row, so f
  *  then l still reaches the repo, as before milestones (DEV-13974). */
-export type Filter = { team: string | null; project: string | null; milestone?: string | null; repo: string | null; query: string }
+export type Filter = {
+  milestone?: string | null
+  project: string | null
+  query: string
+  repo: string | null
+  team: string | null
+}
 export const FILTER_FIELDS = ["team", "project", "repo", "milestone"] as const
 export type FilterField = (typeof FILTER_FIELDS)[number]
 
@@ -752,7 +766,14 @@ export type MilestoneTodo = { project: string | null; milestone: string | null; 
  *  nothing done yet, so it isn't). `current`: the project's first by order that isn't finished.
  *  `unknown`: issues name it but the project's thread doesn't define it, shown so as not to drop
  *  them (its name is its slug). */
-export type MilestoneRow = { milestone: Milestone; done: number; total: number; finished: boolean; current: boolean; unknown?: true }
+export type MilestoneRow = {
+  current: boolean
+  done: number
+  finished: boolean
+  milestone: Milestone
+  total: number
+  unknown?: true
+}
 
 /** An issue's milestone: its own label, else its parent's (and so on up), as its project is, so a
  *  sub-issue made under a milestone's issue starts with it. Progress counts only an issue's own

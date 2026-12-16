@@ -48,12 +48,27 @@ export const repoArg = (r: Repo) => (r.host === "github.com" ? `${r.owner}/${r.n
 // ---- what a PR is, read from gh's JSON
 
 /** One check's latest run. `runId`: its workflow run (Actions), for re-running and reading the log. */
-export type Check = { name: string; workflow: string | null; state: "pass" | "fail" | "pending" | "skipped"; at: string | null; url: string | null; runId: number | null }
+export type Check = {
+  at: string | null
+  name: string
+  runId: number | null
+  state: "pass" | "fail" | "pending" | "skipped"
+  url: string | null
+  workflow: string | null
+}
 /** One reviewer's latest review. */
 export type Review = { id: string; by: string; state: "approved" | "changes" | "commented" | "dismissed"; at: string | null }
 export type PrState = "open" | "merged" | "closed"
 /** What a list by branch gives: enough to find the PR a branch has. */
-export type PrHead = { number: number; url: string; title: string; state: PrState; draft: boolean; head: string; headSha: string }
+export type PrHead = {
+  draft: boolean
+  head: string
+  headSha: string
+  number: number
+  state: PrState
+  title: string
+  url: string
+}
 export type Pr = PrHead & {
   body: string
   base: string

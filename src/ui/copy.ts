@@ -21,7 +21,14 @@ export const TITLE = "title:"
 /** A thread's key and title on the top line, cut to fit: selecting all of it copies both whole. */
 export const HEAD = "title:head:"
 
-type Chunk = { text: string; top: number; bottom: number; left: number; prose: boolean; msg?: Renderable }
+type Chunk = {
+  bottom: number
+  left: number
+  msg?: Renderable
+  prose: boolean
+  text: string
+  top: number
+}
 
 /** The text a selection copies: no padding, no trailing spaces, wrapped lines as their own lines,
  *  whole thread messages as their source, whole cut titles in full. `source` gives the text behind

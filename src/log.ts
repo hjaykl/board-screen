@@ -25,7 +25,14 @@ export type EntryKind = (typeof ENTRIES)[number]
 
 /** An entry of a day's log, as the export and `log --show` write it. `author`: an agent's profile, or
  *  null for Jacob's own. */
-export type LogEntry = { id: string; at: string; entry: EntryKind; project: string | null; author: string | null; text: string }
+export type LogEntry = {
+  at: string
+  author: string | null
+  entry: EntryKind
+  id: string
+  project: string | null
+  text: string
+}
 
 const two = (n: number) => String(n).padStart(2, "0")
 

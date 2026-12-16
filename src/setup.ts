@@ -90,7 +90,14 @@ export type SetupDeps = {
   log: (line: string) => void
 }
 
-export type SetupResult = { missing: string[]; wrote: string[]; callers: string[]; projects: string[]; issues: number; ok: boolean }
+export type SetupResult = {
+  callers: string[]
+  issues: number
+  missing: string[]
+  ok: boolean
+  projects: string[]
+  wrote: string[]
+}
 
 /** Defaults: the folders a real machine uses; each one a test reaches throws (src/guard.ts). */
 export const defaultOptions = (): SetupOptions => ({

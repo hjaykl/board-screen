@@ -498,7 +498,16 @@ export const clearDown = (dir = stateDir()) => rmSync(join(dir, "runner.down.jso
 
 /** The runner's move to a new version (src/update.ts): `to` the commit, `from` what it ran; `old` the
  *  old runner's process and pane. Failed: `error` says why, `issue` the merged issue told. */
-export type Update = { to: string; from: string; phase: "trying" | "passed" | "failed"; at: number; old: number; oldBlock: string | null; error?: string; issue?: string | null }
+export type Update = {
+  at: number
+  error?: string
+  from: string
+  issue?: string | null
+  old: number
+  oldBlock: string | null
+  phase: "trying" | "passed" | "failed"
+  to: string
+}
 
 export function readUpdate(dir = stateDir()): Update | null {
   try {

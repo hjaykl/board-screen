@@ -252,7 +252,14 @@ export function issueCommand(cli: string, env: Record<string, string> = {}): str
  *  it hands off. Where the repo is a team's (`private`: pull requests on, or `private: true`), it doesn't open with the board's key, which
  *  agents copied into commits and comments: it gives the title and the Linear key, and the rule.
  *  What came from Linear (kind=linear, DEV-13111) is said to be Linear's, never as Jacob's words. */
-export function workerBrief(p: { issue: Pick<Issue, "key" | "title" | "body">; replies: { who: string; text: string; kind?: string | null }[]; blockers: BlockerWork[]; worktree: { branch: string; base: string | null } | null; cli: string; private?: Private | null }): string {
+export function workerBrief(p: {
+  blockers: BlockerWork[]
+  cli: string
+  issue: Pick<Issue, "key" | "title" | "body">
+  private?: Private | null
+  replies: { who: string; text: string; kind?: string | null }[]
+  worktree: { branch: string; base: string | null } | null
+}): string {
   const wt = p.worktree
   const priv = p.private
   return [

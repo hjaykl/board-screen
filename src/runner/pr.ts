@@ -356,7 +356,13 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   try {
     c.log(`opening ${issue.key}'s pull request (${branch})`)
     const project = c.projectOf(issue)
-    prepared = await preparePr({ repo, branch, test: c.store.projectLabel(project, TEST), slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() }, root: c.worktreeRoot })
+    prepared = await preparePr({
+      branch,
+      repo,
+      root: c.worktreeRoot,
+      slots: { dir: slotsDir(c.stateDir ?? stateDir()), n: c.config.testSlots ?? defaultSlots() },
+      test: c.store.projectLabel(project, TEST),
+    })
     await leakCheck({ repo, branch, parent: null, rules: c.leakRules() })
   } catch (err) {
     failed = err

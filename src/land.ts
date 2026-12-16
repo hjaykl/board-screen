@@ -371,12 +371,28 @@ async function runTests(dir: string, branch: string, onto: string, o: { test?: s
  *  it has that the remote's main hasn't, and the test command that passed (null for none). */
 export type Prepared = { base: string; onto: string; head: string; commits: number; test: string | null }
 
+/** What preparePr() is told: an option a line, in name order. */
+export type PreparePrOptions = {
+  /** The branch the pull request is of. */
+  branch: string
+  /** The repo's folder. */
+  repo: string
+  /** Where worktrees are made, when the branch's was removed by hand. */
+  root?: string
+  /** The machine's test slots, their folder and how many: the tests take one, as a landing's do. */
+  slots?: { dir: string; n: number }
+  /** The command that runs the tests, else what testCommand finds; "none" for none. */
+  test?: string | null
+  /** How long the tests may take (ms): 15 minutes unless it says. */
+  testTimeout?: number
+}
+
 /** A landing up to the fast-forward, against the remote (DEV-12682): with pull requests on, what
  *  Jacob's approval does before the branch is pushed. Fetch origin, rebase the branch onto the
  *  remote's main in its worktree, run the tests. Nothing is pushed and no main moves. Throws a
  *  LandError as land() does: `rebase`, `tests` and `dirty` are the worker's to fix; `push` when
  *  origin can't be fetched; `repo` when git can't say, or the branch has nothing to send. */
-export async function preparePr(o: { repo: string; branch: string; test?: string | null; testTimeout?: number; slots?: { dir: string; n: number }; root?: string }): Promise<Prepared> {
+export async function preparePr(o: PreparePrOptions): Promise<Prepared> {
   const { repo, branch } = o
   if ((await git(repo, "rev-parse", "--show-toplevel")).code !== 0) throw new LandError("repo", `${repo} isn't a git repo`)
   await must("repo", `there's no branch ${branch}`, git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`))

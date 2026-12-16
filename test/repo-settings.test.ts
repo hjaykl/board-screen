@@ -21,7 +21,10 @@ import { stagesOf } from "../src/review"
 import { Runner } from "../src/runner"
 import { settingOf } from "../src/settings"
 import {
+  fullCap,
+  reviewFull,
   type StartFacts,
+  taken,
   toReview,
   toStart,
 } from "../src/starting"
@@ -114,13 +117,13 @@ let n = 0
 const issue = (id: string, o: Partial<Issue> = {}): Issue => make(id, { agent: "claude", createdAt: new Date(Date.parse("2026-12-16T10:00:00.000Z") + 1000 * n++).toISOString(), ...o })
 
 /** The start rule's facts with repo caps: `repo` from each issue's repo, `caps` by repo. */
-const facts = (o: { agents?: string[]; reviewing?: string[]; max?: number; caps?: Record<string, number> } = {}): StartFacts => ({
+const facts = (o: { agents?: string[]; reviewing?: string[]; max?: number; maxes?: Record<string, number>; caps?: Record<string, number> } = {}): StartFacts => ({
   hasAgent: (i) => (o.agents ?? []).includes(i.id),
   started: (i) => (o.agents ?? []).includes(i.id),
   openNeeds: () => [],
   failed: () => false,
   group: (i) => i.project ?? "dev",
-  max: () => o.max ?? 3,
+  max: (g) => o.maxes?.[g] ?? o.max ?? 3,
   repo: (i) => i.repo ?? "cwd",
   repoMax: (r) => o.caps?.[r] ?? null,
   reviewing: (i) => (o.reviewing ?? []).includes(i.id),
@@ -143,6 +146,21 @@ test("reviewers count against the repo's cap too, and a waiting review goes befo
   const f = facts({ agents: ["1"], caps: { app: 2 } })
   expect(toReview([working, waiting, ready], f).map((i) => i.id)).toEqual(["2"])
   expect(toStart([working, waiting, ready], f)).toEqual([])
+})
+
+test("a review its project's cap holds back holds no room in the repo (review 1)", () => {
+  // app's 2, signup at 1: DEV-1 works in signup, DEV-2's review waits in signup; discounts has room
+  const working = issue("1", { project: "signup", repo: "app", status: "progress" })
+  const held = issue("2", { project: "signup", repo: "app", status: "review", review: "agent", reviewDue: "2026-12-16T09:00:00.000Z" })
+  const ready = issue("3", { project: "discounts", repo: "app" })
+  const due = issue("4", { project: "discounts", repo: "app", status: "review", review: "agent", reviewDue: "2026-12-16T09:30:00.000Z" })
+  const f = facts({ agents: ["1"], caps: { app: 2 }, maxes: { signup: 1 } })
+  expect(toStart([working, held, ready], f).map((i) => i.id)).toEqual(["3"])
+  expect(fullCap(taken([working, held, ready], f), ready, f)).toBeNull()
+  expect(toReview([working, held, due], f).map((i) => i.id)).toEqual(["4"])
+  expect(reviewFull([working, held, due], due, f)).toBeNull()
+  // and DEV-2 itself is held by its project, not the repo
+  expect(reviewFull([working, held, due], held, f)?.kind).toBe("project")
 })
 
 const CONFIG = { teams: [DEV], profiles: { claude: { agent: "claude" as const } }, defaultProfile: "claude", ...REPOS }

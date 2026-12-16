@@ -130,22 +130,16 @@ export function working(issues: Issue[], f: Omit<RoomFacts, "stalled">): Map<str
  *  none running or starting. */
 export const reviewWaits = (i: Issue, f: Pick<StartFacts, "reviewing" | "stalled">) => !!i.reviewDue && !i.merging && !f.reviewing(i) && !f.stalled?.(i)
 
-/** The room taken against each cap, as a start sees it: the agents at work, and the reviews waiting
- *  for room, which go first. */
-export function taken(issues: Issue[], f: RoomFacts): Map<string, number> {
-  const n = working(issues, f)
-  for (const i of issues) if (reviewWaits(i, f)) count(n, i, f)
-  return n
-}
+/** Waiting reviews, longest waiting first: the order they get room in. */
+const byWait = (a: Issue, b: Issue) => a.reviewDue!.localeCompare(b.reviewDue!) || Number(a.id) - Number(b.id)
 
-/** The waiting reviews to start now, longest waiting first, while their project (and repo) has room.
- *  They go before any start (toStart leaves their room), so finished work moves on rather than piling
- *  up in review. */
-export function toReview(issues: Issue[], f: StartFacts): Issue[] {
-  const busy = working(issues, f)
+/** Counts the waiting reviews `waiting` that would get room, longest waiting first, onto `busy`; gives
+ *  those. A review its project's cap holds back holds no room in its repo meanwhile (DEV-16777 review 1):
+ *  else two reviews waiting in a full project shut every other project on the repo out, while both caps
+ *  had room for them. */
+function holdRoom(busy: Map<string, number>, waiting: Issue[], f: CapFacts): Issue[] {
   const out: Issue[] = []
-  const oldest = issues.filter((i) => reviewWaits(i, f)).sort((a, b) => a.reviewDue!.localeCompare(b.reviewDue!) || Number(a.id) - Number(b.id))
-  for (const i of oldest) {
+  for (const i of [...waiting].sort(byWait)) {
     if (fullCap(busy, i, f)) continue
     count(busy, i, f)
     out.push(i)
@@ -153,13 +147,27 @@ export function toReview(issues: Issue[], f: StartFacts): Issue[] {
   return out
 }
 
+/** The room taken against each cap, as a start sees it: the agents at work, and the reviews waiting
+ *  for room that would get it, which go first. */
+export function taken(issues: Issue[], f: RoomFacts): Map<string, number> {
+  const n = working(issues, f)
+  holdRoom(n, issues.filter((i) => reviewWaits(i, f)), f)
+  return n
+}
+
+/** The waiting reviews to start now, longest waiting first, while their project (and repo) has room.
+ *  They go before any start (toStart leaves their room), so finished work moves on rather than piling
+ *  up in review. */
+export function toReview(issues: Issue[], f: StartFacts): Issue[] {
+  return holdRoom(working(issues, f), issues.filter((i) => reviewWaits(i, f)), f)
+}
+
 /** The cap that keeps a reviewer from starting on an issue now: the first of its project's and its
- *  repo's that is full once the reviews waiting before it have their room; null when both have room.
- *  `i` itself isn't counted, whether it waits already or not. */
+ *  repo's that is full once the reviews waiting before it that would get room have it (holdRoom); null
+ *  when both have room. `i` itself isn't counted, whether it waits already or not. */
 export function reviewFull(issues: Issue[], i: Issue, f: RoomFacts): Cap | null {
-  const others = issues.filter((o) => o.id !== i.id)
   const busy = working(issues, f)
-  for (const o of others) if (reviewWaits(o, f) && (!i.reviewDue || o.reviewDue! <= i.reviewDue)) count(busy, o, f)
+  holdRoom(busy, issues.filter((o) => o.id !== i.id && reviewWaits(o, f) && (!i.reviewDue || o.reviewDue! <= i.reviewDue)), f)
   return fullCap(busy, i, f)
 }
 

@@ -159,7 +159,9 @@ Everything above, and:
   milestones are the Linear project's. Plus one project per repo for issues in no Linear project
   (`<repo>-misc`). What they share (`test`, `prs=on`, `review.rounds=2`) goes in the repo's
   `settings`, and the repo's `agents` caps them all together (2 at work), not on each project.
-- **No issue without a project** (DEV-16762): one with none would land on local main, unchecked.
+- **No issue without a project**, all the same: one with none still gets the repo's `settings` (so a
+  draft PR with `prs` there, DEV-16777) only while it works in the repo, by its `repo` label or `cwd`
+  pointing at it. With neither it gets the defaults and lands on local main, unchecked (DEV-16762).
 - **The git identity.** The agents commit as the repo's `user.name` and `user.email`, which the team
   sees on the PR: check `git -C ~/Dev/<repo> config user.email` is the work address
   ([work.md](work.md#6-the-work-repo)), and if it isn't, give Jacob the command.

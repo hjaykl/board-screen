@@ -1,8 +1,8 @@
 // `issue` (bin/issue): the board from a shell. Two sides:
 //
 // The agents' own, about the issue they work on (its pane, $REX_BLOCK, the issue's rex.block, else
-// its branch when that is issue-<n>; a branch named from the title, with pull requests on, isn't
-// read: DEV-12673). These never talk to the board: they ask the runner through the queue
+// its branch: issue-<n>, or any other name, which the runner finds as an issue's `branch` label, as
+// with pull requests on, a name from the title: DEV-12673, DEV-13335). These never talk to the board: they ask the runner through the queue
 // (src/requests.ts), wait a little for its answer (answers/<id>.json) and print that.
 //   issue ready "what changed"   the work is finished: the summary is posted to the issue's thread
 //                                and the issue moves to In Review (`-` reads the summary from stdin)
@@ -177,8 +177,9 @@ async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnTyp
 }
 
 /** Whether `issue new` here is an agent filing from its issue: in an issue's worktree (on issue-<n>, or
- *  a branch that is an issue's `branch` label), or in the pane of an issue's agent or reviewer.
- *  Anywhere else, such as a feature branch of Jacob's own, it's Jacob's. */
+ *  a branch that is an open issue's `branch` label), or in the pane of an issue's agent or reviewer.
+ *  Anywhere else, such as a feature branch of Jacob's own, or a finished issue's branch he checked
+ *  out, it's Jacob's. */
 if (isJacobCommand(cmd) && cmd !== "new") await asJacob(cmd, rest)
 // Without the board to ask (no credentials, or it can't be read), it's the agent's, as it always was;
 // why it couldn't be read is kept, for when that can't tell the issue either.
@@ -198,7 +199,7 @@ if (cmd === "new" && !here().issue && process.env.BOARD_URL && process.env.BOARD
   const block = process.env.REX_BLOCK
   const agents =
     (!!block && !!held?.store.issues().some((i) => held.store.labelOf(i.id, REX_BLOCK) === block || held.store.labelOf(i.id, REVIEW_BLOCK) === block)) ||
-    (!!here().branch && !!held?.store.onBranch(here().branch!).length)
+    (!!here().branch && !!held?.store.onBranch(here().branch!).some((i) => i.status !== "done" && i.status !== "canceled"))
   if (held && !agents) await asJacob("new", rest, held)
   held?.store.stop()
 }
@@ -237,8 +238,13 @@ if (!AGENTS_OWN.includes(cmd)) die(cmd ? `no command ${cmd}\n${USAGE}` : USAGE, 
 
 const block = process.env.REX_BLOCK || undefined
 const { issue, branch } = here()
+// A branch of another name than issue-<n> is only an agent's when the board says an issue is on it:
+// when the board couldn't be read, `issue new` there may be Jacob's own, so it says why rather than
+// queue it for the runner to refuse. With no credentials it goes by branch, as an agent's would.
 const which = () => {
-  if (!block && !issue && !branch) die(`can't tell which issue this is: not in an agent's Rex pane, nor on an issue's branch${unread ? `; and as Jacob's, the board couldn't be read: ${unread}` : ""}`)
+  if (block || issue || (branch && !unread)) return
+  const where = branch ? `nor on issue-<n>, and whether ${branch} is an issue's branch needs the board` : "nor on an issue's branch"
+  die(`can't tell which issue this is: not in an agent's Rex pane, ${where}${unread ? `; and as Jacob's, the board couldn't be read: ${unread}` : ""}`)
 }
 
 /** What to say of a request still in the queue: what it does once the runner gets to it, and what in

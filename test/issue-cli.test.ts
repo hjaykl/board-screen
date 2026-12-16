@@ -8,6 +8,7 @@ import {
 import {
   existsSync,
   mkdtempSync,
+  writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -17,15 +18,27 @@ import {
   unlock,
 } from "../src/requests"
 import { Runner } from "../src/runner"
+import { serveBoard } from "../src/server/board"
+import { Store } from "../src/store"
 import {
   FakeStore,
   message,
   project,
   task,
 } from "./fakes"
+import { freePort } from "./ports"
 
 const CLI = join(import.meta.dir, "../bin/issue")
 const temp = (name: string) => mkdtempSync(join(tmpdir(), `${name}-`))
+
+/** A git repo of its own, on `branch`; `git` runs in it. */
+function repoOn(branch: string) {
+  const repo = temp("issue-cli-repo")
+  const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } })
+  git("init", "-q", "-b", branch)
+  git("commit", "-q", "--allow-empty", "-m", "first")
+  return { repo, git }
+}
 
 /** `issue …` run to its end: in `cwd`, in the pane `block` when given, with `stdin` to read. */
 async function issue(dir: string, args: string[], o: { block?: string; cwd?: string; stdin?: string; env?: Record<string, string> } = {}) {
@@ -111,10 +124,7 @@ test("a refusal is the agent's to see: said on stderr, with a failing exit", asy
 
 test("outside an agent's pane the issue is its branch's, issue-<n> or another name; with neither, it says it can't tell", async () => {
   const { dir } = board()
-  const repo = temp("issue-cli-repo")
-  const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } })
-  git("init", "-q", "-b", "issue-8")
-  git("commit", "-q", "--allow-empty", "-m", "first")
+  const { repo, git } = repoOn("issue-8")
   expect((await issue(dir, ["thread"], { cwd: repo })).out).toStartWith("# DEV-8: #8")
   // A branch named from the title (pull requests on, DEV-13335): the issue whose branch label it is.
   git("checkout", "-q", "-b", "add-a-retry")
@@ -167,4 +177,55 @@ test("new where the board can't be read and no issue is known says why the board
   const r = await issue(dir, ["new", "More"]) // the tests' board address: nothing listens
   expect(r.code).toBe(1)
   expect(r.err).toStartWith("issue: can't tell which issue this is: not in an agent's Rex pane, nor on an issue's branch; and as Jacob's, the board couldn't be read: ")
+}, 30000)
+
+// Review of DEV-13335: on a branch of another name than issue-<n>, a board that can't be read leaves
+// it unknown whether `issue new` is an agent's, so it says why, not queue what the runner would refuse;
+// with no credentials at all it's an agent's, asking by branch.
+test("new on a named branch where the board can't be read says why; with no credentials it asks by branch", async () => {
+  const dir = temp("issue-cli")
+  const { repo } = repoOn("my-feature")
+  const r = await issue(dir, ["new", "More"], { cwd: repo }) // the tests' board address: nothing listens
+  expect(r.code).toBe(1)
+  expect(r.err).toStartWith("issue: can't tell which issue this is: not in an agent's Rex pane, nor on issue-<n>, and whether my-feature is an issue's branch needs the board; and as Jacob's, the board couldn't be read: ")
+  expect(pending(dir)).toEqual([])
+  expect(await issue(dir, ["new", "More"], { cwd: repo, env: { BOARD_URL: "", BOARD_TOKEN: "" } })).toMatchObject({ code: 0, out: expect.stringContaining("it's filed when it starts") })
+  expect(pending(dir).map((q) => q.req)).toMatchObject([{ kind: "file", issue: "", branch: "my-feature", title: "More" }])
+}, 30000)
+
+// DEV-13335: `issue new` on a named branch is the agent's when an open issue is on it, and Jacob's on a
+// branch of his own or a finished issue's, read from a real board (src/server/board.ts) as him.
+test("new on a named branch is the agent's when an open issue is on it, else Jacob's", async () => {
+  const dir = temp("issue-cli")
+  const port = freePort()
+  const url = `http://127.0.0.1:${port}/api/board`
+  const secret = "j".repeat(43)
+  const server = await serveBoard({ dir: temp("issue-cli-board"), url, callers: new Map([["jacob", secret]]), owner: "jacob", port })
+  const was = { BOARD_URL: process.env.BOARD_URL!, BOARD_TOKEN: process.env.BOARD_TOKEN! }
+  const team = { channel: "dev", key: "DEV", name: "Dev" }
+  const config = join(dir, "config.json")
+  writeFileSync(config, JSON.stringify({ teams: [team] }))
+  try {
+    Object.assign(process.env, { BOARD_URL: url, BOARD_TOKEN: secret })
+    const store = new Store([team])
+    await store.createIssue(team, "Add a retry", { status: "progress", branch: "add-a-retry" })
+    await store.createIssue(team, "Old work", { status: "done", branch: "old-work" })
+    store.stop()
+    const env = { BOARD_URL: url, BOARD_TOKEN: secret, BOARD_SCREEN_CONFIG: config }
+    const { repo, git } = repoOn("add-a-retry")
+    expect(await issue(dir, ["new", "From the agent"], { cwd: repo, env })).toMatchObject({ code: 0, out: expect.stringContaining("it's filed when it starts") })
+    expect(pending(dir).map((q) => q.req)).toMatchObject([{ kind: "file", branch: "add-a-retry", title: "From the agent" }])
+    for (const branch of ["my-feature", "old-work"]) {
+      git("checkout", "-q", "-b", branch)
+      expect(await issue(dir, ["new", `Mine on ${branch}`], { cwd: repo, env })).toMatchObject({ code: 0, out: expect.stringContaining(`Mine on ${branch}`) })
+    }
+    expect(pending(dir)).toHaveLength(1)
+    const after = new Store([team])
+    await after.load()
+    expect(after.issues().map((i) => i.title).sort()).toEqual(["Add a retry", "Mine on my-feature", "Mine on old-work", "Old work"])
+    after.stop()
+  } finally {
+    Object.assign(process.env, was)
+    await server.stop()
+  }
 }, 30000)

@@ -44,9 +44,20 @@ modules carry most of the tests. New rules belong there, with the runner only ca
 - `rex/*.lua`
 - `src/agents.ts`
 - `src/deliver.ts`
+- `src/dotfiles.ts`
+- `src/runner/late.ts`
+- `src/undelivered.ts`
 
 Rex: list panes, open a tab, close it, focus it, read a pane's last reply and live steps.
-`deliver.ts` sends one message at a time per pane and checks it arrived.
+`deliver.ts` sends one message at a time per pane and checks it arrived;
+a message called undelivered that arrives after all, or whose agent starts working, takes the failure back (`undelivered.ts`, `src/runner/late.ts`, DEV-13936).
+`dotfiles.ts` checks at the runner's start that what these call in Jacob's dotfiles is there, and names what is missing ([What it needs from the dotfiles](#what-it-needs-from-the-dotfiles), DEV-10490).
+
+### Config
+
+- `src/config.ts`
+
+The screen's settings, which the runner reads too: `~/.config/board-screen/config.json`, or `$BOARD_SCREEN_CONFIG` ([config.md](config.md)).
 
 ### Events
 
@@ -58,7 +69,17 @@ A thread's event lines (approval, verdict, landing, hand-off) for the screen, an
 ### GitHub
 
 - `src/github.ts`
+- `src/pr-feedback.ts`
+- `src/pr-fix.ts`
+- `src/pr-link.ts`
+- `src/pr-state.ts`
 - `src/runner/github.ts`
+- `src/runner/pr-feedback.ts`
+- `src/runner/pr-fix.ts`
+- `src/runner/pr-links.ts`
+- `src/runner/pr-poll.ts`
+- `src/runner/pr-ready.ts`
+- `src/runner/pr.ts`
 
 Pull requests through the `gh` CLI (DEV-12611): list by branch, open a draft, ready and back, view, the tracked PRs by number (one GraphQL query for up to 100), a PR's feedback (its reviews with their line comments, and its comments: DEV-12718), the open PRs paged and the recently merged (to find new ones), re-run failed checks, a run's failed log;
 the required checks, read once a repo;
@@ -79,6 +100,7 @@ main checkout after a landing fast-forwards it (DEV-14321).
 
 ### `issue`
 
+- `bin/board-env`
 - `bin/issue`
 - `src/issue-args.ts`
 - `src/issue-cmd.ts`
@@ -99,12 +121,15 @@ starting it, following its turn, posting its update in the project's thread.
 ### Landing
 
 - `src/approval.ts`
+- `src/evidence.ts`
 - `src/handoff.ts`
 - `src/land.ts`
 - `src/leak.ts`
 - `src/notes.ts`
 - `src/rebase.ts`
+- `src/runner/evidence.ts`
 - `src/runner/handoff.ts`
+- `src/runner/pr.ts`
 - `src/runner/rebase.ts`
 
 An approved branch: rebase, tests, fast-forward `main`, push.
@@ -118,7 +143,11 @@ In a team's repo (pull requests on, or `private` in the config), `leak.ts` is th
 
 ### Linear
 
+- `src/linear-finish.ts`
+- `src/linear-import.ts`
+- `src/linear-look.ts`
 - `src/linear.ts`
+- `src/runner/linear.ts`
 
 Linear's GraphQL API, read only, with `fetch` (DEV-13108): one issue by key, link or UUID with every comment, child and blocking relation, and the look (the issues asked for as one filtered list, each with its history since a time, and the comments since);
 every list paged to the end, a missing issue as missing;
@@ -179,7 +208,10 @@ each concern is a module of `src/runner/`, functions of the context they share (
 
 ### Screen
 
+- `bin/board-env`
+- `bin/board-screen`
 - `src/actions.ts`
+- `src/field.ts`
 - `src/main.tsx`
 - `src/ui/`
 - `src/watch.ts`
@@ -190,6 +222,8 @@ an overlay (what opens above the bottom line to pick or type something) is one o
 `home.tsx`, `board.tsx`, `thread.tsx` and `help.tsx` draw the views.
 The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version.
 `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests.
+`bin/board-screen` starts it, and the runner's tab, as one caller: the board's address and the caller's secret from `bin/board-env` (which `bin/issue` sources too for Jacob's commands), a machine's own board started first.
+`field.ts` is the message field without a terminal: the history up and down, what an `@` or a `/` could become, what a sent `/command` means.
 
 ### Self-update
 
@@ -214,11 +248,16 @@ When an issue's agent may start (Todo, assigned, unblocked, under the project's 
 
 ### Store
 
+- `src/labels.ts`
 - `src/model.ts`
 - `src/store.ts`
+- `src/todos.ts`
+- `src/writes.ts`
 
 The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `createTodo`, `setNeeds`, `completeTask`).
 `model.ts` turns messages into issues, projects and Needs-you rows, `todos.ts` into Jacob's to-dos and the order Home shows them in (pure).
+`labels.ts` names every label and reply kind once ([board.md](board.md));
+a write that fails throws its own `WriteError` (`writes.ts`), said once when it never will work, tried again when it might ([A write the board doesn't take](#a-write-the-board-doesnt-take)).
 
 ### Supervisor
 
@@ -226,6 +265,30 @@ The board as a process holds it: a snapshot of every team's tasks and projects, 
 - `src/supervise.ts`
 
 `start.ts` opens the runner's tab, stops and restarts it; the tab runs the runner under `supervise.ts`, which starts it again after a crash, with back-off, and gives up after three.
+
+### Test runs
+
+- `bin/cached`
+- `bin/test-slot`
+- `src/guard.ts`
+- `src/slots.ts`
+- `src/stopped-main.ts`
+- `src/test-slot-main.ts`
+
+What keeps `npm test` and `npm run check` off Jacob's folders, off a busy machine, and from running twice on the same code ([Tests](#tests)).
+`guard.ts`: a default path asked for under test throws.
+`slots.ts`: the machine's test slots, which `bin/test-slot` (`test-slot-main.ts`) waits for (DEV-13285).
+`bin/cached` replays a pass on the same code through Turborepo, which it runs under `stopped-main.ts` so a stopped run fails (DEV-14204).
+
+### Tidy
+
+- `bin/tidy`
+- `src/tidy-main.ts`
+- `src/tidy.ts`
+
+`npm run tidy` (DEV-15391): imports one name a line in name order, and `docs/keys.md` written from the keys' table;
+`tidy.ts` is a file's text to its tidied text (pure), `tidy-main.ts` writes what changed.
+Only for working on the repo: nothing the runner or `issue` loads imports it.
 
 ### Turns, stuck, resurrect, leftover
 

@@ -18,7 +18,8 @@ adding to one long line, or at the end of one list ([the count](proposals/hotspo
   It puts each import's names one a line, in name order, and writes [keys.md](keys.md) from `src/ui/keys.ts` and the overlays.
   Never sort or merge those by hand: after a conflict keep both sides and run it.
 - **Something new is a new file**, and its first comment says what it is for: a module, a concern of the runner's (`src/runner/`), an overlay (`src/ui/overlays/`, and its line in `list.ts`), a feature's test file (its frames in `test/frames/`).
-  A module's path goes in its piece's block in [architecture.md](architecture.md#the-pieces), where its name goes.
+  A module's path goes in its piece's block in [architecture.md](architecture.md#the-pieces), where its name goes:
+  `test/pieces.test.ts` fails for a file at the top of `src/` or in `bin/` that no block lists.
   A test file or an overlay isn't listed in any doc.
 - **In the docs, a thing has a block of its own, a sentence a line**, or a short row of its own in a table.
   Don't put a second thing in its line, don't repeat a list another doc or the code keeps (link to it), and don't write counts of files or tests.

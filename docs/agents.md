@@ -492,6 +492,13 @@ a feature branch of his own checkout.
 (no key yet): its task is canceled; what waits on it keeps waiting; the runner closes its tab.
 Refused for a parent with open sub-issues, as Done is: they'd still start, and land on its kept branch.
 
+#### `issue cost`
+
+`issue cost [--project p] [--since 2026-12-01] [--by day|month]`
+
+(no key: what the thread's header, its landing's line and Home show, as a table): a row an issue, its worker's, its review's and the whole, a row a project's keeper, and the total, each allowance apart; with `--by`, a row a day or a month (DEV-16807, [work.md](work.md#spend-on-the-board)).
+Only reads, the transcripts on disk, not the board's: an estimate, and it says so.
+
 #### `issue edit`
 
 `issue edit DEV-n [--title …] [--body …|-] [--project p|none] [--repo r|none] [--parent DEV-n|none] [--linear ENG-482]`

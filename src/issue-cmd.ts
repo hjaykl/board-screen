@@ -23,6 +23,7 @@
 //   assign DEV-n [--profile p]
 //   resurrect DEV-n
 //   keeper <project>           the project's update, written now by the keeper (DEV-100), as `u` asks
+//   cost [--project p] [--since YYYY-MM-DD] [--by day|month]   what agents spent (DEV-16807, src/cost-cmd.ts)
 //   milestone new <project> "name" [--done-when "…"] [--target YYYY-MM-DD] [--after <slug>|first]
 //   milestone list [--project p]          each project's milestones in order, with their progress
 //   milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date|none] [--after <slug>|first]
@@ -40,6 +41,10 @@ import {
   cwdFor,
   repoProblem,
 } from "./config"
+import {
+  COST_USAGE,
+  costCommand,
+} from "./cost-cmd"
 import { tooLong } from "./field"
 import {
   asKey,
@@ -87,6 +92,7 @@ import {
 export const JACOB_COMMANDS = [
   "assign",
   "cancel",
+  "cost",
   "edit",
   "keeper",
   "linear",
@@ -122,7 +128,7 @@ export type Ctx = {
   actions: Actions
   /** The Actions' Eyes: whether an agent runs, what starting it waits for. */
   eyes: Eyes
-  config: Pick<Config, "teams" | "profiles" | "defaultProfile" | "repos" | "cwd" | "linear">
+  config: Pick<Config, "teams" | "profiles" | "defaultProfile" | "repos" | "cwd" | "linear"> & Partial<Pick<Config, "reviewer" | "keeper">>
   /** Linear, read only (src/linear.ts): made when a command first needs it. */
   linear?: () => LinearReader
   /** What Actions said went wrong (its Eyes' say), in order. */
@@ -154,6 +160,7 @@ export const USAGE_JACOB = [
   "       issue assign DEV-n [--profile p]",
   "       issue resurrect DEV-n",
   "       issue keeper <project>               (its update, written now by the keeper)",
+  COST_USAGE,
   '       issue milestone new <project> "name" [--done-when "…"] [--target 2026-12-20] [--after <slug>|first]',
   "       issue milestone list [--project p]",
   '       issue milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date|none] [--after <slug>|first]',
@@ -500,6 +507,10 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     return "refused" in r ? no(r.refused) : done(r.text)
   }
   if (cmd === "milestone") return milestone(args, c, done, no)
+  if (cmd === "cost") {
+    const r = costCommand(args, c.store, c.config, c.json)
+    return r.usage ? usage(r.out) : { out: r.out, code: r.code }
+  }
 
   // resurrect
   const o = parseOptions(args, [])

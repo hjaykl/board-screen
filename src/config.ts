@@ -8,6 +8,10 @@ import {
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Profile } from "./agents"
+import {
+  BILLINGS,
+  type Budgets,
+} from "./cost"
 import { notUnderTest } from "./guard"
 import {
   HOOKS,
@@ -25,6 +29,9 @@ export type Config = {
   /** What a branch in a project with pull requests on starts with (`jacob/`; none unless it says):
    *  src/model.ts branchName. */
   branchPrefix?: string
+  /** A month's budget for each allowance agents spend (DEV-16807, src/cost.ts): { api, copilot }, the
+   *  Claude API's in dollars and GitHub Copilot's in AI credits, each optional; Home says what's left. */
+  budgets?: Budgets
   /** Where an agent works when its issue names no repo. */
   cwd: string
   /** The profile `A` picks first. */
@@ -50,7 +57,8 @@ export type Config = {
    *  private (DEV-12806, src/leak.ts); by folder, as `hooks` is, so an issue with no repo label working in
    *  the same folder (`cwd`) is private too. */
   privateRepos?: string[]
-  /** How to start an agent: { agent: claude|pi, model?, effort? }, by name. */
+  /** How to start an agent: { agent: claude|pi, model?, effort?, billing? }, by name; billing is api
+   *  (unless it says) or subscription (src/cost.ts). */
   profiles: Record<string, Profile>
   /** Each repo's folder, by name: in the file its folder, or { path, landed?, worktreeSetup?, private? }
    *  (src/hooks.ts). An issue's label repo=<name> picks where its agent works. */
@@ -90,7 +98,7 @@ const configPath = () => process.env.BOARD_SCREEN_CONFIG ?? notUnderTest(join(ho
 export function loadConfig(): Config {
   const path = configPath()
   if (!existsSync(path)) throw new Error(`no config at ${path} (README.md shows one)`)
-  const c = parse(path) as Partial<Omit<Config, "repos" | "log" | "linear">> & { repos?: Record<string, RepoEntry>; log?: Partial<LogConfig>; linear?: unknown }
+  const c = parse(path) as Partial<Omit<Config, "repos" | "log" | "linear" | "budgets">> & { repos?: Record<string, RepoEntry>; log?: Partial<LogConfig>; linear?: unknown; budgets?: unknown }
   if (!c.teams?.length) throw new Error(`${path} names no teams`)
   const profiles = c.profiles ?? { claude: { agent: "claude" } }
   const { repos, hooks, privateRepos } = readRepos(c.repos ?? {}, path)
@@ -106,9 +114,12 @@ export function loadConfig(): Config {
   const testSlots = readSlots(c.testSlots, path)
   const linear = c.linear !== undefined ? readLinear(c.linear, c.teams, path) : undefined
   if (c.keepAwake !== undefined && typeof c.keepAwake !== "boolean") throw new Error(`${path}: keepAwake isn't true or false`)
+  readBilling(profiles, path)
+  const budgets = c.budgets !== undefined ? readBudgets(c.budgets, path) : undefined
   // One setting a line, in name order; one that's unset and has no default is left out.
   return {
     ...(c.branchPrefix ? { branchPrefix: c.branchPrefix } : {}),
+    ...(budgets ? { budgets } : {}),
     cwd,
     defaultProfile,
     hooks,
@@ -145,6 +156,26 @@ export function readLinear(linear: unknown, teams: Team[], path = "the config"):
   for (const [name, project] of Object.entries(p)) {
     if (typeof project !== "string" || !project) throw new Error(`${path}: linear.projects.${name} isn't a project's name`)
     out.projects[name] = project
+  }
+  return out
+}
+
+/** Each profile's `billing`, api or subscription when it says: a typo would price a subscription's
+ *  tokens as the API's, or leave the API's unpriced. */
+export function readBilling(profiles: Record<string, Profile>, path = "the config") {
+  for (const [name, p] of Object.entries(profiles)) {
+    if (p.billing !== undefined && !BILLINGS.includes(p.billing)) throw new Error(`${path}: profiles.${name}.billing is api or subscription, not ${String(p.billing)}`)
+  }
+}
+
+/** The config's `budgets`: { api, copilot }, each a number from 0 when it's there. */
+export function readBudgets(b: unknown, path = "the config"): Budgets {
+  if (!isRecord(b)) throw new Error(`${path}: budgets isn't { api, copilot }`)
+  const out: Budgets = {}
+  for (const [k, v] of Object.entries(b)) {
+    if (k !== "api" && k !== "copilot") throw new Error(`${path}: budgets has api (dollars) and copilot (AI credits), not ${k}`)
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0) throw new Error(`${path}: budgets.${k} isn't a number from 0`)
+    out[k] = v
   }
   return out
 }

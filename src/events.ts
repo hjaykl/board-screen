@@ -196,8 +196,9 @@ export function toItem(r: Reply): ThreadItem {
 
 /** A thread's replies as it shows them, oldest first. Jacob's approval and the landing it led to
  *  are one line (`✓ you approved · merged into main (3 commits)`): an approval directly followed by
- *  its landing is left out, the landing saying who approved. */
-export function threadItems(replies: Reply[]): ThreadItem[] {
+ *  its landing is left out, the landing saying who approved. `cost`: what its agents spent
+ *  (src/cost.ts, DEV-16807), which ends its last landing's line (`merged into main (3 commits) · ~$1.80`). */
+export function threadItems(replies: Reply[], cost?: string | null): ThreadItem[] {
   const out: ThreadItem[] = []
   for (const r of replies) {
     const item = toItem(r)
@@ -207,6 +208,8 @@ export function threadItems(replies: Reply[]): ThreadItem[] {
     if (landing && !r.labels?.[STANDS] && prev?.type === "event" && prev.reply.kind === KINDS.approval && approver(prev.reply.labels?.[BY]) === approver(r.labels?.[BY])) out.pop()
     out.push(item)
   }
+  const last = cost ? out.findLast((x) => x.type === "event" && (x.reply.kind === KINDS.merged || x.reply.kind === KINDS.mergedOld)) : undefined
+  if (last?.type === "event") last.line += ` · ${cost}`
   return out
 }
 

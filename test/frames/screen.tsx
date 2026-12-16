@@ -103,9 +103,9 @@ export async function frame(width: number, height: number, keys: string[] = [], 
 }
 
 /** `frame` with typed text ({ type }) among the keys, and the App's other props (openUrl). */
-export async function typed(width: number, height: number, steps: (string | { type: string })[], made = filled(), props: { openUrl?: (url: string) => boolean } = {}) {
+export async function typed(width: number, height: number, steps: (string | { type: string })[], made = filled(), props: { openUrl?: (url: string) => boolean } = {}, conf = config) {
   const { store, watcher, actions } = made
-  const s = await testRender(<App store={store} watcher={watcher} actions={actions} config={config} {...props} />, { width, height })
+  const s = await testRender(<App store={store} watcher={watcher} actions={actions} config={conf} {...props} />, { width, height })
   for (const k of steps) {
     await act(async () => {
       if (typeof k !== "string") await s.mockInput.typeText(k.type)

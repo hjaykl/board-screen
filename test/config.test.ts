@@ -14,6 +14,8 @@ import {
 import { join } from "node:path"
 import {
   loadConfig,
+  readBilling,
+  readBudgets,
   readLinear,
   readLog,
 } from "../src/config"
@@ -80,4 +82,14 @@ test("keepAwake is off unless it says true; anything but true or false is refuse
   expect(load({ keepAwake: false }).keepAwake).toBeUndefined()
   expect(load({ keepAwake: true }).keepAwake).toBe(true)
   expect(() => load({ keepAwake: "yes" })).toThrow("keepAwake isn't true or false")
+})
+
+test("a profile's billing is api or subscription; budgets are api's dollars and Copilot's credits, from 0 (DEV-16807)", () => {
+  expect(() => readBilling({ max: { agent: "claude", billing: "subscription" }, claude: { agent: "claude", billing: "api" }, pi: { agent: "pi" } })).not.toThrow()
+  expect(() => readBilling({ max: { agent: "claude", billing: "max" as "api" } })).toThrow("profiles.max.billing is api or subscription, not max")
+  expect(readBudgets({ api: 300, copilot: 1900 })).toEqual({ api: 300, copilot: 1900 })
+  expect(readBudgets({})).toEqual({})
+  expect(() => readBudgets({ api: -1 })).toThrow("budgets.api isn't a number from 0")
+  expect(() => readBudgets({ claude: 300 })).toThrow("budgets has api (dollars) and copilot (AI credits), not claude")
+  expect(() => readBudgets(300)).toThrow("budgets isn't { api, copilot }")
 })

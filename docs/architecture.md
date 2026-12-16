@@ -244,6 +244,23 @@ The runner runs from its own pinned checkout and moves itself to new code after 
 
 A new machine's config, settings, secrets, board and first project; again, harmlessly, whenever.
 
+### Spend
+
+- `src/cost-cmd.ts`
+- `src/cost.ts`
+- `src/prices.ts`
+- `src/spend.ts`
+- `src/usage.ts`
+- `src/ui/use-spend.ts`
+
+What each issue's agents spent (DEV-16807, [work.md](work.md#spend-on-the-board)): `usage.ts` reads a transcript's tokens by day and model, Claude Code's and pi's, read on from where it got to and kept in the state folder's `usage.json`;
+`prices.ts` is the one price list, the Claude API's in dollars and Copilot's in AI credits (pure);
+`cost.ts` sums them, each allowance apart, and says it (pure);
+`spend.ts` finds an issue's transcripts by its worktree's folder, a review by its brief, and a keeper's in the repo by its;
+`use-spend.ts` counts them for a Done issue's thread and Home's month, after the frame;
+`cost-cmd.ts` is `issue cost`.
+Neither the runner nor `issue`'s agents' commands read them.
+
 ### Starting
 
 - `src/starting.ts`
@@ -430,6 +447,7 @@ runner.update.json        its move to a new version: trying, passed, or failed a
 runner/setup-<a|b>.log    that checkout's setup
 start.log                 what `issue runner start --wait` said, started by Rex's config or a closed tab
 test-slots/               the machine's test slots: held-*.json and wait-*.json, by every checkout's bin/test-slot and the landing, and landing-*.json, a landing's tests saying when they took theirs (src/slots.ts)
+usage.json                what agents' transcripts used, by file, and how far each was read: a cache, read again from the transcripts when gone (src/usage.ts)
 worktrees/<repo>/<branch>.log   a worktree's setup output (.unfinished beside it while it runs)
 ```
 

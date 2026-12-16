@@ -157,6 +157,7 @@ import { useBlockers } from "./use-blockers"
 import { useBoard } from "./use-board"
 import { useFilter } from "./use-filter"
 import { useHomeSelection } from "./use-home"
+import { useSpend } from "./use-spend"
 import { useLinearImport } from "./use-linear"
 import { useLog } from "./use-log"
 import { useMilestonePick } from "./use-milestone"
@@ -351,6 +352,7 @@ export function App({
   })
   const { waited, shown: shownTodos } = todos
   const home = useHomeSelection([...needs.map((n) => n.issue.id), ...waited.map((x) => `todo:${x.todo.id}`), ...shownTodos.map((x) => `todo:${x.id}`), ...rows.map((r) => r.project.id)])
+  const spend = useSpend({ store, config }) // what agents spent: a Done issue's, the month's (DEV-16807)
   // The to-do on Home's selected row, if it is one's.
   const homeTodo: Todo | null = view.kind === "home" ? (waited[home.row - needs.length]?.todo ?? shownTodos[home.row - needs.length - waited.length] ?? null) : null
   // Home's first project row: under the Needs-you rows and the to-dos. Whatever finds Home's selected
@@ -1136,6 +1138,8 @@ export function App({
       byId={byId}
       changes={changes}
       milestone={milestoneName(i)}
+      cost={spend.issue(i).header}
+      doneCost={spend.issue(i).done}
     />
   )
   let body: React.ReactNode
@@ -1151,6 +1155,7 @@ export function App({
         reason={reason}
         row={home.row}
         rows={rows}
+        spend={spend.month()}
         todoCount={todos.yours.length}
         todos={shownTodos}
         waited={waited}

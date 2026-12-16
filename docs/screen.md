@@ -24,6 +24,11 @@ age (`2h`). Once that update is over a day old and an issue of the project has l
 landed since isn't stale: there was nothing new to say. `u` on the row asks the keeper for an update
 now, as `u` does in the project's view (DEV-100).
 
+Beside the Projects heading, faint, is what agents spent this month against the config's budgets
+(DEV-16807): `this month ~$84 of $300 · $216 left · Copilot ~412 of 1,900 credits · 1,488 left`. Only
+what is billed shows: a machine whose profiles are all a subscription has no line. It is counted
+after the frame that asks, and again every 5 minutes ([work.md](work.md#spend-on-the-board)).
+
 ### What is in Needs you
 
 Only what needs Jacob (`needsYou` in `src/model.ts`, DEV-14988):
@@ -155,7 +160,9 @@ cut first (then `· gr restarts`). Under it, the state line is one line, cut to 
 review it says `● your review`, and the keys are on the bottom line. A state with something to read
 (an agent's or the reviewer's question, why a Done issue isn't cleared up, Jacob's approval
 standing) may take two. When it doesn't fit, the diff's size goes first, then the project; the state
-and the approval are cut only after that. That line offers the few keys
+and the approval are cut only after that. A Done issue's says what its agents spent beside its status,
+`Done · ~$2.40 (review ~$0.60) · …`, which isn't cut before the state, and its landing's line ends with
+the whole (`merged into main (3 commits) · ~$2.40`; DEV-16807, [work.md](work.md#spend-on-the-board)). That line offers the few keys
 the issue's state calls for, then `? keys` for the rest (DEV-10160): in his review `a approve · x
 request changes · gd diff`, with an agent at work `gt agent's tab · gd diff · R review`, in Backlog or
 Todo (assigned or not) `A assign · B blockers · C sub-issue · < > move`, Done `y copy`; while `r` has a

@@ -111,6 +111,8 @@ export function Thread(p: {
   byId: Map<string, Issue>
   changes?: boolean // the field is open for what to change (x)
   milestone?: string | null // its milestone as the header shows it (`◆ Work laptop`, DEV-13974), or none
+  cost?: string | null // a finished issue's: what its agents spent, the header's (`~$2.40 (review ~$0.60)`, DEV-16807)
+  doneCost?: string | null // the same, whole, which ends its landing's line (`· ~$2.40`)
 }) {
   const { issue, live, reviewing } = p
   const replies = p.store.replies(issue.id)
@@ -158,7 +160,8 @@ export function Thread(p: {
   // since they are read here. The diff's size goes first, then the milestone, then the project; the
   // state and the approval are cut only when the status alone leaves them no room.
   const lines = ("long" in state && state.long) || approved ? 2 : 1
-  const status = `${statusName(p.column(issue))} · `
+  // A finished issue's cost goes with its status, so the state is cut before it is (DEV-16807).
+  const status = `${statusName(p.column(issue))} · ${p.cost ? `${p.cost} · ` : ""}`
   const project = `${issue.project ?? (issue.parent ? p.byId.get(issue.parent)?.project : null) ?? "no project"} · `
   const room = p.width - 2
   // Two lines are cut short of two whole lines: words wrap, and leave a line's end empty.
@@ -201,7 +204,7 @@ export function Thread(p: {
           who="jacob"
         />
         {replies === null ? <text fg={t.dim}>Reading the thread…</text> : null}
-        {threadItems(replies ?? []).map((it, k) =>
+        {threadItems(replies ?? [], p.doneCost).map((it, k) =>
           it.type === "event" ? (
             <Event key={it.reply.id} item={it} open={p.unfolded.has(it.reply.id)} on={p.msgAt === k + 1} width={p.width} />
           ) : (

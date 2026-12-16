@@ -152,6 +152,7 @@ export function Home({
   reason,
   row,
   rows,
+  spend = null,
   todos = [],
   todoCount = todos.length, // after todos, which it counts
   waited = [],
@@ -166,6 +167,7 @@ export function Home({
   reason: (n: NeedsYou) => string
   row: number
   rows: ReturnType<typeof projectRows>
+  spend?: string | null // the month so far, against the budgets (DEV-16807, src/ui/use-spend.ts), beside the Projects heading
   todoCount?: number
   todos?: Todo[]
   waited?: Waited[]
@@ -307,9 +309,12 @@ export function Home({
     counts: false,
     section: "Projects",
     heading: true,
+    // What agents spent this month, faint beside the heading (DEV-16807): only when the screen has
+    // something billed to say, so a machine on a subscription shows none.
     draw: () => (
-      <text key="projects" height={2} fg={t.text} attributes={BOLD}>
-        {"\nProjects"}
+      <text key="projects" height={2} selectable={false}>
+        <span fg={t.text} attributes={BOLD}>{"\nProjects"}</span>
+        <span fg={t.faint}>{spend && w - 12 >= 20 ? `  ${fit(spend, w - 12)}` : ""}</span>
       </text>
     ),
   })

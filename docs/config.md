@@ -6,6 +6,7 @@
 {
   "teams": [{ "channel": "dev", "key": "DEV", "name": "Dev" }],
   "profiles": { "claude": { "agent": "claude" }, "opus": { "agent": "claude", "model": "opus" }, "pi": { "agent": "pi" } },
+  "budgets": { "api": 300, "copilot": 1900 },
   "defaultProfile": "claude",
   "reviewer": "pi",
   "keeper": "pi",
@@ -42,6 +43,13 @@ the issue's worker's own harness and model (its own profile, or both name the sa
 When only one names a model, the other's is its harness's default, which the screen can't know, so it
 doesn't say: `claude` and `claude · opus` aren't flagged, though with Claude Code defaulting to Opus
 they're the same.
+
+A profile's `billing` says how its agent is paid for (DEV-16807): `api` (unless it says), by the
+token, so what it spent shows as an estimate in dollars; or `subscription` (Claude Max), where nothing
+is billed and only its tokens show. A turn through pi's `github-copilot` provider is Copilot's, in AI
+credits, whatever the profile says. `budgets` (none unless it says) gives each allowance a month:
+`api` in dollars, `copilot` in AI credits, each optional; Home says what's left of each. Where the
+figures show and how they are counted: [work.md](work.md#spend-on-the-board).
 
 `keeper` is the profile that writes projects' updates (DEV-100, [The project keeper](agents.md#the-project-keeper));
 left out, a profile named `keeper`, else the reviewer's. A short turn that only reads, so a cheaper

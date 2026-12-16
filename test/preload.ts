@@ -20,8 +20,10 @@ const root = mkdtempSync(join(tmpdir(), "board-screen-tests-"))
 afterAll(() => rmSync(root, { recursive: true, force: true })) // in a preload: once, after every file
 
 Object.assign(process.env, {
+  BOARD_CLAUDE_PROJECTS: join(root, "claude-projects"), // none: Claude Code's transcripts, read for what agents spent (src/spend.ts)
   BOARD_LINEAR_API: "http://127.0.0.1:9/graphql", // nothing listens: a Linear a test didn't fake never reaches Linear
   BOARD_LINEAR_KEY: "test", // the keychain's Linear key (src/linear.ts): never read under test
+  BOARD_PI_SESSIONS: join(root, "pi-sessions"), // none: pi's sessions, likewise
   BOARD_REX_AGENTS: join(root, "rex-agents"), // none: the dotfiles' agents library (src/dotfiles.ts)
   BOARD_RUNNER_SESSION: "board-screen-tests", // no such Rex session
   BOARD_SCREEN_CONFIG: join(root, "config.json"), // none: a test that needs one writes its own

@@ -26,7 +26,9 @@ import { lastEntryAt } from "./last-entry"
 const HERE = new URL("..", import.meta.url).pathname
 const HOME = homedir()
 
-export type Profile = { agent: string; model?: string; effort?: string }
+/** How to start an agent. `billing`: how it is paid for (src/cost.ts, DEV-16807): by the token
+ *  (`api`, unless it says) or a subscription such as Claude Max (tokens shown, no price). */
+export type Profile = { agent: string; model?: string; effort?: string; billing?: "api" | "subscription" }
 export type AgentRow = {
   block_id: string
   session_id: string

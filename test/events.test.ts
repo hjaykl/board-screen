@@ -82,3 +82,10 @@ test("an event's time: the clock today, the day before that", () => {
   expect(clock(new Date(2026, 11, 14, 20, 5).toISOString(), now)).toBe("20:05")
   expect(clock(new Date(2026, 11, 12, 9, 30).toISOString(), now)).toBe("12 Dec 09:30")
 })
+
+test("what its agents spent ends its last landing's line (DEV-16807), and nothing else's", () => {
+  const merged = r("…", landedLabels({ base: "main", from: "a", to: "b", was: "c", commits: 3, test: null, pushed: false, already: false }, "pi"))
+  const items = threadItems([r("Approved.", { kind: "approval", by: "jacob" }), r("done", { author: "claude" }), merged], "~$1.80")
+  expect(items.map((it) => (it.type === "event" ? it.line : it.reply.text))).toEqual(["you approved", "done", "pi approved · merged into main (3 commits) · ~$1.80"])
+  expect(lines([merged])).toEqual(["✓ pi approved · merged into main (3 commits)"])
+})

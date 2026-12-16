@@ -210,6 +210,7 @@ Edit `~/.config/board-screen/config.json` ([config.md](config.md)) to this shape
   "defaultProfile": "copilot",
   "reviewer": "sonnet",
   "keeper": "copilot-small",
+  "budgets": { "api": 300, "copilot": 50000 },
   "repos": {
     "app": { "path": "~/Dev/app", "worktreeSetup": "npm ci", "private": true }
   },
@@ -232,6 +233,9 @@ Edit `~/.config/board-screen/config.json` ([config.md](config.md)) to this shape
   and prefer its strongest coding model for `copilot`. A Claude profile names a Claude Code model
   (`opus`, `sonnet`). No Fable. The template's `claude` and Fable `reviewer` go. See [The starting
   config](#the-starting-config-and-why).
+- **`budgets`.** The month's two allowances, the API key's in dollars and Copilot's in AI credits:
+  Home says what's left of each ([Spend on the board](#spend-on-the-board)). Every profile here is
+  billed (`billing` is `api` unless it says), so none says `subscription`.
 - **The repo.** `"private": true` and `worktreeSetup`: [Private by default](#private-by-default).
   `branchPrefix` (`"jacob/"`) only if the team names branches that way. An import's Linear branch
   name already has the workspace's prefix.
@@ -393,9 +397,83 @@ Take it as rough:
   your teammates' credits and then on paid usage.
 - **One agent:** `/cost` in a Claude Code tab (its own count, for that session). pi shows its own
   token count in its footer.
-- **The board shows nothing** of what an issue cost. DEV-16771 would add it.
+- **The board**: what each issue's agents spent, and the month so far against the budgets
+  ([Spend on the board](#spend-on-the-board)).
 
 Look at both daily for the first week, and compare them with the issues done.
+
+### Spend on the board
+
+At work, agents spend two allowances: the Claude API's (dollars, a monthly budget) and GitHub
+Copilot's (AI credits, through pi's `github-copilot` provider). The board counts what each issue's
+agents spent from their transcripts on disk (DEV-16807) and shows it in four places:
+
+- **A Done issue's thread**: its header says what its agents spent, with its review's part:
+  `Done · ~$2.40 (review ~$0.60) · …`.
+- **Its landing's line** in that thread ends with the whole: `✓ you approved · merged into main (3 commits) · ~$2.40`.
+- **Home**, beside the Projects heading, says the month so far against the budgets:
+  `this month ~$84 of $300 · $216 left · Copilot ~4,120 of 50,000 credits · 45,880 left`. Only what is
+  billed shows, so a machine whose profiles are all a subscription has no line.
+- **`issue cost [--project p] [--since 2026-12-01] [--by day|month]`**: a table, a row an issue (its
+  worker, its review, the whole), a row a project's keeper, and the total; with `--by`, a row a day
+  or a month. `--json` for the numbers.
+
+Every figure is an estimate, and says so (`~`): tokens times list prices, no discounts.
+
+#### Where the numbers come from
+
+Each harness writes what each reply used into its transcript:
+
+- **Claude Code** (`~/.claude/projects/<folder>/<id>.jsonl`): input, output, cache reads and cache
+  writes (5-minute and hour apart), the model, fast mode, and web searches. A reply is written once per
+  content block, so its message ID counts once. A subagent's transcript (`<id>/subagents/`) counts
+  with its session.
+- **pi** (`~/.pi/agent/sessions/<folder>/<time>_<id>.jsonl`): input, output, cacheRead, cacheWrite,
+  the provider and model, and pi's own `cost`.
+
+An issue's worker and its reviewers all run in its worktree, and both harnesses keep a folder of
+transcripts per working folder, which stays after the worktree is removed. So an issue's transcripts
+are that folder's (`src/spend.ts`): no label records a reviewer's session, and issues done before
+this was built count too. A session whose brief starts `You're reviewing` is a review; any other there
+is the worker's. A session Jacob opens by hand in an issue's worktree counts as its worker's. A
+project's keeper runs in the repo itself, among Jacob's own sessions there, so its sessions are told
+by their brief, which names the project.
+
+A reply with no usage (a harness that doesn't record it) makes the issue's figure `unknown`. A model
+the price list doesn't have is counted and said (`+ 3 replies unpriced`, `price unknown`), never
+guessed.
+
+What was read is kept in the state folder's `usage.json`, with how far each transcript was read, so
+a look reads only what was written since. The first look on a machine reads every transcript once.
+
+#### Prices
+
+One place, `src/prices.ts`, with where each list was copied from and when:
+
+- **The Claude API**: dollars a million tokens per model, a 5-minute cache write at 1.25× input and
+  an hour's at 2×, Haiku 5.5's long-prompt prices over 100,000 tokens, fast mode at 2×, US-only
+  inference at 1.1×, web searches at $10 a thousand. Another provider through pi (a gateway, a local
+  model) is priced at what pi said it cost.
+- **GitHub Copilot**: since June 2026 Copilot charges AI credits by the token (1 credit = $0.01),
+  per model, against the plan's monthly credits, not
+  premium requests. So a turn through pi's `github-copilot` provider is priced from its tokens with
+  GitHub's own table, long-context tiers included; pi's own `cost` for it (the provider's list price)
+  isn't used. A model GitHub's table doesn't have shows as turns: `Copilot: 12 turns`. Copilot
+  Pro and Pro+ annual plans still on premium requests are counted the same way, in credits: pi marks
+  only a request that follows a person's message as theirs (`X-Initiator: user`), which is what a
+  premium request was, and `issue cost --json` gives that count (`prompts`), but the board doesn't
+  price it.
+
+When a price changes, change the table and the date in its first comment.
+
+#### Billing and budgets
+
+A profile says how it is paid for: `"billing": "api"` (the default) or `"subscription"` (Claude
+Max: its tokens are shown, `1.2M tokens`, never a price, and it isn't in Home's line). Copilot is
+told by the transcript's provider, whatever the profile says. `budgets` gives each allowance a
+month: `{ "api": 300, "copilot": 50000 }`, dollars and credits ([config.md](config.md)). Days and
+months are local time; Copilot's credits reset at 00:00 UTC on the 1st, so a few hours either side
+of it can fall in the other month.
 
 ### What's different with a pi agent
 
@@ -565,7 +643,7 @@ test, a small bug with an obvious fix. Pick one where a mistake costs nothing.
 5. **Ready**: when it reads well, `a` again (or "Ready for review" on GitHub). Teammates' comments
    come to the worker for its view, then to you. Only your go (`x`) sends it work.
 6. **Count it**: look at the Console's spend and Copilot's usage page for the day, against the one
-   issue. That's the first real number for the worker's credits, to set against the estimate above
+   issue, and at what the board counted for it (its thread's header, `issue cost --since <today>`). That's the first real number for the worker's credits, to set against the estimate above
    (about 110 to 170 for a typical issue). A long session burns credits as it would API money. Judge
    the Copilot worker too. If the review found much to fix, try the next issue on `opus`.
 
@@ -577,4 +655,3 @@ the one project of that repo with work in Todo.
 - The import sets no repo (DEV-16765), and brings no Linear milestones.
 - An issue with no project lands on local main (DEV-16762).
 - The keeper can't be turned off (DEV-16768).
-- No spend on the board (DEV-16771).

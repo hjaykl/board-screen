@@ -4,11 +4,12 @@ Status: **proposed, with Jacob's answers** (2026-12-15, [Decided](#decided)), be
 setting, `gh`, branch names, the board kept private, the remote's main as the base and opening the
 draft PR (DEV-12682, [docs/review.md](../review.md#opening-the-pull-request)), the PR poll's
 draft, ready, merged and closed (DEV-12691, [docs/review.md](../review.md#following-the-pull-request)),
-merged meaning the PR merged, not git's ancestry (DEV-12694), and the card's marks, the Needs-you
+merged meaning the PR merged, not git's ancestry (DEV-12694), the card's marks, the Needs-you
 rows and `a` marking a draft ready (DEV-12700, [docs/review.md](../review.md#the-draft-on-the-screen)),
 a human's PR linked by its Linear key or branch, several PRs per issue (DEV-12726,
-[docs/review.md](../review.md#prs-linked-by-their-linear-key-or-branch)) and the PRs tab (DEV-12729,
-[docs/screen.md](../screen.md#the-prs-tab)) are built; the rest isn't yet. It replaces the sketch in DEV-188, which waits on it. The build is filed as Backlog
+[docs/review.md](../review.md#prs-linked-by-their-linear-key-or-branch)), the PRs tab (DEV-12729,
+[docs/screen.md](../screen.md#the-prs-tab)), and failing checks, conflicts and fixes pushed to the
+same PR (DEV-12697, [docs/review.md](../review.md#checks-conflicts-and-fixes)) are built; the rest isn't yet. It replaces the sketch in DEV-188, which waits on it. The build is filed as Backlog
 issues ([The build](#the-build)).
 
 Jacob, 2026-12-15: "'In review' also means in PR review, waiting for my team; this happens after my

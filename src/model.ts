@@ -41,6 +41,7 @@ import {
   PR_AT,
   PR_BY,
   PR_STATE,
+  PR_THEIRS,
   PROJECT,
   REPO,
   REVIEW,
@@ -92,7 +93,7 @@ export type Issue = {
   review: string | null // who has its review (label review): agent (a reviewer), you, pr (approved, with pull requests on: its PR has it; `team` read as pr), handoff: cleared to land, once its agent's turn ends
   reviewDue: string | null // its reviewer waits for one of its project's agents to finish, since when (label review.due, DEV-13287): only while In Review with review=agent
   merging: boolean // approved, and the runner is landing it (label merge)
-  pr: { number: number; state: string | null; at: string | null; by: string | null; count: number } | null // its pull request, with pull requests on (labels pr, pr.state, pr.at, pr.by: DEV-12682, DEV-12691, DEV-12700); count: how many it has (pr=14,17)
+  pr: { number: number; state: string | null; at: string | null; by: string | null; count: number; theirs: string | null } | null // its pull request, with pull requests on (labels pr, pr.state, pr.at, pr.by, pr.theirs: DEV-12682, DEV-12691, DEV-12697, DEV-12700); count: how many it has (pr=14,17)
   prAsk: { number: number; linear: string | null; at: string } | null // asks him whether it's Done: the PR whose merge left none that close it open, while it wasn't its PR's (labels pr.ask, pr.ask.at, linear: DEV-12726)
   approved: string | null // when Jacob approved it, while that stands (labels approved, approved.at; src/approval.ts)
   stuck: Stuck | null // its agent stopped making progress, and why (labels stuck, stuck.at, stuck.msg; src/stuck.ts)
@@ -267,10 +268,14 @@ export function prWhat(pr: Issue["pr"]): string | null {
 function prOf(l: Record<string, string>): Issue["pr"] {
   const numbers = (l[PR] ?? "").split(",").map((n) => Number.parseInt(n, 10)).filter((n) => n > 0)
   if (!numbers.length) return null
-  return { number: numbers[0]!, state: l[PR_STATE] ?? null, at: l[PR_AT] ?? null, by: l[PR_BY] ?? null, count: numbers.length }
+  return { number: numbers[0]!, state: l[PR_STATE] ?? null, at: l[PR_AT] ?? null, by: l[PR_BY] ?? null, count: numbers.length, theirs: l[PR_THEIRS] ?? null }
 }
 /** What the row asking whether a merged PR finishes the issue says (DEV-12726). */
 export const prAskWhat = (ask: NonNullable<Issue["prAsk"]>) => `PR #${ask.number} merged and closes ${ask.linear ?? "it"}: Done?`
+
+/** What a pull request's Needs-you row says when someone else pushed to it (DEV-12697): the runner
+ *  never pushes over them, fetched their commits and told its agent. */
+export const theirsWhat = (by: string, number: number) => `${by} pushed to PR #${number}: its agent has it`
 
 /** What a Linear question's row says (DEV-13125). */
 export const LINEAR_ASK_WHAT: Record<LinearAsk, string> = { canceled: "canceled in Linear", done: "done in Linear", reassigned: "reassigned in Linear" }
@@ -300,7 +305,8 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
     else if (i.stuck) out.push({ issue: i, kind: "stuck", since: i.stuck.at })
     // Its pull request has it: his while it's a draft or closed unmerged (DEV-12691), else the team's.
     else if (i.status === "review" && i.review === "pr") {
-      const what = prWhat(i.pr)
+      // Someone else pushed to it (DEV-12697): his to know, until he writes or it's pushed again.
+      const what = prWhat(i.pr) ?? (i.waitingYou && i.pr?.theirs ? theirsWhat(i.pr.theirs, i.pr.number) : null)
       // Since it became his (pr.at): the issue's own age says nothing of its PR's.
       if (what) out.push({ issue: i, kind: "pr", since: i.pr?.at ?? i.waitingSince ?? i.createdAt, msg: what })
     }

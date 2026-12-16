@@ -97,11 +97,13 @@ export function setupFailedText(who: string, r: HookRun): string {
 }
 
 /** The thread's words on where an issue goes when landing failed at a step that's the worker's to
- *  fix. `then`: what becomes of Jacob's approval (src/approval.ts); `agent`: its name, when it runs. */
-export function afterNotLanded(then: "stands" | "too-often" | "none", agent: string | null): string {
+ *  fix. `then`: what becomes of Jacob's approval (src/approval.ts); `agent`: its name, when it runs;
+ *  `open`: its pull request is open (DEV-12697), so the fix is pushed to it rather than merged. */
+export function afterNotLanded(then: "stands" | "too-often" | "none", agent: string | null, open = false): string {
   if (then === "too-often") return `It has failed ${RETRIES + 2} times since you approved it, so your approval no longer stands and it's in your review: \`a\` tries again, \`x\` says what to change.`
   const back = agent ? `It's back In Progress, with the error sent to ${agent}.` : "It's back In Progress, but its agent isn't running: A starts one."
-  return then === "stands" ? `${back} Your approval stands: once the reviewer passes the fix, it merges without asking you again. A message from you, a move or \`R\` takes it back.` : back
+  const goes = open ? "it's pushed to the same pull request" : "it merges"
+  return then === "stands" ? `${back} Your approval stands: once the reviewer passes the fix, ${goes} without asking you again. A message from you, a move or \`R\` takes it back.` : back
 }
 
 /** How the merge error for a failed landing's tests starts, as the worker gets it: what a turn's
@@ -121,8 +123,14 @@ export type NotLandedNote = {
   /** A rebase alone gets a lighter review (DEV-14231), so it is told to hand off only the rebase, with
    *  what main needs beyond the conflicts (DEV-15075). No unless it says. */
   light?: boolean
+  /** Its open pull request's branch is brought up to date by merging its base in (pr.update=merge,
+   *  DEV-12697), so a conflict is resolved the same way. No unless it says. */
+  merge?: boolean
   /** The branch it was landing on (main, or a sub-issue's parent's). */
   onto: string
+  /** Its pull request's number, when that is open already (DEV-12697): its checks failed, it couldn't
+   *  be brought up to date, or a fix couldn't be pushed to it. Null unless it says. */
+  open?: number | null
   /** It was on its way to a pull request (DEV-12682), so nothing was pushed, a leak (DEV-12676) or
    *  anything else; a leak otherwise stops push=true's push of main (DEV-12806). Yes unless it says. */
   pr?: boolean
@@ -140,13 +148,15 @@ export type NotLandedNote = {
  *  function, in the order it reads them, the empty ones left out. */
 export function notLandedForWorker({
   light = false,
+  merge = false,
+  open = null,
   pr = true,
   priv = null,
   retry = false,
   stands = false,
   ...rest
 }: NotLandedNote): string {
-  const o: NotLandedFacts = { ...rest, light, pr, priv, retry, stands }
+  const o: NotLandedFacts = { ...rest, light, merge, open, pr, priv, retry, stands }
   return [
     whatHappened(o),
     whatItSaid(o),
@@ -163,7 +173,9 @@ export function notLandedForWorker({
 /** NotLandedNote with what it left out filled in, for its paragraphs. */
 type NotLandedFacts = Required<NotLandedNote>
 
-function whatHappened({ error, key, onto, pr }: NotLandedFacts): string {
+function whatHappened({ error, key, onto, open, pr }: NotLandedFacts): string {
+  if (open !== null && error.step === "checks") return `${error.message.replace(/^its checks/, `The checks on your pull request for ${key} (PR #${open})`)}. Fixing them is yours; Jacob doesn't need to see it first.`
+  if (open !== null) return `Your pull request for ${key} (PR #${open}) couldn't be updated: ${error.message}. Nothing was pushed.`
   if (pr) return `Jacob approved your work on ${key}, but it can't go to a pull request: ${error.message}. Nothing was pushed.`
   if (error.step === "leak") return `Jacob approved your work on ${key}, but it can't be pushed to the team's ${onto}: ${error.message}. Nothing was pushed.`
   return `${mergeErrorStart(key)} ${error.message}. Nothing landed on ${onto}.`
@@ -171,11 +183,16 @@ function whatHappened({ error, key, onto, pr }: NotLandedFacts): string {
 
 function whatItSaid({ error }: NotLandedFacts): string {
   if (!error.output) return ""
+  // Every failing check's log, not only the last one's tail (DEV-12697).
+  if (error.step === "checks") return `What they said:\n\n${tail(error.output, 120, 8000)}`
   return `${error.step === "leak" ? "What names it:" : "The output:"}\n\n${tail(error.output)}`
 }
 
 /** What to change, by the step it stopped at. */
-function howToFix({ branch, error, onto }: NotLandedFacts): string {
+function howToFix({ branch, error, merge, onto, open }: NotLandedFacts): string {
+  if (error.step === "checks") return `Find the cause in the logs and fix it on ${branch}, in new commits on top (the pull request's commits are the team's to read, so don't rewrite them), and check the tests pass. Don't push: the runner pushes.`
+  if (open !== null && error.step === "rebase" && merge) return `Merge ${onto} into your branch yourself (\`git merge ${onto}\`: the team doesn't want its commits rewritten), resolve the conflicts, and check the tests still pass. Don't push: the runner pushes.`
+  if (open !== null && error.step === "rebase") return `Rebase your branch onto ${onto} yourself (\`git rebase ${onto}\`), resolve the conflicts, and check the tests still pass. Don't push: the runner pushes.`
   if (error.step === "rebase") return `Rebase your branch onto ${onto} yourself (\`git rebase ${onto}\`), resolve the conflicts, and check the tests still pass.`
   if (error.step === "tests") return `Your branch is now rebased onto ${onto} (the rebase worked), and the tests fail there. Fix them on ${branch}.`
   if (error.step === "leak")
@@ -200,12 +217,15 @@ function nothingToFix({ branch, cli, retry }: NotLandedFacts): string {
 }
 
 /** The command that hands it off, and what follows. */
-function handOffAgain({ cli, light, pr, retry, stands }: NotLandedFacts): string {
+function handOffAgain({ cli, light, open, pr, retry, stands }: NotLandedFacts): string {
+  const goes = open !== null ? "is pushed to the same pull request" : pr ? "goes on to its pull request" : "merges"
   const then = light
     ? `the reviewer reads what the rebase changed, and when it passes it merges${stands ? " (Jacob's approval stands)" : ""}.`
     : stands
-      ? `the reviewer reads the fix, and when it passes it ${pr ? "goes on to its pull request" : "merges"} (Jacob's approval stands). Change only what the fix needs.`
-      : "it goes through review again."
+      ? `the reviewer reads the fix, and when it passes it ${goes} (Jacob's approval stands). Change only what the fix needs.`
+      : open !== null
+        ? `it goes through review again, then is pushed to the same pull request.`
+        : "it goes through review again."
   return `${retry ? "Otherwise, commit" : "Then commit"} and hand off again with \`${cli} ready "what you changed"\`: ${then}`
 }
 

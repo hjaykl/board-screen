@@ -125,6 +125,9 @@ export const PR_BY = "pr.by" as const
 /** The PRs of its PR and PR_REF lists that have merged (DEV-12726): not read again, and Done once
  *  every PR that closes it is among them. */
 export const PR_MERGED = "pr.merged" as const
+/** The head commit of its open PR whose failing checks went to its worker (DEV-12697): sent once per
+ *  commit, so a check run again that fails the same way isn't sent again. */
+export const PR_CI = "pr.ci" as const
 /** The commit it is about to push, written just before the push and gone with pr.head's write after
  *  it: a runner stopped between them knows that commit on origin as its own push. */
 export const PR_PUSH = "pr.push" as const
@@ -139,6 +142,9 @@ export const PR_REF = "pr.ref" as const
 export const PR_SENT = "pr.sent" as const
 /** While the worker writes the PR's description, that turn's TURN (so its end opens the PR). */
 export const PR_TEXT = "pr.text" as const
+/** Who pushed to its PR's branch when the runner didn't (DEV-12697): their push is fetched into the
+ *  worktree, its worker told, and Jacob's Needs-you row says who. Gone with the runner's next push. */
+export const PR_THEIRS = "pr.theirs" as const
 /** How many times the worker has been asked to write the PR's description again since the approval,
  *  because the last one named the board. */
 export const PR_TRIES = "pr.tries" as const
@@ -233,6 +239,9 @@ export const KEEPER_POSTED = "keeper.posted" as const
 /** `project` on a project's root (KINDS.project), `todo` on a to-do's; on a reply, what kind of event
  *  it is (KINDS). */
 export const KIND = "kind" as const
+/** How an open pull request's branch is brought up to date when it conflicts with its base, or is
+ *  behind one that must be up to date (DEV-12697): `rebase` (the default) or `merge`. */
+export const PR_UPDATE = "pr.update" as const
 /** Pull requests on or off (DEV-12608): where approved work goes, local main or a pull request. */
 export const PRS = "prs" as const
 /** `prs`'s name before DEV-12608 (the team stage), read as `prs` for one release so nothing in flight

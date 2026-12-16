@@ -489,14 +489,17 @@ test("issue ready during the description turn isn't a hand-off: no review, the d
   expect(b.labels.pr).toBe("14")
 }, GIT_TIMEOUT)
 
-test("approved with its PR open already, by anyone but Jacob, is his review with a note, not stuck", async () => {
+test("approved with its PR open already, by the reviewer once its worker's turn ends, is a fix pushed to that PR (DEV-12697)", async () => {
   const b = board({ review: "handoff", "review.by": "agent", waiting: undefined, pr: "14", "pr.state": "draft" })
   b.working()
   await b.writes(null)
-  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  const head = git(wt, "rev-parse", "HEAD")
+  expect(git(origin, "rev-parse", BRANCH)).toBe(head)
+  expect(b.labels).toMatchObject({ status: "review", review: "pr", "pr.head": head, "pr.state": "draft" })
   expect(b.labels["turn.at"]).toBeUndefined()
-  expect(b.store.posted.at(-1)!.text).toContain("PR #14 is open already")
-  await expect(b.runner.approve(b.store.issue("9"), repo)).rejects.toThrow("its PR #14 is open already")
+  expect(b.store.posted.at(-1)!.text).toContain("pushed to PR #14")
+  expect(b.gh.creates()).toHaveLength(0) // the same PR, not a new one
+  await expect(b.runner.approve(b.store.issue("9"), repo)).rejects.toThrow("its PR #14 is open already, with nothing new to push")
 }, GIT_TIMEOUT)
 
 // ---- review 2

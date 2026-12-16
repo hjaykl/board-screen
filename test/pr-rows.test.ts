@@ -33,6 +33,8 @@ const pr = (o: Partial<Pr> = {}): Pr => ({
   body: "",
   base: "main",
   mergeable: "clean",
+  behind: false,
+  headBy: null,
   checks: [],
   reviews: [],
   author: "jacob",
@@ -40,7 +42,7 @@ const pr = (o: Partial<Pr> = {}): Pr => ({
   updatedAt: null,
   ...o,
 })
-const issue = (o: Partial<Issue> = {}) => ({ id: "31", key: "DEV-31", status: "review", review: "pr", agent: "claude", waitingYou: false, pr: { number: 14, state: "ready", at: null, by: null, count: 1 }, ...o }) as Issue
+const issue = (o: Partial<Issue> = {}) => ({ id: "31", key: "DEV-31", status: "review", review: "pr", agent: "claude", waitingYou: false, pr: { number: 14, state: "ready", at: null, by: null, count: 1, theirs: null }, ...o }) as Issue
 const pass = (name: string) => ({ name, state: "pass" as const, at: null, url: null, runId: 1, workflow: "CI" })
 const fail = (name: string, runId: number | null = 7) => ({ name, state: "fail" as const, at: null, url: null, runId, workflow: "CI" })
 const running = (name: string) => ({ name, state: "pending" as const, at: null, url: null, runId: 1, workflow: "CI" })
@@ -57,12 +59,12 @@ test("who has it: back in progress is the worker's; a draft or one waiting on hi
   expect(groupOf(pr({ draft: true }), null)).toBe("other")
   // Without pr.state the issue has no PR of its own: the first on `pr` is a teammate's that closes it
   // (review 1), the team's whether the issue is in progress, waits on him, or the PR is a draft.
-  const linked = (o: Partial<Issue>) => issue({ pr: { number: 14, state: null, at: null, by: null, count: 1 }, ...o })
+  const linked = (o: Partial<Issue>) => issue({ pr: { number: 14, state: null, at: null, by: null, count: 1, theirs: null }, ...o })
   expect(groupOf(pr(), linked({ status: "progress" }))).toBe("team")
   expect(groupOf(pr(), linked({ waitingYou: true }))).toBe("team")
   expect(groupOf(pr({ draft: true }), linked({}))).toBe("team")
   // Its own closed without merging, while it waits on him, is his.
-  expect(groupOf(pr({ state: "closed" }), issue({ pr: { number: 14, state: "closed", at: null, by: "sam", count: 1 } }))).toBe("yours")
+  expect(groupOf(pr({ state: "closed" }), issue({ pr: { number: 14, state: "closed", at: null, by: "sam", count: 1, theirs: null } }))).toBe("yours")
   expect(markOf("yours", pr({ state: "closed" }), issue(), false, "⠹").s).toBe("● closed")
   // A PR the issue only links (a teammate's, DEV-12726) is the team's, a draft or not, whatever the issue is at.
   expect(groupOf(pr({ number: 21, draft: true }), issue({ status: "progress" }))).toBe("team")
@@ -100,7 +102,7 @@ test("the search: a number, or every word in the key, title, branch or author", 
 })
 
 test("groups in order, newest first in each, the empty ones left out", () => {
-  const own = (n: number) => issue({ pr: { number: n, state: "ready", at: null, by: null, count: 1 } })
+  const own = (n: number) => issue({ pr: { number: n, state: "ready", at: null, by: null, count: 1, theirs: null } })
   const g = grouped([row(pr({ number: 11 }), own(11)), row(pr({ number: 15 })), row(pr({ number: 12 }), own(12)), row(pr({ number: 14, draft: true }), own(14))])
   expect(g.map((x) => [x.name, x.rows.map((r) => r.pr.number)])).toEqual([
     ["Yours", [14]],
@@ -134,7 +136,7 @@ test("the detail: each failure and running check by name then the passes, review
   expect(failedRuns(pr({ checks: [fail("ci/legacy", null)] }))).toEqual([]) // a commit status: no run to re-run
   // Only the issue's own PR is the runner's: a linked one is credited to its author alone (review 1).
   const by = (r: PrRow) => detailLines(r, () => "").find((l) => l.label === "By")!.s
-  expect(by(row(pr({ author: "renovate" }), issue({ pr: { number: 14, state: null, at: null, by: null, count: 1 } })))).toBe("renovate")
+  expect(by(row(pr({ author: "renovate" }), issue({ pr: { number: 14, state: null, at: null, by: null, count: 1, theirs: null } })))).toBe("renovate")
   expect(by(row(pr({ number: 21, author: "sam" }), issue()))).toBe("sam")
   expect(by(row(pr(), issue()))).toBe("jacob (the runner)")
   const none = detailLines(row(pr({ mergeable: null })), () => "")

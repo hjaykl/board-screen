@@ -25,6 +25,7 @@ import {
   latestChecks,
   latestReviews,
   parseRemote,
+  prOf,
   type Repo,
   repoArg,
   runGh,
@@ -104,6 +105,17 @@ test("required checks are all that count; without any, every check counts", () =
   expect([none.failed.map((c) => c.name), none.pending.map((c) => c.name), none.missing]).toEqual([["test"], ["deploy-preview"], []])
   const some = checksSay(checks, new Set(["lint", "build"]))
   expect([some.failed, some.pending, some.missing]).toEqual([[], [], ["build"]])
+  // DEV-12697: a check that isn't required and failed is shown, never sent.
+  expect([none.others, some.others.map((c) => c.name)]).toEqual([[], ["test"]])
+})
+
+test("a PR behind a base that must be up to date, and who made its head commit (DEV-12697)", () => {
+  const author = (a: object) => ({ commits: { nodes: [{ commit: { author: a, statusCheckRollup: { contexts: { nodes: [] } } } }] } })
+  expect(prOf({ ...viewJson, mergeStateStatus: "BEHIND", ...author({ name: "Sam Lee", user: { login: "sam" } }) })).toMatchObject({ behind: true, headBy: "sam" })
+  // No GitHub account for the commit's author: the name git has.
+  expect(prOf({ ...viewJson, mergeStateStatus: "CLEAN", ...author({ name: "Sam Lee", user: null }) })).toMatchObject({ behind: false, headBy: "Sam Lee" })
+  // gh's --json has no head commit's author.
+  expect(prOf({ ...viewJson, mergeStateStatus: "DIRTY" })).toMatchObject({ behind: false, headBy: null })
 })
 
 test("reviews are each reviewer's latest, from latestReviews; reviewDecision isn't read", () => {

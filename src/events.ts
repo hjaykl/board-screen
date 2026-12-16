@@ -110,11 +110,23 @@ const LINES: Record<string, (r: Reply, l: Record<string, string>) => Line> = {
   /** event=opened, pr, url, commits: a pull request opened (DEV-12682).
    *  event=ready|draft|closed|reopened, pr, url, by: one the poll saw move (DEV-12691).
    *  event=linked|unlinked|merged, pr, url, by, link, via: one linked by its Linear key or branch, and
-   *  what became of it (DEV-12726). */
+   *  what became of it (DEV-12726).
+   *  DEV-12697: event=checks|failed, pr, url, why: its checks failed (sent to its agent), or it couldn't
+   *  be updated or a fix pushed; event=updated, pr, url, into, scope=rebase|merge: its branch brought up
+   *  to date with its base and pushed; event=pushed, pr, url, commits: a fix pushed to it; event=theirs,
+   *  pr, url, by: someone else pushed to its branch. */
   [KINDS.pr]: (r, l) => {
     const pr = `PR #${l[PR] ?? "?"}`
     const by = l[BY] ? ` by ${l[BY]}` : ""
     const fold = { label: "pull request", text: r.text.trim() }
+    if (l[PR_EVENT] === "checks") return ev("✕", `${pr}: ${l[WHY]?.replace(/^its /, "") ?? "checks failed"}: to its agent`, "bad", fold)
+    if (l[PR_EVENT] === "failed") return ev("✕", `${pr}: ${l[WHY] ?? firstLine(r.text)}`, "bad", fold)
+    if (l[PR_EVENT] === "updated") return ev("◇", `${pr} ${l[SCOPE] === "merge" ? `${l[INTO] ?? "main"} merged in` : `rebased onto ${l[INTO] ?? "main"}`} and pushed`, "info", fold)
+    if (l[PR_EVENT] === "pushed") {
+      const n = Number(l[COMMITS]) || 0
+      return ev("◇", `fix pushed to ${pr} · ${n} commit${n === 1 ? "" : "s"}`, "handOff", fold)
+    }
+    if (l[PR_EVENT] === "theirs") return ev("●", `${l[BY] ?? "someone"} pushed to ${pr}: its agent has it`, "warn", fold)
     if (l[PR_EVENT] === "ready") return ev("◇", `${pr} marked ready for review${by}: the team's`, "info", fold)
     if (l[PR_EVENT] === "draft") return ev("●", `${pr} is a draft again${l[BY] ? ` (${l[BY]})` : ""}: yours`, "warn", fold)
     if (l[PR_EVENT] === "closed") return ev("✕", `${pr} closed without merging${by}`, "bad", fold)

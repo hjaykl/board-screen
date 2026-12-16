@@ -78,7 +78,10 @@ import {
   MERGE_HEAD,
   MERGE_RETRY_LABELS,
   MERGE_TURN,
+  PR,
+  PR_EVENT,
   PR_OPENING,
+  PR_URL,
   PUSH,
   REBASE_LABELS,
   REVIEW,
@@ -263,7 +266,7 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
     })
   } catch (err) {
     const e = err instanceof LandError ? err : new LandError("repo", (err as Error).message)
-    return notLanded(c, issue, branch, e, by, [], true)
+    return notLanded(c, issue, branch, e, by, [], "landing")
   }
   // Cleared without a review: the hand-off only rebased the approved commits (DEV-14231).
   const skipped = c.store.labelOf(id, REVIEW_SKIP) === "identical"
@@ -303,30 +306,65 @@ export async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[],
   await clearUp(c, issue, repo)
 }
 
-/** It didn't land, or (pull requests on) its pull request wasn't opened. A rebase that conflicts,
- *  tests that fail, uncommitted work, or (a team's repo, before its pull request or push=true's
- *  push) a leak in its commits are the worker's to fix: back to In Progress, the error to the same
- *  agent. Anything else (main moved, a push refused, gh failing) is Jacob's: it stays in his review,
- *  with the error in the thread. His approval stands through the worker's fix (src/approval.ts),
- *  until landing has failed too often: then it's his. A rebase that conflicted keeps what was
- *  approved (approved.head, approved.base), so the worker's rebase gets a lighter review (DEV-14231,
- *  lighterAfter). */
-export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by: Approver, off: readonly Label[] = [], local = false) {
+/** Where the failure happened: a landing (`landing`: landIt, on main or, with pull requests on, a
+ *  sub-issue's parent's branch), a pull request's opening (`opening`, src/runner/pr.ts), or an open
+ *  pull request (DEV-12697, src/runner/pr-fix.ts): its checks failed, its branch couldn't be brought
+ *  up to date, or a fix couldn't be pushed to it. For an open PR: its number and address, the event
+ *  its note is (`checks`, or `failed` for the rest), the note's key, labels that go in the same writes
+ *  as the issue's (`also`: pr.ci, so a failure is sent once), and whether the project updates by merging. */
+export type NotLandedAt =
+  | "landing"
+  | "opening"
+  | {
+      also?: Record<string, string>
+      event: "checks" | "failed"
+      key?: string
+      merge?: boolean
+      number: number
+      url: string
+    }
+
+/** It didn't land, or (pull requests on) its pull request wasn't opened, or (DEV-12697) its open pull
+ *  request's checks failed, or it couldn't be updated or have a fix pushed (`at`). A rebase that
+ *  conflicts, tests that fail, uncommitted work, failing checks, or (a team's repo, before its pull
+ *  request or push=true's push) a leak in its commits are the worker's to fix: back to In Progress,
+ *  the error to the same agent. Anything else (main moved, a push refused, gh failing) is Jacob's: it
+ *  stays in his review, with the error in the thread. His approval stands through the worker's fix
+ *  (src/approval.ts), until landing has failed too often: then it's his. A rebase that conflicted
+ *  keeps what was approved (approved.head, approved.base), so the worker's rebase gets a lighter
+ *  review (DEV-14231, lighterAfter). */
+export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandError, by: Approver, off: readonly Label[] = [], at: NotLandedAt = "opening") {
   const out = e.output ? `\n\n\`\`\`\n${tail(e.output).replace(/```/g, "ˋˋˋ")}\n\`\`\`` : ""
   const worker = c.blockOf(issue)
   const running = !!worker && c.rows.has(worker)
-  const workers = e.step === "rebase" || e.step === "tests" || e.step === "dirty" || e.step === "leak"
+  const workers = e.step === "rebase" || e.step === "tests" || e.step === "dirty" || e.step === "leak" || e.step === "checks"
   const fails = (Number(c.store.labelOf(issue.id, APPROVED_FAILS)) || 0) + 1
   const then = afterFailure({ approved: !!c.standing(issue), agentReview: c.stagesFor(issue).agent, fails })
-  const where = !workers ? "It stays in your review: approve again once that's sorted." : afterNotLanded(then, running ? (issue.agent ?? "its agent") : null)
-  // A landing (`local`: landIt, on main or, with pull requests on, a sub-issue's parent's branch)
-  // didn't merge, or (a team's repo, DEV-12806) a leak stopped push=true's push; anything else is a
-  // pull request's opening (src/runner/pr.ts), which pushes nothing.
+  const open = typeof at === "object" ? at : null
+  const where = !workers ? "It stays in your review: approve again once that's sorted." : afterNotLanded(then, running ? (issue.agent ?? "its agent") : null, !!open)
+  // A landing didn't merge, or (a team's repo, DEV-12806) a leak stopped push=true's push; anything
+  // else is a pull request's opening, or an open one's (both push nothing).
+  const local = at === "landing"
   const leak = e.step === "leak" || e.step === "inherited"
   const pr = !local
   const didnt = pr ? "but it can't go to a pull request" : leak ? "but it can't be pushed to the team" : "but it didn't merge"
-  const nothing = e.step === "github" && /is pushed/.test(e.message) ? "" : pr || leak ? "Nothing was pushed. " : "Nothing landed. "
-  await c.note(issue, `**${approvedBy(by)}, ${didnt}**: ${e.message}. ${nothing}${where}${out}`, { [AUTHOR]: "runner", [KIND]: KINDS.mergeFailed, [WHY]: labelText(e.message, 200) })
+  const nothing = e.step === "checks" || (e.step === "github" && /is pushed/.test(e.message)) ? "" : pr || leak ? "Nothing was pushed. " : "Nothing landed. "
+  const also = open?.also ?? {}
+  if (open)
+    await c.note(
+      issue,
+      `**PR #${open.number}: ${e.message}**: ${open.url}\n\n${nothing}${where}${out}`,
+      {
+        [AUTHOR]: "runner",
+        [KIND]: KINDS.pr,
+        [PR]: String(open.number),
+        [PR_EVENT]: open.event,
+        [PR_URL]: open.url,
+        [WHY]: labelText(e.message, 200),
+      },
+      open.key,
+    )
+  else await c.note(issue, `**${approvedBy(by)}, ${didnt}**: ${e.message}. ${nothing}${where}${out}`, { [AUTHOR]: "runner", [KIND]: KINDS.mergeFailed, [WHY]: labelText(e.message, 200) })
   c.log(`${issue.key} didn't land: ${e.message}`)
   const now = new Date().toISOString()
   // His to sort out even where his review is off: there's no one else.
@@ -337,21 +375,29 @@ export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandErr
     ...PR_OPENING,
   ]
   if (!workers || then === "too-often")
-    return c.label(issue.id, yourReview(now), [
-      MERGE,
-      MERGE_AT,
-      REVIEW_DUE,
-      REVIEW_SKIP,
-      ...APPROVED_LABELS,
-      ...pending,
-      ...(off.includes(TURN) ? [TURN] : []),
-    ])
+    return c.label(
+      issue.id,
+      {
+        ...yourReview(now),
+        ...also,
+      },
+      [
+        MERGE,
+        MERGE_AT,
+        REVIEW_DUE,
+        REVIEW_SKIP,
+        ...APPROVED_LABELS,
+        ...pending,
+        ...(off.includes(TURN) ? [TURN] : []),
+      ],
+    )
   const stands = then === "stands"
   const light = !!e.approved && lighterAfter({ step: e.step, then, reviewer: by === "agent" && c.stagesFor(issue).agent, fails })
   const set: Record<string, string> = {
     [STATUS]: "progress",
     ...(stands || light ? { [APPROVED_FAILS]: String(fails) } : {}),
     ...(light ? { [APPROVED_BASE]: e.approved!.base, [APPROVED_HEAD]: e.approved!.head } : {}),
+    ...also,
   }
   const unset = [
     MERGE,
@@ -404,7 +450,9 @@ export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandErr
       error: e,
       key: issue.key,
       light,
+      merge: !!open?.merge,
       onto: e.base ?? c.store.parentBranchOf(issue) ?? "main",
+      open: open?.number ?? null,
       pr,
       priv: c.privateFor(issue),
       retry: MERGE_HEAD in retry,

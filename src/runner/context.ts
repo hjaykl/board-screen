@@ -288,6 +288,11 @@ export class Ctx {
   // day back: what it must not redo is on the board, the links and their keyed events).
   prFindNext = new Map<string, number>()
   prSince = new Map<string, string>()
+  // What an open PR's checks and conflicts couldn't be acted on for, said once each (src/runner/pr-fix.ts,
+  // DEV-12697): a repo's base whose required checks couldn't be read (<folder>#<base>), and a branch
+  // here that isn't what its PR has (<issue>:<commit>), so its conflict isn't updated.
+  prUnread = new Set<string>()
+  prOffHead = new Set<string>()
 
   constructor(
     readonly store: Store,

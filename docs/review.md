@@ -52,8 +52,8 @@ branch is only on this machine, so rebasing it costs nobody anything, and the ap
 fetch, rebase and tests stay ([Opening the pull request](#opening-the-pull-request)). Once its PR is
 open (label `pr`), never at hand-off: a force-push makes teammates' review comments outdated and
 breaks GitHub's changes since the last review. The PR's branch is updated only when GitHub needs it
-(a conflict, or branch protection requiring an up-to-date branch), the team's way, which is
-DEV-12697's ([pr-stage.md](proposals/pr-stage.md#the-build)).
+(a conflict, or branch protection requiring an up-to-date branch), the team's way
+([Checks, conflicts and fixes](#checks-conflicts-and-fixes), DEV-12697).
 
 ## Agent review
 
@@ -423,8 +423,9 @@ issue is.
    review again, and an `a` given after that message is a new approval, waiting for that turn
    (`review=handoff`). Every way an opening ends without a PR drops `review=pr`: in review, it's his
    review again; moved elsewhere (back to work), it keeps the status he gave it, so its worker's next
-   turns reach him as any other's do. With its PR open already, his `a` is refused and anyone else's approval (a fix the
-   reviewer passed) is his review with a note: pushing to that PR is DEV-12697's.
+   turns reach him as any other's do. With its PR open already, an approval is a fix for that PR, pushed to it
+   ([Checks, conflicts and fixes](#checks-conflicts-and-fixes)); his own `a` with nothing new to push
+   is refused.
 3. **As a landing, up to the fast-forward, against the remote**, once that turn ends, under
    `merge=running` (one at a time per repo): fetch origin, rebase the branch onto `origin/main` in its
    worktree, the project's tests, then the leak check again (the rebased commits) and of the PR's
@@ -529,14 +530,12 @@ A draft is his review (`prDraft`, `hisReview` in `src/model.ts`), and its thread
 - **Writing** asks the worker, as in his review (DEV-830): it stays his draft. Its answer handed off
   again with nothing new on the branch (as the reviewer read it, or as it was pushed to the PR,
   `pr.head`) posts the summary and changes nothing, as in his review (DEV-10407).
-- **`x`** asks for changes as in his review: back to In Progress, the PR left open. Pushing the
-  fix to the same PR is DEV-12697's: until it lands, the approved fix comes back to his review
-  saying so.
+- **`x`** asks for changes as in his review: back to In Progress, the PR left open. Its approved
+  fix is pushed to the same PR ([Checks, conflicts and fixes](#checks-conflicts-and-fixes)).
 - **`gx`**, with no message focused, opens the PR (its newest `kind=pr` event's `url`), whatever
   came after it in the thread.
 
-Not yet (filed): checks and conflicts to the worker, a fix pushed to the same PR (DEV-12697);
-teammates' feedback (DEV-12718).
+Not yet (filed): teammates' feedback (DEV-12718).
 
 ### PRs linked by their Linear key or branch
 
@@ -588,6 +587,56 @@ make the branch anyone else's.
 
 A sub-issue that landed on its parent's branch gets the parent's PR on its own `pr` when the PR opens:
 it is already Done, so nothing follows it, and the PR's `Closes` line names its Linear key.
+
+## Checks, conflicts and fixes
+
+While its PR is open, the poll also looks at what it needs (DEV-12697, `src/runner/pr-fix.ts`, the rule
+in `src/pr-fix.ts`; `docs/proposals/pr-stage.md`, "Ready: the team's"), in this order:
+
+1. **Its own push, unlabelled.** The PR's head is what the runner was about to push (`pr.push`) when
+   it stopped: it becomes `pr.head`, as an opening cut off finds it.
+2. **Someone else pushed to its branch** (its head is neither `pr.head` nor `pr.push`). The runner never
+   pushes over it. Once the worker is idle (no turn open), their commits are fetched
+   (`origin/<branch>`), and its branch fast-forwarded to them in the worktree when nothing would be
+   lost (its own commits all in theirs, nothing uncommitted, nothing under way); otherwise the branch
+   is left as it was. Their commit becomes `pr.head`, the next push's lease, and `pr.theirs` says who;
+   the event `● sam pushed to PR #14: its agent has it` (`event=theirs`); Jacob has a Needs-you row
+   (`waiting=you`) until he writes or the runner pushes again; and the worker is told in a turn of its
+   own (rebase onto `origin/<branch>` if its branch wasn't moved; don't push). A fix that doesn't have
+   their commits isn't pushed: it goes back to the worker to rebase.
+3. **A conflict with its base** (`mergeable: CONFLICTING`), **or behind a base that must be up to date**
+   (`mergeStateStatus: BEHIND`, which GitHub reports only where the branch's protection requires it).
+   Only while the PR has it (`review=pr`, in review) and its branch here is what the PR has (work not
+   pushed hasn't been reviewed). In the background, one at a time per repo with landings: fetch, then
+   the project's `pr.update` way, `rebase` onto `origin/<base>` (the default) or `merge` it in; clean,
+   the tests and the leak check, then a push with the lease: `◇ PR #14 rebased onto main and pushed`
+   (`event=updated`). A conflict (undone), failing tests, uncommitted work or a leak go to the worker
+   as a failed landing, told to update the same way; anything else (origin unreachable, the lease
+   refused) is Jacob's review. Behind but clean without that protection isn't touched: a push runs
+   the checks again and may dismiss the team's approvals. Nothing is written while it runs, so a stop
+   leaves nothing behind: the next read finds the conflict again.
+4. **Its checks failed** on its head: each check's latest run only (a commit carries a run per event),
+   the required ones (read once from the base's rules), or every check in a repo with none. Sent once
+   every check that counts has finished, so one message carries every failure, and once per head
+   commit (`pr.ci`, written as the issue goes to the worker, and the note keyed `ci:<issue>:<sha>`), so
+   a re-run that fails the same way isn't sent again. Only while the PR has it: a failure while the
+   worker or Jacob has the issue waits until it's back. It goes as a failed landing does (`✕ PR #14:
+   checks failed on abc1234: test: to its agent`, `event=checks`): In Progress, the failing checks'
+   names and addresses and the tail of each failed run's log (`gh run view --log-failed`), the worker
+   asked for new commits on top and not to push. A check that isn't required is named, not sent.
+
+What goes to the worker carries Jacob's approval, standing, where his review is on and the project keeps
+approvals (`approved=jacob` is written again then: the opening took it off); else it is the
+reviewer's, or no one's. The worker's fix is then a hand-off like any other. When the reviewer passes
+it with his approval standing (or with his review off), or he approves it himself (`a`), it is pushed
+to the same PR, in the background under `merge=running`: uncommitted work or a leak go back to the
+worker, then the push with the lease (`pr.push`, then `pr.head`), and the issue is its PR's again
+(`review=pr`): `◇ fix pushed to PR #14 · 2 commits` (`event=pushed`). Nothing new to push (a check that
+failed on its own, say) is said, and it's back with the PR all the same. A push refused (someone else
+pushed meanwhile) is never forced: his review, `event=failed`. Nothing is rebased: an open PR's branch
+moves onto its base only when GitHub needs it (3). The count of failures since his approval
+(`approved.fails`) carries over the push, so a fix that keeps failing its checks is his after
+`RETRIES`.
 
 ## The board stays private
 

@@ -38,7 +38,9 @@ import {
 } from "./rebase"
 import * as worktrees from "./worktrees"
 
-export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push" | "leak" | "inherited" | "github"
+/** Where a landing stopped; `checks`: an open pull request's checks failed on GitHub (DEV-12697), the
+ *  worker's to fix as failing tests are. */
+export type Step = "repo" | "dirty" | "rebase" | "tests" | "main" | "push" | "leak" | "inherited" | "github" | "checks"
 
 /** Why an issue didn't land: which step, in a sentence, and the output that says more (the test
  *  run's, a rebase's conflicts). `base`: for a leak, where the branch's own commits start; for a
@@ -448,6 +450,96 @@ export async function pushBranch(o: { repo: string; branch: string; head: string
   const stale = /stale info|fetch first|rejected/i.test(r.out)
   const why = stale && at ? (lease ? `${branch} on origin isn't what the runner pushed last (${lease.slice(0, 7)}): someone else pushed to it (it's at ${at.slice(0, 7)})` : `${branch} is on origin already (at ${at.slice(0, 7)}), and the runner didn't push it`) : `couldn't push ${branch} to origin: ${lastLine(r.out)}`
   throw new LandError("push", why, r.out)
+}
+
+/** What updatePr() is told: an option a line, in name order. */
+export type UpdatePrOptions = {
+  /** The branch the open pull request is of. */
+  branch: string
+  /** How: rebase onto the base, or merge the base in (the project's pr.update). */
+  how: "rebase" | "merge"
+  /** The base as git names it, once fetched: origin/main. */
+  onto: string
+  /** The repo's folder. */
+  repo: string
+  /** Where worktrees are made, when the branch's was removed by hand. */
+  root?: string
+  /** The machine's test slots, as preparePr's. */
+  slots?: { dir: string; n: number }
+  /** The command that runs the tests, else what testCommand finds; "none" for none. */
+  test?: string | null
+  /** How long the tests may take (ms): 15 minutes unless it says. */
+  testTimeout?: number
+}
+
+/** Brings an open pull request's branch up to date with its base, in its worktree (DEV-12697): fetch
+ *  origin, then rebase onto `onto` or merge it in (`how`), and run the tests when that changed
+ *  anything. Nothing is pushed. `changed` false: it was up to date already (GitHub's word was stale),
+ *  so nothing was tested. Throws a LandError as preparePr does: `rebase` when it conflicts (undone,
+ *  the branch as it was), `tests`, `dirty`; `push` when origin can't be fetched. */
+export async function updatePr(o: UpdatePrOptions): Promise<{ head: string; changed: boolean; test: string | null }> {
+  const { repo, branch, onto } = o
+  await must("repo", `there's no branch ${branch}`, git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`))
+  try {
+    await worktrees.fetchOrigin(repo)
+  } catch (err) {
+    throw new LandError("push", `couldn't fetch origin: ${(err as Error).message}`)
+  }
+  const wt = await worktrees.ensure(repo, branch, null, o.root)
+  if (!wt) throw new LandError("repo", `${repo} isn't a git repo`)
+  const dir = wt.path
+  if (await must("dirty", "couldn't read its worktree", git(dir, "status", "--porcelain"))) throw new LandError("dirty", `${dir} has uncommitted changes: commit them (or drop them) first`)
+  const was = await must("repo", `couldn't read ${branch}`, git(dir, "rev-parse", "HEAD"))
+  if (o.how === "rebase") await rebase(dir, branch, onto)
+  else {
+    const m = await git(dir, "merge", "--no-edit", "--quiet", onto)
+    if (m.code !== 0) {
+      const conflicts = (await git(dir, "diff", "--name-only", "--diff-filter=U")).out
+      await git(dir, "merge", "--abort")
+      throw new LandError("rebase", `${branch} doesn't merge ${onto} in cleanly${conflicts ? `: conflicts in ${conflicts.split("\n").join(", ")}` : ""}`, m.out, onto)
+    }
+  }
+  const head = await must("repo", `couldn't read ${branch}`, git(dir, "rev-parse", "HEAD"))
+  if (head === was) return { head, changed: false, test: null }
+  const test = await runTests(dir, branch, onto, o)
+  return { head, changed: true, test }
+}
+
+/** What a fix on its way to an open pull request is (DEV-12697): the branch's commit, and how many
+ *  commits it has that origin's main hasn't. Throws step `dirty` when its worktree has uncommitted
+ *  changes (the worker's to commit), `rebase` when it doesn't have `keep` (someone else's push to the
+ *  branch, which a push of it would throw away: the worker rebases onto origin/<branch>), `repo` when
+ *  git can't say. Nothing is rebased: an open PR's branch moves onto its base only when GitHub needs
+ *  it (updatePr). */
+export async function fixToPush(o: { repo: string; branch: string; root?: string; keep?: string | null }): Promise<{ head: string; commits: number }> {
+  const { repo, branch } = o
+  await must("repo", `there's no branch ${branch}`, git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`))
+  const wt = await worktrees.ensure(repo, branch, null, o.root)
+  if (!wt) throw new LandError("repo", `${repo} isn't a git repo`)
+  if (await must("dirty", "couldn't read its worktree", git(wt.path, "status", "--porcelain"))) throw new LandError("dirty", `${wt.path} has uncommitted changes: commit them (or drop them) first`)
+  const head = await must("repo", `couldn't read ${branch}`, git(repo, "rev-parse", `refs/heads/${branch}`))
+  if (o.keep && (await git(repo, "merge-base", "--is-ancestor", o.keep, head)).code !== 0)
+    throw new LandError("rebase", `${branch} doesn't have the commits someone else pushed to it (up to ${o.keep.slice(0, 7)}), and pushing it would throw them away`, "", `origin/${branch}`)
+  const onto = await worktrees.remoteMain(repo)
+  const commits = onto ? Number((await git(repo, "rev-list", "--count", `${onto}..${head}`)).out) || 0 : 0
+  return { head, commits }
+}
+
+/** Someone else's push to an open pull request's branch (DEV-12697): fetched as origin/<branch>, and
+ *  the branch fast-forwarded to it in its worktree when it can be without losing anything (its own
+ *  commits all in theirs, nothing uncommitted). `moved` false: left as it was, theirs only fetched.
+ *  Never a reset, never a merge: what the worker has that they haven't is the worker's to rebase. */
+export async function fetchTheirs(o: { repo: string; branch: string; sha: string }): Promise<{ moved: boolean }> {
+  const { repo, branch } = o
+  const r = await run("git", ["fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], repo, { timeout: 120000, env: { ...withoutBoard(process.env), GIT_TERMINAL_PROMPT: "0" } })
+  if (r.code !== 0) throw new LandError("push", `couldn't fetch ${branch} from origin: ${lastLine(r.out)}`, r.out)
+  await must("repo", `origin's ${branch} isn't at ${o.sha.slice(0, 7)}`, git(repo, "cat-file", "-e", `${o.sha}^{commit}`))
+  const dir = await checkedOut(repo, branch)
+  if (!dir || (await underWay(dir))) return { moved: false }
+  if ((await git(dir, "merge-base", "--is-ancestor", "HEAD", o.sha)).code !== 0) return { moved: false }
+  if (await must("dirty", "couldn't read its worktree", git(dir, "status", "--porcelain"))) return { moved: false }
+  await must("repo", `couldn't fast-forward ${branch} to ${o.sha.slice(0, 7)}`, git(dir, "merge", "--ff-only", "--quiet", o.sha))
+  return { moved: true }
 }
 
 /** The leak check (DEV-12676, src/leak.ts), before what would be pushed is pushed, in a project with

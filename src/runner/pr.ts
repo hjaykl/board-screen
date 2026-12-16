@@ -38,8 +38,6 @@ import {
   leakCheck,
   type Prepared,
   preparePr,
-  pushBranch,
-  remoteHead,
 } from "../land"
 import {
   leakList,
@@ -71,6 +69,10 @@ import {
   prList,
   prListLabel,
 } from "../pr-link"
+import {
+  pushLeased,
+  pushToPr,
+} from "./pr-fix"
 import { pollSoon } from "./pr-poll"
 import {
   notLanded,
@@ -127,7 +129,8 @@ const byLabel = (by: Approver) => (typeof by === "object" ? "jacob" : by)
  *  has a branch then lands on it locally (startLanding), as with pull requests off. Otherwise its
  *  commits are checked for the board (a leak there is the worker's, before it is asked for
  *  anything), then its worker writes the PR's description. With no worker running, nobody can write
- *  it, and with its PR open already, pushing to it isn't built (DEV-12697): both are Jacob's.
+ *  it: that's Jacob's. With its PR open already, it's a fix for that PR, pushed to it (DEV-12697,
+ *  src/runner/pr-fix.ts); his own `a` with nothing new to push is refused.
  *  `off`: labels closed in the same write as whatever comes next (landWaiting's ended turn: then it
  *  isn't mid-turn), so a runner stopped before that write finds the turn still open and does it all
  *  again. */
@@ -145,11 +148,13 @@ export async function toPr(c: Ctx, issue: Issue, why: string, by: Approver, drop
     ...off,
   ]))
   const open = c.store.labelOf(issue.id, PR)
-  if (open && (c.store.labelOf(issue.id, PR_STATE) === "draft" || c.store.labelOf(issue.id, PR_STATE) === "ready")) {
-    if (by === "you") throw new Error(`its PR #${open} is open already`)
-    return his(`${why ? `${why}, but its` : "Its"} PR #${open} is open already, and pushing a fix to it isn't built yet. It's in your review.`)
-  }
   const branch = c.store.labelOf(issue.id, BRANCH)
+  if (open && (c.store.labelOf(issue.id, PR_STATE) === "draft" || c.store.labelOf(issue.id, PR_STATE) === "ready")) {
+    // His `a` with nothing new for the PR isn't a fix to push (marking a draft ready is DEV-12700's).
+    const tip = branch ? await worktrees.tip(c.repoOf(issue), branch).catch(() => null) : null
+    if (by === "you" && tip === c.store.labelOf(issue.id, PR_HEAD)) throw new Error(`its PR #${open} is open already, with nothing new to push`)
+    return pushToPr(c, issue, by, off)
+  }
   const repo = c.repoOf(issue)
   await c.refuseNoRepo(issue, "merge", yourReview(), off)
   const worker = c.blockOf(issue)
@@ -373,7 +378,7 @@ const ghFailed = (what: string, err: unknown) => new LandError("github", `${what
 /** Why an opening shouldn't go on, as Jacob left the issue now: moved out of review (Done, back to
  *  work), or the approval it runs on taken back (his standing one, or his own `a` where the project
  *  keeps approvals: a message or `x` takes its label off). Null when it should. */
-function withdrawn(c: Ctx, id: string, by: Approver): string | null {
+export function withdrawn(c: Ctx, id: string, by: Approver): string | null {
   const issue = c.store.find(id)
   if (!issue || issue.status !== "review" || c.store.labelOf(id, REVIEW) !== "pr") return "it was moved on"
   if (typeof by === "object" && !c.standing(issue)) return "your approval no longer stands"
@@ -383,7 +388,7 @@ function withdrawn(c: Ctx, id: string, by: Approver): string | null {
 
 /** An opening withdrawn while it waited or tested: nothing is pushed. Its labels go; an issue still
  *  in review is his review again, and one he moved keeps the status he gave it. */
-async function stop(c: Ctx, issue: Issue, why: string) {
+export async function stop(c: Ctx, issue: Issue, why: string) {
   c.log(`${issue.key}'s pull request isn't opened: ${why}`)
   const still = c.store.find(issue.id)?.status === "review"
   const back = giveBack(c, issue.id)
@@ -478,19 +483,10 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   const body = prBody(text, closesOf(c, issue, subs))
   const leaks = prLeaks({ title, body }, c.leakRules())
   if (leaks.length) return textLeaked(c, issue, repo, branch, by, leaks.some((l) => l.where === "the PR's title"), leakSummary(leaks), leakList(leaks), prepared.onto)
-  let lease = c.store.labelOf(id, PR_HEAD)
-  const mine = c.store.labelOf(id, PR_PUSH) // what an earlier opening was about to push when it stopped
+  // What the runner pushed, now or before a stop: a PR whose head is one of them is its own.
+  const ours = new Set([prepared.head, ...[c.store.labelOf(id, PR_HEAD), c.store.labelOf(id, PR_PUSH)].filter((x): x is string => !!x)])
   try {
-    // That earlier push made it to origin: it becomes pr.head before pr.push is overwritten, so a
-    // second failure in a row (this push refused, or another stop) still knows it as the runner's.
-    if (mine && mine !== lease && (await remoteHead(repo, branch)) === mine) {
-      await c.label(id, { [PR_HEAD]: mine }, [PR_PUSH])
-      lease = mine
-    }
-    // What it is about to push, first: a runner stopped after pushing, before pr.head, then knows
-    // the branch on origin as its own push, not someone else's (pushBranch's `mine`).
-    await c.label(id, { [PR_PUSH]: prepared.head })
-    await pushBranch({ repo, branch, head: prepared.head, lease, mine })
+    await pushLeased(c, id, repo, branch, prepared.head)
   } catch (err) {
     return fail(err)
   }
@@ -501,7 +497,6 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   try {
     // A runner stopped after opening it, before labelling: it's on GitHub, so that's where to look.
     // Its head is what the runner pushed (now, or last): a fork's PR from a branch of the same name isn't.
-    const ours = new Set([prepared.head, ...[lease, mine].filter((x): x is string => !!x)])
     const open = (await c.deps.github.prList(gh, branch)).find((p) => p.state === "open" && ours.has(p.headSha))
     found = !!open
     pr = open ? { number: open.number, url: open.url, draft: open.draft } : { ...(await c.deps.github.prCreate(gh, { head: branch, base: prepared.base, title, body })), draft: true }

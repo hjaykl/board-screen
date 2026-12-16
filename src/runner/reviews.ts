@@ -361,7 +361,8 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
   if (!wt) throw new Error(`${repo} isn't a git repo, so there's no diff to review`)
   const base = await worktrees.baseOf(repo, parent, c.stagesFor(issue).prs)
   const replies = await c.store.thread(issue.id)
-  const failed = replies.findLast((r) => r.kind === KINDS.mergeFailed)?.labels?.[WHY] ?? null
+  // What failed: a landing, or (DEV-12697) its open pull request's checks or update.
+  const failed = replies.findLast((r) => r.kind === KINDS.mergeFailed || (r.kind === KINDS.pr && !!r.labels?.[WHY]))?.labels?.[WHY] ?? null
   const fixOf = !asked && c.standing(issue) ? (failed ?? "landing it failed") : null
   // A review clears any skip a hand-off left (review.skip): this landing will have been reviewed.
   // After a failed rebase, a rebase of the approved commits gets a rebase review (DEV-14231): the

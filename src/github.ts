@@ -74,6 +74,12 @@ export type Pr = PrHead & {
   base: string
   /** Null while GitHub works it out (UNKNOWN): ask again. */
   mergeable: "clean" | "conflict" | null
+  /** Behind its base where the branch's protection wants it up to date before a merge
+   *  (mergeStateStatus BEHIND, which GitHub reports only then): the runner updates it (DEV-12697). */
+  behind: boolean
+  /** Who made its head commit: their login, else the name git has for them; null when the read didn't
+   *  ask (only GraphQL reads do). Names who pushed to its branch when the runner didn't (DEV-12697). */
+  headBy: string | null
   checks: Check[]
   reviews: Review[]
   author: string | null
@@ -138,11 +144,17 @@ export function latestChecks(nodes: readonly any[]): Check[] {
 }
 
 /** What the checks that count say: with required checks, only those (one not reported yet is
- *  `missing`, as good as pending); without, every check. Skipped ones count as passed. */
-export function checksSay(checks: readonly Check[], required: ReadonlySet<string>): { failed: Check[]; pending: Check[]; missing: string[] } {
+ *  `missing`, as good as pending); without, every check. Skipped ones count as passed. `others`: the
+ *  checks that don't count (not required) and failed, which are shown, never sent (DEV-12697). */
+export function checksSay(checks: readonly Check[], required: ReadonlySet<string>): { failed: Check[]; pending: Check[]; missing: string[]; others: Check[] } {
   const counts = required.size ? checks.filter((c) => required.has(c.name)) : checks
   const named = new Set(counts.map((c) => c.name))
-  return { failed: counts.filter((c) => c.state === "fail"), pending: counts.filter((c) => c.state === "pending"), missing: [...required].filter((n) => !named.has(n)) }
+  return {
+    failed: counts.filter((c) => c.state === "fail"),
+    missing: [...required].filter((n) => !named.has(n)),
+    others: checks.filter((c) => !counts.includes(c) && c.state === "fail"),
+    pending: counts.filter((c) => c.state === "pending"),
+  }
 }
 
 const REVIEWS: Record<string, Review["state"]> = { APPROVED: "approved", CHANGES_REQUESTED: "changes", COMMENTED: "commented", DISMISSED: "dismissed" }
@@ -189,12 +201,15 @@ const maxId = (ids: unknown[]): number | null => {
 /** A PR from gh's `--json` or a GraphQL read: the same names, but GraphQL nests lists in `nodes`
  *  and keeps the checks on the head commit. */
 export function prOf(p: any): Pr {
-  const rollup = p.statusCheckRollup ?? nodes(p.commits)[0]?.commit?.statusCheckRollup?.contexts
+  const head = nodes(p.commits)[0]?.commit
+  const rollup = p.statusCheckRollup ?? head?.statusCheckRollup?.contexts
   const pr: Pr = {
     ...headOf(p),
     body: String(p.body ?? ""),
     base: String(p.baseRefName ?? ""),
     mergeable: mergeableOf(p.mergeable),
+    behind: p.mergeStateStatus === "BEHIND",
+    headBy: login(head?.author?.user) ?? (typeof head?.author?.name === "string" && head.author.name ? head.author.name : null),
     checks: latestChecks(nodes(rollup)),
     reviews: latestReviews(nodes(p.latestReviews)),
     author: login(p.author),
@@ -219,13 +234,13 @@ export function prOf(p: any): Pr {
   return pr
 }
 
-const CHECKS = `commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+const CHECKS = `commits(last: 1) { nodes { commit { author { name user { login } } statusCheckRollup { contexts(first: 100) { nodes {
       __typename
       ... on CheckRun { name status conclusion startedAt detailsUrl checkSuite { workflowRun { databaseId workflow { name } } } }
       ... on StatusContext { context state createdAt targetUrl }
     } } } } } }`
 /** What a read of a PR asks for: what gh's `pr view --json` gives (PR_FIELDS). */
-const PR_GRAPHQL = `number url title body state isDraft headRefName headRefOid baseRefName mergeable updatedAt
+const PR_GRAPHQL = `number url title body state isDraft headRefName headRefOid baseRefName mergeable mergeStateStatus updatedAt
     author { login }
     mergedBy { login }
     latestReviews(first: 20) { nodes { databaseId author { login } state submittedAt } }
@@ -278,7 +293,7 @@ const MERGED_QUERY = `query($owner: String!, $name: String!, $after: String) {
 /** How many PRs one tracked read names at most, as GitHub's connections take at most 100. */
 const TRACK_MOST = 100
 
-const PR_FIELDS = "number,url,title,body,state,isDraft,headRefName,headRefOid,baseRefName,mergeable,updatedAt,author,mergedBy,latestReviews,statusCheckRollup"
+const PR_FIELDS = "number,url,title,body,state,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,updatedAt,author,mergedBy,latestReviews,statusCheckRollup"
 const HEAD_FIELDS = "number,url,title,state,isDraft,headRefName,headRefOid"
 
 // ---- running gh

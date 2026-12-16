@@ -227,6 +227,11 @@ A PR linked by the Linear key or branch (DEV-12726) goes on `pr` after the runne
 `pr.merged=<numbers>`, those of either list that have merged (a closing one's merge is `kind=merged` as above, keyed the same, its text saying what it waits for or that Done is his; a referring one's is `kind=pr`, `event=merged`);
 one closed without merging leaves its list, with `kind=pr`, `event=unlinked`, keyed `pr:<issue>:<number>:unlinked`;
 and `pr.ask=<number>`, `pr.ask.at`, when the last PR that closes it merged while it wasn't at `review=pr`: a Needs-you row asking whether it's Done, gone with his answer ([PRs linked by their Linear key or branch](review.md#prs-linked-by-their-linear-key-or-branch)).
+While it's open (DEV-12697, [Checks, conflicts and fixes](review.md#checks-conflicts-and-fixes)): its failing checks sent to the worker are a reply `kind=pr`, `event=checks`, `pr`, `url`, `why`, keyed `ci:<issue>:<head commit>`, with `pr.ci=<head commit>` so that commit's failures go once;
+its branch brought up to date is `event=updated`, `into` (its base), `scope=rebase|merge`, keyed `pr:<issue>:<number>:updated:<sha>`;
+a fix pushed to it is `event=pushed`, `commits`, keyed `pr:<issue>:<number>:pushed:<sha>`;
+an update or push that failed is `event=failed`, `why`;
+someone else's push to its branch is `event=theirs`, `by`, keyed `pr:<issue>:<number>:theirs:<sha>`, with `pr.theirs=<who>` (Jacob's Needs-you row while he's waited for; gone with the runner's next push) and `pr.head` their commit, the next push's lease.
 
 ### A landing whose tests failed, back with its worker
 
@@ -380,6 +385,10 @@ Before the last, changes go back to the worker ([Agent review](review.md#agent-r
 
 Pull requests: `on` (anything but `off`/`false`) sends approved work to a draft pull request rather than landing it on main (off when unset): the runner never moves or pushes main, and only a sub-issue lands, on its parent's branch ([Opening the pull request](review.md#opening-the-pull-request)).
 `review.team`, its name before DEV-12608, still reads as `prs`.
+
+### `pr.update`
+
+How an open pull request's branch is brought up to date when it conflicts with its base, or is behind a base that must be up to date to merge: `rebase` (the default: rebased onto `origin/<base>` and pushed with the lease) or `merge` (`origin/<base>` merged in and pushed, nothing rewritten, for a team that reads commit by commit) ([Checks, conflicts and fixes](review.md#checks-conflicts-and-fixes)).
 
 ### `branch=<name>`
 

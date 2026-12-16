@@ -16,6 +16,8 @@
 //   job, every 5 minutes, and read by number with the runner's own from then on. Several PRs may
 //   close an issue (pr=14,21: its own first): it's Done when the last merges, and a linked one closed
 //   without merging drops out.
+// - open: its failing checks, a conflict with its base and someone else's push are src/runner/pr-fix.ts's
+//   (DEV-12697).
 //
 // Restart safety: each event is keyed (pr:<issue>:<n>:<what>…, pr-state.ts) and posted before the label
 // that records it, so a runner stopped between them posts it again harmlessly and then labels. The
@@ -52,6 +54,7 @@ import {
   toRead,
   unlink,
 } from "./pr-links"
+import { watchOpen } from "./pr-fix"
 import {
   PR_AT,
   PR_BY,
@@ -129,7 +132,7 @@ async function readRepo(c: Ctx, folder: string, gh: Repo, ids: string[], now: nu
     c.prLast.set(`${folder}#${pr.number}`, pr)
     if (pr.state === "open" && pr.mergeable === null) unknown = true
   }
-  for (const id of ids) await follow(c, id, folder, prs).catch((err) => c.fail(`couldn't follow ${c.store.keyOf(id)}'s pull requests: ${(err as Error).message}`))
+  for (const id of ids) await follow(c, id, folder, gh, prs).catch((err) => c.fail(`couldn't follow ${c.store.keyOf(id)}'s pull requests: ${(err as Error).message}`))
   c.prNext.set(folder, nextPoll(now, c.prFast.get(folder) ?? 0, unknown))
 }
 
@@ -150,8 +153,9 @@ function down(c: Ctx, folder: string, gh: Repo, err: unknown) {
 
 /** What GitHub says of the issue's PRs, against what the board says, re-read now that the query is
  *  back: he may have moved it, or its PR been replaced, meanwhile. Its own first (pr.state follows
- *  GitHub), then each linked one: merged, or closed without merging (it drops out). */
-async function follow(c: Ctx, id: string, folder: string, prs: Map<number, Pr>) {
+ *  GitHub, and while it's open its checks, conflicts and pushes: DEV-12697, src/runner/pr-fix.ts), then
+ *  each linked one: merged, or closed without merging (it drops out). */
+async function follow(c: Ctx, id: string, folder: string, gh: Repo, prs: Map<number, Pr>) {
   const fresh = () => {
     const issue = c.store.find(id)
     return issue && follows(c, issue) ? issue : null
@@ -160,7 +164,7 @@ async function follow(c: Ctx, id: string, folder: string, prs: Map<number, Pr>) 
   if (!issue) return
   const p = prsOf(c, id)
   const mine = p.own === null ? undefined : prs.get(p.own)
-  if (mine && p.ownState !== "merged") await followOwn(c, issue, folder, mine, p.ownState)
+  if (mine && p.ownState !== "merged") await followOwn(c, issue, folder, gh, mine, p.ownState)
   for (const n of toRead(p)) {
     const pr = prs.get(n)
     if (n === p.own || !pr || pr.state === "open" || !(issue = fresh())) continue
@@ -171,8 +175,15 @@ async function follow(c: Ctx, id: string, folder: string, prs: Map<number, Pr>) 
   }
 }
 
-/** The runner's own PR (the one pr.state describes). */
-async function followOwn(c: Ctx, issue: Issue, folder: string, pr: Pr, had: string | null) {
+/** The runner's own PR (the one pr.state describes), then, while it's open, what it needs. */
+async function followOwn(c: Ctx, issue: Issue, folder: string, gh: Repo, pr: Pr, had: string | null) {
+  await ownMoved(c, issue, folder, pr, had)
+  const now = c.store.find(issue.id)
+  if (pr.state === "open" && now && follows(c, now)) await watchOpen(c, now, folder, gh, pr)
+}
+
+/** Its own PR's move, if any, as GitHub says it against pr.state. */
+async function ownMoved(c: Ctx, issue: Issue, folder: string, pr: Pr, had: string | null) {
   const id = issue.id
   const change = prChange(id, had, pr)
   if (!change) return

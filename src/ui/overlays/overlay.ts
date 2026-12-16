@@ -57,6 +57,7 @@ export type Given = {
     set: React.Dispatch<React.SetStateAction<{ id: string; at: number } | null>>
   }
   projects: Project[]
+  searchField: React.RefObject<TextareaRenderable | null>
   /** The board's selected card. */
   selected: Issue | null
   setMode: (mode: "normal") => void

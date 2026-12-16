@@ -190,14 +190,6 @@ export const KEYS = [
     ],
   },
   {
-    map: "search",
-    by: "name",
-    rows: [
-      { id: "search.keep", label: "enter", does: "keep the search", hint: "enter keeps it" },
-      { id: "search.drop", label: "esc", does: "drop the search", hint: "esc drops it", keys: { escape: "dropSearch" } },
-    ],
-  },
-  {
     map: "help",
     by: "name",
     rows: [
@@ -321,7 +313,6 @@ const LINES: Record<Line, Hints> = {
   insert: ["send", "history", "mention", "command", "editor", "stop"],
   changes: [{ say: "write what to change" }, "send", "editor", "stop"],
   todo: [{ say: "end with due 2026-12-20, today or tomorrow for a date" }, "todo.create", "todo.cancel"],
-  search: [{ say: "type to search by number or title" }, "search.keep", "search.drop"],
   help: ["help.scroll", "help.close"],
   confirm: ["confirm.yes", "confirm.no"],
   slash: ["slash.command", "slash.post", "slash.keep"],
@@ -359,7 +350,7 @@ export function hints(view: View, mode: Mode, split: boolean, focusThread: boole
   if (mode === "insert") return hintLine(changes ? "changes" : "insert")
   const overlay = overlayOf(mode)
   if (overlay) return hintLine(overlay.mode)
-  if (mode === "search" || mode === "todo") return hintLine(mode)
+  if (mode === "todo") return hintLine(mode)
   if (view.kind === "home") return hintLine(todo ? "home.todo" : "home")
   if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)

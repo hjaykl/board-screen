@@ -121,7 +121,6 @@ import {
   NEW_ISSUE,
 } from "./overlays/new"
 import type { Given } from "./overlays/overlay"
-import { SearchField } from "./overlays/search"
 import { NewTodo } from "./overlays/todo"
 import {
   type Action,
@@ -713,6 +712,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     newIssue: { create: createIssue, field: newField, parent: subOf ? (byId.get(subOf) ?? null) : null },
     pick: { assign, now: pick, profiles, set: setPick },
     projects,
+    searchField,
     selected,
     setMode,
     todos,
@@ -848,7 +848,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     },
     // the overlays
     closeTodo: () => setMode("normal"),
-    dropSearch: () => (setQuery(""), setMode("normal")),
     helpDown: () => helpScroll.current?.scrollBy(1),
     helpUp: () => helpScroll.current?.scrollBy(-1),
     helpPageDown: () => helpScroll.current?.scrollBy(0.5, "viewport"),
@@ -898,11 +897,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     if (mode === "insert") (field.current?.focus(), msg.sync())
     overlay?.focus?.(given)
     if (mode === "todo") todos.newField.current?.focus()
-    if (mode === "search") {
-      searchField.current?.setText(filter.query)
-      searchField.current?.gotoBufferEnd()
-      searchField.current?.focus()
-    }
   }, [mode])
 
   // ---- drawing
@@ -979,7 +973,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   ) : null
   // The search field and the filter picker sit under the board, which shrinks to make room, so it
   // stays whole while they change it.
-  const overlayH = mode === "search" ? 1 : (overlay?.boardLines?.(given) ?? 0)
+  const overlayH = (overlay?.boardLines?.(given) ?? 0)
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
   const homeOverlayH = mode === "todo" ? NEW_ISSUE : (overlay?.homeLines?.(given) ?? 0)
   const bodyH = height - 1 - footerH - (head ? projectHeadLines(headRows) : 0) - (row ? 1 : 0) - overlayH
@@ -1071,7 +1065,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
         {mode === "todo" ? (
           <NewTodo field={todos.newField} team={todos.place().team.key} project={todos.place().project} from={todos.place().from?.key ?? null} onSubmit={() => void todos.create()} />
         ) : null}
-        {mode === "search" ? <SearchField field={searchField} width={width} onQuery={() => setQuery(searchField.current?.plainText ?? "")} onSubmit={() => setMode("normal")} /> : null}
         {overlay?.draw(given)}
         {footer}
       </box>

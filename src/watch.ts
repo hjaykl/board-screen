@@ -246,7 +246,17 @@ export class Watcher {
     } finally {
       this.checking = false
     }
-    const shown = () => JSON.stringify([this.runner, this.runnerFailing, this.runnerSince, this.runnerMissing, this.runnerGitHub, this.runnerLinear, this.alerts, this.error])
+    const shown = () =>
+      JSON.stringify([
+        this.alerts,
+        this.error,
+        this.runner,
+        this.runnerFailing,
+        this.runnerGitHub,
+        this.runnerLinear,
+        this.runnerMissing,
+        this.runnerSince,
+      ])
     const before = shown()
     this.keepRunnerWith(pid)
     if (shown() !== before) this.changed()

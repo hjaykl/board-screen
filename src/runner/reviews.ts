@@ -143,7 +143,15 @@ async function reviewed(c: Ctx, issue: Issue, block: string, state: string, at: 
     ...APPROVED_LABELS,
   ])
   try {
-    await c.reply(issue.id, verdictText(v, round, rounds, to, number, rebase), { [AUTHOR]: reviewer, [KIND]: KINDS.review, [VERDICT]: v.verdict, [ROUND]: String(round), [NUMBER]: String(number), [TO]: to, ...(rebase ? { [SCOPE]: "rebase" } : {}) }, key)
+    await c.reply(issue.id, verdictText(v, round, rounds, to, number, rebase), {
+      [AUTHOR]: reviewer,
+      [KIND]: KINDS.review,
+      [NUMBER]: String(number),
+      [ROUND]: String(round),
+      ...(rebase ? { [SCOPE]: "rebase" } : {}),
+      [TO]: to,
+      [VERDICT]: v.verdict,
+    }, key)
   } catch (err) {
     if (!forGood(err)) throw err // the review stays open, so the next look tries again
     // Never going on the board, so nobody acts on it but Jacob, who can read it in its tab.

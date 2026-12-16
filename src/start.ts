@@ -148,8 +148,16 @@ const KEEP_OPEN = [
  *  board, the work laptop's) read the defaults and took the first one's lock, or its board (DEV-1258).
  *  The board is VB_SETTINGS (its address and callers file) and BOARD_CALLER, which bin/board-screen
  *  reads; BOARD_URL isn't one, since bin/board-screen sets it from the settings, with the secret that
- *  goes with it. BOARD_TOKEN isn't either: a secret doesn't go on a command line, where `ps` shows it. */
-const PASSED = ["BOARD_SCREEN_CONFIG", "BOARD_SCREEN_STATE", "BOARD_RUNNER_SESSION", "WT_ROOT", "VB_SETTINGS", "BOARD_CALLER"] as const
+ *  goes with it. BOARD_TOKEN isn't either: a secret doesn't go on a command line, where `ps` shows it.
+ *  In the order the command line has them, not name order. */
+const PASSED = [
+  "BOARD_SCREEN_CONFIG",
+  "BOARD_SCREEN_STATE",
+  "BOARD_RUNNER_SESSION",
+  "WT_ROOT",
+  "VB_SETTINGS",
+  "BOARD_CALLER",
+] as const
 
 /** The ones of PASSED that this process has, to hand on to a runner it starts. BOARD_CALLER only with
  *  VB_SETTINGS: bin/board-screen always sets it, and a screen opened as another caller on the default

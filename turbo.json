@@ -5,12 +5,43 @@
   "remoteCache": { "enabled": false },
   "tasks": {
     "test:run": {
-      "inputs": ["src/**", "test/**", "bin/**", "rex/**", ".board/**", "package.json", "package-lock.json", "tsconfig.json", "bunfig.toml", "docs/architecture.md", "docs/board.md", "docs/keys.md"],
-      "env": ["BOARD_EXECUTABLES", "NO_COLOR", "FORCE_COLOR", "TERM", "COLORTERM", "TZ", "LANG", "LC_ALL", "NODE_ENV"],
+      "inputs": [
+        ".board/**",
+        "bin/**",
+        "bunfig.toml",
+        "docs/architecture.md",
+        "docs/board.md",
+        "docs/keys.md",
+        "package-lock.json",
+        "package.json",
+        "rex/**",
+        "src/**",
+        "test/**",
+        "tsconfig.json"
+      ],
+      "env": [
+        "BOARD_EXECUTABLES",
+        "COLORTERM",
+        "FORCE_COLOR",
+        "LANG",
+        "LC_ALL",
+        "NO_COLOR",
+        "NODE_ENV",
+        "TERM",
+        "TZ"
+      ],
       "outputs": []
     },
     "check:run": {
-      "inputs": ["src/**", "test/**", "bin/**", "rex/**", "package.json", "package-lock.json", "tsconfig.json"],
+      "inputs": [
+        "bin/**",
+        "package-lock.json",
+        "package.json",
+        "rex/**",
+        "src/**",
+        "test/**",
+        "tsconfig.json"
+      ],
       "env": ["BOARD_EXECUTABLES"],
       "outputs": []
     }

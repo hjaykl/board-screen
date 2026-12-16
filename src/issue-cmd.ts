@@ -286,7 +286,12 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
       const all = inOrder(c.store.milestones(), where)
       if (!all.some((m) => m.slug === slug)) return no(`not created: ${where} has no milestone ${slug}${all.length ? `: it has ${andList(all.map((m) => m.slug))}` : ""}`)
     }
-    const labels: Record<string, string> = { [STATUS]: status, ...(project ? { project } : {}), ...(o.opts.repo ? { [REPO]: o.opts.repo } : {}), ...(slug ? { [MILESTONE]: slug } : {}) }
+    const labels: Record<string, string> = {
+      ...(slug ? { [MILESTONE]: slug } : {}),
+      ...(project ? { project } : {}),
+      ...(o.opts.repo ? { [REPO]: o.opts.repo } : {}),
+      [STATUS]: status,
+    }
     let made: Issue
     try {
       made = await c.actions.create(whole, { team, labels, parent, needs })

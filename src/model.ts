@@ -193,7 +193,19 @@ export function toReply(m: MessageView): Reply | null {
   const l = m.labels ?? {}
   const agent = l[AUTHOR] ?? null
   const kind = l[KIND] ?? null
-  return { id: m.id, who: agent ?? m.author?.handle ?? m.by?.actor ?? "?", agent: agent !== null, kind, text: m.text, at: m.createdAt, version: m.version, ...(kind === KINDS.handOff ? { handOff: true } : {}), ...(kind === KINDS.review && l[VERDICT] ? { verdict: l[VERDICT] } : {}), ...(kind === KINDS.review && Number(l[ROUND]) ? { round: Number(l[ROUND]) } : {}), labels: m.labels ?? {} }
+  return {
+    agent: agent !== null,
+    at: m.createdAt,
+    ...(kind === KINDS.handOff ? { handOff: true } : {}),
+    id: m.id,
+    kind,
+    labels: m.labels ?? {},
+    ...(kind === KINDS.review && Number(l[ROUND]) ? { round: Number(l[ROUND]) } : {}),
+    text: m.text,
+    ...(kind === KINDS.review && l[VERDICT] ? { verdict: l[VERDICT] } : {}),
+    version: m.version,
+    who: agent ?? m.author?.handle ?? m.by?.actor ?? "?",
+  }
 }
 
 /** Keep the newer of each message, by `version` (the board's guide: views arrive in any order). */

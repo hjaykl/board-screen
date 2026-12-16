@@ -124,6 +124,15 @@ async function board(): Promise<{ store: Store; config: ReturnType<typeof loadCo
   return { store, config }
 }
 
+/** Jacob's commands that leave the runner nothing to do: one a line, in name order. */
+const READS: readonly string[] = [
+  "linear",
+  "list",
+  "next",
+  "show",
+  "todo",
+]
+
 /** Runs one of Jacob's commands (src/issue-cmd.ts) and exits with its answer. */
 async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnType<typeof board>>): Promise<never> {
   const json = args.includes("--json")
@@ -135,14 +144,32 @@ async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnTyp
     await watcher.look()
     noPanes = watcher.error
   }
-  const eyes: Eyes = { say: (why) => void said.push(why), listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, moved) => watcher.startNote(i, moved), blocked: () => watcher.blocked() }
+  const eyes: Eyes = {
+    agentRow: watcher.agentRow,
+    blocked: () => watcher.blocked(),
+    choice: watcher.choice,
+    listed: watcher.listed,
+    running: watcher.running,
+    say: (why) => void said.push(why),
+    startNote: (i, moved) => watcher.startNote(i, moved),
+  }
   let linear: Linear | null = null
-  const r = await jacob(c, args.filter((a) => a !== "--json"), { store, actions: new Actions(store, eyes), eyes, config, said, noPanes, json, stdin: () => Bun.stdin.text(), linear: () => (linear ??= new Linear()) })
+  const r = await jacob(c, args.filter((a) => a !== "--json"), {
+    actions: new Actions(store, eyes),
+    config,
+    eyes,
+    json,
+    linear: () => (linear ??= new Linear()),
+    noPanes,
+    said,
+    stdin: () => Bun.stdin.text(),
+    store,
+  })
   store.stop()
   if (r.code === 0) console.log(r.out)
   else console.error(r.code === 2 || json ? r.out : `issue: ${r.out}`)
   // What touches an agent, or Done's clear-up, waits in the queue for the runner.
-  if (r.code === 0 && !["list", "show", "next", "todo", "linear"].includes(c) && runnerPid() === null) console.error("issue: the board's runner isn't running, so what it does next (starting, sending, clearing up) waits: `issue runner start` starts it")
+  if (r.code === 0 && !READS.includes(c) && runnerPid() === null) console.error("issue: the board's runner isn't running, so what it does next (starting, sending, clearing up) waits: `issue runner start` starts it")
   process.exit(r.code)
 }
 

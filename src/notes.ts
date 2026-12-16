@@ -47,7 +47,17 @@ const andMerged = (by: Approver) => `${approvedBy(by)}${typeof by === "object" ?
  *  profile, or none; `stands`: when he approved, if that was before a fix; tests.at: when its tests
  *  had passed on exactly this code, so they weren't run again (DEV-14206). */
 export function landedLabels(r: Landed, by: string, stands: string | null = null): Record<string, string> {
-  return { [AUTHOR]: "runner", [KIND]: KINDS.merged, [BY]: by, ...(stands ? { [STANDS]: stands } : {}), [INTO]: r.base, [COMMITS]: String(r.commits), ...(r.already ? { [ALREADY]: "yes" } : {}), ...(r.pushed ? { [PUSHED]: "yes" } : {}), ...(r.passed ? { [TESTS_AT]: r.passed } : {}) }
+  return {
+    ...(r.already ? { [ALREADY]: "yes" } : {}),
+    [AUTHOR]: "runner",
+    [BY]: by,
+    [COMMITS]: String(r.commits),
+    [INTO]: r.base,
+    [KIND]: KINDS.merged,
+    ...(r.pushed ? { [PUSHED]: "yes" } : {}),
+    ...(stands ? { [STANDS]: stands } : {}),
+    ...(r.passed ? { [TESTS_AT]: r.passed } : {}),
+  }
 }
 
 /** The thread's note of a landing. `skipped`: it landed without a review, its hand-off only
@@ -236,7 +246,14 @@ export function prLabels(event: "opened", number: number, url: string, commits: 
 export function prLabels(event: Exclude<PrMove, "merged">, number: number, url: string, by: string | null): Record<string, string>
 export function prLabels(event: "opened" | Exclude<PrMove, "merged">, number: number, url: string, more: number | string | null): Record<string, string> {
   const extra: Record<string, string> = typeof more === "number" ? { [COMMITS]: String(more) } : more ? { [BY]: more } : {}
-  return { [AUTHOR]: "runner", [KIND]: KINDS.pr, [PR_EVENT]: event, [PR]: String(number), [PR_URL]: url, ...extra }
+  return {
+    [AUTHOR]: "runner",
+    [KIND]: KINDS.pr,
+    [PR]: String(number),
+    [PR_EVENT]: event,
+    [PR_URL]: url,
+    ...extra,
+  }
 }
 
 /** What the thread says when the poll sees a PR move on GitHub (DEV-12691): marked ready, a draft
@@ -258,5 +275,13 @@ export function prMergedText(o: { number: number; url: string; by: string | null
   return `**PR #${o.number} was merged${o.by ? ` by ${o.by}` : ""} into ${o.into}**${n}: ${o.url}\n\nDone: its task completes, and its tab and worktree are cleared up.`
 }
 export function prMergedLabels(o: { number: number; url: string; by: string | null; into: string; commits: number | null }): Record<string, string> {
-  return { [AUTHOR]: "runner", [KIND]: KINDS.merged, [INTO]: o.into, [BY]: o.by ?? "someone", [PR]: String(o.number), [PR_URL]: o.url, ...(o.commits === null ? {} : { [COMMITS]: String(o.commits) }) }
+  return {
+    [AUTHOR]: "runner",
+    [BY]: o.by ?? "someone",
+    ...(o.commits === null ? {} : { [COMMITS]: String(o.commits) }),
+    [INTO]: o.into,
+    [KIND]: KINDS.merged,
+    [PR]: String(o.number),
+    [PR_URL]: o.url,
+  }
 }

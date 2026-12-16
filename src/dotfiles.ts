@@ -16,10 +16,22 @@ import {
 import { notUnderTest } from "./guard"
 
 /** lib.lua's functions that rex/*.lua call (rex/resume.lua also calls spawn_command, to tell an old
- *  library from one whose spawn takes a command). */
-export const LIB_FUNCTIONS = ["agents", "session_of", "last_answer", "foreground", "spawn", "find_session", "spawn_command"] as const
-/** cli.lua's commands that src/deliver.ts runs. */
-export const CLI_COMMANDS = ["send", "draft"] as const
+ *  library from one whose spawn takes a command). In the order the screen names those missing, not name
+ *  order: without `agents` nothing works. */
+export const LIB_FUNCTIONS = [
+  "agents",
+  "session_of",
+  "last_answer",
+  "foreground",
+  "spawn",
+  "find_session",
+  "spawn_command",
+] as const
+/** cli.lua's commands that src/deliver.ts runs, in the order the screen names those missing. */
+export const CLI_COMMANDS = [
+  "send",
+  "draft",
+] as const
 /** The Rex action src/agents.ts starts an agent with. */
 export const SPAWN_ACTION = "agent_spawn"
 

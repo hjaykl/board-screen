@@ -156,7 +156,13 @@ async function resurrectAgent(c: Ctx, issue: Issue, repo: string) {
   const status = onceStarted(issue.status)
   // A Done issue's (DEV-828) is labelled back, so what it answers comes to Home though it stays Done,
   // and seen.at says Jacob was just there (he wrote), which is what its quiet while counts from.
-  const set = { [REX_BLOCK]: r.block_id, [STATUS]: status, ...(text ? { [TURN]: new Date().toISOString() } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), ...(done ? { [BACK]: "yes", [SEEN]: new Date().toISOString() } : {}) }
+  const set = {
+    ...(done ? { [BACK]: "yes", [SEEN]: new Date().toISOString() } : {}),
+    [REX_BLOCK]: r.block_id,
+    ...(upto ? { [SENT_UPTO]: upto } : {}),
+    [STATUS]: status,
+    ...(text ? { [TURN]: new Date().toISOString() } : {}),
+  }
   const unset = [...(text ? WAITING_LABELS : [TURN]), ...UNDELIVERED_LABELS, ...(done ? [LEFTOVER, LEFTOVER_AT] : [])] // a failed delivery is old news: the agent's told afresh
   // Its old pane isn't the runner's to close, whatever the board says.
   await (reused ? c.label(issue.id, set, unset) : c.attach(issue, r, set, unset))

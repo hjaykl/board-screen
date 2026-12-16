@@ -113,7 +113,17 @@ export async function clearUp(c: Ctx, issue: Issue, repo: string) {
       return staysBehind(c, issue, "its worktree couldn't be removed", err as Error)
     }
   }
-  await drop([REX_BLOCK, TURN, TURN_NOTE, TURN_JACOB, TURN_LEAD, ...WAITING_LABELS, ...REVIEW_LABELS, ...AFTER_DONE, ...LINEAR_QUESTION_LABELS])
+  await drop([
+    REX_BLOCK,
+    TURN,
+    TURN_JACOB,
+    TURN_LEAD,
+    TURN_NOTE,
+    ...AFTER_DONE,
+    ...LINEAR_QUESTION_LABELS,
+    ...REVIEW_LABELS,
+    ...WAITING_LABELS,
+  ])
   c.clearAt.delete(issue.id)
   c.log(`cleared up after ${issue.key}${issue.status === "canceled" ? ", canceled" : ""}`)
 }

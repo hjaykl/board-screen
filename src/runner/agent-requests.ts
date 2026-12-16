@@ -159,7 +159,12 @@ async function file(c: Ctx, req: Extract<Request, { kind: "file" }>): Promise<st
   })
   const project = c.projectOf(from)
   const repo = c.store.labelOf(from.id, REPO)
-  const labels = { [STATUS]: req.status, [FROM]: from.key, ...(project ? { [PROJECT]: project } : {}), ...(repo ? { [REPO]: repo } : {}) }
+  const labels = {
+    [FROM]: from.key,
+    ...(project ? { [PROJECT]: project } : {}),
+    ...(repo ? { [REPO]: repo } : {}),
+    [STATUS]: req.status,
+  }
   const body = req.body?.trim()
   const made = await persist(() => c.store.createIssue(from.team, body ? `${title}\n\n${body}` : title, labels, { needs, key: `file:${req.id}` }), c.deps.waits)
   c.log(`${from.key}'s agent filed ${made.key}`)
@@ -220,7 +225,13 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   }
   // Its own rebase or merge under way: the reviewer can't read the worktree like that.
   if (rebased?.done === "busy") throw new Error(busyForWorker(rebased))
-  if (!(await summaryPosted(c, issue, turn, text))) await c.reply(issue.id, text, { [AUTHOR]: issue.agent ?? "agent", [KIND]: KINDS.handOff, ...(turn ? { [REPLY_TURN]: turn } : {}), ...rebasedLabels(rebased) }, `ready:${req.id}`)
+  if (!(await summaryPosted(c, issue, turn, text)))
+    await c.reply(issue.id, text, {
+      [AUTHOR]: issue.agent ?? "agent",
+      [KIND]: KINDS.handOff,
+      ...(turn ? { [REPLY_TURN]: turn } : {}),
+      ...rebasedLabels(rebased),
+    }, `ready:${req.id}`)
   if (same) {
     c.log(`${issue.key} was handed off again with nothing new since its review: it stays in your review`)
     return "nothing changed since its review, so it stays in Jacob's review, with your summary on its thread"
@@ -280,7 +291,12 @@ async function toItsReview(c: Ctx, issue: Issue, text: string, id: string) {
   const asked = fixing && c.store.labelOf(issue.id, REVIEW_ASKED) !== null
   const check = asked ? null : await rebaseCheck(c, issue)
   if (check) {
-    await c.note(issue, checkText(check), { [AUTHOR]: "runner", [KIND]: KINDS.rebaseCheck, [SCOPE]: check.scope, [WHY]: labelText(check.why, 200) }, `rebase-check:${id}`)
+    await c.note(issue, checkText(check), {
+      [AUTHOR]: "runner",
+      [KIND]: KINDS.rebaseCheck,
+      [SCOPE]: check.scope,
+      [WHY]: labelText(check.why, 200),
+    }, `rebase-check:${id}`)
     c.log(`${issue.key}'s hand-off after a rebase: ${check.scope === "identical" ? "identical patches, no review" : `a ${check.scope} review`} (${check.why})`)
     if (check.scope === "identical") return onward(c, issue, "agent", true)
     // Not a rebase of what was approved: from here it is reviewed as any work is.
@@ -337,7 +353,13 @@ async function followUp(c: Ctx, req: Extract<Request, { kind: "followUp" }>): Pr
             [FOLLOWS]: done.id,
             [FOLLOWS_REQ]: req.id,
             ...(project ? { [PROJECT]: project } : {}),
-            ...Object.fromEntries(([REPO, AGENT, PARENT, RESUME, SENT_UPTO] as const).flatMap((k) => (l(k) ? [[k, l(k)!]] : []))),
+            ...Object.fromEntries(([
+              AGENT,
+              PARENT,
+              REPO,
+              RESUME,
+              SENT_UPTO,
+            ] as const).flatMap((k) => (l(k) ? [[k, l(k)!]] : []))),
           },
           { key: `follow-up:${req.id}` },
         ),

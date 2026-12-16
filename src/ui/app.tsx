@@ -160,7 +160,25 @@ const SPLIT_ROWS = BOARD_ROWS + 1 + THREAD_ROWS
 
 /** `clipboard` puts copied text on the clipboard, `openUrl` opens a link (tests pass their own); true
  *  if it took it. `linear` reads Linear for I (DEV-13114); without it, I says Linear can't be read. */
-export function App({ store, watcher, actions, config, history, clipboard, openUrl, linear }: { store: Store; watcher: Watcher; actions: Actions; config: Config; history?: History; clipboard?: (text: string) => boolean; openUrl?: (url: string) => boolean; linear?: () => LinearReader }) {
+export function App({
+  actions,
+  clipboard,
+  config,
+  history,
+  linear,
+  openUrl,
+  store,
+  watcher,
+}: {
+  actions: Actions
+  clipboard?: (text: string) => boolean
+  config: Config
+  history?: History
+  linear?: () => LinearReader
+  openUrl?: (url: string) => boolean
+  store: Store
+  watcher: Watcher
+}) {
   useSyncExternalStore(store.subscribe, () => store.version)
   useSyncExternalStore(watcher.subscribe, () => watcher.version)
   const renderer = useRenderer()
@@ -224,7 +242,20 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const { columns, flat, selected } = board
   const threadIssue = view.kind === "thread" ? (byId.get(view.id) ?? null) : split && view.kind === "board" ? selected : null
   // Jacob's to-dos (DEV-160): those an open issue waits on are in Needs you, the rest under it.
-  const todos = useTodos({ store, actions, config, view, thread: view.kind === "thread" || (view.kind === "board" && split && focusThread) ? threadIssue : null, byId, boardProject, team: filter.team, busy, setNote, setMode, clearErr: () => clearErr() })
+  const todos = useTodos({
+    actions,
+    boardProject,
+    busy,
+    byId,
+    clearErr: () => clearErr(),
+    config,
+    setMode,
+    setNote,
+    store,
+    team: filter.team,
+    thread: view.kind === "thread" || (view.kind === "board" && split && focusThread) ? threadIssue : null,
+    view,
+  })
   const { waited, shown: shownTodos } = todos
   const home = useHomeSelection([...needs.map((n) => n.issue.id), ...waited.map((x) => `todo:${x.todo.id}`), ...shownTodos.map((x) => `todo:${x.id}`), ...rows.map((r) => r.project.id)])
   // The to-do on Home's selected row, if it is one's.
@@ -1012,7 +1043,23 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   )
   let body: React.ReactNode
   if (width < 40 || height < 12) body = <text fg={t.dim}>The terminal is too small ({width}×{height}); it needs 40×12.</text>
-  else if (view.kind === "home") body = <Home needs={needs} alerts={watcher.alerts} waited={waited} todos={shownTodos} todoCount={todos.yours.length} facts={facts} reason={reason} rows={rows} row={home.row} width={width} height={Math.max(0, bodyH - homeOverlayH)} frame={frame} />
+  else if (view.kind === "home")
+    body = (
+      <Home
+        alerts={watcher.alerts}
+        facts={facts}
+        frame={frame}
+        height={Math.max(0, bodyH - homeOverlayH)}
+        needs={needs}
+        reason={reason}
+        row={home.row}
+        rows={rows}
+        todoCount={todos.yours.length}
+        todos={shownTodos}
+        waited={waited}
+        width={width}
+      />
+    )
   else if (view.kind === "thread" && threadIssue)
     body = thread(threadIssue, bodyH - THREAD_ROWS)
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
@@ -1029,7 +1076,19 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
           {focusThread ? (
             <text fg={t.dim} selectable={false}>{fit(columns.map((c) => `${c.icon} ${c.name} ${c.count}`).join("   "), width - 2)}</text>
           ) : (
-            <Board columns={columns} selected={selected} width={width} height={boardH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={board.open} />
+            <Board
+              columns={columns}
+              family={familyOf}
+              frame={frame}
+              height={boardH}
+              keyOf={store.keyOf.bind(store)}
+              narrow={oneList}
+              open={board.open}
+              selected={selected}
+              verdictOf={verdictOf}
+              watcher={watcher}
+              width={width}
+            />
           )}
         </box>
         {/* The lower pane's issue, on its rule: the selection moves it (DEV-10160). */}
@@ -1041,7 +1100,24 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
         </box>
       </box>
     )
-  } else body = <Board columns={columns} selected={selected} width={width} height={bodyH} narrow={oneList} watcher={watcher} keyOf={store.keyOf.bind(store)} verdictOf={verdictOf} frame={frame} family={familyOf} open={board.open} empty={boardProject} filtered={!!(filter.query.trim() || filter.team || filter.milestone || filter.repo)} />
+  } else
+    body = (
+      <Board
+        columns={columns}
+        empty={boardProject}
+        family={familyOf}
+        filtered={!!(filter.query.trim() || filter.team || filter.milestone || filter.repo)}
+        frame={frame}
+        height={bodyH}
+        keyOf={store.keyOf.bind(store)}
+        narrow={oneList}
+        open={board.open}
+        selected={selected}
+        verdictOf={verdictOf}
+        watcher={watcher}
+        width={width}
+      />
+    )
 
   return (
     <box flexDirection="column" width={width} height={height}>

@@ -387,7 +387,13 @@ export class Store {
   /** A to-do for Jacob (DEV-160): a task labelled kind=todo and assignee=jacob, with no status (it has
    *  no column). `o.project`, `o.due`, `o.from`: its project, date and the issue it came from. */
   async createTodo(team: Team, text: string, o: { project?: string | null; due?: string | null; from?: string | null } = {}): Promise<Todo> {
-    const labels: Record<string, string> = { [KIND]: KINDS.todo, [ASSIGNEE]: JACOB, ...(o.project ? { [PROJECT]: o.project } : {}), ...(o.due ? { [DUE]: o.due } : {}), ...(o.from ? { [FROM]: o.from } : {}) }
+    const labels: Record<string, string> = {
+      [ASSIGNEE]: JACOB,
+      ...(o.due ? { [DUE]: o.due } : {}),
+      ...(o.from ? { [FROM]: o.from } : {}),
+      [KIND]: KINDS.todo,
+      ...(o.project ? { [PROJECT]: o.project } : {}),
+    }
     const r = await this.write("couldn't make the to-do", () => this.team.tasks.create(team.channel, { text, labels }))
     this.take(r.task)
     return toTodo(r.task, this.teams)!

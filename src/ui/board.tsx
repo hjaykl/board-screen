@@ -188,7 +188,21 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   return { s: "", c: t.dim }
 }
 
-export function Board(p: { columns: Column[]; selected: Issue | null; width: number; height: number; narrow: boolean; watcher: Watcher; keyOf: (id: string) => string; verdictOf: (i: Issue) => { s: string; verdict: string } | null; frame: number; family: (i: Issue) => Family | null; open: Set<string>; empty?: string | null; filtered?: boolean }) {
+export function Board(p: {
+  columns: Column[]
+  empty?: string | null
+  family: (i: Issue) => Family | null
+  filtered?: boolean
+  frame: number
+  height: number
+  keyOf: (id: string) => string
+  narrow: boolean
+  open: Set<string>
+  selected: Issue | null
+  verdictOf: (i: Issue) => { s: string; verdict: string } | null
+  watcher: Watcher
+  width: number
+}) {
   // A card's mark, a parent's fold (▸ closed, ▾ open), and how far in it sits.
   const cardOf = (c: Column, i: Issue) => {
     const own = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf, p.verdictOf(i))

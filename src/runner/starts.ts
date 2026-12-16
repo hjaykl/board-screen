@@ -144,7 +144,25 @@ async function assign(c: Ctx, issue: Issue, profileName: string, repo: string) {
   const r = await c.openTab(() => c.deps.spawn({ profile, cwd: wt?.path ?? repo, label: issue.key, brief, session: sessionName(issue, c.parentOf(issue)) }))
   const status = onceStarted(issue.status)
   const upto = replies.at(-1)?.id
-  await c.attach(issue, r, { [AGENT]: profileName, [REX_BLOCK]: r.block_id, [TURN]: started, ...(wt ? { [BRANCH]: wt.branch } : {}), ...(upto ? { [SENT_UPTO]: upto } : {}), [STATUS]: status }, [...WAITING_LABELS, START, RESUME, ...UNDELIVERED_LABELS, ...(upto ? [] : [SENT_UPTO])])
+  await c.attach(
+    issue,
+    r,
+    {
+      [AGENT]: profileName,
+      ...(wt ? { [BRANCH]: wt.branch } : {}),
+      [REX_BLOCK]: r.block_id,
+      ...(upto ? { [SENT_UPTO]: upto } : {}),
+      [STATUS]: status,
+      [TURN]: started,
+    },
+    [
+      RESUME,
+      ...(upto ? [] : [SENT_UPTO]),
+      START,
+      ...UNDELIVERED_LABELS,
+      ...WAITING_LABELS,
+    ],
+  )
   c.log(`started ${profileName} on ${issue.key}`)
 }
 

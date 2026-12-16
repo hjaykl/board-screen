@@ -34,7 +34,19 @@ import { TITLE } from "./copy"
  *  stops Linear (DEV-13108: its key missing or refused, a rate limit). `room`:
  *  the cells it may take; a failing runner's error, what the dotfiles lack, or what stops gh, is cut
  *  to it, or left out (DEV-10160). */
-export function runnerMark(w: { runner: string; runnerFailing: string | null; runnerSince: number | null; runnerMissing?: string[]; runnerGitHub?: string[]; runnerLinear?: string[] }, home: boolean, now = Date.now(), room = Infinity): Note | null {
+export function runnerMark(
+  w: {
+    runner: string
+    runnerFailing: string | null
+    runnerGitHub?: string[]
+    runnerLinear?: string[]
+    runnerMissing?: string[]
+    runnerSince: number | null
+  },
+  home: boolean,
+  now = Date.now(),
+  room = Infinity,
+): Note | null {
   const lacking = (w.runner === "running" || w.runner === "failing") && w.runnerMissing?.length
   if (lacking) {
     const head = w.runner === "failing" ? "◌ runner failing: dotfiles lack " : "◌ dotfiles lack "
@@ -99,7 +111,35 @@ function windowOf(items: Item[], at: number, room: number): [number, number] {
 /** Home is one list, Needs you then Projects, in `height` lines: when they don't all fit it scrolls
  *  with the selected row, and says how many rows are out of sight each way (DEV-2384). The top line
  *  is always the heading of the first row shown, so a scrolled list still says what it lists. */
-export function Home({ needs, alerts = [], waited = [], todos = [], todoCount = todos.length, facts, reason, rows, row, width, height, frame, now = new Date() }: { needs: NeedsYou[]; alerts?: RunnerAlert[]; waited?: Waited[]; todos?: Todo[]; todoCount?: number; facts: (n: NeedsYou) => ReviewRow | null; reason: (n: NeedsYou) => string; rows: ReturnType<typeof projectRows>; row: number; width: number; height: number; frame: number; now?: Date }) {
+export function Home({
+  alerts = [],
+  facts,
+  frame,
+  height,
+  needs,
+  now = new Date(),
+  reason,
+  row,
+  rows,
+  todos = [],
+  todoCount = todos.length, // after todos, which it counts
+  waited = [],
+  width,
+}: {
+  alerts?: RunnerAlert[]
+  facts: (n: NeedsYou) => ReviewRow | null
+  frame: number
+  height: number
+  needs: NeedsYou[]
+  now?: Date
+  reason: (n: NeedsYou) => string
+  row: number
+  rows: ReturnType<typeof projectRows>
+  todoCount?: number
+  todos?: Todo[]
+  waited?: Waited[]
+  width: number
+}) {
   const w = width - 4
   const rowFacts = needs.map(facts)
   // A review's "what" is longer (verdict, diff size): with one in the list, every row gives it room;

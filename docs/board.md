@@ -261,7 +261,7 @@ An agent's follow-up gets none.
 
 ### A project's settings
 
-Labels on its root: `review.agent`, `review.you`, `review.rounds`, `prs`, `approval`, `branch`, `push`, `test`, `agents`, `working.limit` (Project settings, below);
+Labels on its root, each a block under [Project settings](#project-settings);
 the keeper's `keeper.block`, `keeper.at` and `keeper.posted` are there too, but aren't settings.
 
 ### A day of the log

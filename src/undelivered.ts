@@ -60,7 +60,13 @@ type Write = { set: Record<string, string>; unset: Label[] }
 
 /** What findings' failure takes off that success keeps: R's review.asked (so round 2's approval is
  *  still his) and his standing approval (src/approval.ts). */
-const KEPT = [REVIEW_ASKED, APPROVED, APPROVED_AT, APPROVED_FAILS, APPROVED_DROP] as const
+const KEPT = [
+  APPROVED,
+  APPROVED_AT,
+  APPROVED_DROP,
+  APPROVED_FAILS,
+  REVIEW_ASKED,
+] as const
 
 /** The label that keeps them through findings' failure (undelivered.kept), given the issue's labels:
  *  none when there's nothing to keep. One that won't fit a label goes without approved.drop, the needs

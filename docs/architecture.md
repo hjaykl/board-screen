@@ -82,8 +82,8 @@ A repo's own setup, run in a new worktree before the agent starts.
 - `src/issue-main.ts`
 
 The board from a shell.
-An agent's own commands about its issue (`ready`, `thread`, `new`, `follow-up`, `log`; `runner start|restart`) hold no board secret: they queue a request and wait for the answer.
-Jacob's (`list`, `show`, `next`, `new`, `edit`, `move`, `needs`, `cancel`, `reply`, `send`, `assign`, `resurrect`, `keeper`, `linear`, `src/issue-cmd.ts`, DEV-334) read and write the board with the screen's credentials, through the screen's `Actions`, so each is the same change as its key ([agents.md](agents.md#jacobs-commands-on-any-issue)).
+An agent's own commands about its issue ([agents.md](agents.md#the-issue-command)) queue a request and wait for the answer; neither they nor `runner start|restart` hold a board secret.
+Jacob's ([agents.md](agents.md#jacobs-commands-on-any-issue), `src/issue-cmd.ts`, DEV-334) read and write the board with the screen's credentials, through the screen's `Actions`, so each is the same change as its key.
 
 ### Keeper
 
@@ -308,12 +308,26 @@ label the board refuses goes back to what it was. `forGood` tells the two kinds 
 
 ### Requests
 
-`queue/<time>-<n>-<id>.json`, one request each (`Request` in `src/requests.ts`):
+`queue/<time>-<n>-<id>.json`, one request each (`Request` in `src/requests.ts`), its kinds in name order.
 
-| From | Kinds |
-| --- | --- |
-| the screen, and Jacob's `issue` commands | `assign` (start an agent now), `send` (a message), `command` (a `/command` for the agent), `resurrect`, `review` (`R`), `approve` (`a`), `clearUp` (Done), `keeper` (`u`: a project's update now) |
-| an agent's `issue` | `ready`, `thread`, `file` (`issue new`), `followUp` |
+From the screen, and Jacob's `issue` commands:
+
+- `approve` (`a`)
+- `assign`: start an agent now
+- `clearUp` (Done)
+- `command`: a `/command` for the agent
+- `keeper` (`u`): a project's update now
+- `resurrect`
+- `review` (`R`)
+- `send`: a message
+
+From an agent's `issue`:
+
+- `file` (`issue new`)
+- `followUp`
+- `log`
+- `ready`
+- `thread`
 
 An agent's requests are each answered in `answers/<id>.json` (what was done, or why not), which
 `issue` prints and deletes. The screen's that act on an issue's worktree carry `repo`, the issue's repo
@@ -322,28 +336,28 @@ folder (`cwd` until DEV-10486; DEV-12243 dropped the old name).
 ## The state folder
 
 `$XDG_STATE_HOME/board-screen` (`$BOARD_SCREEN_STATE` moves it). Nothing here is the truth about an
-issue; all of it can be deleted with the runner stopped.
+issue; all of it can be deleted with the runner stopped. In name order:
 
 ```
-queue/*.json              requests, oldest first; deleted once handled
 answers/*.json            the runner's answer to `issue ready|thread|new|follow-up|log`; `issue` prints and deletes it
+evidence/<repo>/<tree>.json   a pass of a repo's tests the board saw, by the code's fingerprint, for a day: by bin/test-slot --evidence, as package.json's test script (src/evidence.ts)
+history.json              the message field's history ($BOARD_SCREEN_HISTORY moves it elsewhere)
+prompts/                  a resurrected agent's first message, as a file its resume line reads
+queue/*.json              requests, oldest first; deleted once handled
+runner-checkout           a link to the runner's own checkout: one of runner/a, runner/b
+runner.down.json          its supervisor gave up after three crashes, or its tab failed before that: the error (Needs you; gr clears it)
+runner.json               its heartbeat and latest error
+runner.killed             the process id about to get a SIGKILL on purpose, so its supervisor doesn't restart it
 runner.lock               the running runner's process id: one runner at a time
 runner.lock.break         held for a moment while a starter takes over a stale lock
-runner.json               its heartbeat and latest error
 runner.starting           when a starter last started one (a 20 s claim, so two starters make one tab)
 runner.supervisor         the live supervisor's process id and tab: no starter starts a runner while it lives
-runner.killed             the process id about to get a SIGKILL on purpose, so its supervisor doesn't restart it
-runner.down.json          its supervisor gave up after three crashes, or its tab failed before that: the error (Needs you; gr clears it)
-runner.update.json        its move to a new version: trying, passed, or failed and why (Needs you)
 runner.trial-error.json   why a new version on trial crashed, for the old one to report
-runner-checkout           a link to the runner's own checkout: one of runner/a, runner/b
+runner.update.json        its move to a new version: trying, passed, or failed and why (Needs you)
 runner/setup-<a|b>.log    that checkout's setup
 start.log                 what `issue runner start --wait` said, started by Rex's config or a closed tab
-prompts/                  a resurrected agent's first message, as a file its resume line reads
-worktrees/<repo>/<branch>.log   a worktree's setup output (.unfinished beside it while it runs)
-history.json              the message field's history ($BOARD_SCREEN_HISTORY moves it elsewhere)
 test-slots/               the machine's test slots: held-*.json and wait-*.json, by every checkout's bin/test-slot and the landing (src/slots.ts)
-evidence/<repo>/<tree>.json   a pass of a repo's tests the board saw, by the code's fingerprint, for a day: by bin/test-slot --evidence, as package.json's test script (src/evidence.ts)
+worktrees/<repo>/<branch>.log   a worktree's setup output (.unfinished beside it while it runs)
 ```
 
 `src/requests.ts` owns the queue, the answers and the `runner.*` files: other modules go through
@@ -366,14 +380,21 @@ These are used by path or name, unversioned, so a rename there breaks the runner
 
 | What | Where | Used by |
 | --- | --- | --- |
-| `lib.agents`, `lib.session_of`, `lib.last_answer`, `lib.foreground`, `lib.spawn` (with `command`), `lib.find_session`, `lib.spawn_command` | `~/.config/rex/agents/lib.lua` | `rex/*.lua` (`dofile`) |
-| `cmd=send`, `cmd=draft` | `~/.config/rex/agents/cli.lua` | `src/deliver.ts` |
+| `lib.agents` | `~/.config/rex/agents/lib.lua` | `rex/agents.lua` (`dofile`, as the scripts below) |
+| `lib.find_session` | the same | `rex/resume.lua` |
+| `lib.foreground` | the same | `rex/foreground.lua` |
+| `lib.last_answer` | the same | `rex/answer.lua` |
+| `lib.session_of` | the same | `rex/answer.lua`, `rex/foreground.lua` |
+| `lib.spawn` (with `command`) | the same | `rex/resume.lua` |
+| `lib.spawn_command` | the same | `rex/resume.lua` |
+| `cmd=draft` | `~/.config/rex/agents/cli.lua` | `src/deliver.ts` |
+| `cmd=send` | the same | `src/deliver.ts` |
 | the `agent_spawn` action | `~/.config/rex/agents/init.lua` | `src/agents.ts` |
 | `hunk-open`, honouring `HUNK_AGENT` and `REX_SESSION` | `~/.bin/hunk-open` | `src/actions.ts` (`gd`) |
 | the popup (`cmd+j`) and `issue runner start --wait` at Rex's start | `~/.config/rex/init.lua` | starts the screen and the runner |
 | `vb-as`'s settings and callers file | `~/.config/vb/` | `bin/board-env`, for `bin/board-screen` (the screen and the runner) and `bin/issue`'s commands for Jacob (an agent's own need neither); `bin/board-server` and `bin/board-setup` on a machine with its own board ([setup.md](setup.md)), which also write them |
 
-**Checked when the runner starts** (DEV-10490, `src/dotfiles.ts`): the first four rows, by name (lib.lua
+**Checked when the runner starts** (DEV-10490, `src/dotfiles.ts`): the rows down to `hunk-open`, by name (lib.lua
 loads and has those functions, through `rex/needs.lua`; cli.lua has those commands; Rex offers the
 action; a `hunk-open` on the PATH mentions `HUNK_AGENT`). Only that each is there, not that it works.
 What is missing is said in the runner's tab and kept in its heartbeat (`missing`), which the screen's
@@ -453,8 +474,8 @@ writing to the live queue. No test run can start another (DEV-14824): the preloa
 is set already. Two fork bombs on 2026-12-15 were `test/turbo.test.ts`'s dry runs turned into real
 suite runs inside its copies of the repo, each starting the next.
 
-Both give each test 30 s (`--timeout 30000`), not bun's 5 s default: the heavy ones (69 frame renders, a
-landing in real git) took past 5 s when other agents loaded the machine, and failed only for that
+Both give each test 30 s (`--timeout 30000`), not bun's 5 s default: the heavy ones (a file of frame
+renders, a landing in real git) took past 5 s when other agents loaded the machine, and failed only for that
 (DEV-12225). Bun starts each file at its own default again, so a preload or `bunfig.toml` can't set it.
 
 Both `npm test` and `npm run check` run in one of the machine's test slots (`bin/test-slot`, `src/slots.ts`,

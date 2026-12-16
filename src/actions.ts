@@ -393,7 +393,12 @@ export class Actions {
     const over = blockers.filter((i) => above.has(i.id))
     if (over.length) notes.push(`${li.identifier} is blocked by ${andList(over.map((i) => i.key))} in Linear, above it here: it doesn't wait on ${over.length === 1 ? "it" : "them"}, since a parent can't be Done before its sub-issues`)
     const text = importText(li, li.parent && li.parent.id !== (parent && this.store.labelOf(parent.id, LINEAR_ID)) ? parentLine(li.parent) : null)
-    const labels = { [STATUS]: o.status ?? "backlog", ...(place.project && !parent ? { [PROJECT]: place.project } : {}), ...linearLabels(li), ...(closed ? { [FOLLOWS]: closed.id } : {}) }
+    const labels = {
+      ...(closed ? { [FOLLOWS]: closed.id } : {}),
+      ...(place.project && !parent ? { [PROJECT]: place.project } : {}),
+      [STATUS]: o.status ?? "backlog",
+      ...linearLabels(li),
+    }
     let made: Issue | null = null
     let key = closed ? `linear:${li.id}:after:${closed.id}` : `linear:${li.id}`
     const channel = (parent ? parent.team : place.team).channel
@@ -463,7 +468,7 @@ export class Actions {
     if (other) return { refused: `${key} is ${other.key}'s already` }
     const same = this.store.labelOf(issue.id, LINEAR) === key
     try {
-      await this.store.label(issue.id, { [LINEAR]: key }, [LINEAR_GONE, ...(same ? [] : [LINEAR_ID, LINEAR_BRANCH, LINEAR_AT])])
+      await this.store.label(issue.id, { [LINEAR]: key }, [LINEAR_GONE, ...(same ? [] : [LINEAR_AT, LINEAR_BRANCH, LINEAR_ID])])
     } catch (err) {
       return { refused: `${issue.key} isn't tied to ${key}: ${whyOf(err)}` }
     }
@@ -688,7 +693,12 @@ export class Actions {
     const orders = o.after === undefined ? new Map([[slug, last + 1]]) : reorder([...all, draft], slug, o.after)
     const moved = await this.renumber(all, orders)
     if ("refused" in moved) return moved
-    const labels = { [KIND]: KINDS.milestone, [MILESTONE]: slug, [ORDER]: String(orders.get(slug)), ...(target ? { [TARGET]: target } : {}) }
+    const labels = {
+      [KIND]: KINDS.milestone,
+      [MILESTONE]: slug,
+      [ORDER]: String(orders.get(slug)),
+      ...(target ? { [TARGET]: target } : {}),
+    }
     try {
       await this.store.postMilestone(root, milestoneText(title, draft.doneWhen), labels, `milestone-${project}-${slug}`)
     } catch (err) {
@@ -797,7 +807,13 @@ export class Actions {
     // turns would be taken as the reviewer's (no waiting=you), and back in review nothing would start.
     const waited = status !== "review" && this.store.labelOf(issue.id, REVIEW_DUE) !== null
     const due = waited ? [REVIEW_DUE, ...(this.store.labelOf(issue.id, REVIEW) === "agent" && this.store.labelOf(issue.id, REVIEW_BLOCK) === null ? [REVIEW, REVIEW_ASKED] : [])] : []
-    const unset = [...(status === "done" ? [...WAITING_LABELS, REVIEW, REVIEW_FIX, ...LINEAR_QUESTION_LABELS] : status === "todo" ? [START] : []), ...due]
+    const done = [
+      REVIEW,
+      REVIEW_FIX,
+      ...LINEAR_QUESTION_LABELS,
+      ...WAITING_LABELS,
+    ]
+    const unset = [...(status === "done" ? done : status === "todo" ? [START] : []), ...due]
     try {
       await this.store.label(issue.id, { [STATUS]: status }, [...unset, ...(this.approvalKept(issue) ? APPROVED_LABELS : [])])
     } catch (err) {
@@ -850,7 +866,13 @@ export class Actions {
     // His words are on the board, so the agent gets them whether or not the labels follow.
     const label = (set: Record<string, string>, unset: readonly Label[]) => this.store.label(issue.id, set, unset).catch((err) => this.watcher.say(`your message is on the board, but ${issue.key}'s labels didn't change: ${whyOf(err)}`))
     const due = this.store.labelOf(issue.id, REVIEW_DUE) !== null ? [REVIEW_DUE] : [] // a review waiting for room no longer does (DEV-13287)
-    if (changes) await label({ [STATUS]: "progress" }, [REVIEW, REVIEW_FIX, ...due, ...WAITING_LABELS, ...back])
+    if (changes) await label({ [STATUS]: "progress" }, [
+      REVIEW,
+      REVIEW_FIX,
+      ...back,
+      ...due,
+      ...WAITING_LABELS,
+    ])
     // Writing to a Done issue's agent is being there too: its tab doesn't go for being quiet now.
     else if (issue.status === "done" && block) await label({ [SEEN]: new Date().toISOString() }, [...WAITING_LABELS, ...back])
     else if (issue.waitingYou || kept) await label({}, [...(issue.waitingYou ? WAITING_LABELS : []), ...back])

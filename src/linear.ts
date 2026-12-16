@@ -233,8 +233,8 @@ export class Linear {
     this.deps = { fetch: (url, init) => fetch(url, init), readKey: keychainKey, url: apiUrl, now: Date.now, ...deps }
   }
 
-  /** What stops Linear now, as the top line says it: a key missing or refused until a call works
-   *  again (the wait ending doesn't fix it), a rate limit while it lasts. */
+  /** What stops Linear now, as the top line says it: a key missing or refused until Linear answers
+   *  without refusing it (the wait ending doesn't fix it), a rate limit while it lasts. */
   problems(): string[] {
     const b = this.block
     return b && (b.trouble === "key" || b.until > this.deps.now()) ? [b.text] : []
@@ -364,13 +364,17 @@ export class Linear {
       return this.backOff("key", KEY_REFUSED)
     }
     if (res.status >= 500) throw new LinearError("unreachable", `Linear failed on its side (${res.status})`)
+    // An answer that is neither a refusal nor a rate limit, data or not (an issue not found, a GraphQL
+    // error), shows the key was taken and the limit has gone: whatever stopped Linear has gone with
+    // them, so the top line stops saying it and the next trouble is a first again (DEV-14314). A 5xx
+    // shows neither: a proxy or Linear failing before it looked at the key.
+    this.block = null
     if (errors.length) {
       const said = errors.map((e) => `${e?.message ?? ""} ${e?.extensions?.userPresentableMessage ?? ""}`).join(" ")
       if (codes.includes("FORBIDDEN") || /not found|could not find/i.test(said)) throw new LinearError("notFound", `Linear has no ${ref ?? "such issue"}, or its key can't see that team`)
       throw new LinearError("failed", `Linear said: ${String(errors[0]?.extensions?.userPresentableMessage ?? errors[0]?.message ?? "an error").trim()}`)
     }
     if (!res.ok || !body?.data) throw new LinearError("failed", `Linear answered ${res.status} without data`)
-    this.block = null // it worked: whatever stopped it has gone
     answered?.(answeredAt(res.headers, this.deps.now()))
     return body.data
   }

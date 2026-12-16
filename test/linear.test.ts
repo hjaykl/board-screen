@@ -202,6 +202,47 @@ test("a refused key: backed off from, the wait doubling, and the keychain read a
   expect(linear.problems()).toEqual([])
 })
 
+test("a key taken without data ends its block: not still said refused, and the next refusal is a first (DEV-14314)", async () => {
+  const api = new FakeLinearApi()
+  let now = 1_000_000
+  let reads = 0
+  const linear = new Linear({ fetch: api.fetch, readKey: async () => `key${++reads}`, url: () => "x", now: () => now })
+  const refused = () => Response.json({ errors: [{ message: "Authentication required, not authenticated", extensions: { code: "AUTHENTICATION_ERROR" } }] }, { status: 401 })
+  api.fail = refused
+  expect(await trouble(linear.issue("ENG-1"))).toMatchObject({ trouble: "key", first: true })
+  now += LINEAR_BACK_OFF.key.first
+  api.fail = () => new Response("bad gateway", { status: 502 })
+  expect(await trouble(linear.issue("ENG-1"))).toMatchObject({ trouble: "unreachable" })
+  expect(linear.problems()).toEqual([KEY_REFUSED]) // a 5xx says nothing of the key
+  api.fail = () => undefined
+  expect(await trouble(linear.issue("ENG-1"))).toMatchObject({ trouble: "notFound" }) // the new key is taken: ENG-1 just isn't there
+  expect(linear.problems()).toEqual([])
+  api.fail = refused
+  expect(await trouble(linear.issue("ENG-1"))).toMatchObject({ trouble: "key", first: true })
+  now += LINEAR_BACK_OFF.key.first // the wait starts again from the first, not doubled
+  api.fail = () => Response.json({ errors: [{ message: "Something else", extensions: { code: "INTERNAL" } }] }, { status: 400 })
+  expect(await trouble(linear.issue("ENG-1"))).toMatchObject({ trouble: "failed" })
+  expect(linear.problems()).toEqual([])
+})
+
+test("a rate limit ends at any answer that isn't one, data or not: the next is a first", async () => {
+  const api = new FakeLinearApi()
+  let now = Date.UTC(2026, 11, 15, 14, 0)
+  const linear = api.linear({ now: () => now })
+  const limited = () => Response.json({ errors: [{ message: "Rate limit exceeded", extensions: { code: "RATELIMITED" } }] }, { status: 429 })
+  api.fail = limited
+  expect(await trouble(linear.issue("ENG-1"))).toMatchObject({ trouble: "rate", first: true })
+  now += LINEAR_BACK_OFF.rate.first
+  api.fail = () => undefined
+  expect(await trouble(linear.issue("ENG-1"))).toMatchObject({ trouble: "notFound" })
+  api.fail = limited
+  expect(await trouble(linear.issue("ENG-1"))).toMatchObject({ trouble: "rate", first: true })
+  expect(api.calls.length).toBe(3)
+  now += LINEAR_BACK_OFF.rate.first // not doubled
+  api.fail = () => undefined
+  expect(await trouble(linear.issue("ENG-1"))).toMatchObject({ trouble: "notFound" })
+})
+
 test("a rate limit: back when Retry-After says, else at the window's reset, else a minute", async () => {
   const api = new FakeLinearApi()
   api.issues.push(fakeIssue(1))

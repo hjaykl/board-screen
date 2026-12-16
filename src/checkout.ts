@@ -157,6 +157,20 @@ export async function ensurePinned(repo: string, dir: string): Promise<string> {
   return a
 }
 
+/** For a restart (DEV-16822): when main no longer has the commit the runner's checkout is at, because
+ *  Jacob moved it back on purpose (docs/work.md, rolling back), checks main out in the slot not in use
+ *  and points the link at it, so the runner started next runs main. Moving forward stays the
+ *  self-update's (src/update.ts), with its trial. Only with no runner running: one running moves the
+ *  link back to its own checkout (keepPin). The commit it moved to, or null when it stays. */
+export async function backToMain(dir: string, setup = true): Promise<string | null> {
+  const code = pinned(dir)
+  if (!code) return null
+  const [head, main] = await Promise.all([headOf(code), mainSha(code)])
+  if (await isAncestor(code, head, main)) return null
+  pin(dir, await prepareNext(code, dir, main, setup))
+  return main
+}
+
 /** Checks out `sha` in the slot not in use, for a new version to be tried there. `code`: the checkout
  *  the caller runs from (any checkout of the repo will do for git). The slot in use is the one `code`
  *  is, whatever the link says, and only when `code` is neither slot, the one the link names: a link left

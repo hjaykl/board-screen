@@ -397,7 +397,11 @@ describe("the runner's process and its tab", () => {
     const { dir, code } = pinnedState()
     const p = await holding(dir, "block:runner")
     claimStart(dir) // even straight after another start
-    expect(await restartRunner(dir)).toBe(p.pid)
+    const said: string[] = []
+    expect(await restartRunner(dir, (l) => said.push(l))).toBe(p.pid)
+    // Not a git checkout here, so main can't be read: said, and it starts what it ran (DEV-16822).
+    expect(said).toHaveLength(1)
+    expect(said[0]).toStartWith("couldn't check main out for the runner, so it runs what it ran: ")
     const calls = rex.calls()
     expect(shown(calls.at(-1)!)).toBe(`--autostart=false run --json -s s:2 --focus=false --cwd ${code} --label runner -- ${passed(dir)} <kept open> ${code}/bin/board-screen ${code}/src/supervise.ts`)
     expect(calls.indexOf("window close w:9 -s s:2")).toBeLessThan(calls.length - 1) // the old tab first

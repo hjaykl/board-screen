@@ -3,7 +3,7 @@
 A checklist for setting the board up on the work laptop in one sitting, in order. Each step has the
 command and how to tell it worked. Then: a starting config that keeps the API bill down, and what an
 issue costs with it; Linear; several Linear projects on one repo; what keeps the board private; what a
-closed lid does; and a plan for the first day.
+closed lid does; a plan for the first day; and the version it runs: updating it and rolling it back.
 
 How it differs from the lab ([the PR proposal](proposals/pr-stage.md#6-the-work-machine), section
 6): the board is a server of its own on the laptop, not the lab's. The repos are the team's, on GitHub,
@@ -138,8 +138,16 @@ authorized: run `gh auth refresh -h github.com` and authorize the org on that pa
 
 ```sh
 git clone https://github.com/hjaykl/board-screen ~/Dev/board-screen
-~/Dev/board-screen/bin/board-setup
+cd ~/Dev/board-screen
+git reset --hard v1.0.0          # main at the release, not at whatever main holds today
+git branch --unset-upstream      # so a `git pull` here does nothing
+bin/board-setup
 ```
+
+The laptop runs the version on its local `main`, and moves only when you move `main`: run these two
+lines before `board-setup`, which starts the first runner at `main`
+([The version it runs](#the-version-it-runs)). If board-screen is there already, at another commit,
+[roll back](#rolling-back) to v1.0.0 instead of cloning again.
 
 That gives you a board server on `127.0.0.1:4180`, `~/.config/vb/settings` and `callers.env`
 pointing at it, a config from the template, and a first project, **Setup**
@@ -155,7 +163,9 @@ The template's team is `dev`, so **Setup** is made in the `dev` channel. Step 7 
 your own, and Setup stays behind in a channel the config no longer names, where nothing shows it.
 Leave it there.
 
-**It worked when** it ends `Done: bin/board-screen opens it.`, with a ✓ on every line. The settings have
+**It worked when** it ends `Done: bin/board-screen opens it.`, with a ✓ on every line, and `git -C
+~/Dev/board-screen describe --tags` and `git -C ~/.local/state/board-screen/runner-checkout describe
+--tags` both print `v1.0.0`. The settings have
 a `board_server=` line, `bin/board-server status` says `running at …`, and `stat -f %Lp
 ~/.config/vb/callers.env` says `600`.
 
@@ -673,9 +683,109 @@ test, a small bug with an obvious fix. Pick one where a mistake costs nothing.
 If it went well, take two or three more the next day. The repo's `agents: 2` holds across its
 projects, however many have work in Todo.
 
+## The version it runs
+
+The laptop runs a tagged version, `v1.0.0` to start with, and moves only when you move it.
+[CHANGELOG.md](../CHANGELOG.md) says what each version brings and what rolling back from it needs.
+
+### Why it stays put
+
+The runner moves itself to new code when the local `main` moves past what it runs
+([runner.md](runner.md), "Onto new code after a merge"), and it reads the local `main` as it stands,
+never `origin`'s. On the lab, `main` moves because the board lands work into board-screen. Here it
+doesn't: no project here is on board-screen, and nothing the runner does fetches or merges into it
+(a landing, a fetch and a merged PR's catch-up touch only the configured repos, the team's). So `main`
+moves only when you move it, and:
+
+- **Don't `git pull` in `~/Dev/board-screen`.** Step 5 took away `main`'s upstream, so a pull says
+  `There is no tracking information for the current branch` and does nothing. If it ever does pull,
+  the runner moves to `origin/main` within a minute: [roll back](#rolling-back).
+- **Don't add board-screen to this laptop's `repos`**, or a landing there moves `main`.
+- **Don't commit on `main` there.** A fix for the laptop goes in on the lab and comes as a tag.
+- The screen and `bin/issue` run from `~/Dev/board-screen` as it's checked out, which is `main`, so
+  they're the same version as the runner.
+
+The dotfiles aren't pinned: `git -C ~/.dotfiles pull` brings their newest, and board-screen calls
+into them by name. The runner checks those names when it starts (its tab, and the screen's top line,
+say `dotfiles lack …`). A version's entry says when it needs a newer dotfiles.
+
+### Updating to a newer tag
+
+At a quiet moment: no issue landing, being reviewed or starting. Here v1.0.0 to v1.1.0:
+
+```sh
+cd ~/Dev/board-screen
+git status --short                                  # should print nothing
+git fetch --tags origin
+git show v1.1.0:CHANGELOG.md | less                 # read its entry: Updating, Rolling back
+bin/board-server backup ~/board-backups/before-v1.1.0
+git merge --ff-only v1.1.0                          # main moves to the tag
+git diff --quiet v1.0.0 v1.1.0 -- package.json package-lock.json || npm ci
+```
+
+What restarts:
+
+- **The runner, by itself.** Within about a minute (its next look at `main`, once nothing is in
+  flight) it checks v1.1.0 out in its other checkout, starts it beside itself on trial, and hands over
+  after 30 s of clean running. If the new one fails, the old one carries on, and the screen's top line
+  says `runner failing: the runner didn't move to <commit>: <why>`. A version that changes nothing
+  the runner loads (the screen or the docs alone) leaves it where it is.
+- **The screen**: its top line says `new version: reopen to update`. `q` at Home, then `cmd+j`.
+- **The board server**, only when the entry says so (its code or `@vercel/board` changed):
+  `bin/board-server restart`.
+- **Agents** at work carry on. Their `issue` command comes from the runner's checkout, so it's the new
+  version once the runner has moved.
+
+**It's healthy when**:
+
+- `git -C ~/.local/state/board-screen/runner-checkout describe --tags` prints `v1.1.0` (still `v1.0.0`
+  only when the entry says the runner didn't change);
+- `bin/issue runner start` says `the runner is running (process …)`;
+- the reopened screen's top line has no `◌` mark and no `new version`;
+- the next issue goes through: it starts, its review comes, and approving pushes its PR.
+
+If the move failed, or the new version misbehaves, roll back.
+
+### Rolling back
+
+To the previous tag, here from v1.1.0 to v1.0.0. Read v1.1.0's **Rolling back** first: it says what
+v1.1.0 leaves that v1.0.0 wouldn't understand, and what to do about it before the old version starts.
+
+```sh
+cd ~/Dev/board-screen
+git status --short                                  # should print nothing
+git reset --hard v1.0.0                             # main back at the previous tag
+git diff --quiet v1.0.0 v1.1.0 -- package.json package-lock.json || npm ci
+bin/issue runner restart
+```
+
+The runner never moves backwards by itself, so the restart does it: it says `main no longer has the
+commit the runner ran, so it runs main (…) now`, checks v1.0.0 out in its other checkout and starts it
+there. Then reopen the screen (`q`, `cmd+j`), and `bin/board-server restart` if the server changed. A
+restart cuts off a landing in flight, which says so in the issue's thread: do it at a quiet moment.
+
+**It worked when** `git -C ~/.local/state/board-screen/runner-checkout describe --tags` prints `v1.0.0`
+and the screen's top line is clear.
+
+**What a newer version can leave behind.** For v1.0.0 there is nothing: it's the first tag, and there
+is no earlier version to roll back to. For later ones, each entry's **Rolling back** says, and these
+are the places it can be:
+
+- **The config.** An older version refuses a repo `settings` key it doesn't know: the runner won't
+  start, and the top line says `… isn't a project setting`. Take the key out before the restart. Keys
+  it doesn't know at the top of the config are ignored.
+- **The board's database.** It's `@vercel/board`'s file. A version that moves to a newer
+  `@vercel/board` may change it so the older can't read it. Then restore the backup you took before
+  updating ([setup.md](setup.md#where-the-board-lives-and-backups)), losing what happened on the board
+  since: say so in the entry before tagging such a version.
+- **Labels and replies.** An older version ignores a label or reply kind it doesn't know (what it was
+  for stops), but would misread one whose meaning changed: the entry says.
+- **The state folder.** The cost cache is read again when its format differs. Any other format
+  change: the entry says.
+
 ## Not built yet
 
-- The import sets no repo (DEV-16765), and brings no Linear milestones.
+- The import sets no repo (DEV-16765).
 - An issue with no project and no `repo` label, with `cwd` pointing elsewhere than the repo, gets no
   repo's settings, so it lands on local main (DEV-16762).
 - The keeper can't be turned off (DEV-16768).

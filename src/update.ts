@@ -20,6 +20,12 @@
 // for itself and moves the link to its own checkout (closeOldTab, DEV-1278, DEV-10114). And a runner
 // that finds the link naming another checkout than its own, outside a hand-over, moves it back (keepPin).
 //
+// It follows the local main as it stands (mainSha), never origin's. On the work laptop nothing lands into
+// board-screen, so main moves only when Jacob moves it to a release tag, and that is how the laptop stays
+// on the version he chose (docs/work.md, "The version it runs", DEV-16822). Following origin/main
+// (DEV-14496) must keep that: not where main tracks no remote. Moving main back is a restart's
+// (backToMain in src/checkout.ts), never this.
+//
 // So a bad merge can't take the runner down: until the new one has proved itself, the old one is still
 // there, and it never runs code that's changing under it.
 

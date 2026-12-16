@@ -21,7 +21,8 @@
 //                                with its reason, under this issue, with the agent as its author and
 //                                the issue's project (`-` reads stdin)
 //   issue runner restart         stops the board's runner and starts a new one, from its pinned
-//                                checkout (when the screen says it's failing, or it gave up)
+//                                checkout (when the screen says it's failing, or it gave up); from
+//                                main when main was moved back past it (a rollback, DEV-16822)
 //   issue runner start [--wait]  starts the runner when none runs (Rex's config runs it, with --wait,
 //                                when the Rex server starts: it waits up to a minute for Rex to answer)
 //
@@ -220,7 +221,7 @@ if (cmd === "runner") {
   }
   if (sub !== "restart") die(`runner takes start or restart\n${USAGE}`, 2)
   try {
-    const was = await restartRunner()
+    const was = await restartRunner(undefined, (line) => console.log(`issue: ${line}`))
     console.log(`issue: ${was === null ? "no runner was running" : `stopped the runner (process ${was})`}; started a new one in a background tab`)
     process.exit(0)
   } catch (err) {

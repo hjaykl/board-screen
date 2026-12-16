@@ -111,7 +111,15 @@ the worktree the runner isn't running from, whatever the link says, and a runner
 outside a hand-over moves a link that names the other worktree back to its own.
 
 A runner started by hand from another checkout (`bin/board-screen src/runner-main.ts`) doesn't move
-itself. `issue runner restart` (`gr`) restarts it from the pinned checkout, as it is.
+itself. `issue runner restart` (`gr`) restarts it from the pinned checkout, as it is, with one
+exception: when `main` no longer has the commit that checkout is at (moved back on purpose, a
+rollback: [work.md](work.md#rolling-back)), it checks `main` out in the other worktree and starts
+that, and `issue runner restart` says so (DEV-16822). Only ever forward on its own, so `main` moved
+back by hand is followed at a restart and not before.
+
+It follows the local `main` as it stands, never `origin`'s: nothing fetches into the board-screen
+repo itself. Where nothing lands into board-screen (the work laptop), `main` moves only when Jacob
+moves it, which is how that machine stays on the version he chose ([work.md](work.md#the-version-it-runs)).
 
 **The screen** doesn't restart itself: its top line says `new version: reopen to update` once
 `main` has commits past the code it started on that change what it loads.

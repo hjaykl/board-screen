@@ -18,7 +18,10 @@ import {
   closeTab,
   sessionLabelled,
 } from "./agents"
-import { ensurePinned } from "./checkout"
+import {
+  backToMain,
+  ensurePinned,
+} from "./checkout"
 import {
   alive,
   claimStart,
@@ -265,9 +268,15 @@ export async function stopProcess(pid: number, dir = stateDir()) {
   }
 }
 
-/** Stops the runner, if one runs, and starts a new one: `issue runner restart`, gr on the screen. */
-export async function restartRunner(dir = stateDir()): Promise<number | null> {
+/** Stops the runner, if one runs, and starts a new one: `issue runner restart`, gr on the screen. When
+ *  main was moved back past what it ran (a rollback, docs/work.md), the new one runs main (backToMain);
+ *  `say` hears of that, or that it couldn't, and the old checkout is started then. */
+export async function restartRunner(dir = stateDir(), say: (line: string) => void = () => {}): Promise<number | null> {
   const pid = await stopRunner(dir)
+  await backToMain(dir).then(
+    (sha) => sha && say(`main no longer has the commit the runner ran, so it runs main (${sha.slice(0, 7)}) now`),
+    (err) => say(`couldn't check main out for the runner, so it runs what it ran: ${(err as Error).message}`),
+  )
   // One that gave up: its tab (kept open to show why) goes, and it's tried again.
   const down = readDown(dir)
   if (down?.block) await closeTab(down.block).catch(() => false)

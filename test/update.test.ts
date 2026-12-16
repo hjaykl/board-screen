@@ -24,6 +24,7 @@ import {
   resolve,
 } from "node:path"
 import {
+  backToMain,
   checkoutAt,
   pin,
   pinned,
@@ -384,6 +385,33 @@ test("a new version never goes in the folder the runner runs from, whatever the 
   await checkoutAt(r, b, sha, dir, false) // it runs from b; the link was left on a
   expect(await prepareNext(b, dir, commit(r, "src/x.ts", "DEV-16"), false)).toBe(a)
   expect(git(b, "rev-parse", "HEAD")).toBe(sha)
+})
+
+// Rolling back on purpose (DEV-16822, docs/work.md): Jacob moves main back to the older tag and restarts
+// the runner, which then runs main; ahead of the runner, main is the self-update's, with its trial.
+test("a restart with main moved back past what the runner ran checks main out in the other slot and runs it (DEV-16822)", async () => {
+  const { r, dir, a, b } = await setUp()
+  const v1 = git(r, "rev-parse", "HEAD")
+  const ahead = commit(r, "src/runner.ts", "DEV-20: runner change")
+  expect(await backToMain(dir, false)).toBeNull() // main ahead: the self-update moves it, not a restart
+  expect(pinned(dir)).toBe(a)
+  await checkoutAt(r, b, ahead, dir, false) // it updated to the newer version
+  pin(dir, b)
+  expect(await backToMain(dir, false)).toBeNull() // main at what it runs
+  git(r, "reset", "-q", "--hard", v1) // the rollback
+  expect(await backToMain(dir, false)).toBe(v1)
+  expect(pinned(dir)).toBe(a)
+  expect(git(a, "rev-parse", "HEAD")).toBe(v1)
+  expect(git(b, "rev-parse", "HEAD")).toBe(ahead) // the folder it ran from untouched
+  expect(await backToMain(dir, false)).toBeNull() // and only once
+  // The runner started from there doesn't move itself forward again.
+  const { r: runner, calls } = fakeRunner()
+  let started = 0
+  const u = new SelfUpdate(runner, { code: a, dir, log: () => {}, prepare: (c, d, s) => prepareNext(c, d, s, false), start: async () => (started++, null) })
+  await u.check()
+  expect(started).toBe(0)
+  expect(calls).toEqual([])
+  expect(pinned(dir)).toBe(a)
 })
 
 test("a runner holding the lock, outside a hand-over, moves a link left on the other checkout back to its own (DEV-10114)", async () => {

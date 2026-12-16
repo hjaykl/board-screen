@@ -1,0 +1,78 @@
+# Changelog
+
+The versions the work laptop runs. `main` moves many times a day. A tag is a version Jacob chose,
+and the laptop moves to one only when he moves it ([docs/work.md](docs/work.md#the-version-it-runs)).
+
+## v1.0.0: 2026-12-16
+
+The first version for work.
+
+**The board.** You plan work as in Linear: projects in each team's channel, issues and sub-issues,
+blockers, a kanban, and a thread for each issue. Home shows what needs you, your to-dos and your
+projects. Everything is on the screen (`cmd+j`) and in `bin/issue` from any shell. The board is the
+only state: the screen and the runner read and write it, and keep no copy of their own.
+
+**Agents and reviews.** Assign a profile (Claude Code or pi, any model) and move the issue to Todo.
+The runner starts an agent in its own worktree and Rex tab, briefed with the thread, and posts its
+replies there. When it hands off, a second agent reviews the diff and sends findings back for up to
+the project's `review.rounds`. Then the issue comes to you: read it in Hunk (`gd`), ask (`i`), send it
+back (`x`) or approve (`a`). A stuck or stopped agent is flagged, a Done issue's agent comes back when
+you write to it, the keeper writes each project's update, and the daily log keeps what was decided.
+The runner survives a crash, a restart and a laptop lid: after a sleep, the stuck clocks start again
+from the waking, and `keepAwake` holds the Mac awake while agents work.
+
+**The pull-request stage.** With `prs=on`, approving doesn't land on `main`. The worker writes the
+description, the runner rebases onto `origin/main`, runs the tests and the leak check, and pushes a
+draft PR. Approve again to mark it ready. Teammates' comments go to the worker for its view, then to
+you, and only your go sends it work. Open PRs have their own tab.
+
+**Linear.** `I` (or `issue linear <link>`) brings a Linear issue in, with its text, comments,
+sub-issues and branch name. The runner then follows it: a change in Linear shows in the thread, and an
+issue that Linear takes from you asks what to do.
+
+**Milestones.** A project's milestones come in order with their progress, and the runner starts the
+current one's issues first. `issue milestone linear <project>` brings a Linear project's milestones,
+and an imported issue sits in its Linear milestone and follows when Linear moves it.
+
+**Per-repo settings.** A repo's entry in the config gives every project on it the repo's settings
+(`test`, `prs`, `review.rounds`, …) and caps the agents across them. An issue with no project gets its
+repo's settings. A label on a project overrides the repo's for that project.
+
+**Cost.** What each issue's agents spent, in tokens and an estimated price from their transcripts, is
+in its thread's header and its landing's line, the month's total is on Home, and `issue cost` gives
+it per issue, day or month. Replies with no usage recorded are shown beside the figure, not guessed.
+
+**The work setup.** `bin/board-setup` gives the laptop a board server of its own. docs/work.md is the
+checklist, tried in a dress rehearsal: the API key with its $300 limit, Copilot for pi, GitHub SSO,
+the config that keeps the bill down, and the first day. Nothing the team sees names the board.
+
+Updating to it: it is the first tag, so install it as docs/work.md says. Rolling back: there is no
+earlier version.
+
+## Later versions
+
+Tag by hand, on `main`, when there is something the work laptop should have: a fix for a fault
+you've seen there, or something new you'll use at work. A landing alone is no reason to tag. Tag
+after the tests pass on that commit (`npm test -- --force`, `npm run check`), then push the tag:
+
+```sh
+git tag -a v1.1.0 -m "v1.1.0" main
+git push origin v1.1.0
+```
+
+The number: the last part (v1.0.1) for fixes alone; the middle (v1.1.0) when there's something new
+to do; the first (v2.0.0) when moving to it needs more than docs/work.md's update steps (a config
+change, the board's data changed). Then add the entry to the top of this file, in the same commit
+as nothing else, before tagging, so the tag carries its own notes. An entry has:
+
+- what you can do now that you couldn't, or what's fixed, in a few short paragraphs, by what you do,
+  not by issue;
+- **Updating:** anything beyond docs/work.md's steps: a config key to add, a dotfiles change it
+  needs, the board server's restart;
+- **Rolling back:** what this version leaves that the previous one wouldn't understand, and what to
+  do about it. The places to look, from `git diff <previous tag> <this tag>`: a repo `settings` key
+  (an older version refuses a config with a key it doesn't know, so the runner won't start until
+  it's taken out); a new `@vercel/board` version in `package.json` (it may change the board's
+  database, which an older one may not read: restore the backup); a label or reply kind whose
+  meaning changed (one that's only new is ignored by an older version); a state file whose format
+  changed. If there's none, say "nothing".

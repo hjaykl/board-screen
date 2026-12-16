@@ -15,9 +15,11 @@ import { MSG } from "./copy"
 import type { Note } from "./home"
 import {
   folds,
+  relationAt,
   relationLines,
   relationStops,
   sortRelations,
+  stopOf,
 } from "./relations"
 import type { Relation } from "./view"
 
@@ -51,9 +53,11 @@ export function useThreadFocus(p: { issue: Issue | null; store: Store; kids: Map
   const foldRelations = (how: "o" | "c" | "a") => {
     if (!issue) return
     if (!folds(relations)) return p.setNote({ text: `${issue.key} has no long relation groups to fold` })
-    setOpenFor(how === "o" || (how === "a" && !relOpen) ? issue.id : null)
-    // Folding may hide the highlighted line: let go of it rather than highlight another.
-    if (how !== "o" && relOpen) setRel(null)
+    const open = how === "o" || (how === "a" && !relOpen)
+    setOpenFor(open ? issue.id : null)
+    // The highlight stays on its relation (on `+N more`, the first it hid), wherever opening or
+    // folding the groups puts it: its line, or the `+N more` that now stands for it.
+    if (relAt !== null) setRel({ id: issue.id, at: stopOf(relationStops(relationLines(relations, open)), relationAt(stops[relAt]!)) })
   }
   // The thread's messages, oldest first: the issue's own text, then its replies as the thread shows
   // them (an approval and its landing are one line).
@@ -79,8 +83,9 @@ export function useThreadFocus(p: { issue: Issue | null; store: Store; kids: Map
       setRel(at < stops.length ? { id: issue.id, at } : null)
     },
     dropRelation: () => setRel(null),
-    /** zo zc za: show a long group's every row, fold it again, or toggle. enter on `+N more` shows
-     *  them and keeps the highlight where it was, now on the first row the fold hid. */
+    /** zo zc za: show a long group's every row, fold it again, or toggle. The highlight keeps its
+     *  relation: enter on `+N more` shows them with the highlight on the first row the fold hid, and
+     *  folding moves a hidden row's highlight to its group's `+N more`. */
     foldRelations,
     /** { }: the previous or next message, scrolled into view. */
     stepMessage: (dir: 1 | -1) => {

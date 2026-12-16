@@ -102,6 +102,7 @@ export function Thread(p: {
   length: number // of what the field holds
   onField: () => void
   relations: Relation[]
+  keys: boolean // it has the keys: zoomed, or the split's focused pane
   relLines: RelationLine[] // the relations as their groups show (src/ui/relations.ts)
   relAt: number | null // the highlighted one of relLines' stops
   relRows: number // the most lines its relations may take, so a message and the field keep theirs (DEV-12262)
@@ -182,6 +183,7 @@ export function Thread(p: {
         at={p.relAt}
         byId={p.byId}
         column={p.column}
+        keys={p.keys}
         lines={p.relLines}
         relations={p.relations}
         rows={p.relRows}
@@ -261,6 +263,7 @@ function Relations(p: {
   at: number | null
   byId: Map<string, Issue>
   column: (i: Issue) => Status
+  keys: boolean // the thread has the keys (not the split's board), so za is its fold
   lines: RelationLine[]
   relations: Relation[]
   rows: number
@@ -294,7 +297,8 @@ function Relations(p: {
         const bar = <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
         if (l.type === "more") {
           const what = statusSummary(l.hidden.map((k) => statusOf(p.relations[k]!).status))
-          const say = [`+${l.hidden.length} more`, what, on ? "enter shows them" : "za shows them"]
+          // za is the board's fold while the split's keys are on the board: no hint then, until tab.
+          const say = [`+${l.hidden.length} more`, what, ...(on ? ["enter shows them"] : p.keys ? ["za shows them"] : [])]
           const text = [say, say.slice(0, 2), say.slice(0, 1)].map((x) => x.join(" · ")).find((x) => Bun.stringWidth(x) <= room) ?? say[0]!
           return (
             <box key={`more-${l.kind}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>

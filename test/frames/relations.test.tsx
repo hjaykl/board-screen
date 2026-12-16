@@ -10,11 +10,12 @@ import {
   old,
 } from "./screen"
 
-/** DEV-3 waits on DEV-2, has one sub-issue (DEV-60) and `blocks` issues waiting on it (DEV-70…). */
-function related(blocks: number) {
+/** DEV-3 waits on DEV-2, has `subs` sub-issues (DEV-60…) and `blocks` issues waiting on it (DEV-70…). */
+function related(blocks: number, subs = 1) {
   const made = filled()
   made.store.retask("3", { state: "waiting", needs: ["2"] })
   made.store.put(old("60", "Hotspots, step 1: investigate where conflicts come from", { parent: "3", status: "progress" }))
+  for (let k = 1; k < subs; k++) made.store.put(old(String(60 + k), `Hotspots, step ${k + 1}`, { parent: "3", status: "todo" }))
   const titles = ["Merged means the PR merged, not git ancestry", "Failing checks and conflicts on a PR go to the worker", "PRs on the card and in the thread", "Teammates' PR feedback", "Link PRs to issues by Linear key or branch", "The PRs tab: open pull requests beside Board and Backlog"]
   for (let k = 0; k < blocks; k++) made.store.put(old(String(70 + k), titles[k % titles.length]!, { project: "screen", status: k === 5 ? "backlog" : "todo" }, { task: { needs: ["3"] } }))
   return made
@@ -71,4 +72,34 @@ test("at 80 and 60 columns every line fits and keeps its status; a title gives w
     expect(f).toMatch(/DEV-71\s+[^\n]* · Todo/)
     expect(f).toMatch(/\+4 more · 3 Todo, 1 Backlog/)
   }
+})
+
+test("with Sub-issues and Blocks both folded, opening them keeps the highlight on its issue (review 1)", async () => {
+  const both = () => related(6, 6)
+  // r: DEV-2, DEV-60, DEV-61, Sub-issues' +4 more, DEV-70, DEV-71, Blocks' +4 more.
+  const more = await frame(100, 40, [...open, ...Array(7).fill("r")], both())
+  console.log(more)
+  expect(more).toMatch(/▌\s+\+4 more · 3 Todo, 1 Backlog · enter shows them/)
+  expect(more).toMatch(/Hotspots, step 2[^\n]*\n\s+\+4 more · all Todo · za shows them/)
+  const shown = await frame(100, 40, [...open, ...Array(7).fill("r"), "return"], both())
+  console.log(shown)
+  expect(shown).toMatch(/▌\s+DEV-72\s+PRs on the card/)
+  expect(shown).toContain("DEV-65")
+  expect(await frame(100, 40, [...open, ...Array(7).fill("r"), "return", "return"], both())).toContain("DEV-72  PRs on the card and in the thread")
+  // zo on DEV-70 (r ×5): still DEV-70, with the six sub-issues above it.
+  const zo = await frame(100, 40, [...open, ...Array(5).fill("r"), "z", "o"], both())
+  console.log(zo)
+  expect(zo).toMatch(/▌\s+Blocks 6\s+DEV-70\s+Merged means/)
+  // Folding a hidden row's group puts the highlight on its +N more: DEV-73 (r ×11) after za, then zc.
+  const opened = [...open, "z", "a"]
+  expect(await frame(100, 40, [...opened, ...Array(11).fill("r")], both())).toMatch(/▌\s+DEV-73\s+Teammates/)
+  expect(await frame(100, 40, [...opened, ...Array(11).fill("r"), "z", "c"], both())).toMatch(/▌\s+\+4 more · 3 Todo, 1 Backlog · enter shows them/)
+})
+
+test("in the split with the keys on the board, a folded group doesn't offer za, which folds the board there", async () => {
+  const board = await frame(100, 40, ["b", "l", "s"], related(6))
+  console.log(board)
+  expect(board).toMatch(/\+4 more · 3 Todo, 1 Backlog\s*\n/)
+  expect(board).not.toContain("za shows them")
+  expect(await frame(100, 40, ["b", "l", "s", "tab"], related(6))).toContain("+4 more · 3 Todo, 1 Backlog · za shows them")
 })

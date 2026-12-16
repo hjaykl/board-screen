@@ -1070,6 +1070,7 @@ export function App({
       popup={msg.popup}
       length={msg.length}
       onField={msg.sync}
+      keys={onThread}
       relations={relations}
       relLines={relLines}
       relAt={relAt}

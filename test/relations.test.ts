@@ -5,10 +5,12 @@ import {
 } from "bun:test"
 import {
   folds,
+  relationAt,
   relationLines,
   relationStops,
   sortRelations,
   statusSummary,
+  stopOf,
 } from "../src/ui/relations"
 import type { Relation } from "../src/ui/view"
 
@@ -53,4 +55,15 @@ test("r stops on every line but the gaps, the +N more line among them", () => {
 test("a folded group's statuses: all the same, or most first", () => {
   expect(statusSummary(["Todo", "Todo"])).toBe("all Todo")
   expect(statusSummary(["Todo", "Backlog", "Todo", "In Progress", "Todo", "Backlog"])).toBe("3 Todo, 2 Backlog, 1 In Progress")
+})
+
+test("a highlight is carried by its relation: opening both folded groups puts the second +N more's on its first hidden row (review 1)", () => {
+  const rels = sortRelations([...of("sub", 6), ...of("blocks", 6)])
+  const folded = relationStops(relationLines(rels, false))
+  const opened = relationStops(relationLines(rels, true))
+  const more = folded.length - 1 // Blocks' +4 more
+  expect(relationAt(folded[more]!)).toBe(8)
+  expect(opened[stopOf(opened, relationAt(folded[more]!))]).toEqual({ type: "row", at: 8, kind: "blocks", count: null })
+  expect(stopOf(folded, 9)).toBe(more) // a row the fold hides: its +N more
+  expect(stopOf(opened, 6)).toBe(6) // DEV-70's row, below six sub-issues
 })

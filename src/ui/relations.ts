@@ -52,6 +52,14 @@ export function relationLines(relations: Relation[], open: boolean): RelationLin
 /** The lines r stops on: every line but the gaps. */
 export const relationStops = (lines: RelationLine[]) => lines.filter((l): l is Exclude<RelationLine, { type: "gap" }> => l.type !== "gap")
 
+/** The stop that shows relation `at`: its own line, or the `+N more` that stands for it. A highlight
+ *  is carried by its relation, not its place, since opening or folding a group above it moves it. */
+export const stopOf = (stops: ReturnType<typeof relationStops>, at: number) =>
+  stops.findIndex((s) => (s.type === "row" ? s.at === at : s.hidden.includes(at)))
+
+/** The relation a stop is on: its own, or the first one a `+N more` hides (where enter lands). */
+export const relationAt = (stop: ReturnType<typeof relationStops>[number]) => (stop.type === "row" ? stop.at : stop.hidden[0]!)
+
 /** What a folded group's statuses come to: `all Todo`, or `3 Todo, 1 In Progress` (most first). */
 export function statusSummary(statuses: string[]): string {
   const n = new Map<string, number>()

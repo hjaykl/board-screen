@@ -5,7 +5,10 @@
 // keys.ts loads these files, so none of them may import it except for its types.
 
 import type { TextareaRenderable } from "@opentui/core"
-import type { Project } from "../../model"
+import type {
+  Issue,
+  Project,
+} from "../../model"
 import type {
   ActionsOf,
   Hints,
@@ -18,6 +21,16 @@ import type { useMilestonePick } from "../use-milestone"
 /** What the App gives every overlay: where Jacob is, and the state each one's hook (src/ui/use-*.ts)
  *  holds, as of this render. One a line, in name order. */
 export type Given = {
+  /** B's picker: whose blockers, the issues its search matches, the highlighted one; `toggle` adds that
+   *  one or removes it. */
+  blocking: {
+    at: number
+    choices: Issue[]
+    field: React.RefObject<TextareaRenderable | null>
+    issue: Issue | null
+    set: React.Dispatch<React.SetStateAction<{ id: string; query: string; at: number } | null>>
+    toggle: () => Promise<void>
+  }
   /** Writes what a field holds in $EDITOR and puts it back. */
   editField: (field: React.RefObject<TextareaRenderable | null>) => Promise<void>
   /** n's, which its hook reads. */

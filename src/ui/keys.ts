@@ -221,15 +221,6 @@ export const KEYS = [
     ],
   },
   {
-    map: "blockers",
-    by: "name",
-    rows: [
-      { id: "blockers.choose", label: "↑ ↓", does: "choose", hint: "↑↓ choose", keys: { down: "blockerDown", "ctrl+n": "blockerDown", up: "blockerUp", "ctrl+p": "blockerUp" } },
-      { id: "blockers.toggle", label: "enter", does: "add or remove", hint: "enter adds or removes" },
-      { id: "blockers.done", label: "esc", does: "done", hint: "esc done", keys: { escape: "closeBlockers" } },
-    ],
-  },
-  {
     map: "search",
     by: "name",
     rows: [
@@ -375,7 +366,6 @@ const LINES: Record<Line, Hints> = {
   finish: [{ say: "a note, if you like" }, "finish.done", "finish.cancel"],
   linear: [{ say: "paste a link, or type ENG-482" }, "linear.import", "linear.cancel"],
   pick: ["pick.choose", "pick.assign", "pick.cancel"],
-  blockers: [{ say: "type to search" }, "blockers.choose", "blockers.toggle", "blockers.done"],
   search: [{ say: "type to search by number or title" }, "search.keep", "search.drop"],
   filter: ["filter.choose", "filter.field", "filter.all", "filter.done"],
   help: ["help.scroll", "help.close"],
@@ -415,7 +405,7 @@ export function hints(view: View, mode: Mode, split: boolean, focusThread: boole
   if (mode === "insert") return hintLine(changes ? "changes" : "insert")
   const overlay = overlayOf(mode)
   if (overlay) return hintLine(overlay.mode)
-  if (mode === "new" || mode === "pick" || mode === "blockers" || mode === "search" || mode === "filter" || mode === "todo" || mode === "finish" || mode === "linear") return hintLine(mode)
+  if (mode === "new" || mode === "pick" || mode === "search" || mode === "filter" || mode === "todo" || mode === "finish" || mode === "linear") return hintLine(mode)
   if (view.kind === "home") return hintLine(todo ? "home.todo" : "home")
   if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)

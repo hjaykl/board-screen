@@ -9,10 +9,46 @@ import {
   pad,
   t,
 } from "../theme"
+import type {
+  Overlay,
+  OverlayRow,
+} from "./overlay"
+
+const rows = [
+  { id: "blockers.choose", label: "↑ ↓", does: "choose", hint: "↑↓ choose", keys: { down: "blockerDown", "ctrl+n": "blockerDown", up: "blockerUp", "ctrl+p": "blockerUp" } },
+  { id: "blockers.toggle", label: "enter", does: "add or remove", hint: "enter adds or removes" },
+  { id: "blockers.done", label: "esc", does: "done", hint: "esc done", keys: { escape: "closeBlockers" } },
+] as const satisfies readonly OverlayRow[]
+
+export const blockers: Overlay<"blockers", typeof rows> = {
+  mode: "blockers",
+  by: "name",
+  rows,
+  hints: [{ say: "type to search" }, "blockers.choose", "blockers.toggle", "blockers.done"],
+  homeLines: ({ blocking }) => 2 + Math.max(1, blocking.choices.length),
+  focus: ({ blocking }) => blocking.field.current?.focus(),
+  act: ({ blocking, setMode }) => ({
+    blockerDown: () => blocking.set((x) => x && { ...x, at: Math.min(blocking.choices.length - 1, x.at + 1) }),
+    blockerUp: () => blocking.set((x) => x && { ...x, at: Math.max(0, x.at - 1) }),
+    closeBlockers: () => (setMode("normal"), blocking.set(null)),
+  }),
+  draw: ({ blocking, width }) =>
+    blocking.issue ? (
+      <BlockerPicker
+        field={blocking.field}
+        issue={blocking.issue}
+        choices={blocking.choices}
+        at={blocking.at}
+        width={width}
+        onQuery={() => blocking.set((x) => x && { ...x, query: blocking.field.current?.plainText ?? "", at: 0 })}
+        onSubmit={() => void blocking.toggle()}
+      />
+    ) : null,
+}
 
 /** B: what an issue waits on. Its blockers first (⊘), then the issues the search matches; enter
  *  adds the highlighted one or removes it. */
-export function BlockerPicker(p: { field: React.RefObject<TextareaRenderable | null>; issue: Issue; choices: Issue[]; at: number; width: number; onQuery: () => void; onSubmit: () => void }) {
+function BlockerPicker(p: { field: React.RefObject<TextareaRenderable | null>; issue: Issue; choices: Issue[]; at: number; width: number; onQuery: () => void; onSubmit: () => void }) {
   const keyW = keyWidth(p.choices.map((i) => i.key))
   const titleW = p.width - 21 - keyW
   return (

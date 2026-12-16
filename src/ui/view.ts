@@ -17,7 +17,6 @@ export type View = { kind: "home" } | BoardView | { kind: "thread"; id: string }
 export type Mode =
   | "normal"
   | OverlayMode
-  | "blockers"
   | "confirm"
   | "filter"
   | "finish"

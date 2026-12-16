@@ -110,7 +110,6 @@ import {
   runnerMark,
 } from "./home"
 import { Help } from "./help"
-import { BlockerPicker } from "./overlays/blockers"
 import {
   FILTER_ROWS,
   FilterPicker,
@@ -707,6 +706,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   }
   // What an overlay is drawn with and acts on, and the one that is open.
   const given: Given = {
+    blocking: { at: blocking?.at ?? 0, choices, field: blockField, issue: blockFor, set: setBlocking, toggle: toggleBlocker },
     editField,
     logField,
     logger,
@@ -856,9 +856,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
       if (i) assign(i, profiles[pick.at]!)
     },
     closePick: () => setMode("normal"),
-    blockerDown: () => setBlocking((x) => x && { ...x, at: Math.min(choices.length - 1, x.at + 1) }),
-    blockerUp: () => setBlocking((x) => x && { ...x, at: Math.max(0, x.at - 1) }),
-    closeBlockers: () => (setMode("normal"), setBlocking(null)),
     dropSearch: () => (setQuery(""), setMode("normal")),
     filterDown: () => filt.move(1),
     filterUp: () => filt.move(-1),
@@ -918,7 +915,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     if (mode === "todo") todos.newField.current?.focus()
     if (mode === "linear") importer.field.current?.focus()
     if (mode === "finish") todos.finishField.current?.focus()
-    if (mode === "blockers") blockField.current?.focus()
     if (mode === "search") {
       searchField.current?.setText(filter.query)
       searchField.current?.gotoBufferEnd()
@@ -1002,7 +998,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // stays whole while they change it.
   const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, filt.values(filt.field).length) : (overlay?.boardLines?.(given) ?? 0)
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
-  const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" || mode === "linear" ? NEW_ISSUE : mode === "pick" ? 1 + profiles.length : mode === "blockers" ? 2 + Math.max(1, choices.length) : (overlay?.homeLines?.(given) ?? 0)
+  const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" || mode === "linear" ? NEW_ISSUE : mode === "pick" ? 1 + profiles.length : (overlay?.homeLines?.(given) ?? 0)
   const bodyH = height - 1 - footerH - (head ? projectHeadLines(headRows) : 0) - (row ? 1 : 0) - overlayH
   // An issue's milestone as its thread's header shows it (DEV-13974): its name, or its slug marked
   // unknown when its project doesn't define it; a sub-issue's comes from its parent.
@@ -1100,17 +1096,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
           <FinishTodo field={todos.finishField} todo={todos.finishing} waiting={todos.waitingKeys(todos.finishing.id)} width={width} onSubmit={() => void todos.finish()} />
         ) : null}
         {mode === "pick" && pick ? <Picker profiles={profiles} config={config} at={pick.at} /> : null}
-        {mode === "blockers" && blockFor ? (
-          <BlockerPicker
-            field={blockField}
-            issue={blockFor}
-            choices={choices}
-            at={blocking!.at}
-            width={width}
-            onQuery={() => setBlocking((x) => x && { ...x, query: blockField.current?.plainText ?? "", at: 0 })}
-            onSubmit={() => void toggleBlocker()}
-          />
-        ) : null}
         {mode === "filter" ? <FilterPicker field={filt.field} values={filt.values(filt.field)} at={filt.at} width={width} /> : null}
         {mode === "search" ? <SearchField field={searchField} width={width} onQuery={() => setQuery(searchField.current?.plainText ?? "")} onSubmit={() => setMode("normal")} /> : null}
         {overlay?.draw(given)}

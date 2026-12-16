@@ -190,15 +190,6 @@ export const KEYS = [
     ],
   },
   {
-    map: "pick",
-    by: "name",
-    rows: [
-      { id: "pick.choose", label: "j k", does: "choose", hint: "j/k choose", keys: { j: "pickDown", down: "pickDown", k: "pickUp", up: "pickUp" } },
-      { id: "pick.assign", label: "enter", does: "assign", hint: "enter assigns (it starts in Todo, once nothing blocks it)", keys: { return: "pickAssign" } },
-      { id: "pick.cancel", label: "esc", does: "cancel", hint: "esc cancel", keys: { escape: "closePick" } },
-    ],
-  },
-  {
     map: "search",
     by: "name",
     rows: [
@@ -330,7 +321,6 @@ const LINES: Record<Line, Hints> = {
   insert: ["send", "history", "mention", "command", "editor", "stop"],
   changes: [{ say: "write what to change" }, "send", "editor", "stop"],
   todo: [{ say: "end with due 2026-12-20, today or tomorrow for a date" }, "todo.create", "todo.cancel"],
-  pick: ["pick.choose", "pick.assign", "pick.cancel"],
   search: [{ say: "type to search by number or title" }, "search.keep", "search.drop"],
   help: ["help.scroll", "help.close"],
   confirm: ["confirm.yes", "confirm.no"],
@@ -369,7 +359,7 @@ export function hints(view: View, mode: Mode, split: boolean, focusThread: boole
   if (mode === "insert") return hintLine(changes ? "changes" : "insert")
   const overlay = overlayOf(mode)
   if (overlay) return hintLine(overlay.mode)
-  if (mode === "pick" || mode === "search" || mode === "todo") return hintLine(mode)
+  if (mode === "search" || mode === "todo") return hintLine(mode)
   if (view.kind === "home") return hintLine(todo ? "home.todo" : "home")
   if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)

@@ -37,6 +37,7 @@ export type Given = {
   }
   /** The project of the board on screen, or of the one a thread was opened from. */
   boardProject: string | null
+  byId: Map<string, Issue>
   config: Config
   /** Writes what a field holds in $EDITOR and puts it back. */
   editField: (field: React.RefObject<TextareaRenderable | null>) => Promise<void>
@@ -48,6 +49,13 @@ export type Given = {
   mpick: ReturnType<typeof useMilestonePick>
   /** c's and C's: `parent`, the issue it is a sub-issue of. */
   newIssue: { create: () => Promise<void>; field: React.RefObject<TextareaRenderable | null>; parent: Issue | null }
+  /** A's picker: whose agent (`now`), the highlighted profile. */
+  pick: {
+    assign: (issue: Issue, profile: string) => void
+    now: { id: string; at: number } | null
+    profiles: string[]
+    set: React.Dispatch<React.SetStateAction<{ id: string; at: number } | null>>
+  }
   projects: Project[]
   /** The board's selected card. */
   selected: Issue | null

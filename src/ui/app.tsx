@@ -121,7 +121,6 @@ import {
   NEW_ISSUE,
 } from "./overlays/new"
 import type { Given } from "./overlays/overlay"
-import { Picker } from "./overlays/pick"
 import { SearchField } from "./overlays/search"
 import { NewTodo } from "./overlays/todo"
 import {
@@ -703,6 +702,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const given: Given = {
     blocking: { at: blocking?.at ?? 0, choices, field: blockField, issue: blockFor, set: setBlocking, toggle: toggleBlocker },
     boardProject,
+    byId,
     config,
     editField,
     filt,
@@ -711,6 +711,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     logger,
     mpick,
     newIssue: { create: createIssue, field: newField, parent: subOf ? (byId.get(subOf) ?? null) : null },
+    pick: { assign, now: pick, profiles, set: setPick },
     projects,
     selected,
     setMode,
@@ -847,14 +848,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     },
     // the overlays
     closeTodo: () => setMode("normal"),
-    pickDown: () => setPick((p) => p && { ...p, at: Math.min(profiles.length - 1, p.at + 1) }),
-    pickUp: () => setPick((p) => p && { ...p, at: Math.max(0, p.at - 1) }),
-    pickAssign: () => {
-      setMode("normal")
-      const i = pick && byId.get(pick.id)
-      if (i) assign(i, profiles[pick.at]!)
-    },
-    closePick: () => setMode("normal"),
     dropSearch: () => (setQuery(""), setMode("normal")),
     helpDown: () => helpScroll.current?.scrollBy(1),
     helpUp: () => helpScroll.current?.scrollBy(-1),
@@ -988,7 +981,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // stays whole while they change it.
   const overlayH = mode === "search" ? 1 : (overlay?.boardLines?.(given) ?? 0)
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
-  const homeOverlayH = mode === "todo" ? NEW_ISSUE : mode === "pick" ? 1 + profiles.length : (overlay?.homeLines?.(given) ?? 0)
+  const homeOverlayH = mode === "todo" ? NEW_ISSUE : (overlay?.homeLines?.(given) ?? 0)
   const bodyH = height - 1 - footerH - (head ? projectHeadLines(headRows) : 0) - (row ? 1 : 0) - overlayH
   // An issue's milestone as its thread's header shows it (DEV-13974): its name, or its slug marked
   // unknown when its project doesn't define it; a sub-issue's comes from its parent.
@@ -1078,7 +1071,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
         {mode === "todo" ? (
           <NewTodo field={todos.newField} team={todos.place().team.key} project={todos.place().project} from={todos.place().from?.key ?? null} onSubmit={() => void todos.create()} />
         ) : null}
-        {mode === "pick" && pick ? <Picker profiles={profiles} config={config} at={pick.at} /> : null}
         {mode === "search" ? <SearchField field={searchField} width={width} onQuery={() => setQuery(searchField.current?.plainText ?? "")} onSubmit={() => setMode("normal")} /> : null}
         {overlay?.draw(given)}
         {footer}

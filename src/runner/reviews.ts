@@ -23,6 +23,7 @@ import {
   cantReview,
   findingsForWorker,
   lastVerdict,
+  leftReview,
   next,
   parseVerdict,
   reviewBrief,
@@ -351,6 +352,9 @@ export function review(c: Ctx, issue: Issue, round: number, repo: string, last: 
 async function openReview(c: Ctx, issue: Issue, round: number, repo: string, last: { findings: string; answer: string } | null, asked: boolean) {
   const running = c.store.labelOf(issue.id, REVIEW_BLOCK)
   if (running && c.rows.has(running)) throw new Error("a reviewer is already on it")
+  // The status this start began from, as it is now (a hand-off has just made it In Review; an R may
+  // start from In Progress), to tell whether the issue left review while the tab opened.
+  const saw = c.store.find(issue.id)?.status ?? issue.status
   const name = c.config.reviewer
   const profile = c.config.profiles[name]
   if (!profile) throw new Error(`no agent profile named ${name} to review`)
@@ -401,10 +405,11 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
   // What it reads, so a second hand-off of the same work doesn't start another (ready).
   const head = await worktrees.tip(repo, wt.branch).catch(() => null)
   const r = await c.openTab(() => c.deps.spawn({ profile, cwd: wt.path, label: `${issue.key} review`, brief, session: sessionName(issue, c.parentOf(issue)) }))
-  // Moved on while its tab opened (Done, canceled, landing): the reviewer has nothing to do, and
-  // its labels would put a finished issue back In Review (DEV-13287).
+  // Moved on while its tab opened: the reviewer has nothing to do, and its labels would put the issue
+  // back In Review. Done, canceled or landing (DEV-13287), or out of review (leftReview, DEV-13867):
+  // Jacob's x or a move to In Progress, its worker mid-turn on his changes.
   const now = c.store.find(issue.id)
-  if (!now || now.status === "done" || now.status === "canceled" || now.merging || c.merging.has(issue.id)) {
+  if (!now || now.status === "done" || now.status === "canceled" || leftReview(saw, now.status) || now.merging || c.merging.has(issue.id)) {
     await c.deps.closeTab(r.block_id, r.session_id).catch((e) => c.fail(`couldn't close the reviewer tab just opened for ${issue.key}: ${(e as Error).message}`))
     return c.log(`${issue.key} moved on while its reviewer started: its tab closed`)
   }

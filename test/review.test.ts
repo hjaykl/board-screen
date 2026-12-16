@@ -21,6 +21,7 @@ import {
   cantReview,
   DEFAULT_ROUNDS,
   findingsForWorker,
+  leftReview,
   next,
   parseVerdict,
   reviewBrief,
@@ -302,6 +303,16 @@ test("what can be reviewed: work In Progress or In Review", () => {
   expect(on("done", w(3))).toBe("DEV-9 is Done: more work is a follow-up issue, reviewed there") // its branch was never landed
   expect(on("canceled", w(1))).toContain("canceled")
   expect(on("progress", null)).toContain("isn't a git repo")
+})
+
+test("left review while the reviewer's tab opened: a status that is neither the one the start saw nor In Review", () => {
+  expect(leftReview("review", "review")).toBe(false)
+  expect(leftReview("review", "progress")).toBe(true) // x, or moved by hand
+  expect(leftReview("review", "done")).toBe(true)
+  expect(leftReview("progress", "progress")).toBe(false) // R from In Progress
+  expect(leftReview("progress", "review")).toBe(false) // handed off meanwhile
+  expect(leftReview("progress", "todo")).toBe(true)
+  expect(leftReview("progress", "canceled")).toBe(true)
 })
 
 test("a hand-off starts the review; changes go to the worker; its next hand-off is review 2; with review.rounds=2, then it's Jacob's", async () => {
@@ -983,6 +994,54 @@ test("an issue moved to Done while its waiting reviewer starts: the tab closes, 
   expect(calls.closed).toEqual(["block:rev1"])
   expect(s.store.dev9.status).toBe("done")
   expect(s.store.dev9["review.block"]).toBeUndefined()
+})
+
+// DEV-13867: x or a move to In Progress while the reviewer's tab opens takes the issue out of review;
+// the start mustn't put it back In Review under its worker, mid-turn on his changes.
+test("an issue sent back to In Progress while its waiting reviewer starts: the tab closes, and it stays In Progress", async () => {
+  const { Runner } = await import("../src/runner")
+  const s = setup()
+  const gate = Promise.withResolvers<void>()
+  const runner = new Runner(s.store, s.config, s.dir, undefined, waitingWithRoom(s, gate.promise))
+  await runner.tick()
+  await until(() => calls.spawn.length > 0)
+  s.store.relabel("9", { status: "progress", "review.fix": "1" })
+  gate.resolve()
+  await runner.started()
+  expect(calls.closed).toEqual(["block:rev1"])
+  expect(s.store.dev9.status).toBe("progress")
+  expect(s.store.dev9["review.block"]).toBeUndefined()
+  expect(s.store.dev9.reviewer).toBeUndefined()
+})
+
+// R may start from In Progress: staying there isn't leaving review, and a hand-off meanwhile (which
+// leaves the review to the starting reviewer) is still its review; a move to Todo is out of it.
+test("R from In Progress: the reviewer attaches when it stays there or is handed off meanwhile, not when it moves to Todo", async () => {
+  const { Runner } = await import("../src/runner")
+  const { enqueue } = await import("../src/requests")
+  for (const [to, attached] of [[null, true], ["review", true], ["todo", false]] as const) {
+    const { dir, store, r, config } = setup()
+    work(r)
+    const gate = Promise.withResolvers<void>()
+    const deps = { ...rex, spawn: async (o: any) => (calls.spawn.push(o), await gate.promise, { block_id: `block:rev${calls.spawn.length}`, session_id: "s" }) }
+    const runner = new Runner(store, config, dir, undefined, deps)
+    rows = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+    enqueue({ kind: "review", issue: "9", repo: r.dir }, dir)
+    const ticked = runner.tick()
+    await until(() => calls.spawn.length > 0)
+    if (to) store.relabel("9", { status: to })
+    gate.resolve()
+    await ticked
+    await runner.started()
+    if (attached) {
+      expect(calls.closed).toEqual([])
+      expect(store.dev9).toMatchObject({ "review.block": "block:rev1", status: "review" })
+    } else {
+      expect(calls.closed).toEqual(["block:rev1"])
+      expect(store.dev9).toMatchObject({ status: "todo" })
+      expect(store.dev9["review.block"]).toBeUndefined()
+    }
+  }
 })
 
 test("a second hand-off while the waiting reviewer starts leaves it starting: not Jacob's, no wait note", async () => {

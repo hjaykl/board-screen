@@ -122,6 +122,15 @@ export function cantReview(issue: Pick<Issue, "key" | "status">, work: Work | nu
   return null
 }
 
+/** Whether an issue left review while its reviewer's tab opened (DEV-13867): its status is neither
+ *  what the start saw nor In Review. Jacob's x or a move to In Progress during a hand-off's start
+ *  (from In Review) is; a hand-off during an R from In Progress (to In Review) isn't, since the
+ *  review is still wanted and the hand-off left it to the starting reviewer. Done and canceled are
+ *  always moves. */
+export function leftReview(saw: Issue["status"], now: Issue["status"]): boolean {
+  return now !== saw && now !== "review"
+}
+
 export type Verdict = { verdict: "approve" | "changes" | "unclear"; findings: string }
 
 /** The reviewer's final reply: its first line `VERDICT: approve` or `VERDICT: changes`, then its

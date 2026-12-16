@@ -113,7 +113,6 @@ import { Help } from "./help"
 import {
   FilterRow,
 } from "./overlays/filter"
-import { FinishTodo } from "./overlays/finish"
 import { LinearImport } from "./overlays/linear"
 import {
   overlayActions,
@@ -712,6 +711,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     mpick,
     projects,
     setMode,
+    todos,
     width,
   }
   const overlay = overlayOf(mode)
@@ -846,7 +846,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     closeNew: () => setMode("normal"),
     closeTodo: () => setMode("normal"),
     closeLinear: importer.cancel,
-    closeFinish: todos.cancelFinish,
     pickDown: () => setPick((p) => p && { ...p, at: Math.min(profiles.length - 1, p.at + 1) }),
     pickUp: () => setPick((p) => p && { ...p, at: Math.max(0, p.at - 1) }),
     pickAssign: () => {
@@ -907,7 +906,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     if (mode === "new") newField.current?.focus()
     if (mode === "todo") todos.newField.current?.focus()
     if (mode === "linear") importer.field.current?.focus()
-    if (mode === "finish") todos.finishField.current?.focus()
     if (mode === "search") {
       searchField.current?.setText(filter.query)
       searchField.current?.gotoBufferEnd()
@@ -991,7 +989,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // stays whole while they change it.
   const overlayH = mode === "search" ? 1 : (overlay?.boardLines?.(given) ?? 0)
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
-  const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" || mode === "linear" ? NEW_ISSUE : mode === "pick" ? 1 + profiles.length : (overlay?.homeLines?.(given) ?? 0)
+  const homeOverlayH = mode === "new" || mode === "todo" || mode === "linear" ? NEW_ISSUE : mode === "pick" ? 1 + profiles.length : (overlay?.homeLines?.(given) ?? 0)
   const bodyH = height - 1 - footerH - (head ? projectHeadLines(headRows) : 0) - (row ? 1 : 0) - overlayH
   // An issue's milestone as its thread's header shows it (DEV-13974): its name, or its slug marked
   // unknown when its project doesn't define it; a sub-issue's comes from its parent.
@@ -1085,9 +1083,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
           <NewTodo field={todos.newField} team={todos.place().team.key} project={todos.place().project} from={todos.place().from?.key ?? null} onSubmit={() => void todos.create()} />
         ) : null}
         {mode === "linear" ? <LinearImport field={importer.field} onSubmit={() => void importer.submit()} /> : null}
-        {mode === "finish" && todos.finishing ? (
-          <FinishTodo field={todos.finishField} todo={todos.finishing} waiting={todos.waitingKeys(todos.finishing.id)} width={width} onSubmit={() => void todos.finish()} />
-        ) : null}
         {mode === "pick" && pick ? <Picker profiles={profiles} config={config} at={pick.at} /> : null}
         {mode === "search" ? <SearchField field={searchField} width={width} onQuery={() => setQuery(searchField.current?.plainText ?? "")} onSubmit={() => setMode("normal")} /> : null}
         {overlay?.draw(given)}

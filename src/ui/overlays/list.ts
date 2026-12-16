@@ -6,6 +6,7 @@ import type {
 } from "../keys"
 import { blockers } from "./blockers"
 import { filter } from "./filter"
+import { finish } from "./finish"
 import { log } from "./log"
 import { milestone } from "./milestone"
 import type { Given } from "./overlay"
@@ -14,6 +15,7 @@ import type { Given } from "./overlay"
 export const OVERLAYS = [
   blockers,
   filter,
+  finish,
   log,
   milestone,
 ] as const

@@ -18,6 +18,7 @@ import type {
 import type { useFilter } from "../use-filter"
 import type { useLog } from "../use-log"
 import type { useMilestonePick } from "../use-milestone"
+import type { useTodos } from "../use-todos"
 
 /** What the App gives every overlay: where Jacob is, and the state each one's hook (src/ui/use-*.ts)
  *  holds, as of this render. One a line, in name order. */
@@ -41,6 +42,7 @@ export type Given = {
   mpick: ReturnType<typeof useMilestonePick>
   projects: Project[]
   setMode: (mode: "normal") => void
+  todos: ReturnType<typeof useTodos>
   width: number
 }
 

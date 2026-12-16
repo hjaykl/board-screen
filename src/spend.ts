@@ -71,9 +71,10 @@ export function sessionsIn(cwd: string): string[][] {
   return out
 }
 
-/** How a reviewer's brief starts, and a keeper's (src/review.ts, src/keeper.ts). */
-const REVIEW_BRIEF = "You're reviewing"
-const KEEPER_BRIEF = "You're the project keeper for "
+/** How a reviewer's brief starts, and a keeper's (src/review.ts, src/keeper.ts): test/spend.test.ts
+ *  fails when either brief stops starting so. */
+export const REVIEW_BRIEF = "You're reviewing"
+export const KEEPER_BRIEF = "You're the project keeper for "
 
 /** What some sessions spent: by day, how many sessions, and their replies with no usage. */
 export type Part = { daily: Daily; sessions: number; bare: number }

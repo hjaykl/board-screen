@@ -6,15 +6,18 @@ import {
   expect,
   test,
 } from "bun:test"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { costCommand } from "../src/cost-cmd"
 import {
   boardSpend,
   claudeFolder,
   issueSpend,
+  KEEPER_BRIEF,
   keeperParts,
   piFolder,
   placeOf,
+  REVIEW_BRIEF,
   sessionsIn,
   whole,
 } from "../src/spend"
@@ -108,4 +111,11 @@ test("issue cost: a row an issue, its worker, its review and the whole; the keep
   expect(json.issues[0]).toMatchObject({ key: "DEV-5", worker: { usd: 5 }, reviewer: { credits: 400 } })
   expect(costCommand(["--since", "yesterday"], store, config, false)).toMatchObject({ code: 2, usage: true })
   expect(costCommand(["--by", "week"], store, config, false)).toMatchObject({ code: 2, usage: true })
+})
+
+test("the briefs still start as a review and a keeper are told by", () => {
+  const src = (f: string) => readFileSync(join(import.meta.dir, "../src", f), "utf8")
+  expect(src("review.ts")).toContain(`\`${REVIEW_BRIEF}: `)
+  expect(src("review.ts")).toContain(`\`${REVIEW_BRIEF} \${o.issue.key}`)
+  expect(src("keeper.ts")).toContain(`\`${KEEPER_BRIEF}\${p.name} (project \${p.slug})`)
 })

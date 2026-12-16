@@ -89,14 +89,17 @@ type Run = { code: number; out: string; overflow?: boolean }
  *  landings behind it for as long as it hangs. The command starts in a process group of its own, and
  *  the timeout stops the whole group (DEV-13679): stopping only the `sh -c` of a test command left
  *  `bun test` under it running after its slot had been given back. Being its own group, it no longer
- *  gets the runner's Ctrl-C from the tab, so a runner that exits stops the groups still running. */
-function run(cmd: string, args: string[], cwd: string, o: { timeout?: number; env?: NodeJS.ProcessEnv } = {}): Promise<Run> {
+ *  gets the runner's Ctrl-C from the tab. `stopOnExit` (the tests): a runner that exits stops it
+ *  then, so the tests don't run on uncounted. Git is left to finish whatever the runner does: one
+ *  stopped partway (a rebase, a fast-forward of main's checkout) leaves the landing stuck for a person
+ *  to repair, where one that finishes leaves the next landing to carry on (DEV-13679 review 1). */
+function run(cmd: string, args: string[], cwd: string, o: { timeout?: number; env?: NodeJS.ProcessEnv; stopOnExit?: boolean } = {}): Promise<Run> {
   const timeout = o.timeout ?? 60000
   return new Promise((resolve) => {
     // spawn, not execFile: Bun's execFile doesn't start a group of its own for `detached`.
     const child = spawn(cmd, args, { cwd, env: o.env ?? withoutBoard(process.env), detached: true, stdio: ["ignore", "pipe", "pipe"] })
     const group = child.pid ?? 0
-    if (group) groups.add(group)
+    if (group && o.stopOnExit) testGroups.add(group)
     let late = false
     let overflow = false
     let done = false
@@ -116,7 +119,7 @@ function run(cmd: string, args: string[], cwd: string, o: { timeout?: number; en
       if (done) return
       done = true
       clearTimeout(timer)
-      groups.delete(group)
+      testGroups.delete(group)
       resolve(r)
     }
     child.on("error", (err) => finish({ code: 1, out: err.message }))
@@ -136,9 +139,9 @@ function run(cmd: string, args: string[], cwd: string, o: { timeout?: number; en
     }, timeout)
   })
 }
-/** The process groups of the commands running now, stopped if the runner exits while they run. */
-const groups = new Set<number>()
-process.on("exit", () => groups.forEach(stopGroup))
+/** The process groups of the tests running now, stopped if the runner exits while they run. */
+const testGroups = new Set<number>()
+process.on("exit", () => testGroups.forEach(stopGroup))
 function stopGroup(pid: number) {
   if (!pid) return
   try {
@@ -408,7 +411,7 @@ async function runTests(dir: string, branch: string, onto: string, o: { test?: s
   // code that already passed, a landing where main hasn't moved, it replays that pass.
   const env = withoutBoard({ ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, CI: "1", ...(o.slots ? { TEST_SLOT_HELD: "1" } : {}) })
   const release = o.slots ? await take({ ...o.slots, label: "landing", first: true, poll: 200 }) : () => {}
-  const r = await run("sh", ["-c", test], dir, { timeout: o.testTimeout ?? 15 * 60000, env }).finally(release)
+  const r = await run("sh", ["-c", test], dir, { timeout: o.testTimeout ?? 15 * 60000, env, stopOnExit: true }).finally(release)
   if (r.code !== 0) throw new LandError("tests", `the tests failed on ${branch} rebased onto ${onto} (\`${test}\`)`, r.out, onto)
   return test
 }

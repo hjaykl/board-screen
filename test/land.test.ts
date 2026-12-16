@@ -196,6 +196,43 @@ test("tests stopped at their timeout land nothing while a process under them ign
   expect(git(repo, "rev-parse", "main")).toBe(main)
 })
 
+// A runner that exits mid-landing (`issue runner restart` sends it TERM, and it exits): land() in a
+// process of its own that exits on TERM, as the runner does (DEV-13679 review 1).
+const lander = join(tmp, "lander.ts")
+writeFileSync(lander, `import { land } from ${JSON.stringify(join(import.meta.dir, "../src/land"))}\nprocess.on("SIGTERM", () => process.exit(0))\nawait land(JSON.parse(process.argv[2]!))\n`)
+const landElsewhere = (o: object) => Bun.spawn([process.execPath, lander, JSON.stringify(o)], { env: process.env, stdout: "ignore", stderr: "ignore" })
+async function until(file: string) {
+  for (let i = 0; i < 300 && !(existsSync(file) && readFileSync(file, "utf8").trim()); i++) await Bun.sleep(50)
+  return readFileSync(file, "utf8").trim()
+}
+
+test("a runner that exits while the tests run stops them", async () => {
+  const pid = join(tmp, `sleep-${n}.pid`)
+  const p = landElsewhere({ root, repo, branch: "issue-1", push: false, test: `sleep 30 & echo $! > ${pid}; wait` })
+  const sleeper = Number(await until(pid))
+  p.kill("SIGTERM")
+  await p.exited
+  const runs = await stillRuns(sleeper)
+  if (runs) process.kill(sleeper, "SIGKILL")
+  expect(runs).toBe(false)
+})
+
+test("a runner that exits while git rebases leaves it to finish, and the next landing goes ahead", async () => {
+  const started = join(tmp, `rewrite-started-${n}`)
+  const done = join(tmp, `rewrite-done-${n}`)
+  writeFileSync(join(repo, ".git", "hooks", "post-rewrite"), `#!/bin/sh\necho 1 > '${started}'\nsleep 1\necho 1 > '${done}'\n`, { mode: 0o755 })
+  commit(repo, "c", "meanwhile\n", "main moved on") // so the rebase rewrites the branch's commits
+  const p = landElsewhere({ root, repo, branch: "issue-1", push: false, test: "none" })
+  await until(started)
+  p.kill("SIGTERM")
+  await p.exited
+  expect(await until(done)).toBe("1") // the rebase's hook ran to its end
+  for (let i = 0; i < 200 && existsSync(join(repo, ".git", "worktrees", "issue-1", "rebase-merge")); i++) await Bun.sleep(50)
+  const r = await land({ root, repo, branch: "issue-1", push: false, test: "none" })
+  expect(git(repo, "rev-parse", "main")).toBe(r.to)
+  expect(existsSync(join(repo, "b"))).toBe(true)
+})
+
 test("uncommitted work in the issue's worktree stops it", async () => {
   writeFileSync(join(wt, "loose"), "x")
   const e = await land({ root, repo, branch: "issue-1", push: false, test: "none" }).catch((e) => e)

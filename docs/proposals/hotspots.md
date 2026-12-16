@@ -1,6 +1,9 @@
 # Proposal: fewer conflicts between parallel issues (DEV-15312)
 
-Status: **proposed**, 2026-12-15. Seven pieces, filed as sub-issues of DEV-15310 ([The build](#the-build)).
+Status: **built**, 2026-12-16: all seven pieces, as sub-issues of DEV-15310 ([The build](#the-build)).
+What turned out differently is in [As built](#as-built), and the conflicts counted since in
+[Counted again](#counted-again). Whether it worked isn't known yet: DEV-15441 measures that. The rest
+is the proposal as it was written on 2026-12-15, apart from the script at the end.
 
 **In one paragraph.** 88 of the board's landings have failed on a rebase conflict, against 134 that
 landed. I replayed 87 of them from git to see the lines that collided. The biggest cause isn't a big
@@ -36,6 +39,44 @@ the better guide to what will conflict next.
 
 **What one costs.** From the failure to the landing: 13 minutes at the median, 36 at the 90th
 percentile, and always at least one more review (two or more for nearly half).
+
+## Counted again
+
+On 2026-12-16 at 12:41, after the sixth piece landed, with [the script](#the-count-to-run-again), which
+now counts conflicts found at hand-off too (DEV-15260). The first two columns are the old figures, run
+again up to 2026-12-15T21:35: they came out the same.
+
+| | All, then | Since the split, then | All | Since the split | Since the first piece landed |
+| --- | --- | --- | --- | --- | --- |
+| landings | 134 | 68 | 143 | 77 | 5 |
+| conflicts | 88 (0.66 a landing) | 47 (0.69 a landing) | 89 (0.62 a landing) | 48 (0.62 a landing) | 0 |
+| found at hand-off | 0 | 0 | 0 | 0 | 0 |
+| replayed | 87 | 46 | 88 | 47 | 0 |
+| files in conflict, each | 2.9 | 3.5 | 2.9 | 3.5 | none |
+| places in conflict | 429 | 266 | 433 | 270 | 0 |
+| the same words changed by both | 113 | 74 | 114 | 75 | 0 |
+| import lines | 83 | 59 | 84 | 60 | 0 |
+| one long line, different parts of it | 83 | 48 | 84 | 49 | 0 |
+| neighbouring lines, different words | 77 | 40 | 78 | 41 | 0 |
+| both add at one spot | 73 | 45 | 73 | 45 | 0 |
+
+**The last column isn't a result.** Everything else waited for DEV-15310, so the pieces landed one at a
+time with nothing beside them to collide with: it would be 0 whatever they did. The drop from 0.69 to
+0.62 is the same thing: nine more landings, six of them these pieces. The one new conflict is
+DEV-15260's own landing, at 21:56, before the first piece. The real measure is DEV-15441's, once 40
+issues have landed several at a time.
+
+"Since the first piece landed" is after 2026-12-15T22:47, DEV-15391's landing, which isn't in it.
+
+**At hand-off.** None has been found there yet: rebasing at hand-off landed at 22:16 on 15 Dec, and only
+the pieces have been handed off since. So that part of the script was tried on notes made by the code
+that writes them (`conflictNote` in `src/handoff.ts`), for a conflict that had happened: it counted and
+replayed them. The note names the branch and its base, and is posted once the rebase is undone, with the
+branch as it was, so it can be replayed as a failed landing is. Two things it doesn't keep:
+
+- **A kind.** The script knows the note by its words, so a change to them must be made in both.
+- **The two commits.** They come from the reflogs, as for landings. Git drops a rebased branch's old
+  commits from its reflog after 30 days unless told otherwise, so count within a month.
 
 ## What collides
 
@@ -234,7 +275,42 @@ Each lands on main before the next starts. None changes behaviour. For all of th
 - **The count must include hand-offs.** Once DEV-15260 rebases at hand-off, most conflicts are found
   there, with a different reply. Counting only `merge-failed` would show a drop that isn't one.
 
+## As built
+
+Each piece did what it says above, with no change to what the screen shows or the runner does. How each
+turned out, and what was different:
+
+- **1. Imports** (DEV-15391). As proposed. An import it can't read safely is left alone and named.
+- **2. Docs and the keys** (DEV-15396). As proposed. The code lists of "The pieces" had fallen behind the
+  code and were moved as they were (DEV-15537).
+- **3. Lists in the code** (DEV-15399). `test/labels.test.ts` also fails on a label or a kind out of name
+  order, and says where it goes.
+- **4. Frames tests by view** (DEV-15405). As proposed, in `test/frames/`; what the files share is
+  `test/frames/screen.tsx`.
+- **5. Landing, reviews and notes** (DEV-15409). Groups of labels (`...WAITING_LABELS`) go last in a
+  write, after the names.
+- **6. Overlays** (DEV-15412). Search and the filter fit too, so it is ten overlays. One with a hook is
+  its file and its line in `list.ts`, and also a line each in `given` and its type, where the App hands
+  its state over. The agent picker, the blocker picker and the new-issue form have no hook yet
+  (DEV-15680).
+- **7. The rules, and the count** (DEV-15417). The rules are in
+  [agents.md](../agents.md#keeping-parallel-work-apart). An agent's brief is the same for every repo, so
+  what leads there is AGENTS.md (CLAUDE.md), which its harness loads, and the repo's skill, whose table of
+  where things go is now a block a thing.
+
+Nothing but the pieces landed between the first and the last, so no list can have been brought back. But
+piece 7 found some they hadn't reached, now one entry a line: the labels of a reply, and the label writes
+of more than three that piece 5 left (DEV-15654); the props of the App, Home and the board, on lines that
+5 to 7 issues had each changed; the types in `src/` of six fields or more; `turbo.json`'s inputs; and in
+architecture.md the kinds of request, the state files and what is used of the dotfiles. Two lists keep
+their order, since it shows: what the dotfiles lack, and the variables on the runner's command line.
+
+Not only a list, so filed: what Home's Needs-you row says for each kind, two long conditions that three
+issues have each added to (DEV-15721).
+
 ## The rules for docs/agents.md
+
+As proposed; [agents.md](../agents.md#keeping-parallel-work-apart) has them as they are now.
 
 > **Keeping parallel work apart.** Several agents change this repo at once, and a conflict costs a
 > rebase, a test run and another review.
@@ -294,12 +370,14 @@ tries Mergiraf.
 ## The count, to run again
 
 Python, no packages. It reads the board and the repo's reflogs, and writes only in the scratch folder.
-With `2026-12-15T11:04` as the time, at 21:34 that day, it gave the "since the split" column above.
+A conflict is a failed landing or a hand-off refused because its rebase conflicts (DEV-15260). Up to
+`2026-12-15T21:35` it gives the proposal's figures: 88 conflicts and 134 landings, 87 replayed (one
+branch is gone), and from `2026-12-15T11:04` to then, the "since the split" column.
 
 ```python
-# Usage: python3 conflicts.py <repo> <scratch folder> [since, ISO time]. Reads the board and the repo, writes only in the scratch folder.
+# Usage: python3 conflicts.py <repo> <scratch folder> [since, ISO time] [until]. Reads the board and the repo, writes only in the scratch folder.
 import collections, datetime, difflib, json, os, re, subprocess, sys
-repo, scratch, since = sys.argv[1], sys.argv[2], (sys.argv[3] if len(sys.argv) > 3 else "")
+repo, scratch, since, until = (*sys.argv[1:], "", "")[:4]
 issue = os.path.expanduser("~/.local/state/board-screen/runner-checkout/bin/issue")
 common = subprocess.run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True).stdout.strip()
 os.makedirs(scratch + "/objects", exist_ok=True)  # the merges' objects go here, not in the repo
@@ -334,18 +412,23 @@ def kind(h):
     if not apart(h): return "same words changed"
     return "long line, different parts" if len(base) <= 3 and max(map(len, base)) >= 160 else "near lines, different words"
 
-landed, failed = 0, []
+# Where a conflict is found, and the reply that says so: the branch and what it was rebased onto.
+FOUND = {
+    "hand-off": r"^↻ Not handed off: (?P<onto>\S+) moved, and (?P<branch>\S+) doesn't rebase onto it \(conflicts in ",  # src/handoff.ts's conflictNote (DEV-15260); it has no kind
+    "landing": r"(?P<branch>\S+) doesn't rebase cleanly onto (?P<onto>[^\s:]+)",  # kind=merge-failed
+}
+landed, failed, where = 0, [], collections.Counter()
 for i in board("list", "--all", "--project", "board-screen")["issues"]:
     for r in board("show", i["key"])["thread"]:
-        if r["at"] <= since: continue
+        if r["at"] <= since or (until and r["at"] > until): continue
         landed += r.get("kind") == "merged"
-        # DEV-15260 rebases at hand-off: add its reply for a conflict found there, or the count drops for nothing.
-        if r.get("kind") == "merge-failed" and "rebase cleanly" in r["text"]:
-            failed.append((r["at"], i["key"], re.search(r"rebase cleanly onto ([^\s:]+)", r["text"])[1]))
+        at = "landing" if r.get("kind") == "merge-failed" else "hand-off" if not r.get("kind") else None
+        m = at and re.search(FOUND[at], r["text"])
+        if m: failed.append((r["at"], i["key"], m["onto"], m["branch"])); where[at] += 1
 kinds, files, replayed, still = collections.Counter(), collections.Counter(), 0, 0
-for at, key, onto in sorted(failed):
+for at, key, onto, branch in sorted(failed):
     t = datetime.datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp()
-    ours, theirs = head(onto, t), head("issue-" + key.split("-")[1], t)
+    ours, theirs = head(onto, t), head(branch, t)
     if not ours or not theirs: print("no reflog for", key); continue
     tree, *names = git("merge-tree", "--write-tree", "--name-only", "--no-messages", ours, theirs).stdout.splitlines()
     names = sorted({n for n in names if n})
@@ -354,5 +437,5 @@ for at, key, onto in sorted(failed):
     kinds.update(here)
     print(at[:16], key, names)
 print(f"\n{landed} landings, {len(failed)} conflicted ({len(failed) / max(1, landed):.2f} a landing); {replayed} replayed: {sum(files.values())} files in conflict ({sum(files.values()) / max(1, replayed):.1f} each), {sum(kinds.values())} hunks")
-for c in (kinds, files): print(*(f"  {n:4} {k}" for k, n in c.most_common(25)), sep="\n")
+for c in (where, kinds, files): print(*(f"  {n:4} {k}" for k, n in c.most_common(25)), sep="\n")
 ```

@@ -496,10 +496,18 @@ Neither is the runner's error, and nothing is retried in a loop: the next read i
 `>` on an issue whose PR is still open (a draft or ready) asks first: `PR #14 is still open (it stays
 open on GitHub): Done anyway?`, in place of the question about its commits. Done doesn't close it.
 
+**Merged means the PR merged** (DEV-12694). A rebase merge on GitHub writes new commits, and a squash
+merge one commit for many, so the branch's commits are never ancestors of main afterwards, and git
+(`worktrees.unmerged`, `base..branch`) calls the work unmerged. So in a `prs=on` project an issue whose
+PR merged (`pr.state=merged`, or its merged event in the thread, which is posted before that label)
+counts as merged whatever git says (`prMerged`, `src/pr-state.ts`): `>` asks nothing about its commits
+(nor about the PR being open), and its resurrected agent is told it's "Done and merged", not that its
+commits never reached main. One with no merged PR is checked by git, as before. The clear-up of a Done
+issue never read git's ancestry: its worktree goes and its branch stays either way.
+
 Not yet (filed): checks and conflicts to the worker, a fix pushed to the same PR (DEV-12697); the card's
 marks and `a` marking a draft ready (DEV-12700); teammates' feedback (DEV-12718); a human's PR
-linked by its Linear key, several PRs per issue (DEV-12726); merged meaning the PR merged for the
-clear-up's and resurrect's checks (DEV-12694).
+linked by its Linear key, several PRs per issue (DEV-12726).
 
 ## The board stays private
 

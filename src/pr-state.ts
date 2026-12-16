@@ -12,6 +12,12 @@
 //   time a PR is marked ready is a new event.
 
 import type { Pr } from "./github"
+import {
+  KIND,
+  KINDS,
+  PR,
+} from "./labels"
+import type { Reply } from "./model"
 
 /** pr.state's values. */
 export const PR_STATES = ["draft", "ready", "merged", "closed"] as const
@@ -47,6 +53,16 @@ export function prChange(id: string, had: string | null, pr: Pr): PrChange | nul
   const move: PrMove = to === "closed" ? "closed" : had === "closed" ? "reopened" : to
   const m = pr.moved?.[move]
   return { to, move, by: m?.by ?? null, at: m?.at ?? null, key: key(move, m?.id ?? pr.updatedAt) }
+}
+
+/** Whether an issue's pull request merged (DEV-12694): pr.state says so, or its merged event is in
+ *  `replies` (the event is posted before the label, so a runner stopped between them leaves only the
+ *  event). Never git's ancestry: a rebase merge writes new commits, and a squash one commit for many,
+ *  so the branch's commits are never ancestors of main afterwards, and its work would look unmerged.
+ *  A landing on local main (KINDS.merged with no pr) isn't a PR's. */
+export function prMerged(pr: { state: string | null } | null, replies: readonly Pick<Reply, "labels">[] = []): boolean {
+  if (!pr) return false
+  return pr.state === "merged" || replies.some((r) => r.labels?.[KIND] === KINDS.merged && !!r.labels[PR])
 }
 
 /** How often the poll reads a repo's PRs: once a minute, every 15 s for a minute after the runner

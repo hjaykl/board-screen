@@ -20,6 +20,7 @@ import { verdictMark } from "./events"
 import { forAgent } from "./field"
 import type { LinearConfig } from "./config"
 import { answered } from "./leftover"
+import { prMerged } from "./pr-state"
 import {
   type Linear,
   LinearError,
@@ -755,7 +756,8 @@ export class Actions {
   /** What stands in the way of moving an issue to Done, as a question for Jacob, and the needs a
    *  yes drops: its task still waits on others (DEV-15 still waits on DEV-12), or its branch has
    *  commits that aren't on main, so its work would be left on a branch nobody looks at. Null when
-   *  nothing does. Its pull request still open is asked about instead of its commits (DEV-12691).
+   *  nothing does. Its pull request still open is asked about instead of its commits (DEV-12691), and
+   *  one that merged means its work is on main, so neither is asked (DEV-12694).
    *  `repo` is the issue's repo folder; `noRepo`, why it isn't there (repoProblem), so the
    *  branch can't be read: asked about, not skipped without a word (DEV-9967). With pull requests on
    *  it's origin/main, fetched first, so a PR merged a moment ago isn't asked about (DEV-12755); a
@@ -767,7 +769,9 @@ export class Actions {
     const branch = this.store.labelOf(issue.id, BRANCH)
     // Its pull request still open (DEV-12691): Done doesn't close it, and its commits are on it.
     const pr = issue.pr && (issue.pr.state === "draft" || issue.pr.state === "ready") ? issue.pr : null
-    if (pr) why.push(`PR #${pr.number} is still open (it stays open on GitHub)`)
+    if (await this.prMergedOf(issue)) {
+      // Its PR merged (DEV-12694): its work is on main, whatever git's ancestry says. Nothing to ask.
+    } else if (pr) why.push(`PR #${pr.number} is still open (it stays open on GitHub)`)
     else if (branch && noRepo) why.push(`couldn't tell whether ${branch} is on main (${noRepo})`)
     else if (branch) {
       try {
@@ -780,6 +784,15 @@ export class Actions {
       }
     }
     return why.length ? { question: `${why.join(", and ")}: Done anyway?`, drop } : null
+  }
+
+  /** Whether the issue's pull request merged, in a project with pull requests on (DEV-12694): its
+   *  pr.state, else its merged event in its thread (a runner stopped between the event and the
+   *  label). A thread that can't be read counts as not merged, so the question goes by git as before. */
+  private async prMergedOf(issue: Issue): Promise<boolean> {
+    if (!issue.pr || !this.prsOn(issue)) return false
+    if (prMerged(issue.pr)) return true
+    return prMerged(issue.pr, await this.store.thread(issue.id).catch(() => []))
   }
 
   /** Moves an issue to a status, which takes back an approval of Jacob's standing through a fix. Into done, the runner completes its task (what needs it turns

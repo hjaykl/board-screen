@@ -13,6 +13,7 @@ import {
   type Issue,
   sessionName,
 } from "../model"
+import { prMerged } from "../pr-state"
 import { stateDir } from "../requests"
 import {
   catchUp as catchUpText,
@@ -123,7 +124,11 @@ async function resurrectAgent(c: Ctx, issue: Issue, repo: string) {
   const home = where === "main" ? await worktrees.mainCheckout(repo).catch(() => repo) : repo
   const replies = await c.store.thread(issue.id)
   const missed = unsent(replies, c.store.labelOf(issue.id, SENT_UPTO))
-  const unmerged = done && branch && where === "worktree" ? ((await worktrees.unmerged(repo, branch, null, c.stagesFor(issue).prs).catch(() => null))?.commits ?? 0) : 0
+  // With pull requests on, a PR that merged is merged whatever git's ancestry says (DEV-12694): a
+  // rebase or squash merge leaves the branch's commits off main.
+  const prs = c.stagesFor(issue).prs
+  const prDone = prs && prMerged(issue.pr, replies)
+  const unmerged = done && branch && where === "worktree" && !prDone ? ((await worktrees.unmerged(repo, branch, null, prs).catch(() => null))?.commits ?? 0) : 0
   const text =
     done && missed.length
       ? doneBrief({

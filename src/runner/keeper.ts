@@ -84,7 +84,12 @@ function startKeeper(c: Ctx, project: Project): Promise<void> {
     const since = keeperSince(c.store.labelOf(project.id, KEEPER_POSTED), project.updateAt)
     const facts = keeperFacts(project.slug, c.store.issues(), since, blockedNow(c), c.store.todos(), c.store.milestones())
     const replies = await c.store.thread(project.id)
-    const brief = keeperBrief({ project, facts, replies, cli: ISSUE_CLI })
+    const brief = keeperBrief({
+      cli: ISSUE_CLI,
+      facts,
+      project,
+      replies,
+    })
     const tab = await c.openTab(() => c.deps.spawn({ profile, cwd: folderOf(c, project), label: `${project.slug} keeper`, brief, session: project.slug }))
     try {
       await c.label(project.id, { [KEEPER_BLOCK]: tab.block_id })

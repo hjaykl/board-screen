@@ -359,12 +359,35 @@ async function openReview(c: Ctx, issue: Issue, round: number, repo: string, las
   // After a failed rebase, a rebase of the approved commits gets a rebase review (DEV-14231): the
   // hand-off checked it (toItsReview), and it is checked again as it is now, after any wait for room.
   const check = asked ? null : await rebaseCheck(c, issue)
-  const rebase = check && check.scope !== "full" ? rebaseBriefPart({ approved: check.approved, base: check.base, onto: check.onto, failed, range: check.range, files: check.files, edits: check.edits }) : null
+  const rebase =
+    check && check.scope !== "full"
+      ? rebaseBriefPart({
+          approved: check.approved,
+          base: check.base,
+          edits: check.edits,
+          failed,
+          files: check.files,
+          onto: check.onto,
+          range: check.range,
+        })
+      : null
   // A pass of the project's tests the board saw on exactly this code: the reviewer isn't told to run
   // the suite again (DEV-14206), and the issue says so.
   const passed = await evidenceAt(c, issue, wt.path)
   const tests = testsLabels(passed)
-  const brief = reviewBrief({ issue, replies, branch: wt.branch, base, round, rounds: c.roundsFor(issue), last, fixOf, rebase, private: c.privateFor(issue), tests: passed })
+  const brief = reviewBrief({
+    base,
+    branch: wt.branch,
+    fixOf,
+    issue,
+    last,
+    private: c.privateFor(issue),
+    rebase,
+    replies,
+    round,
+    rounds: c.roundsFor(issue),
+    tests: passed,
+  })
   const at = new Date().toISOString()
   // What it reads, so a second hand-off of the same work doesn't start another (ready).
   const head = await worktrees.tip(repo, wt.branch).catch(() => null)

@@ -226,7 +226,15 @@ async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worke
   // The message, first: closesOf reads the board, and one that fails then has written nothing, so
   // the caller's failure path has it (nothing on its way that never goes).
   const title = prTitle(issue.title, c.store.labelOf(issue.id, LINEAR))
-  const ask = prTextForWorker({ file, title, template: templateIn(dir), closes: await closesOf(c, issue), priv: c.privateFor(issue)!, leaked })
+  const template = templateIn(dir)
+  const ask = prTextForWorker({
+    closes: await closesOf(c, issue),
+    file,
+    leaked,
+    priv: c.privateFor(issue)!,
+    template,
+    title,
+  })
   rmSync(file, { force: true }) // an old one isn't taken for the new
   const now = new Date().toISOString()
   // His new approval replaces any before it; asked again, or after waiting for a turn (whose

@@ -37,10 +37,28 @@ import {
   TARGET,
 } from "./labels"
 
-/** A Linear milestone's name as a board milestone takes it: on one line. */
-const nameOf = (m: LinearMilestone) => m.name.replace(/\s+/g, " ").trim() || "Milestone"
-/** Its "done when" line: Linear's description, on one line; empty when it has none. */
-export const doneWhenOf = (m: LinearMilestone) => m.description.replace(/\s+/g, " ").trim()
+/** The most characters a milestone's name and "done when" line take from Linear: well inside the
+ *  board's 10,000 a message, which would refuse the milestone otherwise (DEV-16779 review 1). */
+const NAME_MAX = 200
+const DONE_WHEN_MAX = 2_000
+/** `text` on one line, cut with `…` to `n` characters, never through a surrogate pair. */
+function oneLine(text: string, n: number): string {
+  const s = text.replace(/\s+/g, " ").trim()
+  return s.length <= n ? s : `${s.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`
+}
+/** A Linear milestone's name as a board milestone takes it: on one line, cut to fit. */
+const nameOf = (m: LinearMilestone) => oneLine(m.name, NAME_MAX) || "Milestone"
+/** Its "done when" line: Linear's description, on one line, cut to fit; empty when it has none. */
+export const doneWhenOf = (m: LinearMilestone) => oneLine(m.description, DONE_WHEN_MAX)
+
+/** Whether Linear's milestone `id`, in the Linear project named `linearProject`, is one board project
+ *  `project`'s to make or take: the config's map sends that Linear project there, or a board milestone
+ *  made from it is there already. Not: an issue moved to another Linear project, or a Linear project
+ *  imported into the team's strays project, would put its milestones in the wrong one (DEV-16779
+ *  review 1), and nothing here deletes a milestone. */
+export function belongs(projects: Record<string, string> | undefined, project: string, linearProject: string, board: Milestone[], id: string): boolean {
+  return projects?.[linearProject] === project || fromLinear(board, id) !== null
+}
 
 /** The board milestone made from Linear's `id` among `board` (a project's, in order), or null. */
 export const fromLinear = (board: Milestone[], id: string): Milestone | null => board.find((m) => m.linear === id) ?? null
@@ -165,18 +183,22 @@ export type Moving = {
   own: string | null
   inherited: string | null
   /** Its project here (its own or its parent's), and that project's milestones in order; the one
-   *  Linear's new milestone is is among them already (boardMilestone). */
+   *  Linear's new milestone is is among them already (boardMilestone) when it is `ours` (belongs). */
   project: string | null
   board: Milestone[]
+  ours: boolean
 }
 
 /** What Linear's milestone for an issue now (`now`) means here, when it isn't the one it had: an event
  *  in its thread (kind=linear, keyed `linear:<ID>:milestone:<UUID or none>:<linear.at>`), its
  *  `linear.milestone` moved, and its milestone here following, unless it was changed here (it isn't
  *  the one Linear's old milestone gave). A sub-issue whose parent is in the same milestone takes it
- *  from its parent rather than its own label, so progress counts it once. Null when nothing moved. */
+ *  from its parent rather than its own label, so progress counts it once. Null when nothing moved, and
+ *  when the board never had a Linear milestone for it and can't now (no project here, or Linear's
+ *  isn't this project's: `ours`): nothing is recorded then, so a project given later is followed. */
 export function milestoneMove(w: Moving, now: LinearMilestone | null): { events: { key: string; text: string }[]; set: Record<string, string>; unset: Label[] } | null {
   if ((now?.id ?? null) === w.had) return null
+  if (!w.had && (!w.project || (now && !w.ours))) return null
   const k = w.linear ?? "Its Linear issue"
   const set: Record<string, string> = {}
   const unset: Label[] = []
@@ -188,6 +210,7 @@ export function milestoneMove(w: Moving, now: LinearMilestone | null): { events:
   const here = w.own ?? w.inherited
   let body: string
   if (!w.project) body = `${w.key} has no project here, so no milestone.`
+  else if (now && !w.ours) body = `That milestone isn't ${w.project}'s here (its Linear project goes elsewhere, or nowhere), so ${w.key} stays in ${name(here)}.`
   else if (here === to) body = to ? `${w.key} is in ${name(to)} here too.` : `${w.key} is in no milestone here either.`
   else if (here !== was) body = `${w.key} stays in ${name(here)} here, as it was set here.`
   else {
@@ -196,7 +219,8 @@ export function milestoneMove(w: Moving, now: LinearMilestone | null): { events:
       if (own) set[MILESTONE] = own
       else unset.push(MILESTONE)
     }
-    body = to ? `${w.key} is in ${name(to)} here too.` : `${w.key} leaves ${name(was)} here too.`
+    const after = own ?? w.inherited
+    body = after === to ? (to ? `${w.key} is in ${name(to)} here too.` : `${w.key} leaves ${name(was)} here too.`) : `${w.key} stays in ${name(after)} here, through its parent.`
   }
   const head = now ? `${k} ${w.had ? "moved to" : "is in"} the milestone ${nameOf(now)} in Linear` : `${k} is in no milestone in Linear any more`
   return { events: [{ key: `linear:${w.id}:milestone:${now?.id ?? "none"}:${w.linearAt}`, text: `${head}\n\n${body}` }], set, unset }

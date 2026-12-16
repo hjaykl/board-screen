@@ -24,6 +24,7 @@ import {
   type LinearLooked,
 } from "../linear"
 import {
+  belongs,
   boardMilestone,
   milestoneMove,
 } from "../linear-milestones"
@@ -39,6 +40,7 @@ import {
 import {
   inOrder,
   type Issue,
+  type Milestone,
   milestoneOf,
   projectOf,
 } from "../model"
@@ -58,6 +60,7 @@ import {
   LINEAR_GONE,
   LINEAR_ID,
   LINEAR_MILESTONE,
+  MILESTONE,
 } from "../labels"
 
 /** How often it looks (the proposal: about 12 requests an hour, well inside Linear's limits). */
@@ -136,18 +139,22 @@ async function look(c: Ctx) {
 }
 
 /** A move between Linear milestones (DEV-16779), when Linear's for the issue now isn't its
- *  `linear.milestone`: the board milestone made from the new one first (boardMilestone, placed by its
- *  project's milestones in Linear), then what milestoneMove says, written in the issue's one label
- *  write with the rest of its look. A board milestone that can't be made is said, and the move waits
- *  for the next look (its `linear.milestone` unmoved); a Linear that can't be read throws, as the
- *  look's own reads do. */
+ *  `linear.milestone`: the board milestone made from the new one first when it is its project's
+ *  (belongs; boardMilestone, placed by its Linear project's milestones), then what milestoneMove says,
+ *  written in the issue's one label write with the rest of its look. The issue is read again just
+ *  before, so a milestone Jacob set while Linear was read counts as set here (review 1). A parent whose
+ *  milestone here moves first gives its sub-issues that took the old one from it, and that Linear still
+ *  has there, a label of their own (keepSubs). A board milestone that can't be made is said, and the
+ *  move waits for the next look (its `linear.milestone` unmoved); a Linear that can't be read throws,
+ *  as the look's own reads do. */
 async function milestoneMoved(c: Ctx, issue: Issue, w: Watched, looked: LinearLooked) {
   const had = c.store.labelOf(issue.id, LINEAR_MILESTONE)
   const now = looked.milestone
   if ((now?.id ?? null) === had) return null
   const byId = { get: (id: string) => c.store.find(id) ?? undefined }
   const project = projectOf(issue, byId)
-  if (now && project && looked.project) {
+  const ours = !!now && !!project && !!looked.project && belongs(c.config.linear?.projects, project, looked.project.name, inOrder(c.store.milestones(), project), now.id)
+  if (now && project && ours) {
     const made = await boardMilestone(c.store, project, now, () => c.deps.linear.milestones(looked.project!.id))
     if ("refused" in made) {
       c.fail(`${issue.key} moved to the milestone ${now.name} in Linear, but ${made.refused}`)
@@ -156,21 +163,36 @@ async function milestoneMoved(c: Ctx, issue: Issue, w: Watched, looked: LinearLo
     if (made.made === "made") c.log(`made the milestone ${made.milestone.name} in ${project} from Linear's, for ${issue.key}`)
     if (made.made === "taken") c.log(`${made.milestone.name} in ${project} is Linear's ${now.name} now, for ${issue.key}`)
   }
-  const parent = issue.parent ? c.store.find(issue.parent) : null
-  return milestoneMove(
-    {
-      id: issue.id,
-      key: issue.key,
-      linear: w.linear,
-      linearAt: w.linearAt,
-      had,
-      own: issue.milestone,
-      inherited: parent ? milestoneOf(parent, byId) : null,
-      project,
-      board: project ? inOrder(c.store.milestones(), project) : [],
-    },
-    now,
-  )
+  const fresh = c.store.find(issue.id) ?? issue
+  const parent = fresh.parent ? c.store.find(fresh.parent) : null
+  const board = project ? inOrder(c.store.milestones(), project) : []
+  const r = milestoneMove({ id: fresh.id, key: fresh.key, linear: w.linear, linearAt: w.linearAt, had, own: fresh.milestone, inherited: parent ? milestoneOf(parent, byId) : null, project, board, ours }, now)
+  if (!r || !(MILESTONE in r.set || r.unset.includes(MILESTONE))) return r
+  const kept = await keepSubs(c, fresh, milestoneOf(fresh, byId), board)
+  if (!kept) return null // one couldn't be kept: the parent waits for the next look, or it would take it along
+  if (kept.length) r.events[0]!.text += `\n\n${kept.join(", ")} ${kept.length === 1 ? "stays" : "stay"} there, as in Linear.`
+  return r
+}
+
+/** The open sub-issues of `parent` that take their milestone from it (none of their own), whose
+ *  milestone here is `was` and that Linear still has in it (their `linear.milestone` is the Linear
+ *  milestone `was` was made from): each gets `milestone=<was>` of its own, before the parent's moves,
+ *  so they don't move with it (DEV-16779 review 1). Harmless again: one with a label is left. Their
+ *  keys, for the parent's event; null when one couldn't be labelled (said). */
+async function keepSubs(c: Ctx, parent: Issue, was: string | null, board: Milestone[]): Promise<string[] | null> {
+  const from = was ? board.find((m) => m.slug === was)?.linear : null
+  if (!was || !from) return []
+  const out: string[] = []
+  for (const k of c.store.issues().filter((i) => i.parent === parent.id && !i.milestone && i.status !== "done" && i.status !== "canceled" && c.store.labelOf(i.id, LINEAR_MILESTONE) === from)) {
+    try {
+      await c.label(k.id, { [MILESTONE]: was }, [])
+      out.push(k.key)
+    } catch (err) {
+      c.fail(`couldn't keep ${k.key} in its milestone, so ${parent.key}'s milestone waits: ${whyOf(err)}`)
+      return null
+    }
+  }
+  return out
 }
 
 /** An issue as the look's rule takes it, from its labels. */

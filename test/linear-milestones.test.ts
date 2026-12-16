@@ -20,6 +20,7 @@ import {
 } from "../src/issue-cmd"
 import type { LinearMilestone } from "../src/linear"
 import {
+  doneWhenOf,
   milestoneMove,
   type Moving,
   placeOf,
@@ -63,7 +64,7 @@ test("a Linear milestone goes after the nearest before it in Linear that's here,
   expect(placeOf(list, [bm("x", 1, "a")], "q")).toBeUndefined()
 })
 
-const moving = (o: Partial<Moving> = {}): Moving => ({ id: "31", key: "DEV-31", linear: "ENG-1", linearAt: at(0), had: "a", own: "alpha", inherited: null, project: "shop", board: [bm("alpha", 1, "a"), bm("beta", 2, "b"), bm("mine", 3)], ...o })
+const moving = (o: Partial<Moving> = {}): Moving => ({ id: "31", key: "DEV-31", linear: "ENG-1", linearAt: at(0), had: "a", own: "alpha", inherited: null, project: "shop", board: [bm("alpha", 1, "a"), bm("beta", 2, "b"), bm("mine", 3)], ours: true, ...o })
 
 test("a move in Linear: followed when the milestone here is still the old one's; kept, and said, when it was set here", () => {
   // Followed.
@@ -162,7 +163,8 @@ test("a hand-made milestone of the same name is taken as Linear's, not doubled; 
   w.api.issues.push(fakeIssue(9, { project: other, milestone: "ms-x" }))
   const none = await w.run("linear", ["ENG-9"])
   expect(none.out).toContain("ENG-9 is in the milestone X1 in Linear, but has no project here, so no milestone")
-  expect(w.store.labels(w.imported(9).id)).toMatchObject({ "linear.milestone": "ms-x" })
+  // Nothing recorded, so a project given later is followed (review 1).
+  expect(w.store.labels(w.imported(9).id)).not.toHaveProperty("linear.milestone")
   expect(w.store.labels(w.imported(9).id)).not.toHaveProperty("milestone")
 })
 
@@ -257,4 +259,95 @@ test("a board milestone the look can't make is said, and the move waits for the 
   await r.linearLooked()
   expect(w.store.labels(one.id)).toMatchObject({ milestone: "launch", "linear.milestone": LAUNCH.id })
   expect(w.store.posted.filter((p) => p.id === one.id && p.key?.includes(":milestone:")).length).toBe(1)
+})
+
+// ---- review 1
+
+test("a sub-issue leaving its milestone in Linear while its parent stays: said as staying, through its parent; a milestone of another board project's isn't taken", () => {
+  expect(milestoneMove(moving({ own: null, inherited: "beta", had: "b" }), null)).toMatchObject({ set: {}, unset: ["linear.milestone"], events: [{ text: "ENG-1 is in no milestone in Linear any more\n\nDEV-31 stays in beta here, through its parent." }] })
+  // Moved to a milestone this board project doesn't take: said, its milestone here kept.
+  expect(milestoneMove(moving({ ours: false }), lm("x", 1))).toMatchObject({ set: { "linear.milestone": "x" }, unset: [], events: [{ text: expect.stringContaining("so DEV-31 stays in alpha.") }] })
+  // Never had one from Linear, and can't now: nothing at all, so a project given later is followed.
+  expect(milestoneMove(moving({ had: null, own: null, ours: false }), lm("x", 1))).toBeNull()
+  expect(milestoneMove(moving({ had: null, own: null, project: null, board: [] }), lm("b", 2))).toBeNull()
+})
+
+test("a long Linear name or description is cut to fit the board", () => {
+  const long = lm("a", 1, { name: "N".repeat(500), description: "word ".repeat(5_000) })
+  expect(doneWhenOf(long).length).toBe(2_000)
+  expect(doneWhenOf(long).endsWith("…")).toBe(true)
+  expect(doneWhenOf(lm("a", 1, { description: "Staff\n\ncan  check out" }))).toBe("Staff can check out")
+})
+
+/** A runner over `w`'s board and Linear, and one look of it at `at`. */
+function runner(w: ReturnType<typeof world>) {
+  const r = new Runner(w.store, { profiles: {}, reviewer: "reviewer", repos: {}, cwd: tmpdir(), linear: w.config.linear }, process.env.BOARD_SCREEN_STATE!, join(process.env.BOARD_SCREEN_STATE!, "wt"), { listAgents: async () => [], waits: [], dotfiles: async () => [], linear: w.linear })
+  const T = Date.now()
+  let n = 0
+  return async () => {
+    await r.look([], T + n++ * LINEAR_EVERY)
+    await r.linearLooked()
+    return r
+  }
+}
+const moves = (w: ReturnType<typeof world>, id: string) => w.store.posted.filter((p) => p.id === id && p.labels?.kind === "linear" && p.key?.includes(":milestone:")).map((p) => p.text)
+
+test("a parent moved in Linear leaves its sub-issue, still in the old milestone there, where it is", async () => {
+  const w = world()
+  w.api.issues.push(fakeIssue(5, { project: SHOP, milestone: BETA.id, parent: uuid(1) }))
+  await w.run("linear", ["ENG-1", "--with-subs"])
+  const one = w.imported(1)
+  const kid = w.imported(5)
+  w.api.issues.find((i) => i.id === uuid(1))!.milestone = LAUNCH.id
+  const look = runner(w)
+  await look()
+  expect(w.store.labels(one.id)).toMatchObject({ milestone: "launch" })
+  expect(w.store.labels(kid.id)).toMatchObject({ milestone: "beta", "linear.milestone": BETA.id })
+  expect(moves(w, one.id)).toEqual([`ENG-1 moved to the milestone Launch in Linear\n\n${one.key} is in Launch here too.\n\n${kid.key} stays there, as in Linear.`])
+  expect(moves(w, kid.id)).toEqual([])
+  await look()
+  expect(w.store.labels(kid.id)).toMatchObject({ milestone: "beta" })
+})
+
+test("an issue moved to another Linear project's milestone doesn't bring it into its board project", async () => {
+  const w = world()
+  await w.run("linear", ["ENG-1"])
+  const one = w.imported(1)
+  const other = { id: "proj-x", name: "Elsewhere" }
+  w.api.projects.push(other)
+  w.api.milestones.push({ id: "ms-x", name: "X1", sortOrder: 1, project: other.id })
+  Object.assign(w.api.issues.find((i) => i.id === uuid(1))!, { project: other, milestone: "ms-x" })
+  await runner(w)()
+  expect(w.milestones().map(([slug]) => slug)).toEqual(["later", "beta"])
+  expect(w.store.labels(one.id)).toMatchObject({ milestone: "beta", "linear.milestone": "ms-x" })
+  expect(moves(w, one.id)).toEqual([`ENG-1 moved to the milestone X1 in Linear\n\nThat milestone isn't shop's here (its Linear project goes elsewhere, or nowhere), so ${one.key} stays in Beta.`])
+})
+
+test("a milestone Jacob sets while the look reads Linear stays", async () => {
+  const w = world()
+  await w.run("linear", ["ENG-1"])
+  const one = w.imported(1)
+  w.api.issues.find((i) => i.id === uuid(1))!.milestone = LAUNCH.id
+  // Launch isn't on the board, so the look reads Linear's milestones: Jacob sets Later meanwhile.
+  const read = w.linear.milestones.bind(w.linear)
+  w.linear.milestones = async (id: string) => {
+    await w.run("milestone", ["set", one.key, "later"])
+    return read(id)
+  }
+  await runner(w)()
+  expect(w.store.labels(one.id)).toMatchObject({ milestone: "later", "linear.milestone": LAUNCH.id })
+  expect(moves(w, one.id)).toEqual([`ENG-1 moved to the milestone Launch in Linear\n\n${one.key} stays in Later here, as it was set here.`])
+})
+
+test("an issue imported with no project gets Linear's milestone once it's given the project", async () => {
+  const w = world()
+  w.config.linear = { teams: MAP.teams, projects: {} }
+  await w.run("linear", ["ENG-1"])
+  const one = w.imported(1)
+  expect(w.store.labels(one.id)).not.toHaveProperty("linear.milestone")
+  w.config.linear = MAP
+  await w.run("edit", [one.key, "--project", "shop"])
+  await runner(w)()
+  expect(w.store.labels(one.id)).toMatchObject({ milestone: "beta", "linear.milestone": BETA.id })
+  expect(moves(w, one.id)).toEqual([`ENG-1 is in the milestone Beta in Linear\n\n${one.key} is in Beta here too.`])
 })

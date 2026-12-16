@@ -62,6 +62,7 @@ import {
 } from "./model"
 import { enqueue } from "./requests"
 import {
+  belongs,
   boardMilestone,
   bringMilestones,
 } from "./linear-milestones"
@@ -450,7 +451,7 @@ export class Actions {
     const over = blockers.filter((i) => above.has(i.id))
     if (over.length) notes.push(`${li.identifier} is blocked by ${andList(over.map((i) => i.key))} in Linear, above it here: it doesn't wait on ${over.length === 1 ? "it" : "them"}, since a parent can't be Done before its sub-issues`)
     const text = importText(li, li.parent && li.parent.id !== (parent && this.store.labelOf(parent.id, LINEAR_ID)) ? parentLine(li.parent) : null)
-    const milestone = await this.linearMilestone(li, parent ? projectOf(parent, this.byId) : place.project, parent, o.linear)
+    const milestone = await this.linearMilestone(li, parent ? projectOf(parent, this.byId) : place.project, parent, o)
     if (milestone.note) notes.push(milestone.note)
     const labels = {
       ...(closed ? { [FOLLOWS]: closed.id } : {}),
@@ -542,13 +543,16 @@ export class Actions {
    *  (DEV-16779): `milestone=<slug>`, the board milestone made from Linear's in `project` (made now
    *  when there is none, placed by Linear's order), unless its board parent is in it already (a
    *  sub-issue takes its parent's, so progress counts it once); and `linear.milestone=<UUID>`, what
-   *  the look follows a move by. With no project here, `linear.milestone` alone and a note. A
-   *  milestone that can't be made is a note and no labels, so the look tries again. */
-  private async linearMilestone(li: LinearIssue, project: string | null, parent: Issue | null, linear: LinearReader): Promise<{ labels: Record<string, string>; note: string | null }> {
+   *  the look follows a move by. With no project here, or a Linear project the config's map doesn't
+   *  send to its project (belongs: the team's strays project, say), a note and no labels at all, so
+   *  the look gives it Linear's once it has a project that's right. A milestone that can't be made is
+   *  a note and no labels, so the look tries again. */
+  private async linearMilestone(li: LinearIssue, project: string | null, parent: Issue | null, o: Pick<ImportOptions, "config" | "linear">): Promise<{ labels: Record<string, string>; note: string | null }> {
     const lm = li.milestone
     if (!lm || !li.project) return { labels: {}, note: null }
-    if (!project) return { labels: { [LINEAR_MILESTONE]: lm.id }, note: `${li.identifier} is in the milestone ${lm.name} in Linear, but has no project here, so no milestone` }
-    const r = await boardMilestone(this.store, project, lm, () => linear.milestones(li.project!.id)).catch((err): { refused: string } => ({ refused: err instanceof LinearError ? err.message : (err as Error).message }))
+    if (!project) return { labels: {}, note: `${li.identifier} is in the milestone ${lm.name} in Linear, but has no project here, so no milestone` }
+    if (!belongs(o.config.linear?.projects, project, li.project.name, inOrder(this.store.milestones(), project), lm.id)) return { labels: {}, note: `${li.identifier} is in the milestone ${lm.name} of ${li.project.name} in Linear, which the config doesn't send to ${project}, so no milestone` }
+    const r = await boardMilestone(this.store, project, lm, () => o.linear.milestones(li.project!.id)).catch((err): { refused: string } => ({ refused: err instanceof LinearError ? err.message : (err as Error).message }))
     if ("refused" in r) return { labels: {}, note: `${li.identifier} is in the milestone ${lm.name} in Linear, but it isn't here: ${r.refused}` }
     const inherited = parent ? milestoneOf(parent, this.byId) : null
     const note = r.made === "made" ? `made the milestone ${r.milestone.name} (${r.milestone.slug}) in ${project}, from Linear's` : r.made === "taken" ? `${r.milestone.name} in ${project} is Linear's ${lm.name} now` : null

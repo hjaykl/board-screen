@@ -45,12 +45,14 @@ modules carry most of the tests. New rules belong there, with the runner only ca
 - `src/agents.ts`
 - `src/deliver.ts`
 - `src/dotfiles.ts`
+- `src/last-entry.ts`
 - `src/runner/late.ts`
 - `src/undelivered.ts`
 
 Rex: list panes, open a tab, close it, focus it, read a pane's last reply and live steps.
 `deliver.ts` sends one message at a time per pane and checks it arrived;
 a message called undelivered that arrives after all, or whose agent starts working, takes the failure back (`undelivered.ts`, `src/runner/late.ts`, DEV-13936).
+`last-entry.ts` is when a transcript was last written to: its last entry's `timestamp`, not the file's time; the stuck rule goes by it (DEV-15691).
 `dotfiles.ts` checks at the runner's start that what these call in Jacob's dotfiles is there, and names what is missing ([What it needs from the dotfiles](#what-it-needs-from-the-dotfiles), DEV-10490).
 
 ### Config

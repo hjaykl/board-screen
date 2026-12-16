@@ -108,8 +108,9 @@ A Linear project, or an issue that is really a project here, is Jacob's to make 
 `issue edit DEV-n --linear ENG-482` ties an existing issue to a Linear issue: it reads it as an import
 does, sets `linear`, `linear.id` and `linear.branch`, takes off `linear.gone`, and brings the
 comments so far as an import's do (then `linear.at`). Tied to another Linear issue before, its
-`linear.at` goes first, and the new one's comments come in under their own key (it names the Linear
-UUID), not the first one's event. Refused when another open issue has that Linear issue already, and
+`linear.at` goes first, and so do its questions about the first one's changes (`linear.ask*`,
+`linear.ask.next`: nothing would ask the new one's), and the new one's comments come in under their own
+key (it names the Linear UUID), not the first one's event. Refused when another open issue has that Linear issue already, and
 when Linear says there's no such issue.
 
 It is also the floor where Linear can't be read: no `linear` in the config, no key in the keychain (a
@@ -118,7 +119,7 @@ Linear not answering. Then it sets `linear=ENG-482` alone, from the key, a link 
 a UUID, which holds no key), takes off `linear.gone`, and says nothing else was read: no
 `linear.id`, so nothing watches it in Linear, and its branch is named from the key and title
 (`eng-482-<slug>`). That is all the PR flow needs. Tied to another Linear issue before, what was read
-of that one goes. Run it again once Linear can be read, for the rest.
+of that one goes, and its questions with it (with no `linear.id`, nothing would withdraw them). Run it again once Linear can be read, for the rest.
 
 ## The branch
 
@@ -180,6 +181,10 @@ it copies the key and title):
   on main); reassigned keeps its agent going. Then the question goes. Refused (a parent with open
   sub-issues can't be canceled), it stays.
 - **no** (any other key) clears it, and nothing else.
+
+The answer is to the question he was shown: if the look replaced it while the yes/no was open (a
+cancellation outranking a reassignment) or withdrew it, the answer is refused and the question there
+now stays, to be answered from its row (DEV-14985).
 
 **One at a time, the weightiest first**: canceled, then done, then reassigned (a yes to "carry on?"
 on an issue canceled in Linear would keep its agent at work on it). A question that loses, in the

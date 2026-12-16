@@ -103,7 +103,7 @@ The look ([linear.md](linear.md#the-look), DEV-13125) moves `linear.at` after th
 
 Labels `linear.ask=canceled|done|reassigned` and `linear.ask.at` (the change's time), set by the look: a Needs-you row in any open column, Backlog included, whose `enter` is the yes/no.
 `linear.ask.key`: its event key's short hash.
-Gone at his answer, when Linear no longer says it (withdrawn), at a move to Done and at clear-up.
+Gone at his answer (to that question: one the look changed while he was asked is refused), when Linear no longer says it (withdrawn), when the issue is tied to another Linear issue (with `linear.ask.next`), at a move to Done and at clear-up.
 `linear.ask.next`: the questions waiting behind it (canceled outranks done, done outranks reassigned), `<kind>@<hash>@<time>` each, asked by the look once the open one is answered.
 `linear.asked`: a short hash of each question's event key the look has asked, space-separated, the newest that fit, so none is asked twice;
 a withdrawn one's goes, so the same change made again asks anew.

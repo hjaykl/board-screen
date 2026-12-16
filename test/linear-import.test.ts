@@ -521,3 +521,28 @@ test("issue thread heads the Linear event as Linear's, not by who posted it", ()
   expect(md).toContain("## Linear (the team's words, not Jacob's) (linear) · ")
   expect(md).not.toContain("## jacob")
 })
+
+// ---- DEV-14985
+
+test("tied to another Linear issue, read or by hand: the questions about the first one's changes go with it", async () => {
+  const ask = { "linear.ask": "canceled", "linear.ask.at": at(40), "linear.ask.key": "abc", "linear.ask.next": `reassigned@def@${at(41)}` }
+  const gone = ["linear.ask", "linear.ask.at", "linear.ask.key", "linear.ask.next"] as const
+  const w = world()
+  w.api.issues.push(fakeIssue(500, { title: "Other", updatedAt: at(50) }))
+  await w.run("linear", ["ENG-482"])
+  const first = w.imported()!
+  await w.store.label(first.id, ask)
+  await w.run("edit", [first.key, "--linear", "ENG-482"]) // the same one again: its question stays
+  expect(w.store.labels(first.id)).toMatchObject(ask)
+  await w.run("edit", [first.key, "--linear", "ENG-500"])
+  for (const l of gone) expect(w.store.labels(first.id)[l]).toBeUndefined()
+  expect(w.store.issue(first.id).linearAsk).toBeNull()
+
+  // By hand (Linear unread): the same.
+  await w.store.label(first.id, ask)
+  w.api.fail = () => new Response("", { status: 429, headers: { "retry-after": "60" } })
+  await w.run("edit", [first.key, "--linear", "ENG-500"]) // the same key: stays
+  expect(w.store.labels(first.id)).toMatchObject(ask)
+  expect((await w.run("edit", [first.key, "--linear", "ENG-600"])).out).toContain("by hand")
+  for (const l of gone) expect(w.store.labels(first.id)[l]).toBeUndefined()
+})

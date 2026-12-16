@@ -474,7 +474,8 @@ export class Actions {
 
   /** Ties an issue to a Linear issue by hand (`issue edit --linear`): reads it as an import does, sets
    *  its labels, and takes off `linear.gone` so the look asks for it again. Tied to another Linear
-   *  issue before, the time read goes with it; then the comments so far come in as an import's do
+   *  issue before, the time read goes with it, and so do its questions about that one's changes
+   *  (DEV-14985); then the comments so far come in as an import's do
    *  (finishImport, keyed by this Linear issue, so the first one's event doesn't stand in for them).
    *  Refused when another open issue is that Linear issue's already, and when Linear says there's no
    *  such issue. `linear` null: Linear isn't set up here. When it can't be read (not set up, no key or
@@ -488,7 +489,7 @@ export class Actions {
     const labels = linearLabels(li)
     const moved = this.store.labelOf(issue.id, LINEAR_ID) !== li.id
     try {
-      await this.store.label(issue.id, labels, [LINEAR_GONE, ...(labels[LINEAR_BRANCH] ? [] : [LINEAR_BRANCH]), ...(moved ? [LINEAR_AT] : [])])
+      await this.store.label(issue.id, labels, [LINEAR_GONE, ...(labels[LINEAR_BRANCH] ? [] : [LINEAR_BRANCH]), ...(moved ? [LINEAR_AT, ...LINEAR_QUESTION_LABELS] : [])])
     } catch (err) {
       return { refused: `${issue.key} isn't tied to ${li.identifier}: ${whyOf(err)}` }
     }
@@ -499,7 +500,8 @@ export class Actions {
 
   /** Ties an issue to a Linear issue by its key alone, Linear unread (`unread`, why): `linear=<key>`,
    *  and `linear.gone` off. Tied to another Linear issue before, what was read of that one goes
-   *  (`linear.id`, `linear.branch`, `linear.at`): with no `linear.id` nothing watches it in Linear,
+   *  (`linear.id`, `linear.branch`, `linear.at`), and its questions about that one's changes, which
+   *  nothing would withdraw (DEV-14985): with no `linear.id` nothing watches it in Linear,
    *  and its branch is named from the key and title (branchName). Needs the key, which a link or a
    *  branch name holds and a UUID doesn't. */
   private async tieByHand(issue: Issue, ref: string, unread: string): Promise<Outcome> {
@@ -509,7 +511,7 @@ export class Actions {
     if (other) return { refused: `${key} is ${other.key}'s already` }
     const same = this.store.labelOf(issue.id, LINEAR) === key
     try {
-      await this.store.label(issue.id, { [LINEAR]: key }, [LINEAR_GONE, ...(same ? [] : [LINEAR_AT, LINEAR_BRANCH, LINEAR_ID])])
+      await this.store.label(issue.id, { [LINEAR]: key }, [LINEAR_GONE, ...(same ? [] : [LINEAR_AT, LINEAR_BRANCH, LINEAR_ID, ...LINEAR_QUESTION_LABELS])])
     } catch (err) {
       return { refused: `${issue.key} isn't tied to ${key}: ${whyOf(err)}` }
     }
@@ -595,10 +597,15 @@ export class Actions {
    *  A yes the board doesn't take leaves the question, to be answered again. The look doesn't ask it
    *  again (`linear.asked`), even when the entry it came from grows. `repo`: the issue's repo folder.
    *  A yes to Done is a move to Done like any other: what stands before it (beforeMove) is refused or
-   *  asked first, and `drop`, the needs a yes to that drops, answers it. */
-  async answerLinear(issue: Issue, yes: boolean, repo: string, drop?: string[]): Promise<Outcome | { question: string; drop: string[] }> {
+   *  asked first, and `drop`, the needs a yes to that drops, answers it. `issue` is as he was asked
+   *  (the screen keeps it from enter): the answer is to that question, so one the look replaced or
+   *  withdrew in the meantime is refused, never cleared unseen (DEV-14985). */
+  async answerLinear(asked: Issue, yes: boolean, repo: string, drop?: string[]): Promise<Outcome | { question: string; drop: string[] }> {
+    const issue = this.store.find(asked.id) ?? asked
     const ask = issue.linearAsk
-    if (!ask) return { refused: `${issue.key} has no question about Linear` }
+    if (!asked.linearAsk) return { refused: `${issue.key} has no question about Linear` }
+    if (!ask) return { refused: `${issue.key}'s question about Linear was withdrawn while it was asked` }
+    if (ask.kind !== asked.linearAsk.kind || ask.at !== asked.linearAsk.at) return { refused: `${issue.key}'s question about Linear changed while it was asked: answer the one there now` }
     const linear = this.store.labelOf(issue.id, LINEAR) ?? "its Linear issue"
     let did = `${issue.key} stays as it is`
     if (yes && ask.kind === "canceled") {

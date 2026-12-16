@@ -257,3 +257,32 @@ test("a yes to Done asks first what a move to Done asks; refused, the question s
   expect(w.store.issue("31").linearAsk).toBeNull()
   expect(await w.actions.answerLinear(w.store.issue("31"), false, "/nowhere")).toEqual({ refused: "DEV-31 has no question about Linear" })
 })
+
+// ---- DEV-14985
+
+test("an answer to a question the look replaced or withdrew while it was asked is refused, and clears nothing", async () => {
+  const w = world([imported("31", 1)])
+  const one = fakeIssue(1, { assignee: SAM, history: [entry("e1", 5, { fromAssignee: JACOB, toAssignee: SAM })] })
+  w.api.issues.push(one)
+  await w.look()
+  const asked = w.store.issue("31") // as the screen keeps it from enter
+  expect(asked.linearAsk?.kind).toBe("reassigned")
+  // Canceled while the yes/no is open: the cancellation outranks it and is asked instead.
+  one.state = CANCELED
+  one.history!.push(entry("e2", 8, { fromState: STARTED, toState: CANCELED }))
+  await w.look()
+  expect(w.store.issue("31").linearAsk?.kind).toBe("canceled")
+  expect(await w.actions.answerLinear(asked, true, "/nowhere")).toEqual({ refused: "DEV-31's question about Linear changed while it was asked: answer the one there now" })
+  expect(w.store.issue("31").linearAsk?.kind).toBe("canceled")
+  expect(w.store.board.wrote("cancel")).toEqual([])
+
+  // Reopened while it is asked: withdrawn, and the answer to it is refused too.
+  const canceled = w.store.issue("31")
+  one.state = STARTED
+  one.assignee = JACOB
+  one.history!.push(entry("e3", 11, { fromState: CANCELED, toState: STARTED, fromAssignee: SAM, toAssignee: JACOB }))
+  await w.look()
+  expect(w.store.issue("31").linearAsk).toBeNull()
+  expect(await w.actions.answerLinear(canceled, true, "/nowhere")).toEqual({ refused: "DEV-31's question about Linear was withdrawn while it was asked" })
+  expect(w.store.board.wrote("cancel")).toEqual([])
+})

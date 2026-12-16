@@ -389,7 +389,7 @@ test("a new version never goes in the folder the runner runs from, whatever the 
 
 // Rolling back on purpose (DEV-16822, docs/work.md): Jacob moves main back to the older tag and restarts
 // the runner, which then runs main; ahead of the runner, main is the self-update's, with its trial.
-test("a restart with main moved back past what the runner ran checks main out in the other slot and runs it (DEV-16822)", async () => {
+test("a restart with main moved back past what the runner ran checks main out in the other slot, for it to run (DEV-16822)", async () => {
   const { r, dir, a, b } = await setUp()
   const v1 = git(r, "rev-parse", "HEAD")
   const ahead = commit(r, "src/runner.ts", "DEV-20: runner change")
@@ -399,10 +399,11 @@ test("a restart with main moved back past what the runner ran checks main out in
   pin(dir, b)
   expect(await backToMain(dir, false)).toBeNull() // main at what it runs
   git(r, "reset", "-q", "--hard", v1) // the rollback
-  expect(await backToMain(dir, false)).toBe(v1)
-  expect(pinned(dir)).toBe(a)
+  expect(await backToMain(dir, false)).toEqual({ sha: v1, slot: a })
+  expect(pinned(dir)).toBe(b) // the restart moves the link, once the runner has stopped
   expect(git(a, "rev-parse", "HEAD")).toBe(v1)
-  expect(git(b, "rev-parse", "HEAD")).toBe(ahead) // the folder it ran from untouched
+  expect(git(b, "rev-parse", "HEAD")).toBe(ahead) // the folder it runs from untouched
+  pin(dir, a)
   expect(await backToMain(dir, false)).toBeNull() // and only once
   // The runner started from there doesn't move itself forward again.
   const { r: runner, calls } = fakeRunner()

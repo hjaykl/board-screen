@@ -405,7 +405,8 @@ export const START_GRACE = 20000
 
 /** Claims the right to start a runner, for START_GRACE: false when another starter (the screen, Rex's
  *  config, a runner whose pane is gone) claimed it more recently, so two never race to start two
- *  tabs. The lock still decides which runner runs; this only keeps the second tab from appearing. */
+ *  tabs. The lock still decides which runner runs; this only keeps the second tab from appearing. A
+ *  restart claims with a `now` ahead, to hold it over the old runner's stop (STOPPING, src/start.ts). */
 export function claimStart(dir = stateDir(), now = Date.now()): boolean {
   mkdirSync(dir, { recursive: true })
   const path = join(dir, "runner.starting")

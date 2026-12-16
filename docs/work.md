@@ -146,8 +146,26 @@ bin/board-setup
 
 The laptop runs the version on its local `main`, and moves only when you move `main`: run these two
 lines before `board-setup`, which starts the first runner at `main`
-([The version it runs](#the-version-it-runs)). If board-screen is there already, at another commit,
-[roll back](#rolling-back) to v1.0.0 instead of cloning again.
+([The version it runs](#the-version-it-runs)).
+
+If `~/Dev/board-screen` is there already (a clone from before, at another commit), bring it to v1.0.0
+instead of cloning again:
+
+```sh
+cd ~/Dev/board-screen
+git status --short               # should print nothing
+git switch main
+git fetch --tags origin          # a clone from before the tag hasn't got it
+git reset --hard v1.0.0
+git branch --unset-upstream
+npm ci
+bin/issue runner restart         # only if a runner runs here already
+```
+
+then `bin/board-setup` if it hasn't been run on this laptop. A runner on a later commit than v1.0.0
+moves back to it at the restart, which says `main no longer has the commit the runner ran, so it
+runs main (…) now`; one on an earlier commit moves forward to it by itself within a minute. Either
+way, the check below says when it's there.
 
 That gives you a board server on `127.0.0.1:4180`, `~/.config/vb/settings` and `callers.env`
 pointing at it, a config from the template, and a first project, **Setup**
@@ -727,8 +745,9 @@ What restarts:
 
 - **The runner, by itself.** Within about a minute (its next look at `main`, once nothing is in
   flight) it checks v1.1.0 out in its other checkout, starts it beside itself on trial, and hands over
-  after 30 s of clean running. If the new one fails, the old one carries on, and the screen's top line
-  says `runner failing: the runner didn't move to <commit>: <why>`. A version that changes nothing
+  after 30 s of clean running. If the new one fails, the old one carries on, healthy, so the top line
+  has no `◌` mark: what says so is a row at the top of Needs you, `the runner didn't move to
+  <commit>: <why>`, and a `runner: …` error line under the top line. A version that changes nothing
   the runner loads (the screen or the docs alone) leaves it where it is.
 - **The screen**: its top line says `new version: reopen to update`. `q` at Home, then `cmd+j`.
 - **The board server**, only when the entry says so (its code or `@vercel/board` changed):
@@ -741,7 +760,8 @@ What restarts:
 - `git -C ~/.local/state/board-screen/runner-checkout describe --tags` prints `v1.1.0` (still `v1.0.0`
   only when the entry says the runner didn't change);
 - `bin/issue runner start` says `the runner is running (process …)`;
-- the reopened screen's top line has no `◌` mark and no `new version`;
+- the reopened screen's top line has no `◌` mark and no `new version`, and nothing in Needs you is
+  about the runner (`the runner didn't move to …`, `runner failing: …`);
 - the next issue goes through: it starts, its review comes, and approving pushes its PR.
 
 If the move failed, or the new version misbehaves, roll back.

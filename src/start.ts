@@ -21,6 +21,7 @@ import {
 import {
   backToMain,
   ensurePinned,
+  pin,
 } from "./checkout"
 import {
   alive,
@@ -268,22 +269,38 @@ export async function stopProcess(pid: number, dir = stateDir()) {
   }
 }
 
+/** How long a restart holds the start claim over stopping the old runner (and its supervisor, and an
+ *  old one behind a trial, each TERM then KILL, and their tabs): past START_GRACE, so no starter fills
+ *  the gap with the link's version. */
+export const STOPPING = 60000
+
 /** Stops the runner, if one runs, and starts a new one: `issue runner restart`, gr on the screen. When
- *  main was moved back past what it ran (a rollback, docs/work.md), the new one runs main (backToMain);
- *  `say` hears of that, or that it couldn't, and the old checkout is started then. */
+ *  main was moved back past what it ran (a rollback, docs/work.md), the new one runs main (backToMain):
+ *  checked out while the old one still runs (its packages can take minutes), and the link moved only
+ *  once it has stopped, all under a start claim held from before the stop, so an open screen finding no
+ *  runner meanwhile can't start the version being rolled back from (DEV-16822). With a new version on
+ *  trial, the other checkout is that one's: main goes there after the stop. `say` hears of the move, or
+ *  that it couldn't, and the old checkout is started then. */
 export async function restartRunner(dir = stateDir(), say: (line: string) => void = () => {}): Promise<number | null> {
+  const back = () => backToMain(dir).catch((err) => (say(`couldn't check main out for the runner, so it runs what it ran: ${(err as Error).message}`), null))
+  const u = readUpdate(dir)
+  const onTrial = u?.phase === "trying" && holds(u.old, u.at)
+  let to = onTrial ? null : await back()
+  clearStart(dir) // a restart starts one whatever the claim
+  claimStart(dir, Date.now() + STOPPING)
   const pid = await stopRunner(dir)
-  await backToMain(dir).then(
-    (sha) => sha && say(`main no longer has the commit the runner ran, so it runs main (${sha.slice(0, 7)}) now`),
-    (err) => say(`couldn't check main out for the runner, so it runs what it ran: ${(err as Error).message}`),
-  )
+  if (onTrial) to = await back()
+  if (to) {
+    pin(dir, to.slot)
+    say(`main no longer has the commit the runner ran, so it runs main (${to.sha.slice(0, 7)}) now`)
+  }
   // One that gave up: its tab (kept open to show why) goes, and it's tried again.
   const down = readDown(dir)
   if (down?.block) await closeTab(down.block).catch(() => false)
   clearDown(dir)
   // A move to a new version that failed is tried again by the new runner.
   if (readUpdate(dir)?.phase === "failed") clearUpdate(dir)
-  clearStart(dir) // a restart starts one whatever the claim
+  clearStart(dir)
   claimStart(dir)
   await startRunner(dir)
   return pid

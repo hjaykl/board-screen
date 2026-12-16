@@ -21,7 +21,12 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { pin } from "../src/checkout"
+import {
+  checkoutAt,
+  pin,
+  pinned,
+  slots,
+} from "../src/checkout"
 import {
   alive,
   claimStart,
@@ -406,6 +411,43 @@ describe("the runner's process and its tab", () => {
     expect(shown(calls.at(-1)!)).toBe(`--autostart=false run --json -s s:2 --focus=false --cwd ${code} --label runner -- ${passed(dir)} <kept open> ${code}/bin/board-screen ${code}/src/supervise.ts`)
     expect(calls.indexOf("window close w:9 -s s:2")).toBeLessThan(calls.length - 1) // the old tab first
     expect(claimStart(dir)).toBe(false) // claimed, so no other starter opens a second
+  })
+
+  // A rollback (DEV-16822, docs/work.md): main moved back past what the runner ran. The screen, open
+  // meanwhile, looks every second and starts a runner when it finds none: never the version being
+  // rolled back from, which the link names until the old runner has stopped.
+  test("a restart after main was moved back runs main, and a starter meanwhile starts nothing (DEV-16822)", async () => {
+    const rex = fakeRex({ panes: { "block:runner": { session: "s:2", window: "w:9" } } })
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()
+    const repo = realpathSync(fresh())
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.email", "t@t")
+    git(repo, "config", "user.name", "t")
+    mkdirSync(join(repo, "src"), { recursive: true })
+    writeFileSync(join(repo, "src", "runner-main.ts"), "// v1\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "v1")
+    const v1 = git(repo, "rev-parse", "HEAD")
+    writeFileSync(join(repo, "src", "runner-main.ts"), "// v2\n")
+    git(repo, "commit", "-qam", "v2")
+    const dir = realpathSync(fresh())
+    const [a, b] = slots(dir)
+    await checkoutAt(repo, b, git(repo, "rev-parse", "HEAD"), dir, false) // it runs v2
+    pin(dir, b)
+    git(repo, "reset", "-q", "--hard", v1) // the rollback
+    const p = await holding(dir, "block:runner")
+    let done = false
+    let started = 0
+    const restart = restartRunner(dir).finally(() => (done = true))
+    while (!done) {
+      await ensureRunner(dir, async () => void started++)
+      await Bun.sleep(2)
+    }
+    expect(await restart).toBe(p.pid)
+    expect(started).toBe(0)
+    expect(pinned(dir)).toBe(a)
+    expect(git(a, "rev-parse", "HEAD")).toBe(v1)
+    expect(rex.calls().filter((c) => c.includes("run --json")).map((c) => c.split(" --label")[0]!.split("--cwd ")[1])).toEqual([a])
   })
 
   test("a restart after it gave up closes the tab that shows why, and forgets a failed move", async () => {

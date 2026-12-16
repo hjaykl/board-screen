@@ -329,11 +329,11 @@ Each is a sub-issue of DEV-16591 and lands on its own. All of them wait on this 
 | 1 | DEV-147, rewritten | Suggestions on the board: the task, `issue suggest`, accept and drop, staying dropped, the limits | DEV-15566 |
 | 2 | DEV-1095, rewritten | Next on Home: `y`, `x`, `enter` | 1 |
 | 3 | DEV-14023, rewritten | The three counted rules | 1 |
-| 4 | KEY-RUN, new | The keeper's run becomes a short run the lead can share; nothing changes | DEV-15566 |
+| 4 | DEV-16994, new | The keeper's run becomes a short run the lead can share; nothing changes | DEV-15566 |
 | 5 | DEV-14017, rewritten | The morning, on the runner's clock: the keeper's run | 4 |
 | 6 | DEV-14020, rewritten | The keeper's morning look at the backlog | 1, 5 |
 | 7 | DEV-135, rewritten | The lead: its thread, the focus note, a run on demand, from the shell | 1, 4 |
-| 8 | KEY-VIEW, new | `L`: the lead's view | 2, 7 |
+| 8 | DEV-16997, new | `L`: the lead's view | 2, 7 |
 | 9 | DEV-145, rewritten | The morning brief, and its line on Home | 5, 8 |
 | 10 | DEV-149, rewritten | Writing to the lead | 9 |
 
@@ -344,7 +344,7 @@ counted rules do, so Next is useful from step 3.
 
 - **DEV-14026** (the keeper's own fixes) stays in Backlog with the design above, for when there is
   something to fix.
-- **KEY-COUNT, new, in Backlog:** count what he accepted, two weeks after step 9.
+- **DEV-17000, new, in Backlog:** count what he accepted, two weeks after step 9.
 - **DEV-137** is canceled: DEV-12637 built it.
 - **DEV-139** (decisions promoted to the project's thread) stays in Backlog. It doesn't belong here,
   since the lead reads decisions straight from the log. It now says that a decision posted there would

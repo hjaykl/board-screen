@@ -578,12 +578,13 @@ them too.
 | a closing one merged, others that close it still open | event `✓ PR #21 merged by sam into main` saying what it waits for; `pr.merged`. **Done when the last merges** (Linear's rule), the runner's own included |
 | the last closing one merged, the issue at `review=pr` with its own PR open or merged (or the last was the runner's own) | Done as the runner's own merging is: the task, the tab, the worktree, main caught up |
 | the last closing one merged, the issue anywhere else (In Progress, Todo, Jacob's review, Backlog), or at `review=pr` while its own PR is being opened (its description written or pushed: its approved work isn't on GitHub yet) or after its own closed unmerged | it doesn't move: `pr.ask=<n>`, a Needs-you row `PR #21 merged and closes ENG-482: Done?`. **enter** on it opens the yes/no (`y` already copies an issue's key and title, so it isn't the key, as the Linear question's isn't): yes moves it to Done (what a move to Done asks first is asked), no leaves it; either way the question goes, and isn't asked again |
-| closed without merging | it drops out of its list: event `✕ PR #21 closed without merging: no longer linked`. If every PR left that closes it has merged, that finishes it, as above |
+| closed without merging | it drops out of its list: event `✕ PR #21 closed without merging: no longer linked`. If every PR left that closes it has merged, that finishes it, as above, in the same label write as the list (DEV-15918): the poll reads nothing more of an issue with no PR left to read, so a stop between two writes would leave it with neither Done nor a row |
 | one that only refers to it merged | event `◇ PR #22 merged by lee: it only referred to this`; `pr.merged`, nothing moves |
 
 The runner's own PR closed without merging stays first on `pr` (his row says so, as before), but it is
 no longer waited for: a teammate may have replaced it with a PR of their own. So once the linked ones
-that close the issue have merged, in either order, he's asked whether it's Done.
+that close the issue have merged, in either order, he's asked whether it's Done (when it closes last, in
+the same write as `pr.state=closed`).
 
 Merged means the agent's work merged only for a PR from its branch ([above](#following-the-pull-request),
 DEV-12694): its own, or `pr.branch`. A linked PR from another branch merging doesn't, so `>`, and a yes

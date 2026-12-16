@@ -298,10 +298,10 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
   await landedHook(c, repo, r) // still in the repo's landing queue (DEV-14321)
 }
 
-/** Into Done after landing (or its pull request merging, src/runner/pr-poll.ts: `set` labels it
- *  merged in the same write): what Jacob said to drop goes first, then it clears up as a move to
- *  Done does. The task completes on the next look (settle). */
-export async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[], set: Record<string, string> = {}) {
+/** Into Done after landing (or its pull request merging, or a linked one closing, src/runner/pr-poll.ts:
+ *  `set` and `unset` record that in the same write): what Jacob said to drop goes first, then it clears
+ *  up as a move to Done does. The task completes on the next look (settle). */
+export async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[], set: Record<string, string> = {}, unset: readonly Label[] = []) {
   if (drop.length) {
     try {
       await persist(() => c.store.dropNeeds(issue.id), c.deps.waits)
@@ -323,6 +323,7 @@ export async function toDone(c: Ctx, issue: Issue, repo: string, drop: string[],
     ...APPROVED_LABELS,
     ...MERGE_RETRY_LABELS,
     ...WAITING_LABELS,
+    ...unset,
   ])
   await clearUp(c, issue, repo)
 }

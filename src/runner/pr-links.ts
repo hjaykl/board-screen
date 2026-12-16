@@ -46,6 +46,7 @@ import type { Ctx } from "./context"
 import { toDone } from "./landing"
 import {
   BRANCH,
+  type Label,
   LINEAR,
   PR,
   PR_ASK,
@@ -198,7 +199,9 @@ export async function refMerged(c: Ctx, issue: Issue, pr: Pr) {
 }
 
 /** A linked PR (not the runner's own) closed without merging: it drops out of its list. If the PRs
- *  left that close the issue have all merged, that is the last merge: Done or his, as closingMerged. */
+ *  left that close the issue have all merged, that is the last merge: Done or his, as closingMerged,
+ *  in the same write as the list (DEV-15918), so a stop or a failed write between them can't leave it
+ *  with no PR to read and no row. */
 export async function unlink(c: Ctx, issue: Issue, folder: string, pr: Pr, how: Link) {
   const p = prsOf(c, issue.id)
   const o = { number: pr.number, url: pr.url, by: null, how, via: c.store.labelOf(issue.id, LINEAR) ?? "its branch" }
@@ -206,33 +209,31 @@ export async function unlink(c: Ctx, issue: Issue, folder: string, pr: Pr, how: 
   const left = (how === "close" ? p.closing : p.refs).filter((n) => n !== pr.number)
   const label = how === "close" ? PR : PR_REF
   const value = prListLabel(left)
-  const branchOff = c.store.labelOf(issue.id, PR_BRANCH) === String(pr.number) ? [PR_BRANCH] : []
-  await c.label(issue.id, value ? { [label]: value } : {}, [...(value ? [] : [label]), ...branchOff])
-  c.log(`${issue.key}: PR #${pr.number} closed without merging, no longer linked`)
-  if (how === "close") await finishedNow(c, issue, folder)
-}
-
-/** After a PR that closes the issue closed without merging (a linked one dropping out, or its own):
- *  if what's left has merged, that was the last merge. Done when its own merged or it's its PR's,
- *  else he's asked, about the last of them to merge. Nothing when none merged. */
-export async function finishedNow(c: Ctx, issue: Issue, folder: string) {
-  const fresh = c.store.find(issue.id)
-  if (!fresh) return
-  const p = prsOf(c, issue.id)
-  const merged = p.closing.filter((n) => p.merged.includes(n))
-  if (!merged.length || pending(p).length || c.store.labelOf(issue.id, PR_ASK) !== null) return
-  if ((p.own !== null && p.ownState === "merged") || atPr(c, fresh)) await doneNow(c, fresh, folder)
-  else await c.label(issue.id, asked(merged.at(-1)!))
-}
-
-/** Done now that the last PR that closes it has merged (one closed without merging was all it waited
- *  for): the merge's event is in its thread already. */
-async function doneNow(c: Ctx, issue: Issue, folder: string) {
+  const set: Record<string, string> = value ? { [label]: value } : {}
+  const unset = [...(value ? [] : [label]), ...(c.store.labelOf(issue.id, PR_BRANCH) === String(pr.number) ? [PR_BRANCH] : [])]
+  const then = how === "close" ? lastMerge(c, issue.id, { ...p, closing: left }, atPr(c, issue)) : null
+  if (then !== "done") {
+    await c.label(issue.id, { ...set, ...then }, unset)
+    return c.log(`${issue.key}: PR #${pr.number} closed without merging, no longer linked`)
+  }
+  // Done now that the last PR that closes it has merged (this one was all it waited for): the merge's
+  // event is in its thread already.
   c.merging.add(issue.id)
   try {
-    await toDone(c, issue, folder, [])
+    await toDone(c, issue, folder, [], set, unset)
   } finally {
     c.merging.delete(issue.id)
   }
-  c.log(`${issue.key}: every PR that closes it has merged: Done`)
+  c.log(`${issue.key}: PR #${pr.number} closed without merging, no longer linked; every PR that closes it has merged: Done`)
+}
+
+/** What's left once a PR that closes the issue closed without merging (a linked one dropping out, or
+ *  its own), with `p` its PRs as the write that records the close leaves them and `itsPrs` whether the
+ *  issue is its PR's then: when what's left has merged, that was the last merge. Done when its own
+ *  merged or it's its PR's, else his question, about the last of them to merge (labels for that
+ *  write). Nothing when none merged, one is still open, or he was asked already. */
+export function lastMerge(c: Ctx, id: string, p: Prs, itsPrs: boolean): "done" | Record<string, string> | null {
+  const merged = p.closing.filter((n) => p.merged.includes(n))
+  if (!merged.length || pending(p).length || c.store.labelOf(id, PR_ASK) !== null) return null
+  return (p.own !== null && p.ownState === "merged") || itsPrs ? "done" : asked(merged.at(-1)!)
 }

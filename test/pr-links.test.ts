@@ -383,3 +383,62 @@ test("the hand-off's rebase isn't turned off by a linked PR naming its key, only
   expect(await runs({ pr: "24", "pr.branch": "24" })).toBeNull()
   expect(await runs({ pr: "14", "pr.state": "ready" })).toBeNull()
 }, GIT_TIMEOUT)
+
+test("a close and the Done it finishes are one write: refused, the next look does both (DEV-15918)", async () => {
+  const b = board({ status: "review", review: "pr", pr: "14", "pr.state": "ready", "pr.head": "abc" })
+  b.gh.set(14, { headRefName: BRANCH })
+  b.gh.set(21, { title: "ENG-482 Another way" })
+  await b.look()
+  b.gh.set(14, { headRefName: BRANCH, state: "MERGED", mergedBy: { login: "sam" } })
+  await b.look(PR_POLL.every + 1)
+  expect(b.labels()).toMatchObject({ pr: "14,21", "pr.state": "merged", status: "review" })
+
+  // #21 closes and the board takes no label: nothing is half written, and #21 is still read.
+  b.gh.set(21, { title: "ENG-482 Another way", state: "CLOSED" })
+  b.store.board.refuse("label", "not now")
+  await b.look(PR_POLL.every + 1)
+  expect(b.labels()).toMatchObject({ pr: "14,21", status: "review" })
+  b.store.board.refuse("label", null)
+  const before = b.store.board.wrote("label").filter((w) => w.id === "9").length
+  await b.look(PR_POLL.every + 1)
+  expect(b.labels()).toMatchObject({ pr: "14", status: "done" })
+  const writes = b.store.board.wrote("label").filter((w) => w.id === "9").slice(before)
+  expect(writes[0]).toMatchObject({ set: { pr: "14", status: "done" } })
+}, GIT_TIMEOUT)
+
+test("a linked PR's close and the Done? it leaves are one write, and its own PR's close and Done? too (DEV-15918)", async () => {
+  // Not its PR's: #21 merged, #22 closes.
+  const b = board()
+  b.gh.set(21, { title: "ENG-482 Add a retry" })
+  b.gh.set(22, { body: "Fixes ENG-482" })
+  await b.look()
+  b.gh.set(21, { title: "ENG-482 Add a retry", state: "MERGED", mergedBy: { login: "sam" } })
+  await b.look(PR_POLL.every + 1)
+  expect(b.labels()).toMatchObject({ pr: "21,22", "pr.merged": "21" })
+  expect(b.labels()["pr.ask"]).toBeUndefined()
+  b.gh.set(22, { body: "Fixes ENG-482", state: "CLOSED" })
+  b.store.board.refuse("label", "not now")
+  await b.look(PR_POLL.every + 1)
+  expect(b.labels()).toMatchObject({ pr: "21,22" })
+  b.store.board.refuse("label", null)
+  const before = b.store.board.wrote("label").filter((w) => w.id === "9").length
+  await b.look(PR_POLL.every + 1)
+  expect(b.store.board.wrote("label").filter((w) => w.id === "9").slice(before)[0]).toMatchObject({ set: { pr: "21", "pr.ask": "21" } })
+  expect(needsYou(b.store.issues()).map((r) => r.msg)).toEqual(["PR #21 merged and closes ENG-482: Done?"])
+
+  // Its own: #21 merged first, then its own #14 closes.
+  const c = board({ status: "review", review: "pr", pr: "14", "pr.state": "ready", "pr.head": "abc" })
+  c.gh.set(14, { headRefName: BRANCH })
+  c.gh.set(21, { title: "ENG-482 Another way" })
+  await c.look()
+  c.gh.set(21, { title: "ENG-482 Another way", state: "MERGED", mergedBy: { login: "sam" } })
+  await c.look(PR_POLL.every + 1)
+  c.gh.set(14, { headRefName: BRANCH, state: "CLOSED" })
+  c.store.board.refuse("label", "not now")
+  await c.look(PR_POLL.every + 1)
+  expect(c.labels()).toMatchObject({ "pr.state": "ready" })
+  c.store.board.refuse("label", null)
+  const was = c.store.board.wrote("label").filter((w) => w.id === "9").length
+  await c.look(PR_POLL.every + 1)
+  expect(c.store.board.wrote("label").filter((w) => w.id === "9").slice(was)[0]).toMatchObject({ set: { "pr.state": "closed", "pr.ask": "21" } })
+}, GIT_TIMEOUT)

@@ -50,7 +50,7 @@ import {
   closingMerged,
   findable,
   findPrs,
-  finishedNow,
+  lastMerge,
   prsOf,
   refMerged,
   toRead,
@@ -58,6 +58,7 @@ import {
 } from "./pr-links"
 import { watchOpen } from "./pr-fix"
 import {
+  PR_ASK,
   PR_AT,
   PR_BY,
   PR_STATE,
@@ -203,10 +204,13 @@ async function ownMoved(c: Ctx, issue: Issue, folder: string, pr: Pr, had: strin
   const unwho = by ? [] : [PR_BY]
   if (change.move === null) return c.label(id, { [PR_STATE]: change.to, [PR_AT]: at }, unwho)
   if (change.move === "merged") return closingMerged(c, issue, folder, pr, change.key)
+  // Closed while the linked PRs that close it have merged (a teammate's replaced it): Done? is his, in
+  // the same write as pr.state (DEV-15918), since the poll reads nothing more of it after that. Never
+  // Done by itself: its own closed unmerged isn't its PR's.
+  const then = change.move === "closed" ? lastMerge(c, id, { ...prsOf(c, id), ownState: "closed" }, false) : null
+  const ask = then && then !== "done" ? then : {}
   // The event first, keyed: a runner stopped before the label says it again harmlessly, then labels.
   await c.reply(id, prMovedText(change.move, { number: pr.number, url: pr.url, by: change.by, draft: pr.draft }), prLabels(change.move, pr.number, pr.url, change.by), change.key)
-  await c.label(id, { [PR_STATE]: change.to, [PR_AT]: at, ...who }, unwho)
-  c.log(`${issue.key}'s PR #${pr.number}: ${change.move}${change.by ? ` by ${change.by}` : ""}`)
-  // Closed while the linked PRs that close it have merged (a teammate's replaced it): Done? is his.
-  if (change.move === "closed") await finishedNow(c, issue, folder)
+  await c.label(id, { [PR_STATE]: change.to, [PR_AT]: at, ...who, ...ask }, unwho)
+  c.log(`${issue.key}'s PR #${pr.number}: ${change.move}${change.by ? ` by ${change.by}` : ""}${PR_ASK in ask ? ": Done? is yours" : ""}`)
 }

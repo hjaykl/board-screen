@@ -34,10 +34,10 @@ each one.
 ### 1. The dotfiles
 
 The laptop probably has them already (the `dotfiles` skill says they run there). Then bring them up to
-date and run the install again, which is safe to repeat:
+date and run the install again, which is safe to repeat. First `git -C ~/.dotfiles status --short`
+should print nothing: commit or put aside what it lists. Then:
 
 ```sh
-git -C ~/.dotfiles status --short      # should print nothing; commit or put aside what it lists first
 git -C ~/.dotfiles pull
 ~/.dotfiles/install.sh
 ```
@@ -93,8 +93,10 @@ the keychain and have Claude Code read it from there, in `~/.claude/settings.jso
 only, never in the dotfiles):
 
 ```sh
-security add-generic-password -s anthropic-work -a work -w     # asks for the key; not in history
+security add-generic-password -s anthropic-work -a work -w
 ```
+
+It asks for the key, so the key isn't in the shell's history.
 
 ```json
 "apiKeyHelper": "security find-generic-password -s anthropic-work -w"
@@ -139,30 +141,32 @@ authorized: run `gh auth refresh -h github.com` and authorize the org on that pa
 ```sh
 git clone https://github.com/hjaykl/board-screen ~/Dev/board-screen
 cd ~/Dev/board-screen
-git reset --hard v1.0.0          # main at the release, not at whatever main holds today
-git branch --unset-upstream      # so a `git pull` here does nothing
+git reset --hard v1.0.0
+git branch --unset-upstream
 bin/board-setup
 ```
 
-The laptop runs the version on its local `main`, and moves only when you move `main`: run these two
-lines before `board-setup`, which starts the first runner at `main`
+The laptop runs the version on its local `main`, and moves only when you move `main`. The `reset`
+puts `main` at the release, not at whatever `main` holds today, and taking away its upstream makes a
+`git pull` there do nothing. Both come before `board-setup`, which starts the first runner at `main`
 ([The version it runs](#the-version-it-runs)).
 
 If `~/Dev/board-screen` is there already (a clone from before, at another commit), bring it to v1.0.0
-instead of cloning again:
+instead of cloning again. First `git -C ~/Dev/board-screen status --short` should print nothing: the
+reset below throws away what it lists. Then fetch the tags (a clone from before the tag hasn't got
+it), and the rest as above:
 
 ```sh
 cd ~/Dev/board-screen
-git status --short               # should print nothing
 git switch main
-git fetch --tags origin          # a clone from before the tag hasn't got it
+git fetch --tags origin
 git reset --hard v1.0.0
 git branch --unset-upstream
 npm ci
-bin/issue runner restart         # only if a runner runs here already
 ```
 
-then `bin/board-setup` if it hasn't been run on this laptop. A runner on a later commit than v1.0.0
+If a runner runs here already, `bin/issue runner restart`; then `bin/board-setup` if it hasn't been
+run on this laptop. A runner on a later commit than v1.0.0
 moves back to it at the restart, which says `main no longer has the commit the runner ran, so it
 runs main (…) now`; one on an earlier commit moves forward to it by itself within a minute. Either
 way, the check below says when it's there.
@@ -293,8 +297,10 @@ As [setup.md](setup.md#linear) says: a personal key with **Read** only, for only
 teams, in the keychain:
 
 ```sh
-security add-generic-password -s board-screen-linear -a <workspace> -w    # asks for the key
+security add-generic-password -s board-screen-linear -a <workspace> -w
 ```
+
+It asks for the key.
 
 **It worked when** `security find-generic-password -s board-screen-linear >/dev/null && echo stored`
 prints `stored`. Don't use `-w` to check: it prints the key.
@@ -729,15 +735,21 @@ say `dotfiles lack …`). A version's entry says when it needs a newer dotfiles.
 
 ### Updating to a newer tag
 
-At a quiet moment: no issue landing, being reviewed or starting. Here v1.0.0 to v1.1.0:
+At a quiet moment: no issue landing, being reviewed or starting. Here v1.0.0 to v1.1.0. First
+`git -C ~/Dev/board-screen status --short` should print nothing. Fetch the tags and read the new
+version's entry, its **Updating** and **Rolling back** above all:
 
 ```sh
 cd ~/Dev/board-screen
-git status --short                                  # should print nothing
 git fetch --tags origin
-git show v1.1.0:CHANGELOG.md | less                 # read its entry: Updating, Rolling back
+git show v1.1.0:CHANGELOG.md | less
+```
+
+Then back up the board, move `main` to the tag, and install the packages if they changed:
+
+```sh
 bin/board-server backup ~/board-backups/before-v1.1.0
-git merge --ff-only v1.1.0                          # main moves to the tag
+git merge --ff-only v1.1.0
 git diff --quiet v1.0.0 v1.1.0 -- package.json package-lock.json || npm ci
 ```
 
@@ -770,11 +782,12 @@ If the move failed, or the new version misbehaves, roll back.
 
 To the previous tag, here from v1.1.0 to v1.0.0. Read v1.1.0's **Rolling back** first: it says what
 v1.1.0 leaves that v1.0.0 wouldn't understand, and what to do about it before the old version starts.
+`git -C ~/Dev/board-screen status --short` should print nothing: the reset throws away what it lists.
+Then `main` goes back to the previous tag, and the runner with it:
 
 ```sh
 cd ~/Dev/board-screen
-git status --short                                  # should print nothing
-git reset --hard v1.0.0                             # main back at the previous tag
+git reset --hard v1.0.0
 git diff --quiet v1.0.0 v1.1.0 -- package.json package-lock.json || npm ci
 bin/issue runner restart
 ```

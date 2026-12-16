@@ -14,7 +14,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  statSync,
   writeFileSync,
 } from "node:fs"
 import {
@@ -22,6 +21,7 @@ import {
   tmpdir,
 } from "node:os"
 import { join } from "node:path"
+import { lastEntryAt } from "./last-entry"
 
 const HERE = new URL("..", import.meta.url).pathname
 const HOME = homedir()
@@ -230,15 +230,12 @@ export function sessionFile(row: AgentRow): string | null {
   return null
 }
 
-/** When its transcript was last written (ms), null when it can't be found: an agent that writes it
- *  is making progress, however long its turn (DEV-15691, src/stuck.ts). */
+/** When its transcript last had an entry written (ms), null when it can't be found or says no time:
+ *  an agent that writes it is making progress, however long its turn (DEV-15691, src/stuck.ts). The
+ *  last entry's own time, not the file's (src/last-entry.ts says why). */
 export function transcriptAt(row: AgentRow): number | null {
   const f = sessionFile(row)
-  try {
-    return f ? statSync(f).mtimeMs : null
-  } catch {
-    return null
-  }
+  return f ? lastEntryAt(f) : null
 }
 
 const short = (s: string, n = 70) => (s.length > n ? s.slice(0, n - 1) + "…" : s)

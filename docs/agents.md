@@ -341,8 +341,10 @@ A long turn isn't stuck while it is still getting somewhere (DEV-15691): a big r
 that runs the tests twice a commit, passes an hour as a matter of course. Past the limit the runner
 asks for progress: its transcript written (the Claude or pi session in its `resume` label), or a
 test run for its branch queued or running in a test slot ([config.md](config.md#test-slots)), whose
-label is the branch. The slots cover a long test run, during which the transcript is still. Both
-are a file's time or a small folder read; a new commit isn't asked for, since it costs a git process
+label is the branch. The slots cover a long test run, during which the transcript is still. The
+transcript's time is its last entry's own `timestamp`, not the file's: something touches an open
+Claude session's file about once an hour without writing to it, which cleared a hung agent's mark.
+Both are a read of a file's end or of a small folder; a new commit isn't asked for, since it costs a git process
 an issue a look and making one writes the transcript anyway. A `working` mark clears once progress
 shows again.
 

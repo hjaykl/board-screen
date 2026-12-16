@@ -2,8 +2,9 @@
 // whether each issue's agent has stopped making progress (src/stuck.ts has the rule) and keeps the
 // reason on the issue (labels stuck, stuck.at, stuck.msg); it clears when the agent moves on.
 // For a long turn it gathers whether the agent is still making progress (DEV-15691): when its
-// transcript was last written, and whether a test run for its branch is queued or running. Both are
-// a stat or a small folder read. A new commit isn't asked for: it would cost a git process an issue
+// transcript's last entry was written (its own timestamp, not the file's time: src/last-entry.ts),
+// and whether a test run for its branch is queued or running. Both are a read of a file's end or of
+// a small folder. A new commit isn't asked for: it would cost a git process an issue
 // a look, and making one writes the transcript anyway.
 
 import {

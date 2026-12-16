@@ -179,15 +179,17 @@ Jacob says yes now, and the runner starts it at the right time.
   that every part is already done and ends it as accepted. So it does when Jacob made the change with his
   own key. `new` and `todo` carry the suggestion's ID as their key, so they are made once.
 - **`x` drops it, every part of it.** A part counts as dropped wherever it turns up next, alone or with
-  others, so a dropped one can't come back inside a bundle. The runner tells the agent "Jacob dropped
-  this on 17 Dec". The key is made from the parts, sorted, so the same one is never filed twice.
+  others, so a dropped one can't come back inside a bundle. The runner tells the agent "Jacob dropped this
+  on 17 Dec". The key is a hash of the parts, sorted (the board takes 200 characters at most), so the same
+  one is never filed twice.
 - **How long a drop holds:** for good, except `assign` and `move` to Todo, where it holds for 7 days. "Not
-  this one now" isn't "never".
+  this one now" isn't "never". Those two count as one thing, starting that issue, whatever the profile:
+  "assign opus" dropped today doesn't come back tomorrow as "assign claude".
 - **One limit.** A `new` or `todo` has no issue to key on, so a reworded one could come back. The brief
   lists what he dropped lately and says not to ask again in other words. That part is trust.
-- **It goes by itself when it stops being true.** On each look the runner checks each open suggestion
-  with the rule that let it in: still in Backlog, still waits on that issue. One with a
-  part refused and nothing left that may be done is withdrawn, which isn't a drop: it may come back if it is true again.
+- **It goes by itself when it stops being true.** On each look the runner checks each open suggestion with
+  the rule that let it in: still in Backlog, still waits on that issue. One with a part refused and nothing
+  left that may be done is withdrawn, which isn't a drop: it may come back if it is true again.
 
 ### Where it shows: Next
 
@@ -224,7 +226,8 @@ j/k move · y do it · x drop · enter open · ? keys
 ### Where things stand
 
 **Next is never blank.** With no suggestions it has one dim line, the first of these that is true. They
-are counted by the screen from what the board already holds, with no agent's turn and nothing filed:
+are worked out from what the board already holds, with no agent's turn and nothing filed. The rule is a
+module the screen and the runner share, since the lead's brief has the same line:
 
 | When | The line |
 | --- | --- |
@@ -272,7 +275,12 @@ The runner files these itself, on its look, as `by=runner`:
    All that are ready at one look are one suggestion, so they don't fill Next.
 2. **Waits on a canceled issue.** One for each, as it is a Needs-you row. `y` drops that need. In Backlog
    it can wait, so only Todo and later.
-3. **A parent whose sub-issues are all done but is open itself.** `y` moves it to Done.
+3. **A parent whose sub-issues are all done but is open itself.** `y` moves it to Done. Not one whose own
+   branch has commits that aren't on main: it still has to land.
+
+Rule 3 doesn't settle DEV-12184, which asks Jacob whether a parent gets a branch of its own and lands, or
+the runner moves it to Done by itself. It helps until he has chosen: with the second, the runner does it
+and the rule goes; with the first, it is only for a parent whose branch has landed.
 
 Not counted again, because Home has them: reviews, questions, stuck agents, pull requests, and how long
 each has waited.
@@ -355,12 +363,15 @@ Needs you, until he opens the lead's view or the day ends: `Lead  Start the mach
 
 1. At `morning` (config, default `08:00`, local time), or the first look after it, each project's keeper
    that has something new runs.
-2. When they are done, or 20 minutes later, the lead runs, so it reads fresh updates.
+2. When every one of those has ended or been skipped, or 20 minutes after step 1 began, the lead runs, so
+   it reads fresh updates. The 20 minutes count from that first look, not from 08:00, so a machine that
+   wakes at 09:30 still lets the keepers go first. When it began is a label (`morning.at`).
 
 - **Missed** because the machine slept or the runner was down: it runs at the first look after, the same
   day. A day that passed entirely is skipped, never made up.
 - **Once a day:** the day is a label (`keeper.day`, `lead.day`), written before the run starts, so a
-  restart doesn't run it twice.
+  restart doesn't run it twice. A project that is skipped gets its `keeper.day` too, so the lead can tell
+  skipped from not yet.
 - **A quiet day:** if nothing changed since the lead's last answer, it doesn't run. So weekends need no
   rule of their own.
 - `"morning": false` turns it off.
@@ -396,13 +407,14 @@ Each is a sub-issue of DEV-16591 and lands on its own. The first two to start, 1
 | 4 | DEV-16994, new | The keeper's run becomes a short run the lead can share; nothing changes | DEV-16822 |
 | 5 | DEV-14017, rewritten | The morning, on the runner's clock: the keeper's run | 4 |
 | 6 | DEV-14020, rewritten | The keeper's morning look at the backlog | 1, 5 |
-| 7 | DEV-135, rewritten | The lead: its thread, the focus note, a run on demand, from the shell | 1, 4 |
-| 8 | DEV-16997, new | `L`: the lead's view | 2, 7 |
+| 7 | DEV-135, rewritten | The lead: its thread, the focus note, a run on demand, from the shell | 2, 4 |
+| 8 | DEV-16997, new | `L`: the lead's view | 7 |
 | 9 | DEV-145, rewritten | The morning brief, and its line on Home | 5, 8 |
 | 10 | DEV-149, rewritten | Writing to the lead | 9 |
 
-1 and 4 can run side by side, then 2, 3 and 5. From step 2 Next says where things stand, and from step 3
-it has the runner's suggestions.
+1 and 4 can run side by side, then 2, 3 and 5. The lead (7) comes after Next (2): its brief has what Next
+shows, and its test is whether it says something Next doesn't. From step 2 Next says where things stand,
+and from step 3 it has the runner's suggestions.
 
 **Outside DEV-16591**, so it can finish:
 
@@ -410,6 +422,11 @@ it has the runner's suggestions.
   something to fix.
 - **DEV-17000, new, in Backlog:** count what he accepted, two weeks after step 9.
 - **DEV-137** is canceled: DEV-12637 built it.
+- **DEV-166** is canceled: its canceled-blocker row is counted rule 2 (DEV-14023), drawn by DEV-1095, and
+  its "DEV-15 is ready" line isn't needed, since an assigned issue starts by itself and rule 1 covers the
+  rest.
+- **DEV-12184** (a parent's own branch and landing) stays in Backlog, for Jacob to choose. Its text now
+  says what rule 3 does meanwhile.
 - **DEV-139** (decisions promoted to the project's thread) stays in Backlog. It doesn't belong here,
   since the lead reads decisions straight from the log. It now says that a decision posted there would
   take the update's place on Home.

@@ -401,8 +401,11 @@ test("a runner restarted mid-turn posts the view when the turn ends, once; one s
   expect(again.feedbackEvents()).toHaveLength(1)
   expect(again.labels["pr.feedback"]).toBeDefined()
 
-  // Stopped after labelling, before the message arrived (no pr.view.sent): asked again.
-  const lost = board({ extra: { "pr.view": iso(Date.now() - 5000), "pr.view.upto": `;${seenAt(200)}`, "turn.at": iso(Date.now() - 5000) } })
+  // Stopped after labelling, before the message arrived (no pr.view.sent): asked again. pr.view is its
+  // turn's turn.at, one time for both as ask() writes them (DEV-16540: two clock reads a millisecond
+  // apart made a turn that wasn't the view's, which the drop left open, so it was never asked again).
+  const asked = iso(Date.now() - 5000)
+  const lost = board({ extra: { "pr.view": asked, "pr.view.upto": `;${seenAt(200)}`, "turn.at": asked } })
   lost.gh.fb = gh.fb
   await lost.look()
   await lost.look()

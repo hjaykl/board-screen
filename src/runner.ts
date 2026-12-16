@@ -77,7 +77,10 @@ import {
   settle,
 } from "./runner/done"
 import { needsLanded } from "./runner/needs"
-import { markReady } from "./runner/pr-ready"
+import {
+  markReady,
+  readyAgain,
+} from "./runner/pr-ready"
 import {
   approve,
   unstick,
@@ -192,6 +195,7 @@ export class Runner {
       c.posting.size, // replies being posted
       c.prAsking.size, // workers being asked for a pull request's description
       c.prPolls.size, // reads of GitHub's pull requests
+      c.prReadies.size, // draft pull requests being marked ready
       c.reviewStarts.size, // reviewers starting
       c.sends.size, // messages being delivered
       c.starts.size, // agents starting
@@ -306,6 +310,7 @@ export class Runner {
     await this.step("export the log", () => exportLog(this.c, now))
     await this.step("check gh for pull requests", () => checkGitHub(this.c, now))
     await this.step("follow the pull requests", () => pollPrs(this.c, now))
+    await this.step("mark pull requests ready", () => readyAgain(this.c))
     await this.step("look in Linear", () => lookInLinear(this.c, now))
   }
 
@@ -349,7 +354,7 @@ export class Runner {
     if (req.kind === "clearUp") return clearUp(this.c, issue, req.repo)
     if (req.kind === "review") return askedReview(this.c, issue, req.repo)
     if (req.kind === "approve") return approve(this.c, issue, req.repo, req.drop)
-    if (req.kind === "prReady") return markReady(this.c, issue)
+    if (req.kind === "prReady") return markReady(this.c, issue, req.id)
     if (req.kind === "resurrect") return resurrect(this.c, issue, req.repo)
     const block = this.c.blockOf(issue)
     if (!block || !this.c.rows.has(block)) {
@@ -362,6 +367,9 @@ export class Runner {
     if (req.kind !== "send" && req.kind !== "command") throw new Error(`no request ${(req as { kind: string }).kind}`) // a newer version's: refused, not sent as a message
     return send(this.c, issue, block, req)
   }
+
+  /** The draft pull requests being marked ready, done (for tests). */
+  readied = () => Promise.all(this.c.prReadies.values()).then(() => undefined)
 
   /** The reads of GitHub's pull requests under way, done (for tests). */
   polled = () => Promise.all(this.c.prPolls.values()).then(() => undefined)

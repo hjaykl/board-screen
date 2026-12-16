@@ -6,6 +6,7 @@
 
 import {
   type Issue,
+  prDraft,
   splitText,
 } from "../model"
 import {
@@ -72,6 +73,7 @@ import {
   MERGE_AGAIN,
   MERGE_RETRY_LABELS,
   PARENT,
+  PR_HEAD,
   PR_OPENING,
   PR_TEXT,
   PROJECT,
@@ -194,7 +196,7 @@ async function log(c: Ctx, req: Extract<Request, { kind: "log" }>): Promise<stri
  *  posted once however often the request is tried, and once a turn for the same text) and the issue
  *  moves to In Review. Handed off again while in Jacob's review with nothing changed since the
  *  reviewer read it (agents run it again after answering a question, DEV-10407), the summary is all:
- *  it stays his. A pass of the project's tests the board saw on its code as it is now goes on the
+ *  it stays his; so at his draft pull request, which stays his draft (DEV-12700). A pass of the project's tests the board saw on its code as it is now goes on the
  *  issue (tests.passed, src/runner/evidence.ts). First its branch is rebased onto its base
  *  (DEV-15260, src/runner/handoff.ts): one that conflicts is refused, back to the worker with the
  *  files, no review started and nothing posted but a note for Jacob; so is one with a rebase or
@@ -203,7 +205,10 @@ async function log(c: Ctx, req: Extract<Request, { kind: "log" }>): Promise<stri
  *  would hand off again. */
 async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<string> {
   const issue = agentIssue(c, req)
-  const his = issue.status === "review" && c.store.labelOf(issue.id, REVIEW) === "you" && c.store.labelOf(issue.id, REVIEW_FIX) === null
+  // His draft pull request is his review too (DEV-12700): a question there is answered and handed
+  // off again the same way, and it stays his draft.
+  const draft = prDraft(issue)
+  const his = draft || (issue.status === "review" && c.store.labelOf(issue.id, REVIEW) === "you" && c.store.labelOf(issue.id, REVIEW_FIX) === null)
   if (issue.status === "done") throw new Error(`${issue.key} is already done: work that needs another landing goes on a follow-up issue (\`issue follow-up "what's left"\`), handed off from there`)
   if (issue.status === "canceled") throw new Error(`${issue.key} is already canceled`)
   // Its turn of writing its pull request's description (DEV-12682): approved and reviewed already, so
@@ -233,8 +238,9 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
       ...rebasedLabels(rebased),
     }, `ready:${req.id}`)
   if (same) {
-    c.log(`${issue.key} was handed off again with nothing new since its review: it stays in your review`)
-    return "nothing changed since its review, so it stays in Jacob's review, with your summary on its thread"
+    const where = draft ? "his draft pull request" : "Jacob's review"
+    c.log(`${issue.key} was handed off again with nothing new since its review: it stays ${draft ? "your draft pull request" : "in your review"}`)
+    return `nothing changed since its review, so it stays ${draft ? where : `in ${where}`}, with your summary on its thread`
   }
   // A real hand-off after a description's turn Jacob's message cut short: that opening is over, so
   // a later approval asks for the description afresh rather than taking itself for the same one.
@@ -311,13 +317,17 @@ async function toItsReview(c: Ctx, issue: Issue, text: string, id: string) {
   }
 }
 
-/** Whether the issue's branch is as its last reviewer read it (label review.head): the same
- *  commit, and nothing uncommitted then or now. Not when it can't be told. */
+/** Whether the issue's branch is as its last reviewer read it (label review.head), or, at his draft
+ *  pull request, as the runner pushed it (pr.head, DEV-12700): the same commit, and nothing
+ *  uncommitted then or now. Not when it can't be told. */
 async function reviewedAlready(c: Ctx, issue: Issue): Promise<boolean> {
-  const read = c.store.labelOf(issue.id, REVIEW_HEAD)
   const branch = c.store.labelOf(issue.id, BRANCH)
-  if (!read || read.endsWith("+dirty") || !branch) return false
-  return (await worktrees.tip(c.repoOf(issue), branch).catch(() => null)) === read
+  // What was read: the reviewer's commit, or, at a draft PR, what was pushed to it too (pr.head:
+  // opening it rebased the branch onto origin's main, so its tip is no longer the reviewed one).
+  const read = [c.store.labelOf(issue.id, REVIEW_HEAD), prDraft(issue) ? c.store.labelOf(issue.id, PR_HEAD) : null].filter((h): h is string => !!h && !h.endsWith("+dirty"))
+  if (!read.length || !branch) return false
+  const tip = await worktrees.tip(c.repoOf(issue), branch).catch(() => null)
+  return tip !== null && read.includes(tip)
 }
 
 /** A Done issue's agent (resurrected by Jacob writing to it) has work that needs another landing

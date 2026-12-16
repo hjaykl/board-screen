@@ -114,6 +114,9 @@ export const PR_BY = "pr.by" as const
 /** The commit it is about to push, written just before the push and gone with pr.head's write after
  *  it: a runner stopped between them knows that commit on origin as its own push. */
 export const PR_PUSH = "pr.push" as const
+/** Jacob's `a` on its draft PR (DEV-12700), its request's id, from before gh pr ready runs until gh
+ *  has answered: a restarted runner finds it and runs it again. */
+export const PR_READY = "pr.ready" as const
 /** The description's turn (its PR_TEXT) whose message has reached the worker: until then the
  *  message is only in the runner's memory, so a restarted runner gives the issue back (unstick). */
 export const PR_SENT = "pr.sent" as const

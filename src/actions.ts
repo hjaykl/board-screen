@@ -231,7 +231,7 @@ export class Actions {
    *  PR's own event, naming who, is the record. False, with the screen saying why, when it isn't one. */
   markReady(issue: Issue): boolean {
     if (!prDraft(issue)) return (this.watcher.say(`${issue.key} has no draft pull request to mark ready`), false)
-    enqueue({ kind: "prReady", issue: issue.id })
+    enqueue({ kind: "prReady", issue: issue.id, id: crypto.randomUUID() })
     return true
   }
 

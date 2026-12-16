@@ -280,6 +280,9 @@ export class Ctx {
   prFast = new Map<string, number>()
   prDown = new Map<string, string>()
   prLast = new Map<string, Pr>()
+  // Draft PRs being marked ready (src/runner/pr-ready.ts, DEV-12700), by issue: gh pr ready under way.
+  // What it must not lose is on the board (pr.ready), so a restart does it again.
+  prReadies = new Map<string, Promise<void>>()
 
   constructor(
     readonly store: Store,

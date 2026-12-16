@@ -94,11 +94,11 @@ test("a draft's thread is his review: its state, and a ready for review · gx op
 
 test("a on a draft queues the runner's gh pr ready, and says so; on Home's row too", async () => {
   const thread = await frame(100, 30, ["j", "return", "a"], draft())
-  expect(pending().map((q) => q.req)).toEqual([{ kind: "prReady", issue: "4" }])
+  expect(pending().map((q) => q.req)).toMatchObject([{ kind: "prReady", issue: "4" }])
   expect(thread).toContain("marking DEV-4's PR #14 ready for review")
   for (const q of pending()) done(q)
   await frame(100, 30, ["j", "a"], draft())
-  expect(pending().map((q) => q.req)).toEqual([{ kind: "prReady", issue: "4" }])
+  expect(pending().map((q) => q.req)).toMatchObject([{ kind: "prReady", issue: "4" }])
 })
 
 test("gx opens the PR, whatever came after it; x asks for changes", async () => {

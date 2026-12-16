@@ -519,12 +519,16 @@ A draft is his review (`prDraft`, `hisReview` in `src/model.ts`), and its thread
 `a ready for review · gx open PR · gd diff · i write to ask · ? keys`:
 
 - **`a`** marks it ready: a request (`prReady`) the runner does with `gh pr ready <n>`
-  (`src/runner/pr-ready.ts`), then reads the repo at once. It posts and labels nothing itself: the
-  poll sees the PR ready and says so (`◇ PR #14 marked ready for review by hjaykl: the team's`), as
-  for one marked ready on GitHub. A failure (gh, no GitHub origin) goes in the thread and the
-  runner's tab, and the PR stays his draft. Asked again after a restart, gh finds it ready and
-  succeeds.
-- **Writing** asks the worker, as in his review (DEV-830): it stays his draft.
+  (`src/runner/pr-ready.ts`), in the background (a look doesn't wait for gh), then reads the repo at
+  once. Meanwhile the issue holds `pr.ready=<the request's id>`: a restarted runner finds it with
+  nothing on it and runs it again, and gh, finding the PR ready already, succeeds. On success it posts
+  nothing itself: the poll sees the PR ready and says so (`◇ PR #14 marked ready for review by hjaykl:
+  the team's`), as for one marked ready on GitHub. A failure (gh, no GitHub origin) goes in the
+  thread, keyed by the request so each `a` that fails says its own reason, and the runner's tab; the
+  PR stays his draft.
+- **Writing** asks the worker, as in his review (DEV-830): it stays his draft. Its answer handed off
+  again with nothing new on the branch (as the reviewer read it, or as it was pushed to the PR,
+  `pr.head`) posts the summary and changes nothing, as in his review (DEV-10407).
 - **`x`** asks for changes as in his review: back to In Progress, the PR left open. Pushing the
   fix to the same PR is DEV-12697's: until it lands, the approved fix comes back to his review
   saying so.

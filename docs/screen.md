@@ -328,20 +328,24 @@ A third tab, **PRs**, beside Board and Backlog (`[` `]`), there while a project 
 requests on (`prs=on`; the board's own project, or on all issues any): the open pull requests of
 the repos its issues work in (a project root's `repo` label too; an issue naming none works in the
 config's `cwd`), each repo found from its folder's `origin` (DEV-12729; the proposal's section 4).
-Merged and closed PRs aren't here: they are in their issue's thread.
+Merged PRs aren't here, nor closed ones but an issue's own closed while it waits on him: those
+the open PRs' query can't find, so they are read by number (`GitHub.track`). When several issues
+name one PR, its row is the issue whose own it is, then one it closes, then one that refers to it.
+Two config repos with one origin are read once, and either's issues link its PRs.
 
 Rows are grouped by who has the PR, as Home groups issues, so the first group is what needs Jacob:
 
 | Group | Holds | Its row's mark |
 | --- | --- | --- |
-| Yours | an issue's own PR (the runner's, first in its `pr` label) while a draft (his to mark ready), or while the issue waits on him (teammates' feedback with the worker's view) | `● draft`, `● feedback` |
+| Yours | an issue's own PR (the runner's: first in its `pr` label, while `pr.state` is set) while a draft (his to mark ready), closed without merging while the issue is in review (nothing moves until he says), or while the issue waits on him (teammates' feedback with the worker's view) | `● draft`, `● closed`, `● feedback` |
 | With the worker | an issue's own PR, its issue back in progress (checks failed, conflicts, feedback he sent on) | `⠹ claude` while it works, else `◇ claude`, as its card |
 | With the team | an issue's own PR once ready, and any PR an issue only links (the rest of `pr`, and `pr.ref`: a teammate's, DEV-12726) | by GitHub, below |
 | Not from the board | an open PR no issue's `pr` or `pr.ref` names (Renovate, a teammate's) | by GitHub, below |
 
 By GitHub, the first that applies: `◌ draft` (someone else's), `✕ conflicts`, `✕ checks` (a check's
 latest run failed), `✕ sam` (asked for changes), `◌ checks` (running), `✓ approved`, then who it
-waits on (`◇ sam`, `◇ sam +1`, `◇ team` with no one asked). A row is the number, the board key (`—`
+waits on (`◇ sam`, `◇ sam +1`, `◇ team` with no one asked, or only a team: a team's name needs the
+token's `read:org`, which nothing else asks of it). A row is the number, the board key (`—`
 for none: the screen is internal, so the key is fine here), the title, the mark and the PR's age, the
 newest first in each group; with several repos in view, the number names its repo (`app#14`). Below
 80 columns a row drops its age, below 60 its key. At 120 a detail pane follows the selection: the PR

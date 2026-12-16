@@ -55,6 +55,15 @@ test("who has it: back in progress is the worker's; a draft or one waiting on hi
   expect(groupOf(pr({ draft: true }), issue({ status: "progress" }))).toBe("worker") // x on the draft: the worker fixes it
   expect(groupOf(pr(), issue())).toBe("team")
   expect(groupOf(pr({ draft: true }), null)).toBe("other")
+  // Without pr.state the issue has no PR of its own: the first on `pr` is a teammate's that closes it
+  // (review 1), the team's whether the issue is in progress, waits on him, or the PR is a draft.
+  const linked = (o: Partial<Issue>) => issue({ pr: { number: 14, state: null, at: null, by: null, count: 1 }, ...o })
+  expect(groupOf(pr(), linked({ status: "progress" }))).toBe("team")
+  expect(groupOf(pr(), linked({ waitingYou: true }))).toBe("team")
+  expect(groupOf(pr({ draft: true }), linked({}))).toBe("team")
+  // Its own closed without merging, while it waits on him, is his.
+  expect(groupOf(pr({ state: "closed" }), issue({ pr: { number: 14, state: "closed", at: null, by: "sam", count: 1 } }))).toBe("yours")
+  expect(markOf("yours", pr({ state: "closed" }), issue(), false, "⠹").s).toBe("● closed")
   // A PR the issue only links (a teammate's, DEV-12726) is the team's, a draft or not, whatever the issue is at.
   expect(groupOf(pr({ number: 21, draft: true }), issue({ status: "progress" }))).toBe("team")
   expect(groupOf(pr({ number: 21 }), issue({ waitingYou: true }))).toBe("team")
@@ -123,16 +132,22 @@ test("the detail: each failure and running check by name then the passes, review
   ])
   expect(failedRuns(p)).toEqual([7]) // one run, re-run once
   expect(failedRuns(pr({ checks: [fail("ci/legacy", null)] }))).toEqual([]) // a commit status: no run to re-run
+  // Only the issue's own PR is the runner's: a linked one is credited to its author alone (review 1).
+  const by = (r: PrRow) => detailLines(r, () => "").find((l) => l.label === "By")!.s
+  expect(by(row(pr({ author: "renovate" }), issue({ pr: { number: 14, state: null, at: null, by: null, count: 1 } })))).toBe("renovate")
+  expect(by(row(pr({ number: 21, author: "sam" }), issue()))).toBe("sam")
+  expect(by(row(pr(), issue()))).toBe("jacob (the runner)")
   const none = detailLines(row(pr({ mergeable: null })), () => "")
   expect(none.map((l) => l.s)).toContain("not from the board · app")
   expect(none.map((l) => l.s)).toContain("◌ GitHub is working it out")
   expect(none.map((l) => l.s)).toContain("none asked yet")
 })
 
-test("the open PRs' read gives when each was opened and who's asked to review it, users and teams", () => {
-  const p = prOf({ number: 3, createdAt: "2026-12-15T10:00:00Z", reviewRequests: { nodes: [{ requestedReviewer: { login: "sam" } }, { requestedReviewer: { name: "Platform" } }, { requestedReviewer: null }] } })
+test("the open PRs' read gives when each was opened and who's asked to review it", () => {
+  // Users only: a team's name would need read:org (review 1), so a team asked reads as no one, ◇ team.
+  const p = prOf({ number: 3, createdAt: "2026-12-15T10:00:00Z", reviewRequests: { nodes: [{ requestedReviewer: { login: "sam" } }, { requestedReviewer: {} }, { requestedReviewer: null }] } })
   expect(p.createdAt).toBe("2026-12-15T10:00:00Z")
-  expect(p.requested).toEqual(["sam", "Platform"])
+  expect(p.requested).toEqual(["sam"])
   // A read that doesn't ask (a tracked one) has neither.
   expect("requested" in prOf({ number: 3 })).toBe(false)
 })

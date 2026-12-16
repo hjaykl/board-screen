@@ -13,8 +13,8 @@ import {
   type Issue,
 } from "../model"
 
-/** Who has a PR. Yours: a draft of the board's (his to mark ready), or teammates' feedback waiting for
- *  his go; the worker: its issue is back in progress (checks failed, conflicts, feedback he sent on);
+/** Who has a PR. Yours: a draft of the board's (his to mark ready), one closed without merging, or
+ *  teammates' feedback waiting for his go; the worker: its issue is back in progress (checks failed, conflicts, feedback he sent on);
  *  the team: ready, waiting on review; other: an open PR no issue names (Renovate, a teammate). */
 export type Group = "yours" | "worker" | "team" | "other"
 export const GROUPS: { group: Group; name: string }[] = [
@@ -44,16 +44,21 @@ export type PrRow = {
 
 export const repoKey = (r: Repo) => `${r.host}/${r.owner}/${r.name}`
 
-/** Its group. Of the issue's own PR (the runner's, the first its `pr` label lists): back in progress
- *  it is the worker's, whatever GitHub says; a draft is Jacob's (he looks at the draft before marking
- *  it ready); one waiting on him (teammates' feedback with the worker's view) is his. A PR the issue
- *  only links (a teammate's, by its Linear key or branch: DEV-12726) and the rest of its own are the
- *  team's. */
+/** Whether PR `n` is the issue's own, the runner's: the first its `pr` label lists, and only while
+ *  pr.state is set (src/runner/pr-links.ts prsOf, DEV-12726). Without pr.state the issue has none of
+ *  its own, and every number on `pr` is a teammate's PR that closes it. */
+export const ownPr = (issue: Issue | null, n: number) => !!issue?.pr?.state && issue.pr.number === n
+
+/** Its group. Of the issue's own PR: back in progress it is the worker's, whatever GitHub says; a
+ *  draft, or one closed without merging while the issue waits on him (nothing moves until he says),
+ *  is Jacob's; so is one whose issue waits on him otherwise (teammates' feedback with the worker's
+ *  view). A PR the issue only links (a teammate's, closing it or referring to it: DEV-12726) is the
+ *  team's, and so is its own once ready. */
 export function groupOf(pr: Pr, issue: Issue | null): Group {
   if (!issue) return "other"
-  if (issue.pr?.number !== pr.number) return "team"
+  if (!ownPr(issue, pr.number)) return "team"
   if (issue.status === "progress" || issue.status === "todo") return "worker"
-  if (pr.draft) return "yours"
+  if (pr.draft || pr.state === "closed") return "yours"
   if (issue.waitingYou) return "yours"
   return "team"
 }
@@ -76,7 +81,7 @@ export function githubMark(pr: Pr): PrMark {
 /** A row's one mark: `● draft` and `● feedback` are his; the worker's is its agent's, a spinner while
  *  it works (as its card); the rest go by GitHub. */
 export function markOf(group: Group, pr: Pr, issue: Issue | null, working: boolean, spin: string): PrMark {
-  if (group === "yours") return pr.draft ? { s: "● draft", tone: "you" } : { s: "● feedback", tone: "you" }
+  if (group === "yours") return pr.state === "closed" ? { s: "● closed", tone: "you" } : pr.draft ? { s: "● draft", tone: "you" } : { s: "● feedback", tone: "you" }
   if (group === "worker") return working ? { s: `${spin} ${issue?.agent ?? "agent"}`, tone: "working" } : { s: `◇ ${issue?.agent ?? "agent"}`, tone: "dim" }
   return githubMark(pr)
 }
@@ -140,12 +145,12 @@ export function detailLines(row: PrRow, status: (i: Issue) => string, now = Date
   const { pr, issue } = row
   const merge: DetailLine =
     pr.mergeable === "conflict" ? { label: "Merge", s: `✕ conflicts with ${pr.base || "its base"}`, tone: "bad" } : pr.mergeable === "clean" ? { label: "Merge", s: "clean", tone: "ok" } : { label: "Merge", s: "◌ GitHub is working it out", tone: "dim" }
-  const by = pr.author ? `${pr.author}${issue ? " (the runner)" : ""}` : "someone"
+  const by = pr.author ? `${pr.author}${ownPr(issue, pr.number) ? " (the runner)" : ""}` : "someone"
   const age = prAge(pr, now)
   const lines: DetailLine[] = [
     { s: `#${pr.number} ${pr.title}`, tone: "you" },
     issue ? { s: [issue.key, status(issue), issue.agent].filter(Boolean).join(" · "), tone: "dim" } : { s: `not from the board · ${row.name}`, tone: "dim" },
-    { s: `${pr.head} → ${pr.base || "?"}${pr.draft ? " · draft" : ""}`, tone: "dim" },
+    { s: `${pr.head} → ${pr.base || "?"}${pr.state === "closed" ? " · closed without merging" : pr.draft ? " · draft" : ""}`, tone: "dim" },
     { s: "", tone: "dim" },
     ...checkLines(pr.checks),
     ...reviewLines(pr),
@@ -160,6 +165,7 @@ export function detailLines(row: PrRow, status: (i: Issue) => string, now = Date
 /** What a key does on this row, said under its detail, a line each short enough for the pane: a marks
  *  a draft of his ready; gc re-runs failed checks, which only helps a flaky one. */
 function hintFor(row: PrRow): string[] {
+  if (row.group === "yours" && row.pr.state === "closed") return ["enter: its thread, to write to the worker,", "> Done, or cancel"]
   if (row.group === "yours" && row.pr.draft) return ["a marks it ready for review"]
   if (failedRuns(row.pr).length) return ["gc re-runs the failed checks: a re-run", "replays the old event, so it only helps", "a flaky check"]
   return []

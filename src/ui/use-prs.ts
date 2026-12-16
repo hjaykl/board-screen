@@ -28,8 +28,19 @@ import {
 import { SPIN } from "./theme"
 
 /** A repo the tab reads: its name as the config has it (or the folder's, for an issue with none), its
- *  folder, and why it can't be read when the config's entry is wrong (repoProblem). */
-export type PrSource = { folder: string; name: string; problem: string | null }
+ *  folder, why it can't be read when the config's entry is wrong (repoProblem), and the numbers of its
+ *  issues' own PRs closed without merging while the issue waits on Jacob: the open PRs' query can't
+ *  find those, so they are read by number (Yours, `● closed`: DEV-12729 review 1). */
+export type PrSource = {
+  closed: number[]
+  folder: string
+  name: string
+  problem: string | null
+}
+
+/** The issue that holds a PR, and how: 0 its own (the runner's), 1 one that closes it, 2 one it only
+ *  refers to (pr.ref). The lowest wins when several issues name one PR. */
+export type PrLink = { issue: Issue; rank: number }
 
 /** What one source's last read gave: its GitHub repo (null: its origin isn't on GitHub), its open PRs,
  *  and why the last read failed (the PRs of the read before are kept). */
@@ -45,8 +56,8 @@ export function usePrs(p: {
   every?: number
   frame: number
   github: GitHub
-  /** The issue that holds PR `n` of the repo in `folder`, if one does. */
-  link: (folder: string, n: number) => Issue | null
+  /** The issue that holds PR `n` of the repo in `folder`, and how, if one does. */
+  link: (folder: string, n: number) => PrLink | null
   open: boolean
   /** The GitHub repo of a folder's origin, null when it has none. */
   origin: (folder: string) => Promise<Repo | null>
@@ -59,7 +70,7 @@ export function usePrs(p: {
   const [sel, setSel] = useState<string | null>(null)
   const origins = useRef(new Map<string, Repo>())
   const poll = useRef<() => Promise<void>>(async () => {})
-  const key = p.sources.map((s) => `${s.name}\0${s.folder}\0${s.problem ?? ""}`).join("\n")
+  const key = p.sources.map((s) => `${s.name}\0${s.folder}\0${s.problem ?? ""}\0${s.closed.join(",")}`).join("\n")
 
   useEffect(() => {
     if (!p.open) return
@@ -74,7 +85,10 @@ export function usePrs(p: {
       }
       if (!repo) return put(s.folder, { repo: null })
       try {
-        put(s.folder, { repo, prs: await p.github.openPrs(repo) })
+        const open = await p.github.openPrs(repo)
+        const closed = s.closed.filter((n) => !open.some((x) => x.number === n))
+        const shut = closed.length ? [...(await p.github.track(repo, closed)).values()].filter((x) => x.state === "closed") : []
+        put(s.folder, { repo, prs: [...open, ...shut] })
       } catch (err) {
         const why = err instanceof GhError ? err.message : (err as Error).message
         if (live) setReads((m) => new Map(m).set(s.folder, { repo, prs: m.get(s.folder)?.prs ?? [], error: why }))
@@ -98,10 +112,10 @@ export function usePrs(p: {
     }
   }, [p.open, key])
 
-  // The rows, a repo read twice (two names for one remote) once.
+  // The rows: a repo two folders share (two names for one remote) once, its PRs from either read and
+  // each linked by the issues of every folder it's in, the best link winning.
   const spin = SPIN[p.frame % SPIN.length]!
-  const seen = new Set<string>()
-  const all: PrRow[] = []
+  const repos = new Map<string, { name: string; prs: Map<number, Pr>; repo: Repo; folders: string[] }>()
   const notes: PrNote[] = []
   for (const s of p.sources) {
     const r = reads.get(s.folder)
@@ -109,15 +123,20 @@ export function usePrs(p: {
     else if (!r) notes.push({ s: `◌ reading ${s.name}'s pull requests`, bad: false })
     else if (!r.repo) notes.push({ s: `${s.name} has no GitHub origin, so no pull requests`, bad: false })
     else if (r.error) notes.push({ s: `✕ couldn't read ${repoArg(r.repo)}: ${r.error}`, bad: true })
-    if (!r?.repo || seen.has(repoKey(r.repo))) continue
-    seen.add(repoKey(r.repo))
-    const key = repoKey(r.repo)
-    for (const pr of r.prs ?? []) {
-      const issue = p.link(s.folder, pr.number)
-      const group = groupOf(pr, issue)
-      all.push({ group, id: `${key}#${pr.number}`, issue, key, mark: markOf(group, pr, issue, !!issue && p.working(issue), spin), name: s.name, pr, repo: r.repo })
-    }
+    if (!r?.repo) continue
+    const k = repoKey(r.repo)
+    const it = repos.get(k) ?? repos.set(k, { name: s.name, prs: new Map(), repo: r.repo, folders: [] }).get(k)!
+    it.folders.push(s.folder)
+    for (const pr of r.prs ?? []) if (!it.prs.has(pr.number)) it.prs.set(pr.number, pr)
   }
+  const all: PrRow[] = []
+  for (const [key, it] of repos)
+    for (const pr of it.prs.values()) {
+      const best = it.folders.map((f) => p.link(f, pr.number)).reduce<PrLink | null>((a, b) => (b && (!a || b.rank < a.rank) ? b : a), null)
+      const issue = best?.issue ?? null
+      const group = groupOf(pr, issue)
+      all.push({ group, id: `${key}#${pr.number}`, issue, key, mark: markOf(group, pr, issue, !!issue && p.working(issue), spin), name: it.name, pr, repo: it.repo })
+    }
   const groups = grouped(all.filter(p.passes))
   const rows = groups.flatMap((g) => g.rows)
   const read = p.sources.some((s) => reads.get(s.folder)?.prs && !reads.get(s.folder)?.error)
@@ -139,6 +158,6 @@ export function usePrs(p: {
     /** Reads again now (after gc), while the tab is open. */
     refresh: () => void poll.current(),
     /** Whether several repos are in view: then a row names its repo. */
-    repos: seen.size,
+    repos: repos.size,
   }
 }

@@ -60,6 +60,8 @@ const OPEN = [
   node(11, "Fix the flaky upload test", 48 * HOUR, { latestReviews: { nodes: [{ author: { login: "lee" }, state: "APPROVED", submittedAt: ago(HOUR) }] }, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [check("test", "FAILURE", 88)] } } } }] } }),
   node(15, "Bump eslint to 9", 5 * 60e3, { author: { login: "renovate" }, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [check("test", null)] } } } }] } }),
 ]
+/** PR #16, closed without merging (read only by number: it isn't open). */
+const CLOSED = [node(16, "Drop the old importer", 6 * HOUR, { state: "CLOSED" })]
 const page = (prs: object[]) => JSON.stringify({ data: { repository: { pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: prs } } } })
 
 /** The board with pull requests on for `screen`: DEV-7's draft PR #14, DEV-8 back with its worker
@@ -82,6 +84,9 @@ function fakeGh(o: { fail?: string } = {}) {
   const run: GhRun = async (args) => {
     calls.push(args)
     if (o.fail) return { code: 1, stdout: "", stderr: o.fail }
+    const query = args.find((a) => a.startsWith("query=")) ?? ""
+    // A read by number: the issues' own PRs closed without merging.
+    if (query.includes("pullRequest(number:")) return { code: 0, stdout: JSON.stringify({ data: { repository: Object.fromEntries(CLOSED.filter((c) => query.includes(`number: ${c.number})`)).map((c) => [`p${c.number}`, c])) } }), stderr: "" }
     if (args[0] === "api" && args[1] === "graphql") return { code: 0, stdout: page(OPEN), stderr: "" }
     if (args[0] === "run" && args[1] === "rerun") return { code: 0, stdout: "", stderr: "" }
     return { code: 1, stdout: "", stderr: `no fake for gh ${args.join(" ")}` }
@@ -90,9 +95,9 @@ function fakeGh(o: { fail?: string } = {}) {
 }
 
 /** The App at `width`, over `made` and a fake gh, its keys pressed (`settle` lets gh answer). */
-async function screen(width: number, height: number, made = board(), gh = fakeGh()) {
+async function screen(width: number, height: number, made = board(), gh = fakeGh(), conf = config) {
   const opened: string[] = []
-  const s = await testRender(<App store={made.store} watcher={made.watcher} actions={made.actions} config={config} github={gh.github} origin={async () => REPO} openUrl={(u) => opened.push(u) > 0} />, { width, height })
+  const s = await testRender(<App store={made.store} watcher={made.watcher} actions={made.actions} config={conf} github={gh.github} origin={async () => REPO} openUrl={(u) => opened.push(u) > 0} />, { width, height })
   const press = async (...keys: string[]) => {
     for (const k of keys) {
       await act(async () => {
@@ -148,6 +153,59 @@ test("a PR an issue only links (pr.ref, DEV-12726) shows its key, and is the tea
   expect(out).toMatch(/With the team · 3/)
   expect(out).toMatch(/#15\s+DEV-9\s+Bump eslint to 9\s+◌ checks/)
   expect(out).not.toContain("Not from the board")
+})
+
+test("a teammate's PR that closes an issue with none of its own (no pr.state) is the team's, not the worker's or his", async () => {
+  const made = board()
+  // DEV-8 in progress and DEV-7 waiting on him, each closed by a teammate's PR: #9, and draft #14.
+  made.store.relabel("8", { "pr.state": undefined })
+  made.store.relabel("7", { "pr.state": undefined, status: "review", review: "you", waiting: "you" })
+  const s = await screen(120, 24, made)
+  const out = await s.press("b", "]", "]", "settle")
+  s.end()
+  console.log(out)
+  expect(out).not.toContain("Yours")
+  expect(out).not.toContain("With the worker")
+  expect(out).toMatch(/#14\s+DEV-7\s+Add a retry to the fetcher\s+◌ draft/)
+  expect(out).toMatch(/#9\s+DEV-8\s+Rename the config keys\s+✕ checks/)
+  expect(out).not.toContain("a marks it ready")
+})
+
+test("an issue that only refers to a PR (pr.ref) doesn't take it from the issue whose own it is", async () => {
+  const made = board()
+  made.store.relabel("3", { "pr.ref": "14" }) // DEV-3 comes before DEV-7, whose own draft #14 is
+  const s = await screen(80, 24, made)
+  const out = await s.press("b", "]", "]", "settle")
+  expect(out).toMatch(/Yours · 1\s*\n.*#14\s+DEV-7\s+Add a retry to the fetcher\s+● draft/)
+  const asked = await s.press("a")
+  s.end()
+  expect(asked).toContain("marking DEV-7's PR #14 ready for review")
+})
+
+test("its own PR closed without merging, while it waits on him, is in Yours as ● closed, read by number", async () => {
+  const made = board()
+  made.store.put(old("11", "Drop the importer", { ...PR, pr: "16", "pr.state": "closed", "pr.by": "sam" }))
+  const s = await screen(120, 24, made)
+  const out = await s.press("b", "]", "]", "settle")
+  s.end()
+  console.log(out)
+  expect(out).toMatch(/Yours · 2/)
+  expect(out).toMatch(/#16\s+DEV-11\s+Drop the old importer\s+● closed\s+6h/)
+  expect(s.calls.some((c) => c.some((a) => a.includes("pullRequest(number: 16)")))).toBe(true)
+})
+
+test("two config folders with one origin: the second folder's issues still link their PRs", async () => {
+  const made = board()
+  made.store.relabel("8", { repo: "app-too" })
+  made.store.relabel("7", { repo: "app" })
+  const conf = { ...config, repos: { app: "/tmp", "app-too": import.meta.dir } }
+  const s = await screen(80, 24, made, fakeGh(), conf)
+  const out = await s.press("b", "]", "]", "settle")
+  s.end()
+  console.log(out)
+  expect(out).toMatch(/#9\s+DEV-8\s+Rename the config keys\s+◇ claude/)
+  expect(out).toMatch(/#14\s+DEV-7/)
+  expect(out).not.toContain("app#") // one repo, so its rows don't name it
 })
 
 test("below 80 columns a row drops its age, below 60 its key too", async () => {

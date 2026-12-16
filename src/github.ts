@@ -88,7 +88,7 @@ export type Pr = PrHead & {
   moved?: Moved
   /** How many commits it has, where the read asked (a tracked one). */
   commits?: number
-  /** When it was opened, and who is asked to review it (a user's login, a team's name), where the read
+  /** When it was opened, and who is asked to review it (users' logins), where the read
    *  asked: the open PRs' (`openPrs`), which the PRs tab shows (DEV-12729). */
   createdAt?: string | null
   requested?: string[]
@@ -215,7 +215,7 @@ export function prOf(p: any): Pr {
   if (p.timelineItems !== undefined) pr.moved = movesOf(nodes(p.timelineItems))
   if (typeof p.allCommits?.totalCount === "number") pr.commits = p.allCommits.totalCount
   if (p.createdAt !== undefined) pr.createdAt = time(p.createdAt)
-  if (p.reviewRequests !== undefined) pr.requested = nodes(p.reviewRequests).map((r) => login(r?.requestedReviewer) ?? r?.requestedReviewer?.name).filter((x): x is string => typeof x === "string")
+  if (p.reviewRequests !== undefined) pr.requested = nodes(p.reviewRequests).map((r) => login(r?.requestedReviewer)).filter((x): x is string => !!x)
   return pr
 }
 
@@ -253,14 +253,16 @@ ${numbers.map((n) => `    p${n}: pullRequest(number: ${n}) { ${TRACKED_GRAPHQL} 
   }
 }`
 /** A page of the open PRs, oldest first so a new one lands on the last page; with when each was opened
- *  and who is asked to review it, which the PRs tab shows (DEV-12729). */
+ *  and who is asked to review it, which the PRs tab shows (DEV-12729). Users only: a team's name needs
+ *  the token's read:org, which the start check doesn't ask for, and the runner's linking reads this
+ *  query too (DEV-12729 review 1). A PR waiting on a team shows `◇ team` all the same. */
 const OPEN_QUERY = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: [OPEN], first: 50, after: $after, orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
       nodes { ${PR_GRAPHQL}
         createdAt
-        reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } } }
+        reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } } } } }
     }
   }
 }`

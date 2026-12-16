@@ -120,11 +120,13 @@ import {
 } from "./board"
 import {
   failedRuns,
+  ownPr,
   prMatches,
   prNumbers,
 } from "./pr-rows"
 import { Prs } from "./prs"
 import {
+  type PrLink,
   type PrSource,
   usePrs,
 } from "./use-prs"
@@ -304,13 +306,22 @@ export function App({
   const prFolder = (name: string | null) => (name ? (config.repos[name] ?? name) : config.cwd)
   const prIssues = issues.filter((i) => prProjects.has(projectOf(i, byId) ?? ""))
   const prNames = [...new Set([...prIssues.map(repoName), ...[...prProjects].map((slug) => store.projectLabel(slug, REPO))])].filter((n) => !filter.repo || n === filter.repo)
-  const prSources: PrSource[] = (prNames.length ? prNames : filter.repo ? [] : [null]).map((name) => ({ name: name ?? basename(config.cwd), folder: prFolder(name), problem: repoProblem(config, name) }))
-  const prLinks = new Map<string, Issue>()
-  for (const i of prIssues) for (const n of [...prNumbers(store.labelOf(i.id, PR)), ...prNumbers(store.labelOf(i.id, PR_REF))]) {
-    const k = `${prFolder(repoName(i))}#${n}`
-    const had = prLinks.get(k)
-    if (!had || had.status === "done" || had.status === "canceled") prLinks.set(k, i)
+  // Each PR's issue, best first: its own (the runner's, while pr.state is set), then one it closes,
+  // then one it only refers to (pr.ref), whatever order the issues come in; at a tie, an open issue.
+  const prLinks = new Map<string, PrLink>()
+  for (const i of prIssues) {
+    const closing = prNumbers(store.labelOf(i.id, PR))
+    const ranked = [...closing.map((n, k) => ({ n, rank: k === 0 && ownPr(i, n) ? 0 : 1 })), ...prNumbers(store.labelOf(i.id, PR_REF)).map((n) => ({ n, rank: 2 }))]
+    for (const { n, rank } of ranked) {
+      const k = `${prFolder(repoName(i))}#${n}`
+      const had = prLinks.get(k)
+      const shut = (x: Issue) => x.status === "done" || x.status === "canceled"
+      if (!had || rank < had.rank || (rank === had.rank && shut(had.issue) && !shut(i))) prLinks.set(k, { issue: i, rank })
+    }
   }
+  // Its own PRs closed without merging while it waits on him (in review): Yours, read by number.
+  const closedOf = (folder: string) => prIssues.filter((i) => i.status === "review" && i.pr?.state === "closed" && prFolder(repoName(i)) === folder).map((i) => i.pr!.number)
+  const prSources: PrSource[] = (prNames.length ? prNames : filter.repo ? [] : [null]).map((name) => ({ closed: closedOf(prFolder(name)), name: name ?? basename(config.cwd), folder: prFolder(name), problem: repoProblem(config, name) }))
   const gh = useMemo(() => github ?? new GitHub(), [github])
   const prs = usePrs({
     frame,

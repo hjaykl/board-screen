@@ -43,6 +43,7 @@ const WORK: Record<string, { start: (q: Quiet) => unknown; end: (q: Quiet) => un
   logExport: { start: ({ c }) => (c.logExport = job), end: ({ c }) => (c.logExport = null) },
   merging: { start: ({ c }) => c.merging.add("1"), end: ({ c }) => c.merging.delete("1") },
   posting: { start: ({ c }) => c.posting.add("block:a"), end: ({ c }) => c.posting.delete("block:a") },
+  nudging: { start: ({ c }) => c.nudging.add("1"), end: ({ c }) => c.nudging.delete("1") },
   prAsking: { start: ({ c }) => c.prAsking.add("1"), end: ({ c }) => c.prAsking.delete("1") },
   prPolls: { start: ({ c }) => c.prPolls.set("/repo", job), end: ({ c }) => c.prPolls.delete("/repo") },
   prReadies: { start: ({ c }) => c.prReadies.set("1", job), end: ({ c }) => c.prReadies.delete("1") },

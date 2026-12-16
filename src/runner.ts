@@ -193,6 +193,7 @@ export class Runner {
       c.linearLook, // a look in Linear
       c.logExport, // the log's export
       c.merging.size, // landings
+      c.nudging.size, // agents being told that what they waited on landed, and the labels and notes after
       c.posting.size, // replies being posted
       c.prAsking.size, // workers being asked for a pull request's description
       c.prPolls.size, // reads of GitHub's pull requests

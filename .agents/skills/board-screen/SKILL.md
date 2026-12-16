@@ -47,8 +47,9 @@ node_modules/.bin/bun test --timeout 30000 test/land.test.ts   # one file
   script against `@vercel/board`. `issue list|show|next` read any issue, and `issue move|needs|reply…`
   change one exactly as Jacob's keys do (`issue help`, DEV-334), but act on other issues only when
   asked to.
-- A reviewer agent then reads your diff with a fresh context. Its findings come back to you once;
-  fix them and run `issue ready` again.
+- A reviewer agent then reads your diff with a fresh context. Its findings come back to you, up to
+  the project's `review.rounds` − 1 times (3 with the default of 4; `docs/review.md`); each time,
+  fix them and run `issue ready` again. At the last round, changes go to Jacob instead.
 
 ## What must not break
 

@@ -200,6 +200,7 @@ The reviewer's brief, reading its verdict, the stages (agent, you), the `prs` se
 
 ### Runner
 
+- `src/awake.ts`
 - `src/runner-main.ts`
 - `src/runner.ts`
 - `src/runner/`
@@ -207,6 +208,7 @@ The reviewer's brief, reading its verdict, the stages (agent, you), the `prs` se
 Looks once a second: lists the panes, ends turns and posts replies, judges agents stuck, completes Done issues, starts waiting agents, moves reviews on, then works through the queue.
 `runner.ts` is the core (the look, the queue);
 each concern is a module of `src/runner/`, functions of the context they share (`context.ts`: the store, Rex, the agents listed, the work in flight).
+`awake.ts` holds `caffeinate -i` for `src/runner/awake.ts` while agents work, with the config's `keepAwake` ([work.md](work.md), DEV-16805).
 
 ### Screen
 
@@ -337,9 +339,10 @@ agent, a failed landing, a stage turned off) are in [agents.md](agents.md) and [
 Once a second (`Runner.tick`), in this order, each step reading the board and the list of panes (each
 step is a function of `src/runner/<module>`, named here):
 
+1. `noticeWaking` (`waking.ts`), before the agents are listed: a gap of more than 2 minutes since the last look was a sleep, and the stuck clocks count from no earlier than the waking (DEV-16805).
 1. `keepResume` (`turns.ts`): copy each agent's resume record onto its issue, since Rex forgets it when the pane closes.
 1. `turns` (`turns.ts`): start and end turns; post the replies of ended ones.
-1. `stuck` (`stuck.ts`): judge agents stuck, and clear the mark when they move on; `unstick` (`landing.ts`): free a landing (or a pull request's opening) a restart cut off.
+1. `stuck` (`stuck.ts`): judge agents stuck, and clear the mark when they move on; `keepAwake` (`awake.ts`): with the config's `keepAwake`, hold `caffeinate -i` while agents or reviewers are at work ([work.md](work.md)); `unstick` (`landing.ts`): free a landing (or a pull request's opening) a restart cut off.
 1. `settle` (`done.ts`): complete the task of every issue in Done, labelling it `done.at` first.
 1. `startWaiting` (`reviews.ts`): start the reviews that waited for room in their project and have it now (DEV-13287); then `autostart` (`starts.ts`): start the agents that may start, in the room left. The limit counts workers and reviewers together.
 1. `reviews` (`reviews.ts`): read finished reviewers' verdicts and move their issues on.
@@ -416,7 +419,7 @@ prompts/                  a resurrected agent's first message, as a file its res
 queue/*.json              requests, oldest first; deleted once handled
 runner-checkout           a link to the runner's own checkout: one of runner/a, runner/b
 runner.down.json          its supervisor gave up after three crashes, or its tab failed before that: the error (Needs you; gr clears it)
-runner.json               its heartbeat and latest error
+runner.json               its heartbeat and latest error, and when the machine last woke from sleep
 runner.killed             the process id about to get a SIGKILL on purpose, so its supervisor doesn't restart it
 runner.lock               the running runner's process id: one runner at a time
 runner.lock.break         held for a moment while a starter takes over a stale lock

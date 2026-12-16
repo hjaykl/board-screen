@@ -14,6 +14,7 @@
   "log": { "channel": "log", "export": "~/Notes/log" },
   "testSlots": 3,
   "branchPrefix": "jacob/",
+  "keepAwake": true,
   "linear": {
     "teams": { "ENG": { "team": "DEV", "project": "checkout" } },
     "projects": { "Payments v2": "payments" }
@@ -57,6 +58,12 @@ says).
 requests on (`prs`), where the team's convention wants one: `jacob/add-a-retry`. Not in front of
 an imported issue's Linear branch name, which has the workspace's own prefix already. Branches in a
 project with them off stay `issue-<n>` ([board.md](board.md), the `branch` label).
+
+`keepAwake` (off unless it says `true`; anything but `true` or `false` is refused) keeps the Mac
+from idle sleep while the runner has agents or reviewers at work (DEV-16805): it holds `caffeinate -i`
+and lets go once the last one finishes. At work is a pane Rex says is working, a worker's open turn,
+or an agent being started. It's for a laptop's board, and does nothing for a shut lid:
+[work.md](work.md#when-the-lid-closes).
 
 `linear` turns Linear on (DEV-13108, `src/linear.ts`): without it nothing reads Linear. `teams` maps
 a Linear team's key (ENG, as its issues' keys start) to the board team its issues land in, by the

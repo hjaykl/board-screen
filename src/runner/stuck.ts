@@ -6,8 +6,10 @@
 // and whether a test run for its branch is queued or running. Both are a read of a file's end or of
 // a small folder. A new commit isn't asked for: it would cost a git process an issue
 // a look, and making one writes the transcript anyway.
+// Every clock counts from no earlier than the machine's last waking (c.woke, DEV-16805).
 
 import {
+  countsFrom,
   goneFrom,
   stuckLabels,
   stuckNow,
@@ -50,7 +52,8 @@ export function stuck(c: Ctx, now = Date.now()) {
     if (row) c.goneSince.delete(issue.id)
     const turnAt = c.store.labelOf(issue.id, TURN)
     const limit = workingLimit(c.store.projectLabel(c.projectOf(issue), WORKING_LIMIT))
-    const long = !!row && !!turnAt && now - Date.parse(turnAt) > limit * 60_000 // only then is progress asked for
+    const from = countsFrom(turnAt, c.woke)
+    const long = !!row && !!from && now - Date.parse(from) > limit * 60_000 // only then is progress asked for
     const verdict = stuckNow({
       status: issue.status,
       block,
@@ -65,6 +68,7 @@ export function stuck(c: Ctx, now = Date.now()) {
       asked: c.store.labelOf(issue.id, ASKED),
       limit,
       progressAt: long && row ? progressAt(row, c.store.branchOf(issue.id)) : null,
+      woke: c.woke,
       now,
     })
     const change = stuckLabels({ kind: had, msg: c.store.labelOf(issue.id, STUCK_MSG) }, verdict, at)

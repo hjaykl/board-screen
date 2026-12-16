@@ -482,17 +482,32 @@ macOS stops every process while it sleeps, and starts them again on waking. Noth
 - **The board server** carries on where it was, with its data in SQLite on disk.
 - **The runner** carries on with its next look. It counts as alive by its process, not by its
   heartbeat's age, so it isn't restarted. A Linear look or GitHub poll that fails while the network
-  comes back is said once on the top line and tried at the next look.
-- **An agent mid-turn** loses its connection to the API. Claude Code retries, and usually goes on by
-  itself. If it gives up, its turn ends with an error in its tab. Then write to it (`enter`, then
-  "carry on") and it starts a new turn.
-- **False alarms on waking**: an agent paused overnight can show `⚠ working 600m` for a minute or two,
-  because the stuck clocks count the sleep. It clears once the agent writes to its transcript again.
-  Only the Machines work fixes that (DEV-14523); until then, ignore one that clears by itself.
+  comes back is said once on the top line and tried at the next look. Requests made while it slept
+  (a message, an approval from the screen) wait in the queue and are acted on by its first look.
+- **An agent mid-turn** pauses with the Mac, and its turn carries on when it wakes. A request to the
+  model in flight when it slept may have dropped: Claude Code retries, and usually goes on by itself.
+  If it gives up, its turn ends with an error in its tab. Then write to it (`enter`, then "carry on")
+  and it starts a new turn.
+- **No false alarms on waking** (DEV-16805): the runner sees the sleep as a gap between its looks (it
+  looks once a second; a gap of more than 2 minutes was a sleep) and keeps when it woke in its
+  heartbeat. The stuck clocks count from no earlier than that ([agents.md](agents.md#stuck-agents)): an
+  agent that was working when the lid shut isn't `⚠ working 600m` the moment it opens, and isn't
+  marked unless it's still quiet 20 minutes after the waking and past its project's limit counted
+  from it.
+
+### Keeping it awake while agents work
+
+With `"keepAwake": true` in the config ([config.md](config.md)), the runner holds `caffeinate -i`
+while it has agents or reviewers at work, and lets go when the last one finishes, so a laptop left
+open on the desk doesn't idle-sleep in the middle of a turn. It's off unless the config says: the mini
+never sleeps, and doesn't need it.
+
+**It does nothing for a shut lid.** `caffeinate -i` stops idle sleep only; closing the lid still
+sleeps the Mac (unless it's on power with an external display, in clamshell mode). An agent mid-turn
+when the lid shuts pauses with it, and carries on when the lid opens, as above.
 
 What to do: close the lid when you like. To keep agents working through a meeting, keep it open on
-power, with `caffeinate -i` in a tab while they work (closing the lid sleeps the Mac anyway, unless an
-external display keeps it in clamshell mode). On opening, look at Needs you.
+power, with `keepAwake` on. On opening, look at Needs you.
 
 ## Day one: one small issue, end to end
 
@@ -526,4 +541,3 @@ the one project of that repo with work in Todo.
 - An issue with no project lands on local main (DEV-16762).
 - The keeper can't be turned off (DEV-16768).
 - No spend on the board (DEV-16771).
-- A laptop that sleeps: the stuck clocks count the sleep (DEV-14523).

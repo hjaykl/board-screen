@@ -372,6 +372,7 @@ export type Status = {
   okAt?: number | null // its last look that could list the agents (null: none yet)
   pid: number
   since?: number // when it started
+  woke?: number | null // when the machine last woke from sleep (src/runner/waking.ts, DEV-16805; null: not since it was kept)
 }
 
 export const writeStatus = (s: Status, dir = stateDir()) => writeAtomic(join(dir, "runner.json"), JSON.stringify(s))

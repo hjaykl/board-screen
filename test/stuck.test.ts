@@ -16,6 +16,8 @@ import { needsYou } from "../src/model"
 import { Runner } from "../src/runner"
 import {
   asks,
+  countsFrom,
+  slept,
   type StuckFacts,
   stuckLabels,
   stuckMark,
@@ -47,6 +49,7 @@ const facts = (o: Partial<StuckFacts> = {}): StuckFacts => ({
   limit: 60,
   now: t,
   progressAt: null,
+  woke: null,
   ...o,
 })
 
@@ -86,6 +89,57 @@ test("working: a long turn still making progress isn't stuck; only one gone quie
   expect(stuckNow(facts({ state: "blocked", since: ago(6 * MIN), progressAt: t }))).toEqual({ kind: "blocked" })
   expect(stuckNow(facts({ waitingYou: true, asked: "no", waitingAt: ago(31 * MIN), progressAt: t }))).toEqual({ kind: "stopped" })
   expect(stuckNow(facts({ state: "gone", goneSince: t - 3 * MIN, progressAt: t }))).toEqual({ kind: "gone" })
+})
+
+// ---- after a sleep (DEV-16805)
+
+test("a turn across a sleep: its clock counts from the waking, so a paused agent isn't stuck on waking", () => {
+  // a turn opened at 01:00, its last progress then; the lid opened 5 min ago
+  const across = { state: "working", turnAt: ago(9 * 60 * MIN), progressAt: t - 9 * 60 * MIN, woke: t - 5 * MIN }
+  expect(stuckNow(facts(across))).toBeNull()
+  // without the waking, it was "working 540 min"
+  expect(stuckNow(facts({ ...across, woke: null }))).toEqual({ kind: "working" })
+  // the limit counts from the waking: 61 min after it, and quiet since, it is stuck
+  expect(stuckNow(facts({ ...across, woke: t - 61 * MIN }))).toEqual({ kind: "working" })
+  // a waking before the turn opened changes nothing
+  expect(stuckNow(facts({ state: "working", turnAt: ago(30 * MIN), woke: t - 60 * MIN }))).toBeNull()
+  expect(stuckNow(facts({ state: "working", turnAt: ago(61 * MIN), woke: t - 2 * 60 * MIN }))).toEqual({ kind: "working" })
+})
+
+test("stuck again after a quiet spell past the waking: the waking counts as progress, and then the quiet window runs", () => {
+  // woke 70 min ago, past the limit since the waking
+  const woken = { state: "working", turnAt: ago(9 * 60 * MIN), woke: t - 70 * MIN }
+  // busy after waking, 5 min ago: not stuck
+  expect(stuckNow(facts({ ...woken, progressAt: t - 5 * MIN }))).toBeNull()
+  // nothing since the waking, or quiet for 21 min after some: stuck
+  expect(stuckNow(facts({ ...woken, progressAt: t - 9 * 60 * MIN }))).toEqual({ kind: "working" })
+  expect(stuckNow(facts({ ...woken, progressAt: null }))).toEqual({ kind: "working" })
+  expect(stuckNow(facts({ ...woken, progressAt: t - 21 * MIN }))).toEqual({ kind: "working" })
+  // a working limit shorter than the quiet window: the waking is the progress, so 20 min of quiet after it
+  const short = { state: "working", turnAt: ago(9 * 60 * MIN), limit: 10, progressAt: null }
+  expect(stuckNow(facts({ ...short, woke: t - 15 * MIN }))).toBeNull()
+  expect(stuckNow(facts({ ...short, woke: t - 21 * MIN }))).toEqual({ kind: "working" })
+})
+
+test("blocked and stopped count from the waking too; gone doesn't (the runner's own clock)", () => {
+  expect(stuckNow(facts({ state: "blocked", since: ago(8 * 60 * MIN), woke: t - 4 * MIN }))).toBeNull()
+  expect(stuckNow(facts({ state: "blocked", since: ago(8 * 60 * MIN), woke: t - 6 * MIN }))).toEqual({ kind: "blocked" })
+  const ended = { waitingYou: true, asked: "no", waitingAt: ago(8 * 60 * MIN) }
+  expect(stuckNow(facts({ ...ended, woke: t - 29 * MIN }))).toBeNull()
+  expect(stuckNow(facts({ ...ended, woke: t - 31 * MIN }))).toEqual({ kind: "stopped" })
+  expect(stuckNow(facts({ state: "gone", goneSince: t - 3 * MIN, woke: t - MIN }))).toEqual({ kind: "gone" })
+})
+
+test("a sleep is a gap between looks of more than 2 minutes; a clock counts from no earlier than the waking", () => {
+  expect(slept(null, t)).toBe(false) // the first look
+  expect(slept(t - 1000, t)).toBe(false)
+  expect(slept(t - 2 * MIN, t)).toBe(false)
+  expect(slept(t - 2 * MIN - 1, t)).toBe(true)
+  expect(countsFrom(ago(60 * MIN), t - 5 * MIN)).toBe(ago(5 * MIN))
+  expect(countsFrom(ago(MIN), t - 5 * MIN)).toBe(ago(MIN))
+  expect(countsFrom(ago(MIN), null)).toBe(ago(MIN))
+  expect(countsFrom(null, t)).toBeNull()
+  expect(countsFrom("not a time", t)).toBe("not a time")
 })
 
 test("the working limit is the project's working.limit in minutes, else 60", () => {
@@ -331,4 +385,37 @@ test("a short turn isn't asked for progress", async () => {
   await r.stuck()
   expect(asked).toEqual([])
   expect(stuckLabel(store)).toEqual([null])
+})
+
+test("the runner sees a gap between its looks as a waking: a turn paused by it isn't marked, and is once quiet past the waking (DEV-16805)", async () => {
+  const now = Date.now()
+  const store = new FakeStore([task("1", { status: "progress", "rex.block": "block:a", "turn.at": new Date(now - 10 * 60 * MIN).toISOString() })])
+  const state = mkdtempSync(join(tmpdir(), "stuck-state-"))
+  const r = runnerOn(store, { "block:a": { state: "working" } }, { state, transcriptAt: () => now - 10 * 60 * MIN })
+  // looks a second apart: no gap, so a 2-hour turn quiet as long is stuck
+  await r.stuck(now - 8 * 60 * MIN - 1000)
+  await r.stuck(now - 8 * 60 * MIN)
+  expect(stuckLabel(store)).toEqual(["working"])
+  // the lid shut for 8 hours: the first look after it sees the gap, and the mark goes
+  await r.stuck(now)
+  expect(stuckLabel(store)).toEqual([null])
+  // a minute later is no new waking; an hour and a quarter of quiet after it is stuck again
+  await r.stuck(now + MIN)
+  expect(stuckLabel(store)).toEqual([null])
+  for (let m = 2; m <= 75; m++) await r.stuck(now + m * MIN) // a look a minute: never a gap
+  expect(stuckLabel(store)).toEqual(["working"])
+})
+
+test("the waking is kept in the heartbeat: a runner started after it counts from it too", async () => {
+  const now = Date.now()
+  const state = mkdtempSync(join(tmpdir(), "stuck-state-"))
+  writeFileSync(join(state, "runner.json"), JSON.stringify({ beat: now, error: null, errorAt: null, pid: 1, woke: now - 5 * MIN }))
+  const store = new FakeStore([task("1", { status: "progress", "rex.block": "block:a", "turn.at": new Date(now - 9 * 60 * MIN).toISOString() })])
+  const r = runnerOn(store, { "block:a": { state: "working" } }, { state })
+  await r.stuck(now)
+  expect(stuckLabel(store)).toEqual([null])
+  // one with no waking kept marks it
+  const fresh = runnerOn(store, { "block:a": { state: "working" } })
+  await fresh.stuck(now)
+  expect(stuckLabel(store)).toEqual(["working"])
 })

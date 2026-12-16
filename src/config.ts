@@ -32,6 +32,9 @@ export type Config = {
   /** The hooks a repo's entry in `repos` names, by its folder (the repo's own .board scripts come first:
    *  src/hooks.ts). */
   hooks?: Record<string, RepoHooks>
+  /** Keeps the Mac awake (caffeinate -i) while agents or reviewers are at work (DEV-16805,
+   *  src/runner/awake.ts): off unless it says `true`. For a laptop's board: docs/work.md. */
+  keepAwake?: boolean
   /** The profile that writes projects' updates (DEV-100, src/keeper.ts): `keeper` when there is one, else
    *  the reviewer's. */
   keeper: string
@@ -102,12 +105,14 @@ export function loadConfig(): Config {
   const log = readLog(c.log ?? {}, c.teams, path)
   const testSlots = readSlots(c.testSlots, path)
   const linear = c.linear !== undefined ? readLinear(c.linear, c.teams, path) : undefined
+  if (c.keepAwake !== undefined && typeof c.keepAwake !== "boolean") throw new Error(`${path}: keepAwake isn't true or false`)
   // One setting a line, in name order; one that's unset and has no default is left out.
   return {
     ...(c.branchPrefix ? { branchPrefix: c.branchPrefix } : {}),
     cwd,
     defaultProfile,
     hooks,
+    ...(c.keepAwake ? { keepAwake: true } : {}),
     keeper,
     ...(linear ? { linear } : {}),
     log,

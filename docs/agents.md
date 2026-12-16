@@ -349,6 +349,16 @@ Both are a read of a file's end or of a small folder; a new commit isn't asked f
 an issue a look and making one writes the transcript anyway. A `working` mark clears once progress
 shows again.
 
+After a sleep (DEV-16805) the clocks of `working`, `blocked`, `stopped` and the quiet window count
+from no earlier than the waking: a laptop shut overnight paused its agents with it, and every turn
+open then was hours long with no progress since. The runner looks once a second, so a gap of more
+than 2 minutes between two looks was a sleep; it keeps the waking in its heartbeat (`woke` in
+`runner.json`), so a runner restarted after it counts from it too. A `working` mark from before the
+sleep clears on waking, and comes back if the agent is still quiet 20 minutes past the waking and
+past the limit counted from it. The minutes the row shows are still the turn's own. `gone` keeps its
+own clock: the runner's, which a sleep doesn't stretch past 2 minutes of the pane really missing.
+Keeping the Mac awake while agents work, and what a shut lid does: [work.md](work.md#when-the-lid-closes).
+
 ## The project keeper
 
 Home's line for a project is its thread's latest reply, and nobody wrote one: board-screen's said

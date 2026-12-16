@@ -103,6 +103,11 @@ import {
   startFacts,
 } from "./runner/starts"
 import { stuck } from "./runner/stuck"
+import { keepAwake } from "./runner/awake"
+import {
+  keptWoke,
+  noticeWaking,
+} from "./runner/waking"
 import {
   keepResume,
   turns,
@@ -148,6 +153,7 @@ export class Runner {
 
   constructor(store: Store, config: RunnerConfig, stateDir?: string, worktreeRoot = worktrees.ROOT, deps: Partial<RunnerDeps> = {}) {
     this.c = new Ctx(store, config, defaultDeps(deps), stateDir, worktreeRoot)
+    this.c.woke = keptWoke(stateDir)
   }
 
   /** Looks once a second until stopped. Never two looks at once: a slow start waits for the last. */
@@ -179,6 +185,7 @@ export class Runner {
   }
   resume() {
     this.paused = false
+    this.c.lastLook = null // the pause was no sleep
   }
 
   /** Nothing of its own in flight and nothing queued: a moment it can hand over to a new version without
@@ -242,6 +249,7 @@ export class Runner {
   }
 
   async tick() {
+    noticeWaking(this.c, Date.now())
     if (this.c.deps.ownsLock && !this.c.deps.ownsLock()) {
       this.lostLock = true
       this.stop()
@@ -271,6 +279,7 @@ export class Runner {
       okAt: this.okAt,
       pid: process.pid,
       since: this.since,
+      woke: this.c.woke,
     }
     writeStatus(status, this.c.stateDir)
   }
@@ -279,6 +288,7 @@ export class Runner {
    *  a tick does once it has listed them, without the lock, its pane or its heartbeat. For tests, which
    *  drive a look without Rex. */
   async look(rows: AgentRow[], now?: number) {
+    noticeWaking(this.c, now ?? Date.now())
     this.see(rows)
     await this.steps(now)
   }
@@ -299,6 +309,7 @@ export class Runner {
     await this.step("keep how agents are resumed", () => keepResume(this.c))
     await this.step("follow the agents' turns", () => turns(this.c, now))
     await this.step("tell which agents are stuck", () => stuck(this.c, now))
+    await this.step("keep the Mac awake while agents work", () => keepAwake(this.c))
     await this.step("free merges that were cut off", () => unstick(this.c))
     await this.step("give back descriptions never asked for", () => unasked(this.c))
     await this.step("complete Done issues", () => settle(this.c, now))

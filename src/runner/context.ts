@@ -23,6 +23,7 @@ import {
   transcriptAt,
   typeInto,
 } from "../agents"
+import { stayAwake } from "../awake"
 import { pinnedLink } from "../checkout"
 import {
   type Config,
@@ -134,6 +135,9 @@ export type RunnerDeps = {
   transcriptAt: (row: AgentRow) => number | null
   /** Opens a new agent's tab, a worker's or a reviewer's. */
   spawn: typeof spawn
+  /** Holds the Mac awake (caffeinate), giving what lets go; throws when it can't (DEV-16805). Called
+   *  only when the config's keepAwake is on. */
+  stayAwake: () => () => void
   /** Types a line into an open pane: false when it's gone. */
   typeInto: (block: string, text: string) => Promise<boolean>
   /** How long to wait before each further try of a write the board couldn't take just then. */
@@ -156,6 +160,7 @@ export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({
   prompts: readPrompts,
   resume,
   spawn,
+  stayAwake,
   transcriptAt,
   typeInto,
   waits: WAITS,
@@ -175,6 +180,7 @@ export type RunnerConfig = Pick<
     Pick<
       Config,
       | "branchPrefix"
+      | "keepAwake"
       | "keeper"
       | "linear"
       | "log"
@@ -233,6 +239,7 @@ export class Ctx {
   // (work that a move to a new version must wait for is a line of idle() too, src/runner.ts)
   // Issues whose agent was just resurrected: what Jacob wrote after its first message (while it
   // came back) is sent once its pane is listed, or dropped after CATCH_UP_FOR. By issue ID: since when.
+  awake: (() => void) | null = null // lets go of caffeinate while it keeps the Mac awake (src/runner/awake.ts)
   catchUps = new Map<string, number>()
   clearAt = new Map<string, number>() // Done issues whose clear-up was refused: when to try again
   completing = new Set<string>() // issues whose task is being completed
@@ -240,6 +247,7 @@ export class Ctx {
   keeperRetryAt = new Map<string, number>() // projects whose keeper failed to start unasked: no new try before then (ms)
   keeperStarts = new Map<string, Promise<void>>() // project keepers being started, by the project's slug (src/runner/keeper.ts)
   landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
+  lastLook: number | null = null // when its last look began (ms): a long gap since was a sleep (src/runner/waking.ts)
   lastTab: Promise<unknown> = Promise.resolve() // the last agent's tab queued to open: one at a time (openTab)
   linearDown: string | null = null // why the last look couldn't reach Linear, said once until one works
   linearLook: Promise<void> | null = null // the look in Linear under way (src/runner/linear.ts)
@@ -264,6 +272,7 @@ export class Ctx {
   turnSeen = new Map<string, string>() // <issue>:<block> → Rex's since when this runner first saw the turn it hasn't opened (DEV-11393)
   unfetched = new Set<string>() // repos whose last fetch of origin failed, said once (DEV-12755)
   unmarked = new Map<string, number>() // failed starts the board couldn't be told of (start=failed): the issue's version then
+  woke: number | null = null // when the machine last woke from sleep (ms), kept in its heartbeat across restarts (src/runner/waking.ts)
 
   // ---- what went wrong, for the heartbeat
   error: string | null = null

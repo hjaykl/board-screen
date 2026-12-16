@@ -16,6 +16,13 @@
 //            Jacob anything (label asked=no, written when the turn ended)
 //   gone     In Progress and its tab is gone: resurrect it or re-assign it (DEV-96)
 //
+// After a sleep (DEV-16805) the clocks of working, blocked, stopped and the quiet window count from
+// no earlier than the waking: a laptop shut overnight paused its agents with it, and on opening the
+// lid every turn open at the time was hours long with no progress since, so Needs you filled with
+// false alarms. The runner notices the waking (a gap between its looks longer than WAKE_GAP) and
+// keeps it in its heartbeat (src/runner/waking.ts). The minutes a stuck row shows are still the turn's
+// own: it has been open that long.
+//
 // Pure: test/stuck.test.ts.
 
 import type { Status } from "./model"
@@ -40,6 +47,20 @@ export const STOPPED_AFTER = 30 * MIN
 export const QUIET_AFTER = 20 * MIN
 /** A pane missing this long is gone: not a blip while Rex restarts or lists. */
 export const GONE_AFTER = 2 * MIN
+/** A gap between two of the runner's looks longer than this was a sleep (DEV-16805): it looks once a
+ *  second, and a slow look takes seconds, not minutes. */
+export const WAKE_GAP = 2 * MIN
+
+/** Whether a look at `now`, after the last at `last` (null: none yet), comes after a sleep. */
+export const slept = (last: number | null, now: number): boolean => last !== null && now - last > WAKE_GAP
+
+/** When a clock that started at `iso` counts from: no earlier than the waking `woke` (DEV-16805). An
+ *  `iso` that isn't a time stays as it is. */
+export function countsFrom(iso: string | null | undefined, woke: number | null): string | null {
+  if (!iso) return null
+  const t = Date.parse(iso)
+  return woke !== null && !Number.isNaN(t) && t < woke ? new Date(woke).toISOString() : iso
+}
 
 /** A project's working.limit setting, in minutes. */
 export function workingLimit(v: string | null): number {
@@ -78,6 +99,9 @@ export type StuckFacts = {
   /** When its agent last showed progress (ms): its transcript last written, or now while a test run
    *  for its branch is queued or running; null when none shows (DEV-15691). */
   progressAt: number | null
+  /** When the machine last woke from sleep (ms; null: not since the heartbeat began): the clocks count
+   *  from no earlier than this (DEV-16805). */
+  woke: number | null
   now: number
 }
 
@@ -86,19 +110,23 @@ const older = (iso: string | null | undefined, ms: number, now: number) => {
   return !Number.isNaN(t) && now - t > ms
 }
 
-/** Whether it has shown no progress for QUIET_AFTER. */
-const quiet = (f: StuckFacts) => f.progressAt === null || f.now - f.progressAt > QUIET_AFTER
+/** Whether it has shown no progress for QUIET_AFTER, the waking counting as progress: what it did before
+ *  the sleep is as long ago as the sleep, but it couldn't do anything while asleep. */
+const quiet = (f: StuckFacts) => {
+  const at = Math.max(f.progressAt ?? -Infinity, f.woke ?? -Infinity)
+  return f.now - at > QUIET_AFTER
+}
 
 /** Whether, and why, an issue's agent is stuck now. The rules in order: a pane gone, a question
  *  waiting in its tab, a turn running too long and gone quiet, a turn that ended with nothing for
- *  Jacob. */
+ *  Jacob. Each clock from no earlier than the waking. */
 export function stuckNow(f: StuckFacts): { kind: StuckKind; msg?: string } | null {
   if (f.status === "done" || f.status === "canceled" || f.status === "backlog") return null
   if (!f.block || f.starting) return null
   if (f.state === "gone") return f.status === "progress" && f.goneSince !== null && f.now - f.goneSince > GONE_AFTER ? { kind: "gone" } : null
-  if (f.state === "blocked" && older(f.since, BLOCKED_AFTER, f.now)) return { kind: "blocked", ...(f.msg ? { msg: f.msg } : {}) }
-  if (f.turnAt && (f.state === "working" || f.state === "blocked") && older(f.turnAt, f.limit * MIN, f.now) && quiet(f)) return { kind: "working" }
-  if (f.status === "progress" && !f.turnAt && f.state !== "working" && f.waitingYou && f.asked === "no" && older(f.waitingAt, STOPPED_AFTER, f.now)) return { kind: "stopped" }
+  if (f.state === "blocked" && older(countsFrom(f.since, f.woke), BLOCKED_AFTER, f.now)) return { kind: "blocked", ...(f.msg ? { msg: f.msg } : {}) }
+  if (f.turnAt && (f.state === "working" || f.state === "blocked") && older(countsFrom(f.turnAt, f.woke), f.limit * MIN, f.now) && quiet(f)) return { kind: "working" }
+  if (f.status === "progress" && !f.turnAt && f.state !== "working" && f.waitingYou && f.asked === "no" && older(countsFrom(f.waitingAt, f.woke), STOPPED_AFTER, f.now)) return { kind: "stopped" }
   return null
 }
 

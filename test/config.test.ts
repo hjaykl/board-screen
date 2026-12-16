@@ -63,3 +63,21 @@ test("linear: off unless it says; each Linear team names one of the config's tea
     process.env.BOARD_SCREEN_CONFIG = was
   }
 })
+
+test("keepAwake is off unless it says true; anything but true or false is refused (DEV-16805)", () => {
+  const load = (extra: Record<string, unknown>) => {
+    const path = join(mkdtempSync(join(tmpdir(), "board-config-")), "config.json")
+    writeFileSync(path, JSON.stringify({ teams: [{ channel: "dev", key: "DEV", name: "Dev" }], ...extra }))
+    const was = process.env.BOARD_SCREEN_CONFIG
+    process.env.BOARD_SCREEN_CONFIG = path
+    try {
+      return loadConfig()
+    } finally {
+      process.env.BOARD_SCREEN_CONFIG = was
+    }
+  }
+  expect(load({}).keepAwake).toBeUndefined()
+  expect(load({ keepAwake: false }).keepAwake).toBeUndefined()
+  expect(load({ keepAwake: true }).keepAwake).toBe(true)
+  expect(() => load({ keepAwake: "yes" })).toThrow("keepAwake isn't true or false")
+})

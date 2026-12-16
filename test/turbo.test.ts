@@ -183,16 +183,16 @@ test("NO_COLOR is part of test's key", () => {
 
 // A test that reads a repo file by name (keys.test.ts docs/keys.md, labels.test.ts docs/board.md,
 // hooks.test.ts .board/worktree-setup) makes that file an input of `test:run`: without it there,
-// editing it would replay a pass.
+// editing it would replay a pass. The files in test's folders are looked at too (DEV-15405).
 test("every repo file a test reads by name is one of test's inputs", () => {
   const inputs: string[] = JSON.parse(readFileSync(join(root, "turbo.json"), "utf8")).tasks["test:run"].inputs
   const covered = (f: string) => inputs.some((i) => i === f || i === `${f}/**` || (i.endsWith("/**") && f.startsWith(i.slice(0, -2))))
   const read = new Set<string>()
-  for (const file of readdirSync(join(root, "test")).filter((f) => /\.tsx?$/.test(f))) {
+  for (const file of readdirSync(join(root, "test"), { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f))) {
     for (const line of readFileSync(join(root, "test", file), "utf8").split("\n")) {
       if (!line.includes("import.meta")) continue
-      for (const m of line.matchAll(/"(?:\.\.\/)?([\w./-]+)"/g)) {
-        const f = m[1]!.replace(/^\.\.\//, "")
+      for (const m of line.matchAll(/"([\w./-]+)"/g)) {
+        const f = m[1]!.replace(/^(\.\.\/)+/, "")
         if (/^[\w.]/.test(f) && f !== ".." && f !== "turbo.json" && existsSync(join(root, f))) read.add(f)
       }
     }

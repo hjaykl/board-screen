@@ -198,7 +198,7 @@ export function prMark(pr: Issue["pr"]): Mark {
   if (!pr) return { s: "◇ PR", c: t.dim }
   const what = pr.count > 1 ? `${pr.count} PRs` : `PR #${pr.number}`
   // Teammates' feedback with its worker's view waits for his go (DEV-12718), or it's a draft.
-  if (pr.feedback || pr.state === "draft") return { s: `● ${what}`, c: t.you, live: true }
+  if ((pr.feedback && pr.state === "ready") || pr.state === "draft") return { s: `● ${what}`, c: t.you, live: true }
   if (pr.state === "closed") return { s: `● ${what} closed`, short: "● closed", c: t.you, live: true }
   return { s: `◇ ${what}`, c: t.dim }
 }

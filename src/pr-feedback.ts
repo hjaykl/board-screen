@@ -15,58 +15,77 @@ import type {
   FeedbackReview,
   Newest,
   PrComment,
+  Submitted,
 } from "./github"
 
-/** The newest review, PR comment and line comment the worker has given its view on (pr.seen.*), or a
- *  view covers (pr.view.upto): one ID per kind, as GitHub numbers each kind apart. */
+/** The newest review submission and PR comment the worker has given its view on (pr.seen.*), or a
+ *  view covers (pr.view.upto). A review is new by when it was submitted, never by its number: GitHub
+ *  numbers a review, and its line comments, when its author starts it (review 1). Its line comments
+ *  come with it: a reply to one is a review of its own. */
 export type Seen = Newest
 
 /** How long loose comments wait for another before the worker is asked, so a burst is one view. */
 export const QUIET = 5 * 60_000
 
-/** pr.view.upto's value: `<review>,<comment>,<line>`, each a number or empty. */
-export const seenText = (s: Seen) => [s.review, s.comment, s.line].map((n) => (n === null ? "" : String(n))).join(",")
+/** pr.seen.review's value: `<when>/<id>,<id>`, the newest submission and the reviews submitted then. */
+export const submittedText = (r: Submitted) => `${r.at}/${r.ids.join(",")}`
+
+/** pr.seen.review read back: null when it isn't one. */
+export function parseSubmitted(text: string | null): Submitted | null {
+  const m = text?.match(/^([^/]+)\/([\d,]*)$/)
+  if (!m) return null
+  return { at: m[1]!, ids: m[2]!.split(",").filter(Boolean).map(Number) }
+}
+
+/** pr.view.upto's value: `<comment>;<review>`, each as its pr.seen label has it, or empty. */
+export const seenText = (s: Seen) => `${s.comment ?? ""};${s.review ? submittedText(s.review) : ""}`
 
 /** pr.view.upto read back: null when it isn't one. */
 export function parseSeen(text: string | null): Seen | null {
-  const parts = text?.split(",")
-  if (parts?.length !== 3) return null
-  const [review, comment, line] = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : null))
-  return { review: review!, comment: comment!, line: line! }
+  const m = text?.match(/^(\d*);(.*)$/)
+  if (!m) return null
+  return { comment: m[1] ? Number(m[1]) : null, review: m[2] ? parseSubmitted(m[2]) : null }
 }
+
+/** Whether a review submitted at `at` as `id` is newer than `seen`: submitted later, or at the same
+ *  moment and not among those seen then. */
+const after = (at: string, id: number, seen: Submitted | null) => !seen || at > seen.at || (at === seen.at && !seen.ids.includes(id))
 
 /** Whether `newest` (what the PR poll's tracked read says) holds anything newer than `seen`. */
 export function anyNewer(newest: Newest | undefined, seen: Seen): boolean {
   if (!newest) return false
-  return (["review", "comment", "line"] as const).some((k) => newest[k] !== null && newest[k]! > (seen[k] ?? 0))
+  if (newest.comment !== null && newest.comment > (seen.comment ?? 0)) return true
+  return !!newest.review && newest.review.ids.some((id) => after(newest.review!.at, id, seen.review))
 }
 
-/** What's new: the reviews and line comments and comments newer than `seen` (and no newer than `upto`,
- *  for the view of a set already asked about), by people; and the newest of each kind among them,
- *  bots' and those with nothing to say included, so the next look passes over those. */
+/** What's new: the reviews (with their line comments) submitted since `seen`, and the comments newer
+ *  than it (and none past `upto`, for the view of a set already asked about), by people; and the
+ *  newest of each among them, bots' and those with nothing to say included, so the next look passes
+ *  over those. */
 export type New = { reviews: FeedbackReview[]; comments: PrComment[]; upto: Seen }
 
-const max = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.max(a, b))
+/** `had` with a review submitted at `at` as `id` taken in. */
+function taken(had: Submitted | null, at: string, id: number): Submitted {
+  if (!had || at > had.at) return { at, ids: [id] }
+  if (at < had.at || had.ids.includes(id)) return had
+  return { at, ids: [...had.ids, id].sort((a, b) => a - b) }
+}
 
 export function newFeedback(fb: Feedback, seen: Seen, upto: Seen | null = null): New {
-  const within = (id: number, k: keyof Seen) => id > (seen[k] ?? 0) && (upto === null || id <= (upto[k] ?? 0))
   const out: New = { reviews: [], comments: [], upto: { ...seen } }
   for (const r of fb.reviews) {
-    const lines = r.lines.filter((l) => within(l.id, "line"))
-    for (const l of lines) out.upto.line = max(out.upto.line, l.id)
-    const fresh = within(r.id, "review")
-    if (fresh) out.upto.review = max(out.upto.review, r.id)
+    if (!r.at || !after(r.at, r.id, seen.review)) continue
+    if (upto && (!upto.review || after(r.at, r.id, upto.review))) continue
+    out.upto.review = taken(out.upto.review, r.at, r.id)
     // A review dismissed since, or a bot's, isn't a teammate's say; an approval with nothing written
     // says nothing to act on (the proposal: "approved, nothing to say", shown, nothing to do).
-    const people = lines.filter((l) => !l.by.bot && l.body)
-    if (r.by.bot || r.state === "dismissed" || (!fresh && !people.length)) continue
-    const body = fresh ? r.body : ""
-    if (!body && !people.length) continue
-    out.reviews.push({ ...r, body, lines: people })
+    const lines = r.lines.filter((l) => !l.by.bot && l.body)
+    if (r.by.bot || r.state === "dismissed" || (!r.body && !lines.length)) continue
+    out.reviews.push({ ...r, lines })
   }
   for (const c of fb.comments) {
-    if (!within(c.id, "comment")) continue
-    out.upto.comment = max(out.upto.comment, c.id)
+    if (c.id <= (seen.comment ?? 0) || (upto && c.id > (upto.comment ?? 0))) continue
+    out.upto.comment = Math.max(out.upto.comment ?? 0, c.id)
     if (!c.by.bot && c.body) out.comments.push(c)
   }
   return out
@@ -136,12 +155,19 @@ export function feedbackText(n: New): string {
  *  hand-off, and nothing it does here may reach GitHub (Jacob: the agent never responds there). */
 export function viewForWorker(o: { what: string; url: string; feedback: string }): string {
   return [
-    `Feedback came on your pull request (${o.url}): ${o.what}. It's below.`,
+    `${VIEW_ASK}${o.url}): ${o.what}. It's below.`,
     "Jacob decides what happens next, and wants your view first: what you would change, what you would push back on, and why. Only answer here: don't edit, commit or push anything, don't hand off, and don't reply, resolve or react on GitHub.",
     "Answer in two parts, headed **Would change** and **Would push back on**, with a bullet for each point (what, and why), and `nothing` under a heading with none.",
     o.feedback,
   ].join("\n\n")
 }
+
+/** How the message asking for a view starts. */
+const VIEW_ASK = "Feedback came on your pull request ("
+
+/** Whether a turn's prompt is the runner's request for a view (review 1): one called undelivered that
+ *  arrives late opens a turn that is the worker answering it, never Jacob's go for changes. */
+export const isViewAsk = (prompt: string | null) => !!prompt?.trimStart().startsWith(VIEW_ASK)
 
 /** How many points the answer lists under its Would change and Would push back on headings (a
  *  Markdown heading, a bold line, or a line ending in a colon), counting the bullets at its outer
@@ -189,8 +215,29 @@ export function viewTail(agent: string, counts: { change: number; push: number }
 /** The view's event, the thread's record: the feedback's line, its address, the feedback and the view
  *  (or why there's none) folded under it. */
 export function viewText(o: { what: string; url: string; feedback: string; agent: string; view: string | null; why?: string }): string {
-  const view = o.view?.trim() ? `## ${o.agent}'s view\n\n${o.view.trim()}` : `## No view\n\n${o.why ?? "Its agent gave none."}`
-  return `**${o.what}**: ${o.url}\n\n## The feedback\n\n${o.feedback || "(none to show)"}\n\n${view}\n\nx sends ${o.agent} to make the changes (you can edit what it's told), a keeps the PR as it is, and writing asks more. Answering the team is yours, on GitHub.`
+  const head = o.view?.trim() ? `## ${o.agent}'s view` : "## No view"
+  const parts = (feedback: string, view: string) =>
+    `**${o.what}**: ${o.url}\n\n## The feedback\n\n${feedback}\n\n${head}\n\n${view}\n\nx sends ${o.agent} to make the changes (you can edit what it's told), a keeps the PR as it is, and writing asks more. Answering the team is yours, on GitHub.`
+  const feedback = o.feedback || "(none to show)"
+  const view = o.view?.trim() || o.why || "Its agent gave none."
+  const whole = parts(feedback, view)
+  if (whole.length <= MAX) return whole
+  // Over what the board takes (review 1): each part keeps an even share of the room, a part shorter
+  // than its share giving the rest to the other, and says where the rest is.
+  const room = MAX - parts("", "").length
+  const half = Math.floor(room / 2)
+  const viewRoom = view.length <= half ? view.length : Math.max(half, room - feedback.length)
+  return parts(cut(feedback, room - viewRoom, "the rest is on GitHub: gx opens the PR"), cut(view, viewRoom, `the rest is in ${o.agent}'s tab: gt`))
+}
+
+/** The most characters a board message holds (src/field.ts's limit): the event is cut to fit. */
+const MAX = 10_000
+
+/** `text` cut to `n` characters at most, saying where the rest is. */
+function cut(text: string, n: number, rest: string): string {
+  if (text.length <= n) return text
+  const note = `\n\n(cut short: ${rest})`
+  return `${text.slice(0, Math.max(0, n - note.length)).trimEnd()}${note}`
 }
 
 /** The view event's key: the issue, the PR, and the newest IDs it covers, so a restart posts it once

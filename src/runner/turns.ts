@@ -14,6 +14,7 @@ import {
   resumeCommand,
   resumeLabel,
 } from "../resurrect"
+import { isViewAsk } from "../pr-feedback"
 import { asks } from "../stuck"
 import {
   forJacob,
@@ -51,7 +52,10 @@ import {
   giveBack,
   opening,
 } from "./pr"
-import { viewed } from "./pr-feedback"
+import {
+  dropView,
+  viewed,
+} from "./pr-feedback"
 import {
   ASKED,
   AUTHOR,
@@ -140,7 +144,10 @@ export function turns(c: Ctx, now = Date.now()) {
     const by = what === "start" && row ? openedBy(c.deps.prompts(row), c.turnSeen.get(seen) || row.since || new Date(now).toISOString(), now) : null
     if (by === "wait") continue
     const lead = fromLead(by?.text ?? null)
-    if (what === "start" && his && !delivered && !lead) {
+    // The runner's request for a view of teammates' feedback, called undelivered and arriving late
+    // (review 1): the worker answering it isn't Jacob's go, so the feedback stays his.
+    const view = isViewAsk(by?.text ?? null)
+    if (what === "start" && his && !delivered && !lead && !view) {
       const w = withBack(
         { [TURN]: openedAt(row?.since, now), [STATUS]: "progress" },
         [
@@ -162,7 +169,7 @@ export function turns(c: Ctx, now = Date.now()) {
       // A merge error that arrived late (taken back here): its chance to land again moves to the turn
       // it opens (review 3), as when the transcript watch saw it first.
       const late: Record<string, string> = taken?.what === "merge-error" && c.store.labelOf(issue.id, MERGE_TURN) === taken.at ? { [MERGE_TURN]: back?.set[TURN] ?? opened } : {}
-      const w = withBack({ [TURN]: opened, ...(lead ? { [TURN_LEAD]: opened } : {}), ...late }, his || lead ? [] : [...WAITING_LABELS], back)
+      const w = withBack({ [TURN]: opened, ...(lead ? { [TURN_LEAD]: opened } : {}), ...late }, his || lead || view ? [] : [...WAITING_LABELS], back)
       c.mark(issue, opens, opening, w.set, w.unset, told)
     }
     else if (what === "end" && !c.refused.has(key)) {
@@ -187,7 +194,12 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   if (state === "error" && !text) text = "(the agent stopped with an error; its tab has the details)"
   // The turn it gave its view of teammates' feedback in (DEV-12718): its answer is the view's event,
   // never a reply waiting for Jacob, a hand-off or more work.
-  if (c.store.labelOf(issue.id, PR_VIEW) === turnAt) return viewed(c, issue, text, moved())
+  const view = c.store.labelOf(issue.id, PR_VIEW)
+  if (view === turnAt) return viewed(c, issue, text, moved())
+  // A view whose turn another replaced before it ended (Jacob wrote meanwhile, a re-assign, a
+  // resurrect: review 1): this turn's answer is a reply as any other, and the view is dropped, so the
+  // feedback, still unseen (pr.seen never moved), is asked about again once the worker is free.
+  if (view !== null && view < turnAt) await dropView(c, issue.id)
   // The turn it wrote its pull request's description in (DEV-12682): its end opens the PR.
   const writing = c.store.labelOf(issue.id, PR_TEXT)
   if (state === "gone" && !text) {

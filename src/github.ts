@@ -85,9 +85,8 @@ export type Pr = PrHead & {
   author: string | null
   mergedBy: string | null
   updatedAt: string | null
-  /** The newest review, PR comment and line comment, by GitHub's number, one per kind (each kind is
-   *  numbered apart, so one ID across kinds would take a later review for one already seen). Only a
-   *  tracked read (`track`) asks for them; null where there's none. */
+  /** The newest submitted review (by when it was submitted) and the newest PR comment (by GitHub's
+   *  number). Only a tracked read (`track`) asks for them; null where there's none. */
   newest?: Newest
   /** Who last marked it ready, made it a draft again, closed it and reopened it, and when: the newest
    *  of each, from its timeline. Only a tracked read asks (DEV-12691: the poll's events name who). */
@@ -99,7 +98,12 @@ export type Pr = PrHead & {
   createdAt?: string | null
   requested?: string[]
 }
-export type Newest = { review: number | null; comment: number | null; line: number | null }
+export type Newest = { review: Submitted | null; comment: number | null }
+/** The newest time a review was submitted, and the reviews submitted then (DEV-12718, review 1). Not
+ *  the newest review's number: GitHub numbers a review, and its line comments, when its author starts
+ *  it, not when they submit it, so a review started before another and sent after it has the lower
+ *  number. A PR's comments aren't drafted: their numbers grow as they come. */
+export type Submitted = { at: string; ids: number[] }
 /** Who wrote a piece of feedback, and whether GitHub calls them a bot (an app's comment isn't a
  *  teammate's feedback, DEV-12718). */
 export type Author = { login: string; bot: boolean }
@@ -243,6 +247,14 @@ export function movesOf(items: readonly any[]): Moved {
   return out
 }
 
+/** The newest submission among `reviews` and the reviews submitted then; null with none. */
+export function newestSubmitted(reviews: readonly { id: unknown; at: string | null }[]): Submitted | null {
+  const sent = reviews.filter((r): r is { id: number; at: string } => typeof r.id === "number" && !!r.at)
+  if (!sent.length) return null
+  const at = sent.map((r) => r.at).reduce((a, b) => (b > a ? b : a))
+  return { at, ids: sent.filter((r) => r.at === at).map((r) => r.id).sort((a, b) => a - b) }
+}
+
 const maxId = (ids: unknown[]): number | null => {
   const n = ids.filter((x): x is number => typeof x === "number")
   return n.length ? Math.max(...n) : null
@@ -266,15 +278,12 @@ export function prOf(p: any): Pr {
     mergedBy: login(p.mergedBy),
     updatedAt: time(p.updatedAt),
   }
-  // A line comment is always in a review (a reply makes a review of its own), so the newest is the
-  // newest of the last reviews' last comments.
-  // A PENDING review is its author's unsent draft, line comments and all.
+  // A PENDING review is its author's unsent draft, line comments and all: it has no submittedAt. A line
+  // comment is always in a review (a reply makes a review of its own), so it comes with its review.
   if (p.reviews !== undefined) {
-    const sent = nodes(p.reviews).filter((r) => r.state !== "PENDING")
     pr.newest = {
-      review: maxId(sent.map((r) => r.databaseId)),
+      review: newestSubmitted(nodes(p.reviews).filter((r) => r.state !== "PENDING").map((r) => ({ id: r.databaseId, at: time(r.submittedAt) }))),
       comment: maxId(nodes(p.comments).map((c) => c.databaseId)),
-      line: maxId(sent.flatMap((r) => nodes(r.comments).map((c) => c.databaseId))),
     }
   }
   if (p.timelineItems !== undefined) pr.moved = movesOf(nodes(p.timelineItems))
@@ -300,7 +309,7 @@ const PR_GRAPHQL = `number url title body state isDraft headRefName headRefOid b
 const MOVE = "id createdAt actor { login }"
 const TRACKED_GRAPHQL = `${PR_GRAPHQL}
     comments(last: 1) { nodes { databaseId } }
-    reviews(last: 20) { nodes { databaseId state comments(last: 1) { nodes { databaseId } } } }
+    reviews(last: 20) { nodes { databaseId state submittedAt } }
     timelineItems(last: 20, itemTypes: [READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, CLOSED_EVENT, REOPENED_EVENT]) { nodes {
       __typename
       ... on ReadyForReviewEvent { ${MOVE} }

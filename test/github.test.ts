@@ -174,7 +174,7 @@ test("tracked PRs are read by number, one alias each in one query, whatever thei
   const tracked = {
     ...graphqlNode(14, { state: "MERGED", mergeable: "MERGEABLE", mergedBy: { login: "sam" } }),
     comments: { nodes: [{ databaseId: 7734897761 }] },
-    reviews: { nodes: [{ databaseId: 6350958224, state: "COMMENTED", comments: { nodes: [{ databaseId: 11 }] } }, { databaseId: 6350958300, state: "APPROVED", comments: { nodes: [] } }, { databaseId: 6350958400, state: "PENDING", comments: { nodes: [{ databaseId: 99 }] } }] },
+    reviews: { nodes: [{ databaseId: 6350958224, state: "COMMENTED", submittedAt: "2026-12-15T12:24:25Z" }, { databaseId: 6350958300, state: "APPROVED", submittedAt: "2026-12-15T12:20:00Z" }, { databaseId: 6350958400, state: "PENDING", submittedAt: null }] },
   }
   const { run: gh, calls } = fakeGh([
     [/^api graphql/, () => ({ code: 1, stdout: JSON.stringify({ data: { repository: { p14: tracked, p999: null } }, errors: [{ type: "NOT_FOUND", path: ["repository", "p999"], message: "Could not resolve to a PullRequest with the number of 999." }] }), stderr: "gh: Could not resolve to a PullRequest with the number of 999.\n" })],
@@ -188,8 +188,9 @@ test("tracked PRs are read by number, one alias each in one query, whatever thei
   expect(prs.get(14)).toMatchObject({ state: "merged", mergeable: "clean", mergedBy: "sam" })
   expect(prs.get(14)!.checks).toEqual([{ name: "test", workflow: "CI", state: "pass", at: "2026-12-15T10:00:00Z", url: null, runId: 42 }])
   expect(prs.get(14)!.reviews).toEqual([{ id: "900", by: "sam", state: "approved", at: "2026-12-15T10:00:00Z" }])
-  // The newest of each kind, apart: a PENDING review is its author's unsent draft (99 is in it, unseen).
-  expect(prs.get(14)!.newest).toEqual({ review: 6350958300, comment: 7734897761, line: 11 })
+  // The newest review by when it was sent, not by its number (DEV-12718, review 1: one started first and
+  // sent last has the lower number); a PENDING review is its author's unsent draft, unseen.
+  expect(prs.get(14)!.newest).toEqual({ review: { at: "2026-12-15T12:24:25Z", ids: [6350958224] }, comment: 7734897761 })
 
   // More than 100 is more than one query; none is none.
   const many = fakeGh([[/^api graphql/, (args) => ({ stdout: JSON.stringify({ data: { repository: Object.fromEntries([...args.find((a) => a.startsWith("query="))!.matchAll(/p(\d+):/g)].map((m) => [`p${m[1]}`, graphqlNode(Number(m[1]))])) } }) })]])

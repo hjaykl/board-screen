@@ -143,11 +143,12 @@ export const PR_READY = "pr.ready" as const
 /** PRs that only refer to it (`part of ENG-482`, DEV-12726): linked and shown, never finishing it.
  *  PR is those that close it: the runner's own first (the one PR_STATE describes), then any linked. */
 export const PR_REF = "pr.ref" as const
-/** The newest review, PR comment and line comment on its PR whose feedback its worker has given its
- *  view on (DEV-12718), by GitHub's number, one per kind: GitHub numbers each kind apart, so one ID
- *  across kinds would take a later review for one already seen. Unset: none yet. */
+/** What feedback on its PR its worker has given its view on (DEV-12718): the newest PR comment, by
+ *  GitHub's number (PR_SEEN_COMMENT), and the newest review by when it was submitted, with the reviews
+ *  submitted then (PR_SEEN_REVIEW: `<when>/<id>,<id>`). Not a review's number: GitHub numbers a review
+ *  when its author starts it, so one sent after another may have the lower number. Its line comments
+ *  come with it. Unset: none yet. */
 export const PR_SEEN_COMMENT = "pr.seen.comment" as const
-export const PR_SEEN_LINE = "pr.seen.line" as const
 export const PR_SEEN_REVIEW = "pr.seen.review" as const
 /** The description's turn (its PR_TEXT) whose message has reached the worker: until then the
  *  message is only in the runner's memory, so a restarted runner gives the issue back (unstick). */
@@ -166,9 +167,9 @@ export const PR_UPDATING = "pr.updating" as const
 /** While its worker gives its view of teammates' feedback on its PR (DEV-12718): that turn's TURN
  *  (PR_VIEW), so its answer is the view's event and not a hand-off or more work; the same once the
  *  message has reached the worker (PR_VIEW_SENT: until then it's only in the runner's memory, and a
- *  restarted runner asks again); and the newest review, comment and line comment it covers
- *  (PR_VIEW_UPTO: `<review>,<comment>,<line>`, each a number or empty), which become pr.seen.* when
- *  the view comes. */
+ *  restarted runner asks again); and the newest comment and review it covers (PR_VIEW_UPTO:
+ *  `<comment>;<review>`, each as its pr.seen label has it, or empty), which become pr.seen.* when the
+ *  view comes. */
 export const PR_VIEW = "pr.view" as const
 export const PR_VIEW_SENT = "pr.view.sent" as const
 export const PR_VIEW_UPTO = "pr.view.upto" as const

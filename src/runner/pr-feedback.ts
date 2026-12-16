@@ -31,8 +31,10 @@ import {
   type New,
   newFeedback,
   parseSeen,
+  parseSubmitted,
   type Seen,
   seenText,
+  submittedText,
   viewCounts,
   viewForWorker,
   viewKey,
@@ -55,7 +57,6 @@ import {
   PR_FEEDBACK_LABELS,
   PR_FEEDBACK_WHAT,
   PR_SEEN_COMMENT,
-  PR_SEEN_LINE,
   PR_SEEN_REVIEW,
   PR_STATE,
   PR_URL,
@@ -74,19 +75,15 @@ import {
 
 /** What the worker has given its view on (pr.seen.*). */
 function seenOf(c: Ctx, id: string): Seen {
-  const n = (k: Label) => {
-    const v = Number.parseInt(c.store.labelOf(id, k) ?? "", 10)
-    return v > 0 ? v : null
-  }
-  return { review: n(PR_SEEN_REVIEW), comment: n(PR_SEEN_COMMENT), line: n(PR_SEEN_LINE) }
+  const comment = Number.parseInt(c.store.labelOf(id, PR_SEEN_COMMENT) ?? "", 10)
+  return { review: parseSubmitted(c.store.labelOf(id, PR_SEEN_REVIEW)), comment: comment > 0 ? comment : null }
 }
 
 /** pr.seen.* as `upto` has them; a kind it has nothing of keeps what it had. */
 function seenLabels(upto: Seen): Record<string, string> {
   const out: Record<string, string> = {}
-  if (upto.review !== null) out[PR_SEEN_REVIEW] = String(upto.review)
+  if (upto.review !== null) out[PR_SEEN_REVIEW] = labelText(submittedText(upto.review))
   if (upto.comment !== null) out[PR_SEEN_COMMENT] = String(upto.comment)
-  if (upto.line !== null) out[PR_SEEN_LINE] = String(upto.line)
   return out
 }
 
@@ -229,6 +226,10 @@ export async function viewed(c: Ctx, issue: Issue, text: string, moved: boolean)
   c.log(`${issue.key}: ${what} · ${tail}`)
   await toJacob(c, issue.id, upto, what, off)
 }
+
+/** Drops a view under way (its turn replaced by another, review 1): pr.seen.* never moved, so the next
+ *  poll asks again once the worker is free. */
+export const dropView = (c: Ctx, id: string) => c.label(id, {}, [PR_FEEDBACK_WHAT, ...PR_VIEWING])
 
 /** A view asked for by a runner that stopped before its message arrived (pr.view without pr.view.sent,
  *  and not on its way from this runner): its turn would never end. Dropped, so the next poll asks

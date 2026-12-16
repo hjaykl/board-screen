@@ -257,7 +257,11 @@ export const prDraft = (i: Issue) => i.status === "review" && i.review === "pr" 
 /** Whether teammates' feedback on its pull request waits for his go, with its worker's view (DEV-12718):
  *  his review, where `x` sends the worker to make the changes it proposed, writing asks it more, and `a`
  *  keeps the PR as it is. */
-export const prFeedback = (i: Issue) => i.status === "review" && i.review === "pr" && !!i.pr?.feedback
+export const prFeedback = (i: Issue) => i.status === "review" && i.review === "pr" && feedbackWaits(i.pr)
+
+/** Whether the feedback on its PR waits for his go: only while the PR is ready (the team's). A draft
+ *  again, or closed, says so first (review 1); reopened ready, the feedback waits again. */
+const feedbackWaits = (pr: Issue["pr"]) => !!pr?.feedback && pr.state === "ready"
 
 export type NeedsYou = {
   issue: Issue
@@ -280,7 +284,7 @@ export type NeedsYou = {
  *  draft again by someone (DEV-12700: who, pr.by), or closed without merging (nothing moves until he
  *  says; who, when GitHub said). Null while it's the team's, or merged. */
 export function prWhat(pr: Issue["pr"]): string | null {
-  if (pr?.feedback) return `${pr.feedback.what}: x to make changes, a for none`
+  if (feedbackWaits(pr)) return `${pr!.feedback!.what}: x to make changes, a for none`
   if (pr?.state === "draft") return pr.by ? `${pr.by} made PR #${pr.number} a draft: mark it ready` : `draft PR #${pr.number}: mark it ready`
   if (pr?.state === "closed") return `PR #${pr.number} closed without merging${pr.by ? ` (by ${pr.by})` : ""}`
   return null

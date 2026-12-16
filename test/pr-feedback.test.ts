@@ -36,6 +36,7 @@ import {
   needsYou,
 } from "../src/model"
 import {
+  anyNewer,
   due,
   feedbackWhat,
   newFeedback,
@@ -59,32 +60,53 @@ import {
 // ---- the rule, with plain values
 
 const who = (login: string, bot = false) => ({ login, bot })
-const review = (id: number, by: string, state: "approved" | "changes" | "commented" | "dismissed", body: string, lines: { id: number; body: string; by?: string }[] = [], bot = false) => ({
+/** When review `id` was submitted, unless a test says: in the order of the numbers, a second apart. */
+const sent = (id: number) => new Date(Date.parse("2026-12-15T10:00:00Z") + id * 1000).toISOString()
+const review = (id: number, by: string, state: "approved" | "changes" | "commented" | "dismissed", body: string, lines: { id: number; body: string; by?: string }[] = [], bot = false, at = sent(id)) => ({
   id,
   by: who(by, bot),
   state,
   body,
-  at: "2026-12-15T11:00:00Z",
+  at,
   lines: lines.map((l) => ({ id: l.id, by: who(l.by ?? by), body: l.body, path: "src/fetch.ts", line: 12, at: "2026-12-15T11:00:00Z" })),
 })
 const comment = (id: number, by: string, body: string, at = "2026-12-15T11:00:00Z", bot = false) => ({ id, by: who(by, bot), body, at })
-const NONE = { review: null, comment: null, line: null }
+const NONE = { review: null, comment: null }
+/** pr.seen.review's value, and what pr.view.upto holds of it, for review `id` submitted alone. */
+const seenAt = (id: number) => `${sent(id)}/${id}`
 
 test("what's new is what's newer than pr.seen, kind by kind, by people; bots and empty approvals only move it on", () => {
   const fb: Feedback = {
     reviews: [review(100, "sam", "changes", "old"), review(200, "sam", "changes", "Rename it.", [{ id: 50, body: "Not here." }]), review(210, "lee", "approved", ""), review(220, "codecov", "commented", "Coverage 91%", [], true)],
     comments: [comment(7, "lee", "old"), comment(9, "github-actions", "Deployed", undefined, true), comment(11, "hjaykl", "Agree with sam")],
   }
-  const n = newFeedback(fb, { review: 100, comment: 7, line: null })
-  expect(n.reviews.map((r) => [r.id, r.lines.map((l) => l.id)])).toEqual([[200, [50]]])
+  const seen = { review: { at: sent(100), ids: [100] }, comment: 7 }
+  const n = newFeedback(fb, seen)
+  expect(n.reviews.map((r) => [r.id, r.lines.map((l) => l.id)])).toEqual([[200, [50]]]) // its line comments with it
   expect(n.comments.map((c) => c.id)).toEqual([11]) // his own comment too
-  expect(n.upto).toEqual({ review: 220, comment: 11, line: 50 }) // the bot's and the empty approval passed over
-  // With an upper bound (the view of a set already asked about), nothing newer than it.
-  expect(newFeedback(fb, { review: 100, comment: 7, line: null }, { review: 200, comment: 7, line: 50 }).comments).toEqual([])
+  expect(n.upto).toEqual({ review: { at: sent(220), ids: [220] }, comment: 11 }) // the bot's and the empty approval passed over
+  // With an upper bound (the view of a set already asked about), nothing past it.
+  const bounded = newFeedback(fb, seen, { review: { at: sent(200), ids: [200] }, comment: 7 })
+  expect([bounded.reviews.map((r) => r.id), bounded.comments]).toEqual([[200], []])
   // Only a bot and an approval with nothing to say: nothing to ask about.
   const quiet = newFeedback({ reviews: [review(300, "lee", "approved", "")], comments: [comment(12, "renovate", "Rebased", undefined, true)] }, n.upto)
   expect(due(quiet, 0)).toEqual({ at: "none" })
-  expect(quiet.upto).toEqual({ review: 300, comment: 12, line: 50 })
+  expect(quiet.upto).toEqual({ review: { at: sent(300), ids: [300] }, comment: 12 })
+})
+
+test("a review is new by when it was submitted, not its number: one started first and sent last is seen (review 1)", () => {
+  // Lee's (200) was seen; Sam started his before it (150) and sent it after.
+  const seen = { review: { at: sent(200), ids: [200] }, comment: null }
+  const late = review(150, "sam", "changes", "Rename it.", [{ id: 40, body: "here" }], false, sent(260))
+  const n = newFeedback({ reviews: [review(200, "lee", "commented", "ok"), late], comments: [] }, seen)
+  expect(n.reviews.map((r) => [r.id, r.lines.map((l) => l.id)])).toEqual([[150, [40]]])
+  expect(n.upto.review).toEqual({ at: sent(260), ids: [150] })
+  expect(anyNewer({ review: { at: sent(260), ids: [150] }, comment: null }, seen)).toBe(true)
+  expect(anyNewer({ review: { at: sent(200), ids: [200] }, comment: null }, seen)).toBe(false)
+  // Two sent in the same second, one seen before the other came: the other is still new.
+  const same = { review: { at: sent(200), ids: [150, 200] }, comment: null }
+  expect(anyNewer(same, seen)).toBe(true)
+  expect(newFeedback({ reviews: [review(150, "sam", "changes", "x", [], false, sent(200)), review(200, "lee", "commented", "ok")], comments: [] }, seen).upto.review).toEqual({ at: sent(200), ids: [150, 200] })
 })
 
 test("a review is due at once; loose comments once the newest has had five quiet minutes", () => {
@@ -160,7 +182,7 @@ const node = (fb: Feedback, draft = false) => ({
   number: 14, url: PR_URL, title: "ENG-482 Add a retry", body: "", state: "OPEN", isDraft: draft, headRefName: "eng-482", headRefOid: "abc", baseRefName: "main", mergeable: "MERGEABLE",
   updatedAt: "2026-12-15T10:00:00Z", author: { login: "hjaykl" }, mergedBy: null, latestReviews: { nodes: [] }, commits: { nodes: [] }, timelineItems: { nodes: [] }, allCommits: { totalCount: 3 },
   comments: { nodes: fb.comments.slice(-1).map((c) => ({ databaseId: c.id })) },
-  reviews: { nodes: fb.reviews.map((r) => ({ databaseId: r.id, state: "COMMENTED", comments: { nodes: r.lines.slice(-1).map((l) => ({ databaseId: l.id })) } })) },
+  reviews: { nodes: fb.reviews.map((r) => ({ databaseId: r.id, state: "COMMENTED", submittedAt: r.at })) },
 })
 /** The feedback read's answer for `fb`. */
 const graph = (fb: Feedback) => ({
@@ -191,7 +213,7 @@ const VIEW = "## Would change\n\n- Rename `go` to `run`.\n- Drop the log line.\n
 
 /** DEV-9 at review=pr with its ready PR #14, its worker idle in block:w (none with `worker: false`),
  *  and a runner over it; `gh` and `store` shared by a restarted runner. */
-function board(o: { extra?: Labels; gh?: ReturnType<typeof fakeGh>; store?: FakeStore; worker?: boolean } = {}) {
+function board(o: { extra?: Labels; gh?: ReturnType<typeof fakeGh>; store?: FakeStore; worker?: boolean; deliver?: (text: string) => Promise<void> } = {}) {
   const gh = o.gh ?? fakeGh()
   const store =
     o.store ??
@@ -202,12 +224,17 @@ function board(o: { extra?: Labels; gh?: ReturnType<typeof fakeGh>; store?: Fake
   const sent: string[] = []
   let rows: any[] = o.worker === false ? [] : [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
   const answers: Record<string, string> = {}
+  let prompt: string | null = null // what opened the worker's turn, as its conversation says
   const runner = new Runner(store, { profiles: { claude: { agent: "claude" }, reviewer: { agent: "pi" } }, reviewer: "reviewer", repos: {}, cwd: repo }, state, root, {
     listAgents: async () => rows,
     answer: async (b) => answers[b] ?? "",
     closeTab: async () => true,
     paneExists: async () => true,
-    deliver: async (_row, text) => void sent.push(text),
+    deliver: async (_row, text) => {
+      sent.push(text)
+      await o.deliver?.(text)
+    },
+    prompts: () => (prompt === null ? null : [{ text: prompt, at: new Date().toISOString() }]),
     github: new GitHub(gh.run),
     waits: [],
   })
@@ -231,6 +258,13 @@ function board(o: { extra?: Labels; gh?: ReturnType<typeof fakeGh>; store?: Fake
         await runner.look(rows, t)
         for (let i = 0; i < 500 && !c.ghRepos.size; i++) await Bun.sleep(10)
       }
+      await runner.look(rows, t)
+      await settle()
+    },
+    /** Its worker starts work, on `opened` (its turn's prompt); what follows settles. */
+    async starts(opened: string | null) {
+      prompt = opened
+      rows = [{ block_id: "block:w", session_id: "s", state: "working", agent: "claude", since: new Date().toISOString() }]
       await runner.look(rows, t)
       await settle()
     },
@@ -266,7 +300,7 @@ test("a review goes to the worker at once for its view, posted as one event, and
   expect(ask).toContain("**Would change** and **Would push back on**")
   expect(b.labels["pr.view"]).toBe(b.labels["turn.at"]!)
   expect(b.labels["pr.view.sent"]).toBe(b.labels["pr.view"]!)
-  expect(b.labels["pr.view.upto"]).toBe("200,,50")
+  expect(b.labels["pr.view.upto"]).toBe(`;${seenAt(200)}`)
   expect(b.labels["pr.seen.review"]).toBeUndefined() // not until the view comes
   expect(needsYou([b.store.issue("9")])).toEqual([]) // not his yet
 
@@ -277,7 +311,7 @@ test("a review goes to the worker at once for its view, posted as one event, and
   const events = b.feedbackEvents()
   expect(events).toHaveLength(1)
   const e = events[0]!
-  expect(e.key).toBe("pr:9:14:feedback:200,,50")
+  expect(e.key).toBe(`pr:9:14:feedback:;${seenAt(200)}`)
   expect(e.labels).toMatchObject({ kind: "pr", event: "feedback", pr: "14", url: PR_URL, change: "2", "push.back": "1" })
   const item = toItem(reply("e", e.text, e.labels))
   expect(item).toMatchObject({ type: "event", icon: "◇", line: "sam asked for changes on PR #14 · claude would change 2, push back on 1" })
@@ -287,7 +321,7 @@ test("a review goes to the worker at once for its view, posted as one event, and
   expect(fold).toContain("Rename `go` to `run`.") // and the view
   // Its answer is that event, not a reply of its own, a hand-off or more work.
   expect(b.store.posted.some((p) => p.text === VIEW)).toBe(false)
-  expect(b.labels).toMatchObject({ status: "review", review: "pr", "pr.seen.review": "200", "pr.seen.line": "50", "pr.feedback.what": "sam asked for changes on PR #14" })
+  expect(b.labels).toMatchObject({ status: "review", review: "pr", "pr.seen.review": seenAt(200), "pr.feedback.what": "sam asked for changes on PR #14" })
   for (const k of ["pr.view", "pr.view.sent", "pr.view.upto", "turn.at", "waiting"] as const) expect(b.labels[k]).toBeUndefined()
 
   // His: ● PR #14, a Needs-you row, his review.
@@ -316,7 +350,7 @@ test("a burst of comments is one view, asked once five minutes have passed witho
   expect(b.sent).toHaveLength(1)
   expect(b.sent[0]).toContain("Why a retry here?")
   expect(b.sent[0]).toContain("And why three times?")
-  expect(b.labels["pr.view.upto"]).toBe(",12,")
+  expect(b.labels["pr.view.upto"]).toBe("12;")
 
   await b.answers("Would change:\nnothing\n\nWould push back on:\n- Three tries is the API's own advice.")
   const e = b.feedbackEvents().at(-1)!
@@ -330,7 +364,7 @@ test("a bot's comment or an approval with nothing to say moves pr.seen on quietl
   b.gh.fb = { reviews: [review(300, "lee", "approved", "")], comments: [comment(20, "vercel", "Preview ready", iso(T0 - QUIET), true)] }
   await b.look()
   expect(b.sent).toHaveLength(0)
-  expect(b.labels).toMatchObject({ "pr.seen.review": "300", "pr.seen.comment": "20" })
+  expect(b.labels).toMatchObject({ "pr.seen.review": seenAt(300), "pr.seen.comment": "20" })
   expect(b.labels["pr.feedback"]).toBeUndefined()
   const reads = b.gh.feedbackReads
   await b.look()
@@ -367,7 +401,7 @@ test("a runner restarted mid-turn posts the view when the turn ends, once; one s
   expect(again.labels["pr.feedback"]).toBeDefined()
 
   // Stopped after labelling, before the message arrived (no pr.view.sent): asked again.
-  const lost = board({ extra: { "pr.view": iso(Date.now() - 5000), "pr.view.upto": "200,,", "turn.at": iso(Date.now() - 5000) } })
+  const lost = board({ extra: { "pr.view": iso(Date.now() - 5000), "pr.view.upto": `;${seenAt(200)}`, "turn.at": iso(Date.now() - 5000) } })
   lost.gh.fb = gh.fb
   await lost.look()
   await lost.look()
@@ -383,7 +417,7 @@ test("with no worker running the feedback comes to Jacob all the same, saying th
   expect(toItem(reply("e", e.text, e.labels))).toMatchObject({ line: "sam asked for changes on PR #14 · no view" })
   expect(e.text).toContain("> Rename it.")
   expect(e.text).toContain("isn't running")
-  expect(b.labels).toMatchObject({ "pr.seen.review": "200", "pr.feedback.what": "sam asked for changes on PR #14" })
+  expect(b.labels).toMatchObject({ "pr.seen.review": seenAt(200), "pr.feedback.what": "sam asked for changes on PR #14" })
   expect(needsYou([b.store.issue("9")])).toHaveLength(1)
 }, GIT_TIMEOUT)
 
@@ -468,3 +502,86 @@ test("moved out of review, or its worker set to work from its tab, the feedback 
   expect(b.labels.status).toBe("progress")
   expect(b.labels["pr.feedback"]).toBeUndefined()
 }, GIT_TIMEOUT)
+
+test("Jacob writing while the worker gives its view: its answer is a reply, and the feedback is asked about again (review 1)", async () => {
+  const b = board()
+  b.gh.fb = { reviews: [review(200, "sam", "changes", "Rename it.")], comments: [] }
+  await b.look()
+  expect(b.sent).toHaveLength(1)
+  // His message opens a turn over the view's (as send() does).
+  const his = new Date(Date.now() + 500).toISOString()
+  b.store.relabel("9", { "turn.at": his, "turn.jacob": his })
+  await b.answers("Renamed nothing yet; here's what I think…")
+  expect(b.feedbackEvents()).toHaveLength(0)
+  expect(b.store.posted.some((p) => p.text === "Renamed nothing yet; here's what I think…")).toBe(true)
+  for (const k of ["pr.view", "pr.view.sent", "pr.view.upto", "pr.seen.review", "turn.at"] as const) expect(b.labels[k]).toBeUndefined()
+  // Free again: the same feedback is asked about, and its view comes as before.
+  await b.look()
+  expect(b.sent).toHaveLength(2)
+  await b.answers(VIEW)
+  expect(b.feedbackEvents()).toHaveLength(1)
+  expect(b.labels["pr.feedback"]).toBeDefined()
+}, GIT_TIMEOUT)
+
+test("feedback and a view too long for the board are cut to fit, saying where the rest is (review 1)", async () => {
+  const long = "word ".repeat(3000)
+  const b = board()
+  b.gh.fb = { reviews: [review(200, "sam", "changes", long, [{ id: 50, body: long }, { id: 51, body: long }])], comments: [] }
+  await b.look()
+  await b.answers(`## Would change\n\n- ${long}\n\n## Would push back on\n\nnothing`)
+  const e = b.feedbackEvents().at(-1)!
+  expect(e.text.length).toBeLessThanOrEqual(10_000)
+  expect(e.text).toContain("(cut short: the rest is on GitHub: gx opens the PR)")
+  expect(e.text).toContain("(cut short: the rest is in claude's tab: gt)")
+  expect(e.labels).toMatchObject({ change: "1", "push.back": "0" }) // counted on the whole answer
+  expect(b.labels["pr.feedback"]).toBeDefined()
+  // With no worker, the same.
+  const none = board({ worker: false })
+  none.gh.fb = b.gh.fb
+  await none.look()
+  expect(none.feedbackEvents().at(-1)!.text.length).toBeLessThanOrEqual(10_000)
+  expect(none.labels["pr.feedback"]).toBeDefined()
+  for (const p of [...b.store.posted, ...none.store.posted]) expect(p.text.length).toBeLessThanOrEqual(10_000)
+}, GIT_TIMEOUT)
+
+test("a view request called undelivered that arrives late isn't his go: the feedback stays his (review 1)", async () => {
+  const b = board({ deliver: async () => { throw new Error("the prompt wasn't empty") } })
+  b.gh.fb = { reviews: [review(200, "sam", "changes", "Rename it.")], comments: [] }
+  await b.look()
+  expect(b.feedbackEvents().at(-1)!.labels?.what).toBe("sam asked for changes on PR #14 · no view")
+  expect(b.labels).toMatchObject({ status: "review", review: "pr" })
+  expect(b.labels["pr.feedback"]).toBeDefined()
+  // It shows up after all, and the worker starts on it.
+  await b.starts(b.sent[0]!)
+  expect(b.labels).toMatchObject({ status: "review", review: "pr" })
+  expect(b.labels["pr.feedback"]).toBeDefined()
+  expect(b.labels["turn.at"]).toBeDefined()
+  await b.answers(VIEW)
+  expect(b.labels).toMatchObject({ status: "review", review: "pr" })
+  expect(b.labels["pr.feedback"]).toBeDefined()
+  expect(needsYou([b.store.issue("9")])).toHaveLength(1)
+  // Whereas Jacob typing in its tab is his go, as before.
+  await b.starts("keep the old name")
+  expect(b.labels.status).toBe("progress")
+}, GIT_TIMEOUT)
+
+test("a review started first and submitted last is picked up by the poll (review 1)", async () => {
+  const b = board({ extra: { "pr.seen.review": seenAt(200) } })
+  b.gh.fb = { reviews: [review(200, "lee", "commented", "ok"), review(150, "sam", "changes", "Rename it.", [], false, sent(260))], comments: [] }
+  await b.look()
+  expect(b.sent).toHaveLength(1)
+  expect(b.sent[0]).toContain("sam asked for changes on PR #14")
+  expect(b.sent[0]).not.toContain("> ok")
+}, GIT_TIMEOUT)
+
+test("closed, or a draft again, says so before feedback that waited; reopened ready, it waits again (review 1)", () => {
+  const store = new FakeStore([task("9", { status: "review", review: "pr", pr: "14", "pr.state": "closed", "pr.by": "sam", "pr.feedback": "2026-12-15T12:05:00Z", "pr.feedback.what": "sam asked for changes on PR #14" })])
+  const closed = store.issue("9")
+  expect(needsYou([closed]).map((r) => r.msg)).toEqual(["PR #14 closed without merging (by sam)"])
+  expect(prMark(closed.pr).s).toBe("● PR #14 closed")
+  expect(hisReview(closed)).toBe(false)
+  store.relabel("9", { "pr.state": "draft", "pr.by": undefined })
+  expect(needsYou([store.issue("9")]).map((r) => r.msg)).toEqual(["draft PR #14: mark it ready"])
+  store.relabel("9", { "pr.state": "ready" })
+  expect(needsYou([store.issue("9")]).map((r) => r.msg)).toEqual(["sam asked for changes on PR #14: x to make changes, a for none"])
+})

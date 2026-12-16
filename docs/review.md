@@ -660,10 +660,13 @@ Jacob, 2026-12-15: teammates' comments and reviews stay on GitHub. The agent rea
 answers there, and nothing acts on them without his go, requested changes included (DEV-12718,
 `src/runner/pr-feedback.ts`, the rule in `src/pr-feedback.ts`; the proposal's "Ready: the team's").
 
-- **What counts.** Once its PR is ready (the team's), each poll compares GitHub's newest review, PR
-  comment and line comment with `pr.seen.*` (one number per kind: GitHub numbers each apart). Anything
-  newer is read (`GitHub.feedback`): submitted reviews of any kind with their line comments, and the
-  PR's comments, his own included. A bot's (GitHub calls its author one), a dismissed review and an
+- **What counts.** Once its PR is ready (the team's), each poll compares GitHub's newest submitted
+  review and PR comment with `pr.seen.*`, and reads anything newer (`GitHub.feedback`): submitted
+  reviews of any kind with their line comments, and the PR's comments, his own included. A review is
+  new by when it was submitted, never by its number: GitHub numbers a review, and its line comments,
+  when its author starts it, so with two reviewers the one started first and sent last has the lower
+  number (review 1). Its line comments come with it (a reply to one is a review of its own). PR
+  comments aren't drafted, so their numbers do grow as they come. A bot's (GitHub calls its author one), a dismissed review and an
   approval with nothing written aren't a teammate's say: `pr.seen.*` move past them quietly.
 - **When.** A review at once (one submission, its say complete); loose comments once the newest has
   had five minutes with no other, so a burst is one view. Feedback that comes while the worker is at
@@ -674,13 +677,21 @@ answers there, and nothing acts on them without his go, requested changes includ
   on**, a bullet a point. It is told not to edit, commit, push, hand off, or reply, resolve or react on
   GitHub; `issue ready` in that turn is refused. The message goes in the background as Jacob's do;
   until it arrives (`pr.view.sent`) it is only in the runner's memory, and a restarted runner drops
-  the turn so the next poll asks again (`pr.seen.*` never moved).
+  the turn so the next poll asks again (`pr.seen.*` never moved). A turn that replaces the view's
+  before it ends (Jacob writes meanwhile, a re-assign, a resurrect) drops it the same way: that
+  turn's answer is a reply as any other, and the feedback is asked about again once the worker is
+  free. A request called undelivered that arrives late, and that the worker starts on, isn't taken
+  as his go for changes (as the worker starting on its own in his review is): the feedback stays his.
 - **Its answer** is posted as an event in place of its reply, the feedback (read again from GitHub)
   and the view folded under it: `◇ sam asked for changes on PR #14 · claude would change 2, push back
   on 1` (keyed by the newest IDs it covers, so a restart posts it once). Then `pr.seen.*` move to
   those IDs and the issue is his (`pr.feedback`): `● PR #14` on its card, a Needs-you row (`sam asked
   for changes on PR #14: x to make changes, a for none`), his review. With no worker running, or a
-  message that doesn't arrive, the feedback comes to him all the same, `· no view`, saying why.
+  message that doesn't arrive, the feedback comes to him all the same, `· no view`, saying why. An
+  event over the board's 10,000 characters is cut to fit, the feedback and the view each keeping an
+  even share and saying where the rest is (the PR, `gx`; the worker's tab, `gt`); the counts are taken
+  from the whole answer. While the PR is closed or a draft again, that is what his row and card say;
+  the feedback waits for his go again only once it is ready.
 - **His keys there** (bottom line `x make changes · a no changes · i write to ask · gx open PR`):
   **`x`** opens the message field with `Make the changes you proposed.`, to send or edit; sending is
   his go, as `x` in his review: back to In Progress with the worker, then a hand-off and the reviewer

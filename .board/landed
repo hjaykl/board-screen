@@ -1,0 +1,8 @@
+#!/bin/sh
+# After a landing fast-forwards the main checkout (DEV-14321; src/runner/landed.ts runs this in that
+# checkout, with BOARD_REPO naming it). Git moved its package-lock.json but not its node_modules, and
+# worktree-setup links that node_modules into a new worktree only while it has what the lockfile asks
+# for: else each new worktree ran its own `npm ci`. worktree-setup in the main checkout installs again
+# when the lockfile asks for something its node_modules doesn't have, and otherwise does nothing (one
+# node run). Its lock keeps it from running beside a bin/cached run's own setup there.
+exec sh "$(dirname "$0")/worktree-setup"

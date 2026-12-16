@@ -49,7 +49,7 @@ export type Config = {
   privateRepos?: string[]
   /** How to start an agent: { agent: claude|pi, model?, effort? }, by name. */
   profiles: Record<string, Profile>
-  /** Each repo's folder, by name: in the file its folder, or { path, worktreeSetup?, private? }
+  /** Each repo's folder, by name: in the file its folder, or { path, landed?, worktreeSetup?, private? }
    *  (src/hooks.ts). An issue's label repo=<name> picks where its agent works. */
   repos: Record<string, string>
   /** The profile that reviews (R): `reviewer` when there is one, else defaultProfile. */

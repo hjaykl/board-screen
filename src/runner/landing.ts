@@ -8,7 +8,8 @@
 // to the same agent, with the error in the thread. One landing at a time per repo, in the background,
 // so turns are still watched while tests run (label merge). His approval stands through such a fix
 // (DEV-10841, src/approval.ts; labels approved, approved.at): when the reviewer passes it, it lands
-// without a second `a`. src/land.ts does the git; src/notes.ts has the words.
+// without a second `a`. src/land.ts does the git; src/notes.ts has the words. Once main has moved
+// in its checkout, the repo's landed hook runs there (src/runner/landed.ts, DEV-14321).
 
 import {
   afterFailure,
@@ -50,6 +51,7 @@ import {
   yourReview,
 } from "./context"
 import { clearUp } from "./clear-up"
+import { landedHook } from "./landed"
 import {
   marked,
   watchLate,
@@ -293,6 +295,7 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
   // It has landed whatever the board says now; an issue left in review is his to approve again, which
   // finds nothing more to merge (unstick).
   await toDone(c, issue, repo, drop).catch((err) => c.fail(`${issue.key} landed, but not everything after it worked: ${(err as Error).message}`))
+  await landedHook(c, repo, r) // still in the repo's landing queue (DEV-14321)
 }
 
 /** Into Done after landing (or its pull request merging, src/runner/pr-poll.ts: `set` labels it

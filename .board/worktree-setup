@@ -3,8 +3,8 @@
 # the main checkout and BOARD_BRANCH its branch. The main checkout's node_modules, linked (fast, and
 # the same versions) when its package-lock.json is this branch's and its node_modules has what that
 # lockfile asks for; else a clean install. The second test is DEV-14204's: a landing that adds a
-# package (turbo) moves the main checkout's lockfile but doesn't install it there, and a link to
-# that node_modules would lack it.
+# package (turbo) moves the main checkout's lockfile, and a link to that node_modules would lack it
+# until .board/landed (DEV-14321) has installed it there, or if that failed.
 #
 # A node_modules already here is kept only while it has what this branch's lockfile asks for
 # (DEV-14206, DEV-14824): a worktree linked before a landing added turbo, then rebased onto it, kept

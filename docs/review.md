@@ -240,7 +240,9 @@ The thread's review line says so: `a approve · x request changes · gd diff · 
   the merge: the runner rebases the branch onto main (a sub-issue's onto its parent's branch when that branch exists, the base
   its review and diff used, so the parent's unreviewed work never rides along) in the issue's worktree, runs the project's
   tests there (unless the board saw them pass on exactly the rebased code: [above](#test-results-as-evidence)), fast-forwards main (and the main checkout with it), and pushes first when the project
-  says so. Then the issue goes to Done, which clears up as usual. It runs in the background, one at a
+  says so. Then the issue goes to Done, which clears up as usual, and the repo's `landed` hook runs in
+  the main checkout (board-screen's installs its packages again when the lockfile changed:
+  [config.md](config.md#a-new-worktrees-setup), DEV-14321). It runs in the background, one at a
   time per repo, with the issue marked `⠹ merging`. If anything fails, nothing lands:
   - the rebase conflicts (undone), the tests fail (the branch stays rebased), or the worktree has
     uncommitted changes: back to In Progress, the error and the output's tail to the same agent and

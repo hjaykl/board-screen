@@ -69,6 +69,7 @@ export type Landed = {
   passed?: string | null // when the tests had passed on exactly the rebased code, so they weren't run again (DEV-14206)
   pushed: boolean
   already: boolean // the branch had nothing that wasn't on base: nothing was rebased, tested or moved
+  checkout?: string | null // the checkout of main the fast-forward moved, for the repo's landed hook (DEV-14321); null when main isn't checked out, or it landed on a parent's branch
 }
 
 /** The most a command may print before it's stopped. */
@@ -261,7 +262,7 @@ export async function land(o: LandOptions): Promise<Landed> {
 
   if (at) await must("main", `couldn't fast-forward ${base} in ${at.path}${push ? ` (it is pushed to ${remote}: pull it there by hand)` : ""}`, git(at.path, "merge", "--ff-only", "--quiet", to))
   else await must("main", `couldn't move ${base}`, git(repo, "update-ref", `refs/heads/${base}`, to, was))
-  return { base, from, to, was, commits, test, passed, pushed: push, already: false }
+  return { base, from, to, was, commits, test, passed, pushed: push, already: false, checkout: at && !onParent ? at.path : null }
 }
 
 /** Rebases the branch checked out in `dir` onto `onto`. One that conflicts is undone, so the

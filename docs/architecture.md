@@ -69,10 +69,13 @@ the rest of the pull-request flow (DEV-12564) builds on it.
 
 ### Hooks
 
+- `.board/landed`
 - `.board/worktree-setup`
 - `src/hooks.ts`
+- `src/runner/landed.ts`
 
-A repo's own setup, run in a new worktree before the agent starts.
+A repo's own setup, run in a new worktree before the agent starts, and its `landed` hook, run in the
+main checkout after a landing fast-forwards it (DEV-14321).
 
 ### `issue`
 
@@ -343,6 +346,7 @@ issue; all of it can be deleted with the runner stopped. In name order:
 answers/*.json            the runner's answer to `issue ready|thread|new|follow-up|log`; `issue` prints and deletes it
 evidence/<repo>/<tree>.json   a pass of a repo's tests the board saw, by the code's fingerprint, for a day: by bin/test-slot --evidence, as package.json's test script (src/evidence.ts)
 history.json              the message field's history ($BOARD_SCREEN_HISTORY moves it elsewhere)
+landed/<repo>.log         the repo's landed hook's output, from the last landing that ran it
 prompts/                  a resurrected agent's first message, as a file its resume line reads
 queue/*.json              requests, oldest first; deleted once handled
 runner-checkout           a link to the runner's own checkout: one of runner/a, runner/b
@@ -500,14 +504,15 @@ include the folder. Only passes are kept, with their output, in one folder outsi
 and the landing share. No daemon, telemetry or remote cache. `npm test -- --force` or `TURBO_FORCE=1`
 runs for real. Before each run, `bin/cached` runs `.board/worktree-setup`, which keeps `node_modules`
 only while it has what this checkout's lockfile asks for, and otherwise links the main checkout's
-(when that has it) or installs: a landing that changes the lockfile doesn't install in the main
-checkout, so a worktree still linked there, or the landing's own rebased worktree, sets itself right
-(DEV-14824; not under the tests, whose copies of the repo share the real `node_modules`). It
+(when that has it) or installs: a worktree still linked to the main checkout's from before a landing
+changed the lockfile, or the landing's own rebased worktree, sets itself right (DEV-14824; not under the tests, whose copies of the repo share the real `node_modules`). It
 looks for each package on disk, not only npm's record of them, so an install that failed halfway is
 replaced, and it runs one at a time per checkout (a lock outside it, in `$TMPDIR`): `npm test` and
 `npm run check` started together would otherwise both run `npm ci` in one folder and break it. A checkout
 still without turbo runs a plain `bin/cached <task>` uncached, saying so, but refuses one given turbo
-flags (exit 2): the fallback once dropped `--dry=json` and ran the whole suite. Turbo
+flags (exit 2): the fallback once dropped `--dry=json` and ran the whole suite. The main checkout's
+own is set right after each landing by `.board/landed` (DEV-14321), which runs the same setup there, so
+new worktrees link it again rather than each running `npm ci`. Turbo
 exits 0 when it is stopped, so `bin/cached` runs it through `src/stopped-main.ts`, which passes the
 signal on and exits 128+n: an interrupted `npm test` fails, and `npm test && …` stops. The landing
 counts tests stopped at their timeout as failed whatever they exit with (`src/land.ts`).

@@ -351,6 +351,61 @@ test("a landing goes in today's log as the issue done, when its task completes (
   expect(b.posted.filter((p) => p.labels?.entry).map((p) => [p.text, p.labels])).toEqual([[`DEV-1 ${b.issue("1").title}: merged into main (1 commit)`, { entry: "done", project: "p", author: "runner" }]])
 })
 
+// The repo's landed hook (DEV-14321): a landing moves the main checkout's files, not what they drive
+// (its node_modules), so the repo gets to set that right there.
+test("after a landing the repo's landed hook runs in main's checkout, told what moved; one that fails is said, and it has landed", async () => {
+  mkdirSync(join(repo, ".board"))
+  writeFileSync(join(repo, ".board/landed"), '#!/bin/sh\necho "$(pwd) $BOARD_REPO $BOARD_EVENT $BOARD_BRANCH $BOARD_FROM $BOARD_TO" >>../landed.txt\n')
+  git(repo, "add", ".")
+  git(repo, "commit", "-qm", "the hook")
+  const was = git(repo, "rev-parse", "main")
+  const b = board({}, { test: "none" })
+  const r = new Runner(b, CONFIG(repo))
+  await r.approve(b.issue("1"), repo)
+  await r.landed()
+  expect(b.labels("1").status).toBe("done")
+  const to = git(repo, "rev-parse", "main")
+  expect(readFileSync(join(repo, "../landed.txt"), "utf8")).toBe(`${repo} ${repo} landed main ${was} ${to}\n`)
+  expect(r.lastError).toBeNull()
+
+  // a failing one: the heartbeat says so, with its log; the issue landed all the same
+  writeFileSync(join(repo, ".board/landed"), "#!/bin/sh\necho broken; exit 4\n")
+  git(repo, "commit", "-qam", "a broken hook")
+  const wt2 = (await ensure(repo, "issue-2", null, root))!.path
+  commit(wt2, "d", "more\n", "more work")
+  const b2 = new FakeStore([project("90", "p", { test: "none" }), task("2", { status: "review", review: "you", branch: "issue-2", project: "p", agent: "claude" })])
+  const r2 = new Runner(b2, CONFIG(repo))
+  await r2.approve(b2.issue("2"), repo)
+  await r2.landed()
+  expect(b2.labels("2").status).toBe("done")
+  expect(r2.lastError).toContain("proj's landed hook (.board/landed) failed in")
+  expect(r2.lastError).toContain("with exit 4; see ")
+})
+
+test("a branch already on main, or one landing on its parent's branch, doesn't run the landed hook", async () => {
+  mkdirSync(join(repo, ".board"))
+  writeFileSync(join(repo, ".board/landed"), "#!/bin/sh\ntouch ../ran\n")
+  git(repo, "add", ".")
+  git(repo, "commit", "-qm", "the hook")
+  git(wt, "rebase", "-q", "main")
+  git(repo, "merge", "-q", "--ff-only", "issue-1") // its agent merged it
+  const b = board({}, { test: "none" })
+  const r = new Runner(b, CONFIG(repo))
+  await r.approve(b.issue("1"), repo)
+  await r.landed()
+  expect(b.labels("1").status).toBe("done")
+  expect(existsSync(join(repo, "../ran"))).toBe(false)
+
+  // land() names main's checkout only when it fast-forwarded main
+  git(repo, "branch", "parent")
+  const sub = (await ensure(repo, "issue-3", "parent", root))!.path
+  commit(sub, "e", "sub\n", "sub work")
+  expect((await land({ root, repo, branch: "issue-3", parent: "parent", push: false, test: "none" })).checkout).toBeNull()
+  const top = (await ensure(repo, "issue-4", null, root))!.path
+  commit(top, "f", "top\n", "top work")
+  expect((await land({ root, repo, branch: "issue-4", push: false, test: "none" })).checkout).toBe(repo)
+})
+
 test("approving a branch already on main ends in Done, as a merge would", async () => {
   git(repo, "merge", "-q", "--ff-only", "issue-1") // its agent merged it
   const main = git(repo, "rev-parse", "main")

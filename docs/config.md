@@ -24,7 +24,7 @@
 `bin/board-setup` writes it from a template on a new machine, with no repos yet ([setup.md](setup.md)).
 
 A repo's entry is its folder, or `{ "path": "~/Dev/x", "worktreeSetup": "uv sync" }` for a repo
-that can't carry its own setup script (below).
+that can't carry its own setup script (below); `landed` likewise for its after-landing hook.
 
 `"private": true` on a repo's entry says it is a team's (a work repo), where the board stays private
 even with the project's pull requests off (DEV-12806): agents' briefs say the rule and don't open
@@ -77,6 +77,15 @@ made and before the agent (or reviewer) starts. A repo without one can name a sh
 `<state>/worktrees/<repo>/<branch>.log`. If it fails, the agent doesn't start and the issue's
 thread says why, with the log's last lines; starting it again runs the setup again. board-screen's
 own links the main checkout's `node_modules` (falling back to `npm ci`).
+
+After a landing fast-forwards main where it is checked out (a sub-issue landing on its parent's
+branch doesn't), the repo's `.board/landed` runs in that checkout (DEV-14321), else a `landed` command
+on its `repos` entry: git moved the files there, but nothing they drive, such as `node_modules`. It
+has `BOARD_REPO`, `BOARD_BRANCH` (the main branch) and `BOARD_FROM` and `BOARD_TO` (main's head before
+and after), runs in the repo's landing queue, so the next landing waits for it, and its output goes
+to `<state>/landed/<repo>.log`. One that fails is said on the screen's top line; the issue has landed
+all the same. board-screen's runs its worktree setup there, which installs again when the lockfile
+asks for more than its `node_modules` has: until then every new worktree ran `npm ci` of its own.
 
 The same goes for git's own hooks: the runner runs git (making worktrees, rebasing, pushing) without
 its `BOARD_*`, since a repo whose `core.hooksPath` is a committed folder (husky's `.husky/`) runs

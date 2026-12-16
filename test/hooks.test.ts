@@ -87,10 +87,10 @@ test("a setup that runs too long is stopped and fails", async () => {
   expect(r!.output).toContain("stopped after")
 })
 
-test("a repo's config entry is its folder, or { path, worktreeSetup, private }", () => {
-  expect(readRepos({ a: "/x/a", b: { path: "/x/b", worktreeSetup: "uv sync" }, c: { path: "/x/c" }, w: { path: "/x/w", private: true }, o: { path: "/x/o", private: false } })).toEqual({
+test("a repo's config entry is its folder, or { path, landed, worktreeSetup, private }", () => {
+  expect(readRepos({ a: "/x/a", b: { path: "/x/b", landed: "uv sync", worktreeSetup: "uv sync" }, c: { path: "/x/c" }, w: { path: "/x/w", private: true }, o: { path: "/x/o", private: false } })).toEqual({
     repos: { a: "/x/a", b: "/x/b", c: "/x/c", w: "/x/w", o: "/x/o" },
-    hooks: { "/x/b": { worktreeSetup: "uv sync" } },
+    hooks: { "/x/b": { landed: "uv sync", worktreeSetup: "uv sync" } },
     privateRepos: ["/x/w"],
   })
   expect(() => readRepos({ d: {} as any })).toThrow("repos.d names no path")
@@ -341,4 +341,34 @@ test("board-screen's worktree-setup runs one at a time in a checkout, and the se
   expect(r.exitCode).toBe(0)
   expect(r.stdout.toString()).toContain("npm ci")
   expect(existsSync(lockDir)).toBe(false)
+})
+
+// board-screen's .board/landed (DEV-14321): a landing moved the main checkout's lockfile, not its
+// node_modules, and every new worktree then ran `npm ci` rather than link one that lacked a package.
+// Run in the main checkout, it installs there again when the lockfile asks for more, and else does
+// nothing.
+test("board-screen's landed hook installs the main checkout's node_modules again only when the lockfile asks for more", () => {
+  const bin = npmBin()
+  const landed = join(import.meta.dir, "../.board/landed")
+  const run = (main: string) => {
+    const r = Bun.spawnSync(["sh", landed], { cwd: main, env: setupEnv(bin, main) })
+    expect(r.exitCode).toBe(0)
+    return r.stdout.toString().trim()
+  }
+  const main = checkout(OLD)
+  expect(run(main)).toBe("node_modules doesn't have what package-lock.json asks for: installing again\nnpm ci")
+  expect(existsSync(join(main, "node_modules/.bin/turbo"))).toBe(true)
+  expect(run(main)).toBe("")
+  expect(run(checkout(CURRENT))).toBe("")
+})
+
+test("a repo with no landed script uses its config entry's landed command", async () => {
+  const dir = temp("hook")
+  expect(findHook("landed", dir)).toBeNull()
+  expect(findHook("landed", dir, { landed: "make deps" })).toEqual({ cmd: ["sh", "-c", "make deps"], source: "landed in the config" })
+  mkdirSync(join(dir, ".board"))
+  writeFileSync(join(dir, ".board/landed"), "echo $BOARD_EVENT")
+  const r = await runHook("landed", { cwd: dir, repo: dir, configured: { landed: "exit 3" }, log: join(dir, "l.log") })
+  expect(r).toMatchObject({ source: ".board/landed", code: 0 })
+  expect(r!.output).toContain("\nlanded\n")
 })

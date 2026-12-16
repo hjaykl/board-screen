@@ -1,6 +1,11 @@
 // A repo's hooks (DEV-389): what a repo needs done at a point in an issue's life, which is the repo's
 // business, not the screen's. The first is "worktree created": a new worktree gets its packages
-// (bun install, npm ci, uv sync, an .env copied, or nothing) before its agent starts.
+// (bun install, npm ci, uv sync, an .env copied, or nothing) before its agent starts. The second is
+// "landed" (DEV-14321): a landing has fast-forwarded the main checkout, which git updates but nothing
+// else does, so what it installed is now behind its package files. It runs there, with BOARD_BRANCH
+// (the main branch) and BOARD_FROM and BOARD_TO (main's head before and after) for a repo that only
+// cares when some files changed. board-screen's runs its worktree-setup, so new worktrees link
+// node_modules again instead of each running `npm ci`.
 //
 // A hook is a script in the repo, .board/<file> (committed, so it travels with the repo), run in the
 // folder the event is about with BOARD_REPO (the repo's main checkout), BOARD_EVENT and the event's
@@ -28,6 +33,7 @@ import {
 } from "node:path"
 
 export const HOOKS = {
+  landed: { file: "landed", key: "landed" },
   "worktree created": { file: "worktree-setup", key: "worktreeSetup" },
 } as const
 export type Hook = keyof typeof HOOKS

@@ -27,6 +27,7 @@ import {
   type Issue,
   type Milestone,
   milestoneRank,
+  type NeedsYou,
   needsYou,
   type Project,
   projectOf,
@@ -121,10 +122,12 @@ export type KeeperFacts = {
 const LIST_MAX = 15
 
 const WHERE: Record<string, string> = { agent: "agent review", you: "your review", pr: "its pull request", handoff: "landing" }
-const WHY: Record<string, string> = {
+const WHY: Record<NeedsYou["kind"], string> = {
   answer: "an answer to read",
   leftover: "not cleared up",
   linear: "a change in Linear to answer",
+  merged: "whether a merged PR finishes it",
+  pr: "its pull request",
   question: "a question in its tab",
   reply: "its agent asked you something",
   review: "your review",
@@ -175,7 +178,7 @@ export function keeperFacts({ blocked = new Map(), issues, milestones = [], sinc
     since,
     landed,
     inFlight: all.filter((i) => i.status === "progress" || i.status === "review").map((i) => ({ ...line(i), where: whereOf(i) })),
-    waiting: needsYou(all, blocked).map((n) => ({ ...line(n.issue), why: WHY[n.kind] ?? n.kind })),
+    waiting: needsYou(all, blocked).map((n) => ({ ...line(n.issue), why: WHY[n.kind] })),
     todos: todos.filter((t) => !t.done && t.project === slug).map((t) => ({ key: t.key, title: t.title })),
     // In the order the runner starts them (DEV-13974): the current milestone's first, then oldest.
     next: todo.filter((i) => !i.blockedBy.length).sort(startOrder(milestoneRank(milestones, issues, todos))).map(line),

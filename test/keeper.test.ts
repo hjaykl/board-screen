@@ -131,6 +131,9 @@ test("the keeper's brief counts from the issues: progress, landed since, in flig
   const g = keeperFacts({ slug: "p", issues, since, blocked: new Map([["4", { msg: "trust this folder", since }]]), todos: [todo("20", "p"), todo("21", "p", true), todo("22", "q")] })
   expect(g.waiting.map((x) => [x.key, x.why])).toEqual([["DEV-3", "your review"], ["DEV-4", "a question in its tab"]])
   expect(g.todos.map((x) => x.key)).toEqual(["DEV-20"])
+  // A pull request that waits on him (a draft, DEV-12691) says so in words, not its kind's name (DEV-15566).
+  const draft = issue("10", { title: "Draft PR", status: "review", project: "p", review: "pr", pr: { number: 14, state: "draft", at: since, by: null, count: 1, feedback: null, theirs: null } })
+  expect(keeperFacts({ slug: "p", issues: [draft], since }).waiting).toEqual([{ key: "DEV-10", title: "Draft PR", why: "its pull request" }])
   expect(keeperBrief({ project: { slug: "p", id: "100", name: "P", about: "", branch: null, update: null, updateAt: null }, facts: g, replies: [], cli: "issue" })).toContain("DEV-20 To-do 20")
 
   const p = { slug: "p", id: "100", name: "Board screen", about: "", branch: null, update: "First slice works", updateAt: since }

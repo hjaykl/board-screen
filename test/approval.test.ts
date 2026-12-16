@@ -714,6 +714,69 @@ test("a look while the write that makes the new review due is on its way starts 
   expect(b.posted.some((p) => /didn't start/.test(p.text))).toBe(false)
 }, GIT_TIMEOUT)
 
+for (const by of ["jacob", "agent"]) {
+  test(`Jacob's x while the skip moves to a new commit with the same patches is left alone: nothing landed (cleared by ${by})`, async () => {
+    const { b } = await skipped()
+    b.store.relabel("9", { "review.by": by })
+    git(wt, "commit", "-q", "--amend", "--no-edit", "--date=2000-01-01T00:00:00") // a new commit, the same patch
+    const now = git(repo, "rev-parse", "issue-9")
+    const board = b.store.board
+    const label = board.label.bind(board)
+    let release = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    let seen = false
+    board.label = async (id, o) => {
+      if (o.set?.["review.skip"] === now && !seen) {
+        seen = true
+        await held
+      }
+      return label(id, o)
+    }
+    b.worker("done", "Rebased.")
+    await b.runner.tick()
+    await until(() => seen)
+    // What his x writes: a new turn, In Progress, the review and his approval off, review.by left.
+    const turn = later()
+    b.store.relabel("9", { "turn.at": turn, status: "progress", review: undefined, approved: undefined, "approved.at": undefined })
+    release()
+    await until(() => b.runner.idle())
+    await b.runner.landed()
+    expect(git(repo, "show", "main:a")).toBe("1")
+    expect(b.labels).toMatchObject({ "turn.at": turn, status: "progress" })
+    expect(b.labels.review).toBeUndefined()
+  }, GIT_TIMEOUT)
+}
+
+test("a review a look started while its due write was on its way isn't said to wait for room", async () => {
+  const { b } = await skipped()
+  b.set({ agents: "1" }) // room for the reviewer only (the worker's turn is over)
+  commit(wt, "c", "after ready\n")
+  const board = b.store.board
+  const label = board.label.bind(board)
+  let release = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  let seen = false
+  board.label = async (id, o) => {
+    if (o.set?.["review.due"] && !seen) {
+      seen = true
+      await held
+    }
+    return label(id, o)
+  }
+  b.worker("done", "Rebased.")
+  await b.runner.tick()
+  await until(() => seen)
+  await b.runner.tick() // the look starts it
+  await until(() => b.briefs.length === 1 && !!b.labels["review.block"])
+  release()
+  await until(() => b.runner.idle())
+  expect(b.posted.some((p) => p.labels?.kind === "review-wait" || /waits for room/.test(p.text))).toBe(false)
+  // Only the held write set review.due: waitForRoom didn't write it again beside the reviewer's labels.
+  // (The held write itself reaches this board after the reviewer's, which a board answering in order wouldn't.)
+  expect(b.store.labelled.filter((w) => w.id === "9" && "review.due" in w.set)).toHaveLength(1)
+  expect(b.labels["review.block"]).toBeTruthy()
+}, GIT_TIMEOUT)
+
 test("a turn that opens while the moved branch is checked again is left alone: no review, nothing landed", async () => {
   const { b } = await skipped()
   commit(wt, "c", "after ready\n")

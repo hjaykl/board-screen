@@ -30,6 +30,7 @@ import {
   labelText,
   REBASE_LABELS,
   REVIEW,
+  REVIEW_BLOCK,
   REVIEW_BY,
   REVIEW_DUE,
   REVIEW_SKIP,
@@ -73,14 +74,16 @@ export async function rebaseCheck(c: Ctx, issue: Issue): Promise<Rebased | null>
  *  before then checks it again; the review is left due, for the look's startWaiting to start, so
  *  only one path starts it (review 1).
  *  Git, the comparison and the note take a while, and the issue can move on meanwhile (Jacob's
- *  message opening a new turn, his `x`, a re-assign: DEV-11059's race). False, and nothing written,
- *  unless it is still in the turn that ended, in the same block, waiting at review=handoff. */
+ *  message opening a new turn, his `x`, a re-assign: DEV-11059's race). False, and nothing more
+ *  written, unless it is still in the turn that ended, in the same block, waiting at review=handoff,
+ *  checked after each wait. */
 export async function skipHolds(c: Ctx, issue: Issue): Promise<boolean> {
   const skip = c.store.labelOf(issue.id, REVIEW_SKIP)
   if (skip === null) return true
   const turn = c.store.labelOf(issue.id, TURN)
   const block = c.blockOf(issue)
-  const still = () => c.store.labelOf(issue.id, TURN) === turn && c.blockOf(issue) === block && c.store.labelOf(issue.id, REVIEW) === "handoff" && c.store.labelOf(issue.id, REVIEW_SKIP) === skip
+  // `at`: the skip it should hold, the one it started from unless this moved it.
+  const still = (at = skip) => c.store.labelOf(issue.id, TURN) === turn && c.blockOf(issue) === block && c.store.labelOf(issue.id, REVIEW) === "handoff" && c.store.labelOf(issue.id, REVIEW_SKIP) === at
   const branch = c.store.labelOf(issue.id, BRANCH)
   const tip = branch ? await worktrees.tip(c.repoOf(issue), branch).catch(() => null) : null
   if (tip !== null && tip === skip) return still()
@@ -100,7 +103,10 @@ export async function skipHolds(c: Ctx, issue: Issue): Promise<boolean> {
   }
   if (check?.scope === "identical") {
     await c.label(issue.id, { [REVIEW_SKIP]: check.head })
-    return true
+    // That write can take a while too (review 2: Jacob's x meanwhile, and it landed anyway).
+    if (still(check.head)) return true
+    c.log(`${issue.key} moved on while its skip moved to the new commit: left as it is now`)
+    return false
   }
   const closed = [REVIEW_BY, REVIEW_SKIP, TURN, TURN_NOTE, ...(scope === "full" ? REBASE_LABELS : [])]
   if (!c.stagesFor(issue).agent) {
@@ -112,7 +118,9 @@ export async function skipHolds(c: Ctx, issue: Issue): Promise<boolean> {
   // it here too raced a look that saw the labels before the board answered, and the loser's "didn't
   // start" took Jacob's approval). With no room, the thread says it waits.
   await c.label(issue.id, { [REVIEW]: "agent", [REVIEW_DUE]: new Date().toISOString(), [STATUS]: "review" }, [...closed, ...WAITING_LABELS])
+  // A look may have started it while that write was on its way: then it doesn't wait (review 2).
   const now = c.store.find(issue.id) ?? issue
-  if (!hasRoom(c, now)) await waitForRoom(c, now, "first")
+  const started = c.reviewStarts.has(issue.id) || c.store.labelOf(issue.id, REVIEW_BLOCK) !== null || c.store.labelOf(issue.id, REVIEW_DUE) === null
+  if (!started && !hasRoom(c, now)) await waitForRoom(c, now, "first")
   return false
 }

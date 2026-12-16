@@ -264,7 +264,8 @@ A milestone is a goal inside a project (DEV-13974, the board-design brief's "Mil
 "done when" line, its place among the project's milestones, and maybe a target date, which is only
 shown. It is a reply in the project's thread ([On the board](board.md)); an issue serves at most
 one, by its `milestone` label, and needs none. Jacob makes and changes them with `issue milestone`
-([the `issue` command](agents.md#jacobs-commands-on-any-issue)).
+([the `issue` command](agents.md#jacobs-commands-on-any-issue)); a project that is a Linear project
+takes Linear's, at import or with `issue milestone linear` ([linear.md](linear.md#milestones-from-linear)).
 
 - **Progress is counted, never written:** a milestone's issues done of all of them, canceled ones
   left out, Jacob's to-dos in it included (a parent counts as done when its column is). It is

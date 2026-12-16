@@ -35,7 +35,7 @@ const DONE: LinearState = { id: "st-done", name: "Done", type: "completed" }
 
 const w = (o: Partial<Watched> = {}): Watched => ({ id: "31", key: "DEV-31", linear: "ENG-1", linearAt: at(0), ask: null, next: [], asked: [], ...o })
 const h = (id: string, n: number, o: Partial<LinearHistory> = {}): LinearHistory => ({ id, createdAt: at(n), updatedAt: at(n), actor: SAM, fromState: null, toState: null, fromAssignee: null, toAssignee: null, fromTitle: null, toTitle: null, fromTeam: null, toTeam: null, updatedDescription: false, ...o })
-const looked = (o: Partial<LinearLooked> = {}): LinearLooked => ({ id: "uuid-1", identifier: "ENG-1", title: "Issue 1", description: "About 1", state: STARTED, assignee: JACOB, history: [], ...o })
+const looked = (o: Partial<LinearLooked> = {}): LinearLooked => ({ id: "uuid-1", identifier: "ENG-1", title: "Issue 1", description: "About 1", state: STARTED, assignee: JACOB, history: [], project: null, milestone: null, ...o })
 const c = (id: string, n: number, by = SAM): LinearComment => ({ id, issueId: "uuid-1", body: `comment ${id}`, createdAt: at(n), by })
 
 test("a change to a canceled state is an event and a question, remembered so it's asked once", () => {

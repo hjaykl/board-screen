@@ -46,6 +46,7 @@ import {
   inOrder,
   type Issue,
   type Milestone,
+  milestoneOf,
   type MilestoneRow,
   milestoneRows,
   milestoneSlug,
@@ -60,6 +61,14 @@ import {
   type Team,
 } from "./model"
 import { enqueue } from "./requests"
+import {
+  boardMilestone,
+  bringMilestones,
+} from "./linear-milestones"
+import {
+  milestoneReply,
+  renumber,
+} from "./milestone-writes"
 import { keeperWrites } from "./keeper"
 import {
   type Choice,
@@ -102,6 +111,7 @@ import {
   LINEAR_BRANCH,
   LINEAR_GONE,
   LINEAR_ID,
+  LINEAR_MILESTONE,
   LINEAR_QUESTION_LABELS,
   MILESTONE,
   ORDER,
@@ -411,7 +421,9 @@ export class Actions {
    *    only, since Linear's relations change freely and the board's needs can't once claimed. Never
    *    between an issue and one above it on the board: a parent can't be Done while its sub-issue is
    *    open, so a sub-issue waiting on it would wait for ever.
-   *  - Its sub-issues are listed, or with `o.withSubs` the open ones imported as its board sub-issues. */
+   *  - Its sub-issues are listed, or with `o.withSubs` the open ones imported as its board sub-issues.
+   *  - In a Linear project milestone, it is in the board milestone made from it (made first when there
+   *    is none), in the same createIssue (linearMilestone, DEV-16779). */
   async importIssue(li: LinearIssue, o: ImportOptions): Promise<Imported> {
     const tied = this.linearIssues(li.id)
     const open = tied.find((i) => i.status !== "done" && i.status !== "canceled")
@@ -438,11 +450,14 @@ export class Actions {
     const over = blockers.filter((i) => above.has(i.id))
     if (over.length) notes.push(`${li.identifier} is blocked by ${andList(over.map((i) => i.key))} in Linear, above it here: it doesn't wait on ${over.length === 1 ? "it" : "them"}, since a parent can't be Done before its sub-issues`)
     const text = importText(li, li.parent && li.parent.id !== (parent && this.store.labelOf(parent.id, LINEAR_ID)) ? parentLine(li.parent) : null)
+    const milestone = await this.linearMilestone(li, parent ? projectOf(parent, this.byId) : place.project, parent, o.linear)
+    if (milestone.note) notes.push(milestone.note)
     const labels = {
       ...(closed ? { [FOLLOWS]: closed.id } : {}),
       ...(place.project && !parent ? { [PROJECT]: place.project } : {}),
       [STATUS]: o.status ?? "backlog",
       ...linearLabels(li),
+      ...milestone.labels,
     }
     let made: Issue | null = null
     let key = closed ? `linear:${li.id}:after:${closed.id}` : `linear:${li.id}`
@@ -472,7 +487,7 @@ export class Actions {
     if (finished) notes.unshift(finished)
     notes.push(...(o.withSubs ? await this.importSubs(li, made, o) : this.subsNote(li)))
     const now = this.store.find(made.id) ?? made
-    const where = [STATUS_NAMES[now.status], ...(now.project ? [`project ${now.project}`] : []), ...(parent ? [`a sub-issue of ${parent.key}`] : []), ...(closed ? [`a follow-up of ${closed.key}`] : []), ...(needs.length ? [`waits on ${andList(needs.map((n) => this.store.keyOf(n)))}`] : [])]
+    const where = [STATUS_NAMES[now.status], ...(now.project ? [`project ${now.project}`] : []), ...(now.milestone ? [`milestone ${now.milestone}`] : []), ...(parent ? [`a sub-issue of ${parent.key}`] : []), ...(closed ? [`a follow-up of ${closed.key}`] : []), ...(needs.length ? [`waits on ${andList(needs.map((n) => this.store.keyOf(n)))}`] : [])]
     return { issue: now, made: true, text: [`made ${now.key} from ${li.identifier}: ${now.title} (${where.join(", ")})`, ...notes].join("\n") }
   }
 
@@ -522,6 +537,57 @@ export class Actions {
     const read = same && this.store.labelOf(issue.id, LINEAR_ID) ? "what was read of it before stays" : "nothing else was read: no branch name or comments, and nothing watches it in Linear"
     return { text: `${issue.key} is ${key} in Linear, by hand: ${unread}, so ${read}; \`issue edit ${issue.key} --linear ${key}\` again once Linear can be read` }
   }
+
+  /** The board's milestone for a Linear issue's project milestone, as labels for its import
+   *  (DEV-16779): `milestone=<slug>`, the board milestone made from Linear's in `project` (made now
+   *  when there is none, placed by Linear's order), unless its board parent is in it already (a
+   *  sub-issue takes its parent's, so progress counts it once); and `linear.milestone=<UUID>`, what
+   *  the look follows a move by. With no project here, `linear.milestone` alone and a note. A
+   *  milestone that can't be made is a note and no labels, so the look tries again. */
+  private async linearMilestone(li: LinearIssue, project: string | null, parent: Issue | null, linear: LinearReader): Promise<{ labels: Record<string, string>; note: string | null }> {
+    const lm = li.milestone
+    if (!lm || !li.project) return { labels: {}, note: null }
+    if (!project) return { labels: { [LINEAR_MILESTONE]: lm.id }, note: `${li.identifier} is in the milestone ${lm.name} in Linear, but has no project here, so no milestone` }
+    const r = await boardMilestone(this.store, project, lm, () => linear.milestones(li.project!.id)).catch((err): { refused: string } => ({ refused: err instanceof LinearError ? err.message : (err as Error).message }))
+    if ("refused" in r) return { labels: {}, note: `${li.identifier} is in the milestone ${lm.name} in Linear, but it isn't here: ${r.refused}` }
+    const inherited = parent ? milestoneOf(parent, this.byId) : null
+    const note = r.made === "made" ? `made the milestone ${r.milestone.name} (${r.milestone.slug}) in ${project}, from Linear's` : r.made === "taken" ? `${r.milestone.name} in ${project} is Linear's ${lm.name} now` : null
+    return { labels: { [LINEAR_MILESTONE]: lm.id, ...(inherited === r.milestone.slug ? {} : { [MILESTONE]: r.milestone.slug }) }, note }
+  }
+
+  /** Brings a Linear project's milestones into a board project without its issues (`issue milestone
+   *  linear`, DEV-16779): the Linear projects the config's map gives `project`, each read whole, then
+   *  bringMilestones. Nothing is read from Linear when the map names none. */
+  async linearMilestones(project: string, o: Pick<ImportOptions, "config" | "linear">): Promise<Outcome> {
+    if (!this.store.projectRoot(project)) return { refused: `no project ${project} on the board: it has ${andList(this.store.projects().map((p) => p.slug)) || "none"}` }
+    const names = Object.entries(o.config.linear?.projects ?? {})
+      .filter(([, to]) => to === project)
+      .map(([name]) => name)
+      .sort()
+    if (!names.length) return { refused: `no Linear project goes to ${project}: add "projects": { "<its name in Linear>": "${project}" } to the config's linear (docs/linear.md)` }
+    const out: string[] = []
+    for (const name of names) {
+      try {
+        const found = await o.linear.projects(name)
+        if (!found.length) {
+          out.push(`Linear has no project named ${name}, or its key can't see it`)
+          continue
+        }
+        for (const p of found) {
+          const list = await o.linear.milestones(p.id)
+          const r = await bringMilestones(this.store, project, list)
+          if ("refused" in r) return { refused: [...out, `${name}: ${r.refused}`].join("\n") }
+          out.push(`${name}: ${list.length ? `${list.length} milestone${list.length === 1 ? "" : "s"} in Linear` : "no milestones in Linear"}${r.lines.length ? "" : list.length ? ", all here already" : ""}`, ...r.lines.map((l) => `  ${l}`))
+        }
+      } catch (err) {
+        return { refused: [...out, `${name}: ${err instanceof LinearError ? err.message : (err as Error).message}`].join("\n") }
+      }
+    }
+    return { text: out.join("\n") }
+  }
+
+  /** The board's issues by ID, for the rules that walk up to a parent (projectOf, milestoneOf). */
+  private byId = { get: (id: string) => this.store.find(id) ?? undefined }
 
   /** The issues labelled with a Linear issue's UUID, oldest first. */
   private linearIssues(uuid: string): Issue[] {
@@ -768,7 +834,7 @@ export class Actions {
     const last = all.reduce((n, m) => Math.max(n, m.order === Number.MAX_SAFE_INTEGER ? n : m.order), 0)
     const draft: Milestone = { id: "", project, slug, name: title, doneWhen: o.doneWhen?.trim() ?? "", order: last + 1, target, createdAt: "" }
     const orders = o.after === undefined ? new Map([[slug, last + 1]]) : reorder([...all, draft], slug, o.after)
-    const moved = await this.renumber(all, orders)
+    const moved = await renumber(this.store, all, orders)
     if ("refused" in moved) return moved
     const labels = {
       [KIND]: KINDS.milestone,
@@ -777,7 +843,7 @@ export class Actions {
       ...(target ? { [TARGET]: target } : {}),
     }
     try {
-      await this.store.postMilestone(root, milestoneText(title, draft.doneWhen), labels, `milestone-${project}-${slug}`)
+      await this.store.postMilestone(root, milestoneReply(title, draft.doneWhen), labels, `milestone-${project}-${slug}`)
     } catch (err) {
       return { refused: `the milestone wasn't made: ${whyOf(err)}` }
     }
@@ -797,7 +863,7 @@ export class Actions {
     const all = inOrder(this.store.milestones(), m.project)
     if (o.after && (o.after === m.slug || !all.some((x) => x.slug === o.after))) return { refused: o.after === m.slug ? `${m.slug} can't go after itself` : `${m.project} has no milestone ${o.after} to go after: it has ${andList(all.map((x) => x.slug))}` }
     const said: string[] = []
-    const text = o.name !== undefined || o.doneWhen !== undefined ? milestoneText(name, o.doneWhen?.trim() ?? m.doneWhen) : null
+    const text = o.name !== undefined || o.doneWhen !== undefined ? milestoneReply(name, o.doneWhen?.trim() ?? m.doneWhen) : null
     const set: Record<string, string> = target ? { [TARGET]: target } : {}
     try {
       if (text !== null || target !== undefined) await this.store.changeMilestone(m, text, set, target === null ? [TARGET] : [])
@@ -808,25 +874,11 @@ export class Actions {
     if (o.doneWhen !== undefined) said.push("its done-when line changed")
     if (target !== undefined) said.push(target ? `aiming for ${target}` : "no target")
     if (o.after !== undefined) {
-      const moved = await this.renumber(all, reorder(all, m.slug, o.after))
+      const moved = await renumber(this.store, all, reorder(all, m.slug, o.after))
       if ("refused" in moved) return { refused: said.length ? `${m.name}: ${said.join(", ")}, but ${moved.refused}` : moved.refused }
       said.push(o.after === null ? "first" : `after ${all.find((x) => x.slug === o.after)!.name}`)
     }
     return said.length ? { text: `${m.name}: ${said.join(", ")}` } : { refused: "nothing to change: give --name, --done-when, --target or --after" }
-  }
-
-  /** Writes the orders `orders` gives the milestones in `all` (by slug) that have a reply. */
-  private async renumber(all: Milestone[], orders: Map<string, number>): Promise<{ ok: true } | { refused: string }> {
-    for (const m of all) {
-      const n = orders.get(m.slug)
-      if (n === undefined || !m.id || n === m.order) continue
-      try {
-        await this.store.changeMilestone(m, null, { [ORDER]: String(n) })
-      } catch (err) {
-        return { refused: `the milestones' order didn't change: ${whyOf(err)}` }
-      }
-    }
-    return { ok: true }
   }
 
   /** What stands in the way of moving an issue to Done, as a question for Jacob, and the needs a
@@ -1094,9 +1146,6 @@ export class Actions {
   }
 }
 
-/** A milestone's reply text: its name, then what makes it finished. */
-const milestoneText = (name: string, doneWhen: string) => (doneWhen ? `${name}\nDone when: ${doneWhen}` : name)
-
 /** Whether `s` is a date as a target takes it, 2026-12-20, and a real one. */
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s)
 
@@ -1114,7 +1163,7 @@ export type ImportOptions = {
   withSubs?: boolean
   yes?: boolean
 }
-export type LinearReader = Pick<Linear, "issue">
+export type LinearReader = Pick<Linear, "issue" | "milestones" | "projects">
 
 /** What came of an import: the issue made, or the one it is already (`made` false), with what to say;
  *  a question (its import is closed: a follow-up?); or why nothing was made. */

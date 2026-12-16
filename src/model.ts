@@ -31,6 +31,7 @@ import {
   LINEAR_ASK,
   LINEAR_ASK_AT,
   LINEAR_ASKS,
+  LINEAR_MILESTONE,
   MERGE,
   MILESTONE,
   ORDER,
@@ -845,6 +846,7 @@ export type Milestone = {
   order: number // its place among the project's milestones, lowest first
   target: string | null // a date it aims for, YYYY-MM-DD: shown, nothing enforced
   createdAt: string
+  linear?: string | null // the Linear milestone it was made from (label linear.milestone, DEV-16779)
 }
 
 /** The milestone a reply in `project`'s thread is, or null: not kind=milestone, no slug, or deleted.
@@ -865,6 +867,7 @@ export function toMilestone(m: MessageView, project: string): Milestone | null {
     order: Number.isFinite(order) ? order : Number.MAX_SAFE_INTEGER,
     target: /^\d{4}-\d{2}-\d{2}$/.test(target) ? target : null,
     createdAt: m.createdAt,
+    linear: l[LINEAR_MILESTONE]?.trim() || null,
   }
 }
 

@@ -21,6 +21,9 @@
 //   (`asOf`, DEV-14179): Linear's clock (its Date header) at the first answer, less LOOK_MARGIN. A
 //   history entry made after that and before the comments were read isn't in it, and a later comment
 //   that is must not carry `linear.at` past the entry.
+// - An issue's project milestone comes with it, in `issue` and in `look` (DEV-16779); `milestones(id)`
+//   reads a project's, every page, and `projects(name)` finds a project by the name the config's map
+//   gives it.
 // - Every list pages on `pageInfo.hasNextPage` to the end (Linear gives 50 by default), and an answer
 //   is returned only once every page is read: a page that fails fails the call, so a caller never acts
 //   on half an answer. An issue missing from a complete answer is `missing`, not an error.
@@ -56,6 +59,9 @@ export type LinearTeam = { id: string; key: string; name: string }
  *  integration, or else the integration's), oldest first wherever this module gives a list of them. */
 export type LinearComment = { id: string; issueId: string; body: string; createdAt: string; by: LinearPerson | null }
 export type LinearIssueRef = { id: string; identifier: string; title: string; state: LinearState | null }
+/** A milestone of a Linear project (DEV-16779): what a board milestone is made from. `sortOrder` is
+ *  Linear's place for it among the project's (lowest first), `targetDate` YYYY-MM-DD or null. */
+export type LinearMilestone = { id: string; name: string; description: string; sortOrder: number; targetDate: string | null }
 
 export type LinearIssue = {
   id: string
@@ -71,6 +77,8 @@ export type LinearIssue = {
   children: LinearIssueRef[]
   team: LinearTeam
   project: { id: string; name: string } | null
+  /** The milestone of its project it is in (DEV-16779), or null. */
+  milestone: LinearMilestone | null
   updatedAt: string
   comments: LinearComment[]
   /** The issues that block it and that it blocks (Linear's `blocks` relations), by UUID: what an
@@ -104,6 +112,9 @@ export type LinearLooked = {
   history: LinearHistory[]
   id: string
   identifier: string
+  /** Its project's milestone it is in now (DEV-16779): the look follows a move by this, not by history. */
+  milestone: LinearMilestone | null
+  project: { id: string; name: string } | null
   state: LinearState
   title: string
 }
@@ -146,15 +157,18 @@ const TEAM = "id key name"
 const COMMENT = `id body createdAt user { ${PERSON} } externalUser { ${PERSON} } botActor { id name }`
 const REF = `id identifier title state { ${STATE} }`
 const RELATION = "id type relatedIssue { id } issue { id }"
+const MILESTONE = "id name description sortOrder targetDate"
 const HISTORY = `id createdAt updatedAt actor { ${PERSON} } botActor { id name } fromState { ${STATE} } toState { ${STATE} } fromAssignee { ${PERSON} } toAssignee { ${PERSON} } fromTitle toTitle fromTeam { ${TEAM} } toTeam { ${TEAM} } updatedDescription`
 
 const QUERIES = {
-  LinearIssue: `query LinearIssue($id: String!) { issue(id: $id) { id identifier title description url branchName state { ${STATE} } assignee { ${PERSON} } parent { ${REF} } team { ${TEAM} } project { id name } updatedAt comments(first: 50) { nodes { ${COMMENT} } ${PAGE} } children(first: 50) { nodes { ${REF} } ${PAGE} } relations(first: 50) { nodes { ${RELATION} } ${PAGE} } inverseRelations(first: 50) { nodes { ${RELATION} } ${PAGE} } } }`,
+  LinearIssue: `query LinearIssue($id: String!) { issue(id: $id) { id identifier title description url branchName state { ${STATE} } assignee { ${PERSON} } parent { ${REF} } team { ${TEAM} } project { id name } projectMilestone { ${MILESTONE} } updatedAt comments(first: 50) { nodes { ${COMMENT} } ${PAGE} } children(first: 50) { nodes { ${REF} } ${PAGE} } relations(first: 50) { nodes { ${RELATION} } ${PAGE} } inverseRelations(first: 50) { nodes { ${RELATION} } ${PAGE} } } }`,
   LinearIssueComments: `query LinearIssueComments($id: String!, $after: String) { issue(id: $id) { comments(first: 50, after: $after) { nodes { ${COMMENT} } ${PAGE} } } }`,
   LinearIssueChildren: `query LinearIssueChildren($id: String!, $after: String) { issue(id: $id) { children(first: 50, after: $after) { nodes { ${REF} } ${PAGE} } } }`,
   LinearIssueRelations: `query LinearIssueRelations($id: String!, $after: String) { issue(id: $id) { relations(first: 50, after: $after) { nodes { ${RELATION} } ${PAGE} } } }`,
   LinearIssueInverseRelations: `query LinearIssueInverseRelations($id: String!, $after: String) { issue(id: $id) { inverseRelations(first: 50, after: $after) { nodes { ${RELATION} } ${PAGE} } } }`,
-  LinearLook: `query LinearLook($ids: [ID!], $after: String) { issues(filter: { id: { in: $ids } }, first: 50, after: $after) { nodes { id identifier title description state { ${STATE} } assignee { ${PERSON} } history(first: 10, orderBy: updatedAt) { nodes { ${HISTORY} } ${PAGE} } } ${PAGE} } }`,
+  LinearLook: `query LinearLook($ids: [ID!], $after: String) { issues(filter: { id: { in: $ids } }, first: 50, after: $after) { nodes { id identifier title description state { ${STATE} } assignee { ${PERSON} } project { id name } projectMilestone { ${MILESTONE} } history(first: 10, orderBy: updatedAt) { nodes { ${HISTORY} } ${PAGE} } } ${PAGE} } }`,
+  LinearProjectMilestones: `query LinearProjectMilestones($id: String!, $after: String) { project(id: $id) { projectMilestones(first: 50, after: $after) { nodes { ${MILESTONE} } ${PAGE} } } }`,
+  LinearProjects: `query LinearProjects($name: String!, $after: String) { projects(filter: { name: { eq: $name } }, first: 50, after: $after) { nodes { id name } ${PAGE} } }`,
   LinearViewer: `query LinearViewer { viewer { ${PERSON} } }`,
   LinearHistory: `query LinearHistory($id: String!, $after: String) { issue(id: $id) { history(first: 10, orderBy: updatedAt, after: $after) { nodes { ${HISTORY} } ${PAGE} } } }`,
   LinearComments: `query LinearComments($ids: [ID!], $since: DateTimeOrDuration, $after: String) { comments(filter: { issue: { id: { in: $ids } }, createdAt: { gt: $since } }, first: 50, after: $after) { nodes { ${COMMENT} issue { id } } ${PAGE} } }`,
@@ -184,6 +198,9 @@ const historyOf = (h: any): LinearHistory => ({
   toTeam: teamOf(h.toTeam),
   updatedDescription: h.updatedDescription === true,
 })
+const milestoneOf = (m: any): LinearMilestone | null =>
+  m?.id ? { id: str(m.id), name: str(m.name), description: str(m.description), sortOrder: Number.isFinite(m.sortOrder) ? m.sortOrder : 0, targetDate: /^\d{4}-\d{2}-\d{2}$/.test(str(m.targetDate)) ? str(m.targetDate) : null } : null
+const projectOf = (p: any): { id: string; name: string } | null => (p?.id ? { id: str(p.id), name: str(p.name) } : null)
 const nodes = (conn: any): any[] => (Array.isArray(conn?.nodes) ? conn.nodes : [])
 const ms = (t: string) => Date.parse(t) || 0
 const oldestFirst = (a: LinearComment, b: LinearComment) => ms(a.createdAt) - ms(b.createdAt)
@@ -275,7 +292,8 @@ export class Linear {
       parent: i.parent ? refOf(i.parent) : null,
       children,
       team: teamOf(i.team) ?? { id: "", key: "", name: "" },
-      project: i.project?.id ? { id: str(i.project.id), name: str(i.project.name) } : null,
+      project: projectOf(i.project),
+      milestone: milestoneOf(i.projectMilestone),
       updatedAt: str(i.updatedAt),
       comments,
       blockedBy,
@@ -302,10 +320,25 @@ export class Linear {
         page = (await this.query("LinearHistory", { id, after: page.pageInfo.endCursor })).issue?.history
         history.push(...nodes(page).map(historyOf))
       }
-      issues.set(id, { id, identifier: str(n.identifier), title: str(n.title), description: str(n.description), state: stateOf(n.state) ?? { id: "", name: "", type: "" }, assignee: person(n.assignee), history: history.filter(newer) })
+      issues.set(id, { id, identifier: str(n.identifier), title: str(n.title), description: str(n.description), state: stateOf(n.state) ?? { id: "", name: "", type: "" }, assignee: person(n.assignee), project: projectOf(n.project), milestone: milestoneOf(n.projectMilestone), history: history.filter(newer) })
     }
     const comments = (await this.pages("LinearComments", { ids: wanted, since }, (d) => d.comments)).map((c) => commentOf(c, "")).sort(oldestFirst)
     return { issues, missing: wanted.filter((id) => !issues.has(id)), comments, asOf: new Date(first - LOOK_MARGIN).toISOString() }
+  }
+
+  /** A Linear project's milestones (DEV-16779), in Linear's order, every page read. `project`: its
+   *  UUID. Throws `notFound` when the key can't see it. */
+  async milestones(project: string): Promise<LinearMilestone[]> {
+    const all = await this.pages("LinearProjectMilestones", { id: project }, (d) => d.project?.projectMilestones, undefined, "project")
+    return all
+      .map(milestoneOf)
+      .filter((m): m is LinearMilestone => m !== null)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+  }
+
+  /** The Linear projects named `name` exactly (DEV-16779: the config's map names them), every page. */
+  async projects(name: string): Promise<{ id: string; name: string }[]> {
+    return (await this.pages("LinearProjects", { name }, (d) => d.projects)).map(projectOf).filter((p): p is { id: string; name: string } => p !== null)
   }
 
   /** Whom the key belongs to (Jacob: a personal key), read once and kept: the look tells his own
@@ -318,12 +351,12 @@ export class Linear {
   }
 
   /** Every node of a list, `at` finding it in each answer, paged to the end. `answered`: told each
-   *  page's time by Linear's clock (answeredAt). */
-  private async pages(name: QueryName, vars: Record<string, unknown>, at: (data: any) => any, answered?: (t: number) => void): Promise<any[]> {
+   *  page's time by Linear's clock (answeredAt); `ref`, what a not-found names. */
+  private async pages(name: QueryName, vars: Record<string, unknown>, at: (data: any) => any, answered?: (t: number) => void, ref?: string): Promise<any[]> {
     const all: any[] = []
     let after: string | null = null
     for (;;) {
-      const conn: any = at(await this.query(name, after ? { ...vars, after } : vars, undefined, answered))
+      const conn: any = at(await this.query(name, after ? { ...vars, after } : vars, ref, answered))
       all.push(...nodes(conn))
       if (!conn?.pageInfo?.hasNextPage) return all
       after = String(conn.pageInfo.endCursor)

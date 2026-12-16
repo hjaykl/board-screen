@@ -546,6 +546,12 @@ The board and its filter row (open issues unless `--status` or `--all`);
 
 (no key): renaming keeps the slug, so its issues keep it; `--project` when two projects have the slug.
 
+#### `issue milestone linear`
+
+`issue milestone linear <project>`
+
+(no key): the milestones of the Linear projects the config's `linear.projects` maps to the project, without their issues: each made where it's missing, in Linear's order; again, Linear's names, "done when" lines, dates and order ([Milestones from Linear](linear.md#milestones-from-linear)).
+
 #### `issue milestone list`
 
 `issue milestone list [--project p]`

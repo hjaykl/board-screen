@@ -84,6 +84,10 @@ export const LINEAR_GONE = "linear.gone" as const
 /** Linear's own ID (UUID) for it, which doesn't change when the issue moves team: what a second import
  *  and the look ask by, and what the import's idempotency keys name (DEV-13111). */
 export const LINEAR_ID = "linear.id" as const
+/** Linear's project milestone (its UUID, DEV-16779). On a milestone's reply (KINDS.milestone): the one
+ *  it was made from, what an import finds it by, so a rename in Linear doesn't make a second. On an
+ *  issue: the one it was in when last read, so the look tells a move in Linear from one made here. */
+export const LINEAR_MILESTONE = "linear.milestone" as const
 /** The runner is landing it, since when. */
 export const MERGE = "merge" as const
 export const MERGE_AT = "merge.at" as const

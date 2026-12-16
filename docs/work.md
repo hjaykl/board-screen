@@ -304,15 +304,20 @@ overrides the repo's for it alone (`vb-as jacob label <id> review.rounds=3`, `<i
 printed), and `agents=1` on one keeps it to one of the repo's two.
 
 Then the same for `app-misc` ("App: the rest"). If the Linear project
-has milestones, make the same ones on the board (the import doesn't bring them yet):
+has milestones, bring them, so they're in Linear's order before the first import (an import makes a
+missing one itself, but only that one; [linear.md](linear.md#milestones-from-linear)):
 
 ```sh
-~/Dev/board-screen/bin/issue milestone new signup "Beta" --done-when "as Linear says"
+~/Dev/board-screen/bin/issue milestone linear signup
 ```
 
-**It worked when** `issue list --project signup` answers (`no issues`, not `no project`), and the
-projects are there on the board: `b` says `No issues yet` while they're empty, so look in its filter
-row (`f`, `l` to `project`, `j` through them).
+Don't make them by hand with `issue milestone new`: those aren't tied to Linear's (one of the same
+name is taken as Linear's, but nothing else is).
+
+**It worked when** `issue list --project signup` answers (`no issues`, not `no project`), the
+projects are there on the board (`b` says `No issues yet` while they're empty, so look in its filter
+row: `f`, `l` to `project`, `j` through them), and `issue milestone list --project signup` shows
+Linear's milestones in Linear's order.
 
 ### 11. Before the first issue
 
@@ -522,13 +527,12 @@ The board reads Linear and writes nothing to it ([linear.md](linear.md)).
 - **Where an import lands**: `linear.projects` maps each Linear project to its board project, and
   `linear.teams` the Linear team to the board team and the strays' project (step 7).
 - **Bringing an issue in**: `I` on the board (paste its link or key), or
-  `issue linear ENG-482` (in Backlog; `--status todo` only when you mean it to start). Then give it
-  its repo, and its milestone if its Linear issue has one, neither of which the import sets yet
-  (DEV-16765):
+  `issue linear ENG-482` (in Backlog; `--status todo` only when you mean it to start). Its milestone
+  comes with it, Linear's (made on the board if it isn't there yet). Then give it its repo, which the
+  import doesn't set yet (DEV-16765):
 
   ```sh
   issue edit JB-12 --repo app
-  issue milestone set JB-12 beta
   ```
 
 - **Assign it to yourself in Linear first.** The look asks whether to carry on only when an issue
@@ -542,7 +546,9 @@ The board reads Linear and writes nothing to it ([linear.md](linear.md)).
 - **What comes in**: every 5 minutes the runner looks at each open imported issue, and teammates'
   comments, state changes, renames and reassignments appear in its thread as `◇` events. A cancel,
   Done or reassignment is a question in Needs you. Nothing moves by itself, and nothing reaches the
-  agent.
+  agent, with one exception: an issue moved to another milestone in Linear moves here too, unless you
+  moved it here yourself. A milestone renamed or reordered in Linear isn't followed yet: `issue
+  milestone linear <project>` again catches up.
 - **If members can't make keys**: `issue new` by hand, then `issue edit JB-12 --linear ENG-482`, which
   sets the key from the text alone. The PR is still named by it.
 
@@ -552,8 +558,8 @@ Often there are several Linear projects ("New sign-up flow", "Discounts page") o
 issues in none. Use **one board project per Linear project**, even when several share a repo, mapped
 in the config's `linear.projects`:
 
-- **Board milestones are the Linear project's milestones.** Make the same ones on the board
-  (`issue milestone new`), and the current one's issues start first
+- **Board milestones are the Linear project's milestones.** `issue milestone linear <project>` brings
+  them, an import brings its issue's, and the current one's issues start first
   ([agents.md](agents.md#start-order)).
 - **To see everything in one codebase**, use the all-issues board (`b`) with the filter row's repo
   field: `f`, `h`/`l` to `repo`, `j`/`k` to the repo, `enter` ([screen.md](screen.md#search-and-the-filter-row)).
@@ -644,7 +650,7 @@ Before anything bigger, take one small, low-risk Linear issue all the way: a cop
 test, a small bug with an obvious fix. Pick one where a mistake costs nothing.
 
 1. **In**: assign it to yourself in Linear. `I` on the board and paste its link, then
-   `issue edit <key> --repo app`, and `M` for its milestone if it has one. Read its thread: Linear's text, and its
+   `issue edit <key> --repo app` (its milestone, if it has one in Linear, comes with it). Read its thread: Linear's text, and its
    comments folded under `◇`.
 2. **Agent**: `A` (the `copilot` profile), then `>` to Todo. Watch it start: a worktree in
    `~/Dev/.worktrees/app/<Linear branch>`, the setup's log in

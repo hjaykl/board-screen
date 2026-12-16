@@ -150,6 +150,7 @@ In a team's repo (pull requests on, or `private` in the config), `leak.ts` is th
 - `src/linear-finish.ts`
 - `src/linear-import.ts`
 - `src/linear-look.ts`
+- `src/linear-milestones.ts`
 - `src/linear.ts`
 - `src/runner/linear.ts`
 
@@ -161,6 +162,7 @@ Taken through `RunnerDeps.linear`, and only when the config has a `linear` entry
 `src/linear-import.ts` makes a Linear issue a board issue's text, labels and place, and the event of its comments so far (pure);
 `Actions.importLinear` does the import, which `issue linear` calls ([linear.md](linear.md)), finishing it in `src/linear-finish.ts`.
 The look (DEV-13125): `src/runner/linear.ts` every 5 minutes, by the rule in `src/linear-look.ts` (pure): changes as keyed events, canceled, done and reassigned as `linear.ask` questions, which `Actions.answerLinear` answers ([linear.md](linear.md#the-look)).
+`src/linear-milestones.ts` makes and finds the board milestone for a Linear project milestone, for an import, `issue milestone linear` and the look, and says what a move between them means (DEV-16779, [linear.md](linear.md#milestones-from-linear)).
 
 ### Local board
 
@@ -219,6 +221,7 @@ each concern is a module of `src/runner/`, functions of the context they share (
 - `src/actions.ts`
 - `src/field.ts`
 - `src/main.tsx`
+- `src/milestone-writes.ts`
 - `src/ui/`
 - `src/watch.ts`
 
@@ -228,6 +231,7 @@ an overlay (what opens above the bottom line to pick or type something) is one o
 `home.tsx`, `board.tsx`, `thread.tsx` and `help.tsx` draw the views.
 The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version.
 `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests.
+`milestone-writes.ts` is what writing a milestone takes (its reply's text, renumbering), shared by `Actions` and the milestones made from Linear's (DEV-16779).
 `bin/board-screen` starts it, and the runner's tab, as one caller: the board's address and the caller's secret from `bin/board-env` (which `bin/issue` sources too for Jacob's commands), a machine's own board started first.
 `field.ts` is the message field without a terminal: the history up and down, what an `@` or a `/` could become, what a sent `/command` means.
 
@@ -635,6 +639,9 @@ paged on while a whole page of 10 is newer than `since`; the comments since are 
 filtered by issue and `createdAt`. Every list pages on `pageInfo.hasNextPage` to the end, and an
 answer is returned only once every page is read: a page that fails fails the call. An issue missing
 from a complete answer is in `missing`. `viewer()` says whose key it is (Jacob's), read once and kept.
+An issue comes with its project milestone, in `issue` and in `look`; `milestones(project)` reads a
+project's milestones (by its UUID, every page, in Linear's `sortOrder`), and `projects(name)` finds a
+project by the name the config's `linear.projects` gives it (DEV-16779, [linear.md](linear.md#milestones-from-linear)).
 
 A key that's missing or refused (401, `AUTHENTICATION_ERROR`) backs Linear off for 5 minutes,
 doubling to an hour, and a rate limit (429, `RATELIMITED`) until its `Retry-After` or the window's

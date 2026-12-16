@@ -156,7 +156,7 @@ Everything above, and:
   profiles (workers and the keeper on pi through Copilot, the reviewer on Claude through the API key,
   no Fable), `cwd`, `linear`.
 - **One board project per Linear project**, even on a shared repo, mapped in `linear.projects`. Its
-  milestones are the Linear project's. Plus one project per repo for issues in no Linear project
+  milestones are the Linear project's (`issue milestone linear <project>` brings them). Plus one project per repo for issues in no Linear project
   (`<repo>-misc`). What they share (`test`, `prs=on`, `review.rounds=2`) goes in the repo's
   `settings`, and the repo's `agents` caps them all together (2 at work), not on each project.
 - **No issue without a project**, all the same: one with none still gets the repo's `settings` (so a

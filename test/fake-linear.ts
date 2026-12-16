@@ -2,7 +2,7 @@
 // told apart by their operation name, from issues, comments and history held in memory. It pages as
 // Linear does (50 by default, newest first with `first`, a cursor per page), so a test can hold more
 // than 50 of anything. `fail` answers a call some other way (a 401, a 429, a thrown fetch). Every call
-// is kept in `calls`.
+// is kept in `calls`. Projects and their milestones too (DEV-16779).
 
 import { Linear } from "../src/linear"
 
@@ -39,7 +39,10 @@ export type FakeIssue = {
   updatedAt: string
   history?: FakeHistory[]
   blocks?: string[] // the UUIDs of the issues it blocks
+  milestone?: string | null // its project milestone's ID (DEV-16779)
 }
+/** A project's milestone (DEV-16779): `project` its project's ID. */
+export type FakeMilestone = { id: string; name: string; description?: string | null; sortOrder: number; targetDate?: string | null; project: string }
 export type FakeComment = { botActor?: { id: string; name: string } | null; body: string; createdAt: string; externalUser?: FakeUser | null; id: string; issueId: string; user?: FakeUser | null }
 export type Call = { name: string; variables: Record<string, any>; auth: string | null }
 
@@ -61,6 +64,8 @@ export const fakeIssue = (n: number, more: Partial<FakeIssue> = {}): FakeIssue =
 
 export class FakeLinearApi {
   issues: FakeIssue[] = []
+  projects: { id: string; name: string }[] = []
+  milestones: FakeMilestone[] = []
   comments: FakeComment[] = []
   calls: Call[] = []
   /** Whose key it is (`viewer`). */
@@ -98,7 +103,7 @@ export class FakeLinearApi {
     }
     switch (name) {
       case "LinearIssue":
-        return one(v.id, (i) => ({ ...this.node(i), description: i.description ?? null, url: `https://linear.app/acme/issue/${i.identifier}/x`, branchName: i.branchName ?? "", parent: i.parent ? this.ref(find(i.parent)!) : null, team: i.team ?? TEAM, project: i.project ?? null, updatedAt: i.updatedAt, comments: this.commentsOf(i.id, null), children: this.childrenOf(i.id, null), relations: this.relationsOf(i.id, null), inverseRelations: this.inverseOf(i.id, null) }))
+        return one(v.id, (i) => ({ ...this.node(i), description: i.description ?? null, url: `https://linear.app/acme/issue/${i.identifier}/x`, branchName: i.branchName ?? "", parent: i.parent ? this.ref(find(i.parent)!) : null, team: i.team ?? TEAM, project: i.project ?? null, projectMilestone: this.milestoneOf(i), updatedAt: i.updatedAt, comments: this.commentsOf(i.id, null), children: this.childrenOf(i.id, null), relations: this.relationsOf(i.id, null), inverseRelations: this.inverseOf(i.id, null) }))
       case "LinearIssueComments":
         return one(v.id, (i) => ({ comments: this.commentsOf(i.id, v.after) }))
       case "LinearIssueChildren":
@@ -114,8 +119,16 @@ export class FakeLinearApi {
       case "LinearLook": {
         const ids = new Set<string>(v.ids)
         const hits = newest(this.issues.filter((i) => ids.has(i.id)), "createdAt")
-        return { issues: page(hits, v.after, 50, (i) => ({ ...this.node(i), description: i.description ?? null, history: page(newest(i.history ?? [], "updatedAt"), null, 10) })) }
+        return { issues: page(hits, v.after, 50, (i) => ({ ...this.node(i), description: i.description ?? null, project: i.project ?? null, projectMilestone: this.milestoneOf(i), history: page(newest(i.history ?? [], "updatedAt"), null, 10) })) }
       }
+      case "LinearProjectMilestones": {
+        const p = this.projects.find((x) => x.id === v.id)
+        // Linear's own order is by sortOrder; the fake hands them back by ID, so the reader must sort.
+        const mine = this.milestones.filter((m) => m.project === v.id).sort((a, b) => a.id.localeCompare(b.id))
+        return p ? { project: { projectMilestones: page(mine, v.after, 50, milestone) } } : Response.json({ data: null, errors: [{ message: "Entity not found: Project", extensions: { code: "INPUT_ERROR" } }] })
+      }
+      case "LinearProjects":
+        return { projects: page(this.projects.filter((p) => p.name === v.name), v.after, 50) }
       case "LinearComments": {
         const ids = new Set<string>(v.ids)
         const hits = newest(this.comments.filter((c) => ids.has(c.issueId) && c.createdAt > v.since), "createdAt")
@@ -125,6 +138,10 @@ export class FakeLinearApi {
     throw new Error(`the fake Linear has no query ${name}`)
   }
 
+  private milestoneOf = (i: FakeIssue) => {
+    const m = i.milestone ? this.milestones.find((x) => x.id === i.milestone) : null
+    return m ? milestone(m) : null
+  }
   private node = (i: FakeIssue) => ({ id: i.id, identifier: i.identifier, title: i.title, state: i.state, assignee: i.assignee ?? null })
   private ref = (i: FakeIssue) => ({ id: i.id, identifier: i.identifier, title: i.title, state: i.state })
   private commentsOf = (id: string, after: string | null) => page(newest(this.comments.filter((c) => c.issueId === id), "createdAt"), after, 50, comment)
@@ -133,6 +150,7 @@ export class FakeLinearApi {
   private childrenOf = (id: string, after: string | null) => page(newest(this.issues.filter((i) => i.parent === id), "createdAt"), after, 50, this.ref)
 }
 
+const milestone = (m: FakeMilestone) => ({ id: m.id, name: m.name, description: m.description ?? null, sortOrder: m.sortOrder, targetDate: m.targetDate ?? null })
 const comment = (c: FakeComment) => ({ id: c.id, body: c.body, createdAt: c.createdAt, user: c.user ?? null, externalUser: c.externalUser ?? null, botActor: c.botActor ?? null })
 const newest = <T extends Record<K, string>, K extends string>(xs: T[], k: K) => [...xs].sort((a, b) => b[k].localeCompare(a[k]))
 /** One page of `xs` after the cursor (an offset), as a Linear connection. */

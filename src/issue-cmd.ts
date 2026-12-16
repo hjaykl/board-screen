@@ -32,6 +32,7 @@
 //   milestone list [--project p]          each project's milestones in order, with their progress
 //   milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date|none] [--after <slug>|first]
 //   milestone set DEV-n <slug>|none       (DEV-13974; a to-do of Jacob's too)
+//   milestone linear <project>            its Linear project's milestones, without their issues (DEV-16779)
 // Every one takes --json. This module never exits or prints: src/issue-main.ts does, so tests run
 // it over the fake board (test/issue-cmd.test.ts).
 
@@ -178,6 +179,7 @@ export const USAGE_JACOB = [
   "       issue milestone list [--project p]",
   '       issue milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date|none] [--after <slug>|first]',
   "       issue milestone set DEV-n <slug>|none",
+  "       issue milestone linear <project>",
   "       any of these with --json",
 ].join("\n")
 
@@ -566,7 +568,8 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
   return c.actions.resurrect(i, folder(i)) === "queued" ? done(`resurrecting ${i.key}'s ${i.agent ?? "agent"}`) : no(said(`${i.key}'s agent can't be resurrected`))
 }
 
-/** `issue milestone new|list|edit|set` (DEV-13974): Jacob's milestones, goals inside a project. */
+/** `issue milestone new|list|edit|set|linear` (DEV-13974): Jacob's milestones, goals inside a project;
+ *  `linear` brings its Linear project's (DEV-16779). */
 async function milestone(args: string[], c: Ctx, done: (text: string, data?: Record<string, unknown>) => Result, no: (why: string, data?: Record<string, unknown>) => Result): Promise<Result> {
   const [sub, ...rest] = args.filter((a) => a !== "--json")
   const after = (v: string | undefined) => (v === undefined ? undefined : /^(first|none|-)$/i.test(v.trim()) ? null : v.trim())
@@ -604,6 +607,16 @@ async function milestone(args: string[], c: Ctx, done: (text: string, data?: Rec
     return "refused" in r ? no(r.refused) : done(r.text)
   }
 
+  if (sub === "linear") {
+    const o = parseOptions(rest, [])
+    if (typeof o === "string") return usage(o)
+    if (o.words.length !== 1) return usage("milestone linear takes a project, whose Linear project's milestones it brings: issue milestone linear checkout")
+    const unset = linearUnset(c)
+    if (unset) return no(unset)
+    const r = await c.actions.linearMilestones(o.words[0]!, { config: c.config, linear: c.linear!() })
+    return "refused" in r ? no(r.refused) : done(r.text)
+  }
+
   if (sub === "set") {
     const o = parseOptions(rest, [])
     if (typeof o === "string") return usage(o)
@@ -616,7 +629,7 @@ async function milestone(args: string[], c: Ctx, done: (text: string, data?: Rec
     return "refused" in r ? no(r.refused) : done(r.text)
   }
 
-  return usage(sub ? `milestone takes new, list, edit or set, not ${sub}` : "milestone takes new, list, edit or set")
+  return usage(sub ? `milestone takes new, list, edit, set or linear, not ${sub}` : "milestone takes new, list, edit, set or linear")
 }
 
 /** The milestone a slug names: in `project` when given, else the one project that has it. */

@@ -48,6 +48,9 @@ It makes a board issue (`src/linear-import.ts`):
 - **Its labels**: `linear=ENG-482`, `linear.id=<UUID>` (which never changes, even when the issue moves
   team), `linear.branch=<Linear's suggested branch name>` (left off when git wouldn't take it as a
   branch). The whole list is in [board.md](board.md).
+- **Its milestone**: in a Linear project milestone, `milestone=<slug>` for the board milestone made
+  from it in its board project, made first when there is none, and `linear.milestone` (below,
+  [Milestones from Linear](#milestones-from-linear)), in the same `createIssue`.
 - **One write**: a single `createIssue` with the idempotency key `linear:<uuid>`, so a crash between
   reading Linear and the board can't make two. The board hands back what a key first made for good:
   an issue deleted since is made afresh under `linear:<uuid>-after-<its ID>`, and one tied to another
@@ -99,6 +102,46 @@ thread about the same Linear issue.
   issue and one above it on the board (its parent, its parent's): a parent can't be Done while its
   sub-issue is open, so a sub-issue waiting on it would wait for ever; the output says it's left out.
   Linear's relations change freely afterwards and aren't followed.
+
+## Milestones from Linear
+
+At work a board project is one Linear project, whose milestones are the team's, so the board's are
+made from Linear's (DEV-16779, `src/linear-milestones.ts`), never written back. Projects with no Linear
+project, and milestones made by hand, are as they were.
+
+- **One for each of Linear's**: a board milestone made from a Linear one has
+  `linear.milestone=<its UUID>` on its reply and is found by it, so a rename in Linear doesn't make a
+  second. Made from Linear's: its name, its description on one line as the "done when" line (none
+  when it has none), its target date, and a place that keeps Linear's order among the milestones from
+  Linear (after the nearest one before it in Linear that's on the board, else before the nearest after
+  it, else last); hand-made ones keep their places. A hand-made milestone of the same name with no
+  Linear milestone is taken as Linear's (labelled, nothing else changed) rather than doubled. Its reply
+  is keyed `milestone-<project>-linear-<UUID>`, so a retry after a crash makes one.
+- **At import**, an issue in a Linear milestone gets `milestone=<slug>` for that milestone in its board
+  project (its own, or its parent's for a sub-issue), and `linear.milestone=<UUID>`, the one Linear had,
+  which the look follows a move by. A sub-issue whose board parent is in the same milestone takes it
+  from its parent instead of a label of its own, so progress counts it once. With no board project
+  (a Linear project the config doesn't map, a team map with no project), `linear.milestone` alone,
+  and the import says so. A milestone that can't be made is said, and the issue comes in without one:
+  the look tries again.
+- **Without the issues**: `issue milestone linear <project>` brings the milestones of the Linear
+  project the config's `linear.projects` maps to it (each such project, by its exact name), so the
+  order and progress are right from the first import. Run again, it makes any new one, gives those it
+  made Linear's name, "done when" line and date as they are now, and moves one out of Linear's order
+  after the one before it in Linear. The command, not a flag on `issue linear`: that one takes an
+  issue, this a project, and it is the way to catch up with Linear's renames until the look does it.
+- **A move in Linear**: the look reads each issue's milestone now (not its history), and when it isn't
+  the issue's `linear.milestone`, the board follows: `◇ ENG-482 moved to the milestone Beta in Linear`,
+  `DEV-31 is in Beta here too`, its `milestone=` changed and `linear.milestone` moved in its look's one
+  label write, the board milestone made first when it's new. Unless its milestone here was changed
+  here (it isn't the one Linear's old milestone gave): then it stays, and the event says so (`DEV-31
+  stays in Later here, as it was set here`). Out of every milestone in Linear, it leaves the one Linear
+  gave. An issue imported before milestones came has no `linear.milestone`: the first look gives it
+  Linear's when it's in none here. Keyed `linear:<board issue ID>:milestone:<UUID or none>:<its
+  linear.at before>`.
+- **Not followed yet** (DEV-17103): a milestone renamed, redated, described anew or reordered in Linear, or one
+  deleted there. `issue milestone linear` again brings the first four; nothing here deletes a
+  milestone.
 
 A Linear project, or an issue that is really a project here, is Jacob's to make by hand
 ([the proposal](proposals/linear.md#3-how-a-linear-issue-maps-to-a-board-level)).
@@ -159,6 +202,7 @@ first look and runs beside the others, so a slow Linear holds nothing up.
 | a new title | `◇ ENG-482 was renamed in Linear`, the new title folded | the title here stays as it is: he may have renamed it |
 | `updatedDescription` | `◇ ENG-482's description changed in Linear`, the description now folded | once a look, however many entries changed it |
 | a move to another team | `◇ WEB-77 moved to the team Web in Linear` | `linear=` takes the new key (`linear.id` doesn't change, and the look asks by it) |
+| another project milestone (or none) | `◇ ENG-482 moved to the milestone Beta in Linear`, what it did here folded | its milestone here follows, unless changed here ([Milestones from Linear](#milestones-from-linear)) |
 | the issue missing from a complete answer (deleted, archived, out of the key's teams) | `◇ ENG-482 can't be read in Linear any more` | `linear.gone=yes`: the look skips it until `issue edit --linear` takes the label off |
 
 **Each event is keyed** under the board issue (`linear:<board issue ID>:…`), by Linear's ID and what it

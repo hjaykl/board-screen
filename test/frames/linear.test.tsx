@@ -33,7 +33,7 @@ async function importing(o: { linear?: boolean; reader?: boolean; slow?: boolean
   const real = api.linear()
   // slow: each read waits for `answer()`, as a Linear that takes its time.
   let waiting: (() => void)[] = []
-  const reader = o.slow ? { issue: (ref: string) => new Promise<void>((r) => waiting.push(r)).then(() => real.issue(ref)) } : real
+  const reader = o.slow ? { issue: (ref: string) => new Promise<void>((r) => waiting.push(r)).then(() => real.issue(ref)), milestones: (id: string) => real.milestones(id), projects: (name: string) => real.projects(name) } : real
   const conf: Config = { ...config, ...(o.linear === false ? {} : { linear: { teams: { ENG: { team: "DEV", project: "screen" } }, projects: {} } }) }
   const s = await testRender(<App store={made.store} watcher={made.watcher} actions={made.actions} config={conf} {...(o.reader === false ? {} : { linear: () => reader })} />, { width: 100, height: 24 })
   const settle = async () => {

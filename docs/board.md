@@ -110,7 +110,7 @@ a withdrawn one's goes, so the same change made again asks anew.
 
 ### What happened in Linear
 
-A reply labelled `kind=linear`, an event: the comments before import (`◇ 4 comments in Linear before import`, keyed `linear:<board issue ID>:<Linear's UUID>:before`), and the look's (a comment, a state, assignee, title, description or team change, a question withdrawn, missing; keyed `linear:<board issue ID>:comment:<id>`, `…:history:<entry id>:<field>:<new value>`, `…:description:<hash of its text>`, `…:withdrawn:<kind>:<at>`, `…:asked:<hash>`, `…:missing`), what it brings folded under its first line.
+A reply labelled `kind=linear`, an event: the comments before import (`◇ 4 comments in Linear before import`, keyed `linear:<board issue ID>:<Linear's UUID>:before`), and the look's (a comment, a state, assignee, title, description, team or milestone change, a question withdrawn, missing; keyed `linear:<board issue ID>:comment:<id>`, `…:history:<entry id>:<field>:<new value>`, `…:description:<hash of its text>`, `…:milestone:<Linear milestone's UUID, or none>:<linear.at before>`, `…:withdrawn:<kind>:<at>`, `…:asked:<hash>`, `…:missing`), what it brings folded under its first line.
 Its keys name the board issue, since the board refuses a key used in another thread.
 The team's words, not Jacob's: never sent to an agent as his (a resurrect's catch-up leaves them out) and said as Linear's in a worker's or reviewer's brief.
 
@@ -267,6 +267,7 @@ only then its task completes, so what needs it turns ready with the note already
 
 A reply in its project's thread labelled `kind=milestone`, `milestone=<slug>` (made from its name when it's made, `work-laptop`, and kept when it's renamed), `order=<n>` (its place among the project's milestones, lowest first) and maybe `target=<YYYY-MM-DD>` (shown, nothing enforced).
 Its text is its name, then `Done when: …`.
+One made from a Linear project's milestone also has `linear.milestone=<Linear's UUID>`, what an import finds it by, so a rename in Linear doesn't make a second ([Milestones from Linear](linear.md#milestones-from-linear), DEV-16779).
 Never the project's update: Home and its view show the latest reply that isn't one.
 Its progress, whether it's finished and which is current are counted from its issues, never written ([Milestones](screen.md#milestones), DEV-13974).
 
@@ -276,6 +277,7 @@ Label `milestone=<slug>`, one of its project's (a sub-issue's project is its par
 On a to-do of Jacob's too, which then counts toward it.
 One its project doesn't define is shown as unknown.
 An agent's follow-up gets none.
+An issue imported from Linear also has `linear.milestone=<UUID>` when its Linear issue is in a project milestone: the one Linear had when last read, so the look tells a move in Linear from one made here ([linear.md](linear.md#milestones-from-linear)).
 
 ### A project's settings
 

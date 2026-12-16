@@ -11,13 +11,22 @@
 //    `linear.at`, then for each issue its events, each keyed, and then one label write that moves its
 //    `linear.at`, never past the look's `asOf` (with any question, written before `linear.at` passes
 //    its entry). A runner stopped in between reads the same again and the keys stop a second post. An
-//    issue missing from the complete answer gets one event and `linear.gone`.
+//    issue missing from the complete answer gets one event and `linear.gone`. A move between Linear
+//    milestones (DEV-16779) goes in the same write: the board milestone made from the new one first,
+//    then the issue's milestone here follows, unless it was changed here (src/linear-milestones.ts).
 // It runs beside the look (as the log's export does), so a slow Linear doesn't hold the runner up.
 // A Linear it can't read is said once, in its tab and the heartbeat's `linear` (never as the runner's
 // error, which would fail a new version's trial), and tried again at the next look in 5 minutes, never
 // in a loop; a key missing or refused, or the rate limit, `linear` already says (Linear.problems).
 
-import { LinearError } from "../linear"
+import {
+  LinearError,
+  type LinearLooked,
+} from "../linear"
+import {
+  boardMilestone,
+  milestoneMove,
+} from "../linear-milestones"
 import { finishImport } from "../linear-finish"
 import {
   askedList,
@@ -27,7 +36,12 @@ import {
   nextList,
   type Watched,
 } from "../linear-look"
-import type { Issue } from "../model"
+import {
+  inOrder,
+  type Issue,
+  milestoneOf,
+  projectOf,
+} from "../model"
 import { whyOf } from "../writes"
 import {
   type Ctx,
@@ -43,6 +57,7 @@ import {
   LINEAR_AT,
   LINEAR_GONE,
   LINEAR_ID,
+  LINEAR_MILESTONE,
 } from "../labels"
 
 /** How often it looks (the proposal: about 12 requests an hour, well inside Linear's limits). */
@@ -110,8 +125,52 @@ async function look(c: Ctx) {
     const w = all[n]!
     const uuid = c.store.labelOf(issue.id, LINEAR_ID)!
     const looked = found.issues.get(uuid)
-    await apply(c, issue, looked ? lookAt(w, looked, found.comments, me, found.asOf) : missing(w))
+    if (!looked) {
+      await apply(c, issue, missing(w))
+      continue
+    }
+    const r = lookAt(w, looked, found.comments, me, found.asOf)
+    const moved = await milestoneMoved(c, issue, w, looked)
+    await apply(c, issue, moved ? { events: [...r.events, ...moved.events], set: { ...r.set, ...moved.set }, unset: [...r.unset, ...moved.unset] } : r)
   }
+}
+
+/** A move between Linear milestones (DEV-16779), when Linear's for the issue now isn't its
+ *  `linear.milestone`: the board milestone made from the new one first (boardMilestone, placed by its
+ *  project's milestones in Linear), then what milestoneMove says, written in the issue's one label
+ *  write with the rest of its look. A board milestone that can't be made is said, and the move waits
+ *  for the next look (its `linear.milestone` unmoved); a Linear that can't be read throws, as the
+ *  look's own reads do. */
+async function milestoneMoved(c: Ctx, issue: Issue, w: Watched, looked: LinearLooked) {
+  const had = c.store.labelOf(issue.id, LINEAR_MILESTONE)
+  const now = looked.milestone
+  if ((now?.id ?? null) === had) return null
+  const byId = { get: (id: string) => c.store.find(id) ?? undefined }
+  const project = projectOf(issue, byId)
+  if (now && project && looked.project) {
+    const made = await boardMilestone(c.store, project, now, () => c.deps.linear.milestones(looked.project!.id))
+    if ("refused" in made) {
+      c.fail(`${issue.key} moved to the milestone ${now.name} in Linear, but ${made.refused}`)
+      return null
+    }
+    if (made.made === "made") c.log(`made the milestone ${made.milestone.name} in ${project} from Linear's, for ${issue.key}`)
+    if (made.made === "taken") c.log(`${made.milestone.name} in ${project} is Linear's ${now.name} now, for ${issue.key}`)
+  }
+  const parent = issue.parent ? c.store.find(issue.parent) : null
+  return milestoneMove(
+    {
+      id: issue.id,
+      key: issue.key,
+      linear: w.linear,
+      linearAt: w.linearAt,
+      had,
+      own: issue.milestone,
+      inherited: parent ? milestoneOf(parent, byId) : null,
+      project,
+      board: project ? inOrder(c.store.milestones(), project) : [],
+    },
+    now,
+  )
 }
 
 /** An issue as the look's rule takes it, from its labels. */

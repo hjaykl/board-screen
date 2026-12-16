@@ -71,6 +71,7 @@ const linearIssue = (more: Partial<LinearIssue> = {}): LinearIssue => ({
   children: [],
   team: { id: "t", key: "ENG", name: "Engineering" },
   project: null,
+  milestone: null,
   updatedAt: at(10),
   comments: [],
   blockedBy: [],

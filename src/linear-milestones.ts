@@ -1,0 +1,203 @@
+// Linear's project milestones as the board's (DEV-16779). At work a board project is one Linear
+// project, whose milestones are the team's, so a board milestone is made from Linear's rather than by
+// hand: an import (Actions.importIssue), `issue milestone linear <project>` and the look
+// (src/runner/linear.ts) all come here. Nothing is written to Linear.
+//
+// What it keeps to:
+// - A board milestone made from Linear's carries its UUID, `linear.milestone=<UUID>` on its reply, and
+//   is found by it, so a rename in Linear doesn't make a second. A hand-made one of the same name, with
+//   no Linear milestone yet, is taken as Linear's (labelled, nothing else changed) rather than doubled.
+// - Made from Linear's: its name, its description on one line as the "done when" line (none: none),
+//   its target date, and a place that keeps Linear's order among the project's milestones from Linear
+//   (placeOf); hand-made ones stay where they are.
+// - An issue's move between Linear milestones is followed by the look (milestoneMove) unless its
+//   milestone here was changed here: an issue's `linear.milestone` is the one Linear had when last
+//   read, so a board milestone that is still that one's is Linear's to move, and any other is Jacob's.
+
+import type { LinearMilestone } from "./linear"
+import {
+  inOrder,
+  type Milestone,
+  milestoneSlug,
+  reorder,
+} from "./model"
+import type { Store } from "./store"
+import { whyOf } from "./writes"
+import {
+  milestoneReply,
+  renumber,
+} from "./milestone-writes"
+import {
+  KIND,
+  KINDS,
+  type Label,
+  LINEAR_MILESTONE,
+  MILESTONE,
+  ORDER,
+  TARGET,
+} from "./labels"
+
+/** A Linear milestone's name as a board milestone takes it: on one line. */
+const nameOf = (m: LinearMilestone) => m.name.replace(/\s+/g, " ").trim() || "Milestone"
+/** Its "done when" line: Linear's description, on one line; empty when it has none. */
+export const doneWhenOf = (m: LinearMilestone) => m.description.replace(/\s+/g, " ").trim()
+
+/** The board milestone made from Linear's `id` among `board` (a project's, in order), or null. */
+export const fromLinear = (board: Milestone[], id: string): Milestone | null => board.find((m) => m.linear === id) ?? null
+
+/** Where Linear's milestone `id` goes among a project's board milestones (`board`, in order) so that
+ *  Linear's order holds (`list`, the Linear project's, in its order): after the nearest before it in
+ *  Linear that is on the board; else before the nearest after it that is (after what is before that
+ *  one here; null, first); else last (undefined). */
+export function placeOf(list: LinearMilestone[], board: Milestone[], id: string): string | null | undefined {
+  const at = list.findIndex((m) => m.id === id)
+  if (at < 0) return undefined
+  for (let n = at - 1; n >= 0; n--) {
+    const b = fromLinear(board, list[n]!.id)
+    if (b) return b.slug
+  }
+  for (let n = at + 1; n < list.length; n++) {
+    const b = fromLinear(board, list[n]!.id)
+    if (b) {
+      const i = board.indexOf(b)
+      return i > 0 ? board[i - 1]!.slug : null
+    }
+  }
+  return undefined
+}
+
+/** The board milestone in `project` for Linear's `lm`: the one made from it; else a hand-made one of
+ *  the same name with no Linear milestone, labelled as Linear's; else a new one made from it, placed by
+ *  `list()` (the Linear project's milestones, read only then). The reply is keyed
+ *  `milestone-<project>-linear-<UUID>`, so a retry after a crash makes one. */
+export async function boardMilestone(store: Store, project: string, lm: LinearMilestone, list: () => Promise<LinearMilestone[]>): Promise<{ milestone: Milestone; made: "made" | "taken" | null } | { refused: string }> {
+  const root = store.projectRoot(project)
+  if (!root) return { refused: `no project ${project} on the board` }
+  const all = inOrder(store.milestones(), project)
+  const had = fromLinear(all, lm.id)
+  if (had) return { milestone: had, made: null }
+  const name = nameOf(lm)
+  const same = all.find((m) => !m.linear && m.name.toLowerCase() === name.toLowerCase())
+  if (same) {
+    try {
+      await store.changeMilestone(same, null, { [LINEAR_MILESTONE]: lm.id })
+    } catch (err) {
+      return { refused: `couldn't take ${same.name} as Linear's: ${whyOf(err)}` }
+    }
+    return { milestone: fromLinear(inOrder(store.milestones(), project), lm.id) ?? { ...same, linear: lm.id }, made: "taken" }
+  }
+  const slug = milestoneSlug(name, new Set(all.map((m) => m.slug)))
+  const last = all.reduce((n, m) => Math.max(n, m.order === Number.MAX_SAFE_INTEGER ? n : m.order), 0)
+  const draft: Milestone = { id: "", project, slug, name, doneWhen: doneWhenOf(lm), order: last + 1, target: lm.targetDate, createdAt: "", linear: lm.id }
+  const after = placeOf(await list(), all, lm.id)
+  const orders = after === undefined ? new Map([[slug, last + 1]]) : reorder([...all, draft], slug, after)
+  const moved = await renumber(store, all, orders)
+  if ("refused" in moved) return moved
+  const labels = {
+    [KIND]: KINDS.milestone,
+    [MILESTONE]: slug,
+    [ORDER]: String(orders.get(slug)),
+    [LINEAR_MILESTONE]: lm.id,
+    ...(lm.targetDate ? { [TARGET]: lm.targetDate } : {}),
+  }
+  try {
+    await store.postMilestone(root, milestoneReply(name, draft.doneWhen), labels, `milestone-${project}-linear-${lm.id}`)
+  } catch (err) {
+    return { refused: `the milestone ${name} wasn't made: ${whyOf(err)}` }
+  }
+  const made = fromLinear(inOrder(store.milestones(), project), lm.id)
+  return made ? { milestone: made, made: "made" } : { refused: `the milestone ${name} wasn't made: the board took the reply, but it isn't one of ${project}'s milestones` }
+}
+
+/** Brings a Linear project's milestones (`list`, in Linear's order) into a board project (`issue
+ *  milestone linear`): each made, or taken, as boardMilestone does; one made before takes Linear's
+ *  name, "done when" line and target as they are now; then any out of Linear's order moves after the
+ *  one before it in Linear. Hand-made ones aren't touched. What it did, a line each, or why it
+ *  stopped (what it did up to then is kept: each step is harmless again). */
+export async function bringMilestones(store: Store, project: string, list: LinearMilestone[]): Promise<{ lines: string[] } | { refused: string }> {
+  const lines: string[] = []
+  for (const lm of list) {
+    const r = await boardMilestone(store, project, lm, async () => list)
+    if ("refused" in r) return { refused: [...lines, r.refused].join("\n") }
+    const m = r.milestone
+    if (r.made === "made") lines.push(`made ${m.name} (${m.slug})${m.target ? `, aiming for ${m.target}` : ""}`)
+    if (r.made === "taken") lines.push(`${m.name} (${m.slug}) is Linear's ${nameOf(lm)} now`)
+    if (r.made !== null) continue
+    const text = m.name !== nameOf(lm) || m.doneWhen !== doneWhenOf(lm) ? milestoneReply(nameOf(lm), doneWhenOf(lm)) : null
+    const target = m.target === lm.targetDate ? undefined : lm.targetDate
+    if (text === null && target === undefined) continue
+    const unset: Label[] = target === null ? [TARGET] : []
+    try {
+      await store.changeMilestone(m, text, target ? { [TARGET]: target } : {}, unset)
+    } catch (err) {
+      return { refused: [...lines, `${m.name} didn't change: ${whyOf(err)}`].join("\n") }
+    }
+    const said = [...(m.name !== nameOf(lm) ? [`named ${nameOf(lm)}`] : []), ...(m.doneWhen !== doneWhenOf(lm) ? ["its done-when line is Linear's"] : []), ...(target !== undefined ? [target ? `aiming for ${target}` : "no target"] : [])]
+    lines.push(`${m.name} (${m.slug}): ${said.join(", ")}`)
+  }
+  let before: Milestone | null = null
+  for (const lm of list) {
+    const all = inOrder(store.milestones(), project)
+    const m = fromLinear(all, lm.id)
+    if (!m) continue
+    if (before && all.indexOf(m) < all.findIndex((x) => x.slug === before!.slug)) {
+      const moved = await renumber(store, all, reorder(all, m.slug, before.slug))
+      if ("refused" in moved) return { refused: [...lines, moved.refused].join("\n") }
+      lines.push(`${m.name} moved after ${before.name}, as in Linear`)
+    }
+    before = fromLinear(inOrder(store.milestones(), project), lm.id)
+  }
+  return { lines }
+}
+
+/** An issue as a move between Linear milestones takes it (milestoneMove). */
+export type Moving = {
+  id: string
+  key: string
+  /** Its Linear key, for the words. */
+  linear: string | null
+  /** Its `linear.at` before this look, which keys the event: a move back later is a new one. */
+  linearAt: string
+  /** Its `linear.milestone`: the Linear milestone it was in when last read, null for none (or before
+   *  the board read them). */
+  had: string | null
+  /** Its own milestone label, and its parent's milestone (milestoneOf), here. */
+  own: string | null
+  inherited: string | null
+  /** Its project here (its own or its parent's), and that project's milestones in order; the one
+   *  Linear's new milestone is is among them already (boardMilestone). */
+  project: string | null
+  board: Milestone[]
+}
+
+/** What Linear's milestone for an issue now (`now`) means here, when it isn't the one it had: an event
+ *  in its thread (kind=linear, keyed `linear:<ID>:milestone:<UUID or none>:<linear.at>`), its
+ *  `linear.milestone` moved, and its milestone here following, unless it was changed here (it isn't
+ *  the one Linear's old milestone gave). A sub-issue whose parent is in the same milestone takes it
+ *  from its parent rather than its own label, so progress counts it once. Null when nothing moved. */
+export function milestoneMove(w: Moving, now: LinearMilestone | null): { events: { key: string; text: string }[]; set: Record<string, string>; unset: Label[] } | null {
+  if ((now?.id ?? null) === w.had) return null
+  const k = w.linear ?? "Its Linear issue"
+  const set: Record<string, string> = {}
+  const unset: Label[] = []
+  if (now) set[LINEAR_MILESTONE] = now.id
+  else unset.push(LINEAR_MILESTONE)
+  const name = (slug: string | null) => (slug ? (w.board.find((m) => m.slug === slug)?.name ?? slug) : "no milestone")
+  const was = w.had ? (fromLinear(w.board, w.had)?.slug ?? null) : null
+  const to = now ? (fromLinear(w.board, now.id)?.slug ?? null) : null
+  const here = w.own ?? w.inherited
+  let body: string
+  if (!w.project) body = `${w.key} has no project here, so no milestone.`
+  else if (here === to) body = to ? `${w.key} is in ${name(to)} here too.` : `${w.key} is in no milestone here either.`
+  else if (here !== was) body = `${w.key} stays in ${name(here)} here, as it was set here.`
+  else {
+    const own = to === w.inherited ? null : to
+    if (own !== w.own) {
+      if (own) set[MILESTONE] = own
+      else unset.push(MILESTONE)
+    }
+    body = to ? `${w.key} is in ${name(to)} here too.` : `${w.key} leaves ${name(was)} here too.`
+  }
+  const head = now ? `${k} ${w.had ? "moved to" : "is in"} the milestone ${nameOf(now)} in Linear` : `${k} is in no milestone in Linear any more`
+  return { events: [{ key: `linear:${w.id}:milestone:${now?.id ?? "none"}:${w.linearAt}`, text: `${head}\n\n${body}` }], set, unset }
+}

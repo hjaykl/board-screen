@@ -149,7 +149,7 @@ export async function toPr(c: Ctx, issue: Issue, why: string, by: Approver, drop
     ...APPROVED_LABELS,
     ...off,
   ]))
-  const open = c.store.labelOf(issue.id, PR)
+  const open = prList(c.store.labelOf(issue.id, PR))[0] ?? null // its own, first (pr.state's)
   const branch = c.store.labelOf(issue.id, BRANCH)
   if (open && (c.store.labelOf(issue.id, PR_STATE) === "draft" || c.store.labelOf(issue.id, PR_STATE) === "ready")) {
     // His `a` with nothing new for the PR: in his review (a failure that was his, its checks failing

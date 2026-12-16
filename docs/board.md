@@ -231,7 +231,7 @@ While it's open (DEV-12697, [Checks, conflicts and fixes](review.md#checks-confl
 its branch brought up to date is `event=updated`, `into` (its base), `scope=rebase|merge`, keyed `pr:<issue>:<number>:updated:<sha>`;
 a fix pushed to it is `event=pushed`, `commits`, keyed `pr:<issue>:<number>:pushed:<sha>`;
 an update or push that failed is `event=failed`, `why`;
-`pr.updating=<the PR's head>` while its branch is being brought up to date (found after a stop with the branch elsewhere, that update was the runner's own, and is undone);
+`pr.updating=<the PR's head>` while its branch is being brought up to date, `<the PR's head> <the commit it made>` once rebased or merged (found after a stop, that update is undone only when the branch is exactly that commit, else the issue is Jacob's);
 a fix or Jacob's `a` with nothing new to push, back with its PR, is `event=back`;
 someone else's push to its branch is `event=theirs`, `by`, keyed `pr:<issue>:<number>:theirs:<sha>`, with `pr.theirs=<who>` (Jacob's Needs-you row while he's waited for; gone with the runner's next push) and `pr.head` their commit, the next push's lease.
 

@@ -537,13 +537,14 @@ test("origin unreachable during an update waits for the next read: not Jacob's, 
 }, GIT_TIMEOUT)
 
 test("an update a stop cut off between its rebase and its push is undone, then done afresh", async () => {
-  const b = board({ "pr.updating": head })
   commit(other, "b", "teammate's\n")
   git(other, "push", "-q", "origin", "main")
-  // What the stopped runner left: the branch rebased here, never pushed.
+  // What the stopped runner left: the branch rebased here, never pushed, and what it made recorded.
   git(wt, "fetch", "-q", "origin")
   git(wt, "rebase", "-q", "origin/main")
-  expect(git(wt, "rev-parse", "HEAD")).not.toBe(head)
+  const made = git(wt, "rev-parse", "HEAD")
+  expect(made).not.toBe(head)
+  const b = board({ "pr.updating": `${head} ${made}` })
   b.gh.pr = node({ mergeable: "CONFLICTING" })
   await b.look()
   const now = git(origin, "rev-parse", BRANCH)
@@ -573,19 +574,126 @@ test("an update waits while its worker is in a turn, and checks again once its t
   expect(b.labels["pr.updating"]).toBeUndefined()
 }, GIT_TIMEOUT)
 
-test("a turn that begins while an update tests: nothing pushed, the branch put back as the PR has it", async () => {
+test("a turn that begins while an update tests: nothing pushed, nothing reset under it; once it's over the update is undone and done afresh", async () => {
   const b = board({}, fakeGh(), undefined, { test: "sleep 1" })
   commit(other, "b", "teammate's\n")
   git(other, "push", "-q", "origin", "main")
   b.gh.pr = node({ mergeable: "CONFLICTING" })
   const looking = b.look()
-  for (let i = 0; i < 500 && !b.labels["pr.updating"]; i++) await Bun.sleep(10)
-  expect(b.labels["pr.updating"]).toBe(head)
+  for (let i = 0; i < 500 && !b.labels["pr.updating"]?.includes(" "); i++) await Bun.sleep(10)
+  const made = b.labels["pr.updating"]!.split(" ")[1]!
   b.store.relabel("9", { "turn.at": new Date().toISOString() }) // Jacob wrote to its worker
   await looking
   await b.runner.landed()
   expect(git(origin, "rev-parse", BRANCH)).toBe(head)
-  expect(git(wt, "rev-parse", "HEAD")).toBe(head)
+  expect(git(wt, "rev-parse", "HEAD")).toBe(made) // left as it is under the turn
+  expect(b.labels).toMatchObject({ status: "review", review: "pr", "pr.head": head, "pr.updating": `${head} ${made}` })
+  b.store.relabel("9", { "turn.at": undefined }) // its turn is over, nothing committed
+  await b.look()
+  const now = git(origin, "rev-parse", BRANCH)
+  expect(git(origin, "log", "--format=%s", "-3", BRANCH).split("\n")).toEqual(["Retry the fetch", "b", "a"])
+  expect(b.labels["pr.head"]).toBe(now)
   expect(b.labels["pr.updating"]).toBeUndefined()
-  expect(b.labels).toMatchObject({ status: "review", review: "pr", "pr.head": head })
 }, GIT_TIMEOUT)
+
+// ---- review 2
+
+/** The branch rebased onto a moved main here, as an update of the runner's leaves it: what it made. */
+function rebasedHere(): string {
+  commit(other, "b", "teammate's\n")
+  git(other, "push", "-q", "origin", "main")
+  git(wt, "fetch", "-q", "origin")
+  git(wt, "rebase", "-q", "origin/main")
+  return git(wt, "rev-parse", "HEAD")
+}
+
+test("after a stop, a commit of the worker's on top of the runner's update is never undone: Jacob's, the branch as it is", async () => {
+  const made = rebasedHere()
+  commit(wt, "more", "more\n", "The worker's commit")
+  const mine = git(wt, "rev-parse", "HEAD")
+  const b = board({ "pr.updating": `${head} ${made}` })
+  b.gh.pr = node({ mergeable: "CONFLICTING" })
+  await b.look()
+  expect(git(wt, "rev-parse", "HEAD")).toBe(mine)
+  expect(git(origin, "rev-parse", BRANCH)).toBe(head) // nothing pushed
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(b.labels["pr.updating"]).toBeUndefined()
+  expect(b.prEvents().at(-1)!.text).toContain("branch has work that isn't on the PR")
+  // His `a` pushes it as it is, with the lease.
+  await b.runner.approve(b.store.issue("9"), repo)
+  await b.runner.landed()
+  expect(git(origin, "rev-parse", BRANCH)).toBe(mine)
+}, GIT_TIMEOUT)
+
+test("an undo uncommitted changes refuse waits, and a commit made since is never undone", async () => {
+  const made = rebasedHere()
+  writeFileSync(join(wt, "b"), "the worker's edit of b\n") // b is the update's: in the way of putting it back
+  const b = board({ "pr.updating": `${head} ${made}` })
+  b.gh.pr = node({ mergeable: "CONFLICTING" })
+  await b.look()
+  expect(git(wt, "rev-parse", "HEAD")).toBe(made) // refused: left as it is
+  expect(b.labels["pr.updating"]).toBe(`${head} ${made}`)
+  expect(b.labels.review).toBe("pr")
+  git(wt, "add", ".")
+  git(wt, "commit", "-qm", "The worker's commit")
+  const mine = git(wt, "rev-parse", "HEAD")
+  await b.look()
+  expect(git(wt, "rev-parse", "HEAD")).toBe(mine)
+  expect(b.labels).toMatchObject({ review: "you", waiting: "you" })
+  expect(git(origin, "rev-parse", BRANCH)).toBe(head)
+}, GIT_TIMEOUT)
+
+test("a commit the worker makes while an update tests is never undone: settled once its turn is over, Jacob's", async () => {
+  const b = board({}, fakeGh(), undefined, { test: "sleep 1" })
+  commit(other, "b", "teammate's\n")
+  git(other, "push", "-q", "origin", "main")
+  b.gh.pr = node({ mergeable: "CONFLICTING" })
+  const looking = b.look()
+  for (let i = 0; i < 500 && !b.labels["pr.updating"]?.includes(" "); i++) await Bun.sleep(10)
+  const made = b.labels["pr.updating"]!.split(" ")[1]!
+  b.store.relabel("9", { "turn.at": new Date().toISOString() }) // Jacob wrote to its worker
+  commit(wt, "more", "more\n", "The worker's commit")
+  const mine = git(wt, "rev-parse", "HEAD")
+  await looking
+  await b.runner.landed()
+  expect(git(wt, "rev-parse", "HEAD")).toBe(mine) // not reset under its turn
+  expect(git(origin, "rev-parse", BRANCH)).toBe(head)
+  expect(b.labels["pr.updating"]).toBe(`${head} ${made}`)
+  b.store.relabel("9", { "turn.at": undefined }) // its turn is over
+  await b.look()
+  expect(git(wt, "rev-parse", "HEAD")).toBe(mine)
+  expect(b.labels).toMatchObject({ review: "you", waiting: "you" })
+  expect(b.labels["pr.updating"]).toBeUndefined()
+}, GIT_TIMEOUT)
+
+test("the runner's own rebase still under way after a stop is aborted, and the update done afresh", async () => {
+  commit(other, "retry", "theirs()\n", "A retry of their own") // conflicts with the branch
+  git(other, "push", "-q", "origin", "main")
+  git(wt, "fetch", "-q", "origin")
+  try {
+    execFileSync("git", ["-c", "core.editor=true", "rebase", "origin/main"], { cwd: wt, env: { ...env, GIT_REFLOG_ACTION: "board-update" }, stdio: "ignore" })
+  } catch {} // stopped at the conflict: what a stop mid-rebase leaves
+  const b = board({ "pr.updating": head })
+  b.gh.pr = node({ mergeable: "CONFLICTING" })
+  await b.look()
+  expect(git(wt, "rev-parse", "HEAD")).toBe(head) // aborted, then tried again, conflicting, and undone
+  expect(b.labels).toMatchObject({ status: "progress" })
+  expect(b.sent.at(-1)).toContain("couldn't be updated")
+}, GIT_TIMEOUT)
+
+for (const state of ["ready", "draft"] as const)
+  test(`a fix's push to a ${state} PR cut off by a stop is Jacob's review, saying so, and his \`a\` pushes it`, async () => {
+    const b = board({ "pr.state": state, merge: "running", "merge.at": "2026-12-15T11:00:00Z", approved: "jacob", "approved.at": "2026-12-15T09:00:00Z" })
+    b.gh.pr = { ...node(), isDraft: state === "draft" }
+    commit(wt, "fix", "fix\n", "Count the retries from one")
+    const fix = git(wt, "rev-parse", "HEAD")
+    await b.look()
+    expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+    expect(b.labels.merge).toBeUndefined()
+    expect(needsYou([b.store.issue("9")]).map((r) => r.kind)).toEqual(["review"])
+    expect(b.store.posted.some((p) => p.text.includes("The push of its fix to PR #14 was cut off"))).toBe(true)
+    await b.runner.approve(b.store.issue("9"), repo)
+    await b.runner.landed()
+    expect(git(origin, "rev-parse", BRANCH)).toBe(fix)
+    expect(b.labels).toMatchObject({ review: "pr", "pr.head": fix, "pr.state": state })
+  }, GIT_TIMEOUT)

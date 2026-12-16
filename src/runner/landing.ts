@@ -35,6 +35,7 @@ import {
   landedText,
   notLandedForWorker,
 } from "../notes"
+import { prList } from "../pr-link"
 import { stateDir } from "../requests"
 import {
   defaultSlots,
@@ -81,6 +82,7 @@ import {
   PR,
   PR_EVENT,
   PR_OPENING,
+  PR_STATE,
   PR_URL,
   PUSH,
   REBASE_LABELS,
@@ -143,12 +145,18 @@ export function unstick(c: Ctx) {
     c.merging.add(issue.id) // until the labels are written, so it's done once
     // A pull request's opening cut off (src/runner/pr.ts) is his review again, as a landing's is.
     const back = giveBack(c, issue.id)
-    void c.store
-      .label(
+    // So is a fix's push to its open PR (DEV-12697 review 2, src/runner/pr-fix.ts): left at review=pr it
+    // would sit unpushed, out of Needs you. Its thread says so; `a` pushes it, or finds it pushed.
+    const state = c.store.labelOf(issue.id, PR_STATE)
+    const fix = c.store.labelOf(issue.id, PR) !== null && (state === "draft" || state === "ready")
+    const said = fix ? c.note(issue, `**The push of its fix to PR #${prList(c.store.labelOf(issue.id, PR))[0]} was cut off** (the runner stopped, or it failed partway), so it's in your review: \`a\` pushes it (or, if it was pushed already, gives it back to its PR).`, { [AUTHOR]: "runner" }, key) : Promise.resolve(true)
+    void said
+      .then(() => c.store.label(
         issue.id,
         {
           ...waitsForYou(),
           ...back.set,
+          ...(fix ? yourReview() : {}),
         },
         [
           MERGE,
@@ -159,7 +167,7 @@ export function unstick(c: Ctx) {
           ...back.unset,
           ...PR_OPENING,
         ],
-      )
+      ))
       .then(() => c.fail(`${issue.key}'s merge or pull request was cut off (the runner stopped, or it failed partway): approve it again`))
       .catch((err) => c.notTaken(issue, key, `give ${issue.key} back to you after its merge was cut off`, err))
       .finally(() => c.merging.delete(issue.id))

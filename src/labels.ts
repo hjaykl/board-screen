@@ -122,12 +122,12 @@ export const PR_BRANCH = "pr.branch" as const
 /** Who last made its PR a draft again or closed it (DEV-12700), as GitHub's timeline names them: its
  *  Needs-you row says who. Gone with any other move. */
 export const PR_BY = "pr.by" as const
-/** The PRs of its PR and PR_REF lists that have merged (DEV-12726): not read again, and Done once
- *  every PR that closes it is among them. */
-export const PR_MERGED = "pr.merged" as const
 /** The head commit of its open PR whose failing checks went to its worker (DEV-12697): sent once per
  *  commit, so a check run again that fails the same way isn't sent again. */
 export const PR_CI = "pr.ci" as const
+/** The PRs of its PR and PR_REF lists that have merged (DEV-12726): not read again, and Done once
+ *  every PR that closes it is among them. */
+export const PR_MERGED = "pr.merged" as const
 /** The commit it is about to push, written just before the push and gone with pr.head's write after
  *  it: a runner stopped between them knows that commit on origin as its own push. */
 export const PR_PUSH = "pr.push" as const

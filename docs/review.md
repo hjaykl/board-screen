@@ -610,16 +610,21 @@ in `src/pr-fix.ts`; `docs/proposals/pr-stage.md`, "Ready: the team's"), in this 
    Only while the PR has it (`review=pr`, in review, its worker not in a turn: a rebase never runs
    under it) and its branch here is what the PR has (work not pushed hasn't been reviewed); checked
    again once its turn in the queue comes. In the background, one at a time per repo with landings,
-   `pr.updating` (the PR's head) written first: fetch, then
+   `pr.updating` (the PR's head, then also the commit the update made) written first: fetch, then
    the project's `pr.update` way, `rebase` onto `origin/<base>` (the default) or `merge` it in; clean,
    the tests and the leak check, then a push with the lease: `◇ PR #14 rebased onto main and pushed`
    (`event=updated`). A conflict (undone), failing tests, uncommitted work or a leak go to the worker
    as a failed landing, told to update the same way; origin unreachable waits for the next read (the
    branch put back); anything else (the lease refused) is Jacob's review. Behind but clean without
    that protection isn't touched: a push runs the checks again and may dismiss the team's approvals.
-   An update that isn't pushed (the issue moved on meanwhile, or its worker began a turn) puts the
-   branch back at the PR's head (`git reset --keep`), and one a stop cut off is found by `pr.updating`
-   still naming the PR's head, undone the same way, and done afresh.
+   An update that isn't pushed (the issue moved on meanwhile, its worker began a turn, origin
+   unreachable) or that a stop cut off (`pr.updating` still naming the PR's head) is undone, and the
+   branch put back at the PR's head (`git reset --keep`; the runner's own rebase still under way,
+   named in the reflog, aborted), only when nothing else is on it: the branch exactly at the commit
+   the update made, and never under a turn (looked at again once it's over). Anything else (a commit
+   of the worker's on top, a rebase of its own) is never undone: the branch is left as it is and the
+   issue is Jacob's review, saying so (`event=failed`), where `a` pushes it as it is. An undo that
+   uncommitted changes refuse waits, said once in the runner's tab.
 4. **Its checks failed** on its head: each check's latest run only (a commit carries a run per event),
    the required ones (read once from the base's rules), or every check in a repo with none. Sent once
    every check that counts has finished, so one message carries every failure, and once per head
@@ -638,7 +643,9 @@ to the same PR, in the background under `merge=running`: uncommitted work or a l
 worker, then the push with the lease (`pr.push`, then `pr.head`), and the issue is its PR's again
 (`review=pr`): `◇ fix pushed to PR #14 · 2 commits` (`event=pushed`). Nothing new to push (a check that
 failed on its own, say) is said, and it's back with the PR all the same. A push refused (someone else
-pushed meanwhile) is never forced: his review, `event=failed`. In his review (anything his, or checks
+pushed meanwhile) is never forced: his review, `event=failed`. So is a push a stop cut off (its
+`merge=running` found after a restart): his review again, with a note saying so, not left at
+`review=pr` unpushed, whether the PR is a draft or ready; `a` pushes it. In his review (anything his, or checks
 failing too often), his `a` with nothing new to push gives it back to its PR (`◇ back with PR #14:
 nothing new to push`, `event=back`): a new approval, so the count of failures and `pr.ci` go, and
 checks still failing on that commit go to the worker again, a conflict is updated again. Nothing is rebased: an open PR's branch

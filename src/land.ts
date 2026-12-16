@@ -295,11 +295,15 @@ const HANDOFF_REBASE = "board-handoff"
 /** Whether the rebase under way in `dir` is the hand-off's own: the newest rebase started in that
  *  worktree's HEAD reflog is the runner's. The worker waits for its answer meanwhile, so nothing of
  *  its own can be in it. */
-async function oursUnderWay(dir: string): Promise<boolean> {
+async function oursUnderWay(dir: string, name = HANDOFF_REBASE): Promise<boolean> {
   const r = await git(dir, "reflog", "show", "-n", "200", "--format=%gs", "HEAD")
   const started = r.out.split("\n").find((l) => / \(start\): /.test(l))
-  return !!started && started.startsWith(`${HANDOFF_REBASE} (start)`)
+  return !!started && started.startsWith(`${name} (start)`)
 }
+
+/** The reflog's name for an open pull request's update (updatePr, DEV-12697), so one a stop cut off
+ *  mid-rebase is known for the runner's own. */
+const UPDATE_REBASE = "board-update"
 
 /** What is under way in `dir`: the git operation's name, or null. */
 async function underWay(dir: string): Promise<string | null> {
@@ -470,6 +474,9 @@ export type UpdatePrOptions = {
   test?: string | null
   /** How long the tests may take (ms): 15 minutes unless it says. */
   testTimeout?: number
+  /** Told the branch's new commit once it's rebased or merged, before the tests run: the runner
+   *  records it, so an update a stop cuts off is known for its own (undoUpdate). */
+  moved?: (head: string) => Promise<void>
 }
 
 /** Brings an open pull request's branch up to date with its base, in its worktree (DEV-12697): fetch
@@ -490,9 +497,16 @@ export async function updatePr(o: UpdatePrOptions): Promise<{ head: string; chan
   const dir = wt.path
   if (await must("dirty", "couldn't read its worktree", git(dir, "status", "--porcelain"))) throw new LandError("dirty", `${dir} has uncommitted changes: commit them (or drop them) first`)
   const was = await must("repo", `couldn't read ${branch}`, git(dir, "rev-parse", "HEAD"))
-  if (o.how === "rebase") await rebase(dir, branch, onto)
-  else {
-    const m = await git(dir, "merge", "--no-edit", "--quiet", onto)
+  const named = { env: { ...withoutBoard(process.env), GIT_REFLOG_ACTION: UPDATE_REBASE } }
+  if (o.how === "rebase") {
+    const rb = await run("git", ["-c", "core.editor=true", "rebase", onto], dir, named)
+    if (rb.code !== 0) {
+      const conflicts = (await git(dir, "diff", "--name-only", "--diff-filter=U")).out
+      await git(dir, "rebase", "--abort")
+      throw new LandError("rebase", `${branch} doesn't rebase cleanly onto ${onto}${conflicts ? `: conflicts in ${conflicts.split("\n").join(", ")}` : ""}`, rb.out, onto)
+    }
+  } else {
+    const m = await run("git", ["merge", "--no-edit", "--quiet", onto], dir, named)
     if (m.code !== 0) {
       const conflicts = (await git(dir, "diff", "--name-only", "--diff-filter=U")).out
       await git(dir, "merge", "--abort")
@@ -501,28 +515,33 @@ export async function updatePr(o: UpdatePrOptions): Promise<{ head: string; chan
   }
   const head = await must("repo", `couldn't read ${branch}`, git(dir, "rev-parse", "HEAD"))
   if (head === was) return { head, changed: false, test: null }
+  await o.moved?.(head)
   const test = await runTests(dir, branch, onto, o)
   return { head, changed: true, test }
 }
 
-/** Puts an open pull request's branch back at `to`, the commit the PR has, in the worktree that has
- *  it checked out (DEV-12697 review 1): an update of the runner's own (updatePr), rebased or merged but
- *  not pushed, because the runner stopped or the issue moved on meanwhile. A rebase or merge still
- *  under way there is undone first. `git reset --keep`, never --hard: uncommitted changes in the way
- *  make it refuse (step `dirty`), and nothing of anyone's is thrown away but the update's own commits.
- *  Nothing to do when the branch is at `to` already. */
-export async function undoUpdate(o: { repo: string; branch: string; to: string }): Promise<void> {
+/** Puts an open pull request's branch back at `to`, the commit the PR has, undoing an update of the
+ *  runner's own (updatePr) that wasn't pushed (DEV-12697 reviews 1 and 2), but only when nothing else
+ *  is on it: its branch at `made`, the commit the update made (then `git reset --keep`, which also
+ *  refuses over uncommitted changes in the way), or a rebase of the update's still under way (named
+ *  UPDATE_REBASE in the reflog: aborted). `undone`: the branch is at `to` now (or was already).
+ *  `other`: anything else is on it (a commit of the worker's on top, a rebase of its own), and it is
+ *  left exactly as it is, for the caller to say. Throws step `dirty` when uncommitted changes stop
+ *  the reset, `repo` when git can't say. */
+export async function undoUpdate(o: { repo: string; branch: string; to: string; made: string | null }): Promise<"undone" | "other"> {
   const dir = await checkedOut(o.repo, o.branch)
-  if (!dir) {
-    // No worktree has it: the branch is moved by name.
-    await must("repo", `couldn't put ${o.branch} back at ${o.to.slice(0, 7)}`, git(o.repo, "update-ref", `refs/heads/${o.branch}`, o.to))
-    return
+  const head = async () => (dir ? await must("repo", `couldn't read ${o.branch}`, git(dir, "rev-parse", "HEAD")) : await must("repo", `couldn't read ${o.branch}`, git(o.repo, "rev-parse", `refs/heads/${o.branch}`)))
+  if (dir) {
+    const what = await underWay(dir)
+    if (what === "rebase" && (await oursUnderWay(dir, UPDATE_REBASE))) await must("rebase", "couldn't undo the update's rebase", git(dir, "rebase", "--abort"))
+    else if (what) return "other"
   }
-  const what = await underWay(dir)
-  if (what === "rebase") await must("rebase", "couldn't undo the update's rebase", git(dir, "rebase", "--abort"))
-  else if (what === "merge") await must("rebase", "couldn't undo the update's merge", git(dir, "merge", "--abort"))
-  if ((await must("repo", `couldn't read ${o.branch}`, git(dir, "rev-parse", "HEAD"))) === o.to) return
-  await must("dirty", `couldn't put ${o.branch} back at ${o.to.slice(0, 7)}`, git(dir, "reset", "--keep", "--quiet", o.to))
+  const at = await head()
+  if (at === o.to) return "undone"
+  if (!o.made || at !== o.made) return "other"
+  if (!dir) await must("repo", `couldn't put ${o.branch} back at ${o.to.slice(0, 7)}`, git(o.repo, "update-ref", `refs/heads/${o.branch}`, o.to, at))
+  else await must("dirty", `couldn't put ${o.branch} back at ${o.to.slice(0, 7)}`, git(dir, "reset", "--keep", "--quiet", o.to))
+  return "undone"
 }
 
 /** What a fix on its way to an open pull request is (DEV-12697): the branch's commit, and how many

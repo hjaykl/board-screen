@@ -554,7 +554,8 @@ machine queues runs rather than slowing every one of them past that 30 s (DEV-13
 
 Both are cached by Turborepo (DEV-14204). `npm test` is `bin/cached test:run` and `npm run check` is
 `bin/cached check:run`; `test:run` and `check:run` are the commands above, through `bin/test-slot`, so a
-hit is replayed without waiting for a slot and a miss queues as before. `turbo.json` lists what each
+hit is replayed without waiting for a slot and a miss queues as before, a landing's included (DEV-14324:
+the landing leaves the slot to `bin/test-slot`, first in line). `turbo.json` lists what each
 result depends on: `src/`, `test/`, `bin/`, `rex/`, the package files, `tsconfig.json`, and for the tests
 `bunfig.toml`, the docs a test reads (`docs/board.md`, `docs/architecture.md`, `docs/keys.md`) and `.board/`, with
 `NO_COLOR`, `TERM`, the locale and the list of executable files in the key (turbo hashes contents,

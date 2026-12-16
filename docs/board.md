@@ -439,4 +439,4 @@ How long an agent's turn may run before it counts as stuck (default 60), once it
 
 The tests a landing runs (`sh -c`, in the worktree); `none` for none.
 Unset: the repo's `package.json` test script (installing its packages first in a fresh worktree), else `make test`, else no tests, which the thread says.
-It runs in one of the machine's test slots, ahead of agents' runs waiting ([config.md](config.md#test-slots)).
+It runs in one of the machine's test slots, ahead of agents' runs waiting, unless it replays a pass from board-screen's test cache, which needs none ([config.md](config.md#test-slots)).

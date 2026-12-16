@@ -212,7 +212,8 @@ export type LandOptions = {
   /** Where worktrees are made, when the branch's was removed by hand. */
   root?: string
   /** The machine's test slots, their folder and how many: the tests take one, ahead of anyone waiting
-   *  (DEV-13285). Whatever the repo, a landing counts against the machine. */
+   *  (DEV-13285), through their own bin/test-slot when they queue themselves (runTests, DEV-14324).
+   *  Whatever the repo, a landing counts against the machine. */
   slots?: { dir: string; n: number }
   /** The command that runs the tests, else what testCommand finds; "none" for none. */
   test?: string | null
@@ -398,19 +399,61 @@ async function checkedOut(repo: string, branch: string): Promise<string | null> 
   return null
 }
 
+/** Whether a test command waits for a test slot itself, so a landing needn't take one for it
+ *  (DEV-14324): package.json's script that it runs (`npm test`, `npm run <name>`, `bun run <name>`,
+ *  after testCommand's install) starts with bin/test-slot, or is commands that each do or name a
+ *  script that does. Board-screen's `test` is `bin/cached test:run`, and `test:run` is `bin/test-slot
+ *  …`. Anything else (another repo's tests, a command typed in a label) doesn't: the landing takes a
+ *  slot for it. */
+export function queuesItself(dir: string, command: string): boolean {
+  let scripts: Record<string, string> = {}
+  try {
+    scripts = (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { scripts?: Record<string, string> }).scripts ?? {}
+  } catch {
+    return false
+  }
+  const c = command.replace(/^\[ -d node_modules \] \|\| [^;]+; /, "").trim()
+  const m = /^(?:npm (?:test|t|run test|run-script test)|bun run test)$/.test(c) ? "test" : /^(?:npm run(?:-script)?|bun run) ([\w:.-]+)$/.exec(c)?.[1]
+  const seen = new Set<string>()
+  const queues = (name: string): boolean => {
+    const script = Object.hasOwn(scripts, name) ? scripts[name] : undefined
+    if (typeof script !== "string" || seen.has(name)) return false // not a script, or one that names itself
+    if (/^(?:\S*\/)?test-slot(?:\s|$)/.test(script.trim())) return true // all of it runs in its slot
+    seen.add(name)
+    const parts = script.split(/&&|\|\||[;|&]/).map((p) => p.trim()).filter(Boolean)
+    const all = parts.length > 0 && parts.every((p) => p.split(/\s+/).some(queues))
+    seen.delete(name)
+    return all
+  }
+  return !!m && queues(m)
+}
+
 /** The project's tests in `dir` (`test`, else what testCommand finds; "none" for none), with the
  *  runner's own bun on the PATH (a fresh worktree has none), and without the runner's board address
  *  and secret: a test never reaches the real board. They take one of the machine's test slots
- *  (`slots`), ahead of anyone waiting (DEV-13285). The command that passed, or null for none; throws
- *  step `tests` when they fail. */
+ *  (`slots`), ahead of anyone waiting (DEV-13285): the landing takes it before they start, unless the
+ *  command queues itself (queuesItself, DEV-14324), when bin/test-slot takes it as the landing's, and
+ *  only if the tests really run: board-screen's replayed from the cache (DEV-14204) take none. The
+ *  command that passed, or null for none; throws step `tests` when they fail. */
 async function runTests(dir: string, branch: string, onto: string, o: { test?: string | null; testTimeout?: number; slots?: { dir: string; n: number } }): Promise<string | null> {
   const test = o.test === "none" ? null : (o.test ?? testCommand(dir))
   if (!test) return null
-  // TEST_SLOT_HELD: a test script that goes through bin/test-slot itself (board-screen's) runs in
-  // this slot, not waiting for a second. Board-screen's is cached too (bin/cached, DEV-14204): on
-  // code that already passed, a landing where main hasn't moved, it replays that pass.
-  const env = withoutBoard({ ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, CI: "1", ...(o.slots ? { TEST_SLOT_HELD: "1" } : {}) })
-  const release = o.slots ? await take({ ...o.slots, label: "landing", first: true, poll: 200 }) : () => {}
+  const env = withoutBoard({ ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, CI: "1" })
+  delete env.TEST_SLOT_HELD
+  delete env.TEST_SLOT_LANDING
+  delete env.TEST_SLOTS
+  let release = () => {}
+  if (o.slots && queuesItself(dir, test)) {
+    // TEST_SLOT_LANDING, TEST_SLOTS: bin/test-slot waits in this queue of this many slots, as the
+    // landing, ahead of anyone waiting. Board-screen's tests are cached (bin/cached, DEV-14204): on
+    // code that already passed, a landing where main hasn't moved, they replay that pass, and turbo
+    // looks before bin/test-slot runs, so a replay waits for no slot (DEV-14324).
+    Object.assign(env, { TEST_SLOT_LANDING: o.slots.dir, TEST_SLOTS: String(o.slots.n) })
+  } else if (o.slots) {
+    // TEST_SLOT_HELD: a bin/test-slot somewhere in the tests runs in this slot, not waiting for a second.
+    env.TEST_SLOT_HELD = "1"
+    release = await take({ ...o.slots, label: "landing", first: true, poll: 200 })
+  }
   const r = await run("sh", ["-c", test], dir, { timeout: o.testTimeout ?? 15 * 60000, env, stopOnExit: true }).finally(release)
   if (r.code !== 0) throw new LandError("tests", `the tests failed on ${branch} rebased onto ${onto} (\`${test}\`)`, r.out, onto)
   return test

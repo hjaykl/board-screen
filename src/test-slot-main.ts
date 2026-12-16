@@ -13,8 +13,12 @@
 //                    run, and only a pass of code that didn't change while it ran is recorded. A run
 //                    that is stopped records nothing.
 //
-// A run inside one that holds a slot (TEST_SLOT_HELD, set for the command: the landing's `npm test`
-// in board-screen, a `check` from a test) runs at once, or it would wait for a second slot.
+// A run inside one that holds a slot (TEST_SLOT_HELD, set for the command: a landing's tests that the
+// landing took a slot for, a `check` from a test) runs at once, or it would wait for a second slot.
+// A landing's tests that queue themselves (src/land.ts, queuesItself, DEV-14324) are run with
+// TEST_SLOT_LANDING, the slots' folder, and TEST_SLOTS, how many: the run waits in that queue as
+// `landing`, ahead of everyone waiting, as the landing would have. Behind bin/cached, a replay from the
+// cache never gets here, so it waits for no slot.
 
 import {
   spawn,
@@ -86,9 +90,10 @@ for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 
 // In line first, so a run stopped while it waits leaves the line as well.
 if (!process.env.TEST_SLOT_HELD) {
-  const dir = slotsDir(stateDir())
-  const n = testSlots()
-  const id = enter(dir, label ?? branch(), false)
+  const landing = process.env.TEST_SLOT_LANDING || null
+  const dir = landing ?? slotsDir(stateDir())
+  const n = (landing && Number(process.env.TEST_SLOTS)) || testSlots()
+  const id = enter(dir, landing ? "landing" : (label ?? branch()), !!landing)
   release = () => giveBack(dir, id)
   for (let told = false; ; told = true) {
     const r = tryTake(dir, id, n)
@@ -147,7 +152,9 @@ async function remember(code: number) {
 
 // Its own process group, so that a stop reaches everything under it (signalGroup). Ctrl-C in the
 // terminal then reaches this process alone, which passes it on.
-child = spawn(args[0]!, args.slice(1), { stdio: "inherit", detached: true, env: { ...process.env, TEST_SLOT_HELD: "1" } })
+// Not the landing's queue: a run inside this one is in its slot (TEST_SLOT_HELD).
+const { TEST_SLOT_LANDING: _queue, TEST_SLOTS: _n, ...env } = process.env
+child = spawn(args[0]!, args.slice(1), { stdio: "inherit", detached: true, env: { ...env, TEST_SLOT_HELD: "1" } })
 child.on("error", (err) => {
   console.error(`test-slot: couldn't run ${args[0]}: ${err.message}`)
   process.exit(127)

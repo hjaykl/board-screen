@@ -25,6 +25,7 @@ import {
   land,
   LandError,
   leakCheck,
+  queuesItself,
   tail,
   testCommand,
 } from "../src/land"
@@ -333,6 +334,69 @@ test("its tests take a test slot ahead of the agents' runs waiting, and give it 
   release(dir, agent)
   expect(tryTake(dir, waiter, 1).taken).toBe(false) // the landing goes first
   expect(await p).toMatchObject({ commits: 1 })
+  expect(tryTake(dir, waiter, 1).taken).toBe(true) // and gave it back
+})
+
+test("a test command queues itself when the script it runs starts with bin/test-slot, or names only scripts that do (DEV-14324)", () => {
+  const d = join(tmp, `queues-${n}`)
+  mkdirSync(d)
+  const scripts = (s: Record<string, string>) => writeFileSync(join(d, "package.json"), JSON.stringify({ scripts: s }))
+  expect(queuesItself(d, "npm test")).toBe(false) // no package.json
+  // board-screen's own: test is the cache, whose task goes through bin/test-slot
+  scripts({ test: "bin/cached test:run", "test:run": "bin/test-slot --evidence sh -c 'bun test && bun test test/frames'", check: "bin/cached check:run", "check:run": "bin/test-slot tsc --noEmit" })
+  for (const c of ["npm test", "npm t", "npm run test", "bun run test", "[ -d node_modules ] || npm ci --no-audit --no-fund; npm test", "npm run check"]) expect(queuesItself(d, c)).toBe(true)
+  for (const c of ["bun test", "npm test && npm run check", "make test", "npm run lint"]) expect(queuesItself(d, c)).toBe(false)
+  scripts({ test: "/abs/bin/test-slot bun test" })
+  expect(queuesItself(d, "npm test")).toBe(true)
+  scripts({ test: "bun test" }) // another repo's tests
+  expect(queuesItself(d, "npm test")).toBe(false)
+  scripts({ test: "bin/test-slot bun test; bun run e2e" }) // all of it after bin/test-slot is its command
+  expect(queuesItself(d, "npm test")).toBe(true)
+  scripts({ test: "npm run unit && bun run e2e", unit: "bin/test-slot bun test" }) // e2e runs outside a slot
+  expect(queuesItself(d, "npm test")).toBe(false)
+  scripts({ test: "npm run unit && npm run e2e", unit: "bin/test-slot bun test", e2e: "test-slot bun e2e" })
+  expect(queuesItself(d, "npm test")).toBe(true)
+  scripts({ test: "npm run test", loop: "npm run loop" }) // a script that names itself
+  expect(queuesItself(d, "npm test")).toBe(false)
+  expect(queuesItself(d, "npm run loop")).toBe(false)
+  scripts({ test: "echo toString constructor" })
+  expect(queuesItself(d, "npm test")).toBe(false)
+})
+
+const testSlot = join(import.meta.dir, "..", "bin", "test-slot")
+/** issue-1 with a package.json of these scripts, committed, so the landing's tests are `npm test`. */
+function scriptsOnBranch(scripts: Record<string, string>) {
+  writeFileSync(join(wt, "package.json"), JSON.stringify({ scripts }))
+  git(wt, "add", ".")
+  git(wt, "commit", "-qm", "scripts")
+}
+
+test("tests that queue themselves and replay from the cache wait for no test slot, even with every slot busy (DEV-14324)", async () => {
+  const dir = join(tmp, `slots-${n}`)
+  const agent = enter(dir, "issue-12333", false) // holds the one slot
+  expect(tryTake(dir, agent, 1).taken).toBe(true)
+  // A stand-in for bin/cached replaying a pass: test:run, through bin/test-slot, never runs.
+  writeFileSync(join(wt, "replay"), "#!/bin/sh\necho 'cache hit, replaying logs'\n", { mode: 0o755 })
+  scriptsOnBranch({ test: "./replay test:run", "test:run": `${testSlot} sh -c 'exit 1'` })
+  const r = await land({ root, repo, branch: "issue-1", push: false, slots: { dir, n: 1 }, test: "npm test", testTimeout: 20000 })
+  expect(r).toMatchObject({ commits: 2, test: "npm test" })
+  expect(readdirSync(dir).filter((f) => f.startsWith("wait-") || f.startsWith("held-0-"))).toEqual([]) // never queued
+  release(dir, agent)
+})
+
+test("tests that queue themselves and really run wait in bin/test-slot as the landing, ahead of the agents' runs waiting (DEV-14324)", async () => {
+  const dir = join(tmp, `slots-${n}`)
+  const agent = enter(dir, "issue-12333", false)
+  expect(tryTake(dir, agent, 1).taken).toBe(true)
+  const waiter = enter(dir, "issue-12676", false) // came before the landing
+  // In the slot: held as the landing's, and a bin/test-slot inside runs in it, not in the landing's queue.
+  scriptsOnBranch({ test: `${testSlot} sh -c 'grep -q "\"landing\"" ${dir}/held-0-*.json && test "$TEST_SLOT_HELD" = 1 && test -z "$TEST_SLOT_LANDING$TEST_SLOTS"'` })
+  const p = land({ root, repo, branch: "issue-1", push: false, slots: { dir, n: 1 }, test: "npm test", testTimeout: 20000 })
+  let first: string | undefined
+  while (!(first = readdirSync(dir).find((f) => f.startsWith("wait-0-")))) await Bun.sleep(10) // first in line
+  expect(JSON.parse(readFileSync(join(dir, first), "utf8"))).not.toMatchObject({ pid: process.pid }) // bin/test-slot's, not the landing's
+  release(dir, agent)
+  expect(await p).toMatchObject({ commits: 2 })
   expect(tryTake(dir, waiter, 1).taken).toBe(true) // and gave it back
 })
 

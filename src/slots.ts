@@ -9,7 +9,8 @@
 //   .lock            held for a moment by whoever reads or changes the others (its pid)
 // A holder or waiter whose process is gone is dropped by the next one to look, so a run killed
 // with its slot never holds it for ever. bin/test-slot (src/test-slot-main.ts) is the command; the
-// runner's landing takes a slot in-process (src/land.ts).
+// runner's landing takes a slot in-process (src/land.ts), or, when its tests queue themselves, has
+// their bin/test-slot take it as the landing's (DEV-14324).
 
 import {
   closeSync,

@@ -124,12 +124,16 @@ waiting for a test slot (3 in use: issue-12333, issue-12676, landing)
 It then waits its turn, oldest first. The runner's landing goes ahead of everyone waiting, so an
 approval doesn't wait behind agents' runs; its tests run in one slot whatever the repo (its `test`
 label, or what it finds), so a landing in another repo counts against the machine too. A test command
-run inside a slot (`TEST_SLOT_HELD` is set for it, as board-screen's own `npm test` is in its landing)
-doesn't wait for a second one.
+run inside a slot (`TEST_SLOT_HELD` is set for it) doesn't wait for a second one.
 
-An agent's run replayed from the test cache (DEV-14204, [architecture.md](architecture.md#tests)) takes
-no slot: turbo looks first, and only a miss runs `bin/test-slot`. The landing still takes its slot
-before it runs the tests, hit or miss (DEV-14324).
+A run replayed from the test cache (DEV-14204, [architecture.md](architecture.md#tests)) takes no slot:
+turbo looks first, and only a miss runs `bin/test-slot`. That goes for a landing too (DEV-14324): when
+its test command queues itself (package.json's script that it runs starts with `bin/test-slot`, or is
+commands that each name a script that does, as board-screen's `npm test` does through `bin/cached
+test:run`), the landing takes no slot of its own. It runs the tests with `TEST_SLOT_LANDING` (the
+slots' folder) and `TEST_SLOTS` (how many) set, and `bin/test-slot`, on a miss, waits in that queue as
+`landing`, ahead of everyone waiting. Any other command (another repo's tests, a `test` label typed by
+hand) gets a slot from the landing before it starts, `TEST_SLOT_HELD` set.
 
 `bin/test-slot --evidence <command…>` says the command is the project's tests: a pass is recorded in
 the state folder by the code's fingerprint, as `npm test`, and a failure forgets any pass of that code

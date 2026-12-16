@@ -277,7 +277,8 @@ Label `milestone=<slug>`, one of its project's (a sub-issue's project is its par
 On a to-do of Jacob's too, which then counts toward it.
 One its project doesn't define is shown as unknown.
 An agent's follow-up gets none.
-An issue imported from Linear also has `linear.milestone=<UUID>` when its Linear issue is in a milestone its board project takes: the one Linear had when last read, so the look tells a move in Linear from one made here ([linear.md](linear.md#milestones-from-linear)).
+An issue imported from Linear also has `linear.milestone=<UUID>` when its Linear issue is in a milestone its board project takes: the one its milestone here last followed, so the look tells a move in Linear from one made here ([linear.md](linear.md#milestones-from-linear)).
+`linear.milestone.away=<UUID>`: a Linear milestone it is in that its board project doesn't take (no project, or its Linear project goes to another), said once in its thread; gone once it follows Linear again.
 
 ### A project's settings
 

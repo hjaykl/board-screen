@@ -139,15 +139,21 @@ project, and milestones made by hand, are as they were.
 - **A move in Linear**: the look reads each issue's milestone now (not its history), and when it isn't
   the issue's `linear.milestone`, the board follows: `◇ ENG-482 moved to the milestone Beta in Linear`,
   `DEV-31 is in Beta here too`, its `milestone=` changed and `linear.milestone` moved in its look's one
-  label write, the board milestone made first when it's new. Unless its milestone here was changed
-  here (it isn't the one Linear's old milestone gave): then it stays, and the event says so (`DEV-31
-  stays in Later here, as it was set here`). The issue is read again just before, so a milestone set
+  label write, the board milestone made first when it's new. Unless its milestone here was set here:
+  its own label isn't the one Linear's old milestone gave it (none, for a sub-issue in its parent's).
+  A sub-issue with no label of its own, taking its parent's, set nothing, and a label naming no
+  milestone of its project (the project changed since) is a stray, not a choice. Set here, it stays,
+  and the event says so (`DEV-31 stays in Later here, as it was set here`). The issue is read again just before, so a milestone set
   while Linear was read counts as set here. Out of every milestone in Linear, it leaves the one Linear
   gave (a sub-issue still in its parent's says it stays there through its parent). A parent that moves
   first gives its sub-issues that took the old milestone from it, and that Linear still has there, a
   label of their own, so they don't move with it, and its event names them; one that can't be labelled
-  holds the parent's move to the next look. A milestone of another board project's (above) isn't
-  made: the event says the issue stays where it is. An issue imported before milestones came has no `linear.milestone`: the first look gives it
+  holds the parent's move to the next look. Whether Linear still has a sub-issue there is what this
+  look read of it, so a parent and sub-issue moved together move together. A milestone of another
+  board project's (above), or any with no project here, isn't made: the event says the issue stays
+  where it is, once (`linear.milestone.away` holds it), and `linear.milestone` stays the one its
+  milestone here came from, so once it has the project that takes it (`issue edit --project`), or
+  moves back, the look follows it from there. An issue imported before milestones came has no `linear.milestone`: the first look gives it
   Linear's when it's in none here. Keyed `linear:<board issue ID>:milestone:<UUID or none>:<its
   linear.at before>`.
 - **Not followed yet** (DEV-17103): a milestone renamed, redated, described anew or reordered in Linear, or one

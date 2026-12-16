@@ -88,6 +88,10 @@ export const LINEAR_ID = "linear.id" as const
  *  it was made from, what an import finds it by, so a rename in Linear doesn't make a second. On an
  *  issue: the one it was in when last read, so the look tells a move in Linear from one made here. */
 export const LINEAR_MILESTONE = "linear.milestone" as const
+/** On an issue: a Linear milestone it is in that its board project doesn't take (no project here, or
+ *  its Linear project goes to another), said once in its thread; LINEAR_MILESTONE stays the one its
+ *  milestone here came from (DEV-16779 review 2). */
+export const LINEAR_MILESTONE_AWAY = "linear.milestone.away" as const
 /** The runner is landing it, since when. */
 export const MERGE = "merge" as const
 export const MERGE_AT = "merge.at" as const

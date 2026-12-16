@@ -32,6 +32,7 @@ import {
   KINDS,
   type Label,
   LINEAR_MILESTONE,
+  LINEAR_MILESTONE_AWAY,
   MILESTONE,
   ORDER,
   TARGET,
@@ -176,9 +177,12 @@ export type Moving = {
   linear: string | null
   /** Its `linear.at` before this look, which keys the event: a move back later is a new one. */
   linearAt: string
-  /** Its `linear.milestone`: the Linear milestone it was in when last read, null for none (or before
-   *  the board read them). */
+  /** Its `linear.milestone`: the Linear milestone its milestone here last followed (or agreed with, or
+   *  was kept against as set here), null for none or before the board read them. */
   had: string | null
+  /** Its `linear.milestone.away`: a Linear milestone it is in that its project here doesn't take,
+   *  said once already. */
+  away: string | null
   /** Its own milestone label, and its parent's milestone (milestoneOf), here. */
   own: string | null
   inherited: string | null
@@ -190,38 +194,52 @@ export type Moving = {
 }
 
 /** What Linear's milestone for an issue now (`now`) means here, when it isn't the one it had: an event
- *  in its thread (kind=linear, keyed `linear:<ID>:milestone:<UUID or none>:<linear.at>`), its
- *  `linear.milestone` moved, and its milestone here following, unless it was changed here (it isn't
- *  the one Linear's old milestone gave). A sub-issue whose parent is in the same milestone takes it
- *  from its parent rather than its own label, so progress counts it once. Null when nothing moved, and
- *  when the board never had a Linear milestone for it and can't now (no project here, or Linear's
- *  isn't this project's: `ours`): nothing is recorded then, so a project given later is followed. */
+ *  in its thread (kind=linear, keyed `linear:<ID>:milestone:<UUID or none>:<linear.at>`), and its
+ *  milestone here following, unless it was set here.
+ *  - Set here is the issue's own label, compared with the own label Linear's old milestone gave it
+ *    (none when that is its parent's): a sub-issue with no label of its own, taking its parent's,
+ *    set nothing (review 2), and a label naming no milestone of its project (a project changed since)
+ *    is a stray, not a choice.
+ *  - Followed, kept as set here, or agreed with: `linear.milestone` moves to Linear's, and
+ *    `linear.milestone.away` goes. A sub-issue whose parent is in the same milestone takes it from its
+ *    parent rather than a label of its own, so progress counts it once.
+ *  - A milestone the board can't take (no project here, or another board project's: `ours`) is said
+ *    once, in `linear.milestone.away`, and `linear.milestone` stays the one its milestone here came
+ *    from, so a project given later, or a move back, is followed as from there (review 2). Silent, and
+ *    nothing recorded, when the board never had a Linear milestone for it.
+ *  Null when there's nothing to do. */
 export function milestoneMove(w: Moving, now: LinearMilestone | null): { events: { key: string; text: string }[]; set: Record<string, string>; unset: Label[] } | null {
-  if ((now?.id ?? null) === w.had) return null
-  if (!w.had && (!w.project || (now && !w.ours))) return null
+  if ((now?.id ?? null) === w.had) return w.away ? { events: [], set: {}, unset: [LINEAR_MILESTONE_AWAY] } : null
   const k = w.linear ?? "Its Linear issue"
+  const name = (slug: string | null) => (slug ? (w.board.find((m) => m.slug === slug)?.name ?? slug) : "no milestone")
+  const here = w.own ?? w.inherited
+  const head = now ? `${k} ${w.had ? "moved to" : "is in"} the milestone ${nameOf(now)} in Linear` : `${k} is in no milestone in Linear any more`
+  const event = (body: string) => [{ key: `linear:${w.id}:milestone:${now?.id ?? "none"}:${w.linearAt}`, text: `${head}\n\n${body}` }]
+  if (now && (!w.project || !w.ours)) {
+    if (!w.had || w.away === now.id) return null
+    return { events: event(!w.project ? `${w.key} has no project here, so it stays in ${name(here)}.` : `That milestone isn't ${w.project}'s here (its Linear project goes elsewhere, or nowhere), so ${w.key} stays in ${name(here)}.`), set: { [LINEAR_MILESTONE_AWAY]: now.id }, unset: [] }
+  }
   const set: Record<string, string> = {}
   const unset: Label[] = []
   if (now) set[LINEAR_MILESTONE] = now.id
   else unset.push(LINEAR_MILESTONE)
-  const name = (slug: string | null) => (slug ? (w.board.find((m) => m.slug === slug)?.name ?? slug) : "no milestone")
+  if (w.away) unset.push(LINEAR_MILESTONE_AWAY)
+  const ownOf = (slug: string | null) => (slug === w.inherited ? null : slug)
   const was = w.had ? (fromLinear(w.board, w.had)?.slug ?? null) : null
   const to = now ? (fromLinear(w.board, now.id)?.slug ?? null) : null
-  const here = w.own ?? w.inherited
+  const stray = w.own !== null && !w.board.some((m) => m.slug === w.own)
   let body: string
   if (!w.project) body = `${w.key} has no project here, so no milestone.`
-  else if (now && !w.ours) body = `That milestone isn't ${w.project}'s here (its Linear project goes elsewhere, or nowhere), so ${w.key} stays in ${name(here)}.`
-  else if (here === to) body = to ? `${w.key} is in ${name(to)} here too.` : `${w.key} is in no milestone here either.`
-  else if (here !== was) body = `${w.key} stays in ${name(here)} here, as it was set here.`
+  else if (here === to && !stray) body = to ? `${w.key} is in ${name(to)} here too.` : `${w.key} is in no milestone here either.`
+  else if (w.own !== ownOf(was) && !stray) body = `${w.key} stays in ${name(here)} here, as it was set here.`
   else {
-    const own = to === w.inherited ? null : to
+    const own = ownOf(to)
     if (own !== w.own) {
       if (own) set[MILESTONE] = own
       else unset.push(MILESTONE)
     }
     const after = own ?? w.inherited
-    body = after === to ? (to ? `${w.key} is in ${name(to)} here too.` : `${w.key} leaves ${name(was)} here too.`) : `${w.key} stays in ${name(after)} here, through its parent.`
+    body = after === to ? (to ? `${w.key} is in ${name(to)} here too.` : `${w.key} leaves ${name(here)} here too.`) : `${w.key} stays in ${name(after)} here, through its parent.`
   }
-  const head = now ? `${k} ${w.had ? "moved to" : "is in"} the milestone ${nameOf(now)} in Linear` : `${k} is in no milestone in Linear any more`
-  return { events: [{ key: `linear:${w.id}:milestone:${now?.id ?? "none"}:${w.linearAt}`, text: `${head}\n\n${body}` }], set, unset }
+  return { events: event(body), set, unset }
 }

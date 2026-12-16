@@ -20,7 +20,7 @@ import {
 
 const M = 1_000_000
 const t = (x: Partial<Tokens>): Tokens => ({ ...noTokens(), requests: 1, ...x })
-const usage = (days: Record<string, Record<string, Tokens>>, bare = 0) => ({ days, bare })
+const usage = (days: Record<string, Record<string, Tokens>>, bare: Record<string, number> = {}) => ({ days, bare })
 const spend = (x: Partial<Spend>): Spend => ({ ...noSpend(), sessions: 1, ...x })
 
 test("the API's at its prices; Copilot's in credits whatever the profile; a subscription's in tokens; another provider at pi's cost", () => {
@@ -61,8 +61,8 @@ test("an issue's: the whole, and its review's part", () => {
 test("by day and by month", () => {
   const u = usage({ "2026-11-30": { "anthropic|claude-opus-5-5|0||": t({ input: M }) }, "2026-12-01": { "anthropic|claude-opus-5-5|0||": t({ output: M }) } })
   const d = dailyOf(u, "api", (day) => day >= "2026-12-01")
-  expect([...d.daily.keys()]).toEqual(["2026-12-01"])
-  const months = fold(dailyOf(u, "api").daily, (day) => day.slice(0, 7))
+  expect([...d.keys()]).toEqual(["2026-12-01"])
+  const months = fold(dailyOf(u, "api"), (day) => day.slice(0, 7))
   expect([...months].map(([m, s]) => [m, s.usd])).toEqual([
     ["2026-11", 4],
     ["2026-12", 20],
@@ -75,4 +75,14 @@ test("the month against its budgets: what's left, or over; none for an allowance
   expect(monthText(spend({ copilot: 30, credits: 412 }), { copilot: 1900 })).toEqual({ api: null, copilot: "Copilot ~412 of 1,900 credits · 1,488 left" })
   expect(monthText(spend({ copilot: 30, copilotUnpriced: 30 })).copilot).toBe("Copilot: 30 turns")
   expect(monthText(spend({ subscription: M }))).toEqual({ api: null, copilot: null })
+})
+
+test("replies that recorded no usage are said beside a figure, never dropped from it, a date filter included (review 1)", () => {
+  expect(spendText(spend({ usd: 1.8, billed: 5, bare: 12 }))).toBe("~$1.80 + 12 replies unknown")
+  expect(monthText(spend({ usd: 84, billed: 5, bare: 12 }), { api: 300 }).api).toBe("~$84.00 of $300 · $216 left + 12 replies unknown")
+  expect(monthText(spend({ bare: 3 })).api).toBe("3 replies unknown")
+  const u = usage({ "2026-12-15": { "anthropic|claude-opus-5-5|0||": t({ input: M }) } }, { "2026-12-15": 2, "2026-11-30": 1 })
+  expect(spendOf(u, "api", (d) => d >= "2026-12-01")).toMatchObject({ usd: 4, bare: 2 })
+  const onlyBare = dailyOf(usage({}, { "2026-12-15": 4 }), "api", (d) => d >= "2026-12-01")
+  expect(spendText({ ...fold(onlyBare).get("")!, sessions: 1 })).toBe("unknown")
 })

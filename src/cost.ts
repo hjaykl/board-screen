@@ -55,7 +55,7 @@ const total = (t: Tokens) => t.input + t.output + t.cacheRead + t.cacheWrite
 export function spendOf(u: Pick<FileUsage, "days" | "bare">, billing: Billing, day: (d: string) => boolean = () => true): Spend {
   const s = noSpend()
   s.sessions = 1
-  s.bare = u.bare
+  for (const [d, n] of Object.entries(u.bare)) if (day(d)) s.bare += n
   for (const [d, buckets] of Object.entries(u.days)) {
     if (!day(d)) continue
     for (const [key, t] of Object.entries(buckets)) {
@@ -87,12 +87,14 @@ export function spendOf(u: Pick<FileUsage, "days" | "bare">, billing: Billing, d
 /** A spend by day (`YYYY-MM-DD`), so it can be summed whole, by month or by day. */
 export type Daily = Map<string, Spend>
 
-/** What one transcript cost on each day `day` keeps. Its replies without usage are counted on no day:
- *  `bare` says how many there were, whatever the days. */
-export function dailyOf(u: Pick<FileUsage, "days" | "bare">, billing: Billing, day: (d: string) => boolean = () => true): { daily: Daily; bare: number } {
+/** What one transcript cost on each day `day` keeps, its replies without usage on theirs, so a date
+ *  filter keeps them as unknown rather than dropping them (DEV-16807 review 1). */
+export function dailyOf(u: Pick<FileUsage, "days" | "bare">, billing: Billing, day: (d: string) => boolean = () => true): Daily {
   const daily: Daily = new Map()
-  for (const d of Object.keys(u.days)) if (day(d)) daily.set(d, { ...spendOf({ days: { [d]: u.days[d]! }, bare: 0 }, billing), sessions: 0 })
-  return { daily, bare: u.bare }
+  for (const d of new Set([...Object.keys(u.days), ...Object.keys(u.bare)])) {
+    if (day(d)) daily.set(d, { ...spendOf({ days: u.days[d] ? { [d]: u.days[d] } : {}, bare: u.bare[d] ? { [d]: u.bare[d] } : {} }, billing), sessions: 0 })
+  }
+  return daily
 }
 
 /** Adds b's days into a. */
@@ -138,7 +140,8 @@ export function spendText(s: Spend): string | null {
   else if (s.copilot) parts.push(`Copilot: ${plural(s.copilot, "turn")}`)
   if (s.subscription) parts.push(`${tokensText(s.subscription)} tokens`)
   if (!parts.length) return s.bare ? "unknown" : null
-  return parts.join(" · ")
+  // Replies that recorded no usage are said, never left out of a figure (DEV-16807 review 1).
+  return parts.join(" · ") + (s.bare ? ` + ${plural(s.bare, "reply")} unknown` : "")
 }
 
 /** An issue's spend, its workers' and its reviewers' apart. */
@@ -168,6 +171,12 @@ export function monthText(s: Spend, budgets: Budgets = {}): { api: string | null
     const unpriced = s.copilotUnpriced ? ` + ${plural(s.copilotUnpriced, "turn")} unpriced` : ""
     const of = budgets.copilot !== undefined ? ` of ${creditsText(budgets.copilot)} credits · ${left(budgets.copilot - s.credits, creditsText)}` : " credits"
     copilot = s.copilot && s.copilot === s.copilotUnpriced ? `Copilot: ${plural(s.copilot, "turn")}` : `Copilot ~${creditsText(s.credits)}${of}${unpriced}`
+  }
+  // Replies with no usage (a harness that records none) aren't priced in either: said once, after both.
+  if (s.bare) {
+    const unknown = ` + ${plural(s.bare, "reply")} unknown`
+    if (copilot) copilot += unknown
+    else api = (api ?? "") ? api + unknown : `${plural(s.bare, "reply")} unknown`
   }
   return { api, copilot }
 }

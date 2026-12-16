@@ -42,11 +42,10 @@ export function costCommand(args: string[], store: Store, config: SpendConfig, j
   const byId = new Map(store.issues().map((i) => [i.id, i]))
   const issues = b.issues.filter((x) => !project || projectOf(x.issue, byId) === project).sort((x, y) => keyNumber(x.issue.key) - keyNumber(y.issue.key))
   const keepers = [...b.keepers].filter(([p]) => !project || p === project).sort(([x], [y]) => x.localeCompare(y))
-  const total: Part = { daily: new Map(), sessions: 0, bare: 0 }
+  const total: Part = { daily: new Map(), sessions: 0 }
   const into = (p: Part) => {
     addDaily(total.daily, p.daily)
     total.sessions += p.sessions
-    total.bare += p.bare
   }
   for (const x of issues) [x.worker, x.reviewer].forEach(into)
   for (const [, k] of keepers) into(k)

@@ -119,3 +119,17 @@ test("the briefs still start as a review and a keeper are told by", () => {
   expect(src("review.ts")).toContain(`\`${REVIEW_BRIEF} \${o.issue.key}`)
   expect(src("keeper.ts")).toContain(`\`${KEEPER_BRIEF}\${p.name} (project \${p.slug})`)
 })
+
+test("Claude Code's folder for a working folder: every character but a letter or digit is `-`, `_` too (review 1)", () => {
+  // As Claude Code 2.1.350 named it for …/my_app/jacob-x_1.
+  expect(claudeFolder("/Users/jacob/Dev/.worktrees/my_app/jacob-x_1")).toBe("-Users-jacob-Dev--worktrees-my-app-jacob-x-1")
+  expect(piFolder("/Users/jacob/Dev/.worktrees/my_app/jacob-x_1")).toBe("--Users-jacob-Dev-.worktrees-my_app-jacob-x_1--")
+})
+
+test("a session whose replies recorded no usage stays, as unknown, under a date filter (review 1)", () => {
+  const { store, config, wt } = world()
+  writeTranscript(join(process.env.BOARD_PI_SESSIONS!, piFolder(wt), "2026-12-15T11-00-00-000Z_b.jsonl"), [piUser("You're working on DEV-5: again"), piReply("lmstudio", "qwen", null)])
+  const byId = new Map(store.issues().map((i) => [i.id, i]))
+  const s = issueSpend(placeOf(store, config, store.find("DEV-5")!, byId), (d) => d.startsWith("2026-12"))
+  expect(s.worker).toMatchObject({ usd: 5, bare: 1, sessions: 2 })
+})

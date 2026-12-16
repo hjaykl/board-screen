@@ -29,7 +29,7 @@ import {
   writeTranscript,
 } from "./transcripts"
 
-const fresh = () => ({ bare: 0, days: {}, first: "", lastId: "", lastRole: "", mtimeMs: 0, offset: 0, size: 0 })
+const fresh = () => ({ bare: {}, days: {}, first: "", lastId: "", lastRole: "", mtimeMs: 0, offset: 0, size: 0 })
 const DAY = dayOf(T)
 
 beforeEach(() => {
@@ -68,7 +68,7 @@ test("pi: its provider and model, pi's own cost, a request a person's message st
   ])
   expect(u.first).toBe("You're reviewing DEV-2: b")
   expect(u.days[DAY]!["github-copilot|claude-opus-5.5|0||"]).toEqual({ input: 300, output: 30, cacheRead: 300, cacheWrite: 0, cacheWrite1h: 0, requests: 2, prompts: 1, searches: 0, cost: 0.75, costed: 2 })
-  expect(u.bare).toBe(1)
+  expect(u.bare).toEqual({ [DAY]: 1 })
 })
 
 test("a line that only mentions a reply isn't read as one, and a line cut short is left for the next read", () => {

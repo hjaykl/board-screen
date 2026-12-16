@@ -3,7 +3,7 @@
 // input, output, cache reads and writes (5-minute and hour), on each assistant message, written once
 // per content block, so a message's ID counts once. pi's (~/.pi/agent/sessions/<folder>/<time>_<id>.jsonl):
 // input, output, cacheRead, cacheWrite and pi's own `cost`, with the `provider` and model on each
-// assistant message. A reply with no usage is counted as such (`bare`): what it cost is unknown,
+// assistant message. A reply with no usage is counted as such, by day (`bare`): what it cost is unknown,
 // never guessed.
 //
 // A transcript only grows, so what was read is kept, by file, with how far it was read, and only what
@@ -63,10 +63,11 @@ export function parseBucket(key: string): Bucket {
 }
 
 /** A transcript as read so far: its first message from a person (a brief says whose it is, cut to 300
- *  characters), its tokens by day (`YYYY-MM-DD`, local) and bucket, how many replies had no usage, and
+ *  characters), its tokens by day (`YYYY-MM-DD`, local) and bucket, how many replies had no usage by day
+ *  ("" for one with no time), and
  *  where reading got to, with what it needs to carry on (the last message ID, the last role). */
 export type FileUsage = {
-  bare: number
+  bare: Record<string, number>
   days: Record<string, Record<string, Tokens>>
   first: string
   lastId: string
@@ -76,7 +77,7 @@ export type FileUsage = {
   size: number
 }
 
-const empty = (): FileUsage => ({ bare: 0, days: {}, first: "", lastId: "", lastRole: "", mtimeMs: 0, offset: 0, size: 0 })
+const empty = (): FileUsage => ({ bare: {}, days: {}, first: "", lastId: "", lastRole: "", mtimeMs: 0, offset: 0, size: 0 })
 
 /** The local day of an ISO time, `YYYY-MM-DD`; "" when there's none. */
 export function dayOf(iso: unknown): string {
@@ -144,7 +145,7 @@ function readPi(u: FileUsage, o: any) {
     const day = dayOf(o.timestamp ?? m.timestamp)
     const usage = m.usage
     const prompt = u.lastRole === "user" ? 1 : 0 // pi's X-Initiator: a request after a person's message is the user's
-    if (!usage) u.bare++
+    if (!usage) u.bare[day] = (u.bare[day] ?? 0) + 1
     else {
       const input = num(usage.input)
       const cacheRead = num(usage.cacheRead)
@@ -185,7 +186,7 @@ function readClaude(u: FileUsage, o: any) {
   const usage = m.usage
   const day = dayOf(o.timestamp)
   if (!usage) {
-    u.bare++
+    u.bare[day] = (u.bare[day] ?? 0) + 1
     return
   }
   const input = num(usage.input_tokens)
@@ -207,7 +208,7 @@ function readClaude(u: FileUsage, o: any) {
 // ---- the cache ------------------------------------------------------------------------------------
 
 /** Bumped when what is kept changes, so an old cache is read again from the files. */
-const VERSION = 1
+const VERSION = 2
 const cacheFile = () => join(stateDir(), "usage.json")
 let cache: Map<string, FileUsage> | null = null
 let dirty = false

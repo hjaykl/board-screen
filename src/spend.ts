@@ -55,8 +55,9 @@ import {
 const claudeRoot = () => process.env.BOARD_CLAUDE_PROJECTS ?? notUnderTest(join(homedir(), ".claude/projects"), "BOARD_CLAUDE_PROJECTS")
 const piRoot = () => process.env.BOARD_PI_SESSIONS ?? notUnderTest(join(homedir(), ".pi/agent/sessions"), "BOARD_PI_SESSIONS")
 
-/** The folder Claude Code keeps a working folder's transcripts in: its path with `/` and `.` as `-`. */
-export const claudeFolder = (cwd: string) => cwd.replace(/[/.]/g, "-")
+/** The folder Claude Code keeps a working folder's transcripts in: its path with every character but a
+ *  letter or digit as `-` (`_` too: DEV-16807 review 1, seen from Claude Code 2.1.350). */
+export const claudeFolder = (cwd: string) => cwd.replace(/[^A-Za-z0-9]/g, "-")
 /** pi's: its path with `/` as `-`, between `--`. */
 export const piFolder = (cwd: string) => `--${cwd.replace(/^\/+|\/+$/g, "").replace(/\//g, "-")}--`
 
@@ -76,19 +77,18 @@ export function sessionsIn(cwd: string): string[][] {
 export const REVIEW_BRIEF = "You're reviewing"
 export const KEEPER_BRIEF = "You're the project keeper for "
 
-/** What some sessions spent: by day, how many sessions, and their replies with no usage. */
-export type Part = { daily: Daily; sessions: number; bare: number }
-const noPart = (): Part => ({ daily: new Map(), sessions: 0, bare: 0 })
+/** What some sessions spent: by day (their replies with no usage included), and how many sessions. */
+export type Part = { daily: Daily; sessions: number }
+const noPart = (): Part => ({ daily: new Map(), sessions: 0 })
 function addPart(a: Part, b: Part): Part {
   addDaily(a.daily, b.daily)
   a.sessions += b.sessions
-  a.bare += b.bare
   return a
 }
 
 /** A part as one spend, its sessions and bare replies included. */
 export function whole(p: Part): Spend {
-  return { ...(fold(p.daily).get("") ?? noSpend()), sessions: p.sessions, bare: p.bare }
+  return { ...(fold(p.daily).get("") ?? noSpend()), sessions: p.sessions }
 }
 
 /** One session, its subagents' included, on the days `day` keeps: none when it has no file, or, with
@@ -101,9 +101,7 @@ function session(files: string[], billing: Billing, day?: (d: string) => boolean
   for (const f of files) {
     const x = f === main ? u : fileUsage(f)
     if (!x) continue
-    const d = dailyOf(x, billing, day)
-    addDaily(part.daily, d.daily)
-    part.bare += d.bare
+    addDaily(part.daily, dailyOf(x, billing, day))
   }
   if (day && !part.daily.size) return null
   part.sessions = 1

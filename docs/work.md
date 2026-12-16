@@ -439,9 +439,10 @@ is the worker's. A session Jacob opens by hand in an issue's worktree counts as 
 project's keeper runs in the repo itself, among Jacob's own sessions there, so its sessions are told
 by their brief, which names the project.
 
-A reply with no usage (a harness that doesn't record it) makes the issue's figure `unknown`. A model
-the price list doesn't have is counted and said (`+ 3 replies unpriced`, `price unknown`), never
-guessed.
+A reply with no usage (a harness that doesn't record it) is said beside the figure (`~$1.80 + 12
+replies unknown`), or is the figure (`unknown`) when nothing else was counted, on the day it was
+written, so `--since` and Home's month keep it too. A model the price list doesn't have is counted
+and said (`+ 3 replies unpriced`, `price unknown`). Neither is ever guessed.
 
 What was read is kept in the state folder's `usage.json`, with how far each transcript was read, so
 a look reads only what was written since. The first look on a machine reads every transcript once.

@@ -100,6 +100,27 @@ test("a restart between the event and linear.at asks again, and posts nothing tw
   expect(w.store.labels("31")).toMatchObject({ "linear.ask": "canceled", "linear.at": at(5) })
 })
 
+test("an entry made between the look's two reads isn't passed over by a later comment (DEV-14179)", async () => {
+  const w = world([imported("31", 1)])
+  w.api.issues.push(fakeIssue(1))
+  w.api.clock = () => at(10) // Linear's clock as the histories are read
+  // Between the histories and the comments: a rename at at(11), then a comment at at(12).
+  w.api.fail = (c) => {
+    if (c.name === "LinearComments" && !w.api.comments.length) {
+      w.api.issues[0]!.history = [entry("e1", 11, { toTitle: "Renamed" })]
+      w.api.comments.push({ id: "c1", issueId: uuid(1), body: "After", createdAt: at(12), user: SAM })
+    }
+    return undefined
+  }
+  await w.look()
+  expect(w.events("31").map((e) => e.key)).toEqual(["linear:31:comment:c1"])
+  expect(w.store.labels("31")["linear.at"]).toBe(new Date(Date.parse(at(10)) - 60_000).toISOString())
+  w.api.clock = () => at(20)
+  await w.look()
+  expect(w.events("31").map((e) => e.key)).toEqual(["linear:31:comment:c1", expect.stringMatching(/^linear:31:history:e1:title:/)])
+  expect(w.store.labels("31")["linear.at"]).toBe(at(12))
+})
+
 test("a no isn't asked again, even when its history entry grows; a yes cancels with the reason", async () => {
   const w = world([imported("31", 1), imported("32", 2)])
   const e1: FakeHistory = entry("e1", 5, { fromState: STARTED, toState: CANCELED })

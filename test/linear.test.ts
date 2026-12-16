@@ -13,6 +13,7 @@ import {
   LINEAR_BACK_OFF,
   LinearError,
   linearRef,
+  LOOK_MARGIN,
 } from "../src/linear"
 import {
   at,
@@ -122,9 +123,32 @@ test("history pages on while a whole page is newer than since, and only what's n
   expect(api.calls.filter((c) => c.name === "LinearHistory").map((c) => c.variables.after)).toEqual(["10", "20"])
 })
 
+test("a look is whole as of Linear's clock at its first answer, less the margin, not at a later page's (DEV-14179)", async () => {
+  const api = new FakeLinearApi()
+  api.issues.push(...Array.from({ length: 60 }, (_, k) => fakeIssue(k + 1)))
+  let minute = 30
+  api.clock = () => at(minute++) // each answer a minute after the last
+  const look = await api.linear().look(api.issues.map((i) => i.id), at(0))
+  expect(look.asOf).toBe(new Date(Date.parse(at(30)) - LOOK_MARGIN).toISOString())
+  // An answer with no Date header: this machine's clock.
+  api.clock = () => "not a time"
+  const local = await api.linear({ now: () => Date.parse(at(90)) }).look([uuid(1)], at(0))
+  expect(local.asOf).toBe(new Date(Date.parse(at(90)) - LOOK_MARGIN).toISOString())
+})
+
+test("a comment by someone outside the workspace, through an integration, is theirs; else the integration's", async () => {
+  const api = new FakeLinearApi()
+  api.issues.push(fakeIssue(1))
+  const bot = { id: "bot-1", name: "Intercom" }
+  api.comments.push({ id: "c1", issueId: uuid(1), body: "From a customer", createdAt: at(5), externalUser: { id: "ext-1", name: "Pat Jones", displayName: "pat" }, botActor: bot }, { id: "c2", issueId: uuid(1), body: "Synced", createdAt: at(6), botActor: bot })
+  const look = await api.linear().look([uuid(1)], at(0))
+  expect(look.comments.map((c) => c.by)).toEqual([{ id: "ext-1", name: "pat" }, { id: "bot-1", name: "Intercom" }])
+  expect((await api.linear().issue("ENG-1")).comments.map((c) => c.by?.name)).toEqual(["pat", "Intercom"])
+})
+
 test("a look of nothing asks nothing, and a look that fails on any page fails", async () => {
   const api = new FakeLinearApi()
-  expect(await api.linear().look([], at(0))).toEqual({ issues: new Map(), missing: [], comments: [] })
+  expect(await api.linear().look([], at(0))).toEqual({ issues: new Map(), missing: [], comments: [], asOf: at(0) })
   expect(api.calls).toEqual([])
 
   api.issues.push(...Array.from({ length: 60 }, (_, k) => fakeIssue(k + 1)))

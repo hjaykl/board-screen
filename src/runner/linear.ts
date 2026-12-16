@@ -9,9 +9,9 @@
 //    import finishes one (src/linear-finish.ts: the keyed event, then `linear.at`).
 // 2. One look (Linear.look: every page read, or it throws and nothing moves) from the oldest
 //    `linear.at`, then for each issue its events, each keyed, and then one label write that moves its
-//    `linear.at` (with any question, written before `linear.at` passes its entry). A runner stopped in
-//    between reads the same again and the keys stop a second post. An issue missing from the complete
-//    answer gets one event and `linear.gone`.
+//    `linear.at`, never past the look's `asOf` (with any question, written before `linear.at` passes
+//    its entry). A runner stopped in between reads the same again and the keys stop a second post. An
+//    issue missing from the complete answer gets one event and `linear.gone`.
 // It runs beside the look (as the log's export does), so a slow Linear doesn't hold the runner up.
 // A Linear it can't read is said once, in its tab and the heartbeat's `linear` (never as the runner's
 // error, which would fail a new version's trial), and tried again at the next look in 5 minutes, never
@@ -110,7 +110,7 @@ async function look(c: Ctx) {
     const w = all[n]!
     const uuid = c.store.labelOf(issue.id, LINEAR_ID)!
     const looked = found.issues.get(uuid)
-    await apply(c, issue, looked ? lookAt(w, looked, found.comments, me) : missing(w))
+    await apply(c, issue, looked ? lookAt(w, looked, found.comments, me, found.asOf) : missing(w))
   }
 }
 

@@ -17,6 +17,10 @@
 //   can't be read (deleted, or out of the key's teams) would null the whole answer. Each issue's
 //   history is read newest first (by `updatedAt`, since an entry grows), and paged on while a whole
 //   page is newer than `since`. The comments since are asked directly, with a filter on their issue.
+//   The histories are read before the comments, so the look also says up to when it is whole
+//   (`asOf`, DEV-14179): Linear's clock (its Date header) at the first answer, less LOOK_MARGIN. A
+//   history entry made after that and before the comments were read isn't in it, and a later comment
+//   that is must not carry `linear.at` past the entry.
 // - Every list pages on `pageInfo.hasNextPage` to the end (Linear gives 50 by default), and an answer
 //   is returned only once every page is read: a page that fails fails the call, so a caller never acts
 //   on half an answer. An issue missing from a complete answer is `missing`, not an error.
@@ -40,12 +44,16 @@ const LINEAR_SERVICE = "board-screen-linear"
 const API = "https://api.linear.app/graphql"
 /** How long one request may take before it counts as Linear not answering. */
 const TIMEOUT = 30_000
+/** How far before Linear's Date header a look counts as whole: the header is to the second and
+ *  stamped after the read, and the edge's clock may be a little off Linear's. What falls in it is
+ *  read again at the next look, where its keys stop a second post. */
+export const LOOK_MARGIN = 60_000
 
 export type LinearPerson = { id: string | null; name: string }
 export type LinearState = { id: string; name: string; type: string }
 export type LinearTeam = { id: string; key: string; name: string }
-/** A comment: who wrote it (a person's display name, or an integration's), oldest first wherever
- *  this module gives a list of them. */
+/** A comment: who wrote it (a person's display name, someone outside the workspace's through an
+ *  integration, or else the integration's), oldest first wherever this module gives a list of them. */
 export type LinearComment = { id: string; issueId: string; body: string; createdAt: string; by: LinearPerson | null }
 export type LinearIssueRef = { id: string; identifier: string; title: string; state: LinearState | null }
 
@@ -99,9 +107,10 @@ export type LinearLooked = {
   state: LinearState
   title: string
 }
-/** What a look found: the issues by UUID, the UUIDs asked for that weren't in the answer, and the
- *  comments since, oldest first. */
-export type LinearLook = { issues: Map<string, LinearLooked>; missing: string[]; comments: LinearComment[] }
+/** What a look found: the issues by UUID, the UUIDs asked for that weren't in the answer, the
+ *  comments since, oldest first, and the time (ISO) up to which all of it is whole: nothing made
+ *  before `asOf` is missing from it, while something made after may be (DEV-14179). */
+export type LinearLook = { issues: Map<string, LinearLooked>; missing: string[]; comments: LinearComment[]; asOf: string }
 
 /** Why a call failed. `key`: no key, or Linear refused it; `rate`: its rate limit; `notFound`: no
  *  such issue the key can see; `bad`: not something that names an issue; `unreachable`: Linear didn't
@@ -134,7 +143,7 @@ const PAGE = "pageInfo { hasNextPage endCursor }"
 const PERSON = "id name displayName"
 const STATE = "id name type"
 const TEAM = "id key name"
-const COMMENT = `id body createdAt user { ${PERSON} } botActor { id name }`
+const COMMENT = `id body createdAt user { ${PERSON} } externalUser { ${PERSON} } botActor { id name }`
 const REF = `id identifier title state { ${STATE} }`
 const RELATION = "id type relatedIssue { id } issue { id }"
 const HISTORY = `id createdAt updatedAt actor { ${PERSON} } botActor { id name } fromState { ${STATE} } toState { ${STATE} } fromAssignee { ${PERSON} } toAssignee { ${PERSON} } fromTitle toTitle fromTeam { ${TEAM} } toTeam { ${TEAM} } updatedDescription`
@@ -159,7 +168,7 @@ const person = (u: any): LinearPerson | null => (u && (u.displayName || u.name) 
 const stateOf = (s: any): LinearState | null => (s?.id ? { id: str(s.id), name: str(s.name), type: str(s.type) } : null)
 const teamOf = (t: any): LinearTeam | null => (t?.id ? { id: str(t.id), key: str(t.key), name: str(t.name) } : null)
 const refOf = (r: any): LinearIssueRef => ({ id: str(r.id), identifier: str(r.identifier), title: str(r.title), state: stateOf(r.state) })
-const commentOf = (c: any, issueId: string): LinearComment => ({ id: str(c.id), issueId: str(c.issue?.id) || issueId, body: str(c.body), createdAt: str(c.createdAt), by: person(c.user) ?? person(c.botActor) })
+const commentOf = (c: any, issueId: string): LinearComment => ({ id: str(c.id), issueId: str(c.issue?.id) || issueId, body: str(c.body), createdAt: str(c.createdAt), by: person(c.user) ?? person(c.externalUser) ?? person(c.botActor) })
 const historyOf = (h: any): LinearHistory => ({
   id: str(h.id),
   createdAt: str(h.createdAt),
@@ -276,13 +285,15 @@ export class Linear {
 
   /** The look (DEV-12679 section 4): the issues `ids` (UUIDs) name, each with its state, assignee and
    *  the history entries updated after `since` (an ISO time), and every comment on them created after
-   *  it. Every page of each list is read before it answers; a page that fails fails the look. */
+   *  it. Every page of each list is read before it answers; a page that fails fails the look. `asOf`:
+   *  Linear's time at its first answer, less LOOK_MARGIN (`since` when no issue is asked for). */
   async look(ids: readonly string[], since: string): Promise<LinearLook> {
     const wanted = [...new Set(ids)]
-    if (!wanted.length) return { issues: new Map(), missing: [], comments: [] }
+    if (!wanted.length) return { issues: new Map(), missing: [], comments: [], asOf: since }
     const newer = (h: LinearHistory) => ms(h.updatedAt) > ms(since)
     const issues = new Map<string, LinearLooked>()
-    for (const n of await this.pages("LinearLook", { ids: wanted }, (d) => d.issues)) {
+    let first = 0
+    for (const n of await this.pages("LinearLook", { ids: wanted }, (d) => d.issues, (t) => (first ||= t))) {
       const id = str(n.id)
       let page = n.history
       const history = nodes(page).map(historyOf)
@@ -294,7 +305,7 @@ export class Linear {
       issues.set(id, { id, identifier: str(n.identifier), title: str(n.title), description: str(n.description), state: stateOf(n.state) ?? { id: "", name: "", type: "" }, assignee: person(n.assignee), history: history.filter(newer) })
     }
     const comments = (await this.pages("LinearComments", { ids: wanted, since }, (d) => d.comments)).map((c) => commentOf(c, "")).sort(oldestFirst)
-    return { issues, missing: wanted.filter((id) => !issues.has(id)), comments }
+    return { issues, missing: wanted.filter((id) => !issues.has(id)), comments, asOf: new Date(first - LOOK_MARGIN).toISOString() }
   }
 
   /** Whom the key belongs to (Jacob: a personal key), read once and kept: the look tells his own
@@ -306,12 +317,13 @@ export class Linear {
     return (this.me = me)
   }
 
-  /** Every node of a list, `at` finding it in each answer, paged to the end. */
-  private async pages(name: QueryName, vars: Record<string, unknown>, at: (data: any) => any): Promise<any[]> {
+  /** Every node of a list, `at` finding it in each answer, paged to the end. `answered`: told each
+   *  page's time by Linear's clock (answeredAt). */
+  private async pages(name: QueryName, vars: Record<string, unknown>, at: (data: any) => any, answered?: (t: number) => void): Promise<any[]> {
     const all: any[] = []
     let after: string | null = null
     for (;;) {
-      const conn: any = at(await this.query(name, after ? { ...vars, after } : vars))
+      const conn: any = at(await this.query(name, after ? { ...vars, after } : vars, undefined, answered))
       all.push(...nodes(conn))
       if (!conn?.pageInfo?.hasNextPage) return all
       after = String(conn.pageInfo.endCursor)
@@ -319,8 +331,9 @@ export class Linear {
   }
 
   /** One query: its `data`. Throws a LinearError when it fails, at once while backed off. `ref`: what
-   *  the caller asked for, for a not-found's words. */
-  private async query(name: QueryName, variables: Record<string, unknown>, ref?: string): Promise<any> {
+   *  the caller asked for, for a not-found's words; `answered`: told the answer's time by Linear's clock
+   *  (answeredAt). */
+  private async query(name: QueryName, variables: Record<string, unknown>, ref?: string, answered?: (t: number) => void): Promise<any> {
     const b = this.block
     if (b && b.until > this.deps.now()) throw new LinearError(b.trouble, b.text)
     if (this.key === null) this.key = await this.deps.readKey().catch(() => null)
@@ -358,6 +371,7 @@ export class Linear {
     }
     if (!res.ok || !body?.data) throw new LinearError("failed", `Linear answered ${res.status} without data`)
     this.block = null // it worked: whatever stopped it has gone
+    answered?.(answeredAt(res.headers, this.deps.now()))
     return body.data
   }
 
@@ -372,6 +386,12 @@ export class Linear {
     this.block = { trouble, until: end, text: words, times }
     throw new LinearError(trouble, words, !had)
   }
+}
+
+/** When Linear answered, by its own clock (the Date header, to the second), the times it stamps
+ *  being by that clock and not this machine's; `now` when it gives none. */
+function answeredAt(headers: Headers, now: number): number {
+  return Date.parse(headers.get("date") ?? "") || now
 }
 
 /** When a rate limit ends, from Linear's answer: Retry-After (seconds), else the window's reset

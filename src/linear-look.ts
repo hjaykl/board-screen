@@ -13,6 +13,10 @@
 //   description:<a short hash of its text now>`: not by the entry's updatedAt, which a title change in
 //   the same entry moves (DEV-12679 review 4), nor by the entry, since two entries, or an older one
 //   that grows, would post the same text again (DEV-13125 review 1).
+// - `linear.at` moves to the newest time read, but never past the look's `asOf` (DEV-14179): the
+//   histories are read before the comments, so a later comment doesn't say that an entry made between
+//   the two reads was read. What's read past `asOf` is read again next look, and its keys stop a
+//   second post.
 // - Canceled (or a duplicate), done, and reassigned from Jacob to someone else are questions for him
 //   (`linear.ask`), one at a time, in that order: the one that loses waits (`linear.ask.next`) and is
 //   asked once the open one is answered, if Linear still says it (DEV-13125 review 1). Each is asked
@@ -115,14 +119,18 @@ export type Pending = { kind: LinearAsk; hash: string; at: string }
 const RANK: Record<LinearAsk, number> = { canceled: 0, done: 1, reassigned: 2 }
 
 /** One issue's look: `looked` is the issue as Linear has it now with its history newer than the
- *  oldest `linear.at` asked for, `comments` the comments on it since then, `me` Jacob's Linear ID. */
-export function lookAt(w: Watched, looked: LinearLooked, comments: LinearComment[], me: string): Looked {
+ *  oldest `linear.at` asked for, `comments` the comments on it since then, `me` Jacob's Linear ID,
+ *  `asOf` the time up to which the look is whole (LinearLook.asOf), past which `linear.at` doesn't go. */
+export function lookAt(w: Watched, looked: LinearLooked, comments: LinearComment[], me: string, asOf: string): Looked {
   const since = ms(w.linearAt)
   const k = looked.identifier || w.linear || "it"
   const base = `linear:${w.id}`
   const events: LinearEvent[] = []
   let newest = w.linearAt
-  const seen = (t: string) => void (ms(t) > ms(newest) && (newest = t))
+  const seen = (t: string) => {
+    const upTo = ms(t) > ms(asOf) ? asOf : t
+    if (ms(upTo) > ms(newest)) newest = upTo
+  }
   // The changes this look that would ask Jacob something, with the event that says each; its words
   // wait until it is known which question is asked now.
   const asking: { q: Pending; event: number; head: (asked: boolean) => string }[] = []

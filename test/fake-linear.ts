@@ -40,7 +40,7 @@ export type FakeIssue = {
   history?: FakeHistory[]
   blocks?: string[] // the UUIDs of the issues it blocks
 }
-export type FakeComment = { id: string; issueId: string; body: string; createdAt: string; user?: FakeUser | null }
+export type FakeComment = { botActor?: { id: string; name: string } | null; body: string; createdAt: string; externalUser?: FakeUser | null; id: string; issueId: string; user?: FakeUser | null }
 export type Call = { name: string; variables: Record<string, any>; auth: string | null }
 
 const TEAM = { id: "team-eng", key: "ENG", name: "Engineering" }
@@ -65,6 +65,9 @@ export class FakeLinearApi {
   calls: Call[] = []
   /** Whose key it is (`viewer`). */
   viewer: FakeUser = JACOB
+  /** Linear's clock, as its answers' Date header says it (to the second, as HTTP has it): by default
+   *  long after every time a test uses. A function, to change it between one call and the next. */
+  clock: () => string = () => at(10_000)
   /** Answers a call instead of the fake (a Response, or an Error the fetch throws), when it returns one. */
   fail: (call: Call, n: number) => Response | Error | undefined = () => undefined
 
@@ -77,7 +80,9 @@ export class FakeLinearApi {
     if (failed instanceof Error) throw failed
     if (failed) return failed
     const data = this.answer(call)
-    return data instanceof Response ? data : Response.json({ data })
+    const res = data instanceof Response ? data : Response.json({ data })
+    res.headers.set("Date", new Date(this.clock()).toUTCString())
+    return res
   }
 
   /** A Linear over this fake, with the key `key` and the clock `now`. */
@@ -128,7 +133,7 @@ export class FakeLinearApi {
   private childrenOf = (id: string, after: string | null) => page(newest(this.issues.filter((i) => i.parent === id), "createdAt"), after, 50, this.ref)
 }
 
-const comment = (c: FakeComment) => ({ id: c.id, body: c.body, createdAt: c.createdAt, user: c.user ?? null, botActor: null })
+const comment = (c: FakeComment) => ({ id: c.id, body: c.body, createdAt: c.createdAt, user: c.user ?? null, externalUser: c.externalUser ?? null, botActor: c.botActor ?? null })
 const newest = <T extends Record<K, string>, K extends string>(xs: T[], k: K) => [...xs].sort((a, b) => b[k].localeCompare(a[k]))
 /** One page of `xs` after the cursor (an offset), as a Linear connection. */
 function page<T>(xs: T[], after: string | null | undefined, size: number, render: (x: T) => unknown = (x) => x) {

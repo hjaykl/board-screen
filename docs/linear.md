@@ -143,11 +143,14 @@ first look and runs beside the others, so a slow Linear holds nothing up.
 3. **Then one label write** per issue: its `linear.at` moves to the newest time read, with any
    question (below) and a new `linear=` in the same write, after every event it covers is posted. A
    runner stopped between the two reads the same again: the events' keys stop a second post, and the
-   question is asked then.
+   question is asked then. `linear.at` never passes the time the look is whole as of (`asOf`,
+   DEV-14179): Linear's clock (its `Date` header) at the look's first answer, less a minute. The
+   histories are read before the comments, so a comment read later doesn't mean an entry made between
+   the two reads was read; what's read past `asOf` is read again next look, under the same keys.
 
 | Linear says | The thread says | And |
 | --- | --- | --- |
-| a comment, not Jacob's | `◇ sam commented in Linear`, the comment folded | not sent to the agent, not a Needs-you row. His own comments aren't brought (he wrote them) |
+| a comment, not Jacob's | `◇ sam commented in Linear`, the comment folded (by its author, someone outside the workspace through an integration, or else the integration) | not sent to the agent, not a Needs-you row. His own comments aren't brought (he wrote them) |
 | a move to a canceled state (or a duplicate) | `◇ ENG-482 was canceled in Linear (by sam): cancel DEV-31?` | a question |
 | a move to a completed state | `◇ ENG-482 is done in Linear (by sam): Done here?` | a question |
 | the assignee from Jacob to someone else | `◇ ENG-482 is now sam's in Linear (by sam): carry on?` | a question |

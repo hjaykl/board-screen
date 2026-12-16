@@ -183,7 +183,7 @@ each concern is a module of `src/runner/`, functions of the context they share (
 
 The App holds where Jacob is and what each key does;
 which key does what, where, is the table in `keys.ts`, which Help, the hints and [keys.md](keys.md) come from;
-`home.tsx`, `board.tsx`, `thread.tsx`, `overlays.tsx` draw the views.
+`home.tsx`, `board.tsx`, `thread.tsx` and `help.tsx` draw the views, and `overlays/` what opens over them.
 The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version.
 `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests.
 

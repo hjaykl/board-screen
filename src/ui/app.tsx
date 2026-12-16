@@ -1,7 +1,7 @@
 // The screen: Home (needs you + projects) → a project's board → an issue's thread, with the
 // stacked split as the other layout. One App holds where Jacob is (src/ui/view.ts), what each key
 // does (which key, where, is src/ui/keys.ts) and how the views are laid out; the views themselves are home.tsx, board.tsx, thread.tsx and
-// overlays.tsx. The board and the agents come from the Store and the Watcher, which tell it when
+// help.tsx, and the overlays are in overlays/. The board and the agents come from the Store and the Watcher, which tell it when
 // they change; what Jacob does goes through Actions (src/actions.ts).
 
 import type {
@@ -109,23 +109,27 @@ import {
   type ReviewRow,
   runnerMark,
 } from "./home"
+import { Help } from "./help"
+import { BlockerPicker } from "./overlays/blockers"
 import {
-  BlockerPicker,
   FILTER_ROWS,
   FilterPicker,
   FilterRow,
-  FinishTodo,
-  Help,
-  LinearImport,
+} from "./overlays/filter"
+import { FinishTodo } from "./overlays/finish"
+import { LinearImport } from "./overlays/linear"
+import {
   LOG_FIELD,
   LogField,
-  MilestonePicker,
+} from "./overlays/log"
+import { MilestonePicker } from "./overlays/milestone"
+import {
   NEW_ISSUE,
   NewIssue,
-  NewTodo,
-  Picker,
-  SearchField,
-} from "./overlays"
+} from "./overlays/new"
+import { Picker } from "./overlays/pick"
+import { SearchField } from "./overlays/search"
+import { NewTodo } from "./overlays/todo"
 import {
   type Action,
   hintLine,

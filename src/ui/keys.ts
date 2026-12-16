@@ -197,14 +197,6 @@ export const KEYS = [
     ],
   },
   {
-    // I: a Linear issue's key or link (DEV-13114).
-    map: "linear",
-    rows: [
-      { id: "linear.import", label: "enter", does: "import it", hint: "enter imports it" },
-      { id: "linear.cancel", label: "esc", does: "cancel", hint: "esc cancel", keys: { escape: "closeLinear" } },
-    ],
-  },
-  {
     map: "pick",
     by: "name",
     rows: [
@@ -346,7 +338,6 @@ const LINES: Record<Line, Hints> = {
   changes: [{ say: "write what to change" }, "send", "editor", "stop"],
   new: ["new.create", "new.cancel"],
   todo: [{ say: "end with due 2026-12-20, today or tomorrow for a date" }, "todo.create", "todo.cancel"],
-  linear: [{ say: "paste a link, or type ENG-482" }, "linear.import", "linear.cancel"],
   pick: ["pick.choose", "pick.assign", "pick.cancel"],
   search: [{ say: "type to search by number or title" }, "search.keep", "search.drop"],
   help: ["help.scroll", "help.close"],
@@ -386,7 +377,7 @@ export function hints(view: View, mode: Mode, split: boolean, focusThread: boole
   if (mode === "insert") return hintLine(changes ? "changes" : "insert")
   const overlay = overlayOf(mode)
   if (overlay) return hintLine(overlay.mode)
-  if (mode === "new" || mode === "pick" || mode === "search" || mode === "todo" || mode === "linear") return hintLine(mode)
+  if (mode === "new" || mode === "pick" || mode === "search" || mode === "todo") return hintLine(mode)
   if (view.kind === "home") return hintLine(todo ? "home.todo" : "home")
   if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)

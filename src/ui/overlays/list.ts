@@ -5,6 +5,7 @@ import type {
   KeyEvent,
 } from "../keys"
 import { blockers } from "./blockers"
+import { filter } from "./filter"
 import { log } from "./log"
 import { milestone } from "./milestone"
 import type { Given } from "./overlay"
@@ -12,6 +13,7 @@ import type { Given } from "./overlay"
 /** In name order. */
 export const OVERLAYS = [
   blockers,
+  filter,
   log,
   milestone,
 ] as const

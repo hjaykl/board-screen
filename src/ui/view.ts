@@ -18,7 +18,6 @@ export type Mode =
   | "normal"
   | OverlayMode
   | "confirm"
-  | "filter"
   | "finish"
   | "help"
   | "insert"

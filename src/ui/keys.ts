@@ -229,16 +229,6 @@ export const KEYS = [
     ],
   },
   {
-    map: "filter",
-    by: "name",
-    rows: [
-      { id: "filter.choose", label: "j k", does: "choose a value", hint: "j/k choose", keys: { j: "filterDown", down: "filterDown", k: "filterUp", up: "filterUp" } },
-      { id: "filter.field", label: "h l", does: "team, project, repo, milestone", hint: "h/l team, project, repo, milestone", keys: { h: "filterLeft", left: "filterLeft", l: "filterRight", right: "filterRight", tab: "filterRight" } },
-      { id: "filter.all", label: "x", does: "all", hint: "x all", keys: { x: "filterAll" } },
-      { id: "filter.done", label: "enter", does: "done", hint: "enter done", keys: { return: "closeFilter", escape: "closeFilter", f: "closeFilter" } },
-    ],
-  },
-  {
     map: "help",
     by: "name",
     rows: [
@@ -367,7 +357,6 @@ const LINES: Record<Line, Hints> = {
   linear: [{ say: "paste a link, or type ENG-482" }, "linear.import", "linear.cancel"],
   pick: ["pick.choose", "pick.assign", "pick.cancel"],
   search: [{ say: "type to search by number or title" }, "search.keep", "search.drop"],
-  filter: ["filter.choose", "filter.field", "filter.all", "filter.done"],
   help: ["help.scroll", "help.close"],
   confirm: ["confirm.yes", "confirm.no"],
   slash: ["slash.command", "slash.post", "slash.keep"],
@@ -405,7 +394,7 @@ export function hints(view: View, mode: Mode, split: boolean, focusThread: boole
   if (mode === "insert") return hintLine(changes ? "changes" : "insert")
   const overlay = overlayOf(mode)
   if (overlay) return hintLine(overlay.mode)
-  if (mode === "new" || mode === "pick" || mode === "search" || mode === "filter" || mode === "todo" || mode === "finish" || mode === "linear") return hintLine(mode)
+  if (mode === "new" || mode === "pick" || mode === "search" || mode === "todo" || mode === "finish" || mode === "linear") return hintLine(mode)
   if (view.kind === "home") return hintLine(todo ? "home.todo" : "home")
   if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)

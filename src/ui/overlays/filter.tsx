@@ -1,4 +1,5 @@
-// f: the board's filter row, and the picker of one of its fields' values.
+// f: the board's filter row, which the board always shows, and the picker of one of its fields' values.
+// Its state is src/ui/use-filter.ts.
 
 import {
   type Filter,
@@ -11,6 +12,34 @@ import {
   t,
 } from "../theme"
 import type { Tab } from "../view"
+import type {
+  Overlay,
+  OverlayRow,
+} from "./overlay"
+
+const rows = [
+  { id: "filter.choose", label: "j k", does: "choose a value", hint: "j/k choose", keys: { j: "filterDown", down: "filterDown", k: "filterUp", up: "filterUp" } },
+  { id: "filter.field", label: "h l", does: "team, project, repo, milestone", hint: "h/l team, project, repo, milestone", keys: { h: "filterLeft", left: "filterLeft", l: "filterRight", right: "filterRight", tab: "filterRight" } },
+  { id: "filter.all", label: "x", does: "all", hint: "x all", keys: { x: "filterAll" } },
+  { id: "filter.done", label: "enter", does: "done", hint: "enter done", keys: { return: "closeFilter", escape: "closeFilter", f: "closeFilter" } },
+] as const satisfies readonly OverlayRow[]
+
+export const filter: Overlay<"filter", typeof rows> = {
+  mode: "filter",
+  by: "name",
+  rows,
+  hints: ["filter.choose", "filter.field", "filter.all", "filter.done"],
+  boardLines: ({ filt }) => 1 + Math.min(FILTER_ROWS, filt.values(filt.field).length),
+  act: ({ filt, setMode }) => ({
+    filterDown: () => filt.move(1),
+    filterUp: () => filt.move(-1),
+    filterLeft: () => filt.switchField(-1),
+    filterRight: () => filt.switchField(1),
+    filterAll: filt.all,
+    closeFilter: () => setMode("normal"),
+  }),
+  draw: ({ filt, width }) => <FilterPicker field={filt.field} values={filt.values(filt.field)} at={filt.at} width={width} />,
+}
 
 /** The board view's one header row: team, project, repo and milestone (each "all" unless set), and
  *  the search with how many it found. `focus`: the field f is changing. The count is what the search
@@ -53,8 +82,8 @@ export function FilterRow(p: { filter: Filter; names: (f: FilterField) => string
 }
 
 /** f: the values of one filter field, "all" first; j/k sets it as it moves. */
-export const FILTER_ROWS = 8
-export function FilterPicker(p: { field: FilterField; values: { value: string | null; name: string; stray?: true }[]; at: number; width: number }) {
+const FILTER_ROWS = 8
+function FilterPicker(p: { field: FilterField; values: { value: string | null; name: string; stray?: true }[]; at: number; width: number }) {
   const fits = FILTER_ROWS
   const from = Math.max(0, Math.min(p.at - fits + 1, p.values.length - fits))
   return (

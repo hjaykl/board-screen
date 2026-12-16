@@ -111,8 +111,6 @@ import {
 } from "./home"
 import { Help } from "./help"
 import {
-  FILTER_ROWS,
-  FilterPicker,
   FilterRow,
 } from "./overlays/filter"
 import { FinishTodo } from "./overlays/finish"
@@ -708,6 +706,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   const given: Given = {
     blocking: { at: blocking?.at ?? 0, choices, field: blockField, issue: blockFor, set: setBlocking, toggle: toggleBlocker },
     editField,
+    filt,
     logField,
     logger,
     mpick,
@@ -857,12 +856,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
     },
     closePick: () => setMode("normal"),
     dropSearch: () => (setQuery(""), setMode("normal")),
-    filterDown: () => filt.move(1),
-    filterUp: () => filt.move(-1),
-    filterLeft: () => filt.switchField(-1),
-    filterRight: () => filt.switchField(1),
-    filterAll: filt.all,
-    closeFilter: () => setMode("normal"),
     helpDown: () => helpScroll.current?.scrollBy(1),
     helpUp: () => helpScroll.current?.scrollBy(-1),
     helpPageDown: () => helpScroll.current?.scrollBy(0.5, "viewport"),
@@ -996,7 +989,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   ) : null
   // The search field and the filter picker sit under the board, which shrinks to make room, so it
   // stays whole while they change it.
-  const overlayH = mode === "search" ? 1 : mode === "filter" ? 1 + Math.min(FILTER_ROWS, filt.values(filt.field).length) : (overlay?.boardLines?.(given) ?? 0)
+  const overlayH = mode === "search" ? 1 : (overlay?.boardLines?.(given) ?? 0)
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
   const homeOverlayH = mode === "new" || mode === "todo" || mode === "finish" || mode === "linear" ? NEW_ISSUE : mode === "pick" ? 1 + profiles.length : (overlay?.homeLines?.(given) ?? 0)
   const bodyH = height - 1 - footerH - (head ? projectHeadLines(headRows) : 0) - (row ? 1 : 0) - overlayH
@@ -1096,7 +1089,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
           <FinishTodo field={todos.finishField} todo={todos.finishing} waiting={todos.waitingKeys(todos.finishing.id)} width={width} onSubmit={() => void todos.finish()} />
         ) : null}
         {mode === "pick" && pick ? <Picker profiles={profiles} config={config} at={pick.at} /> : null}
-        {mode === "filter" ? <FilterPicker field={filt.field} values={filt.values(filt.field)} at={filt.at} width={width} /> : null}
         {mode === "search" ? <SearchField field={searchField} width={width} onQuery={() => setQuery(searchField.current?.plainText ?? "")} onSubmit={() => setMode("normal")} /> : null}
         {overlay?.draw(given)}
         {footer}

@@ -15,6 +15,7 @@ import type {
   KeyEvent,
   Row,
 } from "../keys"
+import type { useFilter } from "../use-filter"
 import type { useLog } from "../use-log"
 import type { useMilestonePick } from "../use-milestone"
 
@@ -33,6 +34,7 @@ export type Given = {
   }
   /** Writes what a field holds in $EDITOR and puts it back. */
   editField: (field: React.RefObject<TextareaRenderable | null>) => Promise<void>
+  filt: ReturnType<typeof useFilter>
   /** n's, which its hook reads. */
   logField: React.RefObject<TextareaRenderable | null>
   logger: ReturnType<typeof useLog>

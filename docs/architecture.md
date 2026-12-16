@@ -64,7 +64,7 @@ Pull requests through the `gh` CLI (DEV-12611): list by branch, open a draft, re
 the required checks, read once a repo;
 the back-off from an SSO 403 (per org) or a rate limit (per host).
 Taken through `RunnerDeps.github`.
-The start check of `gh`'s login (below), opening a draft PR on approval (`src/runner/pr.ts`, DEV-12682), the PR poll (`src/runner/pr-poll.ts`, by the rule in `src/pr-state.ts`, DEV-12691) and `a` marking a draft ready (`src/runner/pr-ready.ts`, `gh pr ready`, DEV-12700) call it;
+The start check of `gh`'s login (below), opening a draft PR on approval (`src/runner/pr.ts`, DEV-12682), the PR poll (`src/runner/pr-poll.ts`, by the rule in `src/pr-state.ts`, DEV-12691), `a` marking a draft ready (`src/runner/pr-ready.ts`, `gh pr ready`, DEV-12700) and the PRs it links by their Linear key or branch (`src/runner/pr-links.ts`, by the rule in `src/pr-link.ts`, DEV-12726) call it;
 the rest of the pull-request flow (DEV-12564) builds on it.
 
 ### Hooks
@@ -280,7 +280,7 @@ step is a function of `src/runner/<module>`, named here):
 1. the queue: each request in order (`Runner.handle`), deleted once handled.
 1. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
 1. `exportLog` (`log-export.ts`): on the first look of a day, export the last week of the daily log to Markdown, in the background ([log.md](log.md#the-export)).
-1. `checkGitHub` (`github.ts`): look, in the background, at `gh`'s login for each repo with pull requests on not looked at yet ([What it needs from GitHub](#what-it-needs-from-github)); then `pollPrs` (`pr-poll.ts`): read, in the background, each such repo's PRs that open issues hold, once a minute (15 s after a new one), and follow them: ready, a draft again, merged (Done), closed ([review.md](review.md#following-the-pull-request), DEV-12691).
+1. `checkGitHub` (`github.ts`): look, in the background, at `gh`'s login for each repo with pull requests on not looked at yet ([What it needs from GitHub](#what-it-needs-from-github)); then `pollPrs` (`pr-poll.ts`): read, in the background, each such repo's PRs that open issues hold, once a minute (15 s after a new one), and follow them: ready, a draft again, merged (Done), closed ([review.md](review.md#following-the-pull-request), DEV-12691); and every 5 minutes, in the same job, look through the repo's open and newly merged PRs for ones that name an issue's Linear key or branch, and link them ([review.md](review.md#prs-linked-by-their-linear-key-or-branch), DEV-12726).
 1. `lookInLinear` (`linear.ts`): every 5 minutes, with Linear on, look in the background at each open imported issue in Linear and bring its comments and changes in as events, and canceled, done and reassigned as questions ([linear.md](linear.md#the-look)).
 
 Then it writes its heartbeat (`runner.json`) with its latest error, which the screen shows. Slow

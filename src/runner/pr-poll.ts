@@ -1,8 +1,8 @@
 // The runner's PR poll (DEV-12691; DEV-12564's proposal, "Ready: the team's", "How it updates" and
-// "GitHub access"). With pull requests on, an issue's PR (label pr, opened by src/runner/pr.ts) is
-// followed on GitHub: one GraphQL query per repo (GitHub.track, the PRs open issues hold, by number,
-// whatever their age), once a minute, every 15 s for a minute after the runner pushed or opened a PR
-// there. What a PR's state means is src/pr-state.ts's; this does it:
+// "GitHub access"). With pull requests on, an issue's PRs (labels pr and pr.ref, its own opened by
+// src/runner/pr.ts) are followed on GitHub: one GraphQL query per repo (GitHub.track, the PRs open
+// issues hold, by number, whatever their age), once a minute, every 15 s for a minute after the runner
+// pushed or opened a PR there. What a PR's state means is src/pr-state.ts's; this does it:
 //
 // - draft ⇄ ready: pr.state follows, with an event naming who. A draft is Jacob's (Needs you, model.ts),
 //   ready the team's.
@@ -12,6 +12,10 @@
 // - closed without merging: the event and pr.state=closed, a Needs-you row; nothing else moves (Jacob,
 //   2026-12-15).
 // - mergeable UNKNOWN isn't a conflict: the repo is read again 15 s later.
+// - PRs linked by their Linear key or branch (DEV-12726, src/runner/pr-links.ts): found in the same
+//   job, every 5 minutes, and read by number with the runner's own from then on. Several PRs may
+//   close an issue (pr=14,21: its own first): it's Done when the last merges, and a linked one closed
+//   without merging drops out.
 //
 // Restart safety: each event is keyed (pr:<issue>:<n>:<what>…, pr-state.ts) and posted before the label
 // that records it, so a runner stopped between them posts it again harmlessly and then labels. The
@@ -30,37 +34,35 @@ import {
 import type { Issue } from "../model"
 import {
   prLabels,
-  prMergedLabels,
-  prMergedText,
   prMovedText,
 } from "../notes"
 import {
   nextPoll,
   PR_POLL,
-  type PrChange,
   prChange,
 } from "../pr-state"
-import { catchUpMain } from "../worktrees"
 import type { Ctx } from "./context"
-import { toDone } from "./landing"
 import {
-  PR,
+  closingMerged,
+  findable,
+  findPrs,
+  prsOf,
+  refMerged,
+  toRead,
+  unlink,
+} from "./pr-links"
+import {
   PR_AT,
   PR_BY,
   PR_STATE,
 } from "../labels"
 
-/** The PR an issue holds: the first number of its pr label (pr=14, or later pr=14,17). */
-const prNumber = (c: Ctx, id: string): number | null => {
-  const n = Number.parseInt(c.store.labelOf(id, PR) ?? "", 10)
-  return n > 0 ? n : null
-}
-
-/** Whether the poll follows the issue's PR: an open issue of a project with pull requests on, whose PR
- *  hasn't merged, and that isn't being landed or opened right now (the opening labels it last). */
+/** Whether the poll follows the issue's PRs: an open issue of a project with pull requests on, with a
+ *  PR still to read (its own until it merges, each linked one until it merges: DEV-12726), and that
+ *  isn't being landed or opened right now (the opening labels it last). */
 function follows(c: Ctx, issue: Issue): boolean {
   if (issue.status === "done" || issue.status === "canceled" || issue.merging || c.merging.has(issue.id)) return false
-  return prNumber(c, issue.id) !== null && c.store.labelOf(issue.id, PR_STATE) !== "merged" && c.stagesFor(issue).prs
+  return toRead(prsOf(c, issue.id)).length > 0 && c.stagesFor(issue).prs
 }
 
 /** The issues to follow, by repo folder, with the GitHub repo its origin is (found by GitHub's start
@@ -79,13 +81,27 @@ function tracked(c: Ctx): Map<string, { gh: Repo; ids: string[] }> {
   return out
 }
 
-/** Reads each repo whose turn it is, in the background (a look doesn't wait for gh), one read at a
- *  time per repo. `now`: the look's time, for tests. */
+/** Reads each repo whose turn it is, in the background (a look doesn't wait for gh), one job at a
+ *  time per repo: first the look for PRs to link when that's due (every 5 minutes, DEV-12726), then
+ *  the read of the PRs it follows, so the two never write an issue's PR lists at once. `now`: the
+ *  look's time, for tests. */
 export function pollPrs(c: Ctx, now = Date.now()) {
-  for (const [folder, { gh, ids }] of tracked(c)) {
-    if (c.prPolls.has(folder) || (c.prNext.get(folder) ?? 0) > now) continue
-    const job = readRepo(c, folder, gh, ids, now)
-      .catch((err) => c.fail(`couldn't follow the pull requests of ${repoArg(gh)}: ${(err as Error).message}`))
+  const reads = tracked(c)
+  const finds = findable(c)
+  for (const folder of new Set([...reads.keys(), ...finds.keys()])) {
+    if (c.prPolls.has(folder)) continue
+    const find = (c.prFindNext.get(folder) ?? 0) <= now ? finds.get(folder) : undefined
+    const read = (c.prNext.get(folder) ?? 0) <= now ? reads.get(folder) : undefined
+    if (!find && !read) continue
+    const job = (async () => {
+      if (find) {
+        await findPrs(c, folder, find.gh, find.targets, now).catch((err) => down(c, folder, find.gh, err))
+      }
+      // Re-read: a PR just linked is read with the rest.
+      const again = read && tracked(c).get(folder)
+      if (again) await readRepo(c, folder, again.gh, again.ids, now)
+    })()
+      .catch((err) => c.fail(`couldn't follow the pull requests of ${repoArg((find ?? read)!.gh)}: ${(err as Error).message}`))
       .finally(() => c.prPolls.delete(folder))
     c.prPolls.set(folder, job)
   }
@@ -102,20 +118,17 @@ async function readRepo(c: Ctx, folder: string, gh: Repo, ids: string[], now: nu
   c.prNext.set(folder, now + PR_POLL.every) // whatever happens below, not again before then
   let prs: Map<number, Pr>
   try {
-    prs = await c.deps.github.track(gh, ids.map((id) => prNumber(c, id)!))
+    prs = await c.deps.github.track(gh, ids.flatMap((id) => toRead(prsOf(c, id))))
   } catch (err) {
     return down(c, folder, gh, err)
   }
   if (c.prDown.delete(folder)) c.log(`GitHub: ${repoArg(gh)}'s pull requests can be read again`)
   let unknown = false
-  for (const id of ids) {
-    const n = prNumber(c, id)
-    const pr = n === null ? undefined : prs.get(n)
-    if (!pr) continue
+  for (const pr of prs.values()) {
     c.prLast.set(`${folder}#${pr.number}`, pr)
     if (pr.state === "open" && pr.mergeable === null) unknown = true
-    await follow(c, id, folder, pr).catch((err) => c.fail(`couldn't follow ${c.store.keyOf(id)}'s PR #${pr.number}: ${(err as Error).message}`))
   }
+  for (const id of ids) await follow(c, id, folder, prs).catch((err) => c.fail(`couldn't follow ${c.store.keyOf(id)}'s pull requests: ${(err as Error).message}`))
   c.prNext.set(folder, nextPoll(now, c.prFast.get(folder) ?? 0, unknown))
 }
 
@@ -134,12 +147,33 @@ function down(c: Ctx, folder: string, gh: Repo, err: unknown) {
   c.warn(`GitHub: ${why}`)
 }
 
-/** What GitHub says of the issue's PR, against what the board says (pr.state), re-read now that the
- *  query is back: he may have moved it, or its PR been replaced, meanwhile. */
-async function follow(c: Ctx, id: string, folder: string, pr: Pr) {
-  const issue = c.store.find(id)
-  if (!issue || !follows(c, issue) || prNumber(c, id) !== pr.number) return
-  const change = prChange(id, c.store.labelOf(id, PR_STATE), pr)
+/** What GitHub says of the issue's PRs, against what the board says, re-read now that the query is
+ *  back: he may have moved it, or its PR been replaced, meanwhile. Its own first (pr.state follows
+ *  GitHub), then each linked one: merged, or closed without merging (it drops out). */
+async function follow(c: Ctx, id: string, folder: string, prs: Map<number, Pr>) {
+  const fresh = () => {
+    const issue = c.store.find(id)
+    return issue && follows(c, issue) ? issue : null
+  }
+  let issue = fresh()
+  if (!issue) return
+  const p = prsOf(c, id)
+  const mine = p.own === null ? undefined : prs.get(p.own)
+  if (mine && p.ownState !== "merged") await followOwn(c, issue, folder, mine, p.ownState)
+  for (const n of toRead(p)) {
+    const pr = prs.get(n)
+    if (n === p.own || !pr || pr.state === "open" || !(issue = fresh())) continue
+    const how = p.closing.includes(n) ? "close" : "ref"
+    if (pr.state === "closed") await unlink(c, issue, folder, pr, how)
+    else if (how === "close") await closingMerged(c, issue, folder, pr, `pr:${id}:${n}:merged`)
+    else await refMerged(c, issue, pr)
+  }
+}
+
+/** The runner's own PR (the one pr.state describes). */
+async function followOwn(c: Ctx, issue: Issue, folder: string, pr: Pr, had: string | null) {
+  const id = issue.id
+  const change = prChange(id, had, pr)
   if (!change) return
   const at = change.at ?? new Date().toISOString()
   // Who made it his again (a draft again, closed), for its Needs-you row (DEV-12700); any other move
@@ -148,28 +182,9 @@ async function follow(c: Ctx, id: string, folder: string, pr: Pr) {
   const who: Record<string, string> = by ? { [PR_BY]: by } : {}
   const unwho = by ? [] : [PR_BY]
   if (change.move === null) return c.label(id, { [PR_STATE]: change.to, [PR_AT]: at }, unwho)
-  if (change.move === "merged") return merged(c, issue, folder, pr, change)
+  if (change.move === "merged") return closingMerged(c, issue, folder, pr, change.key)
   // The event first, keyed: a runner stopped before the label says it again harmlessly, then labels.
   await c.reply(id, prMovedText(change.move, { number: pr.number, url: pr.url, by: change.by, draft: pr.draft }), prLabels(change.move, pr.number, pr.url, change.by), change.key)
   await c.label(id, { [PR_STATE]: change.to, [PR_AT]: at, ...who }, unwho)
   c.log(`${issue.key}'s PR #${pr.number}: ${change.move}${change.by ? ` by ${change.by}` : ""}`)
-}
-
-/** Its PR merged on GitHub: the event, then Done as a landing's is (labelled merged in the same
- *  write), then main caught up in the main checkout. Under merging, so a clear-up or `a` meanwhile
- *  waits. */
-async function merged(c: Ctx, issue: Issue, folder: string, pr: Pr, change: PrChange) {
-  const o = { number: pr.number, url: pr.url, by: change.by, into: pr.base, commits: pr.commits ?? null }
-  c.merging.add(issue.id)
-  try {
-    await c.reply(issue.id, prMergedText(o), prMergedLabels(o), change.key)
-    await toDone(c, issue, folder, [], { [PR_STATE]: "merged" })
-  } finally {
-    c.merging.delete(issue.id)
-  }
-  c.log(`${issue.key}'s PR #${pr.number} merged${change.by ? ` by ${change.by}` : ""} into ${pr.base}: Done`)
-  await catchUpMain(folder, pr.base).then(
-    (what) => c.log(`after ${issue.key}'s PR merged: ${what}`),
-    (err: Error) => c.warn(`after ${issue.key}'s PR merged, main couldn't be caught up with origin: ${err.message}`),
-  )
 }

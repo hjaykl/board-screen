@@ -97,6 +97,11 @@ function fakeGh() {
   const g = { pr: node() as any, fail: null as { code: number; stderr: string } | null, reads: 0 }
   const run: GhRun = async (args) => {
     if (args[0] === "auth") return { code: 0, stdout: "Token scopes: 'repo'", stderr: "" }
+    // The look for PRs to link (DEV-12726, test/pr-links.test.ts): none here, and not a read.
+    if (args[0] === "api" && args[1] === "graphql" && args.some((a) => a.includes("pullRequests("))) {
+      if (g.fail) return { code: g.fail.code, stdout: "", stderr: g.fail.stderr }
+      return { code: 0, stdout: JSON.stringify({ data: { repository: { pullRequests: { pageInfo: { hasNextPage: false }, nodes: [] } } } }), stderr: "" }
+    }
     if (args[0] === "api" && args[1] === "graphql") {
       g.reads++
       if (g.fail) return { code: g.fail.code, stdout: "", stderr: g.fail.stderr }

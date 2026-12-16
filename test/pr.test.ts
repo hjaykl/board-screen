@@ -113,6 +113,8 @@ function fakeGh() {
       onCreate()
       return { code: 0, stdout: `https://github.com/acme/app/pull/${number}\n`, stderr: "" }
     }
+    // The look for PRs to link (DEV-12726): none.
+    if (args[0] === "api" && args[1] === "graphql" && args.some((a) => a.includes("pullRequests("))) return { code: 0, stdout: JSON.stringify({ data: { repository: { pullRequests: { pageInfo: { hasNextPage: false }, nodes: [] } } } }), stderr: "" }
     return { code: 1, stdout: "", stderr: `unexpected gh ${args.join(" ")}` }
   }
   return { run, prs, calls, prCalls: () => calls.filter((c) => c.args[0] === "pr"), creates: () => calls.filter((c) => c.args[1] === "create"), set onCreate(f: () => void) { onCreate = f } }
@@ -827,6 +829,9 @@ test("Closes names a Done sub-issue only when it landed on the branch, not one m
   expect(b.sent.at(-1)).toContain("Closes ENG-482, ENG-490")
   await b.writes(TEXT)
   expect(b.gh.creates()[0]!.input).toBe(`${TEXT}\n\nCloses ENG-482, ENG-490`)
+  // The landed sub-issue is in the PR too (DEV-12726); the one moved with > isn't.
+  expect(b.store.labels("20").pr).toBe("14")
+  expect(b.store.labels("22").pr).toBeUndefined()
 }, GIT_TIMEOUT)
 
 // ---- review 6
@@ -847,6 +852,7 @@ test("a board read that fails while the description is asked for leaves it as it
   expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
   expect(b.labels["pr.text"]).toBeUndefined()
   await b.runner.tick()
+  await b.runner.polled() // the look for PRs to link
   expect(b.runner.idle()).toBe(true)
   await b.approve()
   expect(b.sent.at(-1)).toContain("Closes ENG-482, ENG-490")

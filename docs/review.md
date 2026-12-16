@@ -536,8 +536,48 @@ A draft is his review (`prDraft`, `hisReview` in `src/model.ts`), and its thread
   came after it in the thread.
 
 Not yet (filed): checks and conflicts to the worker, a fix pushed to the same PR (DEV-12697);
-teammates' feedback (DEV-12718); a human's PR linked by its Linear key, several PRs per issue
-(DEV-12726).
+teammates' feedback (DEV-12718).
+
+### PRs linked by their Linear key or branch
+
+A PR the runner didn't open is linked to an issue the way Linear links one (DEV-12726,
+`src/runner/pr-links.ts`, the rule in `src/pr-link.ts`; `docs/proposals/pr-stage.md`, section 3):
+**by the Linear key an issue carries (`linear=`) or by its branch, never by a board key** (Jacob,
+2026-12-15). The board's keys never reach GitHub, and a PR that names one anyway links nothing: only
+the open issues' Linear keys are looked for. Every 5 minutes, in the poll's own job for the repo (so the
+two never write an issue's PR lists at once), the runner reads every open PR, paged to the end, and
+those merged since its last look (a day back on its first look after a start, so a PR opened and
+merged while it was stopped is still seen), and reads each one's title, branch and body:
+
+| The PR says | Link |
+| --- | --- |
+| a closing word and the key (`Fixes ENG-482`, `Closes ENG-1, ENG-2 and ENG-3`, a `linear.app/…/issue/ENG-482/…` link), or the key in its title or branch | closes it: `pr=` |
+| `ref`, `refs`, `references`, `part of`, `contributes to`, `relates to`, `related to`, `towards` and the key | only refers to it: `pr.ref=`, shown, never finishing it |
+| `skip ENG-482` or `ignore ENG-482` | nothing, whatever else names it |
+| a head branch equal to an issue's `branch` label (a teammate's PR from the agent's pushed branch) | closes it |
+
+A closing word outranks a referring one, and either outranks the key in the title or branch. The key
+alone in the body, without a word, links nothing (Linear's rule). A link is the event `◇ PR #21 by sam
+is linked (ENG-482)` (`, without closing it` for a reference), keyed `pr:<issue>:<n>:linked`, then the
+number on the list; **nothing else moves**. The issue's own PR on its way (its description being
+written or pushed) isn't linked: the opening labels it. From then on the poll reads a linked PR by
+number with the runner's own, until it merges.
+
+Several PRs can close one issue: `pr=14,21`, the runner's own first (the one `pr.state` describes,
+when it has one), then those linked, and `pr.merged` lists those of either list that have merged. The
+runner's opening keeps the linked ones after its own, and approving again after its own closed keeps
+them too.
+
+| GitHub says of a linked PR | The board does |
+| --- | --- |
+| a closing one merged, others that close it still open | event `✓ PR #21 merged by sam into main` saying what it waits for; `pr.merged`. **Done when the last merges** (Linear's rule), the runner's own included |
+| the last closing one merged, the issue at `review=pr` (or the last was the runner's own) | Done as the runner's own merging is: the task, the tab, the worktree, main caught up |
+| the last closing one merged, the issue anywhere else (In Progress, Todo, Jacob's review, Backlog) | it doesn't move: `pr.ask=<n>`, a Needs-you row `PR #21 merged and closes ENG-482: Done?`. **enter** on it opens the yes/no (`y` already copies an issue's key and title, so it isn't the key, as the Linear question's isn't): yes moves it to Done (what a move to Done asks first is asked), no leaves it; either way the question goes, and isn't asked again |
+| closed without merging | it drops out of its list: event `✕ PR #21 closed without merging: no longer linked`. If every PR left that closes it has merged, that finishes it, as above. (The runner's own closing is his, as before) |
+| one that only refers to it merged | event `◇ PR #22 merged by lee: it only referred to this`; `pr.merged`, nothing moves |
+
+A sub-issue that landed on its parent's branch gets the parent's PR on its own `pr` when the PR opens:
+it is already Done, so nothing follows it, and the PR's `Closes` line names its Linear key.
 
 ## The board stays private
 

@@ -67,6 +67,10 @@ import {
   yourReview,
 } from "./context"
 import { originRepo } from "./github"
+import {
+  prList,
+  prListLabel,
+} from "../pr-link"
 import { pollSoon } from "./pr-poll"
 import {
   notLanded,
@@ -201,12 +205,17 @@ function templateIn(dir: string): string | null {
   return null
 }
 
-/** The Linear keys its PR closes: its own, and each sub-issue's that landed on its branch: Done,
- *  with a landing in its thread (`>` moves one to Done without landing it, and its work isn't here). */
-async function closesOf(c: Ctx, issue: Issue): Promise<string[]> {
-  const subs = c.store.issues().filter((i) => i.parent === issue.id && i.status === "done" && c.store.labelOf(i.id, LINEAR))
+/** Its sub-issues that landed on its branch: Done, with a landing in their thread (`>` moves one to
+ *  Done without landing it, and its work isn't here). */
+async function landedSubs(c: Ctx, issue: Issue): Promise<Issue[]> {
+  const subs = c.store.issues().filter((i) => i.parent === issue.id && i.status === "done")
   const landed = await Promise.all(subs.map(async (i) => ((await c.store.thread(i.id)).some((r) => r.kind === KINDS.merged || r.kind === KINDS.mergedOld) ? i : null)))
-  const keys = [issue, ...landed.filter((i): i is Issue => !!i)].map((i) => c.store.labelOf(i.id, LINEAR)).filter((k): k is string => !!k)
+  return landed.filter((i): i is Issue => !!i)
+}
+
+/** The Linear keys its PR closes: its own, and each landed sub-issue's. */
+function closesOf(c: Ctx, issue: Issue, subs: Issue[]): string[] {
+  const keys = [issue, ...subs].map((i) => c.store.labelOf(i.id, LINEAR)).filter((k): k is string => !!k)
   return [...new Set(keys)]
 }
 
@@ -224,12 +233,12 @@ async function textFile(c: Ctx, repo: string, branch: string): Promise<{ file: s
 async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worker: string, by: Approver, drop: string[], o: { leaked?: string; set?: Record<string, string>; off?: readonly Label[] } = {}) {
   const leaked = o.leaked ?? null
   const { file, dir } = await textFile(c, repo, branch)
-  // The message, first: closesOf reads the board, and one that fails then has written nothing, so
+  // The message, first: landedSubs reads the board, and one that fails then has written nothing, so
   // the caller's failure path has it (nothing on its way that never goes).
   const title = prTitle(issue.title, c.store.labelOf(issue.id, LINEAR))
   const template = templateIn(dir)
   const ask = prTextForWorker({
-    closes: await closesOf(c, issue),
+    closes: closesOf(c, issue, await landedSubs(c, issue)),
     file,
     leaked,
     priv: c.privateFor(issue)!,
@@ -245,7 +254,7 @@ async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worke
   const keeps = c.keeps(issue)
   const approval = fresh && keeps ? approvedLabels(now, drop) : {}
   const unapprove = typeof by === "object" || (by === "you" && keeps && !fresh) ? [] : APPROVED_LABELS.filter((k) => !(k in approval))
-  const set = {
+  const set: Record<string, string> = {
     [PR_TEXT]: now,
     [REVIEW]: "pr",
     [REVIEW_BY]: byLabel(by),
@@ -256,7 +265,10 @@ async function askText(c: Ctx, issue: Issue, repo: string, branch: string, worke
   }
   // A PR closed without merging (DEV-12691) is over once he approves again: its row goes, the poll
   // stops following it, and a new PR opens (its event stays in the thread). pr.head stays: the lease.
-  const closed = c.store.labelOf(issue.id, PR_STATE) === "closed" ? [PR, PR_STATE, PR_AT, PR_BY] : []
+  // PRs linked by their Linear key or branch stay on the list (DEV-12726): it was only the first.
+  const linked = prList(c.store.labelOf(issue.id, PR)).slice(1)
+  const closed = c.store.labelOf(issue.id, PR_STATE) === "closed" ? (linked.length ? [PR_STATE, PR_AT, PR_BY] : [PR, PR_STATE, PR_AT, PR_BY]) : []
+  if (closed.length && linked.length) set[PR] = prListLabel(linked)!
   // An earlier delivery's failure mark (DEV-13936) is old news once this turn opens, as in every
   // write that opens one: left, a late arrival of that message would redate this turn.
   const off = [
@@ -388,9 +400,10 @@ async function stop(c: Ctx, issue: Issue, why: string) {
 /** What gives an issue back once its opening is over without a PR: review=pr, with no PR behind it,
  *  would keep it from Jacob for good (finished takes the worker's turns as the PR's, out of Needs
  *  you). In review, it's his review again; moved elsewhere, its review=pr goes and the status he gave
- *  stays. Nothing when it has a PR, or isn't at review=pr. */
+ *  stays. Nothing when it has a PR of its own (pr.state: a PR linked by its key isn't the runner's,
+ *  DEV-12726), or isn't at review=pr. */
 export function giveBack(c: Ctx, id: string): { set: Record<string, string>; unset: Label[] } {
-  if (c.store.labelOf(id, REVIEW) !== "pr" || c.store.labelOf(id, PR) !== null) return { set: {}, unset: [] }
+  if (c.store.labelOf(id, REVIEW) !== "pr" || c.store.labelOf(id, PR_STATE) !== null) return { set: {}, unset: [] }
   return c.store.find(id)?.status === "review" ? { set: yourReview(), unset: [] } : { set: {}, unset: [REVIEW] }
 }
 
@@ -461,7 +474,8 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   if (late) return stop(c, issue, late)
   if (failed || !prepared) return fail(failed)
   const title = prTitle(issue.title, c.store.labelOf(id, LINEAR))
-  const body = prBody(text, await closesOf(c, issue))
+  const subs = await landedSubs(c, issue)
+  const body = prBody(text, closesOf(c, issue, subs))
   const leaks = prLeaks({ title, body }, c.leakRules())
   if (leaks.length) return textLeaked(c, issue, repo, branch, by, leaks.some((l) => l.where === "the PR's title"), leakSummary(leaks), leakList(leaks), prepared.onto)
   let lease = c.store.labelOf(id, PR_HEAD)
@@ -502,7 +516,8 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   await c.label(
     id,
     {
-      [PR]: String(pr.number),
+      // Its own first, then any PR linked by its Linear key or branch meanwhile (DEV-12726).
+      [PR]: prListLabel([pr.number, ...prList(c.store.labelOf(id, PR))])!,
       [PR_AT]: new Date().toISOString(),
       [PR_HEAD]: prepared.head,
       [PR_STATE]: pr.draft ? "draft" : "ready",
@@ -524,6 +539,10 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
   )
   c.log(`${found ? "found" : "opened"} ${issue.key}'s draft PR #${pr.number}`)
   pollSoon(c, repo)
+  // Each sub-issue that landed on its branch is in it too (DEV-12726): shown on its card and thread.
+  // Already Done, so nothing follows it; a stop before this only loses that.
+  for (const sub of subs)
+    await c.label(sub.id, { [PR]: prListLabel([...prList(c.store.labelOf(sub.id, PR)), pr.number])! }).catch((err) => c.fail(`${issue.key}'s PR #${pr.number} opened, but ${sub.key} couldn't be labelled with it: ${(err as Error).message}`))
 }
 
 /** The PR's title or body names the board (the leak check, DEV-12676): nothing was pushed. The body

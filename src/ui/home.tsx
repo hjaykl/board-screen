@@ -152,8 +152,9 @@ export function Home({
   // A review's "what" is longer (verdict, diff size): with one in the list, every row gives it room;
   // so is why a Done issue isn't cleared up, and a PR's row (DEV-12691), whose few words are all
   // needed ("closed without merging", "mark it ready"), so it gets at least its own width.
-  const prW = Math.max(0, ...needs.map((n) => (n.kind === "pr" ? Bun.stringWidth(`● ${n.msg}`) + 1 : 0)))
-  const wantW = Math.min(46, Math.max(rowFacts.some(Boolean) || needs.some((n) => n.kind === "leftover" || n.kind === "pr") ? Math.max(24, Math.floor(w / 2) - 10) : 24, prW))
+  const prW = Math.max(0, ...needs.map((n) => (n.kind === "pr" ? Bun.stringWidth(`● ${n.msg}`) + 1 : n.kind === "merged" ? Bun.stringWidth(`◇ ${n.msg} · enter`) + 1 : 0)))
+  // Past the usual most when it needs it: the question whether a merged PR finishes the issue (DEV-12726).
+  const wantW = Math.max(prW, Math.min(46, Math.max(rowFacts.some(Boolean) || needs.some((n) => n.kind === "leftover" || n.kind === "pr") ? Math.max(24, Math.floor(w / 2) - 10) : 24, prW)))
   const keyW = keyWidth([...needs.map((n) => n.issue.key), ...waited.map((x) => x.issues[0]!.key)])
   // Narrow, the state gives way before the title: at 40 columns the title went and the state stayed,
   // so a row said what was wrong but not with what (DEV-10160).
@@ -187,8 +188,8 @@ export function Home({
       section: "Needs you",
       draw: () => {
         const on = row === k
-        const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : n.kind === "stuck" ? reason(n) : n.kind === "answer" ? "answered" : n.kind === "leftover" ? (n.issue.leftover?.why ?? "").replace(/^its /, "") : n.kind === "linear" ? `◇ ${n.msg} · enter` : n.kind === "pr" ? `● ${n.msg}` : f ? reviewWhat(f) : "your turn"
-        const whatC = n.kind === "question" || n.kind === "stuck" || n.kind === "leftover" || n.kind === "linear" || n.kind === "pr" ? (n.issue.stuck?.kind === "gone" ? t.bad : t.you) : t.dim
+        const what = n.kind === "question" ? `⚠ ${n.msg} · gt` : n.kind === "stuck" ? reason(n) : n.kind === "answer" ? "answered" : n.kind === "leftover" ? (n.issue.leftover?.why ?? "").replace(/^its /, "") : n.kind === "linear" || n.kind === "merged" ? `◇ ${n.msg} · enter` : n.kind === "pr" ? `● ${n.msg}` : f ? reviewWhat(f) : "your turn"
+        const whatC = n.kind === "question" || n.kind === "stuck" || n.kind === "leftover" || n.kind === "linear" || n.kind === "merged" || n.kind === "pr" ? (n.issue.stuck?.kind === "gone" ? t.bad : t.you) : t.dim
         return (
           <box key={n.issue.id} flexDirection="column" height={f ? 2 : 1} backgroundColor={on ? t.selBg : undefined}>
             <box flexDirection="row" height={1}>

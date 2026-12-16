@@ -609,6 +609,7 @@ const WAITING: Record<NeedsYou["kind"], string> = {
   answer: "its answer, unread",
   leftover: "not cleared up",
   linear: "a question about Linear",
+  merged: "whether a merged PR finishes it",
   pr: "its pull request",
   question: "a question in its tab",
   reply: "your reply",

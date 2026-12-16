@@ -100,23 +100,36 @@ export const MERGE_TURN = "merge.turn" as const
 export const MILESTONE = "milestone" as const
 /** Its parent issue: a sub-issue takes its parent's project, repo and Rex session. */
 export const PARENT = "parent" as const
-/** Its pull request (DEV-12682), with pull requests on: its number, the commit the runner last pushed
- *  to it (PR_HEAD: the lease for its next push), its state (PR_STATE: draft, ready, merged, closed). */
+/** Its pull requests (DEV-12682), with pull requests on: the numbers of those that close it (`14` or
+ *  `14,21`: the runner's own first, then any linked by their Linear key or branch, DEV-12726), the
+ *  commit the runner last pushed to its own (PR_HEAD: the lease for its next push), and its own's state
+ *  (PR_STATE: draft, ready, merged, closed; a linked PR has none). */
 export const PR = "pr" as const
 export const PR_HEAD = "pr.head" as const
 export const PR_STATE = "pr.state" as const
+/** Asks Jacob whether it's Done (DEV-12726): the PR whose merge left none of the PRs that close it
+ *  open, while the issue wasn't its PR's (review=pr): a PR he didn't open shouldn't finish what an
+ *  agent may still be doing. Since when (PR_ASK_AT). A Needs-you row; gone with his answer. */
+export const PR_ASK = "pr.ask" as const
+export const PR_ASK_AT = "pr.ask.at" as const
 /** When pr.state last changed (the PR opened, or the poll saw it move, DEV-12691): how long its
  *  Needs-you row has waited. */
 export const PR_AT = "pr.at" as const
 /** Who last made its PR a draft again or closed it (DEV-12700), as GitHub's timeline names them: its
  *  Needs-you row says who. Gone with any other move. */
 export const PR_BY = "pr.by" as const
+/** The PRs of its PR and PR_REF lists that have merged (DEV-12726): not read again, and Done once
+ *  every PR that closes it is among them. */
+export const PR_MERGED = "pr.merged" as const
 /** The commit it is about to push, written just before the push and gone with pr.head's write after
  *  it: a runner stopped between them knows that commit on origin as its own push. */
 export const PR_PUSH = "pr.push" as const
 /** Jacob's `a` on its draft PR (DEV-12700), its request's id, from before gh pr ready runs until gh
  *  has answered: a restarted runner finds it and runs it again. */
 export const PR_READY = "pr.ready" as const
+/** PRs that only refer to it (`part of ENG-482`, DEV-12726): linked and shown, never finishing it.
+ *  PR is those that close it: the runner's own first (the one PR_STATE describes), then any linked. */
+export const PR_REF = "pr.ref" as const
 /** The description's turn (its PR_TEXT) whose message has reached the worker: until then the
  *  message is only in the runner's memory, so a restarted runner gives the issue back (unstick). */
 export const PR_SENT = "pr.sent" as const
@@ -251,6 +264,10 @@ export const AUTHOR = "author" as const
 export const BY = "by" as const
 /** The issue an agent filed (`issue new`). */
 export const FILED = "filed" as const
+/** On a pull request linked to an issue (KINDS.pr, event linked, unlinked or merged; DEV-12726): how
+ *  (LINK: LINKS), and what named it (VIA: its Linear key, or its branch). */
+export const LINK = "link" as const
+export const VIA = "via" as const
 /** Which review this is through the issue's life (ROUND starts again after Jacob's changes). */
 export const NUMBER = "number" as const
 /** On a milestone's reply (KINDS.milestone, DEV-13974): its place among its project's milestones (ORDER),
@@ -337,6 +354,12 @@ export const LINEAR_ASKS = [
   "canceled",
   "done",
   "reassigned",
+] as const
+/** LINK's values (DEV-12726, src/pr-link.ts): the PR closes the issue (it is in its pr list), or only
+ *  refers to it (pr.ref). */
+export const LINKS = [
+  "close",
+  "ref",
 ] as const
 /** REVIEW_BY's values: the reviewer approved with Jacob's review off, his approval from before a fix
  *  stood, or no stage was on. */
@@ -439,6 +462,11 @@ export const MERGE_RETRY_LABELS = [
   MERGE_BY,
   MERGE_HEAD,
   MERGE_TURN,
+] as const
+/** The question whether a merged PR finishes it (DEV-12726): gone with his answer. */
+export const PR_ASK_LABELS = [
+  PR_ASK,
+  PR_ASK_AT,
 ] as const
 /** A pull request's opening while the worker writes its description (src/runner/pr.ts). */
 export const PR_OPENING = [

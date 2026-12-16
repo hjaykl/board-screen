@@ -75,6 +75,12 @@ it opens the yes/no in place of the thread: `? ENG-482 was canceled in Linear: c
 does it (cancels it, moves it to Done, or keeps its agent going), any other key leaves it as it is;
 either way the question goes ([linear.md](linear.md#the-look)).
 
+So is the question whether a merged PR finishes an issue (one Jacob didn't open, linked by its Linear
+key or branch, merging while the issue wasn't at `review=pr`, DEV-12726): `◇ PR #21 merged and closes
+ENG-482: Done? · enter`, which gets its full width. `enter` opens `? PR #21 merged and closes ENG-482:
+is DEV-31 Done?`: `y` moves it to Done (asking what a move to Done asks), any other key leaves it;
+either way the question goes ([review.md](review.md#prs-linked-by-their-linear-key-or-branch)).
+
 ## To-dos
 
 A to-do is something only Jacob can do ("ask Sam for the API key"), a task labelled `kind=todo`

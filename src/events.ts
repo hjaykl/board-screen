@@ -19,6 +19,7 @@ import {
   COMMITS,
   INTO,
   KINDS,
+  LINK,
   NUMBER,
   PR,
   PR_EVENT,
@@ -31,6 +32,7 @@ import {
   STANDS,
   TESTS_AT,
   TO,
+  VIA,
   WHY,
 } from "./labels"
 
@@ -106,7 +108,9 @@ const LINES: Record<string, (r: Reply, l: Record<string, string>) => Line> = {
   },
 
   /** event=opened, pr, url, commits: a pull request opened (DEV-12682).
-   *  event=ready|draft|closed|reopened, pr, url, by: one the poll saw move (DEV-12691). */
+   *  event=ready|draft|closed|reopened, pr, url, by: one the poll saw move (DEV-12691).
+   *  event=linked|unlinked|merged, pr, url, by, link, via: one linked by its Linear key or branch, and
+   *  what became of it (DEV-12726). */
   [KINDS.pr]: (r, l) => {
     const pr = `PR #${l[PR] ?? "?"}`
     const by = l[BY] ? ` by ${l[BY]}` : ""
@@ -115,6 +119,10 @@ const LINES: Record<string, (r: Reply, l: Record<string, string>) => Line> = {
     if (l[PR_EVENT] === "draft") return ev("●", `${pr} is a draft again${l[BY] ? ` (${l[BY]})` : ""}: yours`, "warn", fold)
     if (l[PR_EVENT] === "closed") return ev("✕", `${pr} closed without merging${by}`, "bad", fold)
     if (l[PR_EVENT] === "reopened") return ev("◇", `${pr} reopened${by}`, "info", fold)
+    // A PR linked by its Linear key or branch (DEV-12726).
+    if (l[PR_EVENT] === "linked") return ev("◇", `${pr}${by} is linked (${l[VIA] ?? "?"}${l[LINK] === "ref" ? ", without closing it" : ""})`, "info", fold)
+    if (l[PR_EVENT] === "unlinked") return ev("✕", `${pr} closed without merging: no longer linked`, "bad", fold)
+    if (l[PR_EVENT] === "merged") return ev("◇", `${pr} merged${by}: it only referred to this`, "info", fold)
     const n = Number(l[COMMITS]) || 0
     return ev("◇", `draft PR #${l[PR] ?? "?"} opened · ${n} commit${n === 1 ? "" : "s"}`, "handOff", fold)
   },

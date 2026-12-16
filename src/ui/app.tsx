@@ -50,6 +50,7 @@ import {
   needsYou,
   nextStatus,
   NO_MILESTONE,
+  prAskWhat,
   prDraft,
   type Project,
   projectOf,
@@ -404,20 +405,27 @@ export function App({
     setAsk({ text: q.question, yes: () => void actions.move(i, s, cwdFor(i), q.drop) })
     setMode("confirm")
   }
-  // enter on a question about Linear (DEV-13125): its yes/no, rather than the thread (a key further).
-  // A yes to Done may ask what a move to Done asks first.
-  const answerLinear = (i: Issue) => {
-    if (!i.linearAsk) return
+  // A yes/no question on a Needs-you row, answered by enter on it rather than opening the thread (a key
+  // further). A yes to Done may ask what a move to Done asks first; `answer` takes that one's drop.
+  const askYesNo = (text: string, answer: (yes: boolean, drop?: string[]) => Promise<Outcome | { question: string; drop: string[] }>) => {
     const said = (r: Outcome | { question: string; drop: string[] }) => {
       if ("question" in r) {
-        setAsk({ text: r.question, yes: () => void actions.answerLinear(i, true, cwdFor(i), r.drop).then(said) })
+        setAsk({ text: r.question, yes: () => void answer(true, r.drop).then(said) })
         return setMode("confirm")
       }
       setNote("refused" in r ? { text: r.refused, bad: true } : { text: r.text })
     }
     field.current?.blur()
-    setAsk({ text: linearQuestion(i.linearAsk.kind, store.labelOf(i.id, LINEAR) ?? "its Linear issue", i.key), yes: () => void actions.answerLinear(i, true, cwdFor(i)).then(said), no: () => void actions.answerLinear(i, false, cwdFor(i)).then(said) })
+    setAsk({ text, yes: () => void answer(true).then(said), no: () => void answer(false).then(said) })
     setMode("confirm")
+  }
+  // A question about Linear (DEV-13125).
+  const answerLinear = (i: Issue) => {
+    if (i.linearAsk) askYesNo(linearQuestion(i.linearAsk.kind, store.labelOf(i.id, LINEAR) ?? "its Linear issue", i.key), (yes, drop) => actions.answerLinear(i, yes, cwdFor(i), drop))
+  }
+  // Whether a merged PR he didn't open finishes it (DEV-12726).
+  const answerMerged = (i: Issue) => {
+    if (i.prAsk) askYesNo(`${prAskWhat(i.prAsk).replace(/: Done\?$/, "")}: is ${i.key} Done?`, (yes, drop) => actions.answerMerged(i, yes, cwdFor(i), drop))
   }
   const repoName = (i: Issue) => store.labelOf(i.id, REPO) ?? repoOf(i, byId) // a sub-issue's, its parent's
   const cwdFor = (i: Issue) => repoCwd(config, repoName(i))
@@ -794,6 +802,7 @@ export function App({
     homeLast: () => home.moveTo(() => home.rows - 1),
     homeOpen: () => {
       if (home.row < needs.length && needs[home.row]!.kind === "linear") answerLinear(needs[home.row]!.issue)
+      else if (home.row < needs.length && needs[home.row]!.kind === "merged") answerMerged(needs[home.row]!.issue)
       else if (home.row < needs.length) go({ kind: "thread", id: needs[home.row]!.issue.id })
       else if (home.row < needs.length + waited.length) go({ kind: "thread", id: waited[home.row - needs.length]!.issues[0]!.id })
       else if (homeTodo) {

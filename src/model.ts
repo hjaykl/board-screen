@@ -27,6 +27,7 @@ import {
   KINDS,
   LEFTOVER,
   LEFTOVER_AT,
+  LINEAR,
   LINEAR_ASK,
   LINEAR_ASK_AT,
   LINEAR_ASKS,
@@ -35,6 +36,8 @@ import {
   ORDER,
   PARENT,
   PR,
+  PR_ASK,
+  PR_ASK_AT,
   PR_AT,
   PR_BY,
   PR_STATE,
@@ -90,6 +93,7 @@ export type Issue = {
   reviewDue: string | null // its reviewer waits for one of its project's agents to finish, since when (label review.due, DEV-13287): only while In Review with review=agent
   merging: boolean // approved, and the runner is landing it (label merge)
   pr: { number: number; state: string | null; at: string | null; by: string | null; count: number } | null // its pull request, with pull requests on (labels pr, pr.state, pr.at, pr.by: DEV-12682, DEV-12691, DEV-12700); count: how many it has (pr=14,17)
+  prAsk: { number: number; linear: string | null; at: string } | null // asks him whether it's Done: the PR whose merge left none that close it open, while it wasn't its PR's (labels pr.ask, pr.ask.at, linear: DEV-12726)
   approved: string | null // when Jacob approved it, while that stands (labels approved, approved.at; src/approval.ts)
   stuck: Stuck | null // its agent stopped making progress, and why (labels stuck, stuck.at, stuck.msg; src/stuck.ts)
   turnAt: string | null // when its agent's open turn started (label turn.at)
@@ -165,6 +169,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     reviewDue: (status === "review" && l[REVIEW] === "agent" && l[REVIEW_DUE]) || null,
     merging: !!l[MERGE],
     pr: prOf(l),
+    prAsk: Number.parseInt(l[PR_ASK] ?? "", 10) > 0 ? { number: Number.parseInt(l[PR_ASK]!, 10), linear: l[LINEAR] ?? null, at: l[PR_ASK_AT] ?? m.createdAt } : null,
     approved: l[APPROVED] ? (l[APPROVED_AT] ?? m.createdAt) : null,
     stuck: asKind(l[STUCK] ?? null) ? { kind: asKind(l[STUCK]!)!, at: l[STUCK_AT] ?? m.createdAt, msg: l[STUCK_MSG] ?? null } : null,
     turnAt: l[TURN] ?? null,
@@ -238,6 +243,7 @@ export type NeedsYou = {
     | "answer"
     | "leftover"
     | "linear"
+    | "merged"
     | "pr"
     | "question"
     | "reply"
@@ -263,12 +269,15 @@ function prOf(l: Record<string, string>): Issue["pr"] {
   if (!numbers.length) return null
   return { number: numbers[0]!, state: l[PR_STATE] ?? null, at: l[PR_AT] ?? null, by: l[PR_BY] ?? null, count: numbers.length }
 }
+/** What the row asking whether a merged PR finishes the issue says (DEV-12726). */
+export const prAskWhat = (ask: NonNullable<Issue["prAsk"]>) => `PR #${ask.number} merged and closes ${ask.linear ?? "it"}: Done?`
 
 /** What a Linear question's row says (DEV-13125). */
 export const LINEAR_ASK_WHAT: Record<LinearAsk, string> = { canceled: "canceled in Linear", done: "done in Linear", reassigned: "reassigned in Linear" }
 
 /** What waits for Jacob: an agent stopped at a question in its tab, a question about a change in
- *  Linear (DEV-13125: in any open column, Backlog included, since Backlog is where imports wait), a
+ *  Linear (DEV-13125: in any open column, Backlog included, since Backlog is where imports wait), or
+ *  whether a merged PR he didn't open finishes it (DEV-12726, the same columns), a
  *  stuck agent (the runner's label, src/stuck.ts), an agent's turn that ended, or a review (not while
  *  a reviewer agent has it, nor its pull request while that's the team's: a draft, or one closed
  *  without merging, is his, DEV-12691).
@@ -285,6 +294,8 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
     // Not while its agent is at it: he may have asked it to sort that out.
     else if ((i.status === "done" || i.status === "canceled") && i.leftover && !i.turnAt) out.push({ issue: i, kind: "leftover", since: i.leftover.at })
     else if (i.linearAsk && i.status !== "done" && i.status !== "canceled") out.push({ issue: i, kind: "linear", since: i.linearAsk.at, msg: LINEAR_ASK_WHAT[i.linearAsk.kind] })
+    // A PR he didn't open merged and closes it (DEV-12726): whether that's Done is his, in any open column.
+    else if (i.prAsk && i.status !== "done" && i.status !== "canceled") out.push({ issue: i, kind: "merged", since: i.prAsk.at, msg: prAskWhat(i.prAsk) })
     else if (i.status === "done" || i.status === "canceled" || i.status === "backlog" || i.merging) continue
     else if (i.stuck) out.push({ issue: i, kind: "stuck", since: i.stuck.at })
     // Its pull request has it: his while it's a draft or closed unmerged (DEV-12691), else the team's.

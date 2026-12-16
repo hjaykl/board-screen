@@ -46,8 +46,9 @@ export function prChange(id: string, had: string | null, pr: Pr): PrChange | nul
   if (had === to || had === "merged") return null
   const key = (move: PrMove, unique: string | null) => `pr:${id}:${pr.number}:${move}${unique ? `:${unique}` : ""}`
   const known = (PR_STATES as readonly string[]).includes(had ?? "")
-  // With no state the board knows (a PR linked some other way, DEV-12726), an open one is only
-  // written down; merged or closed still are what they are: Done, or his.
+  // With no state the board knows (a label written by hand, or garbled), an open one is only written
+  // down; merged or closed still are what they are: Done, or his. A PR linked by its Linear key or
+  // branch never comes here: it has no pr.state, and src/runner/pr-links.ts follows it (DEV-12726).
   if (!known && to !== "merged" && to !== "closed") return { to, move: null, by: null, at: null, key: key(to, null) }
   if (to === "merged") return { to, move: "merged", by: pr.mergedBy, at: null, key: key("merged", null) }
   const move: PrMove = to === "closed" ? "closed" : had === "closed" ? "reopened" : to

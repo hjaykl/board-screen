@@ -103,6 +103,7 @@ import {
   MILESTONE,
   ORDER,
   PARENT,
+  PR_ASK_LABELS,
   PROJECT,
   REPO,
   RESUME,
@@ -588,6 +589,30 @@ export class Actions {
     } else if (yes) did = `${issue.key} carries on`
     try {
       await this.store.label(issue.id, {}, [...LINEAR_ASK_LABELS])
+    } catch (err) {
+      return { refused: `${did}, but the question stays: ${whyOf(err)}` }
+    }
+    return { text: did }
+  }
+
+  /** Jacob's answer to whether a merged PR finishes the issue (DEV-12726, `pr.ask`, enter on its row in
+   *  Needs you): yes moves it to Done (a move like any other: what stands before it is refused or
+   *  asked first, and `drop` answers that), no leaves it where it is; either way the question goes,
+   *  and isn't asked again (it comes from that PR's merge, which is seen once). A yes the board
+   *  doesn't take leaves the question. `repo`: the issue's repo folder. */
+  async answerMerged(issue: Issue, yes: boolean, repo: string, drop?: string[]): Promise<Outcome | { question: string; drop: string[] }> {
+    if (!issue.prAsk) return { refused: `${issue.key} has no question about a merged PR` }
+    let did = `${issue.key} stays as it is`
+    if (yes) {
+      if (!drop) {
+        const q = await this.beforeMove(issue, "done", repo)
+        if (q) return q
+      }
+      if (!(await this.move(issue, "done", repo, drop ?? []))) return { refused: `${issue.key} isn't Done: the question stays` } // the watcher said why
+      did = `${issue.key} is Done`
+    }
+    try {
+      await this.store.label(issue.id, {}, [...PR_ASK_LABELS])
     } catch (err) {
       return { refused: `${did}, but the question stays: ${whyOf(err)}` }
     }

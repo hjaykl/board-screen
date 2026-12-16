@@ -271,9 +271,9 @@ export class Ctx {
   ghHosts = new Map<string, { found: string | null; again: number }>()
   ghAgain = new Map<string, number>() // hosts gh couldn't reach: when to ask again
   ghChecking = new Set<string>() // folders and hosts being looked at now
-  // The PR poll (src/runner/pr-poll.ts, DEV-12691), by repo folder: the read under way, when the next
-  // is due, until when it reads every 15 s (after a push or a new PR), and why the last read failed,
-  // said once until one works. And the last read of each PR (<folder>#<n>), to see what changed:
+  // The PR poll (src/runner/pr-poll.ts, DEV-12691), by repo folder: the read (and look for PRs to
+  // link) under way, when the next is due, until when it reads every 15 s (after a push or a new PR),
+  // and why the last read failed, said once until one works. And the last read of each PR (<folder>#<n>), to see what changed:
   // what it must not redo is on the board (pr.state, keyed events), so a restart only reads again.
   prPolls = new Map<string, Promise<void>>()
   prNext = new Map<string, number>()
@@ -283,6 +283,11 @@ export class Ctx {
   // Draft PRs being marked ready (src/runner/pr-ready.ts, DEV-12700), by issue: gh pr ready under way.
   // What it must not lose is on the board (pr.ready), so a restart does it again.
   prReadies = new Map<string, Promise<void>>()
+  // Looking for PRs to link (src/runner/pr-links.ts, DEV-12726), in the poll's job, by repo folder:
+  // when the next look is due, and the time the last one read merged PRs back to (a restart looks a
+  // day back: what it must not redo is on the board, the links and their keyed events).
+  prFindNext = new Map<string, number>()
+  prSince = new Map<string, string>()
 
   constructor(
     readonly store: Store,

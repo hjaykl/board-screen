@@ -15,6 +15,8 @@ import {
   type Private,
   privateRule,
 } from "./leak"
+import { andList } from "./model"
+import type { Link } from "./pr-link"
 import type { PrMove } from "./pr-state"
 import {
   EDIT_FILES,
@@ -28,12 +30,14 @@ import {
   INTO,
   KIND,
   KINDS,
+  LINK,
   PR,
   PR_EVENT,
   PR_URL,
   PUSHED,
   STANDS,
   TESTS_AT,
+  VIA,
 } from "./labels"
 
 /** Who let it land: Jacob (`a`), the reviewer (his review off), or no one (every stage off). Jacob's
@@ -284,6 +288,30 @@ export function prReadyFailedText(number: number, why: string): string {
   return `**Couldn't mark PR #${number} ready for review**: ${why}\n\nIt's still a draft, and yours: \`a\` tries again, or mark it ready on GitHub.`
 }
 
+/** A PR linked to an issue by its Linear key or branch (DEV-12726), what became of it after, as the
+ *  thread says it: linked (its line `◇ PR #21 by sam is linked (ENG-482)`), unlinked (closed without
+ *  merging: it drops out), or merged while it only referred to the issue. Its labels: kind=pr, event,
+ *  pr, url, by (its author, or who merged it), link (close or ref), via (what named it). */
+export function prLinkLabels(event: "linked" | "merged" | "unlinked", o: { number: number; url: string; by: string | null; how: Link; via: string }): Record<string, string> {
+  return {
+    [AUTHOR]: "runner",
+    ...(o.by ? { [BY]: o.by } : {}),
+    [KIND]: KINDS.pr,
+    [LINK]: o.how,
+    [PR]: String(o.number),
+    [PR_EVENT]: event,
+    [PR_URL]: o.url,
+    [VIA]: o.via,
+  }
+}
+export function prLinkText(event: "linked" | "merged" | "unlinked", o: { number: number; url: string; by: string | null; how: Link; via: string; title: string; moves: boolean }): string {
+  const pr = `PR #${o.number}`
+  if (event === "unlinked") return `**${pr} was closed without merging**: ${o.url}\n\nIt no longer counts towards this issue.`
+  if (event === "merged") return `**${pr} was merged${o.by ? ` by ${o.by}` : ""}**: ${o.url}\n\nIt only referred to this issue, so nothing moves.`
+  const what = o.how === "close" ? `it closes this issue: once every PR that closes it has merged, ${o.moves ? "it's Done" : "you're asked whether it's Done"}` : "it only refers to this issue: it never finishes it"
+  return `**${pr}${o.by ? ` by ${o.by}` : ""} is linked to this issue** by ${o.via}: ${o.url}\n\n"${o.title}": ${what}. Nothing else moves.`
+}
+
 /** What the thread says when the poll sees a PR move on GitHub (DEV-12691): marked ready, a draft
  *  again, closed without merging, reopened. `by`: who, when GitHub says. Its line comes from the labels
  *  (src/events.ts); this, folded under it, has the address and what it means for the issue. */
@@ -296,11 +324,23 @@ export function prMovedText(move: Exclude<PrMove, "merged">, o: { number: number
   return `**${pr} was reopened${by}**: ${o.url}\n\n${o.draft ? "It's a draft, so it's yours: mark it ready for review when it is." : "It's ready for review, so it's the team's."}`
 }
 
+/** What a closing PR's merge does to its issue (DEV-12726): Done, waits for the other PRs that close
+ *  it (Linear's rule: Done when the last merges), or asks Jacob (a PR merged while the issue wasn't its
+ *  PR's). */
+export type MergedThen = { done: true } | { waits: number[] } | { ask: true }
+
 /** A PR merged on GitHub (DEV-12691): the event (KINDS.merged, with the PR's number) and its labels,
- *  into, by (who merged it) and pr, as a landing's are. */
-export function prMergedText(o: { number: number; url: string; by: string | null; into: string; commits: number | null }): string {
+ *  into, by (who merged it) and pr, as a landing's are. `then`: what it does to the issue. */
+export function prMergedText(o: { number: number; url: string; by: string | null; into: string; commits: number | null; then?: MergedThen }): string {
   const n = o.commits === null ? "" : ` (${o.commits} commit${o.commits === 1 ? "" : "s"})`
-  return `**PR #${o.number} was merged${o.by ? ` by ${o.by}` : ""} into ${o.into}**${n}: ${o.url}\n\nDone: its task completes, and its tab and worktree are cleared up.`
+  const then = o.then ?? { done: true }
+  const next =
+    "waits" in then
+      ? `It waits for ${andList(then.waits.map((w) => `PR #${w}`))}, which close${then.waits.length === 1 ? "s" : ""} it too: it's Done when the last of them merges.`
+      : "ask" in then
+        ? "No other PR that closes it is open, but it wasn't with its pull request, so whether it's Done is yours: enter on its row in Needs you."
+        : "Done: its task completes, and its tab and worktree are cleared up."
+  return `**PR #${o.number} was merged${o.by ? ` by ${o.by}` : ""} into ${o.into}**${n}: ${o.url}\n\n${next}`
 }
 export function prMergedLabels(o: { number: number; url: string; by: string | null; into: string; commits: number | null }): Record<string, string> {
   return {

@@ -20,7 +20,7 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 
 - `j k` move
 - `gg G` first, last row
-- `enter` open the issue or project (on a to-do, the issue it waits for or came from; on a question about Linear, its yes/no)
+- `enter` open the issue or project (on a to-do, the issue it waits for or came from; on a question about Linear or a merged PR, its yes/no)
 - `c` new issue
 - `x` on a to-do: finish it, with a note if you like (an issue waiting on it is told)
 - `T` all your to-dos, or only the first 5

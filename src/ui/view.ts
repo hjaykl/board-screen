@@ -22,7 +22,6 @@ export type Mode =
   | "insert"
   | "slash"
   | "stopped"
-  | "todo"
 
 // A line under a thread's header: the issue it is a sub-issue of (parent), one of its own sub-issues
 // (sub), an issue it waits on (blocked by), or one that waits on it (blocks).

@@ -14,6 +14,7 @@ import { newIssue } from "./new"
 import type { Given } from "./overlay"
 import { pick } from "./pick"
 import { search } from "./search"
+import { todo } from "./todo"
 
 /** In name order. */
 export const OVERLAYS = [
@@ -26,6 +27,7 @@ export const OVERLAYS = [
   newIssue,
   pick,
   search,
+  todo,
 ] as const
 
 type Each = (typeof OVERLAYS)[number]

@@ -117,11 +117,7 @@ import {
   overlayActions,
   overlayOf,
 } from "./overlays/list"
-import {
-  NEW_ISSUE,
-} from "./overlays/new"
 import type { Given } from "./overlays/overlay"
-import { NewTodo } from "./overlays/todo"
 import {
   type Action,
   hintLine,
@@ -847,7 +843,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
       setMode("normal")
     },
     // the overlays
-    closeTodo: () => setMode("normal"),
     helpDown: () => helpScroll.current?.scrollBy(1),
     helpUp: () => helpScroll.current?.scrollBy(-1),
     helpPageDown: () => helpScroll.current?.scrollBy(0.5, "viewport"),
@@ -896,7 +891,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   useEffect(() => {
     if (mode === "insert") (field.current?.focus(), msg.sync())
     overlay?.focus?.(given)
-    if (mode === "todo") todos.newField.current?.focus()
   }, [mode])
 
   // ---- drawing
@@ -975,7 +969,7 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
   // stays whole while they change it.
   const overlayH = (overlay?.boardLines?.(given) ?? 0)
   // What c, A and B open takes lines from Home's list, so the row they act on stays in sight.
-  const homeOverlayH = mode === "todo" ? NEW_ISSUE : (overlay?.homeLines?.(given) ?? 0)
+  const homeOverlayH = (overlay?.homeLines?.(given) ?? 0)
   const bodyH = height - 1 - footerH - (head ? projectHeadLines(headRows) : 0) - (row ? 1 : 0) - overlayH
   // An issue's milestone as its thread's header shows it (DEV-13974): its name, or its slug marked
   // unknown when its project doesn't define it; a sub-issue's comes from its parent.
@@ -1062,9 +1056,6 @@ export function App({ store, watcher, actions, config, history, clipboard, openU
           {row}
           {body}
         </box>
-        {mode === "todo" ? (
-          <NewTodo field={todos.newField} team={todos.place().team.key} project={todos.place().project} from={todos.place().from?.key ?? null} onSubmit={() => void todos.create()} />
-        ) : null}
         {overlay?.draw(given)}
         {footer}
       </box>

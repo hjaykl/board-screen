@@ -7,6 +7,9 @@
 //   wait-<id>.json   a run waiting for one: { pid, label }; its name sorts landings first, then by
 //                    when it started waiting, so the runner's landing goes ahead of agents' runs
 //   .lock            held for a moment by whoever reads or changes the others (its pid)
+//   landing-<id>.json a landing's tests that queue themselves (src/land.ts, DEV-14324): their
+//                    bin/test-slot's { pid, held }, held null while it waits, then when it took the
+//                    slot, so the landing's timeout doesn't count the wait. The landing removes it.
 // A holder or waiter whose process is gone is dropped by the next one to look, so a run killed
 // with its slot never holds it for ever. bin/test-slot (src/test-slot-main.ts) is the command; the
 // runner's landing takes a slot in-process (src/land.ts), or, when its tests queue themselves, has
@@ -18,13 +21,17 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
   writeSync,
 } from "node:fs"
 import { availableParallelism } from "node:os"
-import { join } from "node:path"
+import {
+  dirname,
+  join,
+} from "node:path"
 
 export type Holder = { pid: number; label: string; since: number }
 
@@ -182,4 +189,26 @@ export async function take(o: {
     release(o.dir, id)
     throw err
   }
+}
+
+let marks = 0
+/** Where a landing's tests that queue themselves say how their wait goes (landingSince). */
+export const landingMark = (dir: string) => join(dir, `landing-${process.pid}-${Date.now()}-${marks++}.json`)
+
+/** bin/test-slot's side of a landing's mark: waiting (`held` null), or holding since `held`. */
+export function markLanding(path: string, held: number | null, pid = process.pid) {
+  mkdirSync(dirname(path), { recursive: true })
+  const tmp = `${path}.${pid}.tmp`
+  writeFileSync(tmp, JSON.stringify({ pid, held }))
+  renameSync(tmp, path)
+}
+
+/** When the landing's tests took their slot, "waiting" while their bin/test-slot still waits for
+ *  one, null when nothing has said (no bin/test-slot ran: a replay from the cache) or the one that
+ *  waited is gone. */
+export function landingSince(path: string, isAlive: (pid: number) => boolean = alive): number | "waiting" | null {
+  const m = read<{ pid: number; held: number | null }>(path)
+  if (!m) return null
+  if (typeof m.held === "number") return m.held
+  return isAlive(m.pid) ? "waiting" : null
 }

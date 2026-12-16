@@ -11,6 +11,7 @@ import {
 import {
   existsSync,
   readFileSync,
+  rmSync,
 } from "node:fs"
 import {
   dirname,
@@ -24,7 +25,11 @@ import {
   repoKey,
 } from "./evidence"
 import { withoutBoard } from "./hooks"
-import { take } from "./slots"
+import {
+  landingMark,
+  landingSince,
+  take,
+} from "./slots"
 import {
   type Leak,
   leakList,
@@ -93,8 +98,9 @@ type Run = { code: number; out: string; overflow?: boolean }
  *  then, so the tests don't run on uncounted. Git is left to finish whatever the runner does: one
  *  stopped partway (a rebase, a fast-forward of main's checkout) leaves the landing stuck for a person
  *  to repair, where one that finishes leaves the next landing to carry on (DEV-13679 review 1). */
-function run(cmd: string, args: string[], cwd: string, o: { timeout?: number; env?: NodeJS.ProcessEnv; stopOnExit?: boolean } = {}): Promise<Run> {
+function run(cmd: string, args: string[], cwd: string, o: { timeout?: number; env?: NodeJS.ProcessEnv; stopOnExit?: boolean; since?: () => number | "waiting" | null } = {}): Promise<Run> {
   const timeout = o.timeout ?? 60000
+  const start = Date.now()
   return new Promise((resolve) => {
     // spawn, not execFile: Bun's execFile doesn't start a group of its own for `detached`.
     const child = spawn(cmd, args, { cwd, env: o.env ?? withoutBoard(process.env), detached: true, stdio: ["ignore", "pipe", "pipe"] })
@@ -131,12 +137,19 @@ function run(cmd: string, args: string[], cwd: string, o: { timeout?: number; en
       if (late) return finish({ code: code ? code : 1, out: `${text}\n(stopped after ${Math.round(timeout / 1000)}s)`.trim() })
       finish({ code: code ?? 1, out: text || (code === 0 ? "" : `Command failed: ${[cmd, ...args].join(" ")}`) })
     })
-    const timer = setTimeout(() => {
+    // `since` (a landing's tests that queue themselves, DEV-14324 review 1): the timeout counts from
+    // when their bin/test-slot took its slot, not while it waits for one.
+    const check = () => {
+      const since = o.since?.() ?? null
+      if (since === "waiting") return void (timer = setTimeout(check, 500))
+      const left = Math.max(start, since ?? start) + timeout - Date.now()
+      if (left > 0) return void (timer = setTimeout(check, left))
       late = true
       child.stdout.destroy()
       child.stderr.destroy()
       stopGroup(group)
-    }, timeout)
+    }
+    let timer = setTimeout(check, timeout)
   })
 }
 /** The process groups of the tests running now, stopped if the runner exits while they run. */
@@ -399,10 +412,35 @@ async function checkedOut(repo: string, branch: string): Promise<string | null> 
   return null
 }
 
+/** A shell script's commands: split where an unquoted `;`, `&`, `|` or line break ends one, so
+ *  `bin/test-slot sh -c 'a && b'` is one command and `bin/test-slot a; b` two (b outside the slot). */
+export function commands(script: string): string[] {
+  const out: string[] = []
+  let cur = ""
+  let quote: string | null = null
+  for (let i = 0; i < script.length; i++) {
+    const ch = script[i]!
+    if (ch === "\\" && quote !== "'") {
+      cur += ch + (script[++i] ?? "") // escaped, outside quotes or in double ones
+    } else if (quote) {
+      if (ch === quote) quote = null
+      cur += ch
+    } else if (ch === "'" || ch === '"') {
+      quote = ch
+      cur += ch
+    } else if (";&|\n".includes(ch)) {
+      out.push(cur)
+      cur = ""
+    } else cur += ch
+  }
+  out.push(cur)
+  return out.map((c) => c.trim()).filter(Boolean)
+}
+
 /** Whether a test command waits for a test slot itself, so a landing needn't take one for it
  *  (DEV-14324): package.json's script that it runs (`npm test`, `npm run <name>`, `bun run <name>`,
- *  after testCommand's install) starts with bin/test-slot, or is commands that each do or name a
- *  script that does. Board-screen's `test` is `bin/cached test:run`, and `test:run` is `bin/test-slot
+ *  after testCommand's install) is commands (commands()) that each start with bin/test-slot or
+ *  name a script that does. Board-screen's `test` is `bin/cached test:run`, and `test:run` is `bin/test-slot
  *  …`. Anything else (another repo's tests, a command typed in a label) doesn't: the landing takes a
  *  slot for it. */
 export function queuesItself(dir: string, command: string): boolean {
@@ -418,10 +456,9 @@ export function queuesItself(dir: string, command: string): boolean {
   const queues = (name: string): boolean => {
     const script = Object.hasOwn(scripts, name) ? scripts[name] : undefined
     if (typeof script !== "string" || seen.has(name)) return false // not a script, or one that names itself
-    if (/^(?:\S*\/)?test-slot(?:\s|$)/.test(script.trim())) return true // all of it runs in its slot
     seen.add(name)
-    const parts = script.split(/&&|\|\||[;|&]/).map((p) => p.trim()).filter(Boolean)
-    const all = parts.length > 0 && parts.every((p) => p.split(/\s+/).some(queues))
+    const parts = commands(script)
+    const all = parts.length > 0 && parts.every((p) => /^(?:\S*\/)?test-slot(?:\s|$)/.test(p) || p.split(/\s+/).some(queues))
     seen.delete(name)
     return all
   }
@@ -441,20 +478,27 @@ async function runTests(dir: string, branch: string, onto: string, o: { test?: s
   const env = withoutBoard({ ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, CI: "1" })
   delete env.TEST_SLOT_HELD
   delete env.TEST_SLOT_LANDING
+  delete env.TEST_SLOT_MARK
   delete env.TEST_SLOTS
   let release = () => {}
+  let since: (() => number | "waiting" | null) | undefined
   if (o.slots && queuesItself(dir, test)) {
     // TEST_SLOT_LANDING, TEST_SLOTS: bin/test-slot waits in this queue of this many slots, as the
     // landing, ahead of anyone waiting. Board-screen's tests are cached (bin/cached, DEV-14204): on
     // code that already passed, a landing where main hasn't moved, they replay that pass, and turbo
-    // looks before bin/test-slot runs, so a replay waits for no slot (DEV-14324).
-    Object.assign(env, { TEST_SLOT_LANDING: o.slots.dir, TEST_SLOTS: String(o.slots.n) })
+    // looks before bin/test-slot runs, so a replay waits for no slot (DEV-14324). TEST_SLOT_MARK:
+    // where it says it waits, then when it took the slot, so the wait isn't counted against the
+    // tests' timeout, as the landing's own wait isn't (review 1).
+    const mark = landingMark(o.slots.dir)
+    Object.assign(env, { TEST_SLOT_LANDING: o.slots.dir, TEST_SLOTS: String(o.slots.n), TEST_SLOT_MARK: mark })
+    since = () => landingSince(mark)
+    release = () => rmSync(mark, { force: true })
   } else if (o.slots) {
     // TEST_SLOT_HELD: a bin/test-slot somewhere in the tests runs in this slot, not waiting for a second.
     env.TEST_SLOT_HELD = "1"
     release = await take({ ...o.slots, label: "landing", first: true, poll: 200 })
   }
-  const r = await run("sh", ["-c", test], dir, { timeout: o.testTimeout ?? 15 * 60000, env, stopOnExit: true }).finally(release)
+  const r = await run("sh", ["-c", test], dir, { timeout: o.testTimeout ?? 15 * 60000, env, stopOnExit: true, since }).finally(release)
   if (r.code !== 0) throw new LandError("tests", `the tests failed on ${branch} rebased onto ${onto} (\`${test}\`)`, r.out, onto)
   return test
 }

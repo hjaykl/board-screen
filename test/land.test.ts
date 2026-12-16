@@ -22,6 +22,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  commands,
   land,
   LandError,
   leakCheck,
@@ -350,7 +351,11 @@ test("a test command queues itself when the script it runs starts with bin/test-
   expect(queuesItself(d, "npm test")).toBe(true)
   scripts({ test: "bun test" }) // another repo's tests
   expect(queuesItself(d, "npm test")).toBe(false)
-  scripts({ test: "bin/test-slot bun test; bun run e2e" }) // all of it after bin/test-slot is its command
+  scripts({ test: "bin/test-slot bun test; bun run e2e" }) // the shell runs e2e after bin/test-slot, outside its slot
+  expect(queuesItself(d, "npm test")).toBe(false)
+  scripts({ test: "bin/test-slot bun test && bun run e2e" })
+  expect(queuesItself(d, "npm test")).toBe(false)
+  scripts({ test: "bin/test-slot sh -c \"bun test && bun run e2e\"" }) // all of it inside
   expect(queuesItself(d, "npm test")).toBe(true)
   scripts({ test: "npm run unit && bun run e2e", unit: "bin/test-slot bun test" }) // e2e runs outside a slot
   expect(queuesItself(d, "npm test")).toBe(false)
@@ -361,6 +366,13 @@ test("a test command queues itself when the script it runs starts with bin/test-
   expect(queuesItself(d, "npm run loop")).toBe(false)
   scripts({ test: "echo toString constructor" })
   expect(queuesItself(d, "npm test")).toBe(false)
+})
+
+test("a script's commands end at an unquoted ;, &, | or line break (DEV-14324)", () => {
+  expect(commands("bin/test-slot --evidence sh -c 'bun test && bun test test/frames'")).toEqual(["bin/test-slot --evidence sh -c 'bun test && bun test test/frames'"])
+  expect(commands("a; b && c || d | e & f\ng")).toEqual(["a", "b", "c", "d", "e", "f", "g"])
+  expect(commands('t "x; \\" y" z\\; w; v')).toEqual(['t "x; \\" y" z\\; w', "v"])
+  expect(commands("t 'a\\'; b")).toEqual(["t 'a\\'", "b"])
 })
 
 const testSlot = join(import.meta.dir, "..", "bin", "test-slot")
@@ -398,6 +410,27 @@ test("tests that queue themselves and really run wait in bin/test-slot as the la
   release(dir, agent)
   expect(await p).toMatchObject({ commits: 2 })
   expect(tryTake(dir, waiter, 1).taken).toBe(true) // and gave it back
+})
+
+test("the wait of tests that queue themselves doesn't count against their timeout (DEV-14324 review 1)", async () => {
+  const dir = join(tmp, `slots-${n}`)
+  const agent = enter(dir, "issue-12333", false)
+  expect(tryTake(dir, agent, 1).taken).toBe(true)
+  scriptsOnBranch({ test: `${testSlot} sh -c 'sleep 1'` })
+  const p = land({ root, repo, branch: "issue-1", push: false, slots: { dir, n: 1 }, test: "npm test", testTimeout: 2000 })
+  while (!readdirSync(dir).some((f) => f.startsWith("wait-0-"))) await Bun.sleep(10)
+  await Bun.sleep(3000) // waits past the timeout
+  release(dir, agent)
+  expect(await p).toMatchObject({ commits: 2 })
+  expect(readdirSync(dir).filter((f) => f.startsWith("landing-"))).toEqual([]) // its mark is cleared up
+})
+
+test("once tests that queue themselves hold their slot, their timeout counts: tests that run past it fail (DEV-14324 review 1)", async () => {
+  const dir = join(tmp, `slots-${n}`)
+  scriptsOnBranch({ test: `${testSlot} sh -c 'sleep 20'` })
+  const err = await land({ root, repo, branch: "issue-1", push: false, slots: { dir, n: 1 }, test: "npm test", testTimeout: 1500 }).catch((e) => e)
+  expect(err).toMatchObject({ step: "tests" })
+  expect(err.output).toContain("stopped after 2s")
 })
 
 test("a missing branch is refused; one with nothing new is already landed, untouched", async () => {

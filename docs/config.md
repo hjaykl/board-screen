@@ -128,11 +128,13 @@ run inside a slot (`TEST_SLOT_HELD` is set for it) doesn't wait for a second one
 
 A run replayed from the test cache (DEV-14204, [architecture.md](architecture.md#tests)) takes no slot:
 turbo looks first, and only a miss runs `bin/test-slot`. That goes for a landing too (DEV-14324): when
-its test command queues itself (package.json's script that it runs starts with `bin/test-slot`, or is
-commands that each name a script that does, as board-screen's `npm test` does through `bin/cached
-test:run`), the landing takes no slot of its own. It runs the tests with `TEST_SLOT_LANDING` (the
-slots' folder) and `TEST_SLOTS` (how many) set, and `bin/test-slot`, on a miss, waits in that queue as
-`landing`, ahead of everyone waiting. Any other command (another repo's tests, a `test` label typed by
+its test command queues itself (package.json's script that it runs is commands that each start with
+`bin/test-slot` or name a script that does, as board-screen's `npm test` does through `bin/cached
+test:run`; `bin/test-slot a; b` doesn't, since `b` runs outside the slot), the landing takes no slot of
+its own. It runs the tests with `TEST_SLOT_LANDING` (the slots' folder) and `TEST_SLOTS` (how many)
+set, and `bin/test-slot`, on a miss, waits in that queue as `landing`, ahead of everyone waiting. It
+says in `TEST_SLOT_MARK` that it waits, then when it took the slot, so the landing's test timeout
+counts from then, as it does when the landing waits itself. Any other command (another repo's tests, a `test` label typed by
 hand) gets a slot from the landing before it starts, `TEST_SLOT_HELD` set.
 
 `bin/test-slot --evidence <command…>` says the command is the project's tests: a pass is recorded in

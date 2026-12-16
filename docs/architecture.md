@@ -426,7 +426,7 @@ runner.trial-error.json   why a new version on trial crashed, for the old one to
 runner.update.json        its move to a new version: trying, passed, or failed and why (Needs you)
 runner/setup-<a|b>.log    that checkout's setup
 start.log                 what `issue runner start --wait` said, started by Rex's config or a closed tab
-test-slots/               the machine's test slots: held-*.json and wait-*.json, by every checkout's bin/test-slot and the landing (src/slots.ts)
+test-slots/               the machine's test slots: held-*.json and wait-*.json, by every checkout's bin/test-slot and the landing, and landing-*.json, a landing's tests saying when they took theirs (src/slots.ts)
 worktrees/<repo>/<branch>.log   a worktree's setup output (.unfinished beside it while it runs)
 ```
 

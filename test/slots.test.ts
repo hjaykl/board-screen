@@ -21,6 +21,9 @@ import { readSlots } from "../src/config"
 import {
   defaultSlots,
   enter,
+  landingMark,
+  landingSince,
+  markLanding,
   release,
   take,
   tryTake,
@@ -61,6 +64,18 @@ test("a holder whose process is gone has its slot taken, and a dead waiter is no
   const me = enter(dir, "issue-4", false, { pid: 1004, alive })
   expect(tryTake(dir, me, 2, { alive }).taken).toBe(true)
   expect(readdirSync(dir).filter((f) => f.includes("-5"))).toEqual([]) // nothing of theirs is left
+})
+
+test("a landing's mark says its tests' bin/test-slot waits, then since when it holds its slot (DEV-14324)", () => {
+  const dir = join(tmp, "mark")
+  const mark = landingMark(dir)
+  expect(landingSince(mark)).toBeNull() // nothing said: no bin/test-slot ran
+  markLanding(mark, null)
+  expect(landingSince(mark)).toBe("waiting")
+  expect(landingSince(mark, () => false)).toBeNull() // the one that waited is gone
+  markLanding(mark, 1234)
+  expect(landingSince(mark)).toBe(1234)
+  expect(landingMark(dir)).not.toBe(mark)
 })
 
 test("a landing goes ahead of everyone waiting; the rest go in the order they came, as many as are free", () => {

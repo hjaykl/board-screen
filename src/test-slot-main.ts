@@ -18,7 +18,8 @@
 // A landing's tests that queue themselves (src/land.ts, queuesItself, DEV-14324) are run with
 // TEST_SLOT_LANDING, the slots' folder, and TEST_SLOTS, how many: the run waits in that queue as
 // `landing`, ahead of everyone waiting, as the landing would have. Behind bin/cached, a replay from the
-// cache never gets here, so it waits for no slot.
+// cache never gets here, so it waits for no slot. It says in TEST_SLOT_MARK that it waits, then when it
+// took the slot (markLanding), so the landing's timeout counts from then (review 1).
 
 import {
   spawn,
@@ -37,6 +38,7 @@ import {
 import { stateDir } from "./requests"
 import {
   enter,
+  markLanding,
   release as giveBack,
   slotsDir,
   tryTake,
@@ -93,11 +95,16 @@ if (!process.env.TEST_SLOT_HELD) {
   const landing = process.env.TEST_SLOT_LANDING || null
   const dir = landing ?? slotsDir(stateDir())
   const n = (landing && Number(process.env.TEST_SLOTS)) || testSlots()
+  const mark = (landing && process.env.TEST_SLOT_MARK) || null
+  if (mark) markLanding(mark, null)
   const id = enter(dir, landing ? "landing" : (label ?? branch()), !!landing)
   release = () => giveBack(dir, id)
   for (let told = false; ; told = true) {
     const r = tryTake(dir, id, n)
-    if (r.taken) break
+    if (r.taken) {
+      if (mark) markLanding(mark, Date.now())
+      break
+    }
     if (!told) console.error(waitingLine(r.holders))
     await Bun.sleep(500)
   }
@@ -153,7 +160,7 @@ async function remember(code: number) {
 // Its own process group, so that a stop reaches everything under it (signalGroup). Ctrl-C in the
 // terminal then reaches this process alone, which passes it on.
 // Not the landing's queue: a run inside this one is in its slot (TEST_SLOT_HELD).
-const { TEST_SLOT_LANDING: _queue, TEST_SLOTS: _n, ...env } = process.env
+const { TEST_SLOT_LANDING: _queue, TEST_SLOT_MARK: _mark, TEST_SLOTS: _n, ...env } = process.env
 child = spawn(args[0]!, args.slice(1), { stdio: "inherit", detached: true, env: { ...env, TEST_SLOT_HELD: "1" } })
 child.on("error", (err) => {
   console.error(`test-slot: couldn't run ${args[0]}: ${err.message}`)

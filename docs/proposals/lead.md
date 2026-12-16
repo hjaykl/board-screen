@@ -1,13 +1,14 @@
 # Proposal: the lead, the keeper and suggestions (DEV-16593)
 
-Status: **proposed** (2026-12-16), not built. Three questions are Jacob's ([Questions](#questions));
-the rest is decided here for him to overrule ([Decided](#decided)). The build is the sub-issues of
-DEV-16591 ([The steps](#the-steps)).
+Status: **agreed** (2026-12-16, [Jacob's answers](#jacobs-answers)), not built. What he didn't decide is
+decided here for him to overrule ([Decided](#decided)). The build is the sub-issues of DEV-16591
+([The steps](#the-steps)), after v1's tag.
 
 **In one paragraph.** A suggestion becomes one thing on the board, whoever makes it: a small task, like
-a to-do, that names one change to one issue and why. Home shows at most three under **Next**. `y` makes
-the change, through the same code as Jacob's own key; `x` drops it, and the board itself keeps a dropped
-one from coming back. The keeper and the lead can only file suggestions, and the runner checks each one.
+a to-do, that names one change, or a few that belong together, and why. Home shows at most three under
+**Next**, which also says so when there is nothing to do, or what to wait for. `y` makes the change,
+through the same code as Jacob's own key; `x` drops it, and the board itself keeps a dropped one from
+coming back. The keeper and the lead can only file suggestions, and the runner checks each one.
 What can be counted is counted by the runner, with no model. The keeper gets a morning look at the
 backlog, where the real mess turned out to be. The lead is a short, fresh run that weighs everything
 against a focus note Jacob writes. It answers when asked, and once each morning. The morning goes by the
@@ -115,18 +116,19 @@ Three things follow:
 | Label | Holds |
 | --- | --- |
 | `by` | who made it: `runner`, `keeper` or `lead` |
-| `act` | the one change it makes (below) |
-| `on` | the issue it changes; none for `new` and `todo` |
-| `with` | the change's value: a profile, a column, a milestone, the needs to add or drop |
-| `project` | the project it is about |
+| `part.1`, `part.2`, … | the changes it makes, one a label: the act, the issue and the value (`move 14490 todo opus`) |
+| `project` | the project it is about; none when its parts are in more than one |
 | `ended` | how it ended: `accepted`, `dropped` or `withdrawn`; none while it is open |
 
-Its first line says what `y` does, in words; the rest is the reason. Accepted, its task completes.
-Dropped or withdrawn, it is canceled.
+A part has a label of its own because a label holds at most 256 characters. Accepted, the suggestion's
+task completes. Dropped or withdrawn, it is canceled.
+
+**Code writes the first line, from the parts; the agent writes only why.** So the line Jacob says yes to
+can't say one thing while `y` does another.
 
 **The acts are a closed list, each one a method `Actions` has today:**
 
-| `act` | What `y` does | The key it equals |
+| Act | What `y` does | The key it equals |
 | --- | --- | --- |
 | `assign` | assigns the profile; in Todo the runner then starts it | `A` |
 | `cancel` | cancels the issue, with the reason | `issue cancel` |
@@ -136,27 +138,61 @@ Dropped or withdrawn, it is canceled.
 | `new` | files an issue in Backlog | `c` |
 | `todo` | makes a to-do for Jacob (DEV-172) | `t` |
 
+### Several changes in one
+
+A suggestion has one to eight parts: "start DEV-a, DEV-b and DEV-c together (they touch different code)",
+or "assign these four to opus and move them to Todo". It is one row, with one `y` and one `x`. `new` and
+`todo` stand alone.
+
+**Every part is checked as a suggestion of its own would be,** by one pure rule, used when it is filed,
+on each look, when it is drawn and again when Jacob presses `y`. For each part the rule says: do it,
+already done, or refused and why. Then:
+
+- **All fine:** all of it.
+- **One refused, the rest safe without it:** the rest, and it says which was left out and why.
+- **One refused, the rest not safe without it:** none of it, and it says why.
+
+**Safe means that no part still to do is tied to the refused one.** Two parts are tied when:
+
+- they change the same issue (assign it, then move it to Todo)
+- one's issue waits on the other's, or would by a `needs` part
+- one names the other's issue as the reason it is canceled
+- whoever filed it said all or none (`issue suggest --together`)
+
+A part that is already done is not a refusal.
+
+**`y` checks every part before it changes anything.** Then it goes issue by issue, and within one issue
+in this order: needs, milestone, assign, move. A move to Todo is last because the runner may start the
+issue the next second. If the board refuses one halfway, the same rule decides whether the rest goes on.
+What was already changed isn't undone: the bottom line and a reply on the suggestion say what was done
+and what wasn't. If the screen stops halfway, the suggestion stays open with the parts that are left.
+
+**A judgment to wait is one of these too.** When the lead thinks DEV-y should follow DEV-x because they
+change the same code, it suggests "Start DEV-y once DEV-x lands": add the need, then move it to Todo.
+Jacob says yes now, and the runner starts it at the right time.
+
 ### `y`, `x` and staying dropped
 
 - **`y` does it at once**, as `a` merges at once. Where the key would ask first (a move to Done with
   commits not on main), `y` asks the same.
 - **The change comes first, then the suggestion ends.** If the screen stops in between, the runner sees
-  that the change is already made and withdraws the suggestion. `new` and `todo` carry the suggestion's
-  ID as their key, so they are made once.
-- **`x` drops it.** Its key is made from its act, issue and value, so filing the same one again hands
-  back the canceled task. The runner tells the agent "Jacob dropped this on 17 Dec".
+  that every part is already done and ends it as accepted. So it does when Jacob made the change with his
+  own key. `new` and `todo` carry the suggestion's ID as their key, so they are made once.
+- **`x` drops it, every part of it.** A part counts as dropped wherever it turns up next, alone or with
+  others, so a dropped one can't come back inside a bundle. The runner tells the agent "Jacob dropped
+  this on 17 Dec". The key is made from the parts, sorted, so the same one is never filed twice.
 - **How long a drop holds:** for good, except `assign` and `move` to Todo, where it holds for 7 days. "Not
   this one now" isn't "never".
 - **One limit.** A `new` or `todo` has no issue to key on, so a reworded one could come back. The brief
   lists what he dropped lately and says not to ask again in other words. That part is trust.
 - **It goes by itself when it stops being true.** On each look the runner checks each open suggestion
-  with the rule that let it in: still in Backlog, still waits on that issue. One that fails is withdrawn,
-  which isn't a drop: it may come back if it is true again.
+  with the rule that let it in: still in Backlog, still waits on that issue. One with a
+  part refused and nothing left that may be done is withdrawn, which isn't a drop: it may come back if it is true again.
 
 ### Where it shows: Next
 
 Home gets a block of its own between Needs you and Your to-dos (DEV-1095): at most three suggestions,
-and no heading when there are none. Drawn with real issues and made-up reasons:
+and always where things stand. Drawn with real issues and made-up reasons:
 
 ```
 Needs you
@@ -164,25 +200,47 @@ Needs you
      docs/work.md: the laptop in one sitting, each step with its command
 
 Next  3 of 4
-▌◇ Start DEV-14490 Machines, step 1: this machine's name             lead    1h
-     you said the MacBook matters this week, and eleven issues wait on it
+▌◇ Move DEV-100 The project keeper to Done                         runner    3m
+     its sub-issues are all done
+ ◇ Start DEV-14490, DEV-16768 and DEV-172 together                   lead    1h
+     they touch different code, and there is room for three
  ◇ Cancel DEV-16771 What an issue's agents cost                    keeper    9h
      DEV-16807 is the same work and is in progress
- ◇ DEV-15 no longer waits on DEV-12                                runner    3m
-     DEV-12 was canceled, so DEV-15 would wait for ever
 
 j/k move · y do it · x drop · enter open · ? keys
 ```
 
+- **A row for several changes names every issue in it,** on a second line when it must, never "and 2
+  more". `enter` opens it into a line a part: the issue, its title and what happens to it, with any part
+  that would be left out and why. `enter` on one of those opens the issue. `y` and `x` there still mean
+  all of it.
 - **Not in Needs you.** Needs you is what is stuck until he acts (DEV-14988 took out everything else),
-  and its count is in the header of every view. Next is what he could do. The brief puts the keeper's
-  suggestions in Needs you, so this is [question 1](#questions).
+  and its count is in the header of every view. Next is what he could do.
 - **One exception.** An issue in Todo or later that waits on a canceled one is stuck, so that suggestion
   is a Needs-you row, with the same `y` and `x`.
 - **Order:** the runner's, then the lead's, then the keeper's, oldest first in each. Accepting or
   dropping one brings up the next.
-- **When nothing is running and nothing is ready,** Next has one dim line instead:
-  `board-screen is idle: room for 3, 60 in Backlog · L asks the lead`.
+
+### Where things stand
+
+**Next is never blank.** With no suggestions it has one dim line, the first of these that is true. They
+are counted by the screen from what the board already holds, with no agent's turn and nothing filed:
+
+| When | The line |
+| --- | --- |
+| Something in Todo waits on work in flight | `Wait for DEV-x to land, then DEV-y and DEV-z start` |
+| The same, and nobody is on DEV-y | `Wait for DEV-x to land, then start DEV-y` |
+| What it waits on is Jacob's move | `DEV-x waits on you above; once it lands, DEV-y starts` |
+| Something is ready, but there is no room | `Wait for room (3 of 3 agents at work), then DEV-y starts` |
+| Nothing is running and nothing is ready, with a backlog | `Nothing is running: room for 3, 60 in Backlog · L asks the lead` |
+| Anything else | `No suggested actions right now`, with `· 3 agents at work` when some are |
+
+- With several to wait for, the one that lets the most start comes first, then the runner's start order.
+  An issue that waits on two names both.
+- **With one or two suggestions,** a line about waiting is shown under them too. With three there is no
+  room for it.
+- **What the rules can't see** is a reason to wait that isn't on the board, such as two issues that
+  change the same code. That is the lead's, as a suggestion to start one after the other (above).
 
 ### Who may do what, and what enforces it
 
@@ -197,7 +255,8 @@ j/k move · y do it · x drop · enter open · ? keys
   pane (`keeper.block`, `lead.block`). It refuses an act not on the list, an issue that isn't there or is
   in another keeper's project, a change that is already true, one he dropped, one Needs you shows, and a
   fourth open suggestion from the same keeper or lead. The refusal goes back to the agent, which can
-  correct it.
+  correct it. With several parts, the answer says which were left out, or why none was filed. Several
+  parts count as one of the three.
 - **Jacob's own writing commands are refused from a keeper's or the lead's pane.** `issue` looks up
   `$REX_BLOCK` and says "you're the keeper: use `issue suggest`".
 - **What this is worth.** It stops a mistake, not an attacker: these agents run as Jacob on his machine,
@@ -210,7 +269,9 @@ The runner files these itself, on its look, as `by=runner`:
 
 1. **Ready, with nobody on it.** In Todo, nothing in its way, no assignee, and not a parent with open
    sub-issues. In start order, and only as many as there is room for. `y` assigns the default profile.
-2. **Waits on a canceled issue.** `y` drops that need. In Backlog it can wait, so only Todo and later.
+   All that are ready at one look are one suggestion, so they don't fill Next.
+2. **Waits on a canceled issue.** One for each, as it is a Needs-you row. `y` drops that need. In Backlog
+   it can wait, so only Todo and later.
 3. **A parent whose sub-issues are all done but is open itself.** `y` moves it to Done.
 
 Not counted again, because Home has them: reviews, questions, stuck agents, pull requests, and how long
@@ -223,7 +284,8 @@ each has waited.
 **In the morning** (DEV-14017, DEV-14020): one run a project, whose brief also has the backlog (each
 issue's key, title, age, where it came from and its first 200 characters, about 4,000 tokens for today's
 60). It looks for what counting can't find: already built, filed twice, overtaken by something decided
-since. It checks a suspect with `issue show` before suggesting, and files at most three. **A project
+since. It checks a suspect with `issue show` before suggesting, and files at most three. Several parts
+are one suggestion only when they have one reason, such as three issues that one landing overtook. **A project
 where nothing changed since its last morning run is skipped**, so a quiet project costs nothing.
 
 **Its own writes: the update, and nothing else for now.** The brief lets it fix labels and links on its
@@ -277,9 +339,10 @@ That is about 6,000 tokens. It may read more with `issue show`. It runs when he 
 writes in the thread, and each morning.
 
 **It must earn each message.** Its brief says: at most three suggestions and a few lines; nothing Home
-already shows; if you have nothing to add, say exactly "Nothing to add." The runner then posts that to
-the thread and puts nothing on Home. How often he accepts its suggestions is the real test, which is why
-`ended` is kept ([Did it work](#did-it-work)).
+already shows; what can run side by side goes in one suggestion, with why it can; what should wait is
+suggested behind what it waits for; if you have nothing to add, say exactly "Nothing to add." The runner
+then posts that to the thread and puts nothing on Home. How often he accepts its suggestions is the real
+test, which is why `ended` is kept ([Did it work](#did-it-work)).
 
 **Writing to it** (DEV-149) starts a run that has the thread's last messages. It answers there.
 
@@ -313,23 +376,24 @@ Needs you, until he opens the lead's view or the day ends: `Lead  Start the mach
 
 So **two or three more turns a day**, plus what he asks for. The model matters more than that:
 
-- **Keeper on Sonnet** (a `keeper` profile in the config). `docs/work.md` prices a review on Sonnet at
-  about a quarter of Fable's, so the same 12 runs should cost about what 3 do now.
-- **Lead on Opus** (a `lead` profile). It makes the judgment calls, and runs a few times a day.
+- **Keeper on Sonnet** (the `keeper` profile, in the config since 2026-12-16). `docs/work.md` prices a
+  review on Sonnet at about a quarter of Fable's, so the same 12 runs should cost about what 3 do now.
+- **Lead on Opus** (the `lead` profile, the same). It makes the judgment calls, and runs a few times a day.
 
 With both, a busy day should cost under half of today's. That is an estimate from list prices.
 DEV-16807 will show the real figure.
 
 ## The steps
 
-Each is a sub-issue of DEV-16591 and lands on its own. All of them wait on this plan.
+Each is a sub-issue of DEV-16591 and lands on its own. The first two to start, 1 and 4, wait on v1's tag
+(DEV-16822), and the rest wait on those.
 
 | # | Issue | What | Waits on |
 | --- | --- | --- | --- |
-| 1 | DEV-147, rewritten | Suggestions on the board: the task, `issue suggest`, accept and drop, staying dropped, the limits | DEV-15566 |
-| 2 | DEV-1095, rewritten | Next on Home: `y`, `x`, `enter` | 1 |
+| 1 | DEV-147, rewritten | Suggestions on the board: the task and its parts, `issue suggest`, accept and drop, staying dropped, the limits | DEV-16822 |
+| 2 | DEV-1095, rewritten | Next on Home: `y`, `x`, `enter`, and where things stand | 1 |
 | 3 | DEV-14023, rewritten | The three counted rules | 1 |
-| 4 | DEV-16994, new | The keeper's run becomes a short run the lead can share; nothing changes | DEV-15566 |
+| 4 | DEV-16994, new | The keeper's run becomes a short run the lead can share; nothing changes | DEV-16822 |
 | 5 | DEV-14017, rewritten | The morning, on the runner's clock: the keeper's run | 4 |
 | 6 | DEV-14020, rewritten | The keeper's morning look at the backlog | 1, 5 |
 | 7 | DEV-135, rewritten | The lead: its thread, the focus note, a run on demand, from the shell | 1, 4 |
@@ -337,8 +401,8 @@ Each is a sub-issue of DEV-16591 and lands on its own. All of them wait on this 
 | 9 | DEV-145, rewritten | The morning brief, and its line on Home | 5, 8 |
 | 10 | DEV-149, rewritten | Writing to the lead | 9 |
 
-1 and 4 can run side by side, then 2, 3 and 5. After step 2 the keeper has no suggestions yet, but the
-counted rules do, so Next is useful from step 3.
+1 and 4 can run side by side, then 2, 3 and 5. From step 2 Next says where things stand, and from step 3
+it has the runner's suggestions.
 
 **Outside DEV-16591**, so it can finish:
 
@@ -353,8 +417,8 @@ counted rules do, so Next is useful from step 3.
 ### Did it work
 
 Two weeks after step 9: for each of the runner, the keeper and the lead, how many suggestions were
-accepted, dropped and withdrawn. One he accepts less than a third of the time gets a narrower brief, or
-goes.
+accepted, dropped and withdrawn, with several parts counted as one. One he accepts less than a third of the
+time gets a narrower brief, or goes.
 
 ## What I'd leave out
 
@@ -366,20 +430,23 @@ goes.
 - **`agent_status`** (branches, PRs, CI) in the lead's brief. The board knows its pull requests now
   (DEV-12691).
 - **Suggestions drawn in an issue's thread or on its card.** A card has one mark.
-- **`y` for all three at once.** He should read each.
+- **`y` for all three rows at once.** Changes that belong together come as one row; the rest he should
+  read one by one.
 - **A smaller start for Claude Code** (fewer tools and MCP servers for the keeper and the lead). It is
   most of the 43,000 tokens, but the flags would go through the dotfiles' `agent_spawn`. Worth a look if
   DEV-16807 says these runs cost too much.
 
-## Questions
+## Jacob's answers
 
-1. **Where do suggestions show?** The brief, agreed 2026-12-14, says the keeper's are Needs-you rows. I
-   recommend **Next**, its own block under Needs you, so that Needs you stays only what is stuck on him.
-2. **Which models?** Today the keeper runs on Fable because nothing else is named. I recommend **Sonnet
-   for the keeper and Opus for the lead**, as two profiles in the config.
-3. **Before or after v1?** v1's target is 18 Dec, and its last step (DEV-16822) tags what is on main. The
-   runner starts v1's issues first, but these would land beside them when there is room. I recommend
-   **after the tag**: steps 1 and 4 wait on DEV-16822.
+2026-12-16, yes to all three:
+
+1. **Suggestions show in Next,** a block of its own under Needs you, at most three rows. Needs you stays
+   only what is stuck on him, with the one exception of a queued issue that waits on a canceled one. He
+   added two things:
+   - one suggestion can hold several changes ([Several changes in one](#several-changes-in-one))
+   - the block always says where things stand ([Where things stand](#where-things-stand))
+2. **Sonnet for the keeper, Opus for the lead.** Both profiles are in his config.
+3. **After the v1 tag.** Steps 1 and 4 wait on DEV-16822.
 
 ## Decided
 
@@ -394,6 +461,9 @@ Mine, for Jacob to overrule:
 | 5 | The focus note is the lead thread's first message |
 | 6 | 08:00 local time, every day, skipping whatever has nothing new |
 | 7 | No evening summary |
+| 8 | At most eight parts in a suggestion; `new` and `todo` stand alone |
+| 9 | Dropping several at once drops each of them |
+| 10 | A part that is refused takes the rest with it only when they are tied |
 
 ## Changes to the board-design brief
 
@@ -402,11 +472,11 @@ Not made here: the brief is in the dotfiles.
 - **The table of what is built:** the keeper (step 1), to-dos, the daily log, milestones and opening
   pull requests are built. All are listed as not built.
 - **The project keeper:** "not built" goes. The schedule is the runner's clock. Hygiene is the morning's
-  backlog look. Suggestions show in Next, if he agrees. Fixing labels waits until there is something to
+  backlog look. Suggestions show in Next, not in Needs you. Fixing labels waits until there is something to
   fix.
 - **The lead:** `agent_status` and the evening summary go. The steps become the ones above. A line says
   it isn't the `[lead]` session.
-- **Home:** Needs you, Next, Your to-dos, Projects.
+- **Home:** Needs you, Next (never blank), Your to-dos, Projects.
 - **Blockers:** the canceled blocker's Needs-you row is a suggestion with `y`.
 - **Milestones, To-dos, The daily log:** "not built" goes from what is.
 - **Open, item 5** (which proposal comes first) is settled.

@@ -163,8 +163,9 @@ export const KEYS = [
       { id: "step", label: "[ ]", does: "previous, next issue", hint: ({ split }) => (split ? null : "[ ] prev/next"), keys: { "[": "prevIssue", "]": "nextIssue" } },
       { id: "messages", label: "{ }", does: "focus the previous, next message", hint: "{ } messages", keys: { "{": "prevMessage", "shift+[": "prevMessage", "}": "nextMessage", "shift+]": "nextMessage" } },
       { id: "copy", label: "y", does: "copy the focused message (else the newest)", hint: "y copy", keys: { y: "copyMessage" } },
-      { id: "relations", label: "r", does: "walk its Part of, Sub-issues, Blocked by and Blocks lines", hint: ({ line }) => (line === "thread.relation" ? "r next" : "r relations"), keys: { r: "relation" } },
-      { id: "thread.enter", label: "enter", does: "open the highlighted line's issue, or unfold the focused event; else write", hint: ({ line }) => (line === "thread.relation" ? "enter opens it" : null), keys: { return: "threadEnter" } },
+      { id: "relations", label: "r", does: "walk its Part of, Blocked by, Sub-issues and Blocks lines (a folded group's +N more too)", hint: ({ line }) => (line === "thread.relation" ? "r next" : "r relations"), keys: { r: "relation" } },
+      { label: "zo zc za", does: "show a long Sub-issues or Blocks group's every line, fold it to +N more, toggle", keys: { zo: "relationsOpen", zc: "relationsClose", za: "relationsToggle" } },
+      { id: "thread.enter", label: "enter", does: "open the highlighted line's issue (on +N more, show the rest), or unfold the focused event; else write", hint: ({ line }) => (line === "thread.relation" ? "enter opens it" : null), keys: { return: "threadEnter" } },
       {
         id: "link",
         label: "gx",

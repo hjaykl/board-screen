@@ -13,28 +13,48 @@ import {
 import type { Store } from "../store"
 import { MSG } from "./copy"
 import type { Note } from "./home"
+import {
+  folds,
+  relationLines,
+  relationStops,
+  sortRelations,
+} from "./relations"
 import type { Relation } from "./view"
 
-/** The open thread's focus: its scroll; the highlighted relation line (r), whose issue enter opens;
- *  the focused message ({ }), which y copies; and the event lines opened (enter). A relation or a
- *  message is kept with the issue it was on, so another thread starts with none. */
+/** The open thread's focus: its scroll; the highlighted relation line (r), whose issue enter opens
+ *  (or, on a folded group's `+N more`, whose group it shows); whether its long relation groups are
+ *  open (za); the focused message ({ }), which y copies; and the event lines opened (enter). A
+ *  relation, an open group or a message is kept with the issue it was on, so another thread starts
+ *  with none. */
 export function useThreadFocus(p: { issue: Issue | null; store: Store; kids: Map<string, Issue[]>; setNote: (n: Note) => void }) {
   const { issue, store } = p
   const [rel, setRel] = useState<{ id: string; at: number } | null>(null)
+  const [openFor, setOpenFor] = useState<string | null>(null) // the issue whose long relation groups are open
   const [msgAt, setMsgAt] = useState<{ id: string; at: number } | null>(null)
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set()) // reply IDs
   const scroll = useRef<ScrollBoxRenderable>(null)
 
   const relations: Relation[] = issue
-    ? [
+    ? sortRelations([
         // A parent label that loops counts as none (DEV-10063).
         ...(issue.parent && !inLoop(issue, { get: (id) => store.find(id) ?? undefined }) ? [{ kind: "parent" as const, id: issue.parent }] : []),
         ...(p.kids.get(issue.id) ?? []).map((k) => ({ kind: "sub" as const, id: k.id })),
         ...issue.blockedBy.map((id) => ({ kind: "by" as const, id })),
         ...store.dependents(issue.id).map((id) => ({ kind: "blocks" as const, id })),
-      ]
+      ])
     : []
-  const relAt = rel && issue && rel.id === issue.id && rel.at < relations.length ? rel.at : null
+  const relOpen = !!issue && openFor === issue.id
+  const relLines = relationLines(relations, relOpen)
+  // What r walks and relAt counts: the lines shown, a folded group's `+N more` among them (DEV-15345).
+  const stops = relationStops(relLines)
+  const relAt = rel && issue && rel.id === issue.id && rel.at < stops.length ? rel.at : null
+  const foldRelations = (how: "o" | "c" | "a") => {
+    if (!issue) return
+    if (!folds(relations)) return p.setNote({ text: `${issue.key} has no long relation groups to fold` })
+    setOpenFor(how === "o" || (how === "a" && !relOpen) ? issue.id : null)
+    // Folding may hide the highlighted line: let go of it rather than highlight another.
+    if (how !== "o" && relOpen) setRel(null)
+  }
   // The thread's messages, oldest first: the issue's own text, then its replies as the thread shows
   // them (an approval and its landing are one line).
   const messages: { id: string; text: string; fold?: boolean }[] = issue
@@ -45,7 +65,10 @@ export function useThreadFocus(p: { issue: Issue | null; store: Store; kids: Map
   return {
     scroll,
     relations,
+    relLines,
     relAt,
+    /** The highlighted line: a relation, or a folded group's `+N more`. */
+    relStop: relAt === null ? null : stops[relAt]!,
     messages,
     msgFocus,
     unfolded,
@@ -53,9 +76,12 @@ export function useThreadFocus(p: { issue: Issue | null; store: Store; kids: Map
     nextRelation: () => {
       if (!issue || !relations.length) return p.setNote({ text: `${issue?.key ?? "it"} has no sub-issues or blockers · C makes a sub-issue · B adds a blocker` })
       const at = relAt === null ? 0 : relAt + 1
-      setRel(at < relations.length ? { id: issue.id, at } : null)
+      setRel(at < stops.length ? { id: issue.id, at } : null)
     },
     dropRelation: () => setRel(null),
+    /** zo zc za: show a long group's every row, fold it again, or toggle. enter on `+N more` shows
+     *  them and keeps the highlight where it was, now on the first row the fold hid. */
+    foldRelations,
     /** { }: the previous or next message, scrolled into view. */
     stepMessage: (dir: 1 | -1) => {
       if (!issue || !messages.length) return

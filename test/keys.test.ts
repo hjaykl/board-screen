@@ -100,7 +100,8 @@ test("g and z start a sequence; after g a key that makes none is itself, after z
   expect(press(board, key("z"), "")).toEqual({ pending: "z" })
   expect(press(board, key("a"), "z")).toEqual({ action: "foldToggle" })
   expect(press(board, key("r", { shift: true }), "z")).toEqual({ action: "foldAll" })
-  expect(press(thread, key("a"), "z")).toBeNull() // no folds in a thread
+  expect(press(thread, key("a"), "z")).toEqual({ action: "relationsToggle" }) // a thread's long relation groups (DEV-15345)
+  expect(press(thread, key("r", { shift: true }), "z")).toBeNull() // no zR in a thread
   expect(press(thread, key("d", { ctrl: true }), "z")).toBeNull()
   expect(press(thread, key("escape"), "z")).toEqual({ action: "escape" })
 })

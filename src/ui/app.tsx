@@ -287,7 +287,7 @@ export function App({
   const status: Note | null = note ?? (failure ? { text: failure, bad: true } : null)
   const harness = threadIssue?.agent ? (config.profiles[threadIssue.agent]?.agent ?? threadIssue.agent) : null
   const focus = useThreadFocus({ issue: threadIssue, store, kids, setNote })
-  const { relations, relAt, messages, msgFocus, scroll } = focus
+  const { relations, relLines, relAt, relStop, messages, msgFocus, scroll } = focus
   const blockFor = blocking ? (byId.get(blocking.id) ?? null) : null
   const choices = blockFor ? blockerChoices(issues, blockFor, blocking!.query) : []
   // A Done issue's answer on screen, its thread open (in the split, focused: passing over a card isn't
@@ -862,10 +862,14 @@ export function App({
       if (m) copy(m.text)
     },
     relation: focus.nextRelation,
+    relationsOpen: () => focus.foldRelations("o"),
+    relationsClose: () => focus.foldRelations("c"),
+    relationsToggle: () => focus.foldRelations("a"),
     // enter: the highlighted relation's thread, else the focused event's fold, else writing.
     threadEnter: () => {
-      if (relAt !== null) {
-        const r = relations[relAt]!
+      if (relStop?.type === "more") return focus.foldRelations("o")
+      if (relStop) {
+        const r = relations[relStop.at]!
         focus.dropRelation()
         if (byId.has(r.id)) return go({ kind: "thread", id: r.id })
         return setNote(store.todo(r.id) ? { text: `${store.keyOf(r.id)} is a to-do of yours: x on its Home row finishes it` } : { text: `${store.keyOf(r.id)} isn't on this board`, bad: true })
@@ -1067,6 +1071,7 @@ export function App({
       length={msg.length}
       onField={msg.sync}
       relations={relations}
+      relLines={relLines}
       relAt={relAt}
       relRows={relRows}
       msgAt={msgFocus}
@@ -1104,7 +1109,7 @@ export function App({
     const both = focusThread || bodyH >= SPLIT_ROWS
     // The thread's relation lines come on top of its rows: the board gives way to them down to its
     // own rows, and what is still short of room the thread caps (DEV-12262).
-    const boardH = focusThread ? 1 : both ? Math.max(BOARD_ROWS, Math.min(Math.floor(bodyH / 2), bodyH - 1 - THREAD_ROWS - relations.length)) : Math.max(0, bodyH - 1)
+    const boardH = focusThread ? 1 : both ? Math.max(BOARD_ROWS, Math.min(Math.floor(bodyH / 2), bodyH - 1 - THREAD_ROWS - relLines.length)) : Math.max(0, bodyH - 1)
     body = (
       <box flexDirection="column" flexGrow={1}>
         <box height={boardH} flexShrink={0}>

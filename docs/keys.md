@@ -65,8 +65,9 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `[ ]` previous, next issue
 - `{ }` focus the previous, next message
 - `y` copy the focused message (else the newest)
-- `r` walk its Part of, Sub-issues, Blocked by and Blocks lines
-- `enter` open the highlighted line's issue, or unfold the focused event; else write
+- `r` walk its Part of, Blocked by, Sub-issues and Blocks lines (a folded group's +N more too)
+- `zo zc za` show a long Sub-issues or Blocks group's every line, fold it to +N more, toggle
+- `enter` open the highlighted line's issue (on +N more, show the rest), or unfold the focused event; else write
 - `gx` open the focused message's link (else its pull request, or the newest message's link); again for its next
 
 ## Writing

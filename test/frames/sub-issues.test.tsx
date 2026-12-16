@@ -261,7 +261,7 @@ test("folds work in the narrow list too", async () => {
 test("a parent's thread lists its sub-issues, a sub-issue's names its parent; enter opens one", async () => {
   const parent = await frame(100, 20, [...ON_PARENT, "return"], withSubs())
   console.log(parent)
-  expect(parent).toMatch(/Sub-issues\s+DEV-11\s+Parent label · Done/)
+  expect(parent).toMatch(/Sub-issues 3\s+DEV-11\s+Parent label · Done/)
   expect(parent).toMatch(/DEV-13\s+Count the children · Todo/)
   expect(parent).not.toContain("DEV-14")
   const child = await frame(100, 20, [...ON_PARENT, "return", "r", "r", "return"], withSubs())

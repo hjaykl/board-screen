@@ -70,23 +70,26 @@ test("the split's thread keeps a message and its field whatever its relation lin
     made.store.put(message("70", "3", "a reply from the agent", { author: "claude" }, { createdAt: ago(HOUR) }))
     return made
   }
-  // The board gives way down to its own rows first: at 80×24, 7 still fit.
+  // Folded, a long group takes three lines however long it is (DEV-15345).
   for (const n of [4, 7, 10]) {
     const f = await frame(80, 24, ["b", "l", "s"], subs(n))
     console.log(f)
     expect(f).toContain("─ DEV-3  Message field keeps history")
     expect(f).toContain("a reply from the agent")
     expect(f).toMatch(/Message claude…  \(i\)\s*\n ▌\s*\n ▌\s*\n ▌/) // the field's 4 lines
-    expect(f).toMatch(/Sub-issues\s+DEV-60 /)
-    if (n === 10) expect(f).toMatch(/DEV-67 Step 8 · Todo\s*\n {16}\+2 more · r goes through them/)
-    else expect(f).not.toContain("more · r goes")
+    expect(f).toMatch(new RegExp(`Sub-issues ${n}\\s+DEV-60 Step 1 · Todo\\s*\\n\\s+DEV-61 Step 2 · Todo\\s*\\n\\s+\\+${n - 2} more · all Todo`))
   }
-  // With the keys in the thread the board is one line; at 80×20 that leaves 7 for 10 relations, and
-  // r walks past the window: the highlighted line is always shown.
-  const far = await frame(80, 20, ["b", "l", "s", "tab", ...Array(10).fill("r")], subs(10))
+  // Opened (za), 10 lines don't fit 80×20's thread, whose board is one line: 7 do, and r walks past
+  // the window, the highlighted line always shown.
+  const opened = ["b", "l", "s", "tab", "z", "a"]
+  const window = await frame(80, 20, opened, subs(10))
+  console.log(window)
+  expect(window).toMatch(/DEV-65 Step 6 · Todo\s*\n {18}\+4 more · r goes through them/)
+  expect(window).toContain("a reply from the agent")
+  const far = await frame(80, 20, [...opened, ...Array(10).fill("r")], subs(10))
   console.log(far)
   expect(far).toMatch(/▌\s+DEV-69\s+Step 10/)
-  expect(far).not.toMatch(/Sub-issues\s+DEV-60/)
+  expect(far).not.toMatch(/Sub-issues 10\s+DEV-60/)
   expect(far).toContain("a reply from the agent")
 })
 
@@ -101,7 +104,9 @@ test("the split's board keeps a long column's head, its ↑ and ↓ and its card
   const long = (n: number) => {
     const made = filled()
     for (let k = 0; k < 4; k++) made.store.put(old(String(80 + k), `Todo ${k + 1}`, { project: "screen", status: "todo" }))
-    for (let k = 0; k < n; k++) made.store.put(old(String(60 + k), `Step ${k + 1}`, { parent: "81", status: "todo" }))
+    // What it waits on: Blocked by never folds, so its lines grow with it (DEV-15345). In Backlog, off the board.
+    for (let k = 0; k < n; k++) made.store.put(old(String(60 + k), `Step ${k + 1}`, { status: "backlog" }))
+    made.store.retask("81", { state: "waiting", needs: Array.from({ length: n }, (_, k) => String(60 + k)) })
     return made
   }
   // The selection is Todo 2, the second of 5: 1 above it, 2 or 3 below.
@@ -112,7 +117,7 @@ test("the split's board keeps a long column's head, its ↑ and ↓ and its card
     expect(lines[2]).toMatch(/○ Todo {2}5 +◐ In Progress {2}1 +◑ In Review {2}1 +✓ Done {2}1/)
     expect(lines[3]!.trim()).toBe(up)
     expect(lines[4]).toMatch(new RegExp(`${cards} +Message field k… +Empty states +Board loads`)) // the cards in line
-    if (down) expect(f).toMatch(new RegExp(`DEV-81 0/${n}[^\\n]*\\n {3}${down}`))
+    if (down) expect(f).toMatch(new RegExp(`DEV-81 ⊘ \\d+[^\\n]*\\n {3}${down}`))
     expect(f).toContain("─ DEV-81  Todo 2")
     expect(f).toMatch(/Message claude…  \(i\)|Write in the thread…  \(i\)/)
   }

@@ -50,6 +50,10 @@ import type {
   Relation,
 } from "./view"
 import { REVIEWER } from "../labels"
+import {
+  type RelationLine,
+  statusSummary,
+} from "./relations"
 
 /** An agent's steps in its current turn, live under the thread; never kept. */
 /** What the state line says while its pull request has it (DEV-12700): his, as its Needs-you row says
@@ -98,7 +102,8 @@ export function Thread(p: {
   length: number // of what the field holds
   onField: () => void
   relations: Relation[]
-  relAt: number | null
+  relLines: RelationLine[] // the relations as their groups show (src/ui/relations.ts)
+  relAt: number | null // the highlighted one of relLines' stops
   relRows: number // the most lines its relations may take, so a message and the field keep theirs (DEV-12262)
   msgAt: number | null
   unfolded: Set<string>
@@ -177,6 +182,7 @@ export function Thread(p: {
         at={p.relAt}
         byId={p.byId}
         column={p.column}
+        lines={p.relLines}
         relations={p.relations}
         rows={p.relRows}
         store={p.store}
@@ -239,15 +245,23 @@ export function Thread(p: {
   )
 }
 
+// Each group's label, its count after it when it has more than one (`Blocks 6`). Blocked by has the
+// blocked sign, as the card does, and is bold: what stands in the issue's way reads first.
 const RELATION: Record<Relation["kind"], string> = { parent: "  Part of", sub: "  Sub-issues", by: "⊘ Blocked by", blocks: "  Blocks" }
+const LABEL_W = 16 // the longest label with a two-digit count, and a space
 
-/** Under a thread's header: the issue it is part of, its sub-issues, what it waits on ("Blocked by") and what waits on it ("Blocks"), one
- *  line each; r highlights one, enter opens it. Nothing when there are none. In at most `rows` lines: at 80×24 a split's
- *  thread with 4 sub-issues showed no message (DEV-12262), so more than fit is a window around r's highlight and a `+N more`. */
+/** Under a thread's header: the issue it is part of, what it waits on ("Blocked by"), its sub-issues
+ *  and what waits on it ("Blocks"), in groups (src/ui/relations.ts, DEV-15345): each labelled with its
+ *  count, a blank line between groups of more than one line, Blocks dimmer than the rest, and a long
+ *  Sub-issues or Blocks group folded to its first lines and `+N more · all Todo` (za or enter shows
+ *  them). r highlights a line, enter opens it. Nothing when there are none. In at most `rows` lines:
+ *  at 80×24 a split's thread with 4 sub-issues showed no message (DEV-12262), so more than fit drops
+ *  the blank lines, then is a window around r's highlight and a `+N more`. */
 function Relations(p: {
   at: number | null
   byId: Map<string, Issue>
   column: (i: Issue) => Status
+  lines: RelationLine[]
   relations: Relation[]
   rows: number
   store: Store
@@ -256,34 +270,63 @@ function Relations(p: {
   if (!p.relations.length) return null
   const keyOf = (r: Relation) => p.byId.get(r.id)?.key ?? p.store.keyOf(r.id)
   const keyW = keyWidth(p.relations.map(keyOf))
-  const win = relationWindow(p.relations.length, p.at, p.rows)
-  const shown = p.relations.slice(win.start, win.end)
-  const hidden = p.relations.length - shown.length
+  const room = p.width - 3 - LABEL_W // the bar, the label, and the pane's edge
+  const statusOf = (r: Relation) => {
+    const i = p.byId.get(r.id)
+    if (i) return { title: i.title, status: statusName(p.column(i)) }
+    const todo = p.store.todo(r.id) // a to-do of Jacob's it waits on (DEV-160)
+    return todo ? { title: todo.title, status: todo.done ? "done" : "your to-do" } : { title: "", status: "not on this board" }
+  }
+  const lines = p.lines.length > p.rows ? p.lines.filter((l) => l.type !== "gap") : p.lines
+  const stops = lines.filter((l) => l.type !== "gap")
+  const atLine = p.at === null ? null : lines.indexOf(stops[p.at]!)
+  const win = relationWindow(lines.length, atLine === -1 ? null : atLine, p.rows)
+  const shown = lines.slice(win.start, win.end)
+  const issuesOn = (l: RelationLine) => (l.type === "row" ? 1 : l.type === "more" ? l.hidden.length : 0)
+  const hidden = lines.reduce((n, l) => n + issuesOn(l), 0) - shown.reduce((n, l) => n + issuesOn(l), 0)
   if (!shown.length && !win.more) return null
   return (
     <box flexDirection="column" flexShrink={0}>
-      {shown.map((r, j) => {
-        const k = win.start + j
-        const on = p.at === k
-        const first = j === 0 || p.relations[k - 1]!.kind !== r.kind
-        const label = first ? RELATION[r.kind] : ""
-        const i = p.byId.get(r.id)
-        const todo = i ? null : p.store.todo(r.id) // a to-do of Jacob's it waits on (DEV-160)
-        const what = i ? `${i.title} · ${statusName(p.column(i))}` : todo ? `${todo.title} · ${todo.done ? "done" : "your to-do"}` : "not on this board"
+      {shown.map((l, j) => {
+        if (l.type === "gap") return <box key={`gap-${win.start + j}`} height={1} />
+        const on = p.at !== null && stops[p.at] === l
+        const quiet = l.kind === "blocks" // what waits on it: the least urgent, so the dimmest
+        const bar = <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+        if (l.type === "more") {
+          const what = statusSummary(l.hidden.map((k) => statusOf(p.relations[k]!).status))
+          const say = [`+${l.hidden.length} more`, what, on ? "enter shows them" : "za shows them"]
+          const text = [say, say.slice(0, 2), say.slice(0, 1)].map((x) => x.join(" · ")).find((x) => Bun.stringWidth(x) <= room) ?? say[0]!
+          return (
+            <box key={`more-${l.kind}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
+              <text selectable={false}>{bar}{pad("", LABEL_W)}</text>
+              <text fg={t.dim} selectable={false}>{fit(text, room)}</text>
+            </box>
+          )
+        }
+        const r = p.relations[l.at]!
+        const label = l.count === null ? "" : RELATION[r.kind] + (l.count > 1 ? ` ${l.count}` : "")
+        // The status is kept whole and the title cut, so each line still says where its issue is.
+        const { title, status } = statusOf(r)
+        const tail = title ? ` · ${status}` : status
+        const titleS = title ? fit(title, room - keyW - Bun.stringWidth(tail)) : ""
         return (
           <box key={`${r.kind}-${r.id}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
             <text selectable={false}>
-              <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
-              <span fg={r.kind === "blocks" ? t.dim : t.text}>{pad(label, 14)}</span>
+              {bar}
+              <span fg={quiet ? t.dim : t.text} attributes={r.kind === "by" ? BOLD : undefined}>{pad(label, LABEL_W)}</span>
             </text>
-            <text fg={t.dim}>{pad(keyOf(r), keyW) + fit(what, p.width - 19 - keyW)}</text>
+            <text>
+              <span fg={t.dim}>{pad(keyOf(r), keyW)}</span>
+              <span fg={quiet ? t.dim : t.text}>{titleS}</span>
+              <span fg={t.dim}>{Bun.stringWidth(tail) <= room - keyW - Bun.stringWidth(titleS) ? tail : fit(status, room - keyW)}</span>
+            </text>
           </box>
         )
       })}
       {win.more ? (
         <box flexDirection="row" height={1}>
-          <text selectable={false}>{pad("", 15)}</text>
-          <text fg={t.dim} selectable={false}>{fit(`${shown.length ? `+${hidden} more` : `${hidden} related issues`} · r goes through them`, p.width - 17)}</text>
+          <text selectable={false}>{pad("", LABEL_W + 1)}</text>
+          <text fg={t.dim} selectable={false}>{fit(`${shown.length ? `+${hidden} more` : `${hidden} related issues`} · r goes through them`, room)}</text>
         </box>
       ) : null}
     </box>

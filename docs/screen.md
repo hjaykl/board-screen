@@ -163,10 +163,10 @@ message and its field. With fewer, `s` says so. When the body gets shorter than 
 open (the terminal shrank, search opened), the pane with the keys takes it all: the board, with the
 rule saying `tab shows its thread`, or the thread, whose draft stays either way. Its rule names the
 lower pane's issue (`─ DEV-3  Its title ───`), so moving the selection says what the thread below is.
-A thread's relation lines (Part of, Sub-issues, Blocked by, Blocks) come on top of those rows: the
-board gives up rows for them, down to its heads and a card, and past that the thread shows as many as
-leave a message and its field their rows, around `r`'s highlight, with `+N more · r goes through
-them` for the rest (DEV-12262). At the split's fewest rows (12 of body, the keys on the board) there
+A thread's relation lines (Part of, Blocked by, Sub-issues, Blocks) come on top of those rows: the
+board gives up rows for them, down to its heads and a card, and past that the thread drops the blank
+lines between their groups and shows as many as leave a message and its field their rows, around
+`r`'s highlight, with `+N more · r goes through them` for the rest (DEV-12262). At the split's fewest rows (12 of body, the keys on the board) there
 is no row for even that line, so none shows until `r` highlights one. A zoomed thread caps them the
 same way. A column with more cards than its rows says `↑ N more` under its head and `↓ N more` under
 its last card, or both on the `↑` line when the board is too short for a line of its own.
@@ -223,6 +223,16 @@ all complete, and refuses a cycle). A card waiting on one says `⊘ DEV-12`, on 
 ranks below `● you` and an agent working. Under a thread's header, `⊘ Blocked by DEV-12 Message
 field · In Progress` for each it still waits on, and `Blocks DEV-15 …` for each unfinished issue
 waiting on it; `r` highlights them in turn and `enter` opens that issue's thread (`esc` back).
+
+The relation lines are groups (DEV-15345, `src/ui/relations.ts`), so one never runs into the next:
+`Part of`, then `⊘ Blocked by` (what stands in its way, bold, and never folded), then `Sub-issues`
+(its own parts), then `Blocks` (what waits on it, the least urgent, dimmest). Each group's label is on
+its first line with its count when it has more than one (`Blocks 6`), and a blank line separates two
+groups when either takes more than one line. A Sub-issues or Blocks group of more than 3 folds to its
+first 2 and `+4 more · 3 Todo, 1 Backlog · za shows them`; `zo` `zc` `za` in the thread show, fold or
+toggle its long groups (as they do a parent's sub-issues on the board), and `r` stops on the `+N more`
+line too, where `enter` shows the rest with the highlight on the first of them. Each line keeps its
+status whole and cuts its title, so it fits at 60 columns.
 
 `B` (on a card, a thread or a Needs-you row) opens the picker: its blockers first (`⊘`), then the
 issues that match what's typed (a number, `DEV-12`, or words of the title), newest first, except

@@ -290,7 +290,19 @@ export async function notLanded(c: Ctx, issue: Issue, branch: string, e: LandErr
   const retry = e.step === "tests" && local ? await retryLabels(c, issue, branch, by, now) : {}
   await c.label(issue.id, { ...set, ...retry, [TURN]: now }, [...unset, ...WAITING_LABELS, ...UNDELIVERED_LABELS, ...MERGE_RETRY_LABELS.filter((k) => !(k in retry))])
   try {
-    await toAgent(c, worker!, notLandedForWorker(issue.key, branch, e.base ?? c.store.parentBranchOf(issue) ?? "main", e, ISSUE_CLI, stands, c.privateFor(issue), pr, light, MERGE_HEAD in retry))
+    const text = notLandedForWorker({
+      branch,
+      cli: ISSUE_CLI,
+      error: e,
+      key: issue.key,
+      light,
+      onto: e.base ?? c.store.parentBranchOf(issue) ?? "main",
+      pr,
+      priv: c.privateFor(issue),
+      retry: MERGE_HEAD in retry,
+      stands,
+    })
+    await toAgent(c, worker!, text)
     c.log(`sent ${issue.key}'s merge error to its agent`)
   } catch (err) {
     c.fail(`couldn't send ${issue.key}'s merge error to its agent: ${(err as Error).message}`)

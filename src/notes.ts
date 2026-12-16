@@ -90,21 +90,41 @@ export function afterNotLanded(then: "stands" | "too-often" | "none", agent: str
   return then === "stands" ? `${back} Your approval stands: once the reviewer passes the fix, it merges without asking you again. A message from you, a move or \`R\` takes it back.` : back
 }
 
-/** What the worker is told when Jacob's approval didn't land because of its branch. `onto`: the
- *  branch it was landing on (main, or a sub-issue's parent's); `stands`: whether his approval stands
- *  through the fix, so the reviewer's is all it needs. `light`: a rebase alone gets a lighter review
- *  (DEV-14231), so it is told to hand off only the rebase, with what main needs beyond the
- *  conflicts (DEV-15075). `pr`: it was on its way to a pull request
- *  (DEV-12682), so nothing was pushed, a leak (DEV-12676) or anything else; a leak otherwise stops
- *  push=true's push of main (DEV-12806). The note names what to change. Where the repo is a team's
- *  (`priv`), the rule again, since it asks for commits, a sub-issue's landing on its parent's branch
- *  included. `retry`: tests that failed on a commit the runner lands again if the worker's turn
- *  ends with the branch unchanged (DEV-14988). */
 /** How the merge error for a failed landing's tests starts, as the worker gets it: what a turn's
  *  prompt must still start with for the runner to land it again (landAgain, DEV-14988). */
 export const mergeErrorStart = (key: string) => `Jacob approved your work on ${key}, but it didn't merge:`
 
-export function notLandedForWorker(key: string, branch: string, onto: string, e: LandError, cli: string, stands = false, priv: Private | null = null, pr = true, light = false, retry = false): string {
+/** What notLandedForWorker() is told: a field a line, in name order. */
+export type NotLandedNote = {
+  /** The issue's branch. */
+  branch: string
+  /** The command it hands off with. */
+  cli: string
+  /** Why it didn't land: the step, in a sentence, and the output. */
+  error: LandError
+  /** The issue's key. */
+  key: string
+  /** A rebase alone gets a lighter review (DEV-14231), so it is told to hand off only the rebase, with
+   *  what main needs beyond the conflicts (DEV-15075). No unless it says. */
+  light?: boolean
+  /** The branch it was landing on (main, or a sub-issue's parent's). */
+  onto: string
+  /** It was on its way to a pull request (DEV-12682), so nothing was pushed, a leak (DEV-12676) or
+   *  anything else; a leak otherwise stops push=true's push of main (DEV-12806). Yes unless it says. */
+  pr?: boolean
+  /** Where the repo is a team's, the rule again, since the note asks for commits, a sub-issue's landing
+   *  on its parent's branch included. Null where it isn't. */
+  priv?: Private | null
+  /** The tests failed on a commit the runner lands again if the worker's turn ends with the branch
+   *  unchanged (DEV-14988). No unless it says. */
+  retry?: boolean
+  /** Jacob's approval stands through the fix, so the reviewer's is all it needs. No unless it says. */
+  stands?: boolean
+}
+
+/** What the worker is told when Jacob's approval didn't land because of its branch. The note names
+ *  what to change. */
+export function notLandedForWorker({ branch, cli, error: e, key, light = false, onto, pr = true, priv = null, retry = false, stands = false }: NotLandedNote): string {
   const leak = e.step === "leak"
   const fix =
     e.step === "rebase"

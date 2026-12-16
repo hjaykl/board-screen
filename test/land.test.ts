@@ -131,7 +131,7 @@ test("tests that fail land nothing", async () => {
   expect(e.step).toBe("tests")
   expect(e.output).toContain("FAIL: one")
   expect(git(repo, "rev-parse", "main")).toBe(main)
-  expect(notLandedForWorker("DEV-1", "issue-1", "main", e, "issue")).toContain("FAIL: one")
+  expect(notLandedForWorker({ key: "DEV-1", branch: "issue-1", onto: "main", error: e, cli: "issue" })).toContain("FAIL: one")
 })
 
 // turbo exited 0 when stopped (DEV-14204): a landing then merged tests it had cut short.
@@ -567,14 +567,14 @@ test("a fresh approval of work that names the board starts its count again", asy
 
 test("a worker told its work names the board is told what to change, and the rule again", () => {
   const e = new LandError("leak", "it names the board: DEV-31 in c:1", "c:1: DEV-31 (// DEV-31)")
-  const text = notLandedForWorker("DEV-1", "issue-1", "main", e, "/x/bin/issue", true, { keys: ["DEV"], linear: "ENG-482" })
+  const text = notLandedForWorker({ key: "DEV-1", branch: "issue-1", onto: "main", error: e, cli: "/x/bin/issue", stands: true, priv: { keys: ["DEV"], linear: "ENG-482" } })
   expect(text).toStartWith("Jacob approved your work on DEV-1, but it can't go to a pull request: it names the board: DEV-31 in c:1. Nothing was pushed.")
   expect(text).toContain("What names it:\n\nc:1: DEV-31 (// DEV-31)")
   expect(text).toContain("in the commit that brought it")
   expect(text).toContain("git rebase -i --autosquash main")
   expect(text).toContain("use the Linear key, ENG-482, or nothing")
   expect(text).toContain("when it passes it goes on to its pull request")
-  expect(notLandedForWorker("DEV-1", "issue-1", "main", new LandError("tests", "the tests failed"), "/x/bin/issue")).not.toContain("Linear")
+  expect(notLandedForWorker({ key: "DEV-1", branch: "issue-1", onto: "main", error: new LandError("tests", "the tests failed"), cli: "/x/bin/issue" })).not.toContain("Linear")
 })
 
 // ---- DEV-12806: a team's repo before PRs: push=true's push is checked too
@@ -687,7 +687,7 @@ test("a repo that isn't a team's lands with push=true as before, whatever its co
 
 test("a worker whose push=true push named the board is told so, and that a passing fix merges", () => {
   const e = new LandError("leak", "it names the board: DEV-31 in c:1", "c:1: DEV-31 (// DEV-31)", "main")
-  const text = notLandedForWorker("DEV-1", "issue-1", "main", e, "/x/bin/issue", true, { keys: ["DEV"], linear: null }, false)
+  const text = notLandedForWorker({ key: "DEV-1", branch: "issue-1", onto: "main", error: e, cli: "/x/bin/issue", stands: true, priv: { keys: ["DEV"], linear: null }, pr: false })
   expect(text).toStartWith("Jacob approved your work on DEV-1, but it can't be pushed to the team's main: it names the board: DEV-31 in c:1. Nothing was pushed.")
   expect(text).toContain("This repo is shared with a team, and the board is private.")
   expect(text).toContain("when it passes it merges (Jacob's approval stands)")

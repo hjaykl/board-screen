@@ -430,6 +430,14 @@ test("without his approval standing it waits in his review, and his `a` pushes i
   expect(b.prEvents().at(-1)!.text).toContain("**Approved: pushed to PR #14**")
 }, GIT_TIMEOUT)
 
+test("his `a` on a fix whose repo isn't there is refused, his review, without the review.due it waited with (DEV-13870)", async () => {
+  const b = board({ status: "review", review: "agent", "review.due": "2026-12-01T10:00:00.000Z", repo: "gone" })
+  commit(wt, "fix", "fix\n", "Count the retries from one")
+  await expect(b.runner.approve(b.store.issue("9"), repo)).rejects.toThrow("the config has no repo `gone`")
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  expect(b.labels["review.due"]).toBeUndefined()
+}, GIT_TIMEOUT)
+
 test("a fix whose lease is refused (someone pushed meanwhile) is never forced: Jacob's review, origin as they left it", async () => {
   const b = board({ status: "review", review: "you", waiting: "you" })
   git(other, "fetch", "-q", "origin", BRANCH)

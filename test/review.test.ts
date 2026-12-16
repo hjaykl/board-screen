@@ -1122,6 +1122,21 @@ test("a landing a restart cut off, approved while its review waited for room, is
   }
 })
 
+test("a landing a restart cut off, moved out of review meanwhile, keeps his status and loses only its leftover review (DEV-13870)", async () => {
+  const { Runner } = await import("../src/runner")
+  for (const status of ["canceled", "backlog", "progress"] as const) {
+    const s = setup()
+    s.store.relabel("9", { status, review: "agent", merge: "running", "merge.at": "2026-12-16T10:00:00.000Z" })
+    rows = []
+    const runner = new Runner(s.store, s.config, s.dir, undefined, rex)
+    await runner.tick()
+    await until(() => !s.store.dev9.merge)
+    expect(s.store.dev9.status).toBe(status)
+    expect(s.store.dev9.review).toBeUndefined()
+    expect(s.store.dev9["review.due"]).toBeUndefined()
+  }
+})
+
 test("a landing a restart cut off while its reviewer is at work leaves that review alone", async () => {
   const { Runner } = await import("../src/runner")
   const s = setup()

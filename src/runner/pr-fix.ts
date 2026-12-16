@@ -496,7 +496,7 @@ export async function backToPr(c: Ctx, issue: Issue, off: readonly Label[] = [])
  *  again, as a landing's). `off`: labels that go in the same write. */
 export async function pushToPr(c: Ctx, issue: Issue, by: Approver, off: readonly Label[] = []) {
   const id = issue.id
-  await c.refuseNoRepo(issue, "merge", yourReview(), off)
+  await c.refuseNoRepo(issue, "merge", yourReview(), [REVIEW_DUE, ...off]) // his review: one that waited for room doesn't (DEV-13870)
   const repo = c.repoOf(issue)
   c.merging.add(id)
   const now = new Date().toISOString()

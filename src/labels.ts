@@ -131,6 +131,13 @@ export const PARKED_OPEN = "parked.open" as const
  *  rather than opening a PR on the old approval). */
 export const PARKED_BLOCK = "parked.block" as const
 export const PARKED_HEAD = "parked.head" as const
+/** What parking leaves on an issue, which anything that ends it takes off: a hand-off, changes asked
+ *  for, a move. PARKED_OPEN isn't one: it's the opening asked for, kept through a fix. */
+export const PARKED_LABELS = [
+  PARKED,
+  PARKED_BLOCK,
+  PARKED_HEAD,
+] as const
 /** Its pull requests (DEV-12682), with pull requests on: the numbers of those that close it (`14` or
  *  `14,21`: the runner's own first, then any linked by their Linear key or branch, DEV-12726), the
  *  commit the runner last pushed to its own (PR_HEAD: the lease for its next push), and its own's state

@@ -495,8 +495,10 @@ export async function reviewerDidntStart(c: Ctx, issue: Issue, err: unknown) {
   c.fail(`${issue.key} is in review, but its reviewer didn't start, so it's yours: ${(err as Error).message}`)
   await c.noteNoRepo(issue, "review")
   // review=agent (a review that waited for room, DEV-13287) would keep it out of his review: x and
-  // a worker's own turn treat it as the reviewer's.
-  const his: Record<string, string> = c.store.labelOf(issue.id, REVIEW) === "agent" ? { [REVIEW]: "you" } : {}
+  // a worker's own turn treat it as the reviewer's. So would no stage at all, as straight after a
+  // hand-off (DEV-17906 review 1): In Review, but nobody's, and `a` had nothing to approve.
+  const stage = c.store.labelOf(issue.id, REVIEW)
+  const his: Record<string, string> = stage === "agent" || stage === null ? { [REVIEW]: "you" } : {}
   await c.label(issue.id, { ...waitsForYou(), ...his }, [
     REVIEW_DUE,
     REVIEW_FIX,

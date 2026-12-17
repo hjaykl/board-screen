@@ -190,7 +190,9 @@ what waits on what and the start facts, with no agent's turn and nothing filed. 
    doesn't help, so it isn't said.
 2. What it waits on is his move, in Needs you above (an issue there, its suggestion to drop a canceled
    need included, or a to-do of his): `DEV-4 waits on you above; once it lands, DEV-2 starts` (a to-do:
-   `once it is done`).
+   `once it is done`). Parked work (DEV-17906) is his move too but has no Needs-you row, so the line says
+   it: `DEV-20 is parked: O opens its pull request; once it lands, DEV-30 starts`. It's never work in
+   flight to wait for.
 3. Something is ready but there's no room: `Wait for room (3 of 3 agents at work), then DEV-2 starts`,
    the next in the runner's order.
 4. Nothing is running and nothing is ready, with a backlog: `Nothing is running: room for 3, 60 in

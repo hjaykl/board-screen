@@ -55,7 +55,10 @@ import {
   opensLater,
   parkedMark,
 } from "../src/parked"
-import { pending } from "../src/requests"
+import {
+  enqueue,
+  pending,
+} from "../src/requests"
 import { onWrite } from "../src/resurrect"
 import { Runner } from "../src/runner"
 import { familySummary } from "../src/sub-issues"
@@ -145,7 +148,7 @@ const until = async (ok: () => boolean) => {
 /** DEV-9 in Jacob's review, its worker idle in block:w, in a project with pull requests on, opened by
  *  hand (pr.open=manual), its project's tests `test` (none unless it says); a runner over it with a fake
  *  gh and a fake Rex, whose resurrection opens block:back. */
-function board(o: { extra?: Labels; test?: string; store?: FakeStore; resume?: () => Promise<{ block_id: string; session_id: string }> } = {}) {
+function board(o: { extra?: Labels; test?: string; store?: FakeStore; resume?: () => Promise<{ block_id: string; session_id: string }>; spawn?: () => Promise<{ block_id: string; session_id: string }> } = {}) {
   const store =
     o.store ??
     new FakeStore([
@@ -161,7 +164,7 @@ function board(o: { extra?: Labels; test?: string; store?: FakeStore; resume?: (
   const runner = new Runner(store, { profiles: { claude: { agent: "claude" }, reviewer: { agent: "pi" } }, reviewer: "reviewer", repos: {}, cwd: repo }, state, root, {
     listAgents: async () => rows,
     answer: async (b) => answers[b] ?? "",
-    spawn: async () => ({ block_id: "block:rev", session_id: "s" }),
+    spawn: async () => (o.spawn ? await o.spawn() : { block_id: "block:rev", session_id: "s" }),
     closeTab: async (b) => (closed.push(b), (rows = rows.filter((r) => r.block_id !== b)), true),
     paneExists: async () => true,
     deliver: async (_row, text) => void sent.push(text),
@@ -350,6 +353,65 @@ test("writing to a parked issue brings its agent back for a small change, and ke
   await b.writes(TEXT)
   expect(b.gh.creates()).toHaveLength(1)
   expect(git(origin, "log", "--format=%s", "-1", BRANCH)).toBe("Rename the flag")
+}, GIT_TIMEOUT)
+
+/** Parked, then Jacob writes and its agent comes back (block:back), commits a change and hands it off. */
+async function handsOffWhileParked(b: ReturnType<typeof board>) {
+  await b.approve()
+  await b.runner.handle({ kind: "resurrect", issue: "9", repo })
+  await b.runner.started()
+  b.listed()
+  await b.runner.tick()
+  await until(() => b.runner.idle())
+  commit(wt, "retry", "retry(retries)\n", "Rename the flag")
+  enqueue({ kind: "ready", issue: "", block: "block:back", text: "Renamed the flag.", id: "h1" }, state)
+  await b.runner.tick()
+  await until(() => b.runner.idle())
+}
+
+test("a hand-off while parked ends parking: its reviewer reviews it afresh, and it's no longer drawn as approved", async () => {
+  const b = board()
+  await handsOffWhileParked(b)
+  for (const k of ["parked", "parked.head", "parked.block"] as const) expect(b.labels[k]).toBeUndefined()
+  expect(b.labels).toMatchObject({ status: "review", review: "agent" })
+  const i = b.store.issue("9")
+  expect(i.parked).toBeNull()
+  expect(columnOf(i, new Map())).toBe("review")
+}, GIT_TIMEOUT)
+
+test("a hand-off while parked whose reviewer doesn't start is Jacob's review, which a approves", async () => {
+  const b = board({ spawn: async () => Promise.reject(new Error("Rex is down")) })
+  await handsOffWhileParked(b)
+  for (const k of ["parked", "parked.head", "parked.block"] as const) expect(b.labels[k]).toBeUndefined()
+  const i = b.store.issue("9")
+  expect(i.parked).toBeNull()
+  expect(b.labels).toMatchObject({ status: "review", review: "you" })
+  expect(hisReview(i)).toBe(true)
+  expect(needsYou([i]).map((n) => n.kind)).toEqual(["review"])
+}, GIT_TIMEOUT)
+
+test("asking for changes on, or a move of, an issue with parked labels left takes them off", async () => {
+  const left = { parked: "2026-12-14T10:00:00Z", "parked.head": "abc", "parked.block": "block:old" }
+  const b = board({ extra: left })
+  const watcher = new Watcher(b.store)
+  watcher.see([])
+  const eyes: Eyes = { say: () => {}, listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, m) => watcher.startNote(i, m), fullFor: (i) => watcher.fullFor(i), blocked: () => watcher.blocked() }
+  const was = process.env.BOARD_SCREEN_STATE
+  process.env.BOARD_SCREEN_STATE = state
+  try {
+    const actions = new Actions(b.store, eyes)
+    // In his review (review=you) with parked labels left over: x.
+    await actions.requestChanges(b.store.issue("9"), "Name it --retries", repo)
+    for (const k of ["parked", "parked.head", "parked.block"] as const) expect(b.labels[k]).toBeUndefined()
+    expect(b.labels.status).toBe("progress")
+    // Left over again, then moved back into review by hand (>): not read as parked.
+    b.store.relabel("9", left)
+    await actions.move(b.store.issue("9"), "review", repo)
+    for (const k of ["parked", "parked.head", "parked.block"] as const) expect(b.labels[k]).toBeUndefined()
+    expect(b.store.issue("9").parked).toBeNull()
+  } finally {
+    process.env.BOARD_SCREEN_STATE = was
+  }
 }, GIT_TIMEOUT)
 
 test("an agent resurrected by hand while parked, with nothing to say, isn't closed by the next look", async () => {

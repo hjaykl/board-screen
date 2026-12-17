@@ -65,7 +65,7 @@ const starts = (i: Issue, f: StandFacts) => !!i.agent && !f.failed(i)
 function inFlight(id: string, f: StandFacts, seen = new Set<string>()): boolean {
   if (f.yours(id) || seen.has(id)) return false
   const i = f.issue(id)
-  if (!i) return false
+  if (!i || i.parked) return false // parked (DEV-17906): it lands once Jacob opens its PR (O), his move
   if (i.status === "progress" || i.status === "review") return true
   seen.add(id)
   return i.status === "todo" && starts(i, f) && f.openNeeds(i).every((n) => inFlight(n, f, seen))
@@ -81,9 +81,10 @@ function waitFor(issues: Issue[], work: Issue[], f: StandFacts): Stand | null {
   const groups = new Map<string, { needs: string[]; issues: Issue[]; his: boolean }>()
   for (const i of work.filter((x) => x.status === "todo" && !f.hasAgent(x)).sort(order)) {
     const needs = [...f.openNeeds(i)].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b))
-    if (!needs.length || !needs.every((n) => f.yours(n) || inFlight(n, f))) continue
+    const mine = (n: string) => f.yours(n) || parkedOne(n, f)
+    if (!needs.length || !needs.every((n) => mine(n) || inFlight(n, f))) continue
     const key = needs.join(",")
-    const g = groups.get(key) ?? groups.set(key, { needs, issues: [], his: needs.some(f.yours) }).get(key)!
+    const g = groups.get(key) ?? groups.set(key, { needs, issues: [], his: needs.some(mine) }).get(key)!
     g.issues.push(i)
   }
   const best = [...groups.values()].sort((a, b) => Number(a.his) - Number(b.his) || b.issues.length - a.issues.length || order(a.issues[0]!, b.issues[0]!))[0]
@@ -92,9 +93,16 @@ function waitFor(issues: Issue[], work: Issue[], f: StandFacts): Stand | null {
   const keys = best.needs.map(f.keyOf)
   if (!best.his) return { rule: 1, text: `Wait for ${andList(keys)} to land, then ${then}` }
   const his = best.needs.filter(f.yours)
+  // Parked work (DEV-17906) is his move too, but has no Needs-you row to point at: it's said here.
+  const parked = best.needs.filter((n) => !f.yours(n) && parkedOne(n, f))
   const issuesOnly = best.needs.every((n) => f.issue(n))
-  const once = best.needs.length === 1 ? `it ${issuesOnly ? "lands" : "is done"}` : `${his.length === best.needs.length ? "they" : andList(keys)} ${issuesOnly ? "land" : "are done"}`
-  return { rule: 2, text: `${andList(his.map(f.keyOf))} ${his.length === 1 ? "waits" : "wait"} on you above; once ${once}, ${then}` }
+  const all = his.length + parked.length === best.needs.length
+  const once = best.needs.length === 1 ? `it ${issuesOnly ? "lands" : "is done"}` : `${all ? "they" : andList(keys)} ${issuesOnly ? "land" : "are done"}`
+  const says = [
+    ...(his.length ? [`${andList(his.map(f.keyOf))} ${his.length === 1 ? "waits" : "wait"} on you above`] : []),
+    ...(parked.length ? [`${andList(parked.map(f.keyOf))} ${parked.length === 1 ? "is" : "are"} parked: O opens ${parked.length === 1 ? "its pull request" : "their pull requests"}`] : []),
+  ]
+  return { rule: 2, text: `${says.join("; ")}; once ${once}, ${then}` }
 }
 
 /** What happens once the wait is over: those with an agent start, as many as there is room for
@@ -158,3 +166,6 @@ function idle(issues: Issue[], work: Issue[], f: StandFacts): Stand {
   }
   return { rule: 5, text: `No suggested actions right now${working ? ` · ${working} ${working === 1 ? "agent" : "agents"} at work` : ""}` }
 }
+
+/** Whether a need is parked work (DEV-17906): approved, waiting for Jacob to open its PR (O). */
+const parkedOne = (id: string, f: StandFacts) => !!f.issue(id)?.parked

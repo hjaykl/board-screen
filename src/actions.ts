@@ -143,6 +143,7 @@ import {
   PARKED,
   PARKED_BLOCK,
   PARKED_HEAD,
+  PARKED_LABELS,
   PARKED_OPEN,
   PR,
   PR_ASK_LABELS,
@@ -1016,8 +1017,9 @@ export class Actions {
     ]
     // Out of review, teammates' feedback waits for his go no more (DEV-12718): he has moved on from it.
     const feedback = status !== "review" && issue.pr?.feedback ? PR_FEEDBACK_LABELS : []
-    // Out of review a parked issue isn't parked any more (DEV-17906): back to work, or Done by hand.
-    const parked = status !== "review" ? [PARKED, PARKED_BLOCK, PARKED_HEAD, PARKED_OPEN].filter((k) => this.store.labelOf(issue.id, k) !== null) : []
+    // A move ends parking (DEV-17906): back to work, Done by hand, or into review again, where a parked
+    // label left over would read as approved and parked. Out of review, the opening asked for goes too.
+    const parked = [...PARKED_LABELS, ...(status !== "review" ? [PARKED_OPEN] : [])].filter((k) => this.store.labelOf(issue.id, k) !== null)
     const unset = [...(status === "done" ? done : status === "todo" ? [START] : []), ...due, ...feedback, ...parked]
     try {
       await this.store.label(issue.id, { [STATUS]: status }, [...unset, ...(this.approvalKept(issue) ? APPROVED_LABELS : [])])
@@ -1187,6 +1189,7 @@ export class Actions {
     // His go on teammates' feedback (DEV-12718) is these changes: it waits for him no more.
     const feedback = issue.pr?.feedback ? PR_FEEDBACK_LABELS : []
     if (changes) await label({ [STATUS]: "progress" }, [
+      ...PARKED_LABELS.filter((k) => this.store.labelOf(issue.id, k) !== null), // changes asked for end parking (DEV-17906)
       REVIEW,
       REVIEW_FIX,
       ...back,

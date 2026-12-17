@@ -508,6 +508,12 @@ batch to open together.
   (it's approved already). Writing to it brings its agent back in its conversation with what you wrote,
   as writing to a Done issue's does, for a small change; it stays parked, its answer comes to Needs you,
   and that tab stays open. `<` sends it back to In Progress and `>` to Done, either one dropping `parked`.
+  Anything that ends parking takes `parked`, `parked.head` and `parked.block` off in the same write: a
+  hand-off (the agent ran `issue ready` after a change you asked for, so it's reviewed afresh), changes
+  asked for (`x`), and any move, into review included. `parked.open` goes only on a move out of review.
+  Left on an In Review issue with no stage, `parked` would read it as approved and parked again.
+  Home's Next line names a parked issue something waits on as parked, `O` opening its pull request
+  ([screen.md](screen.md#home)), never as work in flight to wait for.
 - **Linear follows the merge, not the board.** The board writes nothing to Linear, and Linear's own
   GitHub integration moves its issue on the PR: with no PR and its task open, a parked issue's Linear
   issue stays at In Progress (or In Review) until its PR merges.

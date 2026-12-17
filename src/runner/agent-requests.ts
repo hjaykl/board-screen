@@ -76,6 +76,7 @@ import {
   MERGE_AGAIN,
   MERGE_RETRY_LABELS,
   PARENT,
+  PARKED_LABELS,
   PR_HEAD,
   PR_OPENING,
   PR_TEXT,
@@ -270,10 +271,14 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
   // A hand-off is the worker's answer to a landing whose tests failed: never landed again by itself
   // after this (landAgain, DEV-14988), whatever its review asks; a landing of this hand-off that
   // fails may be landed again once more.
+  // Parked no more (DEV-17906): work handed off after its approval (Jacob wrote to it while parked)
+  // is reviewed afresh, so an In Review issue with no review label left over isn't read as parked.
+  // parked.open stays: an opening sent back to the worker goes on once this is approved.
   await c.label(issue.id, { [STATUS]: "review", ...tests.set }, [
     MERGE_AGAIN,
     ...MERGE_RETRY_LABELS,
     ...(writing !== null ? [REVIEW_BY, ...PR_OPENING] : []),
+    ...PARKED_LABELS,
     ...tests.unset,
   ])
   await logHandOff(c, issue, text, turn ?? req.id)

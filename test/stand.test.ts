@@ -75,6 +75,13 @@ test("2: what it waits on is Jacob's move: waits on you above", () => {
   expect(whereThingsStand(xs, facts(xs, { needs: { "2": ["9"] }, yours: ["9"], todos: { "9": "DEV-9" } })).text).toBe("DEV-9 waits on you above; once it is done, DEV-2 starts")
 })
 
+test("2: what it waits on is parked: it's said here, O opens its pull request, since no Needs-you row is (DEV-17906)", () => {
+  const xs = [issue("20", { status: "review", parked: "2026-12-16T09:00:00Z" }), issue("30", { status: "todo", agent: "claude" }), issue("1", { status: "review", review: "you" })]
+  expect(whereThingsStand(xs, facts(xs, { needs: { "30": ["20"] } }))).toEqual({ rule: 2, text: "DEV-20 is parked: O opens its pull request; once it lands, DEV-30 starts" })
+  // Beside one of his in Needs you: both said, each its own way.
+  expect(whereThingsStand(xs, facts(xs, { needs: { "30": ["1", "20"] }, yours: ["1"] })).text).toBe("DEV-1 waits on you above; DEV-20 is parked: O opens its pull request; once they land, DEV-30 starts")
+})
+
 test("1 comes before 2: a wait on work in flight is said first", () => {
   const xs = [issue("1", { status: "review", review: "you" }), issue("2", { status: "todo", agent: "claude" }), issue("3", { status: "progress", agent: "claude" }), issue("4", { status: "todo", agent: "claude" })]
   const f = facts(xs, { running: ["3"], needs: { "2": ["1"], "4": ["3"] }, yours: ["1"] })

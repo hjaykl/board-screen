@@ -26,6 +26,10 @@ import {
   factsKey,
   keeperMorning,
 } from "../keeper-morning"
+import {
+  type BacklogLook,
+  backlogLook,
+} from "../keeper-backlog"
 import type { Project } from "../model"
 import { repoProblem } from "../config"
 import {
@@ -42,6 +46,8 @@ import {
 } from "./context"
 import {
   AUTHOR,
+  FOLLOWS,
+  FROM,
   KEEPER_AT,
   KEEPER_BLOCK,
   KEEPER_DAY,
@@ -108,7 +114,7 @@ function morning(c: Ctx, project: Project, now: number): boolean {
     )
     return false
   }
-  void startRun(c, runOf(c, project, { [KEEPER_DAY]: due.day, [KEEPER_FACTS]: due.key }), tabOf(c, project)).catch((err) => {
+  void startRun(c, runOf(c, project, { [KEEPER_DAY]: due.day, [KEEPER_FACTS]: due.key }), tabOf(c, project, now)).catch((err) => {
     c.keeperRetryAt.set(slug, now + RETRY_AFTER)
     c.fail(`couldn't start the morning keeper for ${slug}: ${(err as Error).message}`)
   })
@@ -159,8 +165,10 @@ function runOf(c: Ctx, project: Project, marks?: Record<string, string>): Run {
 }
 
 /** The keeper's tab: the config's keeper profile (else the reviewer's), in the project's Rex session
- *  and repo, briefed with the project's facts as they are once its run's start is on the board. */
-function tabOf(c: Ctx, project: Project): Tab {
+ *  and repo, briefed with the project's facts as they are once its run's start is on the board. The
+ *  morning's run (`morning`, its look's time) is given the project's backlog too, and may file
+ *  suggestions (DEV-14020); the others aren't. */
+function tabOf(c: Ctx, project: Project, morning?: number): Tab {
   return {
     profile: c.config.keeper ?? c.config.reviewer,
     label: `${project.slug} keeper`,
@@ -172,6 +180,7 @@ function tabOf(c: Ctx, project: Project): Tab {
       return keeperBrief({
         cli: ISSUE_CLI,
         facts,
+        ...(morning !== undefined ? { look: lookOf(c, project, morning) } : {}),
         project,
         replies,
       })
@@ -188,6 +197,21 @@ function factsOf(c: Ctx, project: Project): KeeperFacts {
     since: keeperSince(c.store.labelOf(project.id, KEEPER_POSTED), project.updateAt),
     slug: project.slug,
     todos: c.store.todos(),
+  })
+}
+
+/** The morning's look at the project's backlog (src/keeper-backlog.ts): where each issue came from is
+ *  its `from` (filed by an agent: a key) or the Done issue it follows (an ID). */
+function lookOf(c: Ctx, project: Project, now: number): BacklogLook {
+  return backlogLook({
+    fromOf: (i) => {
+      const follows = c.store.labelOf(i.id, FOLLOWS)
+      return c.store.labelOf(i.id, FROM) ?? (follows ? c.store.keyOf(follows) : null)
+    },
+    issues: c.store.issues(),
+    now,
+    slug: project.slug,
+    suggestions: c.store.suggestions(),
   })
 }
 

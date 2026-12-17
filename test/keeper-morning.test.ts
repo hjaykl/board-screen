@@ -304,3 +304,25 @@ test("a skip the board refuses waits before the next try (review 1)", async () =
   await runner.look([], at(8, 10))
   await until(() => store.labels("100")["keeper.day"] === "2026-12-17")
 })
+
+test("only the morning's run is given the backlog and may suggest; a run Jacob asks for later isn't (DEV-14020)", async () => {
+  const { store, runner } = setup()
+  store.put(task("3", { project: "p", status: "backlog", from: "DEV-1" }, { text: "Already built?\n\nThe log's done entries." }))
+  store.put(task("4", { project: "p", status: "backlog", follows: "1" }, { text: "A follow-up" }))
+  await runner.look([], at(8, 0))
+  await until(() => !!store.labels("100")["keeper.block"])
+  const morning = calls.spawn[0].brief as string
+  expect(morning).toContain("on its morning run")
+  expect(morning).toContain("DEV-3 Already built? · ")
+  expect(morning).toContain(" · from DEV-1\n    The log's done entries.")
+  expect(morning).toMatch(/DEV-4 A follow-up · [^\n]* · from DEV-1/)
+  expect(morning).toContain("Your limits: the update, and suggestions with")
+  await finish(store, runner, "block:keep1", at(8, 3))
+
+  await runner.handle({ kind: "keeper", issue: "100", project: "p" })
+  await until(() => calls.spawn.length === 2)
+  const asked = calls.spawn[1].brief as string
+  expect(asked).not.toContain("Already built?")
+  expect(asked).not.toContain("on its morning run")
+  expect(asked).toContain("you write the update and nothing else")
+})

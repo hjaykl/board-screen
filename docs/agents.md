@@ -406,11 +406,26 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   included, as Home counts them) and his open to-dos in the project, what starts next (in the runner's [start order](#start-order)), the backlog's
   size; the thread's last update and its recent replies. It may read more (`issue show`, `issue list`, `git log`); the counts are the
   runner's, and it's told never to make up its own.
+- **Its morning look at the backlog** (DEV-14020, `src/keeper-backlog.ts`): the morning run's brief,
+  and only that one's, also has the project's backlog: each issue's key, title, age, the issue it came
+  from (its `from`, or the Done issue it follows) or is under, and the first 200 characters of its
+  text, oldest first; about 4,000 tokens for 60 issues. With more than 80, the 40 oldest and the 40
+  newest, and the brief says how many in between are left out. Beside it: what landed in the last 14
+  days, the project's open suggestions, and what Jacob dropped in the last 30 days, which it's told
+  not to suggest again in other words (a reworded `new` has new parts, so the drop can't catch it).
+  It looks for three things: already built, the same as another issue, overtaken by something decided
+  or built since; not style, size, priority or what to do next, which are the lead's. It must check
+  first: both issues with `issue show`, and the code or `git log` for "already built", since a wrong
+  one costs Jacob more than a missed one, and nothing found is a fine answer. What it finds it files
+  with `issue suggest` ([Suggestions](#suggestions)), at most three open at a time, each with a reason
+  that names the other issue: mostly `cancel`, `needs` or `milestone` where that is plainly what's
+  wrong, and several changes in one only when they have one reason (three issues one landing
+  overtook). The runs after landings and on `u` get no backlog and are told not to suggest.
 - **What it writes:** its final message, which the runner posts in the project's thread, labelled
   `author=keeper`, `kind=update` and keyed `update:<slug>:<run>`, so a retry doesn't post it twice. A
   first line that stands alone on Home, then **Built**, **In flight**, **Next** and **Waiting on
-  you**, short. Nothing else: in this step it starts no work, moves nothing and edits no issue (agreed
-  2026-12-14), and its brief says so. It has no board secret of its own beyond what any agent's pane
+  you**, short. And on its morning run, suggestions (above). Nothing else: it starts no work, moves
+  nothing and edits no issue (agreed 2026-12-14), and its brief says so. It has no board secret of its own beyond what any agent's pane
   has, so the limit is mostly its brief's, like the reviewer's "never edit"; but from its pane
   Jacob's writing commands are refused ([Suggestions](#suggestions)).
 - **How it runs:** a short turn in a background tab of its own (`<project> keeper`, in the project's
@@ -438,15 +453,15 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   is at most one per project and it runs a few minutes at most once an hour, and once each morning. DEV-13287 makes the limit
   count reviewers, not every agent, so that doesn't change it.
 
-Later steps ([the plan](proposals/lead.md#the-steps)): its morning look at the backlog, filing what it
-finds as [suggestions](#suggestions) (DEV-14020), and label and link fixes (DEV-14026).
+A later step ([the plan](proposals/lead.md#the-steps)): label and link fixes (DEV-14026).
 
 ## Suggestions
 
 The keeper's checks, the lead's picks and Home's Next all end the same way: Jacob accepts or drops a
 change with one key (DEV-147, step 1 of [the plan](proposals/lead.md); `src/suggestions.ts`,
 `src/runner/suggestions.ts`). Home draws them in DEV-1095. The runner files its own by counting
-([below](#the-runners-own-counted-rules), DEV-14023); the keeper's morning look files its own in DEV-14020.
+([below](#the-runners-own-counted-rules), DEV-14023); the keeper's morning look files its own
+([The project keeper](#the-project-keeper), DEV-14020).
 
 - **What one is:** a task labelled `kind=suggestion` ([board.md](board.md#a-suggestion)), holding one
   to eight changes, one a `part.<n>` label: `assign`, `cancel`, `milestone`, `move` (with a profile when

@@ -5,14 +5,17 @@
 // The runner (src/runner/keeper.ts) starts the keeper, a profile like the reviewer (the config's
 // `keeper`), as a short turn in a tab of its own with no worktree, briefed with the project as the board
 // has it. Its final reply is the update: the runner posts it in the project's thread (author=keeper,
-// kind=update, keyed by the run) and closes its tab. In this step it writes the update and nothing else:
-// it starts no work, moves nothing and edits no issue (agreed 2026-12-14). It runs:
+// kind=update, keyed by the run) and closes its tab. It writes the update, and on its morning run
+// suggestions (DEV-14020), nothing else: it starts no work, moves nothing and edits no issue (agreed
+// 2026-12-14). It runs:
 //   - after issues of the project land or move to Done (their done.at), once a burst has gone quiet
 //     (KEEPER_QUIET without another), or once the oldest landing it hasn't covered is KEEPER_MAX_WAIT
 //     old, so a busy stretch that never goes quiet still gets one (DEV-14988), and at most once every
 //     KEEPER_EVERY;
 //   - when Jacob asks (`u` on a project, `issue keeper <project>`), whenever no keeper is writing;
-//   - once each morning, unless nothing changed (DEV-14017, src/keeper-morning.ts).
+//   - once each morning, unless nothing changed (DEV-14017, src/keeper-morning.ts). That run also reads
+//     the project's backlog and may file suggestions (`issue suggest`) for what is already built, filed
+//     twice or overtaken (DEV-14020, src/keeper-backlog.ts); the others write the update and nothing else.
 // After KEEPER_TRIES runs in a row that posted nothing, it runs unasked again only once something lands
 // after the last of them (DEV-14132); Jacob's `u` still runs it.
 // It isn't an issue's agent, so it doesn't count against the project's `agents` limit.
@@ -37,6 +40,10 @@ import {
   subIssues,
 } from "./model"
 import { startOrder } from "./starting"
+import {
+  backlogBrief,
+  type BacklogLook,
+} from "./keeper-backlog"
 import type { Todo } from "./todos"
 import { KINDS } from "./labels"
 
@@ -177,15 +184,24 @@ export function keeperFacts({ blocked = new Map(), issues, milestones = [], sinc
 const list = <T extends Line>(xs: T[], say: (x: T) => string) => (xs.length ? [...xs.slice(0, LIST_MAX).map((x) => `  - ${say(x)}`), ...(xs.length > LIST_MAX ? [`  - and ${xs.length - LIST_MAX} more`] : [])].join("\n") : "  - none")
 
 /** The keeper's brief: its job and limits, the project counted from its issues, its thread's last
- *  update and recent replies, and the shape of the update. `cli`: the `issue` command, for reading. */
-export function keeperBrief(o: { project: Project; facts: KeeperFacts; replies: Reply[]; cli: string }): string {
+ *  update and recent replies, and the shape of the update. `cli`: the `issue` command, for reading.
+ *  `look`: the morning run's look at the backlog (DEV-14020, src/keeper-backlog.ts), given to that run
+ *  only, which may then file suggestions as well; the runs after landings and on `u` write the update
+ *  and nothing else. */
+export function keeperBrief(o: { project: Project; facts: KeeperFacts; replies: Reply[]; cli: string; look?: BacklogLook }): string {
   const f = o.facts
   const p = o.project
   const last = o.replies.findLast((r) => r.kind === KINDS.update) ?? null
   const recent = o.replies.filter((r) => r !== last).slice(-5)
+  const reading = `Reading is fine: \`${o.cli} show DEV-n\` prints an issue's thread with its hand-off, \`${o.cli} list --project ${p.slug} --all\` its issues, and \`git log\` here what landed.`
+  const hands = "Don't edit, commit, stash or check out anything in this folder, and start no agent."
   return [
-    `You're the project keeper for ${p.name} (project ${p.slug}). Your one job: write the project's update. The runner posts your final message as it is in the project's thread, and its first line is what Jacob's Home shows for the project.`,
-    `Your limits: you write the update and nothing else. Don't change the board: no \`issue move\`, \`reply\`, \`new\`, \`edit\`, \`assign\`, \`needs\`, \`cancel\`, \`send\`, \`resurrect\` or \`log\`. Don't edit, commit, stash or check out anything in this folder, and start no agent. Reading is fine: \`${o.cli} show DEV-n\` prints an issue's thread with its hand-off, \`${o.cli} list --project ${p.slug} --all\` its issues, and \`git log\` here what landed.`,
+    o.look
+      ? `You're the project keeper for ${p.name} (project ${p.slug}), on its morning run. Two jobs: read the backlog for what is already built, filed twice or overtaken, and suggest what to do about it; then write the project's update. The runner posts your final message as it is in the project's thread, and its first line is what Jacob's Home shows for the project.`
+      : `You're the project keeper for ${p.name} (project ${p.slug}). Your one job: write the project's update. The runner posts your final message as it is in the project's thread, and its first line is what Jacob's Home shows for the project.`,
+    o.look
+      ? `Your limits: the update, and suggestions with \`${o.cli} suggest\` (below), nothing else. Don't change the board yourself: no \`issue move\`, \`reply\`, \`new\`, \`edit\`, \`assign\`, \`needs\`, \`cancel\`, \`send\`, \`resurrect\` or \`log\`; a suggestion is how you ask Jacob for one. ${hands} ${reading}`
+      : `Your limits: you write the update and nothing else. Don't change the board: no \`issue move\`, \`reply\`, \`new\`, \`edit\`, \`assign\`, \`needs\`, \`cancel\`, \`send\`, \`resurrect\`, \`suggest\` or \`log\`. ${hands} ${reading}`,
     [
       "The project as the board has it now, counted by the runner. Use these numbers and keys as they are; never count or make up your own:",
       `- Progress: ${f.done}/${f.total} done (top-level issues; a parent counts by its sub-issues)`,
@@ -198,6 +214,7 @@ export function keeperBrief(o: { project: Project; facts: KeeperFacts; replies: 
     ].join("\n"),
     last ? `The last update in the project's thread (${last.at.slice(0, 10)}, by ${last.who}):\n\n${last.text}` : "The project has no update yet.",
     recent.length ? "Lately in the project's thread:\n\n" + recent.map((r) => `${r.who} (${r.at.slice(0, 10)}): ${r.text.slice(0, 600)}`).join("\n\n") : "",
+    o.look ? backlogBrief({ look: o.look, slug: p.slug, cli: o.cli }) : "",
     [
       "Write the update in Jacob's plain style: short sentences, plain words, issue keys rather than links, no headings with #, no emoji, no praise or filler. Under 20 lines. Its shape:",
       "",

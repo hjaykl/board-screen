@@ -116,6 +116,7 @@ Jacob's ([agents.md](agents.md#jacobs-commands-on-any-issue), `src/issue-cmd.ts`
 
 ### Keeper
 
+- `src/keeper-backlog.ts`
 - `src/keeper-morning.ts`
 - `src/keeper.ts`
 - `src/morning.ts`
@@ -125,6 +126,7 @@ Jacob's ([agents.md](agents.md#jacobs-commands-on-any-issue), `src/issue-cmd.ts`
 
 The project keeper ([agents.md](agents.md#the-project-keeper)): when a project's update is due, the facts and brief it's given (pure);
 its morning run: when the morning is due on the runner's own clock (`morning.ts`, which the lead's morning brief will use too, DEV-145) and whether a project runs or is skipped (`keeper-morning.ts`), both pure;
+the morning run's look at the backlog, which only its brief has, and what it may suggest (`keeper-backlog.ts`, DEV-14020, pure);
 starting it, following its turn, posting its update in the project's thread.
 Those last three are a short run's (`short-run.ts`, DEV-16994), which the lead (DEV-135) will share: a turn in a tab of its own, labels on a thread's root, its last reply posted once, its tab closed, its failures counted.
 The keeper gives it what is its own: the root and the `keeper.*` labels, the brief, the folder and session, how the update is posted, and its words.

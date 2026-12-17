@@ -17,7 +17,7 @@ const issue = (id: string, o: Partial<Issue> = {}): Issue => make(id, { project:
 
 /** The facts over `issues`: agents in `running` have a pane, `needs` says what each waits on (all
  *  open), `yours` is Jacob's move, `failed` failed to start, `max` each project's limit. */
-function facts(issues: Issue[], o: { running?: string[]; needs?: Record<string, string[]>; yours?: string[]; failed?: string[]; max?: number; todos?: Record<string, string> } = {}): StandFacts {
+function facts(issues: Issue[], o: { running?: string[]; reviewing?: string[]; needs?: Record<string, string[]>; yours?: string[]; failed?: string[]; max?: number; todos?: Record<string, string> } = {}): StandFacts {
   const byId = new Map(issues.map((i) => [i.id, i]))
   return {
     hasAgent: (i) => (o.running ?? []).includes(i.id),
@@ -26,7 +26,7 @@ function facts(issues: Issue[], o: { running?: string[]; needs?: Record<string, 
     failed: (i) => (o.failed ?? []).includes(i.id),
     group: (i) => i.project ?? "DEV",
     max: () => o.max ?? 3,
-    reviewing: () => false,
+    reviewing: (i) => (o.reviewing ?? []).includes(i.id),
     issue: (id) => byId.get(id) ?? null,
     keyOf: (id) => byId.get(id)?.key ?? o.todos?.[id] ?? `#${id}`,
     yours: (id) => (o.yours ?? []).includes(id),
@@ -136,4 +136,23 @@ test("a parent in Todo with open sub-issues and nobody on it isn't work to start
   expect(whereThingsStand(ys, facts(ys, { running: ["9"], needs: { "1": ["9"] } })).rule).toBe(5)
   const zs = [{ ...xs[0]!, agent: "claude" }, ...xs.slice(1), issue("9", { status: "progress", agent: "claude" })]
   expect(whereThingsStand(zs, facts(zs, { running: ["9"], needs: { "1": ["9"] } })).text).toBe("Wait for DEV-9 to land, then DEV-1 starts")
+})
+
+test("1: a review waiting for room takes the place a landing frees before any start, as the runner gives it (DEV-13287)", () => {
+  const xs = [
+    issue("1", { status: "review", review: "agent" }), // its reviewer runs
+    issue("2", { status: "progress", agent: "claude" }),
+    issue("3", { status: "progress", agent: "claude" }),
+    issue("4", { status: "review", review: "agent", reviewDue: "2026-12-14T09:00:00.000Z" }), // waits for room
+    issue("5", { status: "todo", agent: "claude" }),
+  ]
+  const f = facts(xs, { running: ["2", "3"], reviewing: ["1"], needs: { "5": ["1"] } })
+  expect(whereThingsStand(xs, f).text).toBe("Wait for DEV-1 to land, then DEV-5 starts once there is room")
+  // With room for one more, the review and DEV-5 both have a place.
+  expect(whereThingsStand(xs, { ...f, max: () => 5 }).text).toBe("Wait for DEV-1 to land, then DEV-5 starts")
+})
+
+test("1: a landing issue that is itself ready in Todo gives its place back once it lands", () => {
+  const xs = [issue("1", { status: "todo", agent: "claude" }), issue("2", { status: "todo", agent: "claude" })]
+  expect(whereThingsStand(xs, facts(xs, { max: 1, needs: { "2": ["1"] } })).text).toBe("Wait for DEV-1 to land, then DEV-2 starts")
 })

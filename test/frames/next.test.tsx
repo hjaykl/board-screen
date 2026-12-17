@@ -319,3 +319,28 @@ test("after y starts several under a limit of one, the bottom line says only the
   const bottom = f.trimEnd().split("\n").slice(-2).map((l) => l.trim()).join(" ")
   expect(bottom).toContain("DEV-20: claude starts now; DEV-21: claude starts when one of screen's 1 agents finishes; DEV-22: claude starts when one of screen's 1 agents finishes")
 })
+
+test("where things stand doesn't promise the place a waiting review will take", async () => {
+  const m = made(
+    old("7", "Being reviewed", { project: "screen", status: "review", review: "agent", "review.block": "block:r" }),
+    old("8", "Waiting for its reviewer", { project: "screen", status: "review", review: "agent", "review.due": ago(HOUR) }),
+  )
+  m.store.relabel("1", { agents: "1" })
+  m.store.relabel("2", { agent: "claude" })
+  m.store.put({ ...m.store.root("2"), task: { ...m.store.root("2").task!, needs: ["7"], state: "waiting" } })
+  const f = await frame(120, 24, [], m)
+  console.log(f)
+  expect(f).toContain("Wait for DEV-7 to land, then DEV-2 starts once there is room")
+})
+
+test("a new issue's title too long for two lines goes on, never cut, with no blank line", async () => {
+  const title = "Retry the push when the remote refuses it for a reason that goes away, such as a lock held by another push or a hook that timed out"
+  const m = made(sug("50", [`new ${title}`], { why: "Pushes failed twice this week." }))
+  const f = await frame(80, 24, [], m)
+  console.log(f)
+  const row = linesFrom(f, "◇", 4)
+  expect(row.join(" ").replace(/ +/g, " ")).toContain("timed out\" in Backlog")
+  expect(row.slice(0, 3).every((l) => l.trim())).toBe(true)
+  expect(row.join(" ")).not.toContain("…")
+  expect(f).toContain("Pushes failed twice this week.")
+})

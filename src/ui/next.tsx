@@ -54,6 +54,8 @@ export function whatLines(s: Suggestion, issue: (id: string) => Issue | null, ro
   }
   const rest = line.slice(first.length).trim()
   if (first && Bun.stringWidth(rest) <= wide) return [first, rest]
+  // A new issue or a to-do names no issue: its title goes on, broken between words, never cut.
+  if (!ids.length) return first ? [first, ...wordLines(rest, wide)] : wordLines(line, wide)
   return [fit(line, room), ...wordLines(andList(ids.map((id) => issue(id)?.key ?? `#${id}`)), wide)]
 }
 

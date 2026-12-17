@@ -114,20 +114,19 @@ function thenText(waiting: Issue[], room: (i: Issue) => boolean, f: StandFacts):
   return said.join(", and ")
 }
 
-/** The room there will be once `landing` lands: the places taken now (taken: agents at work, and reviews
- *  waiting for room), less those the landing ones hold, less what the issues ready now take first, in
- *  start order. Gives a function that takes a place for an issue, or says there is none. */
+/** The room there will be once `landing` lands, counted as the runner counts it over the board as it
+ *  will be then: the landing ones Done (holding no place, with no review waiting and nothing to start),
+ *  then the agents at work and the reviews waiting for room, which go before any start (taken, as
+ *  toReview, DEV-13287), then the issues ready now, in start order. Gives a function that takes a place
+ *  for an issue, or says there is none. */
 function roomAfter(issues: Issue[], landing: string[], f: StandFacts): (i: Issue) => boolean {
-  const busy = taken(issues, f)
-  const add = (i: Issue, n: number) => capsOf(i, f).forEach((c) => busy.set(c.key, (busy.get(c.key) ?? 0) + n))
-  for (const id of landing) {
-    const b = f.issue(id)
-    if (b && atWork(b, f)) add(b, -1)
-    if (b && reviewerAtWork(b, f)) add(b, -1)
-  }
+  const gone = new Set(landing)
+  const after = issues.map((i) => (gone.has(i.id) ? { ...i, status: "done" as const, reviewDue: null } : i))
+  const busy = taken(after, f)
+  const add = (i: Issue) => capsOf(i, f).forEach((c) => busy.set(c.key, (busy.get(c.key) ?? 0) + 1))
   const fits = (i: Issue) => capsOf(i, f).every((c) => (busy.get(c.key) ?? 0) < c.max)
-  for (const i of issues.filter((x) => ready(x, f)).sort(startOrder(f.rank))) if (fits(i)) add(i, 1)
-  return (i) => (fits(i) ? (add(i, 1), true) : false)
+  for (const i of after.filter((x) => ready(x, f)).sort(startOrder(f.rank))) if (fits(i)) add(i)
+  return (i) => (fits(i) ? (add(i), true) : false)
 }
 
 /** Rule 3: an issue ready to start that the runner doesn't start now, because a cap is full once the

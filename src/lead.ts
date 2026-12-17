@@ -10,7 +10,7 @@
 // Pure: the limits, the facts counted from the board, and the brief. src/lead-read.ts reads the board for
 // them and src/runner/lead.ts runs it. Most of this step is the brief: it must say what Home doesn't, so it
 // is given what Home shows, to leave out, and every number, since it may make up none. Every list cut to a
-// cap says how many it left out and how to list them.
+// cap says how many it left out, and how to list them where an `issue` command does.
 
 import { hasOpenSubs } from "./counted"
 import { textStart } from "./keeper-backlog"
@@ -326,7 +326,9 @@ export function leadBrief(o: { cli: string; facts: LeadFacts }): string {
 }
 
 const list = <T>(xs: T[], say: (x: T) => string) => (xs.length ? xs.map((x) => `- ${say(x)}`).join("\n") : "- none")
-const leftOut = (n: number, how: string) => (n ? ` (${n} more left out: \`${how}\` lists them)` : "")
+/** How many a list left out, and the `issue` command that lists them; null when there is none the lead can
+ *  run: his to-dos are listed on the screen, and the log by `log`, which also writes it. */
+const leftOut = (n: number, how: string | null) => (!n ? "" : how ? ` (${n} more left out: \`${how}\` lists them)` : ` (${n} more left out)`)
 const inProject = (p: string | null) => (p ? ` · ${p}` : "")
 
 function focusText(f: LeadFacts): string {
@@ -358,13 +360,13 @@ function boardText(f: LeadFacts, cli: string): string {
       `Needs you:\n${list(f.needsYou, (n) => `${n.key} ${n.title} · ${n.why}`)}`,
       `Next:\n${list(f.next.shown, shown)}\n- where things stand: ${f.stand}`,
       ...(f.next.hidden.length ? [`Open, but behind those three:\n${list(f.next.hidden, (s) => `${s.key} (${s.by}'s): ${s.line}`)}`] : []),
-      `His to-dos${leftOut(f.todos.left, "T on Home")}:\n${list(f.todos.lines, (t) => `${t.key} ${t.title}`)}`,
+      `His to-dos${leftOut(f.todos.left, null)}:\n${list(f.todos.lines, (t) => `${t.key} ${t.title}`)}`,
     ].join("\n\n"),
     `In flight${leftOut(f.inFlight.left, `${cli} list --status progress,review`)}:\n${list(f.inFlight.lines, (i) => `${i.key} ${i.title}${inProject(i.project)} · ${i.where}`)}`,
     `Ready in Todo${leftOut(f.ready.left, `${cli} next`)}:\n${list(f.ready.lines, (i) => `${i.key} ${i.title}${inProject(i.project)} · ${i.how}`)}`,
     `Waiting in Todo, which start by themselves when what they wait on lands${leftOut(f.waiting.left, `${cli} list --status todo`)}:\n${list(f.waiting.lines, (i) => `${i.key} ${i.title} · waits on ${andList(i.on)}`)}`,
     `Backlog, which nothing starts until he says so; a project's current milestone first, then the newest:\n\n${backlog.length ? backlog.join("\n\n") : "- none"}`,
-    `His log, today and yesterday (notes, meetings, decisions)${"left" in f.log ? leftOut(f.log.left, "log --show <day>") : ""}:\n${log}`,
+    `His log, today and yesterday (notes, meetings, decisions)${"left" in f.log ? leftOut(f.log.left, null) : ""}:\n${log}`,
   ].join("\n\n")
 }
 

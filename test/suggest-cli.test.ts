@@ -97,6 +97,7 @@ test("from a keeper's pane, or the lead's, Jacob's writing commands are refused 
     await store["team"].post(team.channel, { text: "The work laptop", labels: { kind: "lead", "lead.block": "block:lead" } })
     const lead = { block: "block:lead", env }
     expect((await issue(dir, ["focus", "theirs"], lead)).err).toStartWith("issue: you're the lead: `issue focus` is Jacob's")
+    for (const pane of [lead, keeper]) expect((await issue(dir, ["focus", "--ship the laptop"], pane)).err).toContain("`issue focus` is Jacob's") // review 1
     expect((await issue(dir, ["move", made.key, "todo"], lead)).err).toStartWith("issue: you're the lead: `issue move` is Jacob's")
     expect((await issue(dir, ["lead"], lead)).err).toContain("`issue lead` is Jacob's")
     expect(await issue(dir, ["focus"], lead)).toMatchObject({ code: 0, out: "The work laptop" })

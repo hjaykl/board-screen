@@ -17,9 +17,9 @@ import {
 /** The longest focus note: a line or three, not a plan. */
 export const FOCUS_MAX = 500
 
-/** What the thread's first message says until Jacob sets a focus note, and once he clears it: the board
- *  takes no empty one. */
-export const NO_FOCUS = "(no focus note yet)"
+/** What the thread's first message says until Jacob sets a focus note: the board takes no empty one. Once
+ *  set, the note is only replaced. */
+const NO_FOCUS = "(no focus note yet)"
 
 /** The lead's thread: its root, Jacob's focus note (null with none) and when he last set it. */
 export type Lead = { id: string; focus: string | null; focusAt: string | null }
@@ -38,7 +38,7 @@ export function toLead(m: MessageView): Lead | null {
 
 /** Why a focus note isn't taken as typed; null when it is. */
 export function badFocus(note: string): string | null {
-  if (!note.trim()) return "a focus note needs some words (issue focus --clear takes it off)"
+  if (!note.trim()) return "a focus note needs some words"
   const n = note.trim().length
   return n > FOCUS_MAX ? `a focus note is at most ${FOCUS_MAX} characters, and this is ${n}` : null
 }

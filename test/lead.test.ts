@@ -16,6 +16,7 @@ import type { AgentRow } from "../src/agents"
 import {
   jacob,
   type JacobCommand,
+  needsPanes,
   refusedInPane,
 } from "../src/issue-cmd"
 import {
@@ -81,7 +82,7 @@ test("the lead's thread read back: its first message is the focus note, none unt
 })
 
 test("a focus note has words, and at most 500 characters", () => {
-  expect(badFocus("  \n")).toContain("needs some words")
+  expect(badFocus("  \n")).toBe("a focus note needs some words")
   expect(badFocus("x".repeat(FOCUS_MAX))).toBeNull()
   expect(badFocus(`  ${"x".repeat(FOCUS_MAX)}\n`)).toBeNull()
   expect(badFocus("x".repeat(FOCUS_MAX + 1))).toBe("a focus note is at most 500 characters, and this is 501")
@@ -192,6 +193,8 @@ test("the log: two days' notes, meetings and decisions, not done; an agent's ent
   const many = facts(issues, { log: Array.from({ length: LOG_MAX + 5 }, (_, k) => entry(String(k), T - (100 - k) * MIN, "note", `n${k}`)) })
   if ("unread" in many.log) throw new Error("unread")
   expect([many.log.lines.length, many.log.left, many.log.lines[0]!.text]).toEqual([LOG_MAX, 5, "n5"]) // the newest
+  // How many, and no command: none of the lead's lists them (review 1).
+  expect(leadBrief({ cli: "issue", facts: many })).toContain("decisions) (5 more left out):")
   expect(leadBrief({ cli: "issue", facts: facts(issues, { log: { unread: "board down" } }) })).toContain("(it couldn't be read: board down)")
 })
 
@@ -406,4 +409,17 @@ test("from the lead's pane Jacob's writing commands are refused, the focus note 
   for (const [cmd, ...args] of [["move", "DEV-1", "todo"], ["new", "x"], ["focus", "theirs"], ["lead"], ["reply", "DEV-1", "x"], ["accept", "DEV-1"]] as [JacobCommand, ...string[]][])
     expect(refusedInPane(cmd, args, lead)).toStartWith(`you're the lead: \`issue ${cmd}\` is Jacob's`)
   for (const [cmd, ...args] of [["show", "DEV-1"], ["list"], ["next"], ["suggestions"], ["focus"], ["lead", "--brief"], ["milestone", "list"]] as [JacobCommand, ...string[]][]) expect(refusedInPane(cmd, args, lead)).toBeNull()
+})
+
+test("a focus note that starts with -- is a note to the guards too, not an option: refused from an agent's pane, Jacob's to set (review 1)", async () => {
+  for (const args of [["--ship the laptop"], ["--ship the laptop", "--json"], ["--", "laptop"], ["--Laptop"]]) {
+    expect(refusedInPane("focus", args, { by: "lead" })).toStartWith("you're the lead: `issue focus` is Jacob's")
+    expect(refusedInPane("focus", args, { by: "keeper", project: "screen" })).toStartWith("you're screen's keeper")
+    expect(needsPanes("focus", args)).toBe(true) // so Rex is asked whose pane it is
+  }
+  expect(refusedInPane("lead", ["--focus", "--brief"], { by: "lead" })).not.toBeNull() // --brief is the note here
+  expect([refusedInPane("focus", ["--json"], { by: "lead" }), needsPanes("focus", ["--json"])]).toEqual([null, false])
+  const { store, run } = setup()
+  expect((await run("focus", ["--ship the laptop"])).code).toBe(0)
+  expect(store.lead()!.focus).toBe("--ship the laptop")
 })

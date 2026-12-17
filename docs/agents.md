@@ -481,7 +481,8 @@ messages workers (DEV-14988), and it never messages one.
   flight, ready and waiting in Todo; the backlog's titles (at most 100, a place each project in turn, a
   current milestone's first, then the newest); the log's notes, meetings and decisions of today and
   yesterday (the newest 40, not `done`); its last three answers; what Jacob accepted and dropped in
-  two weeks. A list cut to its cap says how many are left out and how to list them. It may read more with
+  two weeks. A list cut to its cap says how many are left out, and the `issue` command that lists
+  them where there is one (not his to-dos or the log). It may read more with
   `issue show` and `issue list`.
 - **What it's told to do:** weigh everything against the focus note, and with none go by the current
   milestones and say so once; never repeat what Home shows; say why this before the others; read an issue

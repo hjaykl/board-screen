@@ -177,10 +177,21 @@ export const READING: readonly JacobCommand[] = [
   "suggestions",
 ]
 
-/** Whether a command, as typed, only reads the board. */
-const reads = (cmd: JacobCommand, args: string[]) => {
-  const words = args.filter((a) => !a.startsWith("--"))
-  return READING.includes(cmd) || (cmd === "milestone" && words[0] === "list") || (cmd === "focus" && !words.length) || (cmd === "lead" && args.includes("--brief"))
+/** What `focus` and `lead` were typed with, for the command and for `reads`. One reading of it for both: when
+ *  the guard had its own, a note starting with `--` was an option to it and a note to the command, so the
+ *  lead's pane could set the focus note (DEV-135 review 1). */
+const focusOptions = (args: string[]) => parseOptions(args, [])
+const leadOptions = (args: string[]) => parseOptions(args, ["focus"], ["brief"])
+
+/** Whether a command, as typed, only reads the board. What can't be read as typed isn't said to. */
+function reads(cmd: JacobCommand, typed: string[]): boolean {
+  const args = typed.filter((a) => a !== "--json") // as src/issue-main.ts gives them to the command
+  if (cmd === "milestone") return args[0] === "list"
+  if (cmd === "focus" || cmd === "lead") {
+    const o = cmd === "focus" ? focusOptions(args) : leadOptions(args)
+    return typeof o !== "string" && (cmd === "focus" ? !o.words.length : o.on.has("brief"))
+  }
+  return READING.includes(cmd)
 }
 
 /** Why one of Jacob's commands is refused from `who`'s pane (a project's keeper, or the lead: see
@@ -632,7 +643,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
   }
   if (cmd === "focus") return focus(args, c, done, no)
   if (cmd === "lead") {
-    const o = parseOptions(args, ["focus"], ["brief"])
+    const o = leadOptions(args)
     if (typeof o === "string") return usage(o)
     if (o.words.length) return usage(`lead takes options only, not ${o.words[0]}`)
     if (o.on.has("brief")) {
@@ -768,7 +779,7 @@ async function suggestions(cmd: "suggestions" | "accept" | "drop", args: string[
 /** `focus`: prints Jacob's focus note, or sets it (DEV-135). Only he writes it: refused in a pane that is
  *  an agent's, by Rex's list of them or by an issue's labels, and when neither can tell. */
 async function focus(args: string[], c: Ctx, done: (text: string, data?: Record<string, unknown>) => Result, no: (why: string, data?: Record<string, unknown>) => Result): Promise<Result> {
-  const o = parseOptions(args, [])
+  const o = focusOptions(args)
   if (typeof o === "string") return usage(o)
   if (!o.words.length) {
     const l = c.store.lead()

@@ -415,7 +415,8 @@ export function App({
     const h = held.current
     if (!h || onLead) return
     held.current = null
-    if (threadIssue?.id === h.id && field.current && !field.current.plainText) field.current.setText(h.text)
+    // At its end, as emptyField leaves it, so what he types next goes after it (review 3).
+    if (threadIssue?.id === h.id && field.current && !field.current.plainText) (field.current.setText(h.text), field.current.gotoBufferEnd())
   }, [view])
   // A Done issue's answer on screen, its thread open (in the split, focused: passing over a card isn't
   // reading it) and read from the board: seen (DEV-10120). One that comes while the thread is already

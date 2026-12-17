@@ -302,3 +302,13 @@ test("a message on its way when L opens doesn't come back into the field once th
     else expect(f).toContain("ship it please")
   }
 })
+
+test("a draft put back after L has its cursor at its end: what he types next goes after it (review 3)", async () => {
+  const sent: string[] = []
+  const made = withLead()
+  made.actions.message = async (_i, text) => (sent.push(text), "sent")
+  const l = await lead(made, { width: 100, height: 30 })
+  await l.press("return", "i", { type: "half a message" }, "escape", "L", "escape", "i", { type: ", the rest" }, "return")
+  l.end()
+  expect(sent).toEqual(["half a message, the rest"])
+})

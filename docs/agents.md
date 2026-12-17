@@ -445,8 +445,8 @@ finds as [suggestions](#suggestions) (DEV-14020), and label and link fixes (DEV-
 
 The keeper's checks, the lead's picks and Home's Next all end the same way: Jacob accepts or drops a
 change with one key (DEV-147, step 1 of [the plan](proposals/lead.md); `src/suggestions.ts`,
-`src/runner/suggestions.ts`). Home draws them in DEV-1095; nothing files one by itself until DEV-14023
-(the runner's counted rules) and DEV-14020 (the keeper's morning look).
+`src/runner/suggestions.ts`). Home draws them in DEV-1095. The runner files its own by counting
+([below](#the-runners-own-counted-rules), DEV-14023); the keeper's morning look files its own in DEV-14020.
 
 - **What one is:** a task labelled `kind=suggestion` ([board.md](board.md#a-suggestion)), holding one
   to eight changes, one a `part.<n>` label: `assign`, `cancel`, `milestone`, `move` (with a profile when
@@ -489,11 +489,42 @@ change with one key (DEV-147, step 1 of [the plan](proposals/lead.md); `src/sugg
 - **The runner's look** ends as accepted an open one whose parts are all made (by Jacob's own keys, or
   an accept stopped before the ending), and withdraws one with a part refused and nothing left that may
   be done, saying why on it. A withdrawn one isn't a drop: it may be filed again once it stands.
+- **The runner isn't held to three open,** as a keeper or the lead is: a canceled need is one suggestion an
+  issue.
 - **The keeper's pane runs only reading.** From a pane that is a project's `keeper.block`, Jacob's
   commands that change the board are refused, saying to use `issue suggest`; `list`, `next`, `show`,
   `suggestions` and `milestone list` run. This stops a mistake, not an agent set on getting round it:
   the keeper runs as Jacob on his machine and could reach his credentials. A real wall needs agents
   with a board login of their own (DEV-141).
+
+### The runner's own: counted rules
+
+Three rules need no model, so the runner files them itself on each look, as `by=runner` (DEV-14023, step 3
+of [the plan](proposals/lead.md#counted-with-no-model); `src/counted.ts`, `src/runner/counted.ts`):
+
+1. **Ready, with nobody on it:** in Todo, nothing open in its way, nobody assigned and no agent, and not a
+   parent (one with open sub-issues isn't work to start, DEV-16591; one whose sub-issues are done is rule
+   3's). In the runner's start order, and only as many as its project and repo have room for once the
+   agents at work, the reviews waiting for room and the assigned issues about to start have theirs.
+   Accepting assigns the default profile. All that are new at one look are one suggestion, a part each,
+   so they don't fill Next; one that becomes ready later is a suggestion of its own. One whose start
+   Jacob dropped holds no room while the drop holds (7 days).
+2. **Waits on a canceled issue,** in Todo, In Progress or In Review (in Backlog it can wait): accepting
+   stops it waiting on that one. One suggestion an issue, a part for each canceled need: Home draws it
+   in Needs you (DEV-1095).
+3. **A parent whose sub-issues are all done but is open itself** (Todo or Backlog, no agent or reviewer
+   on it, not landing): accepting moves it to Done, which asks what `>` asks. Not when its own branch
+   (`branchOf`: its `branch` label, else `issue-<n>`) has commits not on main, since sub-issues land on
+   a parent's branch when it has one and that parent still has to land, nor when git can't tell. Git is
+   asked only about such a parent, and again only when it or a sub-issue changes, or after 5 minutes.
+   Until Jacob settles DEV-12184.
+
+A change an open suggestion already makes, anyone's, isn't filed again, nor one Jacob dropped while the
+drop holds. Each part of a `by=runner` suggestion is refused once its rule no longer holds (`heldNoLonger`,
+asked by `judge`): back out of Todo, waiting on something open or given sub-issues for rule 1; in Backlog
+for rule 2; its own work in flight, or a sub-issue open again (as for any move to Done), for rule 3. So the
+next look withdraws it and `y` doesn't make it; room isn't asked again, since it only limits how many are
+filed.
 
 ## The `issue` command
 
@@ -690,7 +721,7 @@ then the runner completes its task and clears up.
 
 `issue next [--project p]`
 
-Todo with nothing open it waits on and no agent yet, in the order the runner starts them: the current milestone's first, then oldest first ([Start order](#start-order)).
+Todo with nothing open it waits on and no agent yet, in the order the runner starts them: the current milestone's first, then oldest first ([Start order](#start-order)). A parent nobody is on is left out: its sub-issues are the work (DEV-14023).
 
 #### `issue reply`
 

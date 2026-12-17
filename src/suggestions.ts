@@ -13,6 +13,7 @@
 
 import { createHash } from "node:crypto"
 import type { MessageView } from "@vercel/board"
+import { heldNoLonger } from "./counted"
 import {
   andList,
   cantMove,
@@ -379,7 +380,7 @@ export type Plan = {
   leftOut: Refused[]
 }
 
-type Judged = Pick<Suggestion, "parts" | "together"> & { key?: string | null; project?: string | null }
+type Judged = Pick<Suggestion, "parts" | "together"> & { key?: string | null; project?: string | null; by?: string | null }
 
 /** Whether two parts are tied, and how: a refusal of one then takes the other with it. Tied when they
  *  change the same issue; one's issue waits on the other's, or would by a `needs` part of the same
@@ -403,9 +404,13 @@ function reasonNames(reason: string, w: World): string[] {
 }
 
 /** What may be done of a suggestion: each part judged (judgePart), then all of it; or the rest without
- *  the refused parts, when no part still to do is tied to a refused one; or none, saying why. */
+ *  the refused parts, when no part still to do is tied to a refused one; or none, saying why. A part
+ *  of the runner's (by=runner) is refused too once the counted rule that filed it no longer holds
+ *  (heldNoLonger, src/counted.ts, DEV-14023), so the look withdraws it and `y` doesn't make it. */
 export function judge(s: Judged, w: World, extra?: (p: Part, i: Issue | null) => string | null): Plan {
-  const verdicts = s.parts.map((p) => judgePart(p, w, { key: s.key ?? null, project: s.project ?? null, parts: s.parts, extra }))
+  const counted = s.by === "runner" ? (p: Part, i: Issue | null) => heldNoLonger(p, i, w) : null
+  const all = counted ? (p: Part, i: Issue | null) => extra?.(p, i) ?? counted(p, i) : extra
+  const verdicts = s.parts.map((p) => judgePart(p, w, { key: s.key ?? null, project: s.project ?? null, parts: s.parts, extra: all }))
   const refused = verdicts.filter((v): v is Refused => v.is === "refused")
   const todo = verdicts.filter((v) => v.is === "do").map((v) => v.part)
   const text = (p: Part) => partText(p, w.keyOf)
@@ -492,7 +497,7 @@ export function mayFile(o: { parts: Part[]; together: boolean; who: Who; w: Worl
     return null
   }
   const into = o.project ?? (who.by === "keeper" ? who.project : null) // where a new or todo goes
-  const plan = judge({ parts, together: o.together, project: into }, w, extra)
+  const plan = judge({ parts, together: o.together, project: into, by: who.by }, w, extra)
   if (plan.may === "done") return { refused: `nothing to suggest: ${parts.length === 1 ? "that change is" : "those changes are"} made already` }
   if (plan.may === "none") return { refused: `nothing was filed: ${plan.why}` }
   const filed = plan.todo
@@ -501,7 +506,8 @@ export function mayFile(o: { parts: Part[]; together: boolean; who: Who; w: Worl
   const key = suggestionKey(filed, w.ended, w.now, project)
   const same = o.all.find((s) => !s.ended && partsHash(s.parts, s.project) === partsHash(filed, project))
   if (same) return { open: same }
-  const open = o.all.filter((s) => theirs(s, who))
+  // The runner's counted rules aren't held to three: a canceled need is one an issue (DEV-14023).
+  const open = who.by === "runner" ? [] : o.all.filter((s) => theirs(s, who))
   if (open.length >= OPEN_MAX) return { refused: `you have ${open.length} open suggestions (${andList(open.map((s) => s.key))}): one more waits until Jacob accepts or drops one` }
   return { parts: filed, leftOut: plan.verdicts.filter((v) => v.is !== "do"), key, project }
 }

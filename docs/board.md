@@ -270,7 +270,7 @@ only then its task completes, so what needs it turns ready with the note already
 A task in a team's channel labelled `kind=suggestion` (DEV-147, `src/suggestions.ts`): a change, or up to eight that belong together, that the runner, a project's keeper or the lead puts to Jacob, who accepts or drops all of it at once.
 Not an issue, so it has no `status`, column or agent, and nothing reads it as one.
 Its first line is what accepting does, written by code from its parts, never by the agent; the rest is why, the agent's words.
-`by=runner|keeper|lead`, who made it;
+`by=runner|keeper|lead`, who made it (the runner's from its counted rules, [agents.md](agents.md#the-runners-own-counted-rules));
 `part.1`, `part.2`… (`part` and its number) one change each, `<act> <issue's ID> <value>` (`move 14490 todo opus`), or `<act> <title>` for `new` and `todo`, which stand alone; the acts are `assign`, `cancel`, `milestone`, `move`, `needs` (`+<id>` or `-<id>`), `new` (an issue, in Backlog) and `todo` (a to-do for Jacob);
 `project=<slug>` when its parts are in one project;
 `together=yes` when it was filed as all or none (`issue suggest --together`);

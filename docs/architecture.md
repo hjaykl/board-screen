@@ -295,11 +295,14 @@ a write that fails throws its own `WriteError` (`writes.ts`), said once when it 
 
 ### Suggestions
 
+- `src/counted.ts`
+- `src/runner/counted.ts`
 - `src/runner/suggestions.ts`
 - `src/suggestions.ts`
 
 A change put to Jacob to accept or drop, a task labelled `kind=suggestion` ([agents.md](agents.md#suggestions), DEV-147): what one is, its first line, whether each part stands, what may be done of one with several parts, whether one may be filed, its key, and what a drop counts for (pure);
 the runner files the keeper's or the lead's (`issue suggest`) and, on each look, ends those that are made and withdraws those that no longer stand;
+`counted.ts` is the runner's own three rules (pure, DEV-14023: ready with nobody on it, waiting on a canceled issue, a parent whose sub-issues are done), which `runner/counted.ts` files as `by=runner` on each look ([Suggestions](agents.md#suggestions));
 accepting and dropping are `Actions.acceptSuggestion` and `dropSuggestion`.
 
 ### Supervisor
@@ -386,7 +389,7 @@ step is a function of `src/runner/<module>`, named here):
 1. `startWaiting` (`reviews.ts`): start the reviews that waited for room in their project and have it now (DEV-13287); then `autostart` (`starts.ts`): start the agents that may start, in the room left. The limit counts workers and reviewers together.
 1. `reviews` (`reviews.ts`): read finished reviewers' verdicts and move their issues on.
 1. `keepers` (`keeper.ts`): post the update of a project keeper that has finished; start each project's morning run at the first look after the config's `morning`, or mark it skipped (`keeper-morning.ts`, DEV-14017); and start one where issues landed since the last update (a burst gone quiet, an hour since its last run).
-1. `keepSuggestions` (`suggestions.ts`): end as accepted each open suggestion whose every part is made, withdraw each with a part refused and nothing left that may be done, and finish the task of one ended whose task is still open ([Suggestions](agents.md#suggestions)).
+1. `keepSuggestions` (`suggestions.ts`): end as accepted each open suggestion whose every part is made, withdraw each with a part refused and nothing left that may be done, and finish the task of one ended whose task is still open ([Suggestions](agents.md#suggestions)); then `countSuggestions` (`counted.ts`): file what the counted rules find that no open suggestion makes and Jacob hasn't dropped, git asked only about a done parent's branch ([The runner's own](agents.md#the-runners-own-counted-rules)).
 1. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
 1. the queue: each request in order (`Runner.handle`), deleted once handled.
 1. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).

@@ -264,6 +264,7 @@ export class Ctx {
   messageTurns = new Map<string, Opened>() // the turn of the last message on its way, per issue: a failed one before it hands on what it gives back (DEV-12333)
   naming = new Map<string, Promise<unknown>>() // the last branch naming queued per repo: one at a time there (branchFor)
   nudging = new Set<string>() // issues whose agent is being told that what it waited on landed (src/runner/needs.ts)
+  parentBranches = new Map<string, { sig: string; at: number; ahead: boolean }>() // done parents: whether git said their own branch has commits not on main, for which versions, when (src/runner/counted.ts)
   posting = new Set<string>() // blocks whose reply is being posted
   prAsking = new Set<string>() // issues whose worker is being asked for its pull request's description, until the message arrives or fails (src/runner/pr.ts)
   refused = new Set<string>() // what the board will never take, said in the issue's thread: not tried again while this runs

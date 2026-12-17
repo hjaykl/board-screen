@@ -67,7 +67,7 @@ One thread, labelled `kind=lead`, in the first team's channel (DEV-135, `src/lea
 Never read as a project or an issue.
 Its first message is Jacob's focus note, what he is on this week in his own words, at most 500 characters; `(no focus note yet)` until he sets one.
 `focus.at`: when he last set it.
-Its replies labelled `author=lead` are the lead's answers, keyed `lead:<the thread>:<lead.at>`, so a retry doesn't post one twice ([The lead](agents.md#the-lead)).
+Its replies labelled `author=lead` are the lead's answers, keyed `lead:<the thread>:<lead.at>`, so a retry doesn't post one twice ([The lead](agents.md#the-lead)); its morning brief's is also `kind=morning`, whose first line Home shows (DEV-145).
 
 ### The lead at work
 
@@ -75,7 +75,12 @@ Labels on its thread's root, as a project's keeper's are on its: `lead.block`, i
 `lead.opened`, when `lead.block` was written;
 `lead.at`, when its last run started, written before its tab opens;
 `lead.failed`, how many runs in a row ended without an answer;
-`lead.posted`, when the last run whose answer was posted started.
+`lead.posted`, when the last run whose answer was posted started;
+`lead.facts`, a hash of what the last run's brief was counted from, written with its start, asked or not: a morning where it is the same, after a run that posted its answer, is skipped (DEV-145);
+`lead.day`, the last day (YYYY-MM-DD) its morning brief ran or was skipped, written with `lead.at` before its tab opens;
+`lead.morning`, the start of its last morning run, so its answer is posted as `kind=morning`;
+`morning.at`, when this morning's run began: the first look at or after the config's `morning`, which the brief waits 20 minutes from at most ([The morning brief](agents.md#the-morning-brief));
+`seen.at`, when Jacob last opened the lead's view with a morning brief on Home, as an issue's `seen.at` is.
 
 ### An issue's project
 

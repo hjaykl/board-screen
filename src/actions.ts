@@ -1289,6 +1289,13 @@ export class Actions {
     return { text: "asked the lead what's next: its answer is posted in its thread" }
   }
 
+  /** Jacob opened the lead's view with its morning brief on Home (DEV-145): it goes from Home, here and in
+   *  any other screen, since seen.at is on the lead's root. */
+  async seenLead() {
+    const lead = this.store.lead()
+    if (lead) await this.store.label(lead.id, { [SEEN]: new Date().toISOString() }).catch((err) => this.watcher.say(`couldn't mark the lead's morning brief read: ${whyOf(err)}`))
+  }
+
   /** Sets Jacob's focus note (`issue focus "…"`, DEV-135): the first message of the lead's thread, made
    *  when there is none, then when he set it. Refused when it is empty or over FOCUS_MAX. */
   async setFocus(note: string): Promise<Outcome> {

@@ -1,4 +1,5 @@
-// Home: what needs Jacob (failures of the runner first, and to-dos an issue waits on last), then Next
+// Home: the lead's morning brief's first line when there is one today (DEV-145, src/lead-morning.ts), then
+// what needs Jacob (failures of the runner first, and to-dos an issue waits on last), then Next
 // (DEV-1095: suggestions, and where things stand, src/ui/next.tsx), then his other to-dos, then his
 // projects. And the two lines the screen keeps around every view: the
 // runner's state at the top, a note at the bottom.
@@ -153,6 +154,7 @@ export function Home({
   facts,
   frame,
   height,
+  lead = null,
   needs,
   needSugs = [],
   next = null,
@@ -170,6 +172,7 @@ export function Home({
   facts: (n: NeedsYou) => ReviewRow | null
   frame: number
   height: number
+  lead?: { text: string; at: string } | null // the lead's morning brief's first line, until he opens its view (DEV-145)
   needs: NeedsYou[]
   needSugs?: { s: Suggestion; issue: { key: string; title: string }; what: string }[] // a suggestion that is a Needs-you row (DEV-1095: a canceled need)
   next?: NextData | null // the Next block; none leaves it out
@@ -402,7 +405,9 @@ export function Home({
 
   // A gap and the heading above the list, and the "↓ more" line under it.
   // The top line says the heading already, so a window starting on one starts after it.
-  const [from, to] = windowOf(items, Math.max(0, items.findIndex((x) => x.at === row)), Math.max(2, height - 3))
+  // The lead's morning line and a gap take two lines off the list.
+  const leadH = lead ? 2 : 0
+  const [from, to] = windowOf(items, Math.max(0, items.findIndex((x) => x.at === row)), Math.max(2, height - 3 - leadH))
   const top = items[from]?.section ?? "Needs you"
   const hidden = (xs: Item[]) => xs.filter((x) => x.counts).length
   const above = hidden(items.slice(0, from))
@@ -410,6 +415,8 @@ export function Home({
   return (
     <box flexDirection="column" height={height} overflow="hidden">
       <box height={1} />
+      {lead ? <LeadLine lead={lead} now={now.getTime()} width={width - 2} /> : null}
+      {lead ? <box height={1} /> : null}
       <box flexDirection="row" height={1}>
         <text fg={top === "Needs you" ? t.you : t.text} attributes={BOLD}>{top}</text>
         {above ? <text fg={t.faint} selectable={false}>{`  ↑ ${above} more`}</text> : null}
@@ -417,5 +424,24 @@ export function Home({
       {items.slice(from, to).map((x) => x.draw())}
       {below ? <text height={1} fg={t.faint} selectable={false}>{`  ↓ ${below} more`}</text> : null}
     </box>
+  )
+}
+
+/** The lead's morning brief on Home, above Needs you (DEV-145): `Lead  <its first line> · 2h · L`, the
+ *  line cut to `width` and the rest always shown, since L is how it goes. */
+function leadLine(text: string, age: string, width: number): { line: string; tail: string } {
+  const tail = ` · ${age} · L`
+  return { line: fit(text, Math.max(1, width - LEAD.length - Bun.stringWidth(tail))), tail }
+}
+const LEAD = "Lead  "
+
+function LeadLine(p: { lead: { text: string; at: string }; now: number; width: number }) {
+  const { line, tail } = leadLine(p.lead.text, ago(p.lead.at, p.now), p.width)
+  return (
+    <text height={1}>
+      <span fg={t.text} attributes={BOLD}>{LEAD}</span>
+      <span fg={t.text}>{line}</span>
+      <span fg={t.dim}>{tail}</span>
+    </text>
   )
 }

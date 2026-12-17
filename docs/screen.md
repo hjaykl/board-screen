@@ -5,7 +5,8 @@ The keys are in [keys.md](keys.md). This is what the views do beyond them.
 ## Home
 
 Home is one list: Needs you (the runner's own trouble first), Next ([Next](#next)), your other
-to-dos, then the projects under it. When it is
+to-dos, then the projects under it, under the lead's morning brief when there is one today
+([The lead on Home](#the-lead-on-home)). When it is
 taller than the screen it scrolls with the selected row, and nothing goes missing quietly: `↑ 5 more`
 beside the heading and `↓ 14 more` under the list count the rows out of sight. The heading is always
 that of the first row shown (`Projects ↑ 24 more` once every Needs-you row and to-do is above). A review's two
@@ -28,6 +29,20 @@ Beside the Projects heading, faint, is what agents spent this month against the 
 (DEV-16807): `this month ~$84 of $300 · $216 left · Copilot ~412 of 1,900 credits · 1,488 left`. Only
 what is billed shows: a machine whose profiles are all a subscription has no line. It is counted
 after the frame that asks, and again every 5 minutes ([work.md](work.md#spend-on-the-board)).
+
+### The lead on Home
+
+Each morning the lead writes a brief unasked ([The morning brief](agents.md#the-morning-brief), DEV-145).
+Its first line is the first thing on Home, above Needs you, and stays there as the list scrolls:
+
+```
+Lead  Review DEV-12732 first: the dress rehearsal can't begin without it… · 2h · L
+```
+
+Cut to the width, with its age and `L` always shown. It goes when he opens the lead's view (`seen.at` on
+the lead's root, so it goes from every screen, as an issue's `seen.at` does) or when the day ends. A brief
+that said "Nothing to add." is in the lead's thread, never on Home. The screen reads the lead's thread at
+its start only on a day a morning brief ran.
 
 ### What is in Needs you
 

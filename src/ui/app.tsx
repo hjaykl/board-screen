@@ -1254,6 +1254,7 @@ export function App({
         facts={facts}
         frame={frame}
         height={Math.max(0, bodyH - homeOverlayH)}
+        lead={lead.morning}
         needs={needs}
         needSugs={needSugs.map((x) => ({ ...x, what: `${needsYouWhat(x.s, next.keyOf)} · y drop it` }))}
         next={next.data}

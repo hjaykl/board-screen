@@ -470,7 +470,8 @@ messages workers (DEV-14988), and it never messages one.
   characters, through `Actions.setFocus`. Only Jacob writes it: `issue focus "…"` is refused from a pane
   Rex lists an agent in, from an issue's agent's or reviewer's pane, and, inside Rex, when Rex can't be
   asked. Reading it is anyone's.
-- **When:** only when he asks, `issue lead` or `u` in its view; refused while one runs. Its morning run is DEV-145.
+- **When:** when he asks, `issue lead` or `u` in its view, refused while one runs; and each morning,
+  unasked ([below](#the-morning-brief)).
 - **Who and where:** the config's `lead` profile, else the default one ([config.md](config.md)), in a tab
   `lead` in the runner's Rex session and the config's `cwd`, with no worktree. A short run as the keeper's
   is: its last reply is posted and its tab closes; past 30 minutes, or ended any other way, nothing is
@@ -500,7 +501,32 @@ messages workers (DEV-14988), and it never messages one.
 - **Where he reads it:** `L`, from anywhere, opens its view: the focus note, its answers, and its run
   while it is at it ([The lead's view](screen.md#the-leads-view), DEV-16997).
 
-Later steps: the morning (DEV-145), writing to it (DEV-149).
+### The morning brief
+
+Once a day the lead speaks without being asked (DEV-145, step 9 of [the plan](proposals/lead.md);
+`src/lead-morning.ts`, `src/runner/lead.ts`). It is the same run as `u`, with the same limits, told it is the
+morning's: what changed since yesterday that matters, what to do first today, and why.
+
+- **When:** in the morning the keepers have (the config's `morning`, [config.md](config.md)), after them,
+  so it reads their fresh updates. The first look at or after the time begins it, and when that was is a
+  label on the lead's root (`morning.at`), so a machine that wakes at 09:30 for 08:00 begins at 09:30, and
+  a restart doesn't begin it again. It runs once every project has today's `keeper.day` (its keeper's run
+  started or was skipped) and no keeper writes there, or 20 minutes after it began, whichever is first: so
+  a keeper that never ends, or a project the board wouldn't mark, holds it 20 minutes at most. "No keeper
+  is writing" isn't enough by itself: at the first look none has started yet. While a run he asked for is
+  at it, the morning waits for it.
+- **Once a day:** the day is `lead.day` on its root, written before its tab opens. Missed (the machine
+  asleep, the runner down) it runs at the next look the same day; a day that passed is skipped.
+- **Not when nothing changed** since its last answer, whoever asked for it: every run's start writes
+  `lead.facts`, a hash of what its brief is counted from, leaving out what moves by itself (the time,
+  ages, its own answers, and the two-day windows of the log and of what Jacob ended, for which the newest
+  of each goes in). A morning with the same hash, after a run that posted its answer, writes only
+  `lead.day`. So a quiet weekend costs nothing.
+- **Its answer** is posted in its thread as `kind=morning`, and its first line is on Home, above Needs you,
+  until he opens the lead's view or the day ends ([Home](screen.md#the-lead-on-home)). "Nothing to add." is
+  posted and never shown on Home.
+
+Later step: writing to it (DEV-149).
 
 ## Suggestions
 

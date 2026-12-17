@@ -315,7 +315,7 @@ export const TEST = "test" as const
 /** How many minutes a turn may run before its agent counts as stuck (src/stuck.ts). */
 export const WORKING_LIMIT = "working.limit" as const
 
-// ---- the lead's root (KINDS.lead, DEV-135, src/lead-thread.ts): its first message is Jacob's focus note
+// ---- the lead's root (KINDS.lead, DEV-135, src/lead-thread.ts): its first message is Jacob's focus note; SEEN too
 
 /** When Jacob last set his focus note (`issue focus`): the note is the root's own text. */
 export const FOCUS_AT = "focus.at" as const
@@ -325,9 +325,20 @@ export const FOCUS_AT = "focus.at" as const
  *  when the last run whose answer was posted started (LEAD_POSTED). */
 export const LEAD_AT = "lead.at" as const
 export const LEAD_BLOCK = "lead.block" as const
+/** The lead's morning brief (DEV-145, src/lead-morning.ts): the last day it ran or was skipped (LEAD_DAY,
+ *  YYYY-MM-DD, written before its tab opens); a hash of what each run's brief was counted from
+ *  (LEAD_FACTS, written with its start, asked or not), so a morning where nothing changed since its last
+ *  answer is skipped; and the start of the last morning run (LEAD_MORNING), whose answer is posted as
+ *  KINDS.morning. SEEN: when Jacob last opened the lead's view with a morning brief on Home. */
+export const LEAD_DAY = "lead.day" as const
+export const LEAD_FACTS = "lead.facts" as const
 export const LEAD_FAILED = "lead.failed" as const
+export const LEAD_MORNING = "lead.morning" as const
 export const LEAD_OPENED = "lead.opened" as const
 export const LEAD_POSTED = "lead.posted" as const
+/** When this morning's run began (DEV-145): the first look at or after the config's `morning`, which the
+ *  lead's brief waits LEAD_WAIT from at most, so a restart doesn't start the wait again. */
+export const MORNING_AT = "morning.at" as const
 
 // ---- a reply's labels; KIND too
 
@@ -434,6 +445,7 @@ export const KINDS = {
   mergedOld: "merge", // a landing, before it was called merged
   mergeFailed: "merge-failed",
   milestone: "milestone", // a goal inside a project: a reply in its thread (DEV-13974)
+  morning: "morning", // the lead's morning brief, an answer in its thread (author=lead, DEV-145)
   needLanded: "need-landed", // what an issue waited on landed, and its agent was told (DEV-14988)
   pr: "pr", // something about its pull request: opened (DEV-12682)
   project: "project",

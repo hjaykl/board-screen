@@ -125,7 +125,7 @@ Jacob's ([agents.md](agents.md#jacobs-commands-on-any-issue), `src/issue-cmd.ts`
 - `src/short-run.ts`
 
 The project keeper ([agents.md](agents.md#the-project-keeper)): when a project's update is due, the facts and brief it's given (pure);
-its morning run: when the morning is due on the runner's own clock (`morning.ts`, which the lead's morning brief will use too, DEV-145) and whether a project runs or is skipped (`keeper-morning.ts`), both pure;
+its morning run: when the morning is due on the runner's own clock (`morning.ts`, which the lead's morning brief uses too, DEV-145) and whether a project runs or is skipped (`keeper-morning.ts`), both pure;
 the morning run's look at the backlog, which only its brief has, and what it may suggest (`keeper-backlog.ts`, DEV-14020, pure);
 starting it, following its turn, posting its update in the project's thread.
 Those last three are a short run's (`short-run.ts`, DEV-16994), which the lead shares: a turn in a tab of its own, labels on a thread's root, its last reply posted once, its tab closed, its failures counted.
@@ -156,17 +156,19 @@ In a team's repo (pull requests on, or `private` in the config), `leak.ts` is th
 
 ### Lead
 
+- `src/lead-morning.ts`
 - `src/lead-read.ts`
 - `src/lead-run.ts`
 - `src/lead-thread.ts`
 - `src/lead.ts`
 - `src/runner/lead.ts`
 
-The lead ([agents.md](agents.md#the-lead), DEV-135): what's next across the projects, when Jacob asks.
+The lead ([agents.md](agents.md#the-lead), DEV-135): what's next across the projects, when Jacob asks, and each morning.
 `lead-thread.ts` is its one thread and the focus note its first message holds (pure; the Store makes it when first needed, `leadThread`);
 `lead.ts` is the facts counted from the board and the brief (pure);
 `lead-read.ts` reads the board for them, for the runner's run and for `issue lead --brief`, which prints the brief and runs nothing;
-`runner/lead.ts` starts and follows the run, a short run as the keeper's is;
+`runner/lead.ts` starts and follows the run, a short run as the keeper's is, and starts the morning brief;
+`lead-morning.ts` is when the morning brief runs, after the keepers, whether nothing changed since the last answer, and its line on Home (pure, DEV-145);
 `lead-run.ts` is what the lead's view says of the run and the note: at it, failed, a note over a week old (pure; the view is `src/ui/lead.tsx`, DEV-16997).
 
 ### Linear
@@ -410,7 +412,7 @@ step is a function of `src/runner/<module>`, named here):
 1. `startWaiting` (`reviews.ts`): start the reviews that waited for room in their project and have it now (DEV-13287); then `autostart` (`starts.ts`): start the agents that may start, in the room left. The limit counts workers and reviewers together.
 1. `reviews` (`reviews.ts`): read finished reviewers' verdicts and move their issues on.
 1. `keepers` (`keeper.ts`): post the update of a project keeper that has finished; start each project's morning run at the first look after the config's `morning`, or mark it skipped (`keeper-morning.ts`, DEV-14017); and start one where issues landed since the last update (a burst gone quiet, an hour since its last run).
-1. `followLead` (`lead.ts`): post the lead's answer once its turn has ended, and close its tab (DEV-135).
+1. `followLead` (`lead.ts`): post the lead's answer once its turn has ended, and close its tab (DEV-135); then `leadsMorning`: begin the morning (`morning.at`) at its first look, and once the keepers are done or 20 minutes have passed, start the lead's morning brief or mark it skipped (`lead-morning.ts`, DEV-145).
 1. `keepSuggestions` (`suggestions.ts`): end as accepted each open suggestion whose every part is made, withdraw each with a part refused and nothing left that may be done, and finish the task of one ended whose task is still open ([Suggestions](agents.md#suggestions)); then `countSuggestions` (`counted.ts`): file what the counted rules find that no open suggestion makes and Jacob hasn't dropped, git asked only about a done parent's branch ([The runner's own](agents.md#the-runners-own-counted-rules)).
 1. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
 1. the queue: each request in order (`Runner.handle`), deleted once handled.

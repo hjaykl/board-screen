@@ -4,8 +4,10 @@
 
 import {
   leadBrief,
+  type LeadFacts,
   leadFacts,
 } from "./lead"
+import { leadKey } from "./lead-morning"
 import type { Lead } from "./lead-thread"
 import {
   dayOf,
@@ -36,8 +38,22 @@ type ReadBriefOptions = {
 }
 
 /** The lead's brief, from the board as it is now. A log that can't be read is said in it: the rest of the
- *  board is worth an answer without it. A thread that can't be read throws. */
-export async function readBrief(store: Store, o: ReadBriefOptions): Promise<string> {
+ *  board is worth an answer without it. A thread that can't be read throws. `morning`: it is the morning
+ *  brief (DEV-145). */
+export async function readBrief(store: Store, o: ReadBriefOptions & { morning?: boolean }): Promise<string> {
+  const { facts } = await readFacts(store, o)
+  return leadBrief({ cli: o.cli, facts, ...(o.morning ? { morning: true } : {}) })
+}
+
+/** What the brief is counted from, and the hash of it that lead.facts keeps (DEV-145, leadKey), so a
+ *  morning where nothing changed since the lead's last answer is skipped. */
+export async function readKey(store: Store, o: ReadBriefOptions): Promise<string> {
+  const { facts, logNewest } = await readFacts(store, o)
+  return leadKey(facts, logNewest)
+}
+
+/** The lead's facts from the board, and when the newest entry of the log they read was written. */
+async function readFacts(store: Store, o: ReadBriefOptions): Promise<{ facts: LeadFacts; logNewest: string | null }> {
   const now = o.now ?? Date.now()
   const held = store.lead()
   const replies: Reply[] = held ? await store.thread(held.id) : []
@@ -58,7 +74,8 @@ export async function readBrief(store: Store, o: ReadBriefOptions): Promise<stri
     waiters: (id) => todoWaiters(store, id),
     world: worldOf(store, o.profiles, now),
   })
-  return leadBrief({ cli: o.cli, facts })
+  const logNewest = "unread" in log ? null : log.reduce<string | null>((a, e) => (a === null || e.at > a ? e.at : a), null)
+  return { facts, logNewest }
 }
 
 /** Today's and yesterday's entries, or why they couldn't be read. */

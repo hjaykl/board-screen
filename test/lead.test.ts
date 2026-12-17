@@ -345,7 +345,8 @@ test("asked, the runner makes its thread, runs the config's lead in the runner's
   await runner.handle({ kind: "lead" })
   const lead = store.lead()!
   expect(store.root(lead.id).channel).toBe("dev")
-  expect(Object.keys(store.labels(lead.id)).sort()).toEqual(["kind", "lead.at", "lead.block", "lead.opened"])
+  // lead.facts: what its brief was counted from, so the morning knows whether anything changed since (DEV-145).
+  expect(Object.keys(store.labels(lead.id)).sort()).toEqual(["kind", "lead.at", "lead.block", "lead.facts", "lead.opened"])
   expect(store.labels(lead.id)["lead.block"]).toBe("block:lead1")
   expect(calls.spawn).toHaveLength(1)
   expect(calls.spawn[0]).toMatchObject({ profile: { agent: "claude", model: "opus" }, cwd: "/work", label: "lead", session: RUNNER_SESSION() })

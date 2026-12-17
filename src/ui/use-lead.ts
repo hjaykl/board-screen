@@ -1,9 +1,11 @@
 // The lead's view (DEV-16997), out of the App: its thread's answers and the one { } has focused, its
-// scroll, its run, and what `u` and `e` do there. The rules are src/lead-run.ts's; asking the lead and
+// scroll, its run, and what `u` and `e` do there; and the morning brief's line on Home (DEV-145), which
+// goes once the view has been open with it there. The rules are src/lead-run.ts's; asking the lead and
 // setting the focus note are Actions' (src/actions.ts), as `issue lead` and `issue focus` call them.
 
 import type { ScrollBoxRenderable } from "@opentui/core"
 import {
+  useEffect,
   useRef,
   useState,
 } from "react"
@@ -12,9 +14,13 @@ import {
   LEAD_AT,
   LEAD_BLOCK,
   LEAD_FAILED,
+  LEAD_MORNING,
   LEAD_OPENED,
+  SEEN,
 } from "../labels"
+import { morningLine } from "../lead-morning"
 import { leadRun } from "../lead-run"
+import { localClock } from "../morning"
 import type { Store } from "../store"
 import type { Watcher } from "../watch"
 import { MSG } from "./copy"
@@ -33,7 +39,19 @@ export function useLead(o: {
 }) {
   const { actions, store, watcher, setNote } = o
   const lead = store.lead()
-  const replies = !lead ? [] : o.open ? store.replies(lead.id) : null
+  const label = (k: Parameters<Store["labelOf"]>[1]) => (lead ? store.labelOf(lead.id, k) : null)
+  // The thread is read at the screen's start only when a morning brief ran today, for Home's line.
+  const now = Date.now()
+  const morningAt = label(LEAD_MORNING)
+  const today = !!morningAt && localClock(Date.parse(morningAt)).day === localClock(now).day
+  const held = lead && (o.open || today) ? store.replies(lead.id) : null
+  const replies = !lead ? [] : o.open ? held : null
+  const morning = today && held ? morningLine({ replies: held, seen: label(SEEN), now }) : null
+  // Seen once the lead's view is open with it there, opened then or arriving while it was.
+  const seenId = o.open ? morning?.id : undefined
+  useEffect(() => {
+    if (seenId) void actions.seenLead()
+  }, [seenId, actions])
   // Its answers, oldest first: the root is the focus note, which { } doesn't walk.
   const messages = (replies ?? []).map((r) => ({ id: r.id, text: r.text }))
   const [msgAt, setMsgAt] = useState<number | null>(null)
@@ -41,13 +59,14 @@ export function useLead(o: {
   const scroll = useRef<ScrollBoxRenderable>(null)
   // A note the board refused (too long, empty), so the next `e` opens what he wrote rather than losing it.
   const draft = useRef<string | null>(null)
-  const label = (k: Parameters<Store["labelOf"]>[1]) => (lead ? store.labelOf(lead.id, k) : null)
   const run = leadRun({ at: label(LEAD_AT), block: label(LEAD_BLOCK), opened: label(LEAD_OPENED), failed: label(LEAD_FAILED) }, watcher.listed)
   const live = run.state === "working" ? watcher.leadLive() : null
 
   return {
     lead,
     replies,
+    /** The morning brief's line for Home, until he opens the lead's view or the day ends. */
+    morning,
     messages,
     msgFocus,
     scroll,

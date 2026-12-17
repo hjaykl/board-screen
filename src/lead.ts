@@ -304,12 +304,16 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 export const NOTHING = "Nothing to add."
 
 /** The lead's brief: its job and limits, the focus note, the board as the runner counts it, what it said
- *  and what came of it, and how to answer. `cli`: the `issue` command. */
-export function leadBrief(o: { cli: string; facts: LeadFacts }): string {
+ *  and what came of it, and how to answer. `cli`: the `issue` command. `morning`: the run is the morning
+ *  brief (DEV-145, src/lead-morning.ts), nobody asked, and its first line goes on Home. */
+export function leadBrief(o: { cli: string; facts: LeadFacts; morning?: boolean }): string {
   const { cli, facts: f } = o
   const may = Math.max(0, OPEN_MAX - f.mine)
+  const why = o.morning
+    ? `Nobody asked: this is your morning brief, once a day, after the projects' keepers have written their morning updates. Say what changed since yesterday that matters, what to do first today, and why. Your final message is posted as it is in your own thread, and its first line is shown at the top of his Home screen until he opens your thread.`
+    : `He asked what's next. Your final message is posted as it is in your own thread, and he reads it beside his Home screen.`
   return [
-    `You're the lead of Jacob's board: the one agent that looks across all his projects. He asked what's next. Your final message is posted as it is in your own thread, and he reads it beside his Home screen.`,
+    `You're the lead of Jacob's board: the one agent that looks across all his projects. ${why}`,
     `Home already shows him what is true: what waits on him, the open suggestions, where things stand. Read that again to him and you've wasted his time. You're there for what takes judgment: which one thing first and why, what can run side by side, and what should wait for a reason the board can't see.`,
     `Your limits: you answer, and you file suggestions with \`${cli} suggest\` (below). Nothing else. Don't change the board yourself (no \`issue move\`, \`assign\`, \`new\`, \`edit\`, \`needs\`, \`cancel\`, \`reply\`, \`send\`, \`focus\` or \`log\`: they're Jacob's), edit no file, start no agent and write to none. You may read more: \`${cli} show DEV-n\` prints an issue with its thread, \`${cli} list --project <slug>\` a project's open issues.`,
     focusText(f),
@@ -321,7 +325,7 @@ export function leadBrief(o: { cli: string; facts: LeadFacts }): string {
     `What he accepted and dropped in the last ${ENDED_DAYS} days, newest first${leftOut(f.ended.left, `${cli} suggestions --ended`)}. Don't suggest a dropped one again, in these words or others, and learn from both what he wants:\n${list(f.ended.lines, (s) => `${s.how} ${dayText(s.at)} (${s.by}'s): ${s.line}${s.why ? ` · ${s.why}` : ""}`)}`,
     thinkText(cli),
     suggestText(cli, f, may),
-    answerText(f),
+    answerText(f, !!o.morning),
   ].join("\n\n")
 }
 
@@ -393,11 +397,14 @@ function suggestText(cli: string, f: LeadFacts, may: number): string {
   ].join("\n")
 }
 
-function answerText(f: LeadFacts): string {
+function answerText(f: LeadFacts, morning: boolean): string {
   return [
     "**Your answer**",
     "- Your last message is the answer and nothing else, from its first word: no \"here's my answer\", nothing about what you read.",
-    "- The first line stands alone: the one thing to do first, by its key and a few words of what it is, and why it comes before the others, in a sentence or two. He may read only that.",
+    morning
+      ? "- The first line stands alone, and it is the line on his Home screen, cut to its width: the one thing to do first today, by its key and a few words of what it is, and why, in one short sentence. He may read only that."
+      : "- The first line stands alone: the one thing to do first, by its key and a few words of what it is, and why it comes before the others, in a sentence or two. He may read only that.",
+    ...(morning ? ["- Then what changed since yesterday that matters to what he does today, if anything does: a landing that frees something, a keeper's update that moves the plan, a decision in his log. Not a list of what landed: Home and the keepers say that."] : []),
     "- Then at most three more lines, a sentence or two each, only for what changes what he does: what should wait and for what, a choice only he can make, a risk he can't see from Home. Under 100 words in all: leave out the least useful, don't squeeze it in.",
     "- What you filed shows on Home as its own row with its why. Past the first line, don't list it or explain it again.",
     "- Every number is one printed above. No tally of your own, not even of issues you read (not \"seven issues wait on it\": \"most of the MacBook work waits on it\").",

@@ -118,6 +118,7 @@ import {
 import {
   askedLead,
   followLead,
+  leadsMorning,
 } from "./runner/lead"
 import { exportLog } from "./runner/log-export"
 import { keepSuggestions } from "./runner/suggestions"
@@ -329,6 +330,7 @@ export class Runner {
     await this.step("follow the reviews", () => reviews(this.c, now))
     await this.step("keep the projects' updates", () => keepers(this.c, now))
     await this.step("follow the lead", () => followLead(this.c, now))
+    await this.step("write the lead's morning brief", () => leadsMorning(this.c, now))
     await this.step("end the suggestions made or no longer standing", () => keepSuggestions(this.c, now))
     await this.step("suggest what the counted rules find", () => countSuggestions(this.c, now))
     await this.step("catch up agents brought back", () => catchUp(this.c, now))

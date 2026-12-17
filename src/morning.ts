@@ -1,6 +1,6 @@
 // The morning (DEV-14017, step 5 of docs/proposals/lead.md), pure: whether the morning's run is due,
 // from the time now, the configured time and the last day it ran. The project keeper's morning run uses
-// it (src/keeper-morning.ts); the lead's morning brief will too (DEV-145).
+// it (src/keeper-morning.ts), and so does the lead's morning brief (src/lead-morning.ts, DEV-145).
 //
 // On the runner's own clock, not `vb schedule`: tried on 2026-12-16, a send pending while a local board
 // was down was never sent once it restarted, and the work laptop's board restarts with the laptop, so a

@@ -45,8 +45,9 @@ export const filter: Overlay<"filter", typeof rows> = {
  *  the search with how many it found, in the other tab, and canceled (which the backlog lists while
  *  it searches, DEV-11178). `focus`: the field f is changing. The count is what the search
  *  is for, so it is made room for first (DEV-13974 review 1: a fourth field squeezed it to `1…` at 80
- *  columns): fields left at all go (the one f is on stays), then the values shorten to 12, and only
- *  then is the search's own text cut, never its count. */
+ *  columns): fields left at all go from the end (the one f is on stays), then the values shorten to
+ *  12 and below, and only then is the search's own text cut, never its count. Without a search the
+ *  row fits the same way, so a value set (a parent P followed, DEV-17928) is always in sight. */
 export function FilterRow(p: {
   canceled: number
   elsewhere: number
@@ -63,9 +64,17 @@ export function FilterRow(p: {
   const count = q ? `  ${p.found} found${p.elsewhere ? ` · ${p.elsewhere} ${other}` : ""}${p.canceled ? ` · ${p.canceled} canceled` : ""}` : ""
   const want = q || p.searching ? Bun.stringWidth(`/ ${q}${count}`) : 0
   const widthOf = (fields: readonly FilterField[], nameW: number) => fields.reduce((n, f, k) => n + (k ? 3 : 0) + f.length + 1 + Bun.stringWidth(fit(p.names(f), nameW)), 0)
-  const setOnly = FILTER_FIELDS.filter((f) => p.filter[f] || p.focus === f)
-  const fits = (fields: readonly FilterField[], nameW: number) => !want || widthOf(fields, nameW) + 2 + want <= p.width
-  const [fields, nameW] = fits(FILTER_FIELDS, 24) ? [FILTER_FIELDS, 24] : fits(setOnly, 24) ? [setOnly, 24] : [setOnly, 12]
+  const fits = (fields: readonly FilterField[], nameW: number) => widthOf(fields, nameW) + (want ? 2 + want : 0) <= p.width
+  // Fields left at all go from the end until the row fits, with or without a search (DEV-17928: a
+  // fifth field ran the row off the screen at 60 columns, the value P set out of sight).
+  let fields: readonly FilterField[] = FILTER_FIELDS
+  for (let k = fields.length - 1; k >= 0 && !fits(fields, 24); k--) {
+    const f = FILTER_FIELDS[k]!
+    if (!p.filter[f] && p.focus !== f) fields = fields.filter((x) => x !== f)
+  }
+  // Then the values shorten: to 12, then to what is left for each, never under 4.
+  const setW = fields.filter((f) => p.filter[f] || p.focus === f).length || 1
+  const nameW = fits(fields, 24) ? 24 : fits(fields, 12) ? 12 : Math.max(4, 12 - Math.ceil((widthOf(fields, 12) + (want ? 2 + want : 0) - p.width) / setW))
   const leftW = widthOf(fields, nameW)
   const room = Math.max(0, p.width - leftW - 2)
   const right = !want ? "" : want <= room ? `/ ${q}${count}` : Bun.stringWidth(count) + 4 <= room ? `/ ${fit(q, room - 2 - Bun.stringWidth(count))}${count}` : fit(`/ ${q}${count}`, room)

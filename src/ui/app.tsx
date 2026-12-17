@@ -76,6 +76,7 @@ import {
 import { stuckText } from "../stuck"
 import {
   familySummary,
+  followable,
   topOf,
   viewKey,
 } from "../sub-issues"
@@ -468,6 +469,7 @@ export function App({
     selected,
     setMode,
     setNote,
+    setParent: (id) => filt.setParent(id),
     setQuery: (query) => setQuery(query),
     tab,
   })
@@ -998,14 +1000,19 @@ export function App({
     foldNone: () => board.fold("M"),
     subIssuesMode: () => {
       const to = subs.toggle()
-      // A sub-issue selected while flat stays selected: its parents' folds open to show it.
+      // The card selected stays selected, by its ID: before any move the selection is only each mode's
+      // first card, a different one. A sub-issue selected while flat has its parents' folds opened.
+      if (selected) board.select(selected.id)
       if (to === "nested" && selected) board.reveal(selected.id)
       setNote({ text: to === "flat" ? "sub-issues flat: each in its own column, its parent named · zi nests them" : "sub-issues nested under their parents · zi shows them flat" })
     },
     followParent: () => {
       if (!selected) return
-      const top = topOf(selected, byId)
-      if (top === selected && !kids.has(selected.id)) return setNote({ text: `${selected.key} has no sub-issues and no parent: nothing to follow` })
+      // The highest parent this board shows: on a project's board, one of another project would
+      // follow nothing here (the filter counts it as all).
+      const top = followable(selected, byId, boardProject)
+      if (top === selected && !kids.has(selected.id))
+        return setNote({ text: topOf(selected, byId) === selected ? `${selected.key} has no sub-issues and no parent: nothing to follow` : `${selected.key}'s parent is in another project: nothing to follow on this board` })
       const again = filter.parent === top.id
       filt.setParent(again ? null : top.id)
       setNote({ text: again ? "following no parent: all issues" : `following ${top.key} and its sub-issues · P again shows all` })

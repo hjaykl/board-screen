@@ -689,16 +689,18 @@ export function filterValues({ field, issues, milestones = [], project = null, p
   return [...[...known].sort().map((r) => ({ value: r, name: r })), ...stray.map((r) => ({ value: r, name: `${r} ✕ not in config`, stray: true as const }))]
 }
 
-/** The parent filter's values (DEV-17928): every issue with open sub-issues, oldest first, those of
- *  the board's project only when it has one; each named by its key and title. A canceled parent has
- *  none to follow. */
+/** The parent filter's values (DEV-17928): every issue with sub-issues, those of the board's project
+ *  only when it has one; each named by its key and title. Open ones first, oldest first, then those
+ *  in Done (by the column their sub-issues put them in), newest first, so a long history doesn't
+ *  push today's work below the picker's rows. A canceled parent has none to follow. */
 function parentValues(issues: Issue[], project: string | null): { value: string; name: string }[] {
   const byId = new Map(issues.map((i) => [i.id, i]))
   const kids = subIssues(issues)
-  return issues
-    .filter((i) => kids.has(i.id) && i.status !== "canceled" && (!project || projectOf(i, byId) === project))
-    .sort((a, b) => Number(a.id) - Number(b.id))
-    .map((i) => ({ value: i.id, name: `${i.key} ${i.title}` }))
+  const parents = issues.filter((i) => kids.has(i.id) && i.status !== "canceled" && (!project || projectOf(i, byId) === project))
+  const done = (i: Issue) => columnOf(i, kids) === "done"
+  const open = parents.filter((i) => !done(i)).sort((a, b) => Number(a.id) - Number(b.id))
+  const finished = parents.filter(done).sort((a, b) => Number(b.id) - Number(a.id))
+  return [...open, ...finished].map((i) => ({ value: i.id, name: `${i.key} ${i.title}` }))
 }
 
 /** The milestone filter's values (DEV-13974): the project's milestones in order, then those its

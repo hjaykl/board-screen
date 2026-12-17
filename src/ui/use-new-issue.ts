@@ -51,6 +51,7 @@ export function useNewIssue(p: {
   selected: Issue | null
   setMode: React.Dispatch<React.SetStateAction<Mode>>
   setNote: (n: Note | null) => void
+  setParent: (id: string | null) => void
   setQuery: (query: string) => void
   tab: Tab
 }) {
@@ -120,6 +121,12 @@ export function useNewIssue(p: {
       // A kept search that the new title doesn't match would hide it at once: drop the search instead.
       if (!matchesQuery(made, filter.query)) p.setQuery("")
       p.board.select(made.id)
+      // c makes an issue of its own, under no parent (C makes a sub-issue): a parent the filter
+      // follows would hide it at once, so it lets go of the parent, as of a search (DEV-17928).
+      if (onBoard && filter.parent) {
+        p.setParent(null)
+        setNote({ text: `${made.key} has no parent, so the board follows none now · C makes a sub-issue` })
+      }
     },
   }
 }

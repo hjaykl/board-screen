@@ -33,7 +33,10 @@ export class ViewPrefs {
     return this.flats.has(key)
   }
 
+  /** Changes one view's choice. The file is read again first, so a second screen's choices, made
+   *  since this one started, are kept rather than written over. */
   set(key: string, flat: boolean) {
+    if (this.path) this.flats = new Set(load(this.path))
     if (flat) this.flats.add(key)
     else this.flats.delete(key)
     if (!this.path) return

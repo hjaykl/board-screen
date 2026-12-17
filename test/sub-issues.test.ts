@@ -19,6 +19,7 @@ import {
 } from "../src/model"
 import {
   familySummary,
+  followable,
   parentChip,
   shortTitle,
   topOf,
@@ -52,6 +53,15 @@ test("an issue's top is the top of its chain of parents, or itself; a loop count
   expect(topOf(at("10"), byId).id).toBe("10")
   expect(topOf(at("20"), byId).id).toBe("20")
   expect(topOf(at("30"), byId).id).toBe("30")
+})
+
+test("P follows the top parent, or on a project's board the highest one of that project", () => {
+  const mixed = [issue("50", { project: "lab" }), issue("51", { parent: "50", project: "screen" }), issue("52", { parent: "51" })]
+  const m = new Map(mixed.map((i) => [i.id, i]))
+  expect(followable(m.get("52")!, m, null).id).toBe("50")
+  expect(followable(m.get("52")!, m, "screen").id).toBe("51")
+  expect(followable(m.get("51")!, m, "screen").id).toBe("51") // itself: nothing above is screen's
+  expect(followable(m.get("52")!, m, "lab").id).toBe("50")
 })
 
 test("the tree a selection marks is everything under its top parent, at any depth", () => {
@@ -111,6 +121,9 @@ test("the parent filter's values are the parents, of the board's project only wh
   expect(values("lab")).toEqual([])
   const named = filterValues({ field: "parent", issues: all, projects: [], repos: [], teams: [DEV] })[0]!
   expect(named.name).toBe("DEV-10 The lead & keeper: one layer up")
+  // Open parents first, oldest first; those in Done after them, newest first.
+  const history = [issue("1"), issue("2", { parent: "1", status: "done" }), issue("3"), issue("4", { parent: "3" }), issue("5"), issue("6", { parent: "5", status: "done" }), issue("7"), issue("8", { parent: "7" })]
+  expect(filterValues({ field: "parent", issues: history, projects: [], repos: [], teams: [DEV] }).map((v) => v.value)).toEqual(["3", "7", "5", "1"])
   const canceled: Issue[] = [issue("1", { status: "canceled" }), issue("2", { parent: "1" })]
   expect(filterValues({ field: "parent", issues: canceled, projects: [], repos: [], teams: [DEV] })).toEqual([])
 })
@@ -128,6 +141,12 @@ test("ViewPrefs keeps the flat views in its file, and reads a broken one as none
   expect(new ViewPrefs(path).flat("screen")).toBe(false)
   writeFileSync(path, "{ not json")
   expect(new ViewPrefs(path).flat("all")).toBe(false)
+  // Two screens on one file: each change keeps what the other wrote since it started.
+  const a = new ViewPrefs(path)
+  const b = new ViewPrefs(path)
+  a.set("screen", true)
+  b.set("lab", true)
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ flat: ["lab", "screen"] })
   // In memory only, nothing is written.
   new ViewPrefs(null).set("all", true)
 })

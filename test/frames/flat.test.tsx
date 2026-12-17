@@ -22,6 +22,7 @@ import {
   config,
   filled,
   old,
+  typed,
 } from "./screen"
 
 // DEV-10 "The lead & keeper" has four sub-issues across the columns, one stuck and one in review;
@@ -64,8 +65,9 @@ const FLAT = ["b", "z", "i"]
 const ON_PARENT = [...FLAT, "l", "j"] // DEV-10
 const ON_DONE_KID = [...FLAT, "l", "l", "l"] // DEV-11
 const line = (f: string, has: string) => f.split("\n").find((l) => l.includes(has)) ?? ""
-/** The rows of a card's two lines: whichever line has `has`, with the one above it. */
-const selectedBar = (f: string, has: string) => line(f, has).includes("▌")
+/** Whether the card with `key` is the selected one (its key after the selection's bar, and a nested
+ *  sub-issue's status icon). */
+const selectedBar = (f: string, key: string) => new RegExp(`▌(?:\\S )?${key}\\b`).test(f)
 
 test("nested is the default: a parent is one folded card, and nothing says flat", async () => {
   const f = await frame(140, 30, ["b"])
@@ -207,4 +209,57 @@ test("the choice is kept for the board view across a restart", async () => {
   // Back to nested is kept too.
   await frame(140, 30, ["b", "z", "i"], family(), new ViewPrefs(views))
   expect(await frame(140, 30, ["b"], family(), new ViewPrefs(views))).not.toContain("DEV-13")
+})
+
+test("zi keeps the selection before any move, though each mode's first card differs", async () => {
+  // f follows DEV-10 without moving: nested, its one card is selected; flat, DEV-15 would be first.
+  const follow = ["b", "f", "l", "l", "l", "l", "j", "return"]
+  expect(selectedBar(await frame(140, 30, follow), "DEV-10")).toBe(true)
+  expect(selectedBar(await frame(140, 30, [...follow, "z", "i"]), "DEV-10")).toBe(true)
+  // And flat to nested: the first card flat is DEV-2, which stays.
+  expect(selectedBar(await frame(140, 30, [...FLAT, "z", "i"]), "DEV-2")).toBe(true)
+})
+
+test("the filter row says which parent is followed at 80×24 and at 60 columns, cut with …", async () => {
+  const at80 = await frame(80, 24, [...ON_PARENT, "P"])
+  expect(line(at80, "team all")).toMatch(/parent DEV-10 The lead & keepe…\s*$/)
+  const at60 = await frame(60, 24, ["b", "j", "j", "P"]) // the list: DEV-2, DEV-3, DEV-10
+  expect(at60).toContain("following DEV-10")
+  expect(line(at60, "team all")).toMatch(/parent DEV-10 The lead & keepe…\s*$/)
+  // Nothing set: the fields that don't fit go from the end, whole.
+  expect(line(await frame(60, 24, ["b"]), "team all")).toMatch(/team all · project all · repo all · milestone all\s*$/)
+  // Picking it with f, the field shows whatever else goes.
+  expect(line(await frame(60, 24, ["b", "f", "l", "l", "l", "l"]), "team all")).toContain("parent all")
+})
+
+// DEV-51 (screen) sits under DEV-50 (lab); DEV-52 (screen) under DEV-51.
+function acrossProjects(kid = true) {
+  const made = filled()
+  made.store.put(old("50", "Lab epic", { project: "lab", status: "progress" }))
+  made.store.put(old("51", "Screen part", { parent: "50", project: "screen", status: "progress" }))
+  if (kid) made.store.put(old("52", "Its step", { parent: "51", project: "screen", status: "todo" }))
+  return made
+}
+
+test("on a project's board P follows the highest parent of that project, or says there's none", async () => {
+  const board = ["j", "j", "return"] // Home: DEV-3, DEV-4, then the screen project's row
+  const onKid = [...board, "z", "i", "l", "j"] // flat, In Progress: DEV-3, then DEV-51
+  const f = await frame(140, 30, [...onKid, "P"], acrossProjects())
+  expect(f).toContain("following DEV-51")
+  expect(line(f, "team all")).toContain("parent DEV-51 Screen part")
+  expect(f).not.toContain("DEV-2 ")
+  // With nothing of its own under it, there's nothing of this board's to follow: said, and nothing set.
+  const alone = await frame(140, 30, [...onKid, "P"], acrossProjects(false))
+  expect(alone).toContain("DEV-51's parent is in another project: nothing to follow on this board")
+  expect(line(alone, "team all")).toContain("parent all")
+  // On all issues, the top parent whatever its project.
+  expect(await frame(140, 30, ["b", "z", "i", "l", "j", "j", "P"], acrossProjects())).toContain("following DEV-50")
+})
+
+test("c while following a parent makes an issue of its own and lets go of the parent, so it shows", async () => {
+  // Nested: typed's App keeps its views in the tests' shared file, which zi would write.
+  const f = await typed(140, 30, ["b", "l", "j", "P", "c", { type: "Loose end" }, "return", "settle"], family())
+  expect(f).toContain("has no parent, so the board follows none now")
+  expect(line(f, "team all")).toContain("parent all")
+  expect(f).toMatch(/▌Loose end/)
 })

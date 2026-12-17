@@ -12,6 +12,7 @@ import {
   columnOf,
   firstLine,
   type Issue,
+  projectOf,
 } from "./model"
 
 /** How a board view shows sub-issues. Nested is the default. */
@@ -24,6 +25,18 @@ export function topOf(i: Issue, byId: ById): Issue {
   ancestorIs(i, byId, (p) => {
     top = p
     return false // on up: the last one seen is the top
+  })
+  return top
+}
+
+/** The parent P follows from an issue (DEV-17928): its top (topOf), or on a project's board the highest
+ *  of it and its parents that is of that project, since the filter counts a parent of another
+ *  project as all. Itself when none above it is. */
+export function followable(i: Issue, byId: ById, project: string | null): Issue {
+  let top = i
+  ancestorIs(i, byId, (p) => {
+    if (!project || projectOf(p, byId) === project) top = p
+    return false
   })
   return top
 }

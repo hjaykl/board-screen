@@ -373,7 +373,10 @@ Flat, a card says more about where it belongs:
 
 **Following one piece of work.** `P` on a parent or any issue under it sets the filter row's parent to
 its top parent, so the board shows that tree alone (nested: the parent card, its sub-issues in its
-fold); `P` again shows all. `f` reaches the same field (below).
+fold); `P` again shows all. On a project's board it is the highest parent of that project, since one of
+another project would show nothing there; with none, `P` says so and sets nothing. `f` reaches the
+same field (below). `c` while following a parent makes an issue of its own, under no parent, so the
+board lets go of the parent to show it, and says so; `C` makes a sub-issue.
 
 The tree, the chip and the summary are `src/sub-issues.ts`.
 
@@ -453,8 +456,9 @@ count names those the search matches (`0 found · 1 canceled`), and while the se
 Backlog tab lists them under the backlog, dimmed, as `✕ Canceled 1` (DEV-11178): cleaning up (a
 duplicate is canceled) has to reach them, and `j`/`k` and `enter` do. An empty search hides them again.
 The count always shows whole: when the row is too
-narrow for it, fields left at all go first (the one `f` is on stays), then the values shorten, then
-the search's own text is cut (DEV-13974 review 1).
+narrow for it, fields left at all go first, from the end (the one `f` is on stays), then the values shorten, then
+the search's own text is cut (DEV-13974 review 1). Without a search the row fits the same way, so a
+field that is set always shows its value, cut with `…` (DEV-17928).
 
 - `/` searches, at the foot like vim's, filtering as it's typed: a number (`92`, `DEV-92`) matches
   keys from the start, and bare digits the title too (`404` finds `Fix 404 page`, DEV-10160); words
@@ -469,8 +473,9 @@ the search's own text is cut (DEV-13974 review 1).
   that it doesn't define (`typo ✕ unknown`), then "no milestone"; on all issues, every project's,
   each with its project's name. A milestone of another project than the one on screen counts as
   all, since it would hide everything. Last in the row, so `f` `l` still reaches the repo.
-- The parent values (DEV-17928) are the issues with sub-issues, oldest first, the board's project's
-  only when it has one, each named by its key and title; one shows that parent and every issue under
+- The parent values (DEV-17928) are the issues with sub-issues, the board's project's only when it
+  has one, each named by its key and title: open ones first, oldest first, then those in Done,
+  newest first; one shows that parent and every issue under
   it, at any depth ([Nested or flat](#nested-or-flat)). Like the milestone, a parent of another
   project than the one on screen counts as all. `P` on a card sets it.
 - An issue's repo is its `repo` label; a sub-issue without one takes its parent's. The repo values

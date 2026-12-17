@@ -5,8 +5,8 @@ import {
   useState,
 } from "react"
 
-/** The selected row of Home, `ids` its rows in order: its Needs-you rows, its to-dos, then its
- *  projects, each by a name of its own (a to-do's row and its waiting issue's are two). The selection
+/** The selected row of Home, `ids` its rows in order: its Needs-you rows, Next's, its to-dos, then
+ *  its projects, each by a name of its own (a to-do's row and its waiting issue's are two). The selection
  *  stays on its issue, to-do or project when a row above it comes or goes, so `a` never approves a
  *  neighbour that slid under it (DEV-1249); when its own row goes, the next takes its place. */
 export function useHomeSelection(ids: string[]) {
@@ -28,5 +28,9 @@ export function useHomeSelection(ids: string[]) {
       const at = clamp(to(rowOf(s)))
       return { id: ids[at] ?? null, at }
     })
-  return { row, rows: ids.length, moveTo }
+  /** Puts the selection on the row named `id` where it is now, so that when that row goes (a
+   *  suggestion accepted or dropped, DEV-1095) the row that comes into its place has it, not the one
+   *  under where the selection was. */
+  const select = (id: string) => setSel({ id, at: Math.max(0, ids.indexOf(id)) })
+  return { row, rows: ids.length, moveTo, select }
 }

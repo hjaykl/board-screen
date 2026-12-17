@@ -1,0 +1,106 @@
+// Where things stand (src/stand.ts, DEV-1095): the line Next shows when it has no suggestions, and the
+// lead's brief will too. Pure, over plain issues and facts.
+import {
+  expect,
+  test,
+} from "bun:test"
+import type { Issue } from "../src/model"
+import {
+  type StandFacts,
+  whereThingsStand,
+} from "../src/stand"
+import { issue as make } from "./fakes"
+
+let n = 0
+/** An issue in project board, each a second younger than the last, so start order is the order made. */
+const issue = (id: string, o: Partial<Issue> = {}): Issue => make(id, { project: "board", createdAt: new Date(Date.parse("2026-12-14T10:00:00.000Z") + 1000 * n++).toISOString(), ...o })
+
+/** The facts over `issues`: agents in `running` have a pane, `needs` says what each waits on (all
+ *  open), `yours` is Jacob's move, `failed` failed to start, `max` each project's limit. */
+function facts(issues: Issue[], o: { running?: string[]; needs?: Record<string, string[]>; yours?: string[]; failed?: string[]; max?: number; todos?: Record<string, string> } = {}): StandFacts {
+  const byId = new Map(issues.map((i) => [i.id, i]))
+  return {
+    hasAgent: (i) => (o.running ?? []).includes(i.id),
+    started: (i) => (o.running ?? []).includes(i.id),
+    openNeeds: (i) => o.needs?.[i.id] ?? [],
+    failed: (i) => (o.failed ?? []).includes(i.id),
+    group: (i) => i.project ?? "DEV",
+    max: () => o.max ?? 3,
+    reviewing: () => false,
+    issue: (id) => byId.get(id) ?? null,
+    keyOf: (id) => byId.get(id)?.key ?? o.todos?.[id] ?? `#${id}`,
+    yours: (id) => (o.yours ?? []).includes(id),
+  }
+}
+
+test("1: something in Todo waits on work in flight: wait for it to land, then it starts", () => {
+  const xs = [issue("1", { status: "progress", agent: "claude" }), issue("2", { status: "todo", agent: "claude" }), issue("3", { status: "todo", agent: "opus" })]
+  const f = facts(xs, { running: ["1"], needs: { "2": ["1"], "3": ["1"] } })
+  expect(whereThingsStand(xs, f)).toEqual({ rule: 1, text: "Wait for DEV-1 to land, then DEV-2 and DEV-3 start" })
+})
+
+test("1: with nobody on it, or its last start failed, the line says to start it, not that it starts", () => {
+  const xs = [issue("1", { status: "review", review: "agent" }), issue("2", { status: "todo" }), issue("3", { status: "todo", agent: "claude" }), issue("4", { status: "todo", agent: "claude" })]
+  expect(whereThingsStand(xs.slice(0, 2), facts(xs, { needs: { "2": ["1"] } })).text).toBe("Wait for DEV-1 to land, then start DEV-2")
+  expect(whereThingsStand(xs, facts(xs, { needs: { "2": ["1"], "3": ["1"], "4": ["1"] }, failed: ["4"] })).text).toBe("Wait for DEV-1 to land, then DEV-3 starts, and start DEV-2 and DEV-4")
+})
+
+test("1: the wait that lets the most start comes first; one that waits on two names both", () => {
+  const xs = [
+    issue("1", { status: "progress", agent: "claude" }),
+    issue("2", { status: "progress", agent: "claude" }),
+    issue("3", { status: "todo", agent: "claude" }), // waits on 1 and 2
+    issue("4", { status: "todo", agent: "claude" }), // waits on 2
+    issue("5", { status: "todo", agent: "claude" }), // waits on 2
+  ]
+  const f = facts(xs, { running: ["1", "2"], needs: { "3": ["1", "2"], "4": ["2"], "5": ["2"] } })
+  expect(whereThingsStand(xs, f).text).toBe("Wait for DEV-2 to land, then DEV-4 and DEV-5 start")
+  const g = facts(xs, { running: ["1", "2"], needs: { "3": ["2", "1"] } })
+  expect(whereThingsStand(xs, g).text).toBe("Wait for DEV-1 and DEV-2 to land, then DEV-3 starts")
+  // At a tie, the runner's start order: the older issue's wait.
+  const h = facts(xs, { running: ["1", "2"], needs: { "4": ["2"], "3": ["1"] } })
+  expect(whereThingsStand(xs, h).text).toBe("Wait for DEV-1 to land, then DEV-3 starts")
+})
+
+test("1: a wait that doesn't help isn't said: on Backlog, a canceled issue, one not held here, or one nobody will start", () => {
+  const xs = [issue("1", { status: "backlog" }), issue("2", { status: "todo", agent: "claude" }), issue("3", { status: "canceled" }), issue("4", { status: "todo" })]
+  for (const need of ["1", "3", "99", "4"]) expect(whereThingsStand(xs, facts(xs, { needs: { "2": [need] } })).rule).toBe(5)
+})
+
+test("2: what it waits on is Jacob's move: waits on you above", () => {
+  const xs = [issue("1", { status: "review", review: "you" }), issue("2", { status: "todo", agent: "claude" }), issue("3", { status: "progress", agent: "claude" })]
+  expect(whereThingsStand(xs, facts(xs, { needs: { "2": ["1"] }, yours: ["1"] }))).toEqual({ rule: 2, text: "DEV-1 waits on you above; once it lands, DEV-2 starts" })
+  // With work in flight too, both are named; and a to-do of his is done, not landed.
+  expect(whereThingsStand(xs, facts(xs, { running: ["3"], needs: { "2": ["1", "3"] }, yours: ["1"] })).text).toBe("DEV-1 waits on you above; once DEV-1 and DEV-3 land, DEV-2 starts")
+  expect(whereThingsStand(xs, facts(xs, { needs: { "2": ["9"] }, yours: ["9"], todos: { "9": "DEV-9" } })).text).toBe("DEV-9 waits on you above; once it is done, DEV-2 starts")
+})
+
+test("1 comes before 2: a wait on work in flight is said first", () => {
+  const xs = [issue("1", { status: "review", review: "you" }), issue("2", { status: "todo", agent: "claude" }), issue("3", { status: "progress", agent: "claude" }), issue("4", { status: "todo", agent: "claude" })]
+  const f = facts(xs, { running: ["3"], needs: { "2": ["1"], "4": ["3"] }, yours: ["1"] })
+  expect(whereThingsStand(xs, f).text).toBe("Wait for DEV-3 to land, then DEV-4 starts")
+})
+
+test("3: ready, but no room: the next in the runner's order, and how full", () => {
+  const xs = [issue("1", { status: "progress", agent: "claude" }), issue("2", { status: "todo", agent: "claude" }), issue("3", { status: "todo", agent: "claude" })]
+  expect(whereThingsStand(xs, facts(xs, { running: ["1"], max: 1 }))).toEqual({ rule: 3, text: "Wait for room (1 of 1 agents at work), then DEV-2 starts" })
+  // Room for one: DEV-2 takes it this look, and DEV-3 is the one that waits.
+  expect(whereThingsStand(xs, facts(xs, { running: ["1"], max: 2 })).text).toBe("Wait for room (2 of 2 agents at work), then DEV-3 starts")
+  // Room for both: they start, and nothing waits.
+  expect(whereThingsStand(xs, facts(xs, { running: ["1"], max: 3 })).rule).toBe(5)
+})
+
+test("4: nothing running, nothing ready, a backlog: the room and the backlog", () => {
+  const xs = [issue("1", { status: "backlog" }), issue("2", { status: "backlog" }), issue("3", { status: "backlog", project: "lab" }), issue("4", { status: "done" })]
+  expect(whereThingsStand(xs, facts(xs))).toEqual({ rule: 4, text: "Nothing is running: room for 6, 3 in Backlog" })
+  // Something ready, even with nobody on it, isn't nothing ready.
+  const ys = [...xs, issue("5", { status: "todo" })]
+  expect(whereThingsStand(ys, facts(ys)).rule).toBe(5)
+})
+
+test("5: anything else: nothing to suggest, with how many agents are at work", () => {
+  const xs = [issue("1", { status: "progress", agent: "claude" }), issue("2", { status: "progress", agent: "claude" }), issue("3", { status: "done" })]
+  expect(whereThingsStand(xs, facts(xs, { running: ["1", "2"] }))).toEqual({ rule: 5, text: "No suggested actions right now · 2 agents at work" })
+  expect(whereThingsStand(xs, facts(xs, { running: ["1"] })).text).toBe("No suggested actions right now · 1 agent at work")
+  expect(whereThingsStand([], facts([])).text).toBe("No suggested actions right now")
+})

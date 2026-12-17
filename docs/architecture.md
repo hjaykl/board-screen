@@ -237,7 +237,7 @@ each concern is a module of `src/runner/`, functions of the context they share (
 The App holds where Jacob is and what each key does;
 which key does what, where, is the table in `keys.ts`, which Help, the hints and [keys.md](keys.md) come from;
 an overlay (what opens above the bottom line to pick or type something) is one object in its own file in `overlays/`, with its keys, hints, lines, focus and drawing, its state in a hook of its own (`use-*.ts`), and `overlays/list.ts` is the list the App and the table go through;
-`home.tsx`, `board.tsx`, `thread.tsx` and `help.tsx` draw the views.
+`home.tsx`, `board.tsx`, `thread.tsx` and `help.tsx` draw the views, `next.tsx` Home's Next block, whose state and `y` and `x` are `use-next.ts`'s.
 The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version.
 `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests.
 `milestone-writes.ts` is what writing a milestone takes (its reply's text, renumbering), shared by `Actions` and the milestones made from Linear's (DEV-16779).
@@ -298,14 +298,18 @@ a write that fails throws its own `WriteError` (`writes.ts`), said once when it 
 ### Suggestions
 
 - `src/counted.ts`
+- `src/next.ts`
 - `src/runner/counted.ts`
 - `src/runner/suggestions.ts`
+- `src/stand.ts`
 - `src/suggestions.ts`
 
 A change put to Jacob to accept or drop, a task labelled `kind=suggestion` ([agents.md](agents.md#suggestions), DEV-147): what one is, its first line, whether each part stands, what may be done of one with several parts, whether one may be filed, its key, and what a drop counts for (pure);
 the runner files the keeper's or the lead's (`issue suggest`) and, on each look, ends those that are made and withdraws those that no longer stand;
 `counted.ts` is the runner's own three rules (pure, DEV-14023: ready with nobody on it, waiting on a canceled issue, a parent whose sub-issues are done), which `runner/counted.ts` files as `by=runner` on each look ([Suggestions](agents.md#suggestions));
 accepting and dropping are `Actions.acceptSuggestion` and `dropSuggestion`.
+Home's Next ([screen.md](screen.md#next), DEV-1095): `next.ts` picks the open ones it shows and the canceled need's that is a Needs-you row instead, a line a part of an opened one, and what the bottom line says after `y` (pure);
+`stand.ts` is where things stand, the line Next shows when it has room, from the issues, what waits on what and the start facts, with no agent's turn (pure; in `src/`, not `src/ui/`, because the lead's brief has the same line, DEV-135).
 
 ### Supervisor
 

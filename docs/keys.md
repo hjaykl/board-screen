@@ -20,9 +20,10 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 
 - `j k` move
 - `gg G` first, last row
-- `enter` open the issue or project (on a to-do, the issue it waits for or came from; on a question about Linear or a merged PR, its yes/no)
+- `enter` open the issue or project (on a to-do, the issue it waits for or came from; on a question about Linear or a merged PR, its yes/no; on a suggestion of several issues, a line a part, each opening its issue)
 - `c` new issue
-- `x` on a to-do: finish it, with a note if you like (an issue waiting on it is told)
+- `y` on a suggestion (in Next, or in Needs you): do it, every change in it, as their own keys do (a move to Done asks first, as > does); elsewhere, an issue's y
+- `x` on a suggestion: drop it, every change in it, and it isn't suggested again; on a to-do: finish it, with a note if you like (an issue waiting on it is told)
 - `T` all your to-dos, or only the first 5
 - `u` on a project: the keeper writes its update now (it's posted in the project's thread)
 - `a A B gd …` on a Needs-you row: every key of an issue, below

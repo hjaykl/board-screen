@@ -183,18 +183,20 @@ test("Home longer than the screen scrolls with the selection and says how many r
       expect(r.lines.filter((l) => l.includes("(no summary")).length).toBe(r.shown.filter((x) => x[0] === "R").length)
       expect(r.lines.filter((l) => /About A\d/.test(l)).length).toBe(r.shown.filter((x) => x[0] === "P").length)
       expect(f).toContain(" j/k move · enter open")
-      // The heading over the first row is that row's.
-      expect(r.lines[2]).toContain(r.shown[0]![0] === "P" ? "Projects" : "Needs you")
+      // The heading over the first row is that row's, or Next's when its line about where things
+      // stand (DEV-1095) is the first thing shown, over the projects.
+      expect(r.lines[2]).toContain(r.shown[0]![0] !== "P" ? "Needs you" : r.lines[3]!.includes("No suggested actions") ? "Next" : "Projects")
     }
   }
 }, 30000) // 69 renders: past bun's 5 s default on a loaded machine (DEV-10671)
 
 test("a Home that fits has no more lines, down to the last line of the screen (DEV-2384)", async () => {
-  // 2 reviews (4 lines), 3 turns, the Projects heading (2) and 2 projects (4) under 2 lines of heading.
-  const r = homeRows(await frame(80, 17, [], busy(2, 3, 2)))
+  // 2 reviews (4 lines), 3 turns, Next with where things stand (3, DEV-1095), the Projects heading (2)
+  // and 2 projects (4) under 2 lines of heading.
+  const r = homeRows(await frame(80, 20, [], busy(2, 3, 2)))
   expect(r.shown).toEqual(["R0", "R1", "T0", "T1", "T2", "P0", "P1"])
   expect([r.up, r.down]).toEqual([0, 0])
-  expect(homeRows(await frame(80, 16, [], busy(2, 3, 2))).down).toBe(1)
+  expect(homeRows(await frame(80, 19, [], busy(2, 3, 2))).down).toBe(1)
 })
 
 test("what C, A and B open on a full Home leaves the selected row and the count in sight above it (DEV-2384)", async () => {

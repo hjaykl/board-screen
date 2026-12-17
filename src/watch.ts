@@ -14,6 +14,7 @@ import {
 import { git } from "./git"
 import {
   type Issue,
+  milestoneRank,
   sessionName,
 } from "./model"
 import {
@@ -23,6 +24,7 @@ import {
   maxAgents,
   reviewFull,
   reviewWaitText,
+  type StartFacts,
   startNote,
   taken,
 } from "./starting"
@@ -56,6 +58,7 @@ import {
   REVIEW_AT,
   REVIEW_BLOCK,
   REX_BLOCK,
+  START,
   TURN,
 } from "./labels"
 
@@ -362,6 +365,20 @@ export class Watcher {
       repoMax: (folder: string) => this.store.repoCap(folder),
       repoName: (folder: string) => this.store.repoNameOf(folder),
       reviewing: (i: Issue) => this.store.labelOf(i.id, REVIEW_BLOCK) !== null,
+    }
+  }
+
+  /** The start rule's facts as the screen can tell them (DEV-1095: where things stand, src/stand.ts):
+   *  capFacts, what each issue waits on, a start that failed, and each issue's milestone's rank. What
+   *  only the runner knows (a start or review under way this second, a review it gave up on) it
+   *  can't: the next look shows it. */
+  startFacts(): StartFacts {
+    const issues = this.store.issues()
+    return {
+      ...this.capFacts(issues),
+      openNeeds: (i) => this.store.openNeeds(i.id),
+      failed: (i) => this.store.labelOf(i.id, START) === "failed",
+      rank: milestoneRank(this.store.milestones(), issues, this.store.todos()),
     }
   }
 

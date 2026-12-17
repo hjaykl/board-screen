@@ -460,7 +460,7 @@ A later step ([the plan](proposals/lead.md#the-steps)): label and link fixes (DE
 
 The keeper's checks, the lead's picks and Home's Next all end the same way: Jacob accepts or drops a
 change with one key (DEV-147, step 1 of [the plan](proposals/lead.md); `src/suggestions.ts`,
-`src/runner/suggestions.ts`). Home draws them in DEV-1095. The runner files its own by counting
+`src/runner/suggestions.ts`). Home shows them in Next ([screen.md](screen.md#next), DEV-1095). The runner files its own by counting
 ([below](#the-runners-own-counted-rules), DEV-14023); the keeper's morning look files its own
 ([The project keeper](#the-project-keeper), DEV-14020).
 
@@ -687,7 +687,7 @@ Jacob's only: agents' briefs don't name it.
 `issue list [--status todo,review] [--project p] [--milestone slug|none] [--team DEV] [--waiting] [--all]`
 
 The board and its filter row (open issues unless `--status` or `--all`);
-`--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up, an agent's question in its tab (it says so when Rex can't be asked) and a to-do of Jacob's an issue waits on (the issue's row, `← your to-do DEV-n: …`) included.
+`--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up, an agent's question in its tab (it says so when Rex can't be asked) a to-do of Jacob's an issue waits on (the issue's row, `← your to-do DEV-n: …`) and a suggestion to drop a canceled need (`← waits on canceled DEV-n: issue accept DEV-m drops it`, DEV-1095) included.
 
 #### `issue milestone edit`
 

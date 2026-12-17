@@ -82,6 +82,7 @@ import {
   stagesOf,
 } from "./review"
 import type { Store } from "./store"
+import type { AcceptedParts } from "./next"
 import {
   acceptOrder,
   dropOf,
@@ -177,7 +178,7 @@ export type Outcome = { text: string } | { refused: string }
 
 /** What came of accepting a suggestion: what was done (ended: it is accepted, not left open with what is
  *  left), why nothing was, or the question a move to Done asks first. */
-export type Accepted = { text: string; ended: boolean } | { refused: string } | { question: string }
+export type Accepted = ({ text: string; ended: boolean } & AcceptedParts) | { refused: string } | { question: string }
 
 export class Actions {
   constructor(
@@ -1057,7 +1058,7 @@ export class Actions {
     } else lines.push(`${s.key} stays open with what is left: accept it again once that can be done, or drop it.`)
     const answer = `${ended ? `Accepted ${s.key}` : `${s.key}, partly`}. ${lines.join(" ")}`
     await this.store.reply(s.id, answer).catch((err) => this.watcher.say(`couldn't note on ${s.key} what was done: ${whyOf(err)}`))
-    return { text: answer, ended }
+    return { text: answer, ended, did, notDone: [...failed, ...skipped], leftOut: plan.leftOut }
   }
 
   /** One part of a suggestion, made as its key makes it: null once made, else why not (what the

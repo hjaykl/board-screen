@@ -1,5 +1,6 @@
-// Home: what needs Jacob (failures of the runner first, and to-dos an issue waits on last), then his
-// other to-dos, then his projects. And the two lines the screen keeps around every view: the
+// Home: what needs Jacob (failures of the runner first, and to-dos an issue waits on last), then Next
+// (DEV-1095: suggestions, and where things stand, src/ui/next.tsx), then his other to-dos, then his
+// projects. And the two lines the screen keeps around every view: the
 // runner's state at the top, a note at the bottom.
 
 import {
@@ -14,6 +15,7 @@ import {
   type Todo,
   type Waited,
 } from "../todos"
+import type { Suggestion } from "../suggestions"
 import type { RunnerAlert } from "../watch"
 import {
   BOLD,
@@ -24,6 +26,10 @@ import {
   t,
 } from "./theme"
 import { TITLE } from "./copy"
+import {
+  type NextData,
+  nextItems,
+} from "./next"
 
 /** The runner's state on the top line: on every view when it's down, starting or failing, or the
  *  dotfiles lack what it calls (DEV-10490: it checks when it starts, so gr checks again); on Home also
@@ -79,7 +85,7 @@ export type ReviewRow = { handOff: string | null; verdict: string | null; review
 
 /** The screen's bottom line when it has something to say: a failure (✕, red) or a progress note
  *  (what was just done, neutral). */
-export type Note = { text: string; bad?: boolean; typing?: boolean } // typing: about what is in the message field, so the next key there clears it
+export type Note = { text: string; bad?: boolean; typing?: boolean; long?: boolean } // typing: about what is in the message field, so the next key there clears it; long: takes a second line rather than being cut, as a failure does (DEV-1095: what y left out)
 export const noteLine = (n: Note) => (n.bad ? `✕ ${n.text}` : `› ${n.text}`)
 
 /** A review row's "what": who reviewed it and how, and the diff's size. */
@@ -115,7 +121,7 @@ const ROWS: Record<NeedsYou["kind"], RowKind> = {
 /** One thing in Home's list: its lines, whether it counts as a row out of sight (a note doesn't), its
  *  place in j/k's order when it can be selected, the section it is in, and whether it is that
  *  section's heading. */
-type Item = {
+export type Item = {
   at?: number
   counts: boolean
   draw: () => React.ReactNode
@@ -123,7 +129,7 @@ type Item = {
   lines: number
   section: Section
 }
-type Section = "Needs you" | "Your to-dos" | "Projects"
+export type Section = "Needs you" | "Next" | "Your to-dos" | "Projects"
 
 /** The items that fit in `room` lines, as [from, to): the first ones, or as far down as it takes to
  *  show item `at` whole. A last item that would fit on the "↓ more" line is shown instead of it.
@@ -139,7 +145,7 @@ function windowOf(items: Item[], at: number, room: number): [number, number] {
   return [from, rest <= room + 1 ? items.length : to]
 }
 
-/** Home is one list, Needs you then Projects, in `height` lines: when they don't all fit it scrolls
+/** Home is one list, Needs you, Next, Your to-dos then Projects, in `height` lines: when they don't all fit it scrolls
  *  with the selected row, and says how many rows are out of sight each way (DEV-2384). The top line
  *  is always the heading of the first row shown, so a scrolled list still says what it lists. */
 export function Home({
@@ -148,6 +154,8 @@ export function Home({
   frame,
   height,
   needs,
+  needSugs = [],
+  next = null,
   now = new Date(),
   reason,
   row,
@@ -163,6 +171,8 @@ export function Home({
   frame: number
   height: number
   needs: NeedsYou[]
+  needSugs?: { s: Suggestion; issue: { key: string; title: string }; what: string }[] // a suggestion that is a Needs-you row (DEV-1095: a canceled need)
+  next?: NextData | null // the Next block; none leaves it out
   now?: Date
   reason: (n: NeedsYou) => string
   row: number
@@ -177,10 +187,11 @@ export function Home({
   const rowFacts = needs.map(facts)
   // A review's "what" is longer (verdict, diff size): with one in the list, every row gives it room;
   // so does a `wide` kind's (ROWS), and an `own` kind's gets at least its own width.
-  const ownW = Math.max(0, ...needs.map((n, k) => (ROWS[n.kind].own ? Bun.stringWidth(ROWS[n.kind].what(n, rowFacts[k] ?? null, reason)) + 1 : 0)))
+  // A suggestion's row in Needs you (DEV-1095) is an own kind too: its y drop it must show.
+  const ownW = Math.max(0, ...needs.map((n, k) => (ROWS[n.kind].own ? Bun.stringWidth(ROWS[n.kind].what(n, rowFacts[k] ?? null, reason)) + 1 : 0)), ...needSugs.map((x) => Bun.stringWidth(x.what) + 1))
   // Past the usual most when it needs it: the question whether a merged PR finishes the issue (DEV-12726).
   const wantW = Math.max(ownW, Math.min(46, Math.max(rowFacts.some(Boolean) || needs.some((n) => ROWS[n.kind].wide) ? Math.max(24, Math.floor(w / 2) - 10) : 24, ownW)))
-  const keyW = keyWidth([...needs.map((n) => n.issue.key), ...waited.map((x) => x.issues[0]!.key)])
+  const keyW = keyWidth([...needs.map((n) => n.issue.key), ...needSugs.map((x) => x.issue.key), ...waited.map((x) => x.issues[0]!.key)])
   // Narrow, the state gives way before the title: at 40 columns the title went and the state stayed,
   // so a row said what was wrong but not with what (DEV-10160).
   const room = w - 12 - keyW
@@ -188,7 +199,7 @@ export function Home({
   const titleW = room - whatW
   const besideAge = keyW + titleW + whatW + 1 // a row between its mark and its age
   const items: Item[] = []
-  if (needs.length + alerts.length + waited.length === 0) items.push({ lines: 1, counts: false, section: "Needs you", draw: () => <text key="nothing" height={1} fg={t.dim}>  Nothing. Agents are working or idle.</text> })
+  if (needs.length + alerts.length + needSugs.length + waited.length === 0) items.push({ lines: 1, counts: false, section: "Needs you", draw: () => <text key="nothing" height={1} fg={t.dim}>  Nothing. Agents are working or idle.</text> })
   // The runner's own trouble (DEV-1071): first, and not a row to open (it has no issue).
   for (const a of alerts) {
     items.push({
@@ -233,9 +244,35 @@ export function Home({
       },
     })
   })
+  // A suggestion to drop what an issue waits on, canceled (DEV-1095): stuck until he acts, so a
+  // Needs-you row, with y and x as in Next.
+  needSugs.forEach((x, k) => {
+    const at = needs.length + k
+    items.push({
+      lines: 1,
+      counts: true,
+      at,
+      section: "Needs you",
+      draw: () => {
+        const on = row === at
+        return (
+          <box key={`sug-${x.s.id}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
+            <text selectable={false}>
+              <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
+              <span fg={t.you}>● </span>
+            </text>
+            <text fg={t.dim}>{pad(x.issue.key, keyW)}</text>
+            <text fg={t.text}>{pad(fit(x.issue.title, titleW - 2), titleW)}</text>
+            <text fg={t.you}>{pad(fit(x.what, whatW), whatW + 1)}</text>
+            <text fg={t.dim} selectable={false}>{ago(x.s.createdAt)}</text>
+          </box>
+        )
+      },
+    })
+  })
   // A to-do an issue waits on (DEV-160): the issue's key, the to-do's title, and x to finish it.
   waited.forEach((x, k) => {
-    const at = needs.length + k
+    const at = needs.length + needSugs.length + k
     const more = x.issues.length > 1 ? ` +${x.issues.length - 1}` : ""
     items.push({
       lines: 1,
@@ -259,10 +296,15 @@ export function Home({
       },
     })
   })
+  // Next: the suggestions, and where things stand (src/ui/next.tsx).
+  const nextBase = needs.length + needSugs.length + waited.length
+  const nextIn = next ? nextItems(next, { base: nextBase, row, w, besideAge, now: now.getTime() }) : []
+  items.push(...nextIn)
+  const nextRows = nextIn.filter((x) => x.at !== undefined).length
   // Your other to-dos: a heading saying how many there are when not all show, then a row each, its
   // title and its date (in Jacob's colour when it is today or past), else nothing, and its age.
   if (todos.length) {
-    const base = needs.length + waited.length
+    const base = nextBase + nextRows
     items.push({
       lines: 2,
       counts: false,
@@ -303,7 +345,7 @@ export function Home({
       })
     })
   }
-  const first = needs.length + waited.length + todos.length // the first project's place in j/k's order
+  const first = nextBase + nextRows + todos.length // the first project's place in j/k's order
   items.push({
     lines: 2,
     counts: false,

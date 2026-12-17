@@ -106,7 +106,7 @@ the look that follows imports in Linear is DEV-13125 ([the proposal](proposals/l
 `settings` are project settings ([board.md](board.md#project-settings)) by their labels' names, as a
 label would have them (a number or `true` may be written plainly): every project on the repo takes
 them, and every issue working in it with no project, unless the project sets its own on its root
-(DEV-16777). They are `approval`, `pr.update`, `prs`, `push`, `review.agent`, `review.rounds`,
+(DEV-16777). They are `approval`, `pr.open` (DEV-17906), `pr.update`, `prs`, `push`, `review.agent`, `review.rounds`,
 `review.you`, `test` and `working.limit`; any other name is refused, so a typo (`tests`) isn't a
 repo with no tests. Several projects on one repo (at work, one per Linear project) then share one
 test command and one PR setting instead of each setting its own, free to drift apart, and an issue

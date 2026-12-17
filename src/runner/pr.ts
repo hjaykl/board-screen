@@ -97,6 +97,8 @@ import {
   MERGE,
   MERGE_AT,
   PARKED,
+  PARKED_BLOCK,
+  PARKED_HEAD,
   PARKED_OPEN,
   PR,
   PR_AT,
@@ -358,6 +360,8 @@ async function askText(c: Ctx, { branch, by, drop, issue, repo, worker, ...o }: 
   // write that opens one: left, a late arrival of that message would redate this turn.
   const off = [
     PARKED,
+    PARKED_BLOCK,
+    PARKED_HEAD,
     PR_SENT,
     REVIEW_ASKED,
     REVIEW_DUE,

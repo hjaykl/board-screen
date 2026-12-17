@@ -272,6 +272,7 @@ export class Ctx {
   parkedBack = new Set<string>() // parked issues whose agent this runner brought back for its PR's opening (DEV-17906, src/runner/parked.ts): once, so one that can't come back is given up, not tried in a loop
   parentBranches = new Map<string, { sig: string; at: number; ahead: boolean }>() // done parents: whether git said their own branch has commits not on main, for which versions, when (src/runner/counted.ts)
   posting = new Set<string>() // blocks whose reply is being posted
+  pushedNext: number | null = null // no look for landings since pushed before then (ms, src/runner/pushed.ts)
   prAsking = new Set<string>() // issues whose worker is being asked for its pull request's description, until the message arrives or fails (src/runner/pr.ts)
   refused = new Set<string>() // what the board will never take, said in the issue's thread: not tried again while this runs
   retryAt = new Map<string, number>() // issues whose task couldn't complete: when to try again

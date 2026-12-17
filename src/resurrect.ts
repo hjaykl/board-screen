@@ -127,13 +127,13 @@ export function stoppedQuestion(key: string, agent: string, c: Choice): string {
 // landing goes on a follow-up issue (`issue follow-up`), since the board can't reopen a completed task.
 
 /** What writing to an issue does once Jacob's message is on the board: send it to its running
- *  agent, ask whether to resurrect one whose tab closed, resurrect a Done issue's agent (no
- *  question: the state line said so before he wrote), or nothing more (no agent, or a Done one with
- *  no conversation to resume). */
+ *  agent, ask whether to resurrect one whose tab closed, resurrect a Done or parked issue's agent (no
+ *  question: the state line said so before he wrote; parking closed its tab, DEV-17906), or nothing
+ *  more (no agent, or a Done one with no conversation to resume). */
 export type OnWrite = "send" | "ask" | "resurrect" | "post"
-export function onWrite(o: { status: string; block: string | null; running: boolean; resume: boolean }): OnWrite {
+export function onWrite(o: { status: string; block: string | null; running: boolean; resume: boolean; parked?: boolean }): OnWrite {
   if (o.block && o.running) return "send"
-  if (o.status === "done") return o.resume ? "resurrect" : "post"
+  if (o.status === "done" || o.parked) return o.resume ? "resurrect" : "post"
   return o.block ? "ask" : "post"
 }
 

@@ -271,11 +271,12 @@ with a reply `kind=pr`, `event=feedback`, `pr`, `url`, `what` (the event's line)
 
 With `pr.open=manual` (DEV-17906): `parked=<when>` from his approval until its PR's opening starts, a fact rather than a status: the issue stays In Review with no `review` label, its task open, so nothing that needs it starts and Linear (which follows the PR) doesn't move; the screen draws it at the top of Done.
 The approval is a reply `author=runner`, `kind=parked`, keyed `parked:<issue>:<when>`.
+`parked.head=<sha>`, the commit its branch was at when approved (a branch that has moved since goes back to his review at `P`, not to a PR), and `parked.block`, the tab parking closes (a stop before the close is finished by the next look, and only that tab), both gone when the opening starts.
 `parked.open=<when>` once he asks to open its PR (`P`, `issue pr`): kept through any fix the opening sends to the worker, so the next approval opens the PR rather than parking it again; gone when the PR opens ([review.md](review.md#parked-approved-its-pr-opened-later)).
 
 ### Where it landed
 
-Labels `landed=<main branch>`, the main a landing fast-forwarded (never a parent's branch), and `landed.pushed=yes` when that landing pushed it to origin (DEV-17906): a Done card with `landed` and no `landed.pushed` shows `● main (not pushed)`.
+Labels `landed=<main branch>`, the main a landing fast-forwarded (never a parent's branch), `landed.sha=<commit>`, what it put there, and `landed.pushed=yes` once origin has it: that landing pushed it, or the runner saw `origin/<main>` (as git last knew it: a push by hand moves it) contain that commit later (DEV-17906, `src/runner/pushed.ts`, every 5 minutes). A Done card with `landed` and no `landed.pushed` shows `● main (not pushed)`.
 Issues landed before these have neither.
 
 ### A landing whose tests failed, back with its worker

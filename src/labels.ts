@@ -52,10 +52,14 @@ export const FOLLOWS_REQ = "follows.req" as const
 /** Filed by an agent (`issue new`): the key of the issue it was filed from. */
 export const FROM = "from" as const
 /** Where it landed, as a fact for its Done card (DEV-17906): the main branch a landing fast-forwarded
- *  (LANDED; not a parent's branch), and `yes` when that landing pushed it to origin (LANDED_PUSHED).
+ *  (LANDED; not a parent's branch), and `yes` once origin has it (LANDED_PUSHED): that landing pushed
+ *  it, or the runner saw origin's main reach it later.
  *  Issues landed before these have neither. */
 export const LANDED = "landed" as const
 export const LANDED_PUSHED = "landed.pushed" as const
+/** The commit that landing put on main (DEV-17906): once origin's main has it (pushed by hand, or by a
+ *  later push=true landing), the runner writes LANDED_PUSHED (src/runner/pushed.ts). */
+export const LANDED_SHA = "landed.sha" as const
 /** A Done or canceled issue isn't cleared up, and why (src/leftover.ts). */
 export const LEFTOVER = "leftover" as const
 export const LEFTOVER_AT = "leftover.at" as const
@@ -121,6 +125,12 @@ export const PARENT = "parent" as const
  *  again. */
 export const PARKED = "parked" as const
 export const PARKED_OPEN = "parked.open" as const
+/** At parking (DEV-17906): the tab it closed (PARKED_BLOCK, so a stop before the close is finished by
+ *  the next look, and only that tab: one brought back since, by Jacob writing, stays), and the commit
+ *  its branch was at (PARKED_HEAD, what was approved: a branch moved since goes back to his review
+ *  rather than opening a PR on the old approval). */
+export const PARKED_BLOCK = "parked.block" as const
+export const PARKED_HEAD = "parked.head" as const
 /** Its pull requests (DEV-12682), with pull requests on: the numbers of those that close it (`14` or
  *  `14,21`: the runner's own first, then any linked by their Linear key or branch, DEV-12726), the
  *  commit the runner last pushed to its own (PR_HEAD: the lease for its next push), and its own's state
@@ -617,6 +627,8 @@ export const PR_FEEDBACK_LABELS = [
 /** A pull request's opening while the worker writes its description (src/runner/pr.ts). */
 export const PR_OPENING = [
   PARKED,
+  PARKED_BLOCK,
+  PARKED_HEAD,
   PR_SENT,
   PR_TEXT,
   PR_TRIES,

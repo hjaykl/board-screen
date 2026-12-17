@@ -77,6 +77,7 @@ import {
   labelText,
   LANDED,
   LANDED_PUSHED,
+  LANDED_SHA,
   MERGE,
   MERGE_AGAIN,
   MERGE_AT,
@@ -350,7 +351,7 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
   // It has landed whatever the board says now; an issue left in review is his to approve again, which
   // finds nothing more to merge (unstick).
   // Where it landed, for its Done card (DEV-17906): main, and whether that was pushed; not a parent's branch.
-  const where = parent ? {} : { [LANDED]: r.base, ...(r.pushed ? { [LANDED_PUSHED]: "yes" } : {}) }
+  const where = parent ? {} : { [LANDED]: r.base, [LANDED_SHA]: r.to, ...(r.pushed ? { [LANDED_PUSHED]: "yes" } : {}) }
   await toDone(c, issue, repo, drop, where).catch((err) => c.fail(`${issue.key} landed, but not everything after it worked: ${(err as Error).message}`))
   await landedHook(c, repo, r) // still in the repo's landing queue (DEV-14321)
 }

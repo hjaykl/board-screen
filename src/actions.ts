@@ -141,6 +141,8 @@ import {
   ORDER,
   PARENT,
   PARKED,
+  PARKED_BLOCK,
+  PARKED_HEAD,
   PARKED_OPEN,
   PR,
   PR_ASK_LABELS,
@@ -1015,7 +1017,7 @@ export class Actions {
     // Out of review, teammates' feedback waits for his go no more (DEV-12718): he has moved on from it.
     const feedback = status !== "review" && issue.pr?.feedback ? PR_FEEDBACK_LABELS : []
     // Out of review a parked issue isn't parked any more (DEV-17906): back to work, or Done by hand.
-    const parked = status !== "review" ? [PARKED, PARKED_OPEN].filter((k) => this.store.labelOf(issue.id, k) !== null) : []
+    const parked = status !== "review" ? [PARKED, PARKED_BLOCK, PARKED_HEAD, PARKED_OPEN].filter((k) => this.store.labelOf(issue.id, k) !== null) : []
     const unset = [...(status === "done" ? done : status === "todo" ? [START] : []), ...due, ...feedback, ...parked]
     try {
       await this.store.label(issue.id, { [STATUS]: status }, [...unset, ...(this.approvalKept(issue) ? APPROVED_LABELS : [])])
@@ -1196,14 +1198,15 @@ export class Actions {
     else if (issue.status === "done" && block) await label({ [SEEN]: new Date().toISOString() }, [...WAITING_LABELS, ...back])
     else if (issue.waitingYou || kept) await label({}, [...(issue.waitingYou ? WAITING_LABELS : []), ...back])
     const resume = this.watcher.choice(issue).resurrect && !(issue.status === "done" && this.store.labelOf(issue.id, FOLLOWED))
-    const what = onWrite({ status: issue.status, block, running: !!block && this.watcher.listed(block), resume })
+    const what = onWrite({ status: issue.status, block, running: !!block && this.watcher.listed(block), resume, parked: !!issue.parked })
     if (what === "send") {
       enqueue({ kind: "send", issue: issue.id, text: agentText, upto: m.id })
       return "sent"
     }
     // Its tab closed: the screen asks whether to resurrect it or re-assign it, and either gets this.
     if (what === "ask") return "stopped"
-    // Done, its tab closed by the clear-up: it comes back, told so, with what he wrote (the runner).
+    // Done, its tab closed by the clear-up, or parked, its tab closed at parking (DEV-17906): it comes
+    // back with what he wrote (the runner).
     if (what === "resurrect" && repo) return enqueue({ kind: "resurrect", issue: issue.id, repo }), "resurrected"
     return null
   }

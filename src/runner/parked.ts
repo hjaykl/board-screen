@@ -16,9 +16,16 @@
 // approval standing, and `parked.open` stays until the PR is open, so the approval of the fix opens it
 // rather than parking it again.
 //
+// Parking records what was approved (parked.head, the branch's commit) and the tab it closes
+// (parked.block). Jacob writing to a parked issue brings its agent back (src/resurrect.ts onWrite), for
+// a small change; that tab stays. Commits made since the approval, then or in the agent's catch-up turn
+// at P, were never reviewed: at P a branch that has moved goes back to his review instead of opening
+// (moved), and his `a` there opens it.
+//
 // Restart safety: every step is a label. A runner stopped after `parked` but before the tab closed
-// closes it on its next look; one stopped after `parked.open` brings the agent back on its next look
-// (once per runner: c.parkedBack), and one that can't come back gives the request up, saying so.
+// closes that tab (parked.block) on its next look; one stopped after `parked.open` brings the agent
+// back on its next look (once per runner: c.parkedBack), and one that can't come back gives the
+// request up, saying so.
 
 import type { Issue } from "../model"
 import {
@@ -34,17 +41,23 @@ import {
   type Approver,
 } from "../notes"
 import * as worktrees from "../worktrees"
-import type { Ctx } from "./context"
+import {
+  type Ctx,
+  yourReview,
+} from "./context"
 import { notLanded } from "./landing"
 import { toPr } from "./pr"
 import { resurrect } from "./resurrect"
 import {
   APPROVED_LABELS,
   AUTHOR,
+  BRANCH,
   KIND,
   KINDS,
   type Label,
   PARKED,
+  PARKED_BLOCK,
+  PARKED_HEAD,
   PARKED_OPEN,
   PR_OPEN,
   REVIEW,
@@ -94,7 +107,11 @@ export async function park(c: Ctx, { branch, by, issue, off, repo }: ParkOptions
       off,
     })
   const now = new Date().toISOString()
-  await c.label(issue.id, { [PARKED]: now, [STATUS]: "review" }, [
+  // What was approved, and the tab to close: a branch moved since, or a tab brought back since, isn't
+  // what parking left.
+  const head = await worktrees.tip(repo, branch).catch(() => null)
+  const block = c.blockOf(issue)
+  await c.label(issue.id, { [PARKED]: now, [STATUS]: "review", ...(head ? { [PARKED_HEAD]: head } : {}), ...(block ? { [PARKED_BLOCK]: block } : {}) }, [
     REVIEW,
     REVIEW_ASKED,
     REVIEW_BY,
@@ -111,16 +128,17 @@ export async function park(c: Ctx, { branch, by, issue, off, repo }: ParkOptions
   await closeTab(c, issue)
 }
 
-/** Closes a parked issue's agent's tab and forgets its pane; its conversation (resume) stays, for P. */
+/** Closes the tab parking left (parked.block) and forgets its pane; its conversation (resume) stays,
+ *  for P and for Jacob writing to it. */
 async function closeTab(c: Ctx, issue: Issue) {
   const block = c.blockOf(issue)
-  if (!block) return
+  if (!block || block !== c.store.labelOf(issue.id, PARKED_BLOCK)) return
   try {
     await c.deps.closeTab(block, c.rows.get(block)?.session_id)
   } catch (err) {
     return c.fail(`${issue.key} is parked, but its agent's tab didn't close: ${(err as Error).message}`)
   }
-  await c.label(issue.id, {}, [REX_BLOCK])
+  await c.label(issue.id, {}, [PARKED_BLOCK, REX_BLOCK])
 }
 
 /** Jacob asked to open a parked issue's PR (`P`, `issue pr`): `parked.open` first, so a restart carries
@@ -139,13 +157,14 @@ export async function openParked(c: Ctx, issue: Issue) {
   return advance(c, c.store.find(issue.id) ?? issue)
 }
 
-/** Each look: a parked issue whose agent's tab outlived its parking is closed (a stop between the
- *  two), and each one whose PR Jacob asked to open goes on (advance). */
+/** Each look: the tab parking left open (a stop between the parked label and the close) is closed,
+ *  never one brought back since (Jacob wrote to it), and each one whose PR Jacob asked to open goes on
+ *  (advance). */
 export async function parkedLook(c: Ctx) {
   for (const issue of c.store.issues()) {
     if (!issue.parked || c.merging.has(issue.id) || c.starts.has(issue.id) || c.prAsking.has(issue.id)) continue
     if (c.store.labelOf(issue.id, PARKED_OPEN) !== null) await advance(c, issue)
-    else if (c.blockOf(issue) && c.store.labelOf(issue.id, TURN) === null) await closeTab(c, issue)
+    else if (c.store.labelOf(issue.id, PARKED_BLOCK) !== null && c.store.labelOf(issue.id, TURN) === null) await closeTab(c, issue)
   }
 }
 
@@ -155,8 +174,10 @@ export async function parkedLook(c: Ctx) {
  *  listed) gives the request up, saying so: P asks again. */
 async function advance(c: Ctx, issue: Issue) {
   const worker = c.blockOf(issue)
-  if (worker && c.rows.has(worker)) {
-    if (c.store.labelOf(issue.id, TURN) !== null) return // its turn ends first
+  const running = !!worker && c.rows.has(worker)
+  if (running && c.store.labelOf(issue.id, TURN) !== null) return // its turn ends first
+  if (await moved(c, issue)) return
+  if (running) {
     c.parkedBack.delete(issue.id)
     return toPr(c, { by: "you", issue, why: "Asked to open its pull request" })
   }
@@ -169,4 +190,21 @@ async function advance(c: Ctx, issue: Issue) {
   c.fail(`${issue.key}'s agent didn't come back, so its pull request isn't opened`)
   await c.label(issue.id, {}, [PARKED_OPEN])
   await c.note(issue, `**Its pull request isn't opened**: ${issue.agent ?? "its agent"} didn't come back to write the description (the runner's tab says why). It's still parked: \`P\` tries again.`, { [AUTHOR]: "runner" })
+}
+
+/** Whether its branch has moved since it was approved (parked.head): commits made while it was parked
+ *  (Jacob wrote to its agent, or its agent's catch-up turn at P) were never reviewed, so its PR isn't
+ *  opened on the old approval. It's his review again, saying so; parked.open stays, so his `a` then
+ *  opens the PR rather than parking it again. False when it hasn't, or git can't say. */
+async function moved(c: Ctx, issue: Issue): Promise<boolean> {
+  const was = c.store.labelOf(issue.id, PARKED_HEAD)
+  const branch = c.store.labelOf(issue.id, BRANCH)
+  if (!was || !branch) return false
+  const now = await worktrees.tip(c.repoOf(issue), branch).catch(() => null)
+  if (!now || now === was) return false
+  c.parkedBack.delete(issue.id)
+  const what = now.endsWith("+dirty") ? "its worktree has uncommitted changes" : `${branch} has commits made since`
+  await c.note(issue, `**Its branch moved since you approved it** (${what}), so its pull request isn't opened on that approval: nothing was pushed. It's in your review: \`a\` opens its pull request, rebased onto the latest main, tested and checked first.`, { [AUTHOR]: "runner" }, `parked-moved:${issue.id}:${now}`)
+  await c.label(issue.id, yourReview(), [PARKED, PARKED_BLOCK, PARKED_HEAD])
+  return true
 }

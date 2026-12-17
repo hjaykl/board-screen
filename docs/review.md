@@ -485,8 +485,9 @@ shouldn't go to the team yet: a change to hold until a release, or until a teamm
 batch to open together.
 
 - **Parking.** What comes before step 1 above (a worker mid-turn waited for) and step 1 itself (the
-  leak check of its commits) run as for any approval, then: its worktree must be clean (uncommitted work goes back to the worker, as an
-  opening's would), `parked=<when>` goes on the issue, the thread's event `**Approved, and parked**`
+  leak check of its commits) run as for any approval, then: its worktree must be clean (uncommitted work
+  goes back to the worker, as an opening's would), `parked=<when>` goes on the issue with what was
+  approved (`parked.head`, its branch's commit) and the tab it closes (`parked.block`), the thread's event `**Approved, and parked**`
   says what was kept, and its agent's tab closes. Nothing is pushed, no description is asked for, and
   the approval is used up. Its branch and worktree stay, so a small change later is cheap; they go
   only when the issue ends (Done, canceled), as any issue's do.
@@ -495,8 +496,9 @@ batch to open together.
   the top of Done, above the merged ones: finished, not shipped. Its card says `⏸ parked · branch ·
   3d` (narrow: `⏸ parked 3d`); there is no Needs-you row and no reminder, the age is enough. The
   filter's `state` field, `parked`, lists every parked issue across projects. `a` on it is refused
-  (it's approved already); writing reaches its agent, which comes back as a stopped one does; `<`
-  sends it back to In Progress and `>` to Done, either one dropping `parked`.
+  (it's approved already). Writing to it brings its agent back in its conversation with what you wrote,
+  as writing to a Done issue's does, for a small change; it stays parked, its answer comes to Needs you,
+  and that tab stays open. `<` sends it back to In Progress and `>` to Done, either one dropping `parked`.
 - **Linear follows the merge, not the board.** The board writes nothing to Linear, and Linear's own
   GitHub integration moves its issue on the PR: with no PR and its task open, a parked issue's Linear
   issue stays at In Progress (or In Review) until its PR merges.
@@ -508,10 +510,14 @@ batch to open together.
   is written then, against the latest main, rather than at parking: work that's never opened costs no
   turn, and one written days before would describe a main that has moved. From there it's an `auto`
   opening: fetch, rebase onto `origin/main`, the project's tests, the leak check of the rebased commits
-  and the PR's text, the push, the draft. A conflict, failing tests or a later commit that names the
+  and the PR's text, the push, the draft. Before the agent is asked, its branch is compared with what
+  was approved (`parked.head`): commits made since (a change you asked for while it was parked, or one
+  its agent made in the turn it came back with at `P`) were never reviewed, so it goes back to your
+  review instead, saying so, nothing pushed, and your `a` there opens it. A conflict, failing tests or a later commit that names the
   board go back to the worker with his approval standing, and no PR opens; `parked.open` stays until the
   PR is open, so the approval of the fix opens it rather than parking it again.
-- **Restarts.** A runner stopped after `parked` but before the tab closed closes it on its next look.
+- **Restarts.** A runner stopped after `parked` but before the tab closed closes that tab
+  (`parked.block`) on its next look, never one brought back since.
   One stopped after `parked.open` brings the agent back on its next look. An agent that doesn't come
   back (its resurrection failed, or its pane was never listed) gives `P` up, saying so in the thread:
   it's still parked, and `P` tries again.

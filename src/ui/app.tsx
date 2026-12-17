@@ -666,7 +666,7 @@ export function App({
     if (actions.resurrect(i, cwdFor(i)) === "queued") setNote({ text: `resurrecting ${i.key}'s ${i.agent ?? "agent"}` })
   }
   // Writing to a Done issue brought its agent back (DEV-828): the state line said it would.
-  const resurrected = (i: Issue) => setNote({ text: `bringing back ${i.agent ?? "its agent"} on ${i.key} with your message (it stays Done)` })
+  const resurrected = (i: Issue) => setNote({ text: `bringing back ${i.agent ?? "its agent"} on ${i.key} with your message (it stays ${i.parked ? "parked" : "Done"})` })
   // Writing to a stopped agent: the message is on the board, and goes to whichever Jacob picks.
   const askStopped = (i: Issue) => {
     const c = watcher.choice(i)

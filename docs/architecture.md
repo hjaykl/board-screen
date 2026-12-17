@@ -145,6 +145,7 @@ The keeper gives it what is its own: the root and the `keeper.*` labels, the bri
 - `src/runner/evidence.ts`
 - `src/runner/handoff.ts`
 - `src/runner/pr.ts`
+- `src/runner/pushed.ts`
 - `src/runner/rebase.ts`
 
 An approved branch: rebase, tests, fast-forward `main`, push.
@@ -153,6 +154,7 @@ One at a time per repo.
 After its rebase conflicted, `rebase.ts` says which review the worker's rebase gets: none, a rebase review or a full one (pure; `rebaseFacts` in `land.ts` reads git for it, DEV-14231).
 At hand-off the branch is rebased onto its base before review, so a conflict goes back to the worker then, not at the landing (`src/handoff.ts`, pure; `rebaseAtHandOff` in `land.ts`; `src/runner/handoff.ts`, DEV-15260).
 With pull requests on, approval opens a draft pull request instead (`src/runner/pr.ts`: the worker's description, then rebase onto `origin/main`, tests, the leak check, the push with its lease, `gh`).
+A landing on main labels `landed` and `landed.sha`, and `landed.pushed` when it pushed; `src/runner/pushed.ts` labels it later, once origin's main has that commit (pushed by hand, or by a later landing), so the Done card's `● main (not pushed)` goes (DEV-17906).
 In a team's repo (pull requests on, or `private` in the config), `leak.ts` is the leak check before anything is pushed, to its pull request or `push=true`'s push of main: nothing that names the board (pure).
 `src/evidence.ts` keeps the passes of the project's tests the board saw, by the code's fingerprint: a landing on code that passed doesn't run them again, and `src/runner/evidence.ts` labels the issue and tells its reviewer (DEV-14206, [review.md](review.md#test-results-as-evidence)).
 

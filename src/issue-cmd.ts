@@ -568,7 +568,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     const agent = i.agent ?? "its agent"
     const what =
       r === "sent" ? `posted to ${i.key}'s thread and sent to ${agent}`
-      : r === "resurrected" ? `posted to ${i.key}'s thread; bringing back ${agent} with it (it stays Done)`
+      : r === "resurrected" ? `posted to ${i.key}'s thread; bringing back ${agent} with it (it stays ${i.parked ? "parked" : "Done"})`
       : r === "stopped" ? `posted to ${i.key}'s thread, but ${agent}'s tab is closed: ${c.eyes.choice(i).resurrect ? `\`issue resurrect ${i.key}\` resumes its conversation, told this; ` : ""}\`issue assign ${i.key}\` starts a new one`
       : `posted to ${i.key}'s thread`
     const back = changes && c.store.labelOf(i.id, STATUS) === "progress" ? "; it's back In Progress" : ""

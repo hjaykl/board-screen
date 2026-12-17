@@ -93,6 +93,7 @@ import {
   parkedLook,
 } from "./runner/parked"
 import { unasked } from "./runner/pr"
+import { pushedSince } from "./runner/pushed"
 import { send } from "./runner/messages"
 import {
   catchUp,
@@ -329,6 +330,7 @@ export class Runner {
     await this.step("free merges that were cut off", () => unstick(this.c))
     await this.step("give back descriptions never asked for", () => unasked(this.c))
     await this.step("complete Done issues", () => settle(this.c, now))
+    await this.step("see which landings have been pushed since", () => pushedSince(this.c, now))
     await this.step("tell agents what they waited on landed", () => needsLanded(this.c))
     await this.step("start waiting reviews", () => startWaiting(this.c))
     await this.step("start waiting agents", () => autostart(this.c))

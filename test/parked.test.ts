@@ -15,6 +15,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -25,6 +27,10 @@ import {
   type GhRun,
   GitHub,
 } from "../src/github"
+import {
+  Actions,
+  type Eyes,
+} from "../src/actions"
 import { whereOf } from "../src/keeper"
 import {
   columnOf,
@@ -38,7 +44,10 @@ import {
   opensLater,
   parkedMark,
 } from "../src/parked"
+import { pending } from "../src/requests"
+import { onWrite } from "../src/resurrect"
 import { Runner } from "../src/runner"
+import { Watcher } from "../src/watch"
 import { ensure } from "../src/worktrees"
 import {
   FakeStore,
@@ -162,6 +171,10 @@ function board(o: { extra?: Labels; test?: string; store?: FakeStore; resume?: (
     get labels() {
       return s.labels("9")
     },
+    /** Rex lists these panes (a turn ending, a tab closed by hand). */
+    rows(r: any[]) {
+      rows = r
+    },
     /** Rex lists the agent's pane now (one brought back). */
     listed() {
       rows = [{ block_id: pane()!, session_id: "s", state: "idle", agent: "claude" }]
@@ -252,17 +265,95 @@ test("P brings its agent back for the description, then rebases onto the latest 
   expect(texts.some((t) => t.startsWith("**Opening its pull request**: claude comes back to write the description"))).toBe(true)
 }, GIT_TIMEOUT)
 
-test("P's leak check stops a later commit that names the board before anything is pushed: it's the agent's", async () => {
+test("a commit made while parked isn't opened on the old approval: P sends it to his review, and his a checks it, so the leak check finds it", async () => {
   const b = board()
   await b.approve()
+  const approved = b.labels["parked.head"]
+  expect(approved).toBe(git(wt, "rev-parse", "HEAD"))
   commit(wt, "c", "// DEV-31\n", "A small change while parked")
   await b.openIt()
+  // Not resurrected for a description, nothing pushed: his review, saying why.
+  expect(b.resumed).toEqual([])
   expect(git(origin, "branch", "--list", BRANCH)).toBe("")
   expect(b.gh.prCalls()).toEqual([])
-  expect(b.sent.at(-1)).toContain("it names the board: DEV-31")
+  expect(b.labels).toMatchObject({ status: "review", review: "you", waiting: "you" })
+  for (const k of ["parked", "parked.head", "parked.block"] as const) expect(b.labels[k]).toBeUndefined()
+  expect(b.labels["parked.open"]).toBeDefined() // his a opens it rather than parking it again
+  expect(b.store.posted.at(-1)!.text).toContain("**Its branch moved since you approved it**")
+  expect(b.store.issue("9").parked).toBeNull()
+  // His a: the leak check of its commits finds the later one, and it's the agent's (its tab closed at
+  // parking: A starts one, as for any stopped agent).
+  await b.approve()
+  expect(b.gh.prCalls()).toEqual([])
+  expect(b.store.posted.at(-1)!.text).toContain("it names the board: DEV-31")
   expect(b.labels.status).toBe("progress")
-  expect(b.labels.parked).toBeUndefined()
-  expect(b.labels["parked.open"]).toBeDefined() // the fix's approval opens it
+  expect(b.labels["parked.open"]).toBeDefined()
+}, GIT_TIMEOUT)
+
+test("writing to a parked issue brings its agent back for a small change, and keeps that tab; P then sends the unreviewed commit to his review, and his a opens it", async () => {
+  const b = board()
+  await b.approve()
+  expect(b.labels["rex.block"]).toBeUndefined()
+  const watcher = new Watcher(b.store)
+  watcher.see([])
+  const eyes: Eyes = { say: () => {}, listed: watcher.listed, running: watcher.running, agentRow: watcher.agentRow, choice: watcher.choice, startNote: (i, m) => watcher.startNote(i, m), fullFor: (i) => watcher.fullFor(i), blocked: () => watcher.blocked() }
+  const was = process.env.BOARD_SCREEN_STATE
+  process.env.BOARD_SCREEN_STATE = state
+  try {
+    expect(await new Actions(b.store, eyes).message(b.store.issue("9"), "Rename the flag to --retries", repo)).toBe("resurrected")
+  } finally {
+    process.env.BOARD_SCREEN_STATE = was
+  }
+  const asked = pending(state).map((q) => q.req)
+  expect(asked).toEqual([{ kind: "resurrect", issue: "9", repo }])
+  await b.runner.handle(asked[0]!)
+  await b.runner.started()
+  expect(b.resumed).toHaveLength(1)
+  expect(b.labels["rex.block"]).toBe("block:back")
+  b.listed()
+  await b.runner.tick()
+  await until(() => b.runner.idle())
+  const prompts = join(state, "prompts")
+  expect(readdirSync(prompts).map((f) => readFileSync(join(prompts, f), "utf8")).join("\n")).toContain("Rename the flag to --retries")
+  // It makes the change and its turn ends: it's still parked, and the tab it came back in stays.
+  commit(wt, "retry", "retry(retries)\n", "Rename the flag")
+  b.rows([{ block_id: "block:back", session_id: "s", state: "done", agent: "claude", since: later() }])
+  await b.runner.tick()
+  await until(() => b.runner.idle())
+  b.rows([{ block_id: "block:back", session_id: "s", state: "idle", agent: "claude" }])
+  await b.runner.tick()
+  await until(() => b.runner.idle())
+  expect(b.closed()).toEqual(["block:w"])
+  expect(b.labels["rex.block"]).toBe("block:back")
+  expect(b.store.issue("9").parked).toBe(b.labels.parked!)
+  // P: the branch moved since the approval, so no PR on it.
+  await b.runner.handle({ kind: "openPr", issue: "9", repo })
+  await b.runner.tick()
+  await until(() => b.runner.idle())
+  expect(b.gh.prCalls()).toEqual([])
+  expect(b.labels).toMatchObject({ status: "review", review: "you" })
+  // His a: the description, then the draft, with the change on it.
+  await b.approve()
+  await b.writes(TEXT)
+  expect(b.gh.creates()).toHaveLength(1)
+  expect(git(origin, "log", "--format=%s", "-1", BRANCH)).toBe("Rename the flag")
+}, GIT_TIMEOUT)
+
+test("an agent resurrected by hand while parked, with nothing to say, isn't closed by the next look", async () => {
+  const b = board()
+  await b.approve()
+  await b.runner.handle({ kind: "resurrect", issue: "9", repo })
+  await b.runner.started()
+  b.listed()
+  await b.runner.tick()
+  await until(() => b.runner.idle())
+  await b.runner.tick()
+  await until(() => b.runner.idle())
+  expect(b.closed()).toEqual(["block:w"])
+  expect(b.labels["rex.block"]).toBe("block:back")
+  expect(onWrite({ status: "review", block: null, running: false, resume: true, parked: true })).toBe("resurrect")
+  expect(onWrite({ status: "review", block: null, running: false, resume: false, parked: true })).toBe("post")
+  expect(onWrite({ status: "review", block: null, running: false, resume: true })).toBe("post")
 }, GIT_TIMEOUT)
 
 test("a conflict on P goes to the agent before any PR opens; the fix's approval opens it rather than parking again", async () => {
@@ -302,12 +393,13 @@ test("uncommitted work at the approval isn't parked: it's the agent's, as an ope
 }, GIT_TIMEOUT)
 
 test("a parked agent's tab a stop left open is closed on the next look", async () => {
-  const b = board({ extra: { parked: "2026-12-14T10:00:00Z" } })
+  const b = board({ extra: { parked: "2026-12-14T10:00:00Z", "parked.block": "block:w" } })
   b.store.relabel("9", { review: undefined, waiting: undefined })
   await b.runner.tick()
   await until(() => b.runner.idle())
   expect(b.closed()).toEqual(["block:w"])
   expect(b.labels["rex.block"]).toBeUndefined()
+  expect(b.labels["parked.block"]).toBeUndefined()
   expect(b.labels.parked).toBe("2026-12-14T10:00:00Z")
 }, GIT_TIMEOUT)
 

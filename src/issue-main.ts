@@ -47,7 +47,10 @@ import {
   type Eyes,
 } from "./actions"
 import { loadConfig } from "./config"
-import { readBrief } from "./lead-read"
+import {
+  readAsked,
+  readBrief,
+} from "./lead-read"
 import { Linear } from "./linear"
 import {
   fromBranch,
@@ -186,8 +189,9 @@ async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnTyp
   let linear: Linear | null = null
   const r = await jacob(c, args.filter((a) => a !== "--json"), {
     actions: new Actions(store, eyes),
-    brief: (focus) =>
+    brief: async (focus) =>
       readBrief(store, {
+        asked: await readAsked(store),
         blocked: watcher.blocked(),
         cli: join(import.meta.dir, "../bin/issue"),
         ...(focus !== undefined ? { focus } : {}),

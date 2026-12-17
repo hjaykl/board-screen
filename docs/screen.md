@@ -267,7 +267,7 @@ what it said; a failure (`✕ …`) stays until the next key, and one too long f
 ## The lead's view
 
 `L`, from anywhere, opens the lead's view (DEV-16997, step 8 of [the plan](proposals/lead.md); `src/ui/lead.tsx`):
-where Jacob reads what the lead says is next ([The lead](agents.md#the-lead)). `esc` goes back to where he
+where Jacob reads what the lead says is next ([The lead](agents.md#the-lead)), and writes to it. `esc` goes back to where he
 was, Home, a board, a thread or the split as he left it: the pane that had the keys has them again, and
 what a thread's field held is back in it. Each `L` starts with no answer focused, so `y` copies the newest.
 
@@ -277,9 +277,18 @@ what a thread's field held is back in it. Each `L` starts with no answer focused
 - **`e`** opens the note in `$EDITOR`, as `ctrl+g` does for a message. Saved changed, it is set as
   `issue focus` sets it (`Actions.setFocus`); saved as it was, nothing is written. One the board refuses
   (empty, over 500 characters) is said on the bottom line, and the next `e` opens what he wrote.
-- **Under it, the lead's answers,** newest last, drawn as a thread's messages are: Markdown, `{ }` to
-  focus one, `y` copies it (else the newest), `gx` opens its link, `j k` and `ctrl+d/u` scroll. With none:
-  `No answers yet · u asks the lead what's next`.
+- **Under it, the lead's thread,** newest last, drawn as a thread's messages are: its answers, and what he
+  wrote to it. Markdown, `{ }` to focus one, `y` copies it (else the newest), `gx` opens its link, `j k`
+  and `ctrl+d/u` scroll. With none: `No answers yet · u asks the lead what's next · i writes to it`.
+- **At the bottom, the message field** a thread has (DEV-149): `i` opens it, `enter` posts what he wrote
+  in the lead's thread (`Actions.writeLead`, as `issue lead "…"` does), and the lead answers it there
+  ([Writing to the lead](agents.md#writing-to-the-lead)). ↑ brings back what he sent, `@` an issue,
+  `ctrl+g` writes it in `$EDITOR`; the `/` commands are an issue's, so there are none here, and its bottom
+  line is `enter send · @ mention · ctrl+g editor · ↑ earlier · esc stop typing`. What the board refuses
+  stays in the field, with why on the bottom line. Under what he wrote that has no answer:
+  `◌ the lead answers once the runner starts it` until its run starts (then its working line), or, when
+  the run for it ended without one, `✕ the lead didn't answer you · u asks again, with what you wrote`, in
+  place of the line below.
 - **`u`** asks it for what's next now, as `issue lead` does, and as `u` asks the keeper; refused while it
   is at it. While it runs, its live steps and the working line (`⠹ the lead is working · 2m`) are under
   the answers, as an agent's are in a thread; stopped at a question in its tab, that question.

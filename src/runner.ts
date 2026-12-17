@@ -25,7 +25,7 @@
 //   log-export.ts      the daily log's nightly export to Markdown (DEV-133)
 //   log-entries.ts     the daily log's `done` entries, from an issue done or handed off (DEV-12637)
 //   keeper.ts          the project keeper: a project's update after its issues land, each morning, or on `u` (DEV-100, DEV-14017)
-//   lead.ts            the lead: what's next across the projects, when Jacob asks (DEV-135)
+//   lead.ts            the lead: what's next across the projects, when Jacob asks or writes to it (DEV-135, DEV-149)
 //   short-run.ts       a short run in a tab of its own, its reply posted once: the keeper's and the lead's (DEV-16994)
 //   suggestions.ts     `issue suggest`, and ending suggestions that are made or no longer stand (DEV-147)
 //   linear.ts          the look in Linear: imported issues' comments and changes as events, questions (DEV-13125)
@@ -116,6 +116,7 @@ import {
   turns,
 } from "./runner/turns"
 import {
+  answerLead,
   askedLead,
   followLead,
   leadsMorning,
@@ -331,6 +332,7 @@ export class Runner {
     await this.step("keep the projects' updates", () => keepers(this.c, now))
     await this.step("follow the lead", () => followLead(this.c, now))
     await this.step("write the lead's morning brief", () => leadsMorning(this.c, now))
+    await this.step("answer what Jacob wrote to the lead", () => answerLead(this.c, now))
     await this.step("end the suggestions made or no longer standing", () => keepSuggestions(this.c, now))
     await this.step("suggest what the counted rules find", () => countSuggestions(this.c, now))
     await this.step("catch up agents brought back", () => catchUp(this.c, now))

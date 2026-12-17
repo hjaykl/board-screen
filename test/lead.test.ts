@@ -329,7 +329,7 @@ test("issue lead asks the runner, not while one runs; --brief prints what it wou
   expect(await run("lead", ["--brief"])).toEqual({ code: 0, out: "brief with his note" })
   expect(await run("lead", ["--brief", "--focus", "v1"])).toEqual({ code: 0, out: "brief with v1" })
   expect((await run("lead", ["--focus", "v1"])).code).toBe(2)
-  expect((await run("lead", ["now"])).code).toBe(2)
+  expect((await run("lead", ["now", "--brief"])).code).toBe(2) // words are a message to it (DEV-149), which --brief doesn't post
   expect(queued()).toEqual([])
   expect(await run("lead")).toEqual({ code: 0, out: "asked the lead what's next: its answer is posted in its thread" })
   expect(queued()).toEqual([{ kind: "lead" }])

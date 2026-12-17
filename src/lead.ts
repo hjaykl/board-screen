@@ -4,7 +4,8 @@
 // the lead's own thread. It files at most OPEN_MAX open suggestions (`issue suggest`) and changes nothing
 // else. It isn't the `[lead]` Claude Code session that messages workers (DEV-14988), and never messages one.
 //
-// It runs when Jacob asks (`issue lead`), one at a time, and isn't an issue's agent, so it counts against
+// It runs when Jacob asks (`issue lead`) or writes to it in its thread (DEV-149, src/lead-asked.ts: then
+// its brief has the thread's last messages and says which are his to answer), one at a time, and isn't an issue's agent, so it counts against
 // no project's `agents`. The run's labels are on its thread's root (LEAD_AT and the others).
 //
 // Pure: the limits, the facts counted from the board, and the brief. src/lead-read.ts reads the board for
@@ -14,6 +15,10 @@
 
 import { hasOpenSubs } from "./counted"
 import { textStart } from "./keeper-backlog"
+import {
+  type Said,
+  thread,
+} from "./lead-asked"
 import {
   keeperFacts,
   WAITS_FOR,
@@ -36,6 +41,7 @@ import {
   andList,
   currentMilestone,
   firstLine,
+  fromJacob,
   type Issue,
   type Milestone,
   milestoneOf,
@@ -142,6 +148,10 @@ export type LeadFacts = {
   room: Room[]
   /** Where things stand, the line Next shows (src/stand.ts). */
   stand: string
+  /** Its thread with Jacob, when he has written in it and the run was asked (DEV-149): the last messages,
+   *  his and its own, oldest first, those of his with no answer marked; null otherwise, when its own last
+   *  answers (`answers`) are what it said before. */
+  talk: { lines: Said[]; left: number } | null
   todos: Cut<Line>
   /** In Todo, waiting on something. */
   waiting: Cut<Line & { on: string[] }>
@@ -149,6 +159,9 @@ export type LeadFacts = {
 
 /** What leadFacts() is told: a field a line, in name order. */
 export type LeadFactsOptions = {
+  /** The run's lead.asked (DEV-149, src/lead-asked.ts): his messages in its thread up to that id are what
+   *  it answers, null when there is none. Left out for a morning run, which nobody asked. */
+  asked?: string | null
   /** The issues whose agent waits at a question in its tab (live, from Rex). */
   blocked: Map<string, { msg: string; since: string }>
   issues: Issue[]
@@ -226,6 +239,7 @@ export function leadFacts(o: LeadFactsOptions): LeadFacts {
     ready: cut(todo.filter((i) => !start.openNeeds(i).length).map((i) => ({ ...line(i), how: !i.agent ? "nobody on it" : start.failed(i) ? `${i.agent} didn't start` : `${i.agent} starts by itself`, project: projectIn(i) })), LIST_MAX),
     room: roomNow(issues, start),
     stand: whereThingsStand(issues, { ...start, issue: world.issue, keyOf: world.keyOf, yours: (id) => his.has(id) }).text,
+    talk: o.asked !== undefined && o.replies.some(fromJacob) ? clipped(thread(o.replies, o.asked)) : null,
     todos: cut(yours.map((t) => ({ key: t.key, title: t.title })), LIST_MAX),
     waiting: cut(todo.filter((i) => start.openNeeds(i).length).map((i) => ({ ...line(i), on: start.openNeeds(i).map(world.keyOf) })), LIST_MAX),
   }
@@ -298,6 +312,9 @@ export function roomNow(issues: Issue[], f: StartFacts): Room[] {
 /** A text of several lines, at most `max` characters. */
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).trimEnd()}…` : text)
 
+/** The thread's messages, each at most ANSWER_TEXT, as its answers are. */
+const clipped = (t: { lines: Said[]; left: number }) => ({ ...t, lines: t.lines.map((l) => ({ ...l, text: clip(l.text, ANSWER_TEXT) })) })
+
 // ---- the brief
 
 /** What the lead says, whole, when Home says it all. */
@@ -305,27 +322,32 @@ export const NOTHING = "Nothing to add."
 
 /** The lead's brief: its job and limits, the focus note, the board as the runner counts it, what it said
  *  and what came of it, and how to answer. `cli`: the `issue` command. `morning`: the run is the morning
- *  brief (DEV-145, src/lead-morning.ts), nobody asked, and its first line goes on Home. */
+ *  brief (DEV-145, src/lead-morning.ts), nobody asked, and its first line goes on Home. When Jacob wrote
+ *  to it (DEV-149), what it said before is its thread with him, and it answers what he wrote. */
 export function leadBrief(o: { cli: string; facts: LeadFacts; morning?: boolean }): string {
   const { cli, facts: f } = o
   const may = Math.max(0, OPEN_MAX - f.mine)
+  const wrote = !o.morning && !!f.talk?.lines.some((l) => l.open)
   const why = o.morning
     ? `Nobody asked: this is your morning brief, once a day, after the projects' keepers have written their morning updates. Say what changed since yesterday that matters, what to do first today, and why. Your final message is posted as it is in your own thread, and its first line is shown at the top of his Home screen until he opens your thread.`
-    : `He asked what's next. Your final message is posted as it is in your own thread, and he reads it beside his Home screen.`
+    : wrote
+      ? `He wrote to you in your own thread: what he wrote that you haven't answered is marked below ("answer this"). Answer it. Your final message is posted as it is in that thread, under what he wrote, and he reads it beside his Home screen.`
+      : `He asked what's next. Your final message is posted as it is in your own thread, and he reads it beside his Home screen.`
   return [
     `You're the lead of Jacob's board: the one agent that looks across all his projects. ${why}`,
     `Home already shows him what is true: what waits on him, the open suggestions, where things stand. Read that again to him and you've wasted his time. You're there for what takes judgment: which one thing first and why, what can run side by side, and what should wait for a reason the board can't see.`,
     `Your limits: you answer, and you file suggestions with \`${cli} suggest\` (below). Nothing else. Don't change the board yourself (no \`issue move\`, \`assign\`, \`new\`, \`edit\`, \`needs\`, \`cancel\`, \`reply\`, \`send\`, \`focus\` or \`log\`: they're Jacob's), edit no file, start no agent and write to none. You may read more: \`${cli} show DEV-n\` prints an issue with its thread, \`${cli} list --project <slug>\` a project's open issues.`,
+    `When he tells you to change something ("start it", "cancel that"), you still don't: you file it as a suggestion, and he says yes to it with \`y\` on his Home screen. That is how he wants it done.`,
     focusText(f),
     boardText(f, cli),
-    [
+    f.talk ? talkText(f, f.talk) : [
       "What you said before, oldest first. Don't say it again unless something changed; if he didn't act on it, weigh why:",
       f.answers.length ? f.answers.map((a) => `--- ${ago(a.at, f.now)} ago\n${a.text}`).join("\n") : "(nothing yet)",
     ].join("\n"),
     `What he accepted and dropped in the last ${ENDED_DAYS} days, newest first${leftOut(f.ended.left, `${cli} suggestions --ended`)}. Don't suggest a dropped one again, in these words or others, and learn from both what he wants:\n${list(f.ended.lines, (s) => `${s.how} ${dayText(s.at)} (${s.by}'s): ${s.line}${s.why ? ` · ${s.why}` : ""}`)}`,
     thinkText(cli),
     suggestText(cli, f, may),
-    answerText(f, !!o.morning),
+    answerText(f, o.morning ? "morning" : wrote ? "wrote" : "asked"),
   ].join("\n\n")
 }
 
@@ -374,6 +396,13 @@ function boardText(f: LeadFacts, cli: string): string {
   ].join("\n\n")
 }
 
+/** Its thread with him (DEV-149): what each said, oldest first, his with no answer marked. */
+function talkText(f: LeadFacts, talk: NonNullable<LeadFacts["talk"]>): string {
+  const head = `Your thread with him, oldest first${leftOut(talk.left, null)}. What you said, don't say again unless something changed; if he didn't act on it, weigh why:`
+  const said = talk.lines.map((l) => `--- ${l.who === "lead" ? "you" : "Jacob"}, ${ago(l.at, f.now)} ago${l.open ? " (answer this)" : ""}\n${l.text}`)
+  return [head, ...said].join("\n")
+}
+
 function thinkText(cli: string): string {
   return [
     "**How to think about it**",
@@ -397,18 +426,25 @@ function suggestText(cli: string, f: LeadFacts, may: number): string {
   ].join("\n")
 }
 
-function answerText(f: LeadFacts, morning: boolean): string {
+/** How to answer: `morning`, the morning brief; `wrote`, what he wrote in its thread (DEV-149); `asked`, `u`. */
+function answerText(f: LeadFacts, run: "morning" | "wrote" | "asked"): string {
+  const morning = run === "morning"
   return [
     "**Your answer**",
     "- Your last message is the answer and nothing else, from its first word: no \"here's my answer\", nothing about what you read.",
     morning
       ? "- The first line stands alone, and it is the line on his Home screen, cut to its width: the one thing to do first today, by its key and a few words of what it is, and why, in one short sentence. He may read only that."
-      : "- The first line stands alone: the one thing to do first, by its key and a few words of what it is, and why it comes before the others, in a sentence or two. He may read only that.",
+      : run === "wrote"
+        ? "- The first line stands alone and answers what he wrote, straight: yes or no, or the one thing, and why, in a sentence or two. He may read only that. If he wrote more than once since your last answer, answer all of it together: the newest may change what he asked."
+        : "- The first line stands alone: the one thing to do first, by its key and a few words of what it is, and why it comes before the others, in a sentence or two. He may read only that.",
+    ...(run === "wrote" ? ["- If he told you to change something, file it as a suggestion first, then say in a few words that it is on his Home screen for his `y`. Never say you did it."] : []),
     ...(morning ? ["- Then what changed since yesterday that matters to what he does today, if anything does: a landing that frees something, a keeper's update that moves the plan, a decision in his log. Not a list of what landed: Home and the keepers say that."] : []),
     "- Then at most three more lines, a sentence or two each, only for what changes what he does: what should wait and for what, a choice only he can make, a risk he can't see from Home. Under 100 words in all: leave out the least useful, don't squeeze it in.",
     "- What you filed shows on Home as its own row with its why. Past the first line, don't list it or explain it again.",
     "- Every number is one printed above. No tally of your own, not even of issues you read (not \"seven issues wait on it\": \"most of the MacBook work waits on it\").",
     "- Write to him, as \"you\". Plain, short sentences, as he writes. No headings, no bullets, no praise, no summary of the board (not even that nothing needs him), nothing about how you worked or what you couldn't check.",
-    `- If Home says it all and you filed nothing, your whole message is exactly: ${NOTHING}${f.focus ? "" : " (Then leave out the focus note too.)"}`,
+    run === "wrote"
+      ? `- He asked you something, so never answer only "${NOTHING}"`
+      : `- If Home says it all and you filed nothing, your whole message is exactly: ${NOTHING}${f.focus ? "" : " (Then leave out the focus note too.)"}`,
   ].join("\n")
 }

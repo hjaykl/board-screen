@@ -3,8 +3,14 @@
 // whether the note is old enough to say so in his colour.
 //
 // Pure: it reads the labels the runner writes on the lead's root (src/runner/lead.ts, a short run's,
-// src/runner/short-run.ts). The screen (src/ui/lead.tsx) draws what it says.
+// src/runner/short-run.ts), and its thread for what Jacob wrote with no answer yet (DEV-149,
+// src/lead-asked.ts). The screen (src/ui/lead.tsx) draws what it says.
 
+import {
+  answerDue,
+  unanswered,
+} from "./lead-asked"
+import type { Reply } from "./model"
 import {
   runsFailed,
   runWrites,
@@ -37,4 +43,14 @@ export function leadRun(l: LeadLabels, listed: (block: string) => boolean, now =
 export function failedLine(runs: number, tries: number): string {
   const many = runs > 1 ? `its last ${runs} runs ended` : "its last run ended"
   return `✕ ${many} without an answer${runs >= tries ? ", so it runs again only when you ask" : ""} · u asks again`
+}
+
+/** The line under what Jacob wrote that has no answer yet (DEV-149): none while the lead is at it (its
+ *  steps show) or when all he wrote is answered; waiting while the run for it is due but not started
+ *  (the runner starts it at its next look, or when it is running again); else the run for it ended
+ *  without answering, and nothing starts another by itself, so he is told what does. */
+export function writtenLine(o: { replies: Reply[]; asked: string | null; run: LeadRun }): { text: string; bad: boolean } | null {
+  if (o.run.state === "working" || !unanswered(o.replies).length) return null
+  if (answerDue({ replies: o.replies, asked: o.asked, writing: false })) return { text: "◌ the lead answers once the runner starts it", bad: false }
+  return { text: "✕ the lead didn't answer you · u asks again, with what you wrote", bad: true }
 }

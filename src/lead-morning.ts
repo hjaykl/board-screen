@@ -88,13 +88,14 @@ export function briefOrSkip(o: { key: string; lastKey: string | null; lastPosted
 }
 
 /** The hash of what the lead's brief is counted from (lead.facts), with what moves by itself left out:
- *  the time, ages, and its own answers and open suggestions, which it makes in the run the hash was
+ *  the time, ages, its thread with Jacob (DEV-149: a morning brief isn't given it), and its own answers
+ *  and open suggestions, which it makes in the run the hash was
  *  written for, so each would make the next morning look new (review 1): one it files is in neither its
  *  count nor Next here, and Next's order of the rest isn't, since its own can push one off the three
  *  shown. Jacob accepting or dropping one is a change, told by briefOrSkip's `newest`, as is the log:
  *  both are left out here, since their windows lose entries as the days pass. */
 export function leadKey(f: LeadFacts): string {
-  const { answers: _answers, ended: _ended, focusAge: _age, log, mine: _mine, next, now: _now, projects, ...rest } = f
+  const { answers: _answers, ended: _ended, focusAge: _age, log, mine: _mine, next, now: _now, projects, talk: _talk, ...rest } = f
   const kept = {
     ...rest,
     log: "unread" in log ? "unread" : "read",

@@ -68,12 +68,15 @@ Never read as a project or an issue.
 Its first message is Jacob's focus note, what he is on this week in his own words, at most 500 characters; `(no focus note yet)` until he sets one.
 `focus.at`: when he last set it.
 Its replies labelled `author=lead` are the lead's answers, keyed `lead:<the thread>:<lead.at>`, so a retry doesn't post one twice ([The lead](agents.md#the-lead)); its morning brief's is also `kind=morning`, whose first line Home shows (DEV-145).
+Its replies without an author are what Jacob wrote to the lead (`i` in its view, `issue lead "…"`, DEV-149).
+An answer to an asked run also has `answers`, the ID of his newest message its brief had (its `lead.asked`): what he wrote after the newest `answers` has no answer yet, and is what the next run is for ([Writing to the lead](agents.md#writing-to-the-lead)). IDs, not times, since his message has the board's clock and a run's start the runner's.
 
 ### The lead at work
 
 Labels on its thread's root, as a project's keeper's are on its: `lead.block`, its pane while it runs, what `issue suggest` knows it by;
 `lead.opened`, when `lead.block` was written;
 `lead.at`, when its last run started, written before its tab opens;
+`lead.asked`, the ID of Jacob's newest message in the thread that the last asked run's brief had, written with its start when there is one: a message of his newer than it, and than every answer's `answers`, starts a run (DEV-149);
 `lead.failed`, how many runs in a row ended without an answer;
 `lead.posted`, when the last run whose answer was posted started;
 `lead.facts`, a hash of what the last run's brief was counted from (not its own open suggestions, the log or what was ended), written with its start, asked or not: a morning where it is the same, after a run that posted its answer and with nothing logged, accepted or dropped since `lead.at`, is skipped (DEV-145);

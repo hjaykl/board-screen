@@ -4,7 +4,6 @@ import type {
   ScrollBoxRenderable,
   TextareaRenderable,
 } from "@opentui/core"
-import { lengthNote } from "../field"
 import {
   ago,
   andList,
@@ -36,8 +35,8 @@ import {
   t,
 } from "./theme"
 import {
+  MessageField,
   type Popup,
-  Suggestions,
 } from "./field"
 import { Markdown } from "./markdown"
 import { reviewNumber } from "../review"
@@ -175,7 +174,6 @@ export function Thread(p: {
   const stateS = cut(state.s, left - Bun.stringWidth(approved) >= 12 ? left - Bun.stringWidth(approved) : left)
   const approvedS = cut(approved, left - Bun.stringWidth(stateS))
   const typing = p.mode === "insert"
-  const long = typing ? lengthNote(p.length) : null
   return (
     <box flexDirection="column" flexGrow={1}>
       <text flexShrink={0} height={Bun.stringWidth(where + stateS + approvedS) > room ? lines : 1} wrapMode="word" selectable={false}>
@@ -223,30 +221,16 @@ export function Thread(p: {
         {live?.state === "working" ? <Steps live={live} frame={p.frame} width={p.width} what="working" /> : null}
         {reviewing ? <Steps live={reviewing} frame={p.frame} width={p.width} what={`${reviewer} reviewing`} /> : null}
       </scrollbox>
-      {typing && p.popup ? <Suggestions popup={p.popup} width={p.width} /> : null}
-      <box flexDirection="row" height={4} flexShrink={0} backgroundColor={typing ? t.field : undefined}>
-        <text fg={typing ? t.accent : t.faint} selectable={false} flexShrink={0}>{"▌\n▌\n▌\n▌"}</text>
-        <textarea
-          ref={p.field}
-          flexGrow={1}
-          height={4}
-          placeholder={p.changes ? `What should ${issue.agent ?? "it"} change?` : issue.agent ? `Message ${issue.agent}…  (i)` : "Write in the thread…  (i)"}
-          placeholderColor={t.dim}
-          textColor={t.text}
-          focusedBackgroundColor={t.field}
-          keyBindings={[
-            { name: "return", action: "submit" },
-            { name: "return", shift: true, action: "newline" },
-            { name: "return", meta: true, action: "newline" },
-            { name: "linefeed", action: "newline" },
-            { name: "j", ctrl: true, action: "newline" },
-          ]}
-          onSubmit={p.onSend}
-          onContentChange={p.onField}
-          onCursorChange={p.onField}
-        />
-      </box>
-      {long ? <text fg={long.over ? t.bad : t.dim} flexShrink={0} selectable={false}>{fit(`  ${long.text}`, p.width - 2)}</text> : null}
+      <MessageField
+        field={p.field}
+        length={p.length}
+        onField={p.onField}
+        onSend={p.onSend}
+        placeholder={p.changes ? `What should ${issue.agent ?? "it"} change?` : issue.agent ? `Message ${issue.agent}…  (i)` : "Write in the thread…  (i)"}
+        popup={p.popup}
+        typing={typing}
+        width={p.width}
+      />
     </box>
   )
 }

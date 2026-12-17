@@ -319,6 +319,10 @@ export const WORKING_LIMIT = "working.limit" as const
 
 /** When Jacob last set his focus note (`issue focus`): the note is the root's own text. */
 export const FOCUS_AT = "focus.at" as const
+/** The id of Jacob's newest message in the lead's thread that its last asked run's brief had (DEV-149,
+ *  src/lead-asked.ts), written with its start: a message of his newer than it is what the next run is
+ *  for. Its answer carries it as ANSWERS. */
+export const LEAD_ASKED = "lead.asked" as const
 /** The lead's run, as a project's keeper's labels are its (src/runner/short-run.ts): when its last run
  *  started (LEAD_AT), its pane while it writes (LEAD_BLOCK: what `issue suggest` knows it by) and when
  *  that was written (LEAD_OPENED), how many runs in a row ended without an answer (LEAD_FAILED), and
@@ -350,6 +354,9 @@ export const INTO = "into" as const
 export const PUSHED = "pushed" as const
 export const STANDS = "stands" as const
 export const WHY = "why" as const
+/** On the lead's answer (DEV-149, src/lead-asked.ts): the id of Jacob's newest message in its thread that
+ *  its run's brief had (its LEAD_ASKED), so what he wrote after has no answer yet. */
+export const ANSWERS = "answers" as const
 /** Who wrote it: an agent's profile, a reviewer's, `runner`, `keeper` (a project's update) or `lead` (its
  *  answer, in its own thread). */
 export const AUTHOR = "author" as const

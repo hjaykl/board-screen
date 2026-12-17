@@ -1,9 +1,13 @@
 // The lead's view (DEV-16997, step 8 of docs/proposals/lead.md, its drawing under "The lead"): Jacob's
-// focus note at the top, with how old it is, then the lead's answers, newest last, drawn as a thread's
-// messages are, with the lead's live steps under them while it is at it. `L` opens it from anywhere.
+// focus note at the top, with how old it is, then the lead's thread, newest last, drawn as a thread's
+// messages are: its answers, and what he wrote to it (DEV-149), with the lead's live steps under them
+// while it is at it, and the message field at the bottom, as a thread has. `L` opens it from anywhere.
 // Its state is src/ui/use-lead.ts's; what its run and note say is src/lead-run.ts's.
 
-import type { ScrollBoxRenderable } from "@opentui/core"
+import type {
+  ScrollBoxRenderable,
+  TextareaRenderable,
+} from "@opentui/core"
 import { LEAD_TRIES } from "../lead"
 import {
   failedLine,
@@ -19,6 +23,10 @@ import {
   type Reply,
 } from "../model"
 import type { Live } from "../watch"
+import {
+  MessageField,
+  type Popup,
+} from "./field"
 import {
   BOLD,
   fit,
@@ -43,16 +51,24 @@ export function noteLines(note: string, w: number, lines: number): string[] {
 }
 
 export function LeadView(p: {
+  field: React.RefObject<TextareaRenderable | null>
   frame: number
   height: number
   lead: Lead | null
+  length: number // of what the field holds
   live: Live | null
   msgAt: number | null
   now?: number
+  onField: () => void
+  onSend: () => void
+  popup: Popup | null
   replies: Reply[] | null
   run: LeadRun
   scroll: React.RefObject<ScrollBoxRenderable | null>
+  typing: boolean
   width: number
+  /** Under what he wrote with no answer yet (src/lead-run.ts writtenLine). */
+  written: { text: string; bad: boolean } | null
 }) {
   const now = p.now ?? Date.now()
   const w = p.width - 2
@@ -87,13 +103,17 @@ export function LeadView(p: {
         {p.replies === null ? <text fg={t.dim}>Reading the lead's thread…</text> : null}
         {p.replies !== null && !replies.length && run.state !== "working" ? (
           <box paddingBottom={1}>
-            <text fg={t.dim}>{fit("No answers yet · u asks the lead what's next", w)}</text>
+            <text fg={t.dim}>{fit("No answers yet · u asks the lead what's next · i writes to it", w)}</text>
           </box>
         ) : null}
         {replies.map((r, k) => (
           <Message agent={r.agent} at={r.at} id={r.id} key={r.id} on={p.msgAt === k} text={r.text} who={r.who} />
         ))}
-        {run.state === "failed" ? (
+        {p.written ? (
+          <box paddingBottom={1}>
+            <text fg={p.written.bad ? t.bad : t.dim}>{fit(p.written.text, w)}</text>
+          </box>
+        ) : run.state === "failed" ? (
           <box paddingBottom={1}>
             <text fg={t.bad}>{fit(failedLine(run.runs, LEAD_TRIES), w)}</text>
           </box>
@@ -106,6 +126,7 @@ export function LeadView(p: {
           <Steps live={live ?? { row: null, state: "working", msg: null, since: now, steps: [] }} frame={p.frame} width={p.width} what={`the lead is working · ${ago(run.since, now)}`} />
         ) : null}
       </scrollbox>
+      <MessageField field={p.field} length={p.length} onField={p.onField} onSend={p.onSend} placeholder="Write to the lead…  (i)" popup={p.popup} typing={p.typing} width={p.width} />
     </box>
   )
 }

@@ -37,7 +37,6 @@ import {
   cwdFor as repoCwd,
   repoProblem,
 } from "../config"
-import type { History } from "../field"
 import {
   columnOf,
   family,
@@ -99,6 +98,7 @@ import {
 } from "./theme"
 import {
   command,
+  History,
   tooLong,
 } from "../field"
 import {
@@ -273,9 +273,11 @@ export function App({
   const youIds = new Set(needs.map((n) => n.issue.id))
   const familyOf = (i: Issue) => family(i, kids, youIds, working)
 
-  // The lead's view (DEV-16997): its answers, its run, u and e.
+  // What Jacob sent, for ↑ in every message field: a thread's and the lead's view's share it, as a shell's.
+  const sent = useMemo(() => history ?? new History(), [history])
+  // The lead's view (DEV-16997): its thread, its run, u, e and its field (DEV-149).
   const onLead = view.kind === "lead"
-  const lead = useLead({ actions, edit: (text) => inEditor(text), open: onLead, setNote, store, watcher })
+  const lead = useLead({ actions, edit: (text) => inEditor(text), history: sent, issues, open: onLead, profiles: Object.keys(config.profiles), setNote, store, watcher })
 
   // A spinner only while something works.
   const spinning = working.size + (lead.run.state === "working" ? 1 : 0)
@@ -460,7 +462,7 @@ export function App({
     open: (i) => go({ kind: "thread", id: i.id }),
     clearErr: () => clearErr(),
   })
-  const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness, hide: threadIssue ? notFor(threadIssue) : [] }, history)
+  const msg = useField(field, { issues, profiles: Object.keys(config.profiles), issue: threadIssue, harness, hide: threadIssue ? notFor(threadIssue) : [] }, sent)
 
   const go = (v: View) => setStack((s) => [...s, v])
   const back = () => {
@@ -672,6 +674,7 @@ export function App({
       setNote({ text: `sent ${text.split(" ")[0]} to ${i.agent}` })
     })
   const sendField = () => {
+    if (onLead) return void lead.send()
     const raw = field.current?.plainText ?? ""
     const text = raw.trim()
     if (!text || !threadIssue || busy.current) return
@@ -1004,7 +1007,7 @@ export function App({
     copyMessage: () => {
       const m = shown.messages[shown.msgFocus ?? shown.messages.length - 1]
       if (m) copy(m.text)
-      else if (onLead) setNote({ text: "the lead hasn't answered yet · u asks it what's next" })
+      else if (onLead) setNote({ text: "nothing here yet · u asks the lead what's next, i writes to it" })
     },
     // the lead's view
     askLead: lead.ask,
@@ -1041,9 +1044,10 @@ export function App({
     diff: () => void (!noRepo(target!, "show a diff") && actions.openDiff(target!, cwdFor(target!))),
     agentTab: () => void actions.goTo(target!),
     // writing
-    editor: () => void editField(),
+    editor: () => void editField(onLead ? lead.field : field),
     stopTyping: () => {
       field.current?.blur()
+      lead.field.current?.blur()
       setChanges(false)
       setMode("normal")
     },
@@ -1081,7 +1085,7 @@ export function App({
       // The next key clears what was wrong with a command (`✕ move to what?`), and the line has its
       // hints back. Only that: a message the board refused may say so while he types the next one.
       if (note?.typing) setNote(null)
-      if (msg.onKey(key)) return
+      if ((onLead ? lead.msg : msg).onKey(key)) return
     }
     // In a mode its map has the keys, and the rest go to its field (if it has one).
     if (mode !== "normal") {
@@ -1095,7 +1099,8 @@ export function App({
   })
 
   useEffect(() => {
-    if (mode === "insert") (field.current?.focus(), msg.sync())
+    if (mode === "insert" && onLead) (lead.field.current?.focus(), lead.msg.sync())
+    else if (mode === "insert") (field.current?.focus(), msg.sync())
     overlay?.focus?.(given)
   }, [mode])
 
@@ -1173,7 +1178,7 @@ export function App({
       ) : mode === "stopped" && stoppedAsk ? (
         <text fg={t.you} selectable={false}>{fit(`? ${stoppedAsk.text}`, width - 2)}</text>
       ) : (
-        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{noteText ? wrap(noteText, width - 2, footerH) : fit((mode === "insert" && !changes && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(hintsFor), width - 2)}</text>
+        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{noteText ? wrap(noteText, width - 2, footerH) : fit((mode === "insert" && !changes && !onLead && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(hintsFor), width - 2)}</text>
       )}
     </box>
   )
@@ -1269,7 +1274,26 @@ export function App({
       />
     )
   else if (view.kind === "lead")
-    body = <LeadView frame={frame} height={bodyH} lead={lead.lead} live={lead.live} msgAt={lead.msgFocus} replies={lead.replies} run={lead.run} scroll={lead.scroll} width={width} />
+    body = (
+      <LeadView
+        field={lead.field}
+        frame={frame}
+        height={bodyH}
+        lead={lead.lead}
+        length={lead.msg.length}
+        live={lead.live}
+        msgAt={lead.msgFocus}
+        onField={lead.msg.sync}
+        onSend={sendField}
+        popup={lead.msg.popup}
+        replies={lead.replies}
+        run={lead.run}
+        scroll={lead.scroll}
+        typing={mode === "insert"}
+        width={width}
+        written={lead.written}
+      />
+    )
   else if (view.kind === "thread" && threadIssue)
     body = thread(threadIssue, bodyH - THREAD_ROWS)
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>

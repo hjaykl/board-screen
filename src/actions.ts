@@ -1,7 +1,7 @@
 // Jacob's actions (DEV-10480, out of src/watch.ts): assign, move, what an issue waits on, a new
 // issue, edit, cancel, approve, message, ask for changes, ask for a review, resurrect, a /command, go
 // to an agent's tab, open the diff, ask the keeper for a project's update, ask the lead
-// what's next, set the focus note, import from Linear. Each writes his own change to the board and, for anything that
+// what's next or write to it, set the focus note, import from Linear. Each writes his own change to the board and, for anything that
 // touches an agent, queues a request the runner does (src/requests.ts). The screen's keys call them,
 // and so does `issue` (src/issue-cmd.ts, DEV-334), so a change made from a shell is the same change
 // as the key's: a move to Done completes the task and clears up, as `>` does. What they need to know
@@ -18,7 +18,10 @@ import {
   mySession,
 } from "./agents"
 import { verdictMark } from "./events"
-import { forAgent } from "./field"
+import {
+  forAgent,
+  tooLong,
+} from "./field"
 import type { LinearConfig } from "./config"
 import type { Cap } from "./starting"
 import { answered } from "./leftover"
@@ -1287,6 +1290,28 @@ export class Actions {
     if (runWrites(label(LEAD_BLOCK), label(LEAD_OPENED) ?? label(LEAD_AT), this.watcher.listed)) return { refused: "the lead is already at it: its answer is posted in its thread" }
     enqueue({ kind: "lead" })
     return { text: "asked the lead what's next: its answer is posted in its thread" }
+  }
+
+  /** Jacob writes to the lead (`i` in its view, `issue lead "…"`, DEV-149): his message is posted in its
+   *  thread, made when there is none, and the runner's look starts a run that answers it there, or one
+   *  after the run at it now (src/lead-asked.ts). Nothing is queued: what has no answer is told from the
+   *  thread, so a runner that is down or restarts still answers it. Refused when empty, too long, or not
+   *  taken by the board, when nothing was posted. */
+  async writeLead(text: string): Promise<Outcome> {
+    const said = text.trim()
+    if (!said) return { refused: "a message to the lead needs some words" }
+    const long = tooLong(said)
+    if (long) return { refused: long }
+    const lead = this.store.lead()
+    const label = (k: Label) => (lead ? this.store.labelOf(lead.id, k) : null)
+    const busy = runWrites(label(LEAD_BLOCK), label(LEAD_OPENED) ?? label(LEAD_AT), this.watcher.listed)
+    try {
+      const { id } = lead ?? (await this.store.leadThread())
+      await this.store.reply(id, said)
+    } catch (err) {
+      return { refused: `not posted: ${whyOf(err)}` }
+    }
+    return { text: busy ? "posted: the lead answers it once it has finished what it's on" : "posted: the lead answers it in its thread" }
   }
 
   /** Jacob opened the lead's view with its morning brief on Home (DEV-145): it goes from Home, here and in

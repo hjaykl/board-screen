@@ -7,6 +7,7 @@ import {
   type LeadFacts,
   leadFacts,
 } from "./lead"
+import { askedOf } from "./lead-asked"
 import {
   leadKey,
   newestOf,
@@ -26,6 +27,8 @@ import { todoWaiters } from "./todos"
 
 /** What readBrief() is told: a field a line, in name order. */
 type ReadBriefOptions = {
+  /** The run's lead.asked (DEV-149): what Jacob wrote that it answers. Left out for a morning run. */
+  asked?: string | null
   /** The issues whose agent waits at a question in its tab, from the panes listed last. */
   blocked: Map<string, { msg: string; since: string }>
   /** The `issue` command the brief names. */
@@ -38,6 +41,13 @@ type ReadBriefOptions = {
   /** The config's profiles. */
   profiles: readonly string[]
   start: StartFacts
+}
+
+/** What an asked run answers now (its lead.asked, DEV-149): the id of Jacob's newest message in the lead's
+ *  thread with no answer, read from the board when the thread isn't held yet; null when there is none. */
+export async function readAsked(store: Store): Promise<string | null> {
+  const lead = store.lead()
+  return lead ? askedOf(await store.thread(lead.id)) : null
 }
 
 /** The lead's brief, from the board as it is now. A log that can't be read is said in it: the rest of the
@@ -64,6 +74,7 @@ async function readFacts(store: Store, o: ReadBriefOptions): Promise<{ facts: Le
   const lead: Lead | null = o.focus !== undefined ? { id: held?.id ?? "", focus: o.focus, focusAt: new Date(now).toISOString() } : held
   const log = await readLog(store, o.log, now)
   const facts = leadFacts({
+    ...(o.asked !== undefined ? { asked: o.asked } : {}),
     blocked: o.blocked,
     issues: store.issues(),
     lead,

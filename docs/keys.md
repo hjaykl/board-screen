@@ -85,14 +85,15 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 
 ## The lead
 
+- `i` write to the lead: it answers here, one run at a time
 - `u` ask the lead what's next now (its answer comes here)
 - `e` write your focus note in $EDITOR: what the lead weighs everything against
 - `j k` scroll
 - `ctrl+d/u` scroll half a page down, up
 - `gg G` the top, the bottom
-- `{ }` focus the previous, next answer
-- `y` copy the focused answer (else the newest)
-- `gx` open the focused answer's link (else the newest one's); again for its next
+- `{ }` focus the previous, next message
+- `y` copy the focused message (else the newest)
+- `gx` open the focused message's link (else the newest one's); again for its next
 
 ## Writing
 

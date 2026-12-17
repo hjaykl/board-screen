@@ -255,8 +255,9 @@ export class Ctx {
   landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
   lastLook: number | null = null // when its last look began (ms): a long gap since was a sleep (src/runner/waking.ts)
   lastTab: Promise<unknown> = Promise.resolve() // the last agent's tab queued to open: one at a time (openTab)
+  leadAnswerAt = 0 // a run for what Jacob wrote to the lead failed to start: no new try before then (ms, src/runner/lead.ts)
   leadMorningAt = 0 // the lead's morning brief failed to start or be marked: no new try before then (ms, src/runner/lead.ts)
-  leadStarts = new Map<string, Promise<void>>() // the lead being started, under its one key, and its morning being begun or counted, under "morning" (src/runner/lead.ts)
+  leadStarts = new Map<string, Promise<void>>() // the lead being started, under its one key, its morning being begun or counted, under "morning", and a run for what Jacob wrote being started, under "answer" (src/runner/lead.ts)
   linearDown: string | null = null // why the last look couldn't reach Linear, said once until one works
   linearLook: Promise<void> | null = null // the look in Linear under way (src/runner/linear.ts)
   linearNext: number | null = null // no look in Linear before then (ms)

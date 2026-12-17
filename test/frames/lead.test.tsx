@@ -1,5 +1,6 @@
 // The lead's view (DEV-16997): `L` from anywhere and esc back, the focus note and its age, the lead's
-// answers, `u` asking it, its run at work or failed, and `e` writing the note.
+// answers, `u` asking it, its run at work or failed, and `e` writing the note. Writing to it with `i`
+// (DEV-149) is test/frames/lead-write.test.tsx's.
 import {
   expect,
   test,
@@ -92,8 +93,8 @@ test("L opens the lead's view: no focus note and no answers yet, at 80×24 and 1
     const lines = f.split("\n")
     expect(lines[0]).toMatch(/^ Lead /)
     expect(lines[1]).toBe(" Focus  No focus note yet · e writes one".padEnd(width))
-    expect(f).toContain("No answers yet · u asks the lead what's next")
-    expect(f).toContain("u what's next · e focus · { } answers · y copy · esc back · ? keys")
+    expect(f).toContain("No answers yet · u asks the lead what's next · i writes to it")
+    expect(f).toContain("i write · u what's next · e focus · { } messages · y copy · esc back · ? keys")
   }
 })
 

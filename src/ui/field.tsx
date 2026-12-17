@@ -2,6 +2,7 @@
 // area's, so it asks `onKey` first while Jacob types: up/down walk the history at the field's top
 // and bottom lines, and while a list of @ or / suggestions is open, up/down (ctrl+p/n) choose,
 // tab or enter take one (enter sends one already typed in full) and esc closes it.
+// The field itself is MessageField: a thread's, and the lead's view's (DEV-149).
 
 import type {
   KeyEvent,
@@ -16,6 +17,7 @@ import {
   accept,
   type FieldContext,
   History,
+  lengthNote,
   suggest,
   type Suggestion,
   type Token,
@@ -120,6 +122,50 @@ function indexOf(text: string, offset: number): number {
     i += ch.length
   }
   return i
+}
+
+/** The message field under a thread, or the lead's view (DEV-149): four lines, with the @ list over it
+ *  while he types and the count under it once the message is near the board's limit. */
+export function MessageField(p: {
+  field: React.RefObject<TextareaRenderable | null>
+  length: number // of what it holds
+  onField: () => void
+  onSend: () => void
+  placeholder: string
+  popup: Popup | null
+  typing: boolean
+  width: number
+}) {
+  const { typing } = p
+  const long = typing ? lengthNote(p.length) : null
+  return (
+    <>
+      {typing && p.popup ? <Suggestions popup={p.popup} width={p.width} /> : null}
+      <box flexDirection="row" height={4} flexShrink={0} backgroundColor={typing ? t.field : undefined}>
+        <text fg={typing ? t.accent : t.faint} selectable={false} flexShrink={0}>{"▌\n▌\n▌\n▌"}</text>
+        <textarea
+          ref={p.field}
+          flexGrow={1}
+          height={4}
+          placeholder={p.placeholder}
+          placeholderColor={t.dim}
+          textColor={t.text}
+          focusedBackgroundColor={t.field}
+          keyBindings={[
+            { name: "return", action: "submit" },
+            { name: "return", shift: true, action: "newline" },
+            { name: "return", meta: true, action: "newline" },
+            { name: "linefeed", action: "newline" },
+            { name: "j", ctrl: true, action: "newline" },
+          ]}
+          onSubmit={p.onSend}
+          onContentChange={p.onField}
+          onCursorChange={p.onField}
+        />
+      </box>
+      {long ? <text fg={long.over ? t.bad : t.dim} flexShrink={0} selectable={false}>{fit(`  ${long.text}`, p.width - 2)}</text> : null}
+    </>
+  )
 }
 
 export function Suggestions({ popup, width }: { popup: Popup; width: number }) {

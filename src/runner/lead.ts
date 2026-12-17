@@ -12,12 +12,20 @@
 // LEAD_WAIT after that, the brief's facts are counted, and it runs, told it is the morning's, unless
 // nothing changed since its last answer. Either way lead.day is written first. Every run's start writes
 // lead.facts, asked or not, since "nothing changed" is since its last answer, whoever asked for it.
+//
+// Jacob writing in its thread (DEV-149, src/lead-asked.ts has the rule) starts a run too, from the look
+// rather than a request, so a runner that restarts between his message and the run still starts it: a
+// message of his newer than the last asked run's lead.asked, with no run at it, is due. An asked run's
+// start writes lead.asked, the id of his newest message its brief has, and its answer carries it
+// (`answers`), so what he wrote while it ran gets one more run after it. A morning run answers none of it.
 
 import {
   LEAD_LIMIT,
   LEAD_TRIES,
 } from "../lead"
+import { answerDue } from "../lead-asked"
 import {
+  readAsked,
   readBrief,
   readKey,
 } from "../lead-read"
@@ -26,11 +34,13 @@ import {
   leadMorning,
 } from "../lead-morning"
 import {
+  ANSWERS,
   AUTHOR,
   KEEPER_BLOCK,
   KEEPER_DAY,
   KIND,
   KINDS,
+  LEAD_ASKED,
   LEAD_AT,
   LEAD_BLOCK,
   LEAD_DAY,
@@ -41,6 +51,7 @@ import {
   LEAD_POSTED,
   MORNING_AT,
 } from "../labels"
+import { runWrites } from "../short-run"
 import { RUNNER_SESSION } from "../start"
 import { persist } from "../writes"
 import {
@@ -68,6 +79,8 @@ export function followLead(c: Ctx, now = Date.now()) {
 const RETRY_AFTER = 5 * 60_000
 /** The key in c.leadStarts its morning holds while it is begun or counted, so the next look doesn't too. */
 const MORNING = "morning"
+/** The key in c.leadStarts a run for what Jacob wrote holds while it is started (DEV-149). */
+const ANSWER = "answer"
 
 /** A look's step: the lead's morning brief (DEV-145, src/lead-morning.ts), after the keepers'. */
 export function leadsMorning(c: Ctx, now = Date.now()) {
@@ -80,7 +93,7 @@ export function leadsMorning(c: Ctx, now = Date.now()) {
     keepers: c.store.projects().map((p) => ({ day: c.store.labelOf(p.id, KEEPER_DAY), writing: !!c.store.labelOf(p.id, KEEPER_BLOCK) || c.keeperStarts.has(p.slug) })),
     morning: c.config.morning,
     now,
-    writing: !!label(LEAD_BLOCK) || c.leadStarts.has("lead"),
+    writing: !!label(LEAD_BLOCK) || c.leadStarts.has("lead") || c.leadStarts.has(ANSWER),
   })
   if (!due || due.act === "wait") return
   const work = due.act === "begin" ? begin(c, now) : brief(c, due.day, now)
@@ -111,22 +124,60 @@ async function brief(c: Ctx, day: string, now: number) {
     await c.label(lead.id, { [LEAD_DAY]: day })
     return c.log("skipped the lead's morning brief: nothing changed since its last answer")
   }
-  await startRun(c, runOf(c, lead.id, { marks: (at) => ({ [LEAD_DAY]: day, [LEAD_FACTS]: key, [LEAD_MORNING]: at }), morning: true }), tabOf(c, true))
+  await startRun(c, runOf(c, lead.id, { marks: (at) => ({ [LEAD_DAY]: day, [LEAD_FACTS]: key, [LEAD_MORNING]: at }), morning: true }), tabOf(c, { morning: true }))
 }
 
-/** Jacob asked what's next: its thread is made when this is the first time, and it runs unless it is at
- *  it already, which it throws. Its start keeps what its brief is counted from (lead.facts), so the
- *  morning knows whether anything changed since; a board it can't count that from is no reason not to run. */
+/** Jacob asked what's next (`u`, `issue lead`): it runs unless it is at it already, which it throws. A
+ *  run for what he wrote that the look was starting as he asked is the same run, so it is his answer. */
 export async function askedLead(c: Ctx) {
   await c.leadStarts.get(MORNING) // a morning brief being counted, which then says it is at it
+  const answering = c.leadStarts.get(ANSWER)
+  if (answering) {
+    await answering
+    const lead = c.store.lead()
+    if (lead && c.store.labelOf(lead.id, LEAD_BLOCK)) return
+  }
+  return startAsked(c)
+}
+
+/** How long a run for what Jacob wrote that couldn't be started waits before the next try. */
+const ANSWER_RETRY = RETRY_AFTER
+
+/** A look's step: what Jacob wrote in the lead's thread with no answer gets a run (DEV-149,
+ *  src/lead-asked.ts), when none is at it or being started. His messages are read from the thread the
+ *  store holds, which the feed keeps; the first look only asks for it to be read. */
+export function answerLead(c: Ctx, now = Date.now()) {
+  if (c.leadStarts.size || c.leadAnswerAt > now) return
+  const lead = c.store.lead()
+  const replies = lead ? c.store.replies(lead.id) : null
+  if (!lead || !replies) return
+  const label = (k: Parameters<Ctx["store"]["labelOf"]>[1]) => c.store.labelOf(lead.id, k)
+  const writing = runWrites(label(LEAD_BLOCK), label(LEAD_OPENED) ?? label(LEAD_AT), (b) => c.rows.has(b), now)
+  if (!answerDue({ replies, asked: label(LEAD_ASKED), writing })) return
+  const held = startAsked(c).catch((err) => {
+    c.leadAnswerAt = now + ANSWER_RETRY
+    c.fail(`couldn't start the lead on what you wrote to it: ${(err as Error).message}`)
+  })
+  c.leadStarts.set(ANSWER, held)
+  void held.finally(() => c.leadStarts.delete(ANSWER))
+}
+
+/** An asked run, whether Jacob pressed u or wrote in its thread: the thread is made when this is the
+ *  first time. Its start keeps what its brief is counted from (lead.facts), so the morning knows whether
+ *  anything changed since (a board it can't count that from is no reason not to run), and the id of his
+ *  newest message with no answer (lead.asked), which its brief has and its answer carries. */
+async function startAsked(c: Ctx) {
   const lead = await persist(() => c.store.leadThread(), c.deps.waits)
+  const asked = await readAsked(c.store)
   const key = await readKey(c.store, briefOptions(c)).then((k) => k.key, () => null)
-  return askedRun(c, runOf(c, lead.id, key ? { marks: { [LEAD_FACTS]: key } } : {}), tabOf(c))
+  const marks = { ...(key ? { [LEAD_FACTS]: key } : {}), ...(asked ? { [LEAD_ASKED]: asked } : {}) }
+  return askedRun(c, runOf(c, lead.id, { marks }), tabOf(c, { asked }))
 }
 
 /** The lead's run, as a short run: its thread's root and its lead.* labels, its answer posted there
- *  (author=lead, keyed by the run; kind=morning when the run is the morning brief's, lead.morning), and
- *  its words. `marks`: written with its start. */
+ *  (author=lead, keyed by the run; kind=morning when the run is the morning brief's, lead.morning; else
+ *  `answers`, the lead.asked of what Jacob wrote that it answered, when there is one), and its words.
+ *  `marks`: written with its start. */
 const runOf = (c: Ctx, root: string, o: { marks?: Run["marks"]; morning?: boolean } = {}): Run => ({
   root,
   ...(o.marks ? { marks: o.marks } : {}),
@@ -137,7 +188,9 @@ const runOf = (c: Ctx, root: string, o: { marks?: Run["marks"]; morning?: boolea
   key: "lead",
   post: async (text, at) => {
     const morning = c.store.labelOf(root, LEAD_MORNING) === at
-    await c.reply(root, text, { [AUTHOR]: "lead", ...(morning ? { [KIND]: KINDS.morning } : {}) }, `lead:${root}:${at}`)
+    // A u run with nothing of his to answer keeps the last lead.asked, which an answer had already.
+    const asked = morning ? null : c.store.labelOf(root, LEAD_ASKED)
+    await c.reply(root, text, { [AUTHOR]: "lead", ...(morning ? { [KIND]: KINDS.morning } : {}), ...(asked ? { [ANSWERS]: asked } : {}) }, `lead:${root}:${at}`)
   },
   words: {
     reply: "the lead's answer",
@@ -162,12 +215,12 @@ const briefOptions = (c: Ctx) => ({
 })
 
 /** Its tab: the config's lead profile (else the default one), in the runner's own session and the
- *  config's cwd, briefed with the board as it is once its run's start is on it; `morning`, as the
- *  morning brief. */
-const tabOf = (c: Ctx, morning = false): Tab => ({
+ *  config's cwd, briefed with the board as it is once its run's start is on it; as the morning brief, or
+ *  asked, with what Jacob wrote up to `asked` to answer. */
+const tabOf = (c: Ctx, o: { morning: true } | { asked: string | null }): Tab => ({
   profile: c.config.lead ?? c.config.defaultProfile ?? Object.keys(c.config.profiles)[0] ?? "",
   label: "lead",
   session: RUNNER_SESSION(),
   folder: () => c.config.cwd,
-  brief: () => readBrief(c.store, { ...briefOptions(c), ...(morning ? { morning: true } : {}) }),
+  brief: () => readBrief(c.store, { ...briefOptions(c), ...("morning" in o ? { morning: true } : { asked: o.asked }) }),
 })

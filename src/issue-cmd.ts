@@ -28,6 +28,8 @@
 //   resurrect DEV-n
 //   keeper <project>           the project's update, written now by the keeper (DEV-100), as `u` asks
 //   lead                       what's next, across every project: the lead's answer, in its own thread (DEV-135)
+//   lead "…"|-                 writes to the lead, in its thread: it answers there (DEV-149). From a shell of
+//                              his, never an agent's pane
 //   lead --brief [--focus "…"] prints the brief it would be given now, with that focus note in place of
 //                              his, and runs nothing: how a change to the brief is tried
 //   focus ["…"|-]              sets his focus note, which the lead weighs everything against (DEV-135);
@@ -251,7 +253,7 @@ export const USAGE_JACOB = [
   "       issue assign DEV-n [--profile p]",
   "       issue resurrect DEV-n",
   "       issue keeper <project>               (its update, written now by the keeper)",
-  '       issue lead [--brief [--focus "…"]]   (what\'s next: the lead answers in its thread; --brief only prints what it would be told)',
+  '       issue lead ["what you ask" | -] [--brief [--focus "…"]]   (what\'s next, or an answer to what you write, in its thread; --brief only prints what it would be told)',
   '       issue focus ["what you\'re on" | -]   (your focus note, which the lead goes by; alone, prints it)',
   COST_USAGE,
   '       issue milestone new <project> "name" [--done-when "…"] [--target 2026-12-20] [--after <slug>|first]',
@@ -645,7 +647,13 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
   if (cmd === "lead") {
     const o = leadOptions(args)
     if (typeof o === "string") return usage(o)
-    if (o.words.length) return usage(`lead takes options only, not ${o.words[0]}`)
+    if (o.words.length && (o.on.has("brief") || o.opts.focus !== undefined)) return usage("a message to the lead goes alone: --brief and --focus print what it would be told, and post nothing")
+    if (o.words.length) {
+      const agent = agentPane(c, "writing to the lead is Jacob's: no agent does", "He writes from a shell of his own")
+      if (agent) return no(agent)
+      const r = await c.actions.writeLead(o.words.length === 1 && o.words[0] === "-" ? await c.stdin() : o.words.join(" "))
+      return "refused" in r ? no(r.refused) : done(r.text)
+    }
     if (o.on.has("brief")) {
       if (!c.brief) return no("the lead's brief can't be read from here")
       const bad = o.opts.focus !== undefined ? badFocus(o.opts.focus) : null
@@ -787,14 +795,20 @@ async function focus(args: string[], c: Ctx, done: (text: string, data?: Record<
     const age = focusAge(l)
     return done(`${l.focus}${age ? `\n(set ${age} ago)` : ""}`, { focus: l.focus, at: l.focusAt })
   }
-  const { pane } = c
-  if (pane) {
-    const only = "the focus note is Jacob's: no agent writes it"
-    if (c.eyes.listed(pane) || c.store.issues().some((i) => [REX_BLOCK, REVIEW_BLOCK].some((l) => c.store.labelOf(i.id, l) === pane))) return no(`${only}, and this is an agent's pane. He sets it from a shell of his own`)
-    if (c.noPanes) return no(`${only}, and whether this is an agent's pane couldn't be told (${c.noPanes})`)
-  }
+  const agent = agentPane(c, "the focus note is Jacob's: no agent writes it", "He sets it from a shell of his own")
+  if (agent) return no(agent)
   const r = await c.actions.setFocus(o.words.length === 1 && o.words[0] === "-" ? await c.stdin() : o.words.join(" "))
   return "refused" in r ? no(r.refused) : done(r.text)
+}
+
+/** Why what only Jacob does (`only`, then where he does it: `his`) is refused here: this is an agent's
+ *  pane (one Rex lists as an agent, or an issue's agent's or reviewer's), or whether it is one couldn't be
+ *  told; null in a shell of his. */
+function agentPane(c: Ctx, only: string, his: string): string | null {
+  const { pane } = c
+  if (!pane) return null
+  if (c.eyes.listed(pane) || c.store.issues().some((i) => [REX_BLOCK, REVIEW_BLOCK].some((l) => c.store.labelOf(i.id, l) === pane))) return `${only}, and this is an agent's pane. ${his}`
+  return c.noPanes ? `${only}, and whether this is an agent's pane couldn't be told (${c.noPanes})` : null
 }
 
 /** The milestone a slug names: in `project` when given, else the one project that has it. */

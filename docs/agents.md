@@ -465,13 +465,13 @@ context, weighed against what Jacob says he is on. It isn't the `[lead]` Claude 
 messages workers (DEV-14988), and it never messages one.
 
 - **Its thread** ([board.md](board.md#the-leads-thread)): one, whose first message is Jacob's focus note
-  and whose replies are its answers.
+  and whose replies are its answers, and what he writes to it ([below](#writing-to-the-lead)).
 - **The focus note:** `issue focus "…"` sets it, `issue focus` prints it with its age, at most 500
   characters, through `Actions.setFocus`. Only Jacob writes it: `issue focus "…"` is refused from a pane
   Rex lists an agent in, from an issue's agent's or reviewer's pane, and, inside Rex, when Rex can't be
   asked. Reading it is anyone's.
-- **When:** when he asks, `issue lead` or `u` in its view, refused while one runs; and each morning,
-  unasked ([below](#the-morning-brief)).
+- **When:** when he asks, `issue lead` or `u` in its view, refused while one runs; when he writes to it
+  ([below](#writing-to-the-lead)); and each morning, unasked ([below](#the-morning-brief)).
 - **Who and where:** the config's `lead` profile, else the default one ([config.md](config.md)), in a tab
   `lead` in the runner's Rex session and the config's `cwd`, with no worktree. A short run as the keeper's
   is: its last reply is posted and its tab closes; past 30 minutes, or ended any other way, nothing is
@@ -481,7 +481,8 @@ messages workers (DEV-14988), and it never messages one.
   what Home shows (Needs you, Next with where things stand, his to-dos), to leave out; what is in
   flight, ready and waiting in Todo; the backlog's titles (at most 100, a place each project in turn, a
   current milestone's first, then the newest); the log's notes, meetings and decisions of today and
-  yesterday (the newest 40, not `done`); its last three answers; what Jacob accepted and dropped in
+  yesterday (the newest 40, not `done`); its last three answers, or once he has written to it, its thread
+  with him ([below](#writing-to-the-lead)); what Jacob accepted and dropped in
   two weeks. A list cut to its cap says how many are left out, and the `issue` command that lists
   them where there is one (not his to-dos or the log). It may read more with
   `issue show` and `issue list`.
@@ -493,7 +494,8 @@ messages workers (DEV-14988), and it never messages one.
   the first (the need, then the move to Todo), so Jacob says yes now and it starts when the first lands.
 - **What it may do:** answer in a few lines, the first standing alone, and file suggestions, three open at
   most, for any project ([Suggestions](#suggestions)). With nothing Home doesn't say, its answer is exactly
-  "Nothing to add." From its pane Jacob's writing commands are refused, as from a keeper's.
+  "Nothing to add." From its pane Jacob's writing commands are refused, as from a keeper's. "Start it" from
+  him is a suggestion too, which he accepts with `y`, and its brief says so.
 - **Trying a change to the brief:** `issue lead --brief` prints what it would be told now and runs
   nothing; `--focus "…"` puts another focus note in place of his. Give that to an agent with a line to file
   nothing, and read what it says.
@@ -527,7 +529,32 @@ morning's: what changed since yesterday that matters, what to do first today, an
   until he opens the lead's view or the day ends ([Home](screen.md#the-lead-on-home)). "Nothing to add." is
   posted and never shown on Home.
 
-Later step: writing to it (DEV-149).
+### Writing to the lead
+
+Jacob argues a point or asks something: "why not the to-dos first?" (DEV-149, step 10 of [the
+plan](proposals/lead.md); `src/lead-asked.ts`, `src/runner/lead.ts`).
+
+- **He writes** with `i` in the lead's view, in the message field a thread has (↑ for what he sent, `@` an
+  issue, `ctrl+g` for `$EDITOR`; not the `/` commands, which are an issue's), or `issue lead "…"` (`-` reads
+  stdin). `Actions.writeLead` posts it in the lead's thread as his, and nothing is queued. Only Jacob
+  writes to it: `issue lead "…"` is refused from an agent's pane, as `issue focus "…"` is, and from a
+  keeper's or the lead's own, as every writing command is.
+- **A run answers it there.** The runner's look starts it (`answerLead`): a message of his newer than the
+  last asked run's `lead.asked`, and than the newest answer's `answers`, with no run at it or being
+  started, is due. The run is the same as `u`'s, a fresh one each time: its start writes `lead.asked`, the
+  ID of his newest message, and its brief has the thread's last ten messages, his and its own (more, to
+  hold all he wrote that has no answer), his newer than its ask left out, with each of his that has no
+  answer marked "answer this". It answers that, straight, in its first line, and never with only
+  "Nothing to add."; its answer carries `answers`. `u` is the same run, so it answers what he wrote too.
+- **He writes while it answers:** the message is posted, and once that run ends one more follows, with
+  everything he wrote since. Never two at once. Told from the thread and the root's labels alone, so a
+  runner that restarts between his message and the run starts it at its first look.
+- **A run that fails** (it posted nothing, or couldn't start) isn't run again by itself: the view says so
+  under what he wrote, and `u`, or his next message, starts one that has it. A run that couldn't start
+  is tried again by the look only after five minutes.
+- **It still changes nothing.** "Start it" is a suggestion it files and he accepts with `y`; its brief
+  says to file it and say it is there, never that it did it.
+- **A morning brief answers none of it** and carries no `answers`: the run for what he wrote follows it.
 
 ## Suggestions
 
@@ -758,9 +785,10 @@ Jacob's only: refused from any agent's pane.
 
 #### `issue lead`
 
-`issue lead [--brief [--focus "…"]]`
+`issue lead ["what you ask" | -] [--brief [--focus "…"]]`
 
 `u` in the lead's view (DEV-16997): the lead says what's next across the projects, in its own thread ([The lead](#the-lead));
+with words, `i` there (DEV-149): posts them in that thread, where the lead answers them ([Writing to the lead](#writing-to-the-lead)), from a shell of his, never an agent's pane;
 `--brief` prints what it would be told now and runs nothing, with `--focus` as the focus note in place of his.
 
 #### `issue linear`

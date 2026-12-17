@@ -12,6 +12,10 @@ import {
   type Project,
   type Status,
 } from "../model"
+import {
+  doneMark,
+  parkedMark,
+} from "../parked"
 import { stuckMark } from "../stuck"
 import { parentChip } from "../sub-issues"
 import type {
@@ -181,6 +185,8 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   if (i.stuck && i.status !== "done" && i.status !== "canceled") return { ...stuckMark(i.stuck, { turnAt: i.turnAt }), c: i.stuck.kind === "gone" ? t.bad : t.you, live: true }
   if (i.status === "done" && i.leftover && !i.turnAt && !i.waitingYou) return { s: "⚠ not cleared up", short: "⚠ cleanup", c: t.you, live: true }
   if (i.waitingYou) return { s: "● you", c: t.you, live: true }
+  // Approved and parked (DEV-17906): where its work is and for how long; P opens its PR.
+  if (i.parked) return { ...parkedMark(i.parked), c: t.text }
   // Its pull request has it (prs on, DEV-12608): prMark says whose move it is.
   if (i.status === "review" && i.review === "pr") return prMark(i.pr)
   if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", short: "◌ merge", c: t.dim }
@@ -197,8 +203,11 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   // In review with nothing else to say: the reviewer's verdict is the mark. Beside another it was a
   // second mark, which the brief rules out (DEV-10158); Home and the thread still show it.
   if (i.status === "review" && verdict) return { s: verdict.s, c: verdict.verdict === "approve" ? t.working : t.you, live: true }
-  // A finished issue has nothing to say (the brief's mark table, DEV-10160).
   if (i.agent && i.status !== "done" && i.status !== "canceled") return { s: `◇ ${i.agent}`, c: t.dim }
+  // A finished issue says only where its work went, when that isn't shipped the usual way (DEV-17906):
+  // its PR merged, or landed on main and not pushed. Else nothing (the brief's mark table, DEV-10160).
+  const done = i.status === "done" ? doneMark({ merged: i.pr?.state === "merged" ? i.pr.number : null, landed: i.landed?.into ?? null, pushed: !!i.landed?.pushed }) : null
+  if (done) return { s: done.s, short: done.short, c: done.his ? t.you : t.dim }
   return { s: "", c: t.dim }
 }
 
@@ -290,7 +299,8 @@ export function Board(p: {
               {fold ? <text fg={t.dim} selectable={false}>{fold}</text> : null}
               <text id={TITLE + i.id} fg={gone || out ? t.dim : t.text}>{chip ? title : pad(title, titleW)}</text>
               {chip ? <text fg={t.faint} selectable={false}>{pad(` ${chip}`, titleW - Bun.stringWidth(title))}</text> : null}
-              <MarkText f={dimmed(fitMark(m, p.width - 1 - ind - kw - Bun.stringWidth(fold) - titleW), i)} />
+              {/* The board's left margin and the ▌ take 2: a mark given a cell more wrapped off its row (DEV-17906). */}
+              <MarkText f={dimmed(fitMark(m, p.width - 2 - ind - kw - Bun.stringWidth(fold) - titleW), i)} />
             </box>
           )
         })}

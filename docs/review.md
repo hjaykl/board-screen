@@ -177,7 +177,8 @@ skipped, and past the last one that's on the issue lands. The card's mark says w
 Where it lands is the project's other setting, **pull requests** on or off (`prs=on` on its root;
 off when unset, DEV-12608). Off, it lands on main, below. On, approved work goes to a draft pull
 request instead (`review=pr`, the mark `◇ PR`, out of Needs you): [Opening the pull
-request](#opening-the-pull-request). With pull requests on, an issue's work
+request](#opening-the-pull-request). With `pr.open=manual` the approval parks it, and Jacob opens the PR
+later ([Parked](#parked-approved-its-pr-opened-later)). With pull requests on, an issue's work
 is compared with `origin/main` (the remote's main as last fetched), not local main, which only
 moves when one of the board's own PRs merges (DEV-12755): the reviewer's diff, `gd`, the diff's
 size, its commit count, the commits Done asks about and a finished blocker's commits in the next
@@ -474,6 +475,49 @@ A failure's note says `**Approved, but it can't go to a pull request**: …`; a 
 on its parent's branch says it didn't merge, and its worker is told the rule all the same. A restart that cuts off
 step 3–6 is Jacob's review again (`a` again: the push and the PR already made are found, not made
 twice). What follows the draft is the PR poll's ([below](#following-the-pull-request)).
+
+## Parked: approved, its PR opened later
+
+With `pr.open=manual` on the project's root (or in its repo's `settings`; `auto`, the default, opens
+at once as above), approving **parks** the issue instead of opening its pull request (DEV-17906,
+`src/runner/parked.ts`, the rule and words in `src/parked.ts`). It's for work that is finished but
+shouldn't go to the team yet: a change to hold until a release, or until a teammate's lands, or a
+batch to open together.
+
+- **Parking.** What comes before step 1 above (a worker mid-turn waited for) and step 1 itself (the
+  leak check of its commits) run as for any approval, then: its worktree must be clean (uncommitted work goes back to the worker, as an
+  opening's would), `parked=<when>` goes on the issue, the thread's event `**Approved, and parked**`
+  says what was kept, and its agent's tab closes. Nothing is pushed, no description is asked for, and
+  the approval is used up. Its branch and worktree stay, so a small change later is cheap; they go
+  only when the issue ends (Done, canceled), as any issue's do.
+- **A fact, not a status.** The issue stays In Review with no `review` label and its task open, so
+  what needs it keeps waiting (its code isn't on main) and nothing completes. The screen draws it at
+  the top of Done, above the merged ones: finished, not shipped. Its card says `⏸ parked · branch ·
+  3d` (narrow: `⏸ parked 3d`); there is no Needs-you row and no reminder, the age is enough. The
+  filter's `state` field, `parked`, lists every parked issue across projects. `a` on it is refused
+  (it's approved already); writing reaches its agent, which comes back as a stopped one does; `<`
+  sends it back to In Progress and `>` to Done, either one dropping `parked`.
+- **Linear follows the merge, not the board.** The board writes nothing to Linear, and Linear's own
+  GitHub integration moves its issue on the PR: with no PR and its task open, a parked issue's Linear
+  issue stays at In Progress (or In Review) until its PR merges.
+- **Opening it.** `P` on its card or in its thread (`issue pr DEV-n DEV-m …` for several at once)
+  writes `parked.open=<when>` and the event `**Opening its pull request**`. Its agent is brought back
+  in its conversation (it was closed at parking; one still running is asked at once), and once its pane
+  is listed with no turn open it's asked for the description, as an approval asks
+  ([above](#opening-the-pull-request), step 2), which unparks it (`review=pr`, `◇ PR`). The description
+  is written then, against the latest main, rather than at parking: work that's never opened costs no
+  turn, and one written days before would describe a main that has moved. From there it's an `auto`
+  opening: fetch, rebase onto `origin/main`, the project's tests, the leak check of the rebased commits
+  and the PR's text, the push, the draft. A conflict, failing tests or a later commit that names the
+  board go back to the worker with his approval standing, and no PR opens; `parked.open` stays until the
+  PR is open, so the approval of the fix opens it rather than parking it again.
+- **Restarts.** A runner stopped after `parked` but before the tab closed closes it on its next look.
+  One stopped after `parked.open` brings the agent back on its next look. An agent that doesn't come
+  back (its resurrection failed, or its pane was never listed) gives `P` up, saying so in the thread:
+  it's still parked, and `P` tries again.
+
+The multi-selection the brief asks for (`v`, then `P` on several cards) waits for `v`, which isn't
+built: `issue pr` takes several issues meanwhile.
 
 ## Following the pull request
 

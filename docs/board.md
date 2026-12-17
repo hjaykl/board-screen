@@ -267,6 +267,17 @@ Teammates' feedback on a ready PR (DEV-12718, [Teammates' feedback](review.md#te
 `pr.feedback`, when the view came: Jacob's go is awaited (`● PR #14`, a Needs-you row, while the PR is ready: closed or a draft again says so first) until his `x` or `a`, and `pr.feedback.what`, what the feedback was (`sam asked for changes on PR #14`);
 with a reply `kind=pr`, `event=feedback`, `pr`, `url`, `what` (the event's line), `change` and `push.back` (how many changes the worker would make and push back on, when its answer says), keyed `pr:<issue>:<number>:feedback:<pr.view.upto>`, and his `a` on it a reply `kind=pr`, `event=kept`, `pr`, `by=jacob`, keyed `pr-kept:<issue>:<number>:<pr.feedback>`.
 
+### Parked
+
+With `pr.open=manual` (DEV-17906): `parked=<when>` from his approval until its PR's opening starts, a fact rather than a status: the issue stays In Review with no `review` label, its task open, so nothing that needs it starts and Linear (which follows the PR) doesn't move; the screen draws it at the top of Done.
+The approval is a reply `author=runner`, `kind=parked`, keyed `parked:<issue>:<when>`.
+`parked.open=<when>` once he asks to open its PR (`P`, `issue pr`): kept through any fix the opening sends to the worker, so the next approval opens the PR rather than parking it again; gone when the PR opens ([review.md](review.md#parked-approved-its-pr-opened-later)).
+
+### Where it landed
+
+Labels `landed=<main branch>`, the main a landing fast-forwarded (never a parent's branch), and `landed.pushed=yes` when that landing pushed it to origin (DEV-17906): a Done card with `landed` and no `landed.pushed` shows `● main (not pushed)`.
+Issues landed before these have neither.
+
 ### A landing whose tests failed, back with its worker
 
 Labels `merge.head`, the branch's commit they failed on, `merge.by` (jacob, agent, none) and `merge.turn`, the turn the merge error opened: that turn (moved to the turn a late-arriving merge error opens) ending with the branch still on that commit lands it again, with a reply labelled `author=runner`, `kind=land-again`, and any other turn's end takes them off;
@@ -451,6 +462,10 @@ Before the last, changes go back to the worker ([Agent review](review.md#agent-r
 
 Pull requests: `on` (anything but `off`/`false`) sends approved work to a draft pull request rather than landing it on main (off when unset): the runner never moves or pushes main, and only a sub-issue lands, on its parent's branch ([Opening the pull request](review.md#opening-the-pull-request)).
 `review.team`, its name before DEV-12608, still reads as `prs`.
+
+### `pr.open`
+
+When approving opens the pull request, with pull requests on (DEV-17906): `auto` (the default) at once, as above; `manual` parks it: its branch is kept, committed, with its worktree, nothing is pushed and no PR opens, its agent's tab closes, and it waits at the top of Done (`⏸ parked · branch · 3d`) until Jacob opens it (`P`, `issue pr`) ([Parked: approved, its PR opened later](review.md#parked-approved-its-pr-opened-later)).
 
 ### `pr.update`
 

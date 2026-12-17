@@ -48,7 +48,7 @@ test("a repo's entry takes agents and settings, by its folder", () => {
 test("a repo's bad cap or unknown setting is refused, not read as none", () => {
   expect(() => readRepos({ app: { path: "/x/app", agents: 0 } })).toThrow("repos.app.agents isn't a whole number from 1")
   expect(() => readRepos({ app: { path: "/x/app", agents: "2" } })).toThrow("repos.app.agents isn't a whole number from 1")
-  expect(() => readRepos({ app: { path: "/x/app", settings: { tests: "npm test" } } })).toThrow("repos.app.settings.tests isn't a project setting: it takes approval, pr.update, prs, push, review.agent, review.rounds, review.you, test and working.limit")
+  expect(() => readRepos({ app: { path: "/x/app", settings: { tests: "npm test" } } })).toThrow("repos.app.settings.tests isn't a project setting: it takes approval, pr.open, pr.update, prs, push, review.agent, review.rounds, review.you, test and working.limit")
   expect(() => readRepos({ app: { path: "/x/app", settings: { agents: "2" } } })).toThrow("a repo's cap goes on its entry (agents), not in its settings")
   expect(() => readRepos({ app: { path: "/x/app", settings: "npm test" } })).toThrow("repos.app.settings isn't a map of project settings")
 })

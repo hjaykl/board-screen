@@ -25,6 +25,7 @@
 //   send DEV-n "/command"      one of its agent's own /commands, typed into its pane, never on the
 //                              board; words go by reply, which posts them and checks they arrive
 //   assign DEV-n [--profile p]
+//   pr DEV-n [DEV-m …]         opens parked issues' pull requests (pr.open=manual, DEV-17906), as P does
 //   resurrect DEV-n
 //   keeper <project>           the project's update, written now by the keeper (DEV-100), as `u` asks
 //   lead                       what's next, across every project: the lead's answer, in its own thread (DEV-135)
@@ -147,6 +148,7 @@ export const JACOB_COMMANDS = [
   "needs",
   "new",
   "next",
+  "pr",
   "reply",
   "resurrect",
   "send",
@@ -251,6 +253,7 @@ export const USAGE_JACOB = [
   '       issue reply DEV-n "text" [--changes]   (as Jacob; `-` reads stdin)',
   '       issue send DEV-n "/model opus"       (typed into its agent\'s pane, not posted)',
   "       issue assign DEV-n [--profile p]",
+  "       issue pr DEV-n [DEV-m …]            (opens parked issues' pull requests: rebased, tested and checked first)",
   "       issue resurrect DEV-n",
   "       issue keeper <project>               (its update, written now by the keeper)",
   '       issue lead ["what you ask" | -] [--brief [--focus "…"]]   (what\'s next, or an answer to what you write, in its thread; --brief only prints what it would be told)',
@@ -586,6 +589,24 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     const b = blind(i, "nothing was sent")
     if (b) return b
     return (await c.actions.command(i, words)) ? done(`sent to ${i.key}'s ${i.agent ?? "agent"}: ${words}`) : no(said(`nothing was sent to ${i.key}`))
+  }
+
+  // P on a parked issue (DEV-17906), several at once: each is queued, or said why not.
+  if (cmd === "pr") {
+    const o = parseOptions(args, [])
+    if (typeof o === "string") return usage(o)
+    if (!o.words.length) return usage("pr needs a parked issue, like DEV-12 (several, each after the last)")
+    const issues: Issue[] = []
+    for (const k of o.words) {
+      const i = find(k)
+      if (typeof i === "string") return no(i)
+      issues.push(i)
+    }
+    const n = c.actions.openPrs(issues, folder)
+    const keys = (xs: Issue[]) => andList(xs.map((i) => i.key))
+    if (!n) return no(said(`no pull request is opened for ${keys(issues)}`))
+    const sent = issues.filter((i) => i.parked && !i.parkedOpen && !i.merging)
+    return done(`opening the pull request of ${keys(sent)}: its agent writes the description, then it's rebased onto the latest main, tested and checked first${c.said.length ? `; ${c.said.join("; ")}` : ""}`, { opening: sent.map((i) => i.key) })
   }
 
   if (cmd === "assign") {

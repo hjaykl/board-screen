@@ -134,6 +134,10 @@ export function Thread(p: {
         ? prState(issue)
       : issue.status === "review" && issue.review === "handoff"
         ? { s: `◌ cleared to merge: merges when ${issue.agent ?? "its agent"}'s turn ends`, c: t.dim }
+      : issue.parked
+        ? issue.parkedOpen
+          ? { s: `◌ opening its pull request: ${issue.agent ?? "its agent"} comes back to write the description`, c: t.dim }
+          : { s: `⏸ parked ${ago(issue.parked)}: approved, nothing pushed · P opens its pull request`, c: t.text } // DEV-17906
       : answered(issue)
         ? { s: `● ${issue.agent ?? "its agent"} answered`, c: t.you }
       : issue.status === "done" && issue.leftover

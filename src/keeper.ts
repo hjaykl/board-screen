@@ -130,9 +130,11 @@ export const WAITS_FOR: Record<NeedsYou["kind"], string> = {
 }
 
 /** Where an issue in flight is, for the keeper's brief. A review that waits for room in its project
- *  (review.due, DEV-13287) has no reviewer at work yet, as its card says (DEV-14988). */
+ *  (review.due, DEV-13287) has no reviewer at work yet, as its card says (DEV-14988). A parked one
+ *  (DEV-17906) is approved and waits for Jacob's P, not his review. */
 export function whereOf(i: Issue): string {
   if (i.status === "progress") return "In Progress"
+  if (i.parked) return "Parked: approved, its pull request opened when Jacob says (P)" // DEV-17906
   if (i.review === "agent" && i.reviewDue) return "In Review, its reviewer waits for room"
   return `In Review, ${WHERE[i.review ?? "you"] ?? "your review"}`
 }

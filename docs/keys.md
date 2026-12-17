@@ -67,6 +67,7 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `C` new sub-issue
 - `< >` move a column (never out of Done)
 - `a` approve a review (merges); on a draft pull request, mark it ready for review; on PR feedback, no changes
+- `P` open a parked issue's pull request: its agent writes the description, then it's rebased onto the latest main, tested and checked first (pr.open=manual)
 - `gd` its diff in Hunk
 - `gt` its agent's tab
 

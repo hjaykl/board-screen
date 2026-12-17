@@ -75,6 +75,8 @@ import {
   KINDS,
   type Label,
   labelText,
+  LANDED,
+  LANDED_PUSHED,
   MERGE,
   MERGE_AGAIN,
   MERGE_AT,
@@ -315,9 +317,9 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
     return toDone(c, issue, repo, drop)
   }
   let r: Landed
+  const parent = c.store.parentBranchOf(issue) // a sub-issue lands on its parent's branch
   try {
     c.log(`landing ${issue.key} (${branch})`)
-    const parent = c.store.parentBranchOf(issue) // a sub-issue lands on its parent's branch
     // With pull requests on only a sub-issue lands, on its parent's branch: never main (DEV-12682).
     // A team's repo (DEV-12806): what push=true would send is checked for the board first.
     r = await land({
@@ -347,7 +349,9 @@ async function landIt(c: Ctx, id: string, repo: string, by: Approver, drop: stri
   c.log(r.already ? `${issue.key} was already on ${r.base}` : `landed ${issue.key} on ${r.base} (${r.to.slice(0, 7)})`)
   // It has landed whatever the board says now; an issue left in review is his to approve again, which
   // finds nothing more to merge (unstick).
-  await toDone(c, issue, repo, drop).catch((err) => c.fail(`${issue.key} landed, but not everything after it worked: ${(err as Error).message}`))
+  // Where it landed, for its Done card (DEV-17906): main, and whether that was pushed; not a parent's branch.
+  const where = parent ? {} : { [LANDED]: r.base, ...(r.pushed ? { [LANDED_PUSHED]: "yes" } : {}) }
+  await toDone(c, issue, repo, drop, where).catch((err) => c.fail(`${issue.key} landed, but not everything after it worked: ${(err as Error).message}`))
   await landedHook(c, repo, r) // still in the repo's landing queue (DEV-14321)
 }
 

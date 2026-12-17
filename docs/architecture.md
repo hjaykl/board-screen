@@ -73,11 +73,13 @@ A thread's event lines (approval, verdict, landing, hand-off) for the screen, an
 ### GitHub
 
 - `src/github.ts`
+- `src/parked.ts`
 - `src/pr-feedback.ts`
 - `src/pr-fix.ts`
 - `src/pr-link.ts`
 - `src/pr-state.ts`
 - `src/runner/github.ts`
+- `src/runner/parked.ts`
 - `src/runner/pr-feedback.ts`
 - `src/runner/pr-fix.ts`
 - `src/runner/pr-links.ts`
@@ -89,7 +91,7 @@ Pull requests through the `gh` CLI (DEV-12611): list by branch, open a draft, re
 the required checks, read once a repo;
 the back-off from an SSO 403 (per org) or a rate limit (per host).
 Taken through `RunnerDeps.github`.
-The start check of `gh`'s login (below), opening a draft PR on approval (`src/runner/pr.ts`, DEV-12682), the PR poll (`src/runner/pr-poll.ts`, by the rule in `src/pr-state.ts`, DEV-12691), `a` marking a draft ready (`src/runner/pr-ready.ts`, `gh pr ready`, DEV-12700), teammates' feedback going to the worker for its view (`src/runner/pr-feedback.ts`, by the rule in `src/pr-feedback.ts`, DEV-12718: reads only), the PRs it links by their Linear key or branch (`src/runner/pr-links.ts`, by the rule in `src/pr-link.ts`, DEV-12726) and an open PR's failing checks, conflicts and pushes (`src/runner/pr-fix.ts`, by the rule in `src/pr-fix.ts`, DEV-12697) call it, and so does the screen's PRs tab (`src/ui/use-prs.ts`, DEV-12729: its own read of the open PRs while the tab is open, and `gc`'s re-run);
+The start check of `gh`'s login (below), opening a draft PR on approval (`src/runner/pr.ts`, DEV-12682), the PR poll (`src/runner/pr-poll.ts`, by the rule in `src/pr-state.ts`, DEV-12691), `a` marking a draft ready (`src/runner/pr-ready.ts`, `gh pr ready`, DEV-12700), teammates' feedback going to the worker for its view (`src/runner/pr-feedback.ts`, by the rule in `src/pr-feedback.ts`, DEV-12718: reads only), the PRs it links by their Linear key or branch (`src/runner/pr-links.ts`, by the rule in `src/pr-link.ts`, DEV-12726) an open PR's failing checks, conflicts and pushes (`src/runner/pr-fix.ts`, by the rule in `src/pr-fix.ts`, DEV-12697) and a parked issue's opening when Jacob asks (`src/runner/parked.ts`, by the rule in `src/parked.ts`, DEV-17906: `pr.open=manual` parks an approval instead of opening its PR) call it, and so does the screen's PRs tab (`src/ui/use-prs.ts`, DEV-12729: its own read of the open PRs while the tab is open, and `gc`'s re-run);
 the rest of the pull-request flow (DEV-12564) builds on it.
 
 ### Hooks

@@ -19,7 +19,7 @@ import type {
 
 const rows = [
   { id: "filter.choose", label: "j k", does: "choose a value", hint: "j/k choose", keys: { j: "filterDown", down: "filterDown", k: "filterUp", up: "filterUp" } },
-  { id: "filter.field", label: "h l", does: "team, project, repo, milestone, parent", hint: "h/l team, project, repo, milestone, parent", keys: { h: "filterLeft", left: "filterLeft", l: "filterRight", right: "filterRight", tab: "filterRight" } },
+  { id: "filter.field", label: "h l", does: "team, project, repo, milestone, parent, state (parked; in the row only while set or chosen)", hint: "h/l team, project, repo, milestone, parent", keys: { h: "filterLeft", left: "filterLeft", l: "filterRight", right: "filterRight", tab: "filterRight" } },
   { id: "filter.all", label: "x", does: "all", hint: "x all", keys: { x: "filterAll" } },
   { id: "filter.done", label: "enter", does: "done", hint: "enter done", keys: { return: "closeFilter", escape: "closeFilter", f: "closeFilter" } },
 ] as const satisfies readonly OverlayRow[]
@@ -41,7 +41,8 @@ export const filter: Overlay<"filter", typeof rows> = {
   draw: ({ filt, width }) => <FilterPicker field={filt.field} values={filt.values(filt.field)} at={filt.at} width={width} />,
 }
 
-/** The board view's one header row: team, project, repo, milestone and parent (each "all" unless set), and
+/** The board view's one header row: team, project, repo, milestone and parent (each "all" unless set), the
+ *  state only while it's set or f is on it (DEV-17906: parked, a rare look, so it takes no room), and
  *  the search with how many it found, in the other tab, and canceled (which the backlog lists while
  *  it searches, DEV-11178). `focus`: the field f is changing. The count is what the search
  *  is for, so it is made room for first (DEV-13974 review 1: a fourth field squeezed it to `1…` at 80
@@ -76,7 +77,8 @@ export function FilterRow(p: {
   const fits = (fields: readonly FilterField[], cap: number, search = want) => widthOf(fields, cap) + (search ? 2 + search : 0) <= p.width
   // Fields left at all go from the end until the row fits, with or without a search (DEV-17928: a
   // fifth field ran the row off the screen at 60 columns, the value P set out of sight).
-  let fields: readonly FilterField[] = FILTER_FIELDS
+  // The state (DEV-17906) is in the row only while it's set or f is on it.
+  let fields: readonly FilterField[] = FILTER_FIELDS.filter((f) => f !== "state" || p.filter.state || p.focus === f)
   for (let k = fields.length - 1; k >= 0 && !fits(fields, 24); k--) {
     const f = FILTER_FIELDS[k]!
     if (!p.filter[f] && p.focus !== f) fields = fields.filter((x) => x !== f)

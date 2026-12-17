@@ -11,7 +11,9 @@
 // (landing.ts, notLanded): a conflict, failing tests, uncommitted work or a leak in its commits to
 // the worker with his approval standing; the rest to Jacob. A description that names the board is
 // asked for again, at most RETRIES times. The runner never moves main in such a project: a sub-issue
-// still lands locally, on its parent's branch.
+// still lands locally, on its parent's branch. With `pr.open=manual` (DEV-17906, src/runner/parked.ts)
+// the approval parks it instead, once its commits pass the leak check, and Jacob's `P` later asks the
+// description and goes on from there.
 //
 // Restart safety: the description's turn is a label (pr.text), so its end opens the PR whenever it
 // comes; the opening runs under merge=running, so one cut off by a restart is Jacob's to approve
@@ -74,6 +76,10 @@ import {
   pushLeased,
   pushToPr,
 } from "./pr-fix"
+import {
+  park,
+  parks,
+} from "./parked"
 import { pollSoon } from "./pr-poll"
 import {
   notLanded,
@@ -90,6 +96,8 @@ import {
   LINEAR,
   MERGE,
   MERGE_AT,
+  PARKED,
+  PARKED_OPEN,
   PR,
   PR_AT,
   PR_BY,
@@ -230,6 +238,15 @@ export async function toPr(c: Ctx, { by, drop = [], issue, off = [], why }: ToPr
         off,
       })
     }
+    // pr.open=manual (DEV-17906): parked, its PR opened when Jacob says. No worker is needed for that.
+    if (parks(c, issue))
+      return await park(c, {
+        branch,
+        by,
+        issue,
+        off,
+        repo,
+      })
     if (!running) return await his(`**${approvedBy(by)}, but it can't go to a pull request yet**: its agent isn't running, and it writes the pull request's description. It's in your review: start its agent (A), then approve again.`)
     await askText(c, {
       branch,
@@ -340,6 +357,7 @@ async function askText(c: Ctx, { branch, by, drop, issue, repo, worker, ...o }: 
   // An earlier delivery's failure mark (DEV-13936) is old news once this turn opens, as in every
   // write that opens one: left, a late arrival of that message would redate this turn.
   const off = [
+    PARKED,
     PR_SENT,
     REVIEW_ASKED,
     REVIEW_DUE,
@@ -599,6 +617,7 @@ async function openIt(c: Ctx, id: string, repo: string, by: Approver) {
     [
       MERGE,
       MERGE_AT,
+      PARKED_OPEN,
       PR_BY,
       REVIEW_BY,
       REVIEW_DUE,

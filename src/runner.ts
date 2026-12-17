@@ -88,6 +88,10 @@ import {
   approve,
   unstick,
 } from "./runner/landing"
+import {
+  openParked,
+  parkedLook,
+} from "./runner/parked"
 import { unasked } from "./runner/pr"
 import { send } from "./runner/messages"
 import {
@@ -336,6 +340,7 @@ export class Runner {
     await this.step("end the suggestions made or no longer standing", () => keepSuggestions(this.c, now))
     await this.step("suggest what the counted rules find", () => countSuggestions(this.c, now))
     await this.step("catch up agents brought back", () => catchUp(this.c, now))
+    await this.step("open the pull requests of parked issues", () => parkedLook(this.c))
     await this.step("work through the queue", () => this.queue())
     await this.step("clear up after Done issues", () => clearLeftover(this.c, now))
     await this.step("export the log", () => exportLog(this.c, now))
@@ -389,6 +394,7 @@ export class Runner {
     if (req.kind === "review") return askedReview(this.c, issue, req.repo)
     if (req.kind === "approve") return approve(this.c, issue, req.repo, req.drop)
     if (req.kind === "prReady") return markReady(this.c, issue, req.id)
+    if (req.kind === "openPr") return openParked(this.c, issue)
     if (req.kind === "resurrect") return resurrect(this.c, issue, req.repo)
     const block = this.c.blockOf(issue)
     if (!block || !this.c.rows.has(block)) {

@@ -224,7 +224,14 @@ will merge without asking him again once the reviewer passes it. It shows only w
 
 In the grouped list (below 80 columns) the mark keeps to the cells after the title, so a long one
 never takes the key's or the title's room. A Done or canceled card has no mark from its agent
-(`◇ haiku`): a finished issue has nothing to say (DEV-10160).
+(`◇ haiku`): a finished issue has nothing to say (DEV-10160), except where its work went when it
+isn't shipped the usual way (DEV-17906): `◇ merged #14` (short `◇ #14`), its PR merged, or `● main (not
+pushed)` (short `● not pushed`), landed on main in a project that doesn't push, which is his to push.
+A parked issue ([review.md](review.md#parked-approved-its-pr-opened-later): approved with `pr.open=manual`,
+its PR not opened) is drawn in Done, at its top, above those, newest parked first: `⏸ parked · branch · 3d`
+(short `⏸ parked 3d`), where its work is and for how long. It isn't a Needs-you row; `P` opens its PR,
+and its thread's state line says `⏸ parked 3d: approved, nothing pushed · P opens its pull request`,
+its line of keys `P open PR · gd diff · i write · < > move · ? keys`.
 
 At 40 columns a Needs-you row keeps its title and gives up its state text (`your turn`, `review · ✓ pi
 approved`) first: the title says what the issue is.
@@ -467,10 +474,13 @@ fold into a count at the row's start (`+2 set · repo … · parent DEV-10…`),
   match the title, each somewhere. `enter` keeps it, `esc` drops it, and
   `esc` on the board drops a kept one before it goes back. From Home it searches all issues; from a
   thread, the board it was opened from. `[` `]` in a thread walk only what's shown.
-- `f` changes the row: `h/l` picks team, project, repo, milestone or parent, `j/k` walks its values
+- `f` changes the row: `h/l` picks team, project, repo, milestone, parent or state, `j/k` walks its values
   (applied as it moves), `x` sets it back to all, `enter` or `esc` done. The project is the view's
   own (setting it is the project's board); team, repo and milestone stay set across board views, so
   the row always says what's hidden.
+- The state (DEV-17906) has one value, `parked`: every parked issue, across projects when the project is
+  all. It is in the row only while it's set or `f` is on it, so it takes no room otherwise; last, after
+  the milestone.
 - The milestone values (DEV-13974) are the project's milestones in order, then those its issues name
   that it doesn't define (`typo ✕ unknown`), then "no milestone"; on all issues, every project's,
   each with its project's name. A milestone of another project than the one on screen counts as

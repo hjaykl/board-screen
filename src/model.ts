@@ -25,6 +25,8 @@ import {
   DONE_AT,
   KIND,
   KINDS,
+  LANDED,
+  LANDED_PUSHED,
   LEFTOVER,
   LEFTOVER_AT,
   LINEAR,
@@ -36,6 +38,8 @@ import {
   MILESTONE,
   ORDER,
   PARENT,
+  PARKED,
+  PARKED_OPEN,
   PR,
   PR_ASK,
   PR_ASK_AT,
@@ -96,6 +100,9 @@ export type Issue = {
   review: string | null // who has its review (label review): agent (a reviewer), you, pr (approved, with pull requests on: its PR has it; `team` read as pr), handoff: cleared to land, once its agent's turn ends
   reviewDue: string | null // its reviewer waits for one of its project's agents to finish, since when (label review.due, DEV-13287): only while In Review with review=agent
   merging: boolean // approved, and the runner is landing it (label merge)
+  parked: string | null // approved and parked, since when (label parked, pr.open=manual, DEV-17906): only while In Review with no review stage, so a label left behind by a move means nothing
+  parkedOpen: string | null // Jacob asked to open its parked PR, since when (label parked.open, DEV-17906): kept until the PR opens
+  landed: { into: string; pushed: boolean } | null // the main a landing fast-forwarded, and whether it pushed it (labels landed, landed.pushed, DEV-17906)
   pr: IssuePr | null // its pull request, with pull requests on
   prAsk: { number: number; linear: string | null; at: string } | null // asks him whether it's Done: the PR whose merge left none that close it open, while it wasn't its PR's (labels pr.ask, pr.ask.at, linear: DEV-12726)
   approved: string | null // when Jacob approved it, while that stands (labels approved, approved.at; src/approval.ts)
@@ -201,6 +208,9 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     review: l[REVIEW] ? (REVIEWS_OLD[l[REVIEW]] ?? l[REVIEW]) : null,
     reviewDue: (status === "review" && l[REVIEW] === "agent" && l[REVIEW_DUE]) || null,
     merging: !!l[MERGE],
+    parked: (status === "review" && !l[REVIEW] && l[PARKED]) || null,
+    parkedOpen: l[PARKED_OPEN] ?? null,
+    landed: l[LANDED] ? { into: l[LANDED], pushed: l[LANDED_PUSHED] === "yes" } : null,
     pr: prOf(l),
     prAsk: Number.parseInt(l[PR_ASK] ?? "", 10) > 0 ? { number: Number.parseInt(l[PR_ASK]!, 10), linear: l[LINEAR] ?? null, at: l[PR_ASK_AT] ?? m.createdAt } : null,
     approved: l[APPROVED] ? (l[APPROVED_AT] ?? m.createdAt) : null,
@@ -260,11 +270,12 @@ export function newest(known: Map<string, MessageView>, views: MessageView[]): b
 }
 
 /** Whether the issue waits on Jacob's own review: In Review, and nobody else has it (a reviewer
- *  agent, its pull request) nor is it landing (cleared to land, or merging). Any other review label, or
+ *  agent, its pull request) nor is it landing (cleared to land, or merging), nor parked (DEV-17906:
+ *  approved, its PR opened when he says). Any other review label, or
  *  none, is his, as Needs you shows it. The screen asks this of his message (a question, or changes)
  *  and the runner of a worker that starts on its own (back to In Progress); DEV-10480 made the
  *  runner's one, which named the values that are his instead, this one. */
-export const hisReview = (i: Issue) => i.status === "review" && i.review !== "agent" && (i.review !== "pr" || prDraft(i) || prFeedback(i)) && i.review !== "handoff" && !i.merging
+export const hisReview = (i: Issue) => i.status === "review" && !i.parked && i.review !== "agent" && (i.review !== "pr" || prDraft(i) || prFeedback(i)) && i.review !== "handoff" && !i.merging
 
 /** Whether its pull request is a draft, his until he marks it ready (DEV-12700): his review, where
  *  writing asks the worker, `x` asks for changes and `a` marks it ready. */
@@ -347,6 +358,9 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
     // A PR he didn't open merged and closes it (DEV-12726): whether that's Done is his, in any open column.
     else if (i.prAsk && i.status !== "done" && i.status !== "canceled") out.push({ issue: i, kind: "merged", since: i.prAsk.at, msg: prAskWhat(i.prAsk) })
     else if (i.status === "done" || i.status === "canceled" || i.status === "backlog" || i.merging) continue
+    // Parked (DEV-17906): approved, its PR opened when he says; the card's age is the only reminder.
+    // Its agent's answer to something he wrote still comes to him.
+    else if (i.parked && !i.waitingYou) continue
     else if (i.stuck) out.push({ issue: i, kind: "stuck", since: i.stuck.at })
     // Its pull request has it: his while it's a draft or closed unmerged (DEV-12691), else the team's.
     else if (i.status === "review" && i.review === "pr") {
@@ -357,7 +371,7 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
       if (what) out.push({ issue: i, kind: "pr", since: (prFeedback(i) ? i.pr?.feedback?.at : null) ?? i.pr?.at ?? i.waitingSince ?? i.createdAt, msg: what })
     }
     else if (i.status === "review" && i.review === "handoff") continue // lands once its agent's turn ends
-    else if (i.waitingYou) out.push({ issue: i, kind: i.status === "review" ? "review" : "reply", since: i.waitingSince ?? i.createdAt })
+    else if (i.waitingYou) out.push({ issue: i, kind: i.status === "review" && !i.parked ? "review" : "reply", since: i.waitingSince ?? i.createdAt })
     else if (i.status === "review" && i.review !== "agent") out.push({ issue: i, kind: "review", since: i.createdAt })
   }
   return out.sort((a, b) => a.since.localeCompare(b.since))
@@ -624,15 +638,19 @@ export type Filter = {
   project: string | null
   query: string
   repo: string | null
+  /** Where its work stands, across projects (DEV-17906): `parked` lists the parked issues only. */
+  state?: string | null
   team: string | null
 }
-export const FILTER_FIELDS = ["team", "project", "repo", "milestone", "parent"] as const
+export const FILTER_FIELDS = ["team", "project", "repo", "milestone", "parent", "state"] as const
 export type FilterField = (typeof FILTER_FIELDS)[number]
 
 /** A milestone as the filter names it: its project and slug, since a slug is only its project's. */
 export const milestoneKey = (project: string, slug: string) => `${project}/${slug}`
 /** The milestone filter's value for issues that serve none. */
 export const NO_MILESTONE = "none"
+/** The state filter's value for parked issues (DEV-17906). */
+export const PARKED_STATE = "parked"
 
 /** Whether an issue passes the filter. A sub-issue with no project, milestone or repo of its own
  *  takes its parent's (`parent`), as its Rex session does; with `byId`, the nearest of its parents'
@@ -649,6 +667,7 @@ export function passes(i: Issue, f: Filter, parent?: Issue | null, byId?: ById):
     if (f.milestone === NO_MILESTONE ? slug !== null : !project || !slug || milestoneKey(project, slug) !== f.milestone) return false
   }
   if (f.repo && (byId ? repoOf(i, byId) : (i.repo ?? parent?.repo ?? null)) !== f.repo) return false
+  if (f.state === PARKED_STATE && !i.parked) return false
   return matchesQuery(i, f.query)
 }
 
@@ -675,11 +694,12 @@ type FilterValuesOptions = {
  *  with a thread first, by name, then slugs only issues name); the repos in the config, then those
  *  only issues name; the parents (parentValues). Each with the name the row shows. A repo the config doesn't have (a typo like
  *  `repo=nope`) is still there to filter by, but marked `stray` and named so, since starts, reviews
- *  and landings refuse its issues (DEV-9967, DEV-11316). */
+ *  and landings refuse its issues (DEV-9967, DEV-11316). The state: parked (DEV-17906). */
 export function filterValues({ field, issues, milestones = [], project = null, projects, repos, teams }: FilterValuesOptions): { value: string; name: string; stray?: true }[] {
   if (field === "team") return teams.map((t) => ({ value: t.key, name: t.name }))
   if (field === "milestone") return milestoneValues(issues, projects, milestones, project)
   if (field === "parent") return parentValues(issues, project)
+  if (field === "state") return [{ value: PARKED_STATE, name: "parked" }]
   if (field === "project") {
     const named = [...projects].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.slug, name: p.name }))
     const known = new Set(named.map((p) => p.value))
@@ -747,8 +767,10 @@ export function subIssues(issues: Issue[]): Map<string, Issue[]> {
  *  landing) stays in its own column, so pressing C on an issue being worked on moves nothing and
  *  nothing it does hides in Todo or Done. A Done parent with open sub-issues goes where they put
  *  it (Todo when none has started), so it never hides open work in Done. Counted here, never
- *  written to the board. An issue with no sub-issues, or a canceled one, is in its own column. */
+ *  written to the board. An issue with no sub-issues, or a canceled one, is in its own column. A parked
+ *  one (DEV-17906) is in Done: approved and finished, though its task stays open until its PR merges. */
 export function columnOf(i: Issue, kids: Map<string, Issue[]>, seen = new Set<string>()): Status {
+  if (i.parked) return "done" // finished but not shipped (DEV-17906): shown in Done, its task still open
   const mine = kids.get(i.id)
   const own = i.status
   if (!mine?.length || own === "canceled" || own === "progress" || own === "review" || seen.has(i.id)) return own

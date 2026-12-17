@@ -101,6 +101,9 @@ export type Request =
       issue: string
       text: string
     }
+  // Jacob opens a parked issue's pull request (`P`, `issue pr`, DEV-17906): labelled parked.open, its
+  // agent brought back to write the description, then the opening goes on as an approval's does.
+  | { kind: "openPr"; issue: string; repo: string }
   // Jacob marks a draft pull request ready for review (`a` on one, DEV-12700): the runner runs
   // `gh pr ready` in the background (label pr.ready=<id> meanwhile), and its poll sees the move and
   // says it. `id` keys what it says if that fails.

@@ -20,6 +20,10 @@ import {
 import type { Note } from "./home"
 import type { Tab } from "./view"
 
+/** Done's order: parked issues first (DEV-17906: they still need Jacob's P), the latest parked on top,
+ *  then the rest newest first. */
+const doneOrder = (a: Issue, b: Issue) => (a.parked ? 0 : 1) - (b.parked ? 0 : 1) || (b.parked ?? "").localeCompare(a.parked ?? "") || Number(b.id) - Number(a.id)
+
 /** The board view's columns as they are drawn, from the issues the filter and the tab let through;
  *  the selected card, which h/j/k/l move; and the open folds, parents whose sub-issues show under
  *  them (zo/zc/za, zR all, zM none). Folded by default, so a parent is one card. `oneList`: one list
@@ -66,7 +70,7 @@ export function useBoard(p: {
   // view is a card of its own, in the column its own status (or a parent's sub-issues) puts it in.
   const shown = (i: Issue) => onView(i) && (flatMode || i.status === "canceled" || !ancestorIs(i, byId, onView))
   const columns = statuses.map((c) => {
-    const top = issues.filter((i) => column(i) === c.status && shown(i)).sort((a, b) => (c.status === "done" ? Number(b.id) - Number(a.id) : Number(a.id) - Number(b.id)))
+    const top = issues.filter((i) => column(i) === c.status && shown(i)).sort((a, b) => (c.status === "done" ? doneOrder(a, b) : Number(a.id) - Number(b.id)))
     const rows = flatMode ? top.map((issue) => ({ issue, depth: 0 })) : foldRows(top, kids, open)
     return { ...c, count: top.length, issues: rows.map((r) => r.issue), depth: new Map(rows.map((r) => [r.issue.id, r.depth])) }
   })

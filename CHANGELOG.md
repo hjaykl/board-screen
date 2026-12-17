@@ -11,6 +11,23 @@ up (`3/7 · 1 in review · 1 stuck`). Selecting any card of a tree marks the who
 and dims the rest. `P` follows one parent's work across the board (the filter row has a parent field
 too). Nested stays the default, and each board view keeps its own choice across restarts.
 
+**Approve now, open the PR later.** A project (or a repo's `settings`) with `pr.open=manual` parks an
+approved issue instead of opening its pull request: its branch is kept, committed, with its worktree,
+nothing is pushed, and its agent's tab closes. It waits at the top of Done (`⏸ parked · branch · 3d`),
+out of Needs you, and its Linear issue stays where it is, since Linear follows the PR. `P` on it (or
+`issue pr DEV-n …` for several) opens the PR: its agent comes back to write the description, then
+the branch is rebased onto the latest main, tested and checked for the board before the draft opens;
+a conflict goes to the agent first. `pr.open=auto`, the default, opens it at once as before. Done
+cards now say where their work went: `◇ merged #14`, or `● main (not pushed)` in a project that
+doesn't push. The filter has a `state` field whose `parked` lists every parked issue.
+
+**Updating:** nothing; add `"pr.open": "manual"` to a repo's `settings`, or `pr.open=manual` to a
+project's root, to use it.
+
+**Rolling back:** take `pr.open` out of any repo's `settings` first: an older version refuses a config
+with a key it doesn't know. Parked issues (label `parked`) then show as In Review, waiting for your
+review: approve each again to open its PR.
+
 ## v1.0.0: 2026-12-16
 
 The first version for work.

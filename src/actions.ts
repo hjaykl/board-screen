@@ -64,6 +64,7 @@ import {
   subIssues,
   type Team,
 } from "./model"
+import { cantOpen } from "./parked"
 import { enqueue } from "./requests"
 import { badFocus } from "./lead-thread"
 import {
@@ -139,6 +140,8 @@ import {
   MILESTONE,
   ORDER,
   PARENT,
+  PARKED,
+  PARKED_OPEN,
   PR,
   PR_ASK_LABELS,
   PR_BRANCH,
@@ -261,6 +264,7 @@ export class Actions {
     if (prFeedback(issue)) return this.noChanges(issue)
     if (prDraft(issue)) return this.markReady(issue)
     const no = (why: string) => (this.watcher.say(why), false)
+    if (issue.parked) return no(`${issue.key} is approved and parked: P opens its pull request`)
     if (issue.status !== "review") return no(`${issue.key} isn't in review`)
     if (issue.merging) return no(`${issue.key} is already being merged`)
     // An event, not a message (DEV-608): the thread shows it as `✓ you approved`. Keyed by the issue's
@@ -273,6 +277,25 @@ export class Actions {
     }
     enqueue({ kind: "approve", issue: issue.id, repo, ...(drop.length ? { drop } : {}) })
     return true
+  }
+
+  /** Jacob opens parked issues' pull requests (`P`, `issue pr`, DEV-17906): each one parked and not
+   *  being opened already is queued for the runner, which brings its agent back to write the
+   *  description, then rebases onto the latest main, tests and checks it before anything is pushed.
+   *  One that isn't parked is said and left. `repo` gives each issue's repo folder. How many were
+   *  queued. */
+  openPrs(issues: Issue[], repo: (i: Issue) => string): number {
+    let n = 0
+    for (const issue of issues) {
+      const why = cantOpen({ key: issue.key, parked: !!issue.parked, asked: !!issue.parkedOpen, merging: issue.merging })
+      if (why) {
+        this.watcher.say(why)
+        continue
+      }
+      enqueue({ kind: "openPr", issue: issue.id, repo: repo(issue) })
+      n++
+    }
+    return n
   }
 
   /** Jacob marks an issue's draft pull request ready for review (`a` on one, DEV-12700; the proposal's
@@ -991,7 +1014,9 @@ export class Actions {
     ]
     // Out of review, teammates' feedback waits for his go no more (DEV-12718): he has moved on from it.
     const feedback = status !== "review" && issue.pr?.feedback ? PR_FEEDBACK_LABELS : []
-    const unset = [...(status === "done" ? done : status === "todo" ? [START] : []), ...due, ...feedback]
+    // Out of review a parked issue isn't parked any more (DEV-17906): back to work, or Done by hand.
+    const parked = status !== "review" ? [PARKED, PARKED_OPEN].filter((k) => this.store.labelOf(issue.id, k) !== null) : []
+    const unset = [...(status === "done" ? done : status === "todo" ? [START] : []), ...due, ...feedback, ...parked]
     try {
       await this.store.label(issue.id, { [STATUS]: status }, [...unset, ...(this.approvalKept(issue) ? APPROVED_LABELS : [])])
     } catch (err) {

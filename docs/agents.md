@@ -862,6 +862,12 @@ then the runner completes its task and clears up.
 
 Todo with nothing open it waits on and no agent yet, in the order the runner starts them: the current milestone's first, then oldest first ([Start order](#start-order)). A parent with open sub-issues and nobody on it is left out: they are the work (DEV-14023).
 
+#### `issue pr`
+
+`issue pr DEV-n [DEV-m …]`
+
+`P` on a parked issue (`pr.open=manual`, DEV-17906), several at once: its agent comes back to write the description, then it's rebased onto the latest main, tested and checked before its draft opens ([Parked](review.md#parked-approved-its-pr-opened-later)). One that isn't parked is said and left.
+
 #### `issue reply`
 
 `issue reply DEV-n "text"|- [--changes]`

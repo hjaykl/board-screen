@@ -379,6 +379,20 @@ test("resurrect: queued for the runner when its tab closed, nothing when it runs
   expect(await closed.run("resurrect", ["DEV-13"])).toEqual({ code: 1, out: "DEV-13's agent has no conversation to resume: A re-assigns it" })
 })
 
+test("pr: parked issues' pull requests queued for the runner, several at once, as P does (DEV-17906); one that isn't parked is said", async () => {
+  const w = world()
+  w.store.relabel("13", { review: undefined, waiting: undefined, parked: "2026-12-16T09:00:00Z" })
+  w.store.relabel("10", { status: "review", parked: "2026-12-16T10:00:00Z" })
+  expect(await w.run("pr", ["DEV-13", "DEV-10", "DEV-12"])).toEqual({ code: 0, out: "opening the pull request of DEV-13 and DEV-10: its agent writes the description, then it's rebased onto the latest main, tested and checked first; DEV-12 isn't parked: only parked work waits for P to open its pull request" })
+  expect(w.queued()).toEqual([
+    { kind: "openPr", issue: "13", repo: "/nowhere" },
+    { kind: "openPr", issue: "10", repo: "/nowhere" },
+  ])
+  const none = world()
+  expect(await none.run("pr", ["DEV-12"])).toEqual({ code: 1, out: "DEV-12 isn't parked: only parked work waits for P to open its pull request" })
+  expect((await none.run("pr", [])).code).toBe(2)
+})
+
 test("keeper: the project's update asked of the runner, as u asks it (DEV-100); refused for a project that isn't there", async () => {
   const w = world()
   expect(await w.run("keeper", ["screen"])).toEqual({ code: 0, out: "asked the keeper for screen's update: it's posted in the project's thread" })

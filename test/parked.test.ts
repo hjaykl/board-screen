@@ -1,0 +1,371 @@
+// Parked work in the runner (DEV-17906): with pr.open=manual an approval parks the issue (nothing
+// pushed, no PR, its agent's tab closed, its worktree kept, its task open so Linear, which follows the
+// PR, doesn't move), and P opens it later: its agent comes back to write the description, then the
+// branch is rebased onto the latest main, tested and checked for the board before the draft opens. A
+// conflict goes to the agent first, and its fix's approval opens the PR rather than parking it again.
+// Real git with a real remote in a temporary folder, as test/pr.test.ts; the board, Rex and gh faked.
+import {
+  afterAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test"
+import { execFileSync } from "node:child_process"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import {
+  type GhRun,
+  GitHub,
+} from "../src/github"
+import { whereOf } from "../src/keeper"
+import {
+  columnOf,
+  hisReview,
+  needsYou,
+  passes,
+} from "../src/model"
+import {
+  cantOpen,
+  doneMark,
+  opensLater,
+  parkedMark,
+} from "../src/parked"
+import { Runner } from "../src/runner"
+import { ensure } from "../src/worktrees"
+import {
+  FakeStore,
+  GIT_TIMEOUT,
+  issue,
+  type Labels,
+  project,
+  task,
+} from "./fakes"
+
+const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" }
+for (const k of ["GIT_CONFIG_GLOBAL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const) process.env[k] = env[k]
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] }).trim()
+const commit = (cwd: string, file: string, text: string, message = file) => {
+  writeFileSync(join(cwd, file), text)
+  git(cwd, "add", ".")
+  git(cwd, "commit", "-qm", message)
+}
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), "board-screen-parked-")))
+afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+let n = 0
+let repo: string, root: string, wt: string, state: string, origin: string, other: string
+const BRANCH = "eng-482-add-a-retry"
+const URL = "git@github.com:acme/app.git"
+
+// origin has main; the branch adds `retry`; a teammate (`other`) pushes to main later, in each test.
+beforeEach(async () => {
+  const dir = join(tmp, String(n++))
+  repo = join(dir, "app")
+  root = join(dir, "wt")
+  state = join(dir, "state")
+  origin = join(dir, "origin.git")
+  other = join(dir, "other")
+  mkdirSync(repo, { recursive: true })
+  mkdirSync(state)
+  git(dir, "init", "-q", "--bare", "-b", "main", origin)
+  git(repo, "init", "-q", "-b", "main")
+  git(repo, "remote", "add", "origin", URL)
+  git(repo, "config", `url.${origin}.insteadOf`, URL)
+  commit(repo, "a", "1\n")
+  git(repo, "push", "-q", "origin", "main")
+  git(repo, "fetch", "-q", "origin")
+  wt = (await ensure(repo, BRANCH, null, root))!.path
+  commit(wt, "retry", "retry()\n", "Retry the fetch")
+  git(dir, "clone", "-q", origin, other)
+})
+
+/** The teammate merges to main while it's parked: `file` with `text`. */
+const mainMoves = (file = "b", text = "teammate's\n") => {
+  commit(other, file, text)
+  git(other, "push", "-q", "origin", "main")
+}
+
+type Pr = { headRefName: string; headRefOid: string; isDraft: boolean; number: number; state: string; title: string; url: string }
+
+/** A gh that keeps the PRs it opened, as GitHub does. */
+function fakeGh() {
+  const prs: Pr[] = []
+  const calls: { args: string[]; input?: string }[] = []
+  const run: GhRun = async (args, o = {}) => {
+    calls.push({ args, ...(o.input !== undefined ? { input: o.input } : {}) })
+    if (args[0] === "auth") return { code: 0, stdout: "Token scopes: 'repo'", stderr: "" }
+    if (args[0] === "pr" && args[1] === "list") return { code: 0, stdout: JSON.stringify(prs.filter((p) => p.headRefName === args[args.indexOf("--head") + 1])), stderr: "" }
+    if (args[0] === "pr" && args[1] === "create") {
+      const number = 14 + prs.length
+      const head = args[args.indexOf("--head") + 1]!
+      prs.push({ number, url: `https://github.com/acme/app/pull/${number}`, title: args[args.indexOf("--title") + 1]!, state: "OPEN", isDraft: true, headRefName: head, headRefOid: git(origin, "rev-parse", head) })
+      return { code: 0, stdout: `https://github.com/acme/app/pull/${number}\n`, stderr: "" }
+    }
+    if (args[0] === "api" && args[1] === "graphql" && args.some((a) => a.includes("pullRequests("))) return { code: 0, stdout: JSON.stringify({ data: { repository: { pullRequests: { pageInfo: { hasNextPage: false }, nodes: [] } } } }), stderr: "" }
+    return { code: 1, stdout: "", stderr: `unexpected gh ${args.join(" ")}` }
+  }
+  return { run, calls, prCalls: () => calls.filter((c) => c.args[0] === "pr"), creates: () => calls.filter((c) => c.args[1] === "create") }
+}
+
+const later = () => new Date(Date.now() + 1000).toISOString()
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 500 && !ok(); i++) await Bun.sleep(10)
+  expect(ok()).toBe(true)
+}
+
+/** DEV-9 in Jacob's review, its worker idle in block:w, in a project with pull requests on, opened by
+ *  hand (pr.open=manual), its project's tests `test` (none unless it says); a runner over it with a fake
+ *  gh and a fake Rex, whose resurrection opens block:back. */
+function board(o: { extra?: Labels; test?: string; store?: FakeStore; resume?: () => Promise<{ block_id: string; session_id: string }> } = {}) {
+  const store =
+    o.store ??
+    new FakeStore([
+      project("1", "p", { test: o.test ?? "none", prs: "on", "pr.open": "manual" }),
+      task("9", { project: "p", status: "review", review: "you", waiting: "you", agent: "claude", "rex.block": "block:w", branch: BRANCH, linear: "ENG-482", resume: JSON.stringify(["claude", "--resume", "conv-9"]), ...o.extra }, { text: "Add a retry" }),
+    ])
+  const gh = fakeGh()
+  const sent: string[] = []
+  const resumed: string[] = []
+  let rows: any[] = [{ block_id: "block:w", session_id: "s", state: "idle", agent: "claude" }]
+  let closed: string[] = []
+  const answers: Record<string, string> = {}
+  const runner = new Runner(store, { profiles: { claude: { agent: "claude" }, reviewer: { agent: "pi" } }, reviewer: "reviewer", repos: {}, cwd: repo }, state, root, {
+    listAgents: async () => rows,
+    answer: async (b) => answers[b] ?? "",
+    spawn: async () => ({ block_id: "block:rev", session_id: "s" }),
+    closeTab: async (b) => (closed.push(b), (rows = rows.filter((r) => r.block_id !== b)), true),
+    paneExists: async () => true,
+    deliver: async (_row, text) => void sent.push(text),
+    resume: async (r) => (resumed.push(r.cwd), o.resume ? await o.resume() : { block_id: "block:back", session_id: "s" }),
+    foreground: async () => null,
+    typeInto: async () => false,
+    focusBlock: async () => true,
+    github: new GitHub(gh.run),
+    waits: [],
+  })
+  const s = store
+  const pane = () => s.labels("9")["rex.block"]
+  return {
+    store: s,
+    sent,
+    runner,
+    gh,
+    resumed,
+    closed: () => closed,
+    get labels() {
+      return s.labels("9")
+    },
+    /** Rex lists the agent's pane now (one brought back). */
+    listed() {
+      rows = [{ block_id: pane()!, session_id: "s", state: "idle", agent: "claude" }]
+    },
+    /** Jacob's `a`. */
+    async approve() {
+      await runner.tick()
+      await runner.approve(s.issue("9"), repo)
+      await until(() => runner.idle())
+    },
+    /** Jacob's `P` (or `issue pr`), queued and taken by the runner, its agent brought back and listed. */
+    async openIt() {
+      await runner.handle({ kind: "openPr", issue: "9", repo })
+      await runner.started()
+      this.listed()
+      await runner.tick()
+      await until(() => runner.idle())
+    },
+    /** The file the worker was told to write its description to. */
+    file: () => sent.at(-1)!.match(/Write it to `([^`]+)`/)![1]!,
+    /** The worker writes its description and its turn ends; the opening settles. */
+    async writes(text: string) {
+      writeFileSync(this.file(), text)
+      rows = [{ block_id: pane()!, session_id: "s", state: "done", agent: "claude", since: later() }]
+      answers[pane()!] = "Written."
+      await runner.tick()
+      await until(() => runner.idle())
+      await runner.landed()
+      rows = [{ block_id: pane()!, session_id: "s", state: "idle", agent: "claude" }]
+    },
+  }
+}
+
+const TEXT = "Retries the fetch three times before giving up.\n\nTested: a unit test for the retry."
+
+test("approving under pr.open=manual parks it: nothing pushed, no PR, its tab closed, its worktree kept, its task open", async () => {
+  const b = board()
+  await b.approve()
+  expect(b.labels.parked).toBeDefined()
+  expect(b.labels.status).toBe("review")
+  for (const k of ["review", "review.by", "approved", "waiting", "rex.block", "pr", "pr.text", "turn.at", "merge"] as const) expect(b.labels[k]).toBeUndefined()
+  expect(b.closed()).toEqual(["block:w"])
+  expect(b.sent).toEqual([]) // nobody asked for a description
+  expect(b.gh.prCalls()).toEqual([])
+  expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+  expect(existsSync(wt)).toBe(true)
+  expect(git(wt, "log", "--format=%s", "-1")).toBe("Retry the fetch")
+  const event = b.store.posted.at(-1)!
+  expect(event.labels).toMatchObject({ author: "runner", kind: "parked" })
+  expect(event.text).toContain("**Approved, and parked**")
+  expect(event.text).toContain(`${BRANCH} is kept as it is`)
+  // Parked, not a Needs-you row, and its resume kept for P.
+  const issue = b.store.issue("9")
+  expect(issue.parked).toBe(b.labels.parked!)
+  expect(needsYou([issue])).toEqual([])
+  expect(b.labels.resume).toBeDefined()
+  // Linear follows the merge, not the board: the task stays open (Done would complete it) and the
+  // runner's looks leave it where it is.
+  await b.runner.tick()
+  await until(() => b.runner.idle())
+  expect(b.store.completed).toEqual([])
+  expect(b.labels["done.at"]).toBeUndefined()
+  expect(b.store.issue("9").status).toBe("review")
+  expect(b.labels.linear).toBe("ENG-482")
+}, GIT_TIMEOUT)
+
+test("P brings its agent back for the description, then rebases onto the latest main, tests, checks and opens the draft", async () => {
+  // The tests pass only with the teammate's commit under the branch: they run after the rebase.
+  const b = board({ test: "test -f b && test -f retry" })
+  await b.approve()
+  mainMoves()
+  await b.openIt()
+  expect(b.resumed).toHaveLength(1) // its conversation, in its worktree
+  expect(b.labels["parked.open"]).toBeDefined()
+  expect(b.labels.parked).toBeUndefined() // the opening has started: no longer parked
+  expect(b.labels).toMatchObject({ review: "pr", "rex.block": "block:back", approved: "jacob" })
+  expect(b.sent.at(-1)).toContain("write the pull request's description")
+  expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+  await b.writes(TEXT)
+  const head = git(wt, "rev-parse", "HEAD")
+  expect(git(origin, "rev-parse", BRANCH)).toBe(head)
+  expect(git(wt, "log", "--format=%s", "-3").split("\n")).toEqual(["Retry the fetch", "b", "a"])
+  expect(b.gh.creates()).toHaveLength(1)
+  expect(b.gh.creates()[0]!.args).toContain("--draft")
+  expect(b.labels).toMatchObject({ status: "review", review: "pr", pr: "14", "pr.state": "draft" })
+  expect(b.labels["parked.open"]).toBeUndefined()
+  const texts = b.store.posted.map((p) => p.text)
+  expect(texts.some((t) => t.startsWith("**Opening its pull request**: claude comes back to write the description"))).toBe(true)
+}, GIT_TIMEOUT)
+
+test("P's leak check stops a later commit that names the board before anything is pushed: it's the agent's", async () => {
+  const b = board()
+  await b.approve()
+  commit(wt, "c", "// DEV-31\n", "A small change while parked")
+  await b.openIt()
+  expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+  expect(b.gh.prCalls()).toEqual([])
+  expect(b.sent.at(-1)).toContain("it names the board: DEV-31")
+  expect(b.labels.status).toBe("progress")
+  expect(b.labels.parked).toBeUndefined()
+  expect(b.labels["parked.open"]).toBeDefined() // the fix's approval opens it
+}, GIT_TIMEOUT)
+
+test("a conflict on P goes to the agent before any PR opens; the fix's approval opens it rather than parking again", async () => {
+  const b = board()
+  await b.approve()
+  mainMoves("retry", "the teammate's own retry\n") // the same file: the rebase conflicts
+  await b.openIt()
+  await b.writes(TEXT)
+  expect(b.gh.creates()).toHaveLength(0)
+  expect(git(origin, "branch", "--list", BRANCH)).toBe("")
+  expect(b.labels).toMatchObject({ status: "progress", approved: "jacob" })
+  expect(b.sent.at(-1)).toContain("conflict")
+  expect(b.labels["parked.open"]).toBeDefined()
+  // The agent rebases and resolves it; Jacob approves its hand-off.
+  git(wt, "fetch", "-q", "origin")
+  git(wt, "reset", "-q", "--hard", "origin/main")
+  commit(wt, "retry", "retry() three times\n", "Retry the fetch, after the teammate's")
+  b.store.relabel("9", { status: "review", review: "you", waiting: "you", "turn.at": undefined })
+  await b.approve()
+  expect(b.labels.parked).toBeUndefined()
+  expect(b.labels.review).toBe("pr")
+  await b.writes(TEXT)
+  expect(b.gh.creates()).toHaveLength(1)
+  expect(git(origin, "rev-parse", BRANCH)).toBe(git(wt, "rev-parse", "HEAD"))
+  expect(b.labels).toMatchObject({ pr: "14", "pr.state": "draft" })
+  expect(b.labels["parked.open"]).toBeUndefined()
+}, GIT_TIMEOUT)
+
+test("uncommitted work at the approval isn't parked: it's the agent's, as an opening's would be", async () => {
+  const b = board()
+  writeFileSync(join(wt, "half"), "not committed\n")
+  await b.approve()
+  expect(b.labels.parked).toBeUndefined()
+  expect(b.labels.status).toBe("progress")
+  expect(b.sent.at(-1)).toContain("uncommitted changes")
+  expect(b.closed()).toEqual([])
+}, GIT_TIMEOUT)
+
+test("a parked agent's tab a stop left open is closed on the next look", async () => {
+  const b = board({ extra: { parked: "2026-12-14T10:00:00Z" } })
+  b.store.relabel("9", { review: undefined, waiting: undefined })
+  await b.runner.tick()
+  await until(() => b.runner.idle())
+  expect(b.closed()).toEqual(["block:w"])
+  expect(b.labels["rex.block"]).toBeUndefined()
+  expect(b.labels.parked).toBe("2026-12-14T10:00:00Z")
+}, GIT_TIMEOUT)
+
+test("an agent that can't come back gives P up, saying so: still parked, P tries again", async () => {
+  const b = board({ resume: async () => Promise.reject(new Error("Rex is down")) })
+  await b.approve()
+  await b.runner.handle({ kind: "openPr", issue: "9", repo })
+  await b.runner.started()
+  await b.runner.tick()
+  await until(() => b.runner.idle())
+  expect(b.labels["parked.open"]).toBeUndefined()
+  expect(b.labels.parked).toBeDefined()
+  expect(b.store.posted.at(-1)!.text).toContain("**Its pull request isn't opened**: claude didn't come back")
+  expect(b.gh.prCalls()).toEqual([])
+  // P again tries again: its agent is brought back afresh.
+  await b.runner.handle({ kind: "openPr", issue: "9", repo })
+  await b.runner.started()
+  expect(b.resumed).toHaveLength(2)
+}, GIT_TIMEOUT)
+
+test("P on an issue that isn't parked, or whose PR is being opened already, is refused", async () => {
+  const b = board()
+  await expect(b.runner.handle({ kind: "openPr", issue: "9", repo })).rejects.toThrow("DEV-9 isn't parked")
+  await b.approve()
+  await b.runner.handle({ kind: "openPr", issue: "9", repo })
+  await expect(b.runner.handle({ kind: "openPr", issue: "9", repo })).rejects.toThrow("DEV-9's pull request is already being opened")
+  await b.runner.started()
+}, GIT_TIMEOUT)
+
+test("the rules and words: manual only when it says, the marks of parked and done work, what P refuses", () => {
+  expect(opensLater("manual")).toBe(true)
+  expect(opensLater(" Manual ")).toBe(true)
+  for (const v of [null, "auto", "", "manaul"]) expect(opensLater(v)).toBe(false)
+  const now = Date.parse("2026-12-17T12:00:00Z")
+  expect(parkedMark("2026-12-14T12:00:00Z", now)).toEqual({ s: "⏸ parked · branch · 3d", short: "⏸ parked 3d", his: false })
+  expect(doneMark({ merged: 14, landed: null, pushed: false })).toEqual({ s: "◇ merged #14", short: "◇ #14", his: false })
+  expect(doneMark({ merged: null, landed: "main", pushed: false })).toEqual({ s: "● main (not pushed)", short: "● not pushed", his: true })
+  expect(doneMark({ merged: null, landed: "main", pushed: true })).toBeNull()
+  expect(doneMark({ merged: null, landed: null, pushed: false })).toBeNull()
+  expect(cantOpen({ key: "DEV-9", parked: false, asked: false, merging: false })).toContain("isn't parked")
+  expect(cantOpen({ key: "DEV-9", parked: true, asked: true, merging: false })).toContain("already being opened")
+  expect(cantOpen({ key: "DEV-9", parked: true, asked: false, merging: false })).toBeNull()
+})
+
+test("a parked issue is in Done though In Review, not his review, and the state filter finds it; a label a move left means nothing", () => {
+  const parked = issue("9", { status: "review", review: null, parked: "2026-12-16T09:00:00Z" })
+  const other = issue("10", { status: "review", review: "you" })
+  expect(columnOf(parked, new Map())).toBe("done")
+  expect(hisReview(parked)).toBe(false)
+  expect(whereOf(parked)).toStartWith("Parked")
+  const f = { team: null, project: null, repo: null, query: "", state: "parked" }
+  expect(passes(parked, f)).toBe(true)
+  expect(passes(other, f)).toBe(false)
+  // Read from its labels: only In Review with no review stage.
+  const moved = new FakeStore([task("11", { status: "progress", parked: "2026-12-16T09:00:00Z" }), task("12", { status: "review", review: "pr", parked: "2026-12-16T09:00:00Z" })])
+  expect(moved.issue("11").parked).toBeNull()
+  expect(moved.issue("12").parked).toBeNull()
+  // Its agent's answer to something Jacob wrote still reaches him, as a reply.
+  expect(needsYou([parked])).toEqual([])
+  expect(needsYou([{ ...parked, waitingYou: true, waitingSince: "2026-12-16T10:00:00Z" }]).map((n) => n.kind)).toEqual(["reply"])
+})

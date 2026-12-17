@@ -26,9 +26,10 @@ export type MapName = "always" | "anywhere" | "home" | "boardview" | "board" | "
 
 /** A thread's line of hints, by what the issue is at (DEV-10160): every key of a thread was ~200
  *  characters, cut at every width, and the keys a review needs fell off the end. `review`: in Jacob's
- *  review; `pr`: its pull request is a draft, his to mark ready (DEV-12700); `working`: an agent has it; `planning`: Backlog or Todo with no agent; `done`; `relation`:
+ *  review; `pr`: its pull request is a draft, his to mark ready (DEV-12700); `parked`: approved, its pull
+ *  request opened when he says (DEV-17906); `working`: an agent has it; `planning`: Backlog or Todo with no agent; `done`; `relation`:
  *  r has highlighted a relation line; `other`: anything else. */
-export type ThreadAt = "review" | "pr" | "feedback" | "working" | "planning" | "done" | "relation" | "other"
+export type ThreadAt = "review" | "pr" | "feedback" | "parked" | "working" | "planning" | "done" | "relation" | "other"
 
 /** A bottom line of hints: one per view, and one per mode. */
 export type Line = "home" | "home.next" | "home.todo" | "board" | "backlog" | "prs" | `thread.${ThreadAt}` | "lead" | "lead.insert" | "changes" | Exclude<Mode, "normal" | "stopped">
@@ -120,7 +121,7 @@ export const KEYS = [
       { label: "gg G", does: "first, last card of the column", keys: { gg: "boardFirst", G: "boardLast" } },
       { id: "board.open", label: "enter", does: "open the thread", hint: "enter open", keys: { return: "boardOpen" } },
       { id: "tabs", label: "[ ]", does: "switch tabs: Board, Backlog, PRs (with pull requests on)", hint: "[ ] tabs", keys: { "[": "tabBack", "]": "tabOn" } },
-      { id: "filter", label: "f", does: "filter by team, project, repo, milestone, parent", hint: "f filter", keys: { f: "filter" } },
+      { id: "filter", label: "f", does: "filter by team, project, repo, milestone, parent, state (parked: approved work whose PR is opened later)", hint: "f filter", keys: { f: "filter" } },
       { id: "split", label: "s", does: "the stacked split: board above, thread below", on: "boardview", hint: ({ split }) => (split ? "s zoom" : "s split"), keys: { s: "split" } },
       { id: "panes", label: "tab", does: "switch between the split's panes", on: "boardview", hint: ({ split }) => (split ? "tab thread" : null), keys: { tab: "panes" } },
       { id: "board.new", label: "c", does: "new issue (in the Backlog tab, a backlog issue)", hint: ({ split }) => (split ? null : "c new"), keys: { c: "newIssue" } },
@@ -172,6 +173,7 @@ export const KEYS = [
         hint: ({ line }) => (line === "thread.pr" ? "a ready for review" : line === "thread.feedback" ? "a no changes" : "a approve"),
         keys: { a: "approve" },
       },
+      { id: "openPr", label: "P", does: "open a parked issue's pull request: its agent writes the description, then it's rebased onto the latest main, tested and checked first (pr.open=manual)", hint: "P open PR", keys: { P: "openPr" } },
       { id: "diff", label: "gd", does: "its diff in Hunk", hint: "gd diff", keys: { gd: "diff" } },
       { id: "tab", label: "gt", does: "its agent's tab", hint: "gt agent's tab", keys: { gt: "agentTab" } },
     ],
@@ -362,6 +364,8 @@ const LINES: Record<Line, Hints> = {
   "thread.pr": ["approve", "link", "diff", "write", "help"],
   // Teammates' feedback with its worker's view, waiting for his go (DEV-12718): x sends it, a is none.
   "thread.feedback": ["changes", "approve", "write", "link", "help"],
+  // Approved and parked (DEV-17906): P opens its pull request; writing reaches its agent (it comes back).
+  "thread.parked": ["openPr", "diff", "write", "move", "help"],
   "thread.working": ["write", "tab", "diff", "review", "step", "help"],
   "thread.planning": ["assign", "write", "blockers", "sub", "move", "help"],
   "thread.done": ["write", "copy", "scroll", "step", "help"],

@@ -7,6 +7,7 @@
 
 import {
   APPROVAL,
+  PR_OPEN,
   PR_UPDATE,
   PRS,
   PRS_OLD,
@@ -23,6 +24,7 @@ import {
  *  default) and `branch` (a project's own branch). */
 export const REPO_SETTINGS: readonly string[] = [
   APPROVAL,
+  PR_OPEN,
   PR_UPDATE,
   PRS,
   PUSH,

@@ -51,6 +51,11 @@ export const FOLLOWS = "follows" as const
 export const FOLLOWS_REQ = "follows.req" as const
 /** Filed by an agent (`issue new`): the key of the issue it was filed from. */
 export const FROM = "from" as const
+/** Where it landed, as a fact for its Done card (DEV-17906): the main branch a landing fast-forwarded
+ *  (LANDED; not a parent's branch), and `yes` when that landing pushed it to origin (LANDED_PUSHED).
+ *  Issues landed before these have neither. */
+export const LANDED = "landed" as const
+export const LANDED_PUSHED = "landed.pushed" as const
 /** A Done or canceled issue isn't cleared up, and why (src/leftover.ts). */
 export const LEFTOVER = "leftover" as const
 export const LEFTOVER_AT = "leftover.at" as const
@@ -108,6 +113,14 @@ export const MERGE_TURN = "merge.turn" as const
 export const MILESTONE = "milestone" as const
 /** Its parent issue: a sub-issue takes its parent's project, repo and Rex session. */
 export const PARENT = "parent" as const
+/** Approved and parked, since when (DEV-17906, src/parked.ts): with `pr.open=manual` its approval
+ *  keeps its branch (committed, its worktree kept, nothing pushed) and opens no pull request until
+ *  Jacob asks (`P`, `issue pr`). A fact, not a status: the issue stays In Review with no review stage,
+ *  and the screen shows it at the top of Done. PARKED_OPEN: when he asked to open its PR, kept through
+ *  any fix the opening needs until the PR is open, so the next approval opens it rather than parking
+ *  again. */
+export const PARKED = "parked" as const
+export const PARKED_OPEN = "parked.open" as const
 /** Its pull requests (DEV-12682), with pull requests on: the numbers of those that close it (`14` or
  *  `14,21`: the runner's own first, then any linked by their Linear key or branch, DEV-12726), the
  *  commit the runner last pushed to its own (PR_HEAD: the lease for its next push), and its own's state
@@ -293,6 +306,9 @@ export const KEEPER_POSTED = "keeper.posted" as const
 /** `project` on a project's root (KINDS.project), `todo` on a to-do's; on a reply, what kind of event
  *  it is (KINDS). */
 export const KIND = "kind" as const
+/** When an approval opens its pull request (DEV-17906): `auto` (the default) at once, `manual` only when
+ *  Jacob asks (`P`, `issue pr`): approving parks it (PARKED). */
+export const PR_OPEN = "pr.open" as const
 /** How an open pull request's branch is brought up to date when it conflicts with its base, or is
  *  behind one that must be up to date (DEV-12697): `rebase` (the default) or `merge`. */
 export const PR_UPDATE = "pr.update" as const
@@ -454,6 +470,7 @@ export const KINDS = {
   milestone: "milestone", // a goal inside a project: a reply in its thread (DEV-13974)
   morning: "morning", // the lead's morning brief, an answer in its thread (author=lead, DEV-145)
   needLanded: "need-landed", // what an issue waited on landed, and its agent was told (DEV-14988)
+  parked: "parked", // approved and parked, its PR not opened (pr.open=manual, DEV-17906)
   pr: "pr", // something about its pull request: opened (DEV-12682)
   project: "project",
   rebaseCheck: "rebase-check", // which review a hand-off after a rebase gets (DEV-14231)
@@ -599,6 +616,7 @@ export const PR_FEEDBACK_LABELS = [
 ] as const
 /** A pull request's opening while the worker writes its description (src/runner/pr.ts). */
 export const PR_OPENING = [
+  PARKED,
   PR_SENT,
   PR_TEXT,
   PR_TRIES,

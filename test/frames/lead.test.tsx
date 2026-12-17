@@ -20,6 +20,7 @@ import {
   filled,
   frame,
   HOUR,
+  typed,
 } from "./screen"
 
 const DAY = 24 * HOUR
@@ -73,6 +74,7 @@ async function lead(made = withLead(), o: { width?: number; height?: number; edi
           s.mockInput.pressEscape()
           await new Promise((r) => setTimeout(r, 50))
         } else if (k === "return") s.mockInput.pressEnter()
+        else if (k === "tab") s.mockInput.pressTab()
         else s.mockInput.pressKey(k)
       })
       await s.renderOnce()
@@ -224,6 +226,15 @@ test("L from Home, a board, a thread and the split, and esc back to where he was
   await back(["b"], /^ All issues/)
   await back(["return"], /^ DEV-3 {2}Message field/)
   await back(["b", "s"], /tab thread · s zoom/)
+  // The split with the thread's pane focused: one esc gives it back as it was, the keys on the thread
+  // (review 1), and q does the same.
+  for (const leave of ["escape", "q"]) {
+    const l = await lead(withLead(), { width: 100, height: 30 })
+    const before = await l.press("b", "s", "tab")
+    expect(await l.press("L")).toMatch(/^ Lead /)
+    expect(await l.press(leave)).toBe(before)
+    l.end()
+  }
   // L in the lead's view stays there: esc still goes back once.
   const l = await lead()
   await l.press("b", "L", "L")
@@ -253,4 +264,22 @@ test("e writes the focus note in $EDITOR and sets it as `issue focus` does; refu
   expect(await over.press("e")).toContain("your focus note is set")
   expect(over.edited).toEqual(["board screen this week; lab only if something breaks", long])
   over.end()
+})
+
+test("L over a thread keeps what its field holds: back in it after esc, zoomed or in the split (review 1)", async () => {
+  const zoomed = await typed(80, 24, ["return", "i", { type: "half a message" }, "escape", "L", "escape"], withLead())
+  console.log(zoomed)
+  expect(zoomed).toMatch(/^ DEV-3 {2}Message field/)
+  expect(zoomed).toContain("half a message")
+  const split = await typed(100, 30, ["b", "s", "tab", "i", { type: "half a message" }, "escape", "L", "escape"], withLead())
+  expect(split).toContain("half a message")
+  // Left for somewhere else, the draft goes, as leaving a thread with esc drops it.
+  expect(await typed(80, 24, ["return", "i", { type: "half a message" }, "escape", "L", "g", "h", "return"], withLead())).not.toContain("half a message")
+})
+
+test("L starts a fresh look: an answer focused last time isn't, so y copies the newest", async () => {
+  const l = await lead(withLead({ answers: ANSWERS }), { width: 120 })
+  await l.press("L", "{", "{", "q", "L", "y")
+  expect(l.copied).toEqual([ANSWERS[2]![1]])
+  l.end()
 })

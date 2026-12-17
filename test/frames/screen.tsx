@@ -112,6 +112,7 @@ export async function typed(width: number, height: number, steps: (string | { ty
       if (typeof k !== "string") await s.mockInput.typeText(k.type)
       else if (k === "return") s.mockInput.pressEnter()
       else if (k === "settle") await new Promise((r) => setTimeout(r, 30)) // the board answers in the background
+      else if (k === "tab") s.mockInput.pressTab() // as frame's: pressKey types "tab" as its letters
       else if (k === "escape") {
         s.mockInput.pressEscape()
         await new Promise((r) => setTimeout(r, 50))

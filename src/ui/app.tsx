@@ -408,6 +408,15 @@ export function App({
   // What scrolls, and whose messages { } y gx go through: the lead's view's, else the thread's.
   const scrolled = onLead ? lead.scroll : scroll
   const shown = onLead ? lead : focus
+  // What the thread's field held when L opened the lead's view, which replaces the thread: back in it
+  // when that thread is on screen again (DEV-16997, review 1).
+  const held = useRef<{ id: string; text: string } | null>(null)
+  useEffect(() => {
+    const h = held.current
+    if (!h || onLead) return
+    held.current = null
+    if (threadIssue?.id === h.id && field.current && !field.current.plainText) field.current.setText(h.text)
+  }, [view])
   // A Done issue's answer on screen, its thread open (in the split, focused: passing over a card isn't
   // reading it) and read from the board: seen (DEV-10120). One that comes while the thread is already
   // open is seen at the next key, so a screen left open with nobody at it doesn't take it for read.
@@ -455,7 +464,8 @@ export function App({
   const go = (v: View) => setStack((s) => [...s, v])
   const back = () => {
     if (mode !== "normal") return setMode("normal")
-    if (split && focusThread) return setFocusThread(false)
+    // Only while the split is on screen: over it, the lead's view goes back to it as he left it (DEV-16997).
+    if (split && focusThread && view.kind === "board") return setFocusThread(false)
     if (stack.length > 1) setStack((s) => s.slice(0, -1))
   }
   const quit = () => {
@@ -870,7 +880,14 @@ export function App({
     allIssues: () => setStack((s) => [...s.filter((v) => v.kind === "home"), { kind: "board", project: null, tab: "board" }]),
     home: () => setStack([{ kind: "home" }]),
     // L: the lead's view, over wherever he is, so esc goes back there (DEV-16997).
-    lead: () => void (!onLead && go({ kind: "lead" })),
+    // A thread's draft is held while the lead's view is over it, and put back after (review 1).
+    lead: () => {
+      if (onLead) return
+      const text = field.current?.plainText ?? ""
+      held.current = threadIssue && text ? { id: threadIssue.id, text } : null
+      lead.dropMessage() // a fresh look: y copies the newest answer
+      go({ kind: "lead" })
+    },
     search: startSearch,
     help: () => setMode("help"),
     // esc lets go of the innermost thing first: a selection, a relation line, the search, a message.

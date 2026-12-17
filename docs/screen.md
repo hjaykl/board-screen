@@ -253,7 +253,8 @@ what it said; a failure (`✕ …`) stays until the next key, and one too long f
 
 `L`, from anywhere, opens the lead's view (DEV-16997, step 8 of [the plan](proposals/lead.md); `src/ui/lead.tsx`):
 where Jacob reads what the lead says is next ([The lead](agents.md#the-lead)). `esc` goes back to where he
-was, Home, a board, a thread or the split as he left it.
+was, Home, a board, a thread or the split as he left it: the pane that had the keys has them again, and
+what a thread's field held is back in it. Each `L` starts with no answer focused, so `y` copies the newest.
 
 - **At the top, his focus note** and how old it is (`3d · e`), the age in his colour once it is over a week
   old. A long one keeps its line breaks and a few lines, the last cut. With none: `No focus note yet · e

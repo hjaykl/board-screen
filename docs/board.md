@@ -271,8 +271,8 @@ with a reply `kind=pr`, `event=feedback`, `pr`, `url`, `what` (the event's line)
 
 With `pr.open=manual` (DEV-17906): `parked=<when>` from his approval until its PR's opening starts, a fact rather than a status: the issue stays In Review with no `review` label, its task open, so nothing that needs it starts and Linear (which follows the PR) doesn't move; the screen draws it at the top of Done.
 The approval is a reply `author=runner`, `kind=parked`, keyed `parked:<issue>:<when>`.
-`parked.head=<sha>`, the commit its branch was at when approved (a branch that has moved since goes back to his review at `P`, not to a PR), and `parked.block`, the tab parking closes (a stop before the close is finished by the next look, and only that tab), both gone when the opening starts.
-`parked.open=<when>` once he asks to open its PR (`P`, `issue pr`): kept through any fix the opening sends to the worker, so the next approval opens the PR rather than parking it again; gone when the PR opens ([review.md](review.md#parked-approved-its-pr-opened-later)).
+`parked.head=<sha>`, the commit its branch was at when approved (a branch that has moved since goes back to his review at `O`, not to a PR), and `parked.block`, the tab parking closes (a stop before the close is finished by the next look, and only that tab), both gone when the opening starts.
+`parked.open=<when>` once he asks to open its PR (`O`, `issue pr`): kept through any fix the opening sends to the worker, so the next approval opens the PR rather than parking it again; gone when the PR opens ([review.md](review.md#parked-approved-its-pr-opened-later)).
 
 ### Where it landed
 
@@ -466,7 +466,7 @@ Pull requests: `on` (anything but `off`/`false`) sends approved work to a draft 
 
 ### `pr.open`
 
-When approving opens the pull request, with pull requests on (DEV-17906): `auto` (the default) at once, as above; `manual` parks it: its branch is kept, committed, with its worktree, nothing is pushed and no PR opens, its agent's tab closes, and it waits at the top of Done (`⏸ parked · branch · 3d`) until Jacob opens it (`P`, `issue pr`) ([Parked: approved, its PR opened later](review.md#parked-approved-its-pr-opened-later)).
+When approving opens the pull request, with pull requests on (DEV-17906): `auto` (the default) at once, as above; `manual` parks it: its branch is kept, committed, with its worktree, nothing is pushed and no PR opens, its agent's tab closes, and it waits at the top of Done (`⏸ parked · branch · 3d`) until Jacob opens it (`O`, `issue pr`) ([Parked: approved, its PR opened later](review.md#parked-approved-its-pr-opened-later)).
 
 ### `pr.update`
 

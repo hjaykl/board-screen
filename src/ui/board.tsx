@@ -185,7 +185,7 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   if (i.stuck && i.status !== "done" && i.status !== "canceled") return { ...stuckMark(i.stuck, { turnAt: i.turnAt }), c: i.stuck.kind === "gone" ? t.bad : t.you, live: true }
   if (i.status === "done" && i.leftover && !i.turnAt && !i.waitingYou) return { s: "⚠ not cleared up", short: "⚠ cleanup", c: t.you, live: true }
   if (i.waitingYou) return { s: "● you", c: t.you, live: true }
-  // Approved and parked (DEV-17906): where its work is and for how long; P opens its PR.
+  // Approved and parked (DEV-17906): where its work is and for how long; O opens its PR.
   if (i.parked) return { ...parkedMark(i.parked), c: t.text }
   // Its pull request has it (prs on, DEV-12608): prMark says whose move it is.
   if (i.status === "review" && i.review === "pr") return prMark(i.pr)

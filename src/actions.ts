@@ -266,7 +266,7 @@ export class Actions {
     if (prFeedback(issue)) return this.noChanges(issue)
     if (prDraft(issue)) return this.markReady(issue)
     const no = (why: string) => (this.watcher.say(why), false)
-    if (issue.parked) return no(`${issue.key} is approved and parked: P opens its pull request`)
+    if (issue.parked) return no(`${issue.key} is approved and parked: O opens its pull request`)
     if (issue.status !== "review") return no(`${issue.key} isn't in review`)
     if (issue.merging) return no(`${issue.key} is already being merged`)
     // An event, not a message (DEV-608): the thread shows it as `✓ you approved`. Keyed by the issue's
@@ -281,7 +281,7 @@ export class Actions {
     return true
   }
 
-  /** Jacob opens parked issues' pull requests (`P`, `issue pr`, DEV-17906): each one parked and not
+  /** Jacob opens parked issues' pull requests (`O`, `issue pr`, DEV-17906): each one parked and not
    *  being opened already is queued for the runner, which brings its agent back to write the
    *  description, then rebases onto the latest main, tests and checks it before anything is pushed.
    *  One that isn't parked is said and left. `repo` gives each issue's repo folder. How many were

@@ -626,8 +626,8 @@ export function App({
     if (prFeedback(i)) return void actions.noChanges(i).then((ok) => ok && setNote({ text: `no changes for ${i.key}: PR #${i.pr!.number} is the team's again` }))
     // A draft pull request: a marks it ready for review (DEV-12700), nothing to land or ask.
     if (prDraft(i)) return void (actions.markReady(i) && setNote({ text: `marking ${i.key}'s PR #${i.pr!.number} ready for review` }))
-    // Parked (DEV-17906): approved already; P opens its pull request.
-    if (i.parked) return setNote({ text: `${i.key} is approved and parked: P opens its pull request`, bad: true })
+    // Parked (DEV-17906): approved already; O opens its pull request.
+    if (i.parked) return setNote({ text: `${i.key} is approved and parked: O opens its pull request`, bad: true })
     if (i.merging) return setNote({ text: `${i.key} is already being merged`, bad: true })
     if (noRepo(i, "merge")) return
     const approved = (ok: boolean) => void (ok && setNote({ text: `approved ${i.key}: merging` })) // else the watcher's error says why

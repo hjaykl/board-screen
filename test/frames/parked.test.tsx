@@ -1,7 +1,7 @@
 // Parked work on the screen (DEV-17906): with pr.open=manual an approval parks the issue. Its card is
 // at the top of Done (`⏸ parked · branch · 3d`), above a merged one (`◇ merged #14`) and one landed on
 // main but not pushed (`● main (not pushed)`); it isn't a Needs-you row; the filter's state lists the
-// parked ones across projects; its thread's line offers P, which opens its pull request.
+// parked ones across projects; its thread's line offers O, which opens its pull request.
 import {
   expect,
   test,
@@ -87,18 +87,18 @@ test("the filter's state lists every parked issue, across projects", async () =>
   for (const other of ["DEV-22", "DEV-23", "DEV-24", "DEV-25", "DEV-26"]) expect(f).not.toContain(other)
 })
 
-test("a parked issue's thread says so and offers P, which opens its pull request; a is refused", async () => {
+test("a parked issue's thread says so and offers O, which opens its pull request; a is refused", async () => {
   const thread = await frame(100, 24, ["b", "l", "l", "return"], parked())
   console.log(thread)
-  expect(thread).toContain("Done · lab · ⏸ parked 1h: approved, nothing pushed · P opens its pull request")
-  expect(thread).toContain("P open PR · gd diff · i write · < > move · ? keys")
+  expect(thread).toContain("Done · lab · ⏸ parked 1h: approved, nothing pushed · O opens its pull request")
+  expect(thread).toContain("O open PR · gd diff · i write · < > move · ? keys")
   const made = parked()
   const did: string[] = []
   made.actions.openPrs = (issues) => (did.push(...issues.map((i) => `openPr ${i.key}`)), issues.length)
   const s = await acting(made, 100, 24)
-  const after = await s.press("b", "l", "l", "P")
+  const after = await s.press("b", "l", "l", "O")
   expect(did).toEqual(["openPr DEV-21"])
   expect(after).toContain("opening DEV-21's pull request")
   const refused = await s.press("a")
-  expect(refused).toContain("DEV-21 is approved and parked: P opens its pull request")
+  expect(refused).toContain("DEV-21 is approved and parked: O opens its pull request")
 })

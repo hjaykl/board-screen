@@ -1,6 +1,6 @@
 // Parked work (DEV-17906, the rules and words in src/parked.ts): with pull requests on and
 // `pr.open=manual`, an approval parks the issue rather than opening its pull request, and Jacob opens it
-// later (`P`, `issue pr`).
+// later (`O`, `issue pr`).
 //
 // Parking (park, from toPr once its worker's turn is over and its commits passed the leak check): its
 // worktree must be clean (uncommitted work goes to the worker, as an opening's would), then `parked`
@@ -19,7 +19,7 @@
 // Parking records what was approved (parked.head, the branch's commit) and the tab it closes
 // (parked.block). Jacob writing to a parked issue brings its agent back (src/resurrect.ts onWrite), for
 // a small change; that tab stays. Commits made since the approval, then or in the agent's catch-up turn
-// at P, were never reviewed: at P a branch that has moved goes back to his review instead of opening
+// at O, were never reviewed: at O a branch that has moved goes back to his review instead of opening
 // (moved), and his `a` there opens it.
 //
 // Restart safety: every step is a label. A runner stopped after `parked` but before the tab closed
@@ -129,7 +129,7 @@ export async function park(c: Ctx, { branch, by, issue, off, repo }: ParkOptions
 }
 
 /** Closes the tab parking left (parked.block) and forgets its pane; its conversation (resume) stays,
- *  for P and for Jacob writing to it. */
+ *  for O and for Jacob writing to it. */
 async function closeTab(c: Ctx, issue: Issue) {
   const block = c.blockOf(issue)
   if (!block || block !== c.store.labelOf(issue.id, PARKED_BLOCK)) return
@@ -141,7 +141,7 @@ async function closeTab(c: Ctx, issue: Issue) {
   await c.label(issue.id, {}, [PARKED_BLOCK, REX_BLOCK])
 }
 
-/** Jacob asked to open a parked issue's PR (`P`, `issue pr`): `parked.open` first, so a restart carries
+/** Jacob asked to open a parked issue's PR (`O`, `issue pr`): `parked.open` first, so a restart carries
  *  on, then its thread says what follows, and its agent is brought back (or, running, asked at once).
  *  Throws why when it isn't parked, or is being opened already. */
 export async function openParked(c: Ctx, issue: Issue) {
@@ -171,7 +171,7 @@ export async function parkedLook(c: Ctx) {
 /** A parked issue whose PR is to open, one step on: its agent running with no turn open is asked for
  *  the description (toPr, as Jacob's approval); mid-turn it's waited for; not running, it's brought back
  *  once by this runner, and one that didn't come back (its resurrection failed, or its pane was never
- *  listed) gives the request up, saying so: P asks again. */
+ *  listed) gives the request up, saying so: O asks again. */
 async function advance(c: Ctx, issue: Issue) {
   const worker = c.blockOf(issue)
   const running = !!worker && c.rows.has(worker)
@@ -189,11 +189,11 @@ async function advance(c: Ctx, issue: Issue) {
   c.parkedBack.delete(issue.id)
   c.fail(`${issue.key}'s agent didn't come back, so its pull request isn't opened`)
   await c.label(issue.id, {}, [PARKED_OPEN])
-  await c.note(issue, `**Its pull request isn't opened**: ${issue.agent ?? "its agent"} didn't come back to write the description (the runner's tab says why). It's still parked: \`P\` tries again.`, { [AUTHOR]: "runner" })
+  await c.note(issue, `**Its pull request isn't opened**: ${issue.agent ?? "its agent"} didn't come back to write the description (the runner's tab says why). It's still parked: \`O\` tries again.`, { [AUTHOR]: "runner" })
 }
 
 /** Whether its branch has moved since it was approved (parked.head): commits made while it was parked
- *  (Jacob wrote to its agent, or its agent's catch-up turn at P) were never reviewed, so its PR isn't
+ *  (Jacob wrote to its agent, or its agent's catch-up turn at O) were never reviewed, so its PR isn't
  *  opened on the old approval. It's his review again, saying so; parked.open stays, so his `a` then
  *  opens the PR rather than parking it again. False when it hasn't, or git can't say. */
 async function moved(c: Ctx, issue: Issue): Promise<boolean> {

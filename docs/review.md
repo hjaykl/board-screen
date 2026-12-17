@@ -502,7 +502,7 @@ batch to open together.
 - **Linear follows the merge, not the board.** The board writes nothing to Linear, and Linear's own
   GitHub integration moves its issue on the PR: with no PR and its task open, a parked issue's Linear
   issue stays at In Progress (or In Review) until its PR merges.
-- **Opening it.** `P` on its card or in its thread (`issue pr DEV-n DEV-m …` for several at once)
+- **Opening it.** `O` on its card or in its thread (`issue pr DEV-n DEV-m …` for several at once)
   writes `parked.open=<when>` and the event `**Opening its pull request**`. Its agent is brought back
   in its conversation (it was closed at parking; one still running is asked at once), and once its pane
   is listed with no turn open it's asked for the description, as an approval asks
@@ -512,17 +512,17 @@ batch to open together.
   opening: fetch, rebase onto `origin/main`, the project's tests, the leak check of the rebased commits
   and the PR's text, the push, the draft. Before the agent is asked, its branch is compared with what
   was approved (`parked.head`): commits made since (a change you asked for while it was parked, or one
-  its agent made in the turn it came back with at `P`) were never reviewed, so it goes back to your
+  its agent made in the turn it came back with at `O`) were never reviewed, so it goes back to your
   review instead, saying so, nothing pushed, and your `a` there opens it. A conflict, failing tests or a later commit that names the
   board go back to the worker with his approval standing, and no PR opens; `parked.open` stays until the
   PR is open, so the approval of the fix opens it rather than parking it again.
 - **Restarts.** A runner stopped after `parked` but before the tab closed closes that tab
   (`parked.block`) on its next look, never one brought back since.
   One stopped after `parked.open` brings the agent back on its next look. An agent that doesn't come
-  back (its resurrection failed, or its pane was never listed) gives `P` up, saying so in the thread:
-  it's still parked, and `P` tries again.
+  back (its resurrection failed, or its pane was never listed) gives `O` up, saying so in the thread:
+  it's still parked, and `O` tries again.
 
-The multi-selection the brief asks for (`v`, then `P` on several cards) waits for `v`, which isn't
+The multi-selection the brief asks for (`v`, then `O` on several cards) waits for `v`, which isn't
 built: `issue pr` takes several issues meanwhile.
 
 ## Following the pull request

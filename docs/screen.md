@@ -229,9 +229,9 @@ isn't shipped the usual way (DEV-17906): `◇ merged #14` (short `◇ #14`), its
 pushed)` (short `● not pushed`), landed on main in a project that doesn't push, which is his to push.
 A parked issue ([review.md](review.md#parked-approved-its-pr-opened-later): approved with `pr.open=manual`,
 its PR not opened) is drawn in Done, at its top, above those, newest parked first: `⏸ parked · branch · 3d`
-(short `⏸ parked 3d`), where its work is and for how long. It isn't a Needs-you row; `P` opens its PR,
-and its thread's state line says `⏸ parked 3d: approved, nothing pushed · P opens its pull request`,
-its line of keys `P open PR · gd diff · i write · < > move · ? keys`.
+(short `⏸ parked 3d`), where its work is and for how long. It isn't a Needs-you row; `O` opens its PR,
+and its thread's state line says `⏸ parked 3d: approved, nothing pushed · O opens its pull request`,
+its line of keys `O open PR · gd diff · i write · < > move · ? keys`.
 
 At 40 columns a Needs-you row keeps its title and gives up its state text (`your turn`, `review · ✓ pi
 approved`) first: the title says what the issue is.

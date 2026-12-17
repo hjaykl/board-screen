@@ -1,6 +1,6 @@
 // Parked work in the runner (DEV-17906): with pr.open=manual an approval parks the issue (nothing
 // pushed, no PR, its agent's tab closed, its worktree kept, its task open so Linear, which follows the
-// PR, doesn't move), and P opens it later: its agent comes back to write the description, then the
+// PR, doesn't move), and O opens it later: its agent comes back to write the description, then the
 // branch is rebased onto the latest main, tested and checked for the board before the draft opens. A
 // conflict goes to the agent first, and its fix's approval opens the PR rather than parking it again.
 // Real git with a real remote in a temporary folder, as test/pr.test.ts; the board, Rex and gh faked.
@@ -185,7 +185,7 @@ function board(o: { extra?: Labels; test?: string; store?: FakeStore; resume?: (
       await runner.approve(s.issue("9"), repo)
       await until(() => runner.idle())
     },
-    /** Jacob's `P` (or `issue pr`), queued and taken by the runner, its agent brought back and listed. */
+    /** Jacob's `O` (or `issue pr`), queued and taken by the runner, its agent brought back and listed. */
     async openIt() {
       await runner.handle({ kind: "openPr", issue: "9", repo })
       await runner.started()
@@ -226,7 +226,7 @@ test("approving under pr.open=manual parks it: nothing pushed, no PR, its tab cl
   expect(event.labels).toMatchObject({ author: "runner", kind: "parked" })
   expect(event.text).toContain("**Approved, and parked**")
   expect(event.text).toContain(`${BRANCH} is kept as it is`)
-  // Parked, not a Needs-you row, and its resume kept for P.
+  // Parked, not a Needs-you row, and its resume kept for O.
   const issue = b.store.issue("9")
   expect(issue.parked).toBe(b.labels.parked!)
   expect(needsYou([issue])).toEqual([])
@@ -241,7 +241,7 @@ test("approving under pr.open=manual parks it: nothing pushed, no PR, its tab cl
   expect(b.labels.linear).toBe("ENG-482")
 }, GIT_TIMEOUT)
 
-test("P brings its agent back for the description, then rebases onto the latest main, tests, checks and opens the draft", async () => {
+test("O brings its agent back for the description, then rebases onto the latest main, tests, checks and opens the draft", async () => {
   // The tests pass only with the teammate's commit under the branch: they run after the rebase.
   const b = board({ test: "test -f b && test -f retry" })
   await b.approve()
@@ -265,7 +265,7 @@ test("P brings its agent back for the description, then rebases onto the latest 
   expect(texts.some((t) => t.startsWith("**Opening its pull request**: claude comes back to write the description"))).toBe(true)
 }, GIT_TIMEOUT)
 
-test("a commit made while parked isn't opened on the old approval: P sends it to his review, and his a checks it, so the leak check finds it", async () => {
+test("a commit made while parked isn't opened on the old approval: O sends it to his review, and his a checks it, so the leak check finds it", async () => {
   const b = board()
   await b.approve()
   const approved = b.labels["parked.head"]
@@ -290,7 +290,7 @@ test("a commit made while parked isn't opened on the old approval: P sends it to
   expect(b.labels["parked.open"]).toBeDefined()
 }, GIT_TIMEOUT)
 
-test("writing to a parked issue brings its agent back for a small change, and keeps that tab; P then sends the unreviewed commit to his review, and his a opens it", async () => {
+test("writing to a parked issue brings its agent back for a small change, and keeps that tab; O then sends the unreviewed commit to his review, and his a opens it", async () => {
   const b = board()
   await b.approve()
   expect(b.labels["rex.block"]).toBeUndefined()
@@ -326,7 +326,7 @@ test("writing to a parked issue brings its agent back for a small change, and ke
   expect(b.closed()).toEqual(["block:w"])
   expect(b.labels["rex.block"]).toBe("block:back")
   expect(b.store.issue("9").parked).toBe(b.labels.parked!)
-  // P: the branch moved since the approval, so no PR on it.
+  // O: the branch moved since the approval, so no PR on it.
   await b.runner.handle({ kind: "openPr", issue: "9", repo })
   await b.runner.tick()
   await until(() => b.runner.idle())
@@ -356,7 +356,7 @@ test("an agent resurrected by hand while parked, with nothing to say, isn't clos
   expect(onWrite({ status: "review", block: null, running: false, resume: true })).toBe("post")
 }, GIT_TIMEOUT)
 
-test("a conflict on P goes to the agent before any PR opens; the fix's approval opens it rather than parking again", async () => {
+test("a conflict on O goes to the agent before any PR opens; the fix's approval opens it rather than parking again", async () => {
   const b = board()
   await b.approve()
   mainMoves("retry", "the teammate's own retry\n") // the same file: the rebase conflicts
@@ -403,7 +403,7 @@ test("a parked agent's tab a stop left open is closed on the next look", async (
   expect(b.labels.parked).toBe("2026-12-14T10:00:00Z")
 }, GIT_TIMEOUT)
 
-test("an agent that can't come back gives P up, saying so: still parked, P tries again", async () => {
+test("an agent that can't come back gives O up, saying so: still parked, O tries again", async () => {
   const b = board({ resume: async () => Promise.reject(new Error("Rex is down")) })
   await b.approve()
   await b.runner.handle({ kind: "openPr", issue: "9", repo })
@@ -414,13 +414,13 @@ test("an agent that can't come back gives P up, saying so: still parked, P tries
   expect(b.labels.parked).toBeDefined()
   expect(b.store.posted.at(-1)!.text).toContain("**Its pull request isn't opened**: claude didn't come back")
   expect(b.gh.prCalls()).toEqual([])
-  // P again tries again: its agent is brought back afresh.
+  // O again tries again: its agent is brought back afresh.
   await b.runner.handle({ kind: "openPr", issue: "9", repo })
   await b.runner.started()
   expect(b.resumed).toHaveLength(2)
 }, GIT_TIMEOUT)
 
-test("P on an issue that isn't parked, or whose PR is being opened already, is refused", async () => {
+test("O on an issue that isn't parked, or whose PR is being opened already, is refused", async () => {
   const b = board()
   await expect(b.runner.handle({ kind: "openPr", issue: "9", repo })).rejects.toThrow("DEV-9 isn't parked")
   await b.approve()
@@ -429,7 +429,7 @@ test("P on an issue that isn't parked, or whose PR is being opened already, is r
   await b.runner.started()
 }, GIT_TIMEOUT)
 
-test("the rules and words: manual only when it says, the marks of parked and done work, what P refuses", () => {
+test("the rules and words: manual only when it says, the marks of parked and done work, what O refuses", () => {
   expect(opensLater("manual")).toBe(true)
   expect(opensLater(" Manual ")).toBe(true)
   for (const v of [null, "auto", "", "manaul"]) expect(opensLater(v)).toBe(false)

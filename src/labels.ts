@@ -119,7 +119,7 @@ export const MILESTONE = "milestone" as const
 export const PARENT = "parent" as const
 /** Approved and parked, since when (DEV-17906, src/parked.ts): with `pr.open=manual` its approval
  *  keeps its branch (committed, its worktree kept, nothing pushed) and opens no pull request until
- *  Jacob asks (`P`, `issue pr`). A fact, not a status: the issue stays In Review with no review stage,
+ *  Jacob asks (`O`, `issue pr`). A fact, not a status: the issue stays In Review with no review stage,
  *  and the screen shows it at the top of Done. PARKED_OPEN: when he asked to open its PR, kept through
  *  any fix the opening needs until the PR is open, so the next approval opens it rather than parking
  *  again. */
@@ -317,7 +317,7 @@ export const KEEPER_POSTED = "keeper.posted" as const
  *  it is (KINDS). */
 export const KIND = "kind" as const
 /** When an approval opens its pull request (DEV-17906): `auto` (the default) at once, `manual` only when
- *  Jacob asks (`P`, `issue pr`): approving parks it (PARKED). */
+ *  Jacob asks (`O`, `issue pr`): approving parks it (PARKED). */
 export const PR_OPEN = "pr.open" as const
 /** How an open pull request's branch is brought up to date when it conflicts with its base, or is
  *  behind one that must be up to date (DEV-12697): `rebase` (the default) or `merge`. */

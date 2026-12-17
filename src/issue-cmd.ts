@@ -25,7 +25,7 @@
 //   send DEV-n "/command"      one of its agent's own /commands, typed into its pane, never on the
 //                              board; words go by reply, which posts them and checks they arrive
 //   assign DEV-n [--profile p]
-//   pr DEV-n [DEV-m …]         opens parked issues' pull requests (pr.open=manual, DEV-17906), as P does
+//   pr DEV-n [DEV-m …]         opens parked issues' pull requests (pr.open=manual, DEV-17906), as O does
 //   resurrect DEV-n
 //   keeper <project>           the project's update, written now by the keeper (DEV-100), as `u` asks
 //   lead                       what's next, across every project: the lead's answer, in its own thread (DEV-135)
@@ -591,7 +591,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     return (await c.actions.command(i, words)) ? done(`sent to ${i.key}'s ${i.agent ?? "agent"}: ${words}`) : no(said(`nothing was sent to ${i.key}`))
   }
 
-  // P on a parked issue (DEV-17906), several at once: each is queued, or said why not.
+  // O on a parked issue (DEV-17906), several at once: each is queued, or said why not.
   if (cmd === "pr") {
     const o = parseOptions(args, [])
     if (typeof o === "string") return usage(o)

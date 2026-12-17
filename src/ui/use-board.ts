@@ -20,7 +20,7 @@ import {
 import type { Note } from "./home"
 import type { Tab } from "./view"
 
-/** Done's order: parked issues first (DEV-17906: they still need Jacob's P), the latest parked on top,
+/** Done's order: parked issues first (DEV-17906: they still need Jacob's O), the latest parked on top,
  *  then the rest newest first. */
 const doneOrder = (a: Issue, b: Issue) => (a.parked ? 0 : 1) - (b.parked ? 0 : 1) || (b.parked ?? "").localeCompare(a.parked ?? "") || Number(b.id) - Number(a.id)
 

@@ -35,7 +35,7 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `gg G` first, last card of the column
 - `enter` open the thread
 - `[ ]` switch tabs: Board, Backlog, PRs (with pull requests on)
-- `f` filter by team, project, repo, milestone, parent
+- `f` filter by team, project, repo, milestone, parent, state (parked: approved work whose PR is opened later)
 - `s` the stacked split: board above, thread below
 - `tab` switch between the split's panes
 - `c` new issue (in the Backlog tab, a backlog issue)
@@ -67,7 +67,7 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `C` new sub-issue
 - `< >` move a column (never out of Done)
 - `a` approve a review (merges); on a draft pull request, mark it ready for review; on PR feedback, no changes
-- `P` open a parked issue's pull request: its agent writes the description, then it's rebased onto the latest main, tested and checked first (pr.open=manual)
+- `O` open a parked issue's pull request: its agent writes the description, then it's rebased onto the latest main, tested and checked first (pr.open=manual)
 - `gd` its diff in Hunk
 - `gt` its agent's tab
 

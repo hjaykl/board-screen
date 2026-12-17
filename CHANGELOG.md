@@ -14,7 +14,7 @@ too). Nested stays the default, and each board view keeps its own choice across 
 **Approve now, open the PR later.** A project (or a repo's `settings`) with `pr.open=manual` parks an
 approved issue instead of opening its pull request: its branch is kept, committed, with its worktree,
 nothing is pushed, and its agent's tab closes. It waits at the top of Done (`⏸ parked · branch · 3d`),
-out of Needs you, and its Linear issue stays where it is, since Linear follows the PR. `P` on it (or
+out of Needs you, and its Linear issue stays where it is, since Linear follows the PR. `O` on it (or
 `issue pr DEV-n …` for several) opens the PR: its agent comes back to write the description, then
 the branch is rebased onto the latest main, tested and checked for the board before the draft opens;
 a conflict goes to the agent first. `pr.open=auto`, the default, opens it at once as before. Done

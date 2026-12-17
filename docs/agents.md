@@ -866,7 +866,7 @@ Todo with nothing open it waits on and no agent yet, in the order the runner sta
 
 `issue pr DEV-n [DEV-m …]`
 
-`P` on a parked issue (`pr.open=manual`, DEV-17906), several at once: its agent comes back to write the description, then it's rebased onto the latest main, tested and checked before its draft opens ([Parked](review.md#parked-approved-its-pr-opened-later)). One that isn't parked is said and left.
+`O` on a parked issue (`pr.open=manual`, DEV-17906), several at once: its agent comes back to write the description, then it's rebased onto the latest main, tested and checked before its draft opens ([Parked](review.md#parked-approved-its-pr-opened-later)). One that isn't parked is said and left.
 
 #### `issue reply`
 

@@ -12,7 +12,7 @@
 // the worker with his approval standing; the rest to Jacob. A description that names the board is
 // asked for again, at most RETRIES times. The runner never moves main in such a project: a sub-issue
 // still lands locally, on its parent's branch. With `pr.open=manual` (DEV-17906, src/runner/parked.ts)
-// the approval parks it instead, once its commits pass the leak check, and Jacob's `P` later asks the
+// the approval parks it instead, once its commits pass the leak check, and Jacob's `O` later asks the
 // description and goes on from there.
 //
 // Restart safety: the description's turn is a label (pr.text), so its end opens the PR whenever it

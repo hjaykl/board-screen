@@ -173,7 +173,7 @@ export const KEYS = [
         hint: ({ line }) => (line === "thread.pr" ? "a ready for review" : line === "thread.feedback" ? "a no changes" : "a approve"),
         keys: { a: "approve" },
       },
-      { id: "openPr", label: "P", does: "open a parked issue's pull request: its agent writes the description, then it's rebased onto the latest main, tested and checked first (pr.open=manual)", hint: "P open PR", keys: { P: "openPr" } },
+      { id: "openPr", label: "O", does: "open a parked issue's pull request: its agent writes the description, then it's rebased onto the latest main, tested and checked first (pr.open=manual)", hint: "O open PR", keys: { O: "openPr" } },
       { id: "diff", label: "gd", does: "its diff in Hunk", hint: "gd diff", keys: { gd: "diff" } },
       { id: "tab", label: "gt", does: "its agent's tab", hint: "gt agent's tab", keys: { gt: "agentTab" } },
     ],
@@ -364,7 +364,7 @@ const LINES: Record<Line, Hints> = {
   "thread.pr": ["approve", "link", "diff", "write", "help"],
   // Teammates' feedback with its worker's view, waiting for his go (DEV-12718): x sends it, a is none.
   "thread.feedback": ["changes", "approve", "write", "link", "help"],
-  // Approved and parked (DEV-17906): P opens its pull request; writing reaches its agent (it comes back).
+  // Approved and parked (DEV-17906): O opens its pull request; writing reaches its agent (it comes back).
   "thread.parked": ["openPr", "diff", "write", "move", "help"],
   "thread.working": ["write", "tab", "diff", "review", "step", "help"],
   "thread.planning": ["assign", "write", "blockers", "sub", "move", "help"],

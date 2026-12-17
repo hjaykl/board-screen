@@ -282,6 +282,11 @@ export const APPROVAL = "approval" as const
  *  one counts landings from). */
 export const KEEPER_AT = "keeper.at" as const
 export const KEEPER_BLOCK = "keeper.block" as const
+/** The keeper's morning run (DEV-14017, src/keeper-morning.ts): the last day it ran or was skipped
+ *  (KEEPER_DAY, YYYY-MM-DD, written before its tab opens), and a hash of the facts the last morning run
+ *  was briefed with (KEEPER_FACTS), so a project where nothing changed since is skipped. */
+export const KEEPER_DAY = "keeper.day" as const
+export const KEEPER_FACTS = "keeper.facts" as const
 export const KEEPER_FAILED = "keeper.failed" as const
 export const KEEPER_OPENED = "keeper.opened" as const
 export const KEEPER_POSTED = "keeper.posted" as const

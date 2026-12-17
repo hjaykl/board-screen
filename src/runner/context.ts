@@ -186,6 +186,7 @@ export type RunnerConfig = Pick<
       | "keeper"
       | "linear"
       | "log"
+      | "morning"
       | "privateRepos"
       | "repoAgents"
       | "repoSettings"

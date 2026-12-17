@@ -16,6 +16,7 @@
   "testSlots": 3,
   "branchPrefix": "jacob/",
   "keepAwake": true,
+  "morning": "08:00",
   "linear": {
     "teams": { "ENG": { "team": "DEV", "project": "checkout" } },
     "projects": { "Payments v2": "payments" }
@@ -55,6 +56,12 @@ figures show and how they are counted: [work.md](work.md#spend-on-the-board).
 `keeper` is the profile that writes projects' updates (DEV-100, [The project keeper](agents.md#the-project-keeper));
 left out, a profile named `keeper`, else the reviewer's. A short turn that only reads, so a cheaper
 model does; `issue keeper <project>` tries a new one at once.
+
+`morning` (`"08:00"` unless it says) is when each project's keeper writes its morning update, local
+time, so it stays at 08:00 when the clocks change (DEV-14017, [The project keeper](agents.md#the-project-keeper)).
+`false` turns it off; anything but a time from `"00:00"` to `"23:59"` or `false` is refused. It goes by
+the runner's own clock: at the first look at or after it, so a machine asleep at 08:00 runs it when it
+wakes, the same day.
 
 Only the channels named as teams are read or written, and the log's. Never name `work`: the
 dispatcher acts on its tasks.

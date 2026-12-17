@@ -24,7 +24,7 @@
 //   clear-up.ts        what a Done or canceled issue leaves behind: its tab and worktree
 //   log-export.ts      the daily log's nightly export to Markdown (DEV-133)
 //   log-entries.ts     the daily log's `done` entries, from an issue done or handed off (DEV-12637)
-//   keeper.ts          the project keeper: a project's update after its issues land, or on `u` (DEV-100)
+//   keeper.ts          the project keeper: a project's update after its issues land, each morning, or on `u` (DEV-100, DEV-14017)
 //   short-run.ts       a short run in a tab of its own, its reply posted once: the keeper's, later the lead's (DEV-16994)
 //   suggestions.ts     `issue suggest`, and ending suggestions that are made or no longer stand (DEV-147)
 //   linear.ts          the look in Linear: imported issues' comments and changes as events, questions (DEV-13125)

@@ -1,0 +1,228 @@
+// The keeper's morning run (DEV-14017): once a day each project's keeper runs, beside the runs after
+// landings; a project with nothing new, none open or a stopped keeper is skipped and still gets the
+// day; a restart never runs it twice. Times are given, never the real clock: the runner's are built
+// with the local Date constructor, so 08:05 is 08:05 wherever the test runs.
+
+import {
+  expect,
+  test,
+} from "bun:test"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import {
+  KEEPER_TRIES,
+  keeperFacts,
+} from "../src/keeper"
+import {
+  factsKey,
+  keeperMorning,
+} from "../src/keeper-morning"
+import { Runner } from "../src/runner"
+import {
+  FakeStore,
+  issue,
+  message,
+  project,
+  task,
+} from "./fakes"
+
+const iso = (ms: number) => new Date(ms).toISOString()
+const MIN = 60_000
+
+// ---- the rule
+
+test("the morning runs a project with something new, skips the rest with why, and waits for a keeper at work", () => {
+  const now = Date.parse("2026-12-17T08:05:00Z")
+  let asked = 0
+  const m = (o: Partial<Parameters<typeof keeperMorning>[0]>) =>
+    keeperMorning({ day: "2026-12-16", failed: 0, key: () => (asked++, "k2"), lastKey: "k1", morning: "08:00", now, open: true, timeZone: "Europe/London", writing: false, ...o })
+  expect(m({})).toEqual({ act: "run", day: "2026-12-17", key: "k2" })
+  expect(m({ lastKey: "k2" })).toEqual({ act: "skip", day: "2026-12-17", why: "nothing new" })
+  // Its last run posted nothing: the same facts run again, since there is no update from them.
+  expect(m({ lastKey: "k2", failed: 1 })).toEqual({ act: "run", day: "2026-12-17", key: "k2" })
+  expect(m({ failed: KEEPER_TRIES })).toEqual({ act: "skip", day: "2026-12-17", why: "stopped" })
+  expect(m({ open: false })).toEqual({ act: "skip", day: "2026-12-17", why: "no open issues" })
+  expect(m({ writing: true })).toEqual({ act: "wait" })
+  asked = 0
+  expect(m({ day: "2026-12-17" })).toBeNull() // done today
+  expect(m({ now: Date.parse("2026-12-17T07:55:00Z") })).toBeNull() // not yet
+  expect(m({ morning: undefined })).toBeNull() // `"morning": false`
+  expect(asked).toBe(0) // the facts are counted only once it is due
+})
+
+test("the facts' key leaves out what the last update moves, and changes with the project", () => {
+  const issues = [
+    issue("1", { status: "done", project: "p", doneAt: "2026-12-16T10:00:00.000Z" }),
+    issue("2", { status: "review", project: "p", review: "you" }),
+    issue("3", { status: "todo", project: "p" }),
+  ]
+  const before = keeperFacts({ slug: "p", issues, since: "2026-12-16T09:00:00.000Z" })
+  const after = keeperFacts({ slug: "p", issues, since: "2026-12-16T11:00:00.000Z" })
+  expect(before.landed).toHaveLength(1)
+  expect(after.landed).toHaveLength(0)
+  expect(factsKey(before)).toBe(factsKey(after))
+  expect(factsKey(before)).toMatch(/^[0-9a-f]{16}$/)
+  const moved = issues.map((i) => (i.id === "2" ? { ...i, status: "done" as const } : i))
+  expect(factsKey(keeperFacts({ slug: "p", issues: moved, since: null }))).not.toBe(factsKey(before))
+})
+
+// ---- the runner
+
+const calls: { spawn: any[]; closed: string[] } = { spawn: [], closed: [] }
+let rows: any[] = []
+let answers: Record<string, string> = {}
+const rex = {
+  listAgents: async () => rows,
+  answer: async (b: string) => answers[b] ?? "",
+  spawn: async (o: any) => (calls.spawn.push(o), { block_id: `block:keep${calls.spawn.length}`, session_id: "s" }),
+  closeTab: async (b: string) => (calls.closed.push(b), true),
+  paneExists: async () => true,
+  waits: [],
+}
+const CONFIG = { profiles: { claude: { agent: "claude" }, reviewer: { agent: "claude", model: "fable" } }, reviewer: "reviewer", repos: {}, cwd: tmpdir(), morning: "08:00" }
+
+/** 17 December 2026 (or `day`) at hh:mm, local time. */
+const at = (h: number, m = 0, day = 17) => new Date(2026, 11, day, h, m).getTime()
+
+// Project `p` (root #100) with an update from yesterday; DEV-1 landed long ago, DEV-2 is at work.
+function setup(config: Record<string, unknown> = CONFIG) {
+  calls.spawn.length = calls.closed.length = 0
+  rows = []
+  answers = {}
+  const store = new FakeStore([
+    project("100", "p", {}, { text: "Board screen\nThe screen" }),
+    message("101", "100", "First slice works", { author: "lead", kind: "update" }, { createdAt: iso(at(18, 0, 16)) }),
+    task("1", { project: "p", status: "done", "done.at": iso(at(12, 0, 15)) }, { task: { state: "completed" } }),
+    task("2", { project: "p", status: "progress" }),
+  ])
+  const dir = mkdtempSync(join(tmpdir(), "keeper-morning-"))
+  return { store, dir, runner: new Runner(store, config as typeof CONFIG, dir, undefined, rex) }
+}
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 200 && !ok(); i++) await Bun.sleep(5)
+}
+/** Ends the keeper writing in `block` with `text`, and waits for the runner to post it. */
+async function finish(store: FakeStore, runner: Runner, block: string, now: number, text = "Quiet.") {
+  answers[block] = text
+  rows = [{ block_id: block, session_id: "s", state: "done", since: iso(Date.now() + 1000), agent: "claude" }]
+  await runner.look(rows, now)
+  await until(() => !store.labels("100")["keeper.block"])
+  rows = []
+}
+
+test("before the time nothing runs; at the first look after it the keeper runs once, its day and facts written before its tab opens", async () => {
+  const { store, runner } = setup()
+  await runner.look([], at(7, 59))
+  await Bun.sleep(10)
+  expect(calls.spawn).toHaveLength(0)
+  expect(store.labels("100")["keeper.day"]).toBeUndefined()
+
+  await runner.look([], at(8, 0))
+  await until(() => !!store.labels("100")["keeper.block"])
+  expect(calls.spawn).toHaveLength(1)
+  expect(calls.spawn[0].brief).toContain("Progress: 1/2 done")
+  const labels = store.labels("100")
+  expect(labels["keeper.day"]).toBe("2026-12-17")
+  expect(labels["keeper.facts"]).toMatch(/^[0-9a-f]{16}$/)
+  // In the same write as the run's start, before the pane's.
+  const first = store.labelled.find((w) => w.id === "100")!
+  expect(Object.keys(first.set).sort()).toEqual(["keeper.at", "keeper.day", "keeper.facts"])
+
+  await finish(store, runner, "block:keep1", at(8, 3))
+  expect(store.posted.map((p) => p.text)).toEqual(["Quiet."])
+  // The same day, later: no second run.
+  await runner.look([], at(8, 30))
+  await runner.look([], at(23, 59))
+  await Bun.sleep(10)
+  expect(calls.spawn).toHaveLength(1)
+})
+
+test("asleep over 08:00, it runs at the first look after, the same day; a day that passed entirely isn't made up", async () => {
+  const { store, runner } = setup()
+  store.relabel("100", { "keeper.day": "2026-12-14" })
+  await runner.look([], at(0, 10))
+  await Bun.sleep(10)
+  expect(calls.spawn).toHaveLength(0)
+  await runner.look([], at(9, 30))
+  await until(() => calls.spawn.length === 1)
+  expect(store.labels("100")["keeper.day"]).toBe("2026-12-17")
+})
+
+test("a restart just after the day's label doesn't run it again", async () => {
+  const { store, dir } = setup()
+  // The runner wrote today's day and stopped before the tab opened.
+  store.relabel("100", { "keeper.day": "2026-12-17", "keeper.at": iso(at(8, 0)) })
+  const again = new Runner(store, CONFIG, dir, undefined, rex)
+  await again.look([], at(8, 1))
+  await again.look([], at(12, 0))
+  await Bun.sleep(10)
+  expect(calls.spawn).toHaveLength(0)
+})
+
+test("a run after a landing at 07:50 doesn't cost the morning's: it goes beside their hour", async () => {
+  const { store, runner } = setup()
+  store.relabel("100", { "keeper.at": iso(at(7, 50)), "keeper.posted": iso(at(7, 50)) })
+  await runner.look([], at(8, 1))
+  await until(() => calls.spawn.length === 1)
+  expect(store.labels("100")["keeper.day"]).toBe("2026-12-17")
+})
+
+test("one keeper at a time: the morning waits for a run after landings to end, then runs", async () => {
+  const { store, runner } = setup()
+  store.relabel("100", { "keeper.block": "block:k", "keeper.at": iso(Date.now() - MIN), "keeper.opened": iso(Date.now() - MIN) })
+  rows = [{ block_id: "block:k", session_id: "s", state: "working", agent: "claude" }]
+  await runner.look(rows, at(8, 0))
+  await Bun.sleep(10)
+  expect(calls.spawn).toHaveLength(0)
+  expect(store.labels("100")["keeper.day"]).toBeUndefined() // not yet, rather than skipped
+  await finish(store, runner, "block:k", at(8, 2), "Landed DEV-1.")
+  await runner.look([], at(8, 3))
+  await until(() => calls.spawn.length === 1)
+  expect(store.labels("100")["keeper.day"]).toBe("2026-12-17")
+})
+
+test("nothing new since the last morning run: no run, and its day written all the same; something new runs it", async () => {
+  const { store, runner } = setup()
+  await runner.look([], at(8, 5, 16))
+  await until(() => !!store.labels("100")["keeper.block"])
+  await finish(store, runner, "block:keep1", at(8, 6, 16))
+  const key = store.labels("100")["keeper.facts"]
+
+  await runner.look([], at(8, 5))
+  await until(() => store.labels("100")["keeper.day"] === "2026-12-17")
+  await Bun.sleep(10)
+  expect(calls.spawn).toHaveLength(1)
+  expect(store.labels("100")["keeper.facts"]).toBe(key)
+
+  store.relabel("2", { status: "review" })
+  await runner.look([], at(8, 5, 18))
+  await until(() => calls.spawn.length === 2)
+  expect(store.labels("100")["keeper.day"]).toBe("2026-12-18")
+  expect(store.labels("100")["keeper.facts"]).not.toBe(key)
+})
+
+test("a keeper stopped after failing, and a project with nothing open, are skipped with their day", async () => {
+  const { store, runner } = setup()
+  store.relabel("100", { "keeper.failed": String(KEEPER_TRIES) })
+  await runner.look([], at(8, 5))
+  await until(() => store.labels("100")["keeper.day"] === "2026-12-17")
+  await Bun.sleep(10)
+  expect(calls.spawn).toHaveLength(0)
+
+  const other = setup()
+  other.store.relabel("2", { status: "done", "done.at": iso(at(12, 0, 15)) }) // landed long ago: no run after landings either
+  await other.runner.look([], at(8, 5))
+  await until(() => other.store.labels("100")["keeper.day"] === "2026-12-17")
+  await Bun.sleep(10)
+  expect(calls.spawn).toHaveLength(0)
+})
+
+test('with "morning": false nothing runs in the morning and no day is written', async () => {
+  const { store, runner } = setup({ ...CONFIG, morning: undefined })
+  await runner.look([], at(8, 5))
+  await runner.look([], at(23, 0))
+  await Bun.sleep(10)
+  expect(calls.spawn).toHaveLength(0)
+  expect(store.labels("100")["keeper.day"]).toBeUndefined()
+})

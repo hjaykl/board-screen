@@ -380,6 +380,23 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   never goes quiet, once the oldest landing it hasn't covered is an hour old: DEV-14988), and at most
   once an hour: one run after a burst, not one per landing. And whenever Jacob asks: `u` on the project's row on Home
   or in its view, or `issue keeper <project>` (refused while one is writing it).
+- **Each morning** (DEV-14017, `src/morning.ts`, `src/keeper-morning.ts`): at the config's `morning`
+  (08:00 local time unless it says; `false` turns it off), each project's keeper runs once, so the day
+  starts with a fresh update. It goes by the runner's own clock, not `vb schedule`, whose pending sends
+  a restarted local board never sends: at the first look at or after the time, so a machine that slept
+  through it, or a runner that was down, runs it at its next look that day; a day that passed entirely
+  isn't made up. It goes beside the runs after landings, not through their hour (a landing at 07:50
+  doesn't cost it), but one keeper a project at a time: while one writes, the morning waits. The day
+  is `keeper.day` on the project's root, written with the run's start before its tab opens, so a
+  restart never runs it twice. Skipped, with the day written all the same so the lead (DEV-145) can
+  tell skipped from not yet: a project with no open issues; a keeper stopped after failing (below);
+  and a project where nothing changed since its last morning run. Nothing changed is told by a hash of
+  the facts it would be briefed with (`keeper.facts`): they are what the update is written from,
+  counted with no model, so the same facts make the same update, and a label holds a hash where it
+  couldn't hold them. What landed since the last update is left out of it, since the morning's own
+  update moves that (a landing still shows, in the progress and what's in flight), and so is the
+  thread, whose latest reply is that update. A morning run that posted nothing runs again the next
+  day on the same facts. A quiet project or weekend costs nothing.
 - **What it's told:** the project as the runner counts it from the issues: progress as Home counts
   it, what landed since the last run that posted an update (or the project's last reply, before one
   ever did), what's in flight and with whom (a review waiting for room is "its reviewer waits for
@@ -416,7 +433,7 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   that errors), it no longer runs unasked on the same landings every hour: only once an issue lands
   after its last run, or when Jacob presses `u`. An update posted clears the count (DEV-14132).
 - **The agents limit:** it doesn't count against a project's `agents`. It isn't an issue's agent, there
-  is at most one per project and it runs a few minutes at most once an hour. DEV-13287 makes the limit
+  is at most one per project and it runs a few minutes at most once an hour, and once each morning. DEV-13287 makes the limit
   count reviewers, not every agent, so that doesn't change it.
 
 Later steps ([the plan](proposals/lead.md#the-steps)): its morning look at the backlog, filing what it

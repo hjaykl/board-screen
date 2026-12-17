@@ -1,7 +1,9 @@
 // The project keeper (DEV-100, src/keeper.ts has the rules and the brief): each look, a keeper that is
 // writing has its turn followed as a reviewer's is, and one that has finished has its update posted in
 // the project's thread and its tab closed; a project whose issues have landed since its last update,
-// once that burst has gone quiet and an hour after its last run, gets one started. Jacob asks for one
+// once that burst has gone quiet and an hour after its last run, gets one started; and each morning
+// every project's keeper runs once, unless it is skipped (DEV-14017, src/keeper-morning.ts: the day and
+// the facts it ran on are keeper.day and keeper.facts, written with its start). Jacob asks for one
 // with `u` or `issue keeper <project>` (askedKeeper). Its pane and when that opened, its run's start,
 // the runs in a row that posted nothing and the start of the last run that posted are labels on the
 // project's root (keeper.block, keeper.opened, keeper.at, keeper.failed, keeper.posted), so a restarted
@@ -16,9 +18,14 @@ import {
   KEEPER_TRIES,
   keeperBrief,
   keeperDue,
+  type KeeperFacts,
   keeperFacts,
   keeperSince,
 } from "../keeper"
+import {
+  factsKey,
+  keeperMorning,
+} from "../keeper-morning"
 import type { Project } from "../model"
 import { repoProblem } from "../config"
 import {
@@ -37,6 +44,8 @@ import {
   AUTHOR,
   KEEPER_AT,
   KEEPER_BLOCK,
+  KEEPER_DAY,
+  KEEPER_FACTS,
   KEEPER_FAILED,
   KEEPER_OPENED,
   KEEPER_POSTED,
@@ -56,6 +65,7 @@ export function keepers(c: Ctx, now = Date.now()) {
       followRun(c, runOf(c, project), now)
       continue
     }
+    if (morning(c, project, now)) continue
     if (c.keeperStarts.has(project.slug) || (c.keeperRetryAt.get(project.slug) ?? 0) > now) continue
     const doneAts = issues.filter((i) => c.projectOf(i) === project.slug).map((i) => i.doneAt)
     if (!keeperDue({ failed: runsFailed(c.store.labelOf(project.id, KEEPER_FAILED)), lastRun: c.store.labelOf(project.id, KEEPER_AT), posted: c.store.labelOf(project.id, KEEPER_POSTED), updateAt: project.updateAt, doneAts, running: false, now })) continue
@@ -64,6 +74,40 @@ export function keepers(c: Ctx, now = Date.now()) {
       c.fail(`couldn't start the keeper for ${project.slug}: ${(err as Error).message}`)
     })
   }
+}
+
+/** The project's morning (DEV-14017, src/keeper-morning.ts): once a day at the config's `morning`, its
+ *  keeper runs whatever the hour since the last run, unless it is skipped. Either way keeper.day is
+ *  written first (with the run's start, before its tab opens), so a restart doesn't run it twice and
+ *  the lead can tell skipped from not yet. True when the morning holds the project this look: its run
+ *  starts, or it waits for a keeper writing or starting. Its follow is a run's after landings. */
+function morning(c: Ctx, project: Project, now: number): boolean {
+  const slug = project.slug
+  let facts: KeeperFacts | undefined
+  const due = keeperMorning({
+    day: c.store.labelOf(project.id, KEEPER_DAY),
+    failed: runsFailed(c.store.labelOf(project.id, KEEPER_FAILED)),
+    key: () => factsKey((facts ??= factsOf(c, project))),
+    lastKey: c.store.labelOf(project.id, KEEPER_FACTS),
+    morning: c.config.morning,
+    now,
+    open: c.store.issues().some((i) => c.projectOf(i) === slug && i.status !== "done" && i.status !== "canceled"),
+    writing: c.keeperStarts.has(slug) || (c.keeperRetryAt.get(slug) ?? 0) > now,
+  })
+  if (!due) return false
+  if (due.act === "wait") return true
+  if (due.act === "skip") {
+    void c.label(project.id, { [KEEPER_DAY]: due.day }).then(
+      () => c.log(`skipped ${slug}'s morning update: ${due.why}`),
+      (err) => c.fail(`couldn't mark ${slug}'s morning update skipped: ${(err as Error).message}`),
+    )
+    return false
+  }
+  void startRun(c, runOf(c, project, { [KEEPER_DAY]: due.day, [KEEPER_FACTS]: due.key }), tabOf(c, project)).catch((err) => {
+    c.keeperRetryAt.set(slug, Date.now() + RETRY_AFTER)
+    c.fail(`couldn't start the morning keeper for ${slug}: ${(err as Error).message}`)
+  })
+  return true
 }
 
 /** Jacob asked for the project's update now (`u`, `issue keeper`): whatever the hour, unless a
@@ -82,9 +126,10 @@ const startKeeper = (c: Ctx, project: Project): Promise<void> => startRun(c, run
 
 /** The keeper's run on a project, as a short run: the project's root and its keeper.* labels, its update
  *  posted in the project's thread (author=keeper, kind=update, keyed by the run), and its words. */
-function runOf(c: Ctx, project: Project): Run {
+function runOf(c: Ctx, project: Project, marks?: Record<string, string>): Run {
   const slug = project.slug
   return {
+    ...(marks ? { marks } : {}),
     root: project.id,
     labels: { at: KEEPER_AT, block: KEEPER_BLOCK, failed: KEEPER_FAILED, opened: KEEPER_OPENED, posted: KEEPER_POSTED },
     limit: KEEPER_LIMIT,
@@ -100,7 +145,7 @@ function runOf(c: Ctx, project: Project): Run {
       who: `${slug}'s keeper`,
       tab: `${slug}'s keeper tab`,
       justOpened: `the keeper's tab just opened for ${slug}`,
-      doing: `keeping ${slug}`,
+      doing: marks ? `keeping ${slug} (its morning update)` : `keeping ${slug}`,
       job: "keep projects",
       busy: `the keeper is already writing ${slug}'s update`,
       again: "when an issue lands, or when you press u",
@@ -117,15 +162,7 @@ function tabOf(c: Ctx, project: Project): Tab {
     session: project.slug,
     folder: () => folderOf(c, project),
     brief: async () => {
-      const since = keeperSince(c.store.labelOf(project.id, KEEPER_POSTED), project.updateAt)
-      const facts = keeperFacts({
-        blocked: blockedNow(c),
-        issues: c.store.issues(),
-        milestones: c.store.milestones(),
-        since,
-        slug: project.slug,
-        todos: c.store.todos(),
-      })
+      const facts = factsOf(c, project)
       const replies = await c.store.thread(project.id)
       return keeperBrief({
         cli: ISSUE_CLI,
@@ -135,6 +172,18 @@ function tabOf(c: Ctx, project: Project): Tab {
       })
     },
   }
+}
+
+/** The project's facts as the board has them now, for its brief and its morning's key. */
+function factsOf(c: Ctx, project: Project): KeeperFacts {
+  return keeperFacts({
+    blocked: blockedNow(c),
+    issues: c.store.issues(),
+    milestones: c.store.milestones(),
+    since: keeperSince(c.store.labelOf(project.id, KEEPER_POSTED), project.updateAt),
+    slug: project.slug,
+    todos: c.store.todos(),
+  })
 }
 
 /** The issues whose agent waits at a question in its tab, as Home counts them (Watcher.blocked): from

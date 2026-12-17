@@ -11,7 +11,8 @@
 //     (KEEPER_QUIET without another), or once the oldest landing it hasn't covered is KEEPER_MAX_WAIT
 //     old, so a busy stretch that never goes quiet still gets one (DEV-14988), and at most once every
 //     KEEPER_EVERY;
-//   - when Jacob asks (`u` on a project, `issue keeper <project>`), whenever no keeper is writing.
+//   - when Jacob asks (`u` on a project, `issue keeper <project>`), whenever no keeper is writing;
+//   - once each morning, unless nothing changed (DEV-14017, src/keeper-morning.ts).
 // After KEEPER_TRIES runs in a row that posted nothing, it runs unasked again only once something lands
 // after the last of them (DEV-14132); Jacob's `u` still runs it.
 // It isn't an issue's agent, so it doesn't count against the project's `agents` limit.

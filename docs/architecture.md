@@ -116,12 +116,15 @@ Jacob's ([agents.md](agents.md#jacobs-commands-on-any-issue), `src/issue-cmd.ts`
 
 ### Keeper
 
+- `src/keeper-morning.ts`
 - `src/keeper.ts`
+- `src/morning.ts`
 - `src/runner/keeper.ts`
 - `src/runner/short-run.ts`
 - `src/short-run.ts`
 
 The project keeper ([agents.md](agents.md#the-project-keeper)): when a project's update is due, the facts and brief it's given (pure);
+its morning run: when the morning is due on the runner's own clock (`morning.ts`, which the lead's morning brief will use too, DEV-145) and whether a project runs or is skipped (`keeper-morning.ts`), both pure;
 starting it, following its turn, posting its update in the project's thread.
 Those last three are a short run's (`short-run.ts`, DEV-16994), which the lead (DEV-135) will share: a turn in a tab of its own, labels on a thread's root, its last reply posted once, its tab closed, its failures counted.
 The keeper gives it what is its own: the root and the `keeper.*` labels, the brief, the folder and session, how the update is posted, and its words.
@@ -382,7 +385,7 @@ step is a function of `src/runner/<module>`, named here):
 1. `settle` (`done.ts`): complete the task of every issue in Done, labelling it `done.at` first.
 1. `startWaiting` (`reviews.ts`): start the reviews that waited for room in their project and have it now (DEV-13287); then `autostart` (`starts.ts`): start the agents that may start, in the room left. The limit counts workers and reviewers together.
 1. `reviews` (`reviews.ts`): read finished reviewers' verdicts and move their issues on.
-1. `keepers` (`keeper.ts`): post the update of a project keeper that has finished, and start one where issues landed since the last update (a burst gone quiet, an hour since its last run).
+1. `keepers` (`keeper.ts`): post the update of a project keeper that has finished; start each project's morning run at the first look after the config's `morning`, or mark it skipped (`keeper-morning.ts`, DEV-14017); and start one where issues landed since the last update (a burst gone quiet, an hour since its last run).
 1. `keepSuggestions` (`suggestions.ts`): end as accepted each open suggestion whose every part is made, withdraw each with a part refused and nothing left that may be done, and finish the task of one ended whose task is still open ([Suggestions](agents.md#suggestions)).
 1. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
 1. the queue: each request in order (`Runner.handle`), deleted once handled.

@@ -69,6 +69,9 @@ export type Run = {
   /** the starts in flight, on the context, and this run's key among them */
   starts: Map<string, Promise<void>>
   key: string
+  /** labels written with its start, before its tab opens: the keeper's morning run's keeper.day and
+   *  keeper.facts (DEV-14017), so a restart doesn't run it twice. None unless it says. */
+  marks?: Record<string, string>
   /** posts its reply, keyed by the run's start (`at`) so that posting it again is harmless; throws
    *  what the board said */
   post: (text: string, at: string) => Promise<void>
@@ -96,7 +99,7 @@ export function startRun(c: Ctx, run: Run, tab: Tab): Promise<void> {
     const profile = c.config.profiles[tab.profile]
     if (!profile) throw new Error(`no agent profile named ${tab.profile} to ${run.words.job}`)
     const at = new Date().toISOString()
-    await c.label(run.root, { [run.labels.at]: at })
+    await c.label(run.root, { ...run.marks, [run.labels.at]: at })
     const brief = await tab.brief()
     const opened = await c.openTab(() => c.deps.spawn({ profile, cwd: tab.folder(), label: tab.label, brief, session: tab.session }))
     try {

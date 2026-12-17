@@ -90,7 +90,7 @@ test("the filter's state lists every parked issue, across projects", async () =>
 test("a parked issue's thread says so and offers O, which opens its pull request; a is refused", async () => {
   const thread = await frame(100, 24, ["b", "l", "l", "return"], parked())
   console.log(thread)
-  expect(thread).toContain("Done · lab · ⏸ parked 1h: approved, nothing pushed · O opens its pull request")
+  expect(thread).toContain("In Review · lab · ⏸ parked 1h: approved, nothing pushed · O opens its pull request")
   expect(thread).toContain("O open PR · gd diff · i write · < > move · ? keys")
   const made = parked()
   const did: string[] = []
@@ -101,4 +101,44 @@ test("a parked issue's thread says so and offers O, which opens its pull request
   expect(after).toContain("opening DEV-21's pull request")
   const refused = await s.press("a")
   expect(refused).toContain("DEV-21 is approved and parked: O opens its pull request")
+})
+
+// DEV-40 parked, the parent whose PR it is (its sub-issue DEV-41 done, landed on its branch); DEV-50 a
+// parent with one sub-issue done and two parked.
+function parents() {
+  const store = new FakeStore([
+    project("1", "screen", { prs: "on", "pr.open": "manual" }, { text: "Board screen\nThe TUI" }),
+    old("40", "Parked parent", { project: "screen", status: "review", parked: ago(2 * DAY), agent: "claude", branch: "issue-40" }),
+    old("41", "Its part", { project: "screen", parent: "40", status: "done" }, { task: { state: "completed" } }),
+    old("50", "Half shipped", { project: "screen", status: "progress" }),
+    old("51", "Done part", { project: "screen", parent: "50", status: "done" }, { task: { state: "completed" } }),
+    old("52", "Parked part", { project: "screen", parent: "50", status: "review", parked: ago(HOUR), agent: "claude" }),
+    old("53", "Parked too", { project: "screen", parent: "50", status: "review", parked: ago(HOUR), agent: "claude" }),
+  ])
+  const watcher = new Watcher(store)
+  return { store, watcher, actions: new Actions(store, watcher) }
+}
+
+test("a parked parent says it's parked, nested and flat; a parent with parked sub-issues counts them apart and its thread lists them Parked; < moves a parked parent", async () => {
+  const nested = await frame(160, 30, ["b"], parents())
+  console.log(nested)
+  expect(nested).toMatch(/DEV-40 ⏸ parked · branch · 2d/)
+  expect(nested).not.toMatch(/DEV-40 1\/1/)
+  expect(nested).toMatch(/DEV-50 1\/3 · 2 parked/)
+  const flat = await frame(160, 30, ["b", "z", "i"], parents())
+  console.log(flat)
+  expect(flat).toMatch(/DEV-40 ⏸ parked · branch · 2d/)
+  expect(flat).toMatch(/DEV-50 1\/3 · 2 parked/)
+  // Its thread: what it is (In Progress, its work not all shipped), and its parked sub-issues as Parked.
+  const thread = await frame(120, 30, ["b", "return"], parents())
+  console.log(thread)
+  expect(thread).toMatch(/^ In Progress · screen/m)
+  expect(thread).toMatch(/DEV-51 Done part · Done/)
+  expect(thread).toMatch(/DEV-52 Parked part · Parked/)
+  expect(thread).toMatch(/DEV-53 Parked too · Parked/)
+  // < on a parked parent: back to In Progress, as any parked issue (a move drops parked).
+  const p = parents()
+  const fifty = p.store.issue("50")
+  expect(await p.actions.beforeMove(p.store.issue("40"), "progress", "/repo")).toBeNull()
+  expect((await p.actions.beforeMove({ ...fifty, status: "todo" }, "done", "/repo") as { refused: string }).refused).toContain("has open sub-issues")
 })

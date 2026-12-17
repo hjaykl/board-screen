@@ -499,7 +499,11 @@ batch to open together.
   `columnOf`, which draws it), since its PR hasn't merged. A milestone whose last open issue is parked
   isn't finished (so its issues still start first), a project with only parked work left is still on
   Home, the keeper's and the lead's counts leave it out of done, and a parent whose last open
-  sub-issue is parked isn't done (it can't be moved to Done) and says so: `3/4 · 1 parked`. The
+  sub-issue is parked isn't done (it can't be moved to Done) and says so: `3/4 · 1 parked`. A thread
+  says what an issue is, not where it's drawn (a parked one In Review, a parent with only parked work
+  left by its sub-issues as they count), and lists a parked sub-issue or blocker as `Parked`. A parked
+  parent (with pull requests on its PR is the family's) keeps its own `⏸ parked` mark, never its
+  sub-issues' count, and `<` takes it back to In Progress as any parked issue. The
   filter's `state` field, `parked`, lists every parked issue across projects. `a` on it is refused
   (it's approved already). Writing to it brings its agent back in its conversation with what you wrote,
   as writing to a Done issue's does, for a small change; it stays parked, its answer comes to Needs you,

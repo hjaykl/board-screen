@@ -801,7 +801,8 @@ export function parentCantMove(i: Issue, to: Status, kids: Map<string, Issue[]>)
   const mine = kids.get(i.id)
   if (!mine?.length || to === "canceled") return null
   if (to === "done") return mine.every((k) => countsAs(k, kids) === "done") ? null : "has open sub-issues: it's done when they are"
-  if (columnOf({ ...i, status: to }, kids) === columnOf(i, kids)) return "follows its sub-issues, so it stays in the column they put it in"
+  // A move drops parked (DEV-17906), so where it would go is counted without it.
+  if (columnOf({ ...i, status: to, parked: null }, kids) === columnOf(i, kids)) return "follows its sub-issues, so it stays in the column they put it in"
   return null
 }
 

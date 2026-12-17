@@ -84,7 +84,7 @@ export function Steps(p: { live: Live; frame: number; width: number; what: strin
 
 export function Thread(p: {
   issue: Issue
-  column: (i: Issue) => Status // an issue's column: a parent's follows its sub-issues (columnOf, DEV-10063)
+  column: (i: Issue) => Status // an issue's column as it counts: a parent's follows its sub-issues (DEV-10063), parked work is In Review (countsAs, DEV-17906)
   diff: string | null
   store: Store
   live: Live | null
@@ -269,7 +269,7 @@ function Relations(p: {
   const room = p.width - 3 - LABEL_W // the bar, the label, and the pane's edge
   const statusOf = (r: Relation) => {
     const i = p.byId.get(r.id)
-    if (i) return { title: i.title, status: statusName(p.column(i)) }
+    if (i) return { title: i.title, status: i.parked ? "Parked" : statusName(p.column(i)) } // parked isn't Done (DEV-17906)
     const todo = p.store.todo(r.id) // a to-do of Jacob's it waits on (DEV-160)
     return todo ? { title: todo.title, status: todo.done ? "done" : "your to-do" } : { title: "", status: "not on this board" }
   }

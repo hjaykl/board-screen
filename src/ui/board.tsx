@@ -141,7 +141,9 @@ type Family = { done: number; total: number; parked?: number; you: boolean; work
 export function familyMark(own: ReturnType<typeof mark>, f: Family, frame = 0): ReturnType<typeof mark> {
   if (own.s.startsWith("⚠")) return own
   if (f.you) return { s: "● you", c: t.you, live: true }
-  if (own.live) return own
+  // A parked parent (DEV-17906, its PR is the family's) says so, and for how long: its sub-issues
+  // being done is what parked it, so their count would read as finished.
+  if (own.live || own.parked) return own
   const count = `${f.done}/${f.total}`
   // Parked sub-issues aren't done (DEV-17906): the count says how many of the rest are (`3/4 · 1 parked`).
   const nested = f.parked ? { s: `${count} · ${f.parked} parked`, short: `${count} ⏸${f.parked}` } : null
@@ -177,7 +179,7 @@ export function mark(
 // approval, still standing, after it; live: something is happening or waits for Jacob (not a quiet
 // ◇ or a blocked-by), which a parent's card shows over its sub-issue count. Said here, not read off
 // the colour: under NO_COLOR every colour is undefined.
-type Mark = { s: string; short?: string; c: string | undefined; ok?: string; live?: true }
+type Mark = { s: string; short?: string; c: string | undefined; ok?: string; live?: true; parked?: true }
 
 function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | null, keyOf: (id: string) => string, verdict: { s: string; verdict: string } | null): Mark {
   const spin = SPIN[frame % SPIN.length]
@@ -189,7 +191,7 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   if (i.status === "done" && i.leftover && !i.turnAt && !i.waitingYou) return { s: "⚠ not cleared up", short: "⚠ cleanup", c: t.you, live: true }
   if (i.waitingYou) return { s: "● you", c: t.you, live: true }
   // Approved and parked (DEV-17906): where its work is and for how long; O opens its PR.
-  if (i.parked) return { ...parkedMark(i.parked), c: t.text }
+  if (i.parked) return { ...parkedMark(i.parked), c: t.text, parked: true }
   // Its pull request has it (prs on, DEV-12608): prMark says whose move it is.
   if (i.status === "review" && i.review === "pr") return prMark(i.pr)
   if (i.status === "review" && i.review === "handoff") return { s: "◌ to merge", short: "◌ merge", c: t.dim }

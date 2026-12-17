@@ -39,6 +39,7 @@ import {
 } from "../config"
 import {
   columnOf,
+  countsAs,
   family,
   firstLine,
   hisReview,
@@ -1268,7 +1269,7 @@ export function App({
   const thread = (i: Issue, relRows: number) => (
     <Thread
       issue={i}
-      column={(x) => columnOf(x, kids)}
+      column={(x) => countsAs(x, kids)} // what it is, not where its card is drawn: parked work isn't Done (DEV-17906)
       diff={i.status === "review" ? watcher.diffSize(i, cwdFor(i)) : null}
       store={store}
       live={watcher.live(i)}
@@ -1346,7 +1347,7 @@ export function App({
   else if (view.kind === "thread" && threadIssue)
     body = thread(threadIssue, bodyH - THREAD_ROWS)
   else if (view.kind === "thread") body = <text fg={t.dim}>This issue is gone from the board.</text>
-  else if (onPrs) body = <Prs groups={prs.groups} height={bodyH} notes={prs.notes} repos={prs.repos} selected={prs.selected} status={(i) => statusName(columnOf(i, kids))} width={width - 2} />
+  else if (onPrs) body = <Prs groups={prs.groups} height={bodyH} notes={prs.notes} repos={prs.repos} selected={prs.selected} status={(i) => statusName(countsAs(i, kids))} width={width - 2} />
   else if (split && threadIssue) {
     // Too short for both (the terminal shrank, or search opened): the pane with the keys has the
     // body. The thread stays mounted under the board, so its field keeps a draft (DEV-10160).

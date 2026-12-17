@@ -286,8 +286,8 @@ what a thread's field held is back in it. Each `L` starts with no answer focused
   `ctrl+g` writes it in `$EDITOR`; the `/` commands are an issue's, so there are none here, and its bottom
   line is `enter send · @ mention · ctrl+g editor · ↑ earlier · esc stop typing`. What the board refuses
   stays in the field, with why on the bottom line. Under what he wrote that has no answer:
-  `◌ the lead answers once the runner starts it` until its run starts (then its working line), or, when
-  the run for it ended without one, `✕ the lead didn't answer you · u asks again, with what you wrote`, in
+  `◌ the lead answers once the runner starts it` until its run's tab has opened (then its working line),
+  or, when the run for it opened and ended without one, `✕ the lead didn't answer you · u asks again, with what you wrote`, in
   place of the line below.
 - **`u`** asks it for what's next now, as `issue lead` does, and as `u` asks the keeper; refused while it
   is at it. While it runs, its live steps and the working line (`⠹ the lead is working · 2m`) are under

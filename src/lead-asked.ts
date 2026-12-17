@@ -7,7 +7,8 @@
 // still answers it:
 //
 // - **Answered** is up to the newest `answers` label on the lead's replies: each answer carries the id
-//   of his newest message its run's brief had (lead.asked, written with the run's start). Ids, not
+//   of his newest message its run's brief had (lead.asked, written with the run's pane once its tab
+//   opened: a start that never got a tab leaves his message due). Ids, not
 //   times: his message's time is the board's clock, a run's start the runner's.
 // - **Due:** a message of his newer than both that and lead.asked (the last run's, answered or not),
 //   with no run at it. So one run at a time; what he writes while it runs gets one run after it, with

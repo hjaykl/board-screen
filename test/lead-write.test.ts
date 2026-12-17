@@ -272,3 +272,54 @@ test("u as the look starts a run for what he wrote: that run is the answer, with
   expect(calls.spawn).toHaveLength(1)
   expect(r.lastError).toBeNull()
 })
+
+test("the runner stops while the run's tab is opening: the new runner starts it again (review 1)", async () => {
+  const { store, runner, run, calls } = setup()
+  await run("lead", ["why not the to-dos first?"])
+  const first = runner()
+  first["c"].deps.spawn = () => new Promise(() => {}) // never opens: the runner is stopped meanwhile
+  await first.tick()
+  expect(store.labels("300")["lead.at"]).toBeDefined()
+  expect(store.labels("300")["lead.asked"]).toBeUndefined() // not in hand until its tab opens
+  const again = runner()
+  await look(again)
+  expect(calls.spawn).toHaveLength(1)
+  expect(calls.spawn[0].brief).toContain("(answer this)\nwhy not the to-dos first?")
+  expect(store.labels("300")["lead.asked"]).toBe("1000")
+})
+
+test("a spawn that fails after the run's start leaves the message due: tried again after the wait (review 1)", async () => {
+  const { store, runner, run, calls, rex } = setup()
+  const r = runner()
+  const spawn = r["c"].deps.spawn
+  let fails = 1
+  r["c"].deps.spawn = (x: any) => (fails-- > 0 ? Promise.reject(new Error("rex timed out")) : spawn(x))
+  await run("lead", ["why not the to-dos first?"])
+  await look(r)
+  expect(r.lastError).toContain("rex timed out")
+  expect(store.labels("300")["lead.asked"]).toBeUndefined()
+  await look(r)
+  expect(calls.spawn).toEqual([]) // the wait
+  await r.look(rex.rows, Date.now() + 6 * 60_000)
+  await r.idle()
+  expect(calls.spawn).toHaveLength(1)
+  expect(store.labels("300")["lead.asked"]).toBe("1000")
+})
+
+test("his message with no answer is given whole, however long; older ones are cut (review 1)", async () => {
+  const { runner, run, calls, ends, rex } = setup()
+  const r = runner()
+  const long = `${"x".repeat(1500)} which of these two first, A or B?`
+  await run("lead", [long])
+  await look(r)
+  expect(calls.spawn[0].brief).toContain(long)
+  ends("block:lead1", "A.")
+  await look(r)
+  await run("lead", ["and then?"])
+  rex.rows = [row("block:worker")]
+  await look(r)
+  await look(r)
+  expect(calls.spawn).toHaveLength(2)
+  expect(calls.spawn[1].brief).not.toContain("which of these two first")
+  expect(calls.spawn[1].brief).toContain("(answer this)\nand then?")
+})

@@ -16,7 +16,7 @@
 // Jacob writing in its thread (DEV-149, src/lead-asked.ts has the rule) starts a run too, from the look
 // rather than a request, so a runner that restarts between his message and the run still starts it: a
 // message of his newer than the last asked run's lead.asked, with no run at it, is due. An asked run's
-// start writes lead.asked, the id of his newest message its brief has, and its answer carries it
+// pane, once its tab opened, comes with lead.asked, the id of his newest message its brief has, and its answer carries it
 // (`answers`), so what he wrote while it ran gets one more run after it. A morning run answers none of it.
 
 import {
@@ -164,23 +164,26 @@ export function answerLead(c: Ctx, now = Date.now()) {
 
 /** An asked run, whether Jacob pressed u or wrote in its thread: the thread is made when this is the
  *  first time. Its start keeps what its brief is counted from (lead.facts), so the morning knows whether
- *  anything changed since (a board it can't count that from is no reason not to run), and the id of his
- *  newest message with no answer (lead.asked), which its brief has and its answer carries. */
+ *  anything changed since (a board it can't count that from is no reason not to run); its pane, once
+ *  its tab opened, the id of his newest message with no answer (lead.asked), which its brief has and its
+ *  answer carries (review 1: written with the start, a runner stopped or a spawn failing before the tab
+ *  opened left his message taken for in hand, and never answered). */
 async function startAsked(c: Ctx) {
   const lead = await persist(() => c.store.leadThread(), c.deps.waits)
   const asked = await readAsked(c.store)
   const key = await readKey(c.store, briefOptions(c)).then((k) => k.key, () => null)
-  const marks = { ...(key ? { [LEAD_FACTS]: key } : {}), ...(asked ? { [LEAD_ASKED]: asked } : {}) }
-  return askedRun(c, runOf(c, lead.id, { marks }), tabOf(c, { asked }))
+  // lead.asked goes with the pane, not the start: until its tab has opened, what he wrote is still due.
+  return askedRun(c, runOf(c, lead.id, { ...(key ? { marks: { [LEAD_FACTS]: key } } : {}), ...(asked ? { withPane: { [LEAD_ASKED]: asked } } : {}) }), tabOf(c, { asked }))
 }
 
 /** The lead's run, as a short run: its thread's root and its lead.* labels, its answer posted there
  *  (author=lead, keyed by the run; kind=morning when the run is the morning brief's, lead.morning; else
  *  `answers`, the lead.asked of what Jacob wrote that it answered, when there is one), and its words.
- *  `marks`: written with its start. */
-const runOf = (c: Ctx, root: string, o: { marks?: Run["marks"]; morning?: boolean } = {}): Run => ({
+ *  `marks`: written with its start; `withPane`, with its pane. */
+const runOf = (c: Ctx, root: string, o: { marks?: Run["marks"]; morning?: boolean; withPane?: Run["withPane"] } = {}): Run => ({
   root,
   ...(o.marks ? { marks: o.marks } : {}),
+  ...(o.withPane ? { withPane: o.withPane } : {}),
   labels: { at: LEAD_AT, block: LEAD_BLOCK, failed: LEAD_FAILED, opened: LEAD_OPENED, posted: LEAD_POSTED },
   limit: LEAD_LIMIT,
   tries: LEAD_TRIES,

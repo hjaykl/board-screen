@@ -541,17 +541,19 @@ plan](proposals/lead.md); `src/lead-asked.ts`, `src/runner/lead.ts`).
   keeper's or the lead's own, as every writing command is.
 - **A run answers it there.** The runner's look starts it (`answerLead`): a message of his newer than the
   last asked run's `lead.asked`, and than the newest answer's `answers`, with no run at it or being
-  started, is due. The run is the same as `u`'s, a fresh one each time: its start writes `lead.asked`, the
-  ID of his newest message, and its brief has the thread's last ten messages, his and its own (more, to
+  started, is due. The run is the same as `u`'s, a fresh one each time: its pane, once its tab has opened,
+  is written with `lead.asked`, the ID of his newest message (not its start: a runner that stops, or a
+  spawn that fails, before the tab opens leaves the message due), and its brief has the thread's last ten messages, his and its own (more, to
   hold all he wrote that has no answer), his newer than its ask left out, with each of his that has no
-  answer marked "answer this". It answers that, straight, in its first line, and never with only
+  answer marked "answer this" and given whole (older messages are cut to 1,200 characters). It answers that, straight, in its first line, and never with only
   "Nothing to add."; its answer carries `answers`. `u` is the same run, so it answers what he wrote too.
 - **He writes while it answers:** the message is posted, and once that run ends one more follows, with
   everything he wrote since. Never two at once. Told from the thread and the root's labels alone, so a
-  runner that restarts between his message and the run starts it at its first look.
-- **A run that fails** (it posted nothing, or couldn't start) isn't run again by itself: the view says so
-  under what he wrote, and `u`, or his next message, starts one that has it. A run that couldn't start
-  is tried again by the look only after five minutes.
+  runner that restarts between his message and the run, or while it is starting, starts it at its first look.
+- **A run that opened and ended without an answer** isn't run again by itself: the view says so under
+  what he wrote, and `u`, or his next message, starts one that has it. One that never got a tab (no such
+  profile, the spawn failed) is still due: the look tries it again five minutes after, each failure said
+  on the top line, and the view keeps saying it is coming.
 - **It still changes nothing.** "Start it" is a suggestion it files and he accepts with `y`; its brief
   says to file it and say it is there, never that it did it.
 - **A morning brief answers none of it** and carries no `answers`: the run for what he wrote follows it.

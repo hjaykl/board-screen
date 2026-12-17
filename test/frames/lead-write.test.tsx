@@ -176,3 +176,14 @@ test("a run that ended without answering him: he is told under what he wrote, an
     expect(f).not.toContain("✕ its last run ended") // the line about him, not the run's own
   }
 })
+
+test("while its run is starting (its start on the board, its tab not open yet): still coming, not failed (review 1)", async () => {
+  const made = withLead({
+    labels: { "lead.at": ago(5e3), "lead.facts": "abc" },
+    replies: [["22", "why not the to-dos first?", {}, 10e3]],
+  })
+  const f = await frame(80, 24, ["L"], made)
+  console.log(f)
+  expect(f).toContain("◌ the lead answers once the runner starts it")
+  expect(f).not.toContain("✕")
+})

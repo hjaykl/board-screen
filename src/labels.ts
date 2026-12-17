@@ -320,7 +320,7 @@ export const WORKING_LIMIT = "working.limit" as const
 /** When Jacob last set his focus note (`issue focus`): the note is the root's own text. */
 export const FOCUS_AT = "focus.at" as const
 /** The id of Jacob's newest message in the lead's thread that its last asked run's brief had (DEV-149,
- *  src/lead-asked.ts), written with its start: a message of his newer than it is what the next run is
+ *  src/lead-asked.ts), written with its pane once its tab opened: a message of his newer than it is what the next run is
  *  for. Its answer carries it as ANSWERS. */
 export const LEAD_ASKED = "lead.asked" as const
 /** The lead's run, as a project's keeper's labels are its (src/runner/short-run.ts): when its last run

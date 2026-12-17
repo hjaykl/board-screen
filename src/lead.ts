@@ -312,8 +312,9 @@ export function roomNow(issues: Issue[], f: StartFacts): Room[] {
 /** A text of several lines, at most `max` characters. */
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).trimEnd()}…` : text)
 
-/** The thread's messages, each at most ANSWER_TEXT, as its answers are. */
-const clipped = (t: { lines: Said[]; left: number }) => ({ ...t, lines: t.lines.map((l) => ({ ...l, text: clip(l.text, ANSWER_TEXT) })) })
+/** The thread's messages, each at most ANSWER_TEXT, as its answers are; but his with no answer whole,
+ *  which the board holds to 10,000 characters: a pasted argument's question is often at its end (review 1). */
+const clipped = (t: { lines: Said[]; left: number }) => ({ ...t, lines: t.lines.map((l) => (l.open ? l : { ...l, text: clip(l.text, ANSWER_TEXT) })) })
 
 // ---- the brief
 

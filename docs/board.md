@@ -76,7 +76,7 @@ An answer to an asked run also has `answers`, the ID of his newest message its b
 Labels on its thread's root, as a project's keeper's are on its: `lead.block`, its pane while it runs, what `issue suggest` knows it by;
 `lead.opened`, when `lead.block` was written;
 `lead.at`, when its last run started, written before its tab opens;
-`lead.asked`, the ID of Jacob's newest message in the thread that the last asked run's brief had, written with its start when there is one: a message of his newer than it, and than every answer's `answers`, starts a run (DEV-149);
+`lead.asked`, the ID of Jacob's newest message in the thread that the last asked run's brief had, written with its pane once its tab has opened, when there is one, so a start that never got a tab leaves the message due: a message of his newer than it, and than every answer's `answers`, starts a run (DEV-149);
 `lead.failed`, how many runs in a row ended without an answer;
 `lead.posted`, when the last run whose answer was posted started;
 `lead.facts`, a hash of what the last run's brief was counted from (not its own open suggestions, the log or what was ended), written with its start, asked or not: a morning where it is the same, after a run that posted its answer and with nothing logged, accepted or dropped since `lead.at`, is skipped (DEV-145);

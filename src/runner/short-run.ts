@@ -74,6 +74,10 @@ export type Run = {
    *  brief's lead.day and lead.morning, which is the run's start (DEV-145), so given it. None unless it
    *  says. */
   marks?: Record<string, string> | ((at: string) => Record<string, string>)
+  /** labels written with its pane, once its tab has opened: the lead's lead.asked (DEV-149), which says
+   *  what Jacob wrote is in hand, so a start that never got a tab (the runner stopped, the spawn failed)
+   *  leaves it due. None unless it says. */
+  withPane?: Record<string, string>
   /** posts its reply, keyed by the run's start (`at`) so that posting it again is harmless; throws
    *  what the board said */
   post: (text: string, at: string) => Promise<void>
@@ -106,7 +110,7 @@ export function startRun(c: Ctx, run: Run, tab: Tab): Promise<void> {
     const opened = await c.openTab(() => c.deps.spawn({ profile, cwd: tab.folder(), label: tab.label, brief, session: tab.session }))
     try {
       // When its tab opened, for the grace Rex has to list it: the start before it may be slow.
-      await c.label(run.root, { [run.labels.block]: opened.block_id, [run.labels.opened]: new Date().toISOString() })
+      await c.label(run.root, { ...run.withPane, [run.labels.block]: opened.block_id, [run.labels.opened]: new Date().toISOString() })
     } catch (err) {
       // Nobody would follow it: its tab goes again.
       await c.deps.closeTab(opened.block_id, opened.session_id).catch((e) => c.fail(`couldn't close ${run.words.justOpened}: ${(e as Error).message}`))

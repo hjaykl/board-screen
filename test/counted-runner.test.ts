@@ -29,6 +29,7 @@ import {
   type JacobCommand,
 } from "../src/issue-cmd"
 import { Runner } from "../src/runner"
+import { BRANCH_RECHECK } from "../src/runner/counted"
 import { Watcher } from "../src/watch"
 import {
   FakeStore,
@@ -193,13 +194,14 @@ test("a parent whose sub-issues are all done is suggested Done, when its branch 
   expect(store.suggestions()[0]!.why).toContain("DEV-2 and DEV-3")
 })
 
-test("not when its branch, issue-<n>, has commits not on main", async () => {
-  const { runner, filed, repo } = setup(family())
+test("not when its branch, issue-<n>, has commits not on main: then it has work of its own, so it is ready, and issue next lists it", async () => {
+  const { runner, filed, repo, run } = setup(family())
   git(repo, "checkout", "-qb", "issue-1")
   commit(repo, "parent-work")
   git(repo, "checkout", "-q", "main")
   await runner.look([])
-  expect(filed()).toEqual([])
+  expect(filed().map((s) => s.line)).toEqual(["Assign DEV-1 to claude"])
+  expect((await run("next")).out).toContain("DEV-1")
 })
 
 test("not when its branch has another name, from its branch label, with commits not on main", async () => {
@@ -210,7 +212,7 @@ test("not when its branch has another name, from its branch label, with commits 
   // An issue-1 branch with nothing on it doesn't count: the label names its branch.
   git(repo, "branch", "issue-1", "main")
   await runner.look([])
-  expect(filed()).toEqual([])
+  expect(filed().map((s) => s.line)).toEqual(["Assign DEV-1 to claude"])
 })
 
 test("not while it is in review or a sub-issue is open", async () => {
@@ -228,4 +230,60 @@ test("a new sub-issue takes the suggestion away", async () => {
   await store.createIssue(store.teams[0]!, "Sub C", { status: "todo", project: "screen", parent: "1" })
   await runner.look([])
   expect(filed().find((s) => s.line === "Move DEV-1 to Done")!.ended).toBe("withdrawn")
+})
+
+test("a parent suggested Done isn't suggested to start too; dropped, it is ready again", async () => {
+  const { runner, filed, run } = setup(family())
+  await runner.look([])
+  expect(filed().map((s) => s.line)).toEqual(["Move DEV-1 to Done"])
+  await run("drop", ["DEV-1000"])
+  await runner.look([])
+  expect(filed().map((s) => [s.line, s.ended])).toEqual([
+    ["Move DEV-1 to Done", "dropped"],
+    ["Assign DEV-1 to claude", null],
+  ])
+})
+
+test("its branch gaining commits after it was suggested withdraws it, within BRANCH_RECHECK", async () => {
+  const { runner, filed, repo, store } = setup(family())
+  await runner.look([])
+  git(repo, "checkout", "-qb", "issue-1")
+  commit(repo, "parent-work")
+  git(repo, "checkout", "-q", "main")
+  await runner.look([], Date.now() + BRANCH_RECHECK + 1000)
+  expect(filed()[0]).toMatchObject({ line: "Move DEV-1 to Done", ended: "withdrawn" })
+  const said = (await store.thread("1000")).map((m) => m.text)
+  expect(said.some((t) => t.includes("issue-1 has commits not on main"))).toBe(true)
+})
+
+// ---- review 1
+
+test("more ready than a suggestion holds are filed PARTS_MAX to a suggestion", async () => {
+  const { runner, filed } = setup(Array.from({ length: 10 }, (_, k) => todo(String(k + 1))), { agents: "10" })
+  await runner.look([])
+  expect(filed().map((s) => s.parts.length)).toEqual([8, 2])
+  const made = filed().length
+  await runner.look([])
+  expect(filed()).toHaveLength(made)
+})
+
+test("someone else assigned to one part of a bundle: that part is refused, the rest is accepted", async () => {
+  const { runner, filed, run, store } = setup([todo("1"), todo("2")])
+  await runner.look([])
+  expect(filed()[0]!.parts).toEqual(["assign 1 claude", "assign 2 claude"])
+  await store.label("1", { agent: "opus" })
+  await runner.look([])
+  expect(filed()[0]!.ended).toBeNull()
+  expect((await run("accept", ["DEV-1000"])).code).toBe(0)
+  expect(store.find("1")!.agent).toBe("opus")
+  expect(store.find("2")!.agent).toBe("claude")
+})
+
+test("an open suggestion holds its room: one earlier in start order isn't suggested past the room", async () => {
+  const { runner, filed, store } = setup([todo("1", { status: "backlog" }), todo("2")], { agents: "1" })
+  await runner.look([])
+  expect(filed().map((s) => s.line)).toEqual(["Assign DEV-2 to claude"])
+  await store.label("1", { status: "todo" })
+  await runner.look([])
+  expect(filed().map((s) => s.line)).toEqual(["Assign DEV-2 to claude"])
 })

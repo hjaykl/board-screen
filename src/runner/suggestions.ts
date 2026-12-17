@@ -122,9 +122,13 @@ async function settle(c: Ctx, s: Suggestion, plan: ReturnType<typeof judge>, now
   if (plan.may === "done") {
     await c.store.endSuggestion(s.id, "accepted", at)
     c.log(`${s.key} is made, so it's accepted: ${s.line}`)
-  } else if (plan.may === "none") {
-    await c.reply(s.id, `Withdrawn: it no longer stands. ${plan.why}`, { [AUTHOR]: "runner" }, `withdrawn:${s.id}`)
-    await c.store.endSuggestion(s.id, "withdrawn", at)
-    c.log(`withdrew ${s.key}: ${plan.why}`)
-  }
+  } else if (plan.may === "none") await withdraw(c, s, plan.why ?? "", now)
+}
+
+/** Withdraws an open suggestion that no longer stands, saying why on it: not a drop, so it may be filed
+ *  again once it stands. */
+export async function withdraw(c: Ctx, s: Suggestion, why: string, now = Date.now()) {
+  await c.reply(s.id, `Withdrawn: it no longer stands. ${why}`, { [AUTHOR]: "runner" }, `withdrawn:${s.id}`)
+  await c.store.endSuggestion(s.id, "withdrawn", new Date(now).toISOString())
+  c.log(`withdrew ${s.key}: ${why}`)
 }

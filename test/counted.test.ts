@@ -10,8 +10,8 @@ import {
   canceledNeeds,
   type CountedFacts,
   doneParents,
+  hasOpenSubs,
   heldNoLonger,
-  isParent,
   readyUnassigned,
 } from "../src/counted"
 import {
@@ -41,7 +41,7 @@ function facts(o: { agents?: string[]; max?: number; states?: Record<string, Tas
     ...(o.rank ? { rank: (i: Issue) => o.rank![i.id] ?? Infinity } : {}),
   }
 }
-const ready = (issues: Issue[], f = facts()) => ids(readyUnassigned(issues, subIssues(issues), f))
+const ready = (issues: Issue[], f = facts(), o: { suggested?: string[]; leaveOut?: string[] } = {}) => ids(readyUnassigned(issues, subIssues(issues), f, { suggested: new Set(o.suggested), leaveOut: new Set(o.leaveOut) }))
 
 // ---- 1. ready, with nobody on it
 
@@ -61,14 +61,16 @@ test("it leaves out what is assigned, has an agent, is in another column, or wai
   expect(ready(issues, facts({ agents: ["2"], states: { "91": "completed" } }))).toEqual(["6"])
 })
 
-test("a parent is left out, with open sub-issues (DEV-16591) or done ones (rule 3's)", () => {
+test("a parent with open sub-issues is left out (DEV-16591), and one rule 3 suggests Done; one whose sub-issues are done is ready otherwise", () => {
   const open = [issue("1"), issue("2", { parent: "1", status: "backlog" })]
   expect(ready(open)).toEqual([])
+  expect(hasOpenSubs(open[0]!, subIssues(open))).toBe(true)
+  // Its sub-issues done: work of its own may be left (its branch not landed), unless rule 3 has it.
   const done = [issue("1"), issue("2", { parent: "1", status: "done" })]
-  expect(ready(done)).toEqual([])
+  expect(ready(done)).toEqual(["1"])
+  expect(ready(done, facts(), { leaveOut: ["1"] })).toEqual([])
   // A sub-issue canceled makes no parent.
   expect(ready([issue("1"), issue("2", { parent: "1", status: "canceled" })])).toEqual(["1"])
-  expect(isParent(open[0]!, subIssues(open))).toBe(true)
 })
 
 test("in the runner's start order: the current milestone's first, then oldest first", () => {
@@ -85,6 +87,12 @@ test("only as many as the project has room for, once those at work and those abo
 test("room for none: nothing is suggested", () => {
   const issues = [issue("1", { status: "progress", agent: "claude" }), issue("2")]
   expect(ready(issues, facts({ agents: ["1"], max: 1 }))).toEqual([])
+})
+
+test("those suggested already hold their room first, and aren't given again", () => {
+  // agents=1, DEV-2 suggested: DEV-1, earlier in start order, gets no room of its own.
+  expect(ready([issue("1"), issue("2")], facts({ max: 1 }), { suggested: ["2"] })).toEqual([])
+  expect(ready([issue("1"), issue("2"), issue("3")], facts({ max: 2 }), { suggested: ["3"] })).toEqual(["1"])
 })
 
 test("one whose start Jacob dropped is left out and holds no room", () => {
@@ -146,7 +154,9 @@ test("a part a rule filed no longer holds once its rule doesn't", () => {
   const waits = issue("1", { needs: ["9"] })
   expect(heldNoLonger({ act: "assign", issue: "1", value: "claude" }, waits, w([waits]))).toBe("DEV-1 waits on DEV-9")
   const parent = [issue("1"), issue("2", { parent: "1" })]
-  expect(heldNoLonger({ act: "assign", issue: "1", value: "claude" }, parent[0]!, w(parent))).toBe("DEV-1 has sub-issues now")
+  expect(heldNoLonger({ act: "assign", issue: "1", value: "claude" }, parent[0]!, w(parent))).toBe("DEV-1 has open sub-issues now")
+  const taken = issue("1", { agent: "opus" })
+  expect(heldNoLonger({ act: "assign", issue: "1", value: "claude" }, taken, w([taken]))).toBe("DEV-1 has opus on it now")
   const backlog = issue("1", { status: "backlog", needs: ["9"] })
   expect(heldNoLonger({ act: "needs", issue: "1", value: "-9" }, backlog, w([backlog]))).toBe("DEV-1 is in Backlog, where it can wait")
   const working = issue("1", { status: "progress" })

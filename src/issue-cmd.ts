@@ -5,7 +5,7 @@
 // it blocked. Reading is the Store's and the model's, as the screen reads them.
 //   list [--status s,…] [--project p] [--team T] [--waiting] [--all]
 //   show DEV-n                 its labels, what it waits on and blocks, its sub-issues, the thread
-//   next [--project p]         Todo with nothing open it waits on (a parent nobody is on aside), in the order the runner starts them,
+//   next [--project p]         Todo with nothing open it waits on (a parent with open sub-issues nobody is on aside), in the order the runner starts them,
 //                              and which cap one waits on: its project's or its repo's (DEV-16777)
 //   new "title" [--body …|-] [--status backlog|todo] [--project p] [--team T] [--parent DEV-n]
 //       [--repo r] [--needs DEV-a,DEV-b]
@@ -97,7 +97,7 @@ import {
   todoWaiters,
   waitsOnYou,
 } from "./todos"
-import { isParent } from "./counted"
+import { hasOpenSubs } from "./counted"
 import {
   roomText,
   startOrder,
@@ -283,11 +283,11 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     if (typeof o === "string") return usage(o)
     if (o.words.length) return usage(`next takes options only, not ${o.words[0]}`)
     const ids = byId()
-    // A parent nobody is on isn't work to start: its sub-issues are (DEV-14023, DEV-16591).
+    // A parent with open sub-issues and nobody on it isn't work to start: they are (DEV-14023, DEV-16591).
     const kids = subIssues(c.store.issues())
     const next = c.store
       .issues()
-      .filter((i) => i.status === "todo" && !c.store.labelOf(i.id, REX_BLOCK) && !c.store.openNeeds(i.id).length && (!!i.agent || !isParent(i, kids)))
+      .filter((i) => i.status === "todo" && !c.store.labelOf(i.id, REX_BLOCK) && !c.store.openNeeds(i.id).length && (!!i.agent || !hasOpenSubs(i, kids)))
       .filter((i) => passes(i, { team: o.opts.team?.toUpperCase() ?? null, project: o.opts.project ?? null, repo: null, query: "" }, i.parent ? ids.get(i.parent) : null))
       .sort(startOrder(milestoneRank(c.store.milestones(), c.store.issues(), c.store.todos()))) // the runner's order (src/starting.ts)
     // Which cap each assigned one waits on, its project's or its repo's (DEV-16777): none when it starts.

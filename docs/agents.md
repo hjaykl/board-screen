@@ -503,12 +503,14 @@ Three rules need no model, so the runner files them itself on each look, as `by=
 of [the plan](proposals/lead.md#counted-with-no-model); `src/counted.ts`, `src/runner/counted.ts`):
 
 1. **Ready, with nobody on it:** in Todo, nothing open in its way, nobody assigned and no agent, and not a
-   parent (one with open sub-issues isn't work to start, DEV-16591; one whose sub-issues are done is rule
-   3's). In the runner's start order, and only as many as its project and repo have room for once the
-   agents at work, the reviews waiting for room and the assigned issues about to start have theirs.
-   Accepting assigns the default profile. All that are new at one look are one suggestion, a part each,
-   so they don't fill Next; one that becomes ready later is a suggestion of its own. One whose start
-   Jacob dropped holds no room while the drop holds (7 days).
+   parent with open sub-issues (they are the work, DEV-16591), nor one rule 3 suggests moving to Done. One
+   whose sub-issues are done but whose branch hasn't landed, or whose Done Jacob dropped, has work of its
+   own left, so it may be. In the runner's start order, and only as many as its project and repo have room
+   for once the agents at work, the reviews waiting for room, the assigned issues about to start and the
+   ready ones already suggested have theirs (so a reorder never suggests past the room). Accepting assigns
+   the default profile. All that are new at one look are one suggestion, a part each (eight at most:
+   more make another), so they don't fill Next; one that becomes ready later is a suggestion of its own.
+   One whose start Jacob dropped holds no room while the drop holds (7 days).
 2. **Waits on a canceled issue,** in Todo, In Progress or In Review (in Backlog it can wait): accepting
    stops it waiting on that one. One suggestion an issue, a part for each canceled need: Home draws it
    in Needs you (DEV-1095).
@@ -516,13 +518,16 @@ of [the plan](proposals/lead.md#counted-with-no-model); `src/counted.ts`, `src/r
    on it, not landing): accepting moves it to Done, which asks what `>` asks. Not when its own branch
    (`branchOf`: its `branch` label, else `issue-<n>`) has commits not on main, since sub-issues land on
    a parent's branch when it has one and that parent still has to land, nor when git can't tell. Git is
-   asked only about such a parent, and again only when it or a sub-issue changes, or after 5 minutes.
-   Until Jacob settles DEV-12184.
+   asked only about such a parent, and again only when it or a sub-issue changes, or after 5 minutes; an
+   open one whose branch has gained commits is withdrawn then (accepting asks only about a `branch`
+   label's branch, DEV-17617). Until Jacob settles DEV-12184.
 
 A change an open suggestion already makes, anyone's, isn't filed again, nor one Jacob dropped while the
 drop holds. Each part of a `by=runner` suggestion is refused once its rule no longer holds (`heldNoLonger`,
-asked by `judge`): back out of Todo, waiting on something open or given sub-issues for rule 1; in Backlog
-for rule 2; its own work in flight, or a sub-issue open again (as for any move to Done), for rule 3. So the
+asked by `judge`): back out of Todo, someone else assigned, waiting on something open or given open
+sub-issues for rule 1; in Backlog
+for rule 2; its own work in flight, or a sub-issue open again (as for any move to Done), for rule 3 (its
+branch, above, is the runner's). So the
 next look withdraws it and `y` doesn't make it; room isn't asked again, since it only limits how many are
 filed.
 
@@ -721,7 +726,7 @@ then the runner completes its task and clears up.
 
 `issue next [--project p]`
 
-Todo with nothing open it waits on and no agent yet, in the order the runner starts them: the current milestone's first, then oldest first ([Start order](#start-order)). A parent nobody is on is left out: its sub-issues are the work (DEV-14023).
+Todo with nothing open it waits on and no agent yet, in the order the runner starts them: the current milestone's first, then oldest first ([Start order](#start-order)). A parent with open sub-issues and nobody on it is left out: they are the work (DEV-14023).
 
 #### `issue reply`
 

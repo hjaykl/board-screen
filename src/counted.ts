@@ -2,15 +2,17 @@
 // with no model, as suggestions labelled by=runner (src/suggestions.ts). Three rules:
 //
 // 1. Ready, with nobody on it: in Todo, nothing open in its way, no assignee, no agent, and not a parent
-//    (DEV-16591, a parent with no agent of its own, was the only hit on 16 Dec, and wrong). In the
-//    runner's start order, and only as many as its project (and repo) has room for. Act: assign the
-//    default profile. All that are new at one look are one suggestion, so they don't fill Next.
+//    with open sub-issues (DEV-16591, such a parent, was the only hit on 16 Dec, and wrong), nor one
+//    rule 3 suggests moving to Done. In the runner's start order, and only as many as its project (and
+//    repo) has room for, those already suggested holding theirs first. Act: assign the default profile.
+//    All that are new at one look are one suggestion (PARTS_MAX at most each), so they don't fill Next.
 // 2. Waits on a canceled issue, in Todo or later (in Backlog it can wait): it would wait for good. Act:
 //    stop waiting on it. One suggestion an issue, as it is a Needs-you row (DEV-1095).
 // 3. A parent whose sub-issues are all done but is open itself: what waits on it waits for its own task.
 //    Act: move it to Done. Not while its own work is in flight (In Progress, In Review, an agent or a
 //    reviewer on it), and not when its own branch has commits not on main: that is the runner's to ask
-//    git (src/runner/counted.ts), for the parents found here only. Until Jacob answers DEV-12184.
+//    git (src/runner/counted.ts), for the parents found here and those suggested only, and it withdraws
+//    a suggestion whose parent's branch gains commits. Until Jacob answers DEV-12184.
 //
 // Pure: who each rule finds, the parts it suggests and why, and whether a part a rule filed still holds
 // (heldNoLonger, which judge applies to every by=runner suggestion: a rule that stops holding takes its
@@ -31,10 +33,13 @@ import {
 } from "./starting"
 import type { Part } from "./suggestions"
 
-/** Whether an issue has sub-issues (canceled ones aside, as subIssues leaves them out): a parent, whose
- *  own work is its sub-issues', so nobody is suggested to start it, and `issue next` doesn't list one
- *  nobody is on (DEV-14023). */
-export const isParent = (i: Issue, kids: Map<string, Issue[]>) => (kids.get(i.id)?.length ?? 0) > 0
+/** Whether an issue has sub-issues (canceled ones aside, as subIssues leaves them out). */
+const isParent = (i: Issue, kids: Map<string, Issue[]>) => (kids.get(i.id)?.length ?? 0) > 0
+
+/** Whether an issue is a parent with a sub-issue not yet done: its work is theirs for now, so nobody is
+ *  suggested to start it, and `issue next` doesn't list one nobody is on (DEV-14023, DEV-16591). One
+ *  whose sub-issues are all done may have work of its own left (its branch not landed). */
+export const hasOpenSubs = (i: Issue, kids: Map<string, Issue[]>) => (kids.get(i.id) ?? []).some((k) => k.status !== "done")
 
 /** What the rules read beyond the start facts: what a task's state is (a need's), and whether starting
  *  an issue was dropped and the drop still holds (it holds no room then: else one dropped issue would
@@ -44,20 +49,23 @@ export type CountedFacts = StartFacts & {
   dropped?: (i: Issue) => boolean
 }
 
-/** Rule 1: the issues ready but for an assignee, in start order (the current milestone's first, then
- *  oldest first), while their caps have room once the agents at work, the reviews waiting for room and
- *  the assigned issues about to start have theirs. */
-export function readyUnassigned(issues: Issue[], kids: Map<string, Issue[]>, f: CountedFacts): Issue[] {
+/** Rule 1: the issues ready but for an assignee and not suggested yet, in start order (the current
+ *  milestone's first, then oldest first), while their caps have room once the agents at work, the
+ *  reviews waiting for room, the assigned issues about to start and the ready ones already suggested
+ *  (`suggested`, by ID) have theirs: else each reorder, a milestone changed, would suggest more than
+ *  the room. `leaveOut`: parents rule 3 suggests moving to Done. */
+export function readyUnassigned(issues: Issue[], kids: Map<string, Issue[]>, f: CountedFacts, o: { suggested?: Set<string>; leaveOut?: Set<string> } = {}): Issue[] {
   // The room as the start rule leaves it this look: taken, then what toStart starts.
   const busy = taken(issues, f)
   const add = (i: Issue) => {
     for (const c of capsOf(i, f)) busy.set(c.key, (busy.get(c.key) ?? 0) + 1)
   }
   for (const i of toStart(issues, f)) add(i)
+  const ordered = issues.filter((i) => i.status === "todo" && !i.agent && !f.hasAgent(i) && !f.started(i) && !f.openNeeds(i).length && !hasOpenSubs(i, kids) && !o.leaveOut?.has(i.id) && !f.dropped?.(i)).sort(startOrder(f.rank))
+  for (const i of ordered) if (o.suggested?.has(i.id)) add(i)
   const out: Issue[] = []
-  const ordered = issues.filter((i) => i.status === "todo" && !i.agent && !f.hasAgent(i) && !f.started(i) && !f.openNeeds(i).length && !isParent(i, kids) && !f.dropped?.(i)).sort(startOrder(f.rank))
   for (const i of ordered) {
-    if (fullCap(busy, i, f)) continue
+    if (o.suggested?.has(i.id) || fullCap(busy, i, f)) continue
     add(i)
     out.push(i)
   }
@@ -107,14 +115,17 @@ export const parentWhy = (i: Issue, kids: Issue[]) =>
 
 /** What a by=runner suggestion's part is refused for once its rule no longer holds, or null while it
  *  does (judge asks, after "made already", so a part made is never refused). Room isn't asked: it only
- *  limits how many are filed. Rule 3's git question isn't asked again: a move to Done asks it on `y`. */
+ *  limits how many are filed. Rule 3's git question is the runner's, which withdraws the suggestion
+ *  when the parent's branch gains commits (src/runner/counted.ts), within BRANCH_RECHECK. */
 export function heldNoLonger(p: Part, i: Issue | null, w: { taskState(id: string): TaskState | null; kids: Map<string, Issue[]>; keyOf(id: string): string }): string | null {
   if (!i) return null
   if (p.act === "assign") {
     if (i.status !== "todo") return `${i.key} is no longer in Todo`
+    // Someone else assigned meanwhile (the same profile is made already): accepting would replace them.
+    if (i.agent) return `${i.key} has ${i.agent} on it now`
     const open = i.needs.filter((n) => w.taskState(n) !== "completed")
     if (open.length) return `${i.key} waits on ${andList(open.map(w.keyOf))}`
-    if (isParent(i, w.kids)) return `${i.key} has sub-issues now`
+    if (hasOpenSubs(i, w.kids)) return `${i.key} has open sub-issues now`
     return null
   }
   if (p.act === "needs" && p.value.startsWith("-")) return i.status === "backlog" ? `${i.key} is in Backlog, where it can wait` : null

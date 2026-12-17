@@ -114,6 +114,6 @@ The versions the work laptop runs, and when to tag a new one: [CHANGELOG.md](CHA
 | [docs/onboarding.md](docs/onboarding.md) | for an agent: setting the board up on a machine and onboarding a repo, with its hard rules |
 | [docs/review.md](docs/review.md) | agent review, the stages, Jacob's review, landing |
 | [docs/runner.md](docs/runner.md) | how the runner starts, restarts after a crash, and moves itself to new code |
-| [docs/screen.md](docs/screen.md) | sub-issues, blockers, search and filter, the message field, copying |
+| [docs/screen.md](docs/screen.md) | sub-issues (nested or flat), blockers, search and filter, the message field, copying |
 | [docs/setup.md](docs/setup.md) | a new machine with a board of its own (the work laptop): setup, the board server, adding a work repo, the internal-only rule |
 | [docs/work.md](docs/work.md) | the work laptop: a checklist in order, a config that keeps the API bill down, Linear, privacy, sleep and keeping it awake, the first day, where to see what agents spent, the version it runs and how to update or roll it back |

@@ -13,6 +13,7 @@ import {
   type Status,
 } from "../model"
 import { stuckMark } from "../stuck"
+import { parentChip } from "../sub-issues"
 import type {
   Live,
   Watcher,
@@ -102,8 +103,10 @@ export const BACKLOG: (typeof COLUMNS)[number] = { status: "backlog", name: "Bac
 /** The backlog's list of canceled issues a search matches, under its own (DEV-11178). */
 export const CANCELED: (typeof COLUMNS)[number] = { status: "canceled", name: "Canceled", icon: "✕" }
 
-/** The board view's tabs, `tabs` those shown (PRs only where pull requests are on, DEV-12729). */
-export function Tabs({ at, tabs = TABS }: { at: Tab; tabs?: typeof TABS }) {
+/** The board view's tabs, `tabs` those shown (PRs only where pull requests are on, DEV-12729), and
+ *  `flat` after them while the view shows sub-issues flat (DEV-17928): nested is the default, so only
+ *  the other mode is said. */
+export function Tabs({ at, flat = false, tabs = TABS }: { at: Tab; flat?: boolean; tabs?: typeof TABS }) {
   return (
     <text flexShrink={0} selectable={false}>
       {"  "}
@@ -112,6 +115,7 @@ export function Tabs({ at, tabs = TABS }: { at: Tab; tabs?: typeof TABS }) {
           {`${x.tab === at ? "▸" : " "} ${x.name} `}
         </span>
       ))}
+      {flat ? <span fg={t.dim}>{" · flat"}</span> : null}
     </text>
   )
 }
@@ -119,19 +123,26 @@ export function Tabs({ at, tabs = TABS }: { at: Tab; tabs?: typeof TABS }) {
 // issues: the rows shown, an open parent's sub-issues under it; count: the column's own cards;
 // depth: how far under its parent each row hangs (0 for the column's own).
 type Column = (typeof COLUMNS)[number] & { issues: Issue[]; count: number; depth: Map<string, number> }
-type Family = { done: number; total: number; you: boolean; working?: boolean; column?: Status }
+// summary: what a parent's card says in flat mode in place of its count, and its short form
+// (`3/7 · 1 in review`, `3/7 ◑1`; DEV-17928).
+type Family = { done: number; total: number; you: boolean; working?: boolean; column?: Status; summary?: { s: string; short: string } }
 
 /** A parent's card has one mark too: its sub-issues done of all (`1/4`), or `● you` when it or any
  *  of them waits for Jacob. A question in its own tab, or something live on the parent itself
  *  (merging, working, stopped, stuck), still says so. An agent at work under it (a worker, a
  *  reviewer, a landing) puts a spinner before the count (`⠋ 1/3`), so a folded parent doesn't
- *  hide work in flight (DEV-10063). */
+ *  hide work in flight (DEV-10063). In flat mode the count grows into the family's summary
+ *  (`3/7 · 1 in review · 1 stuck`, DEV-17928), with its short form (`3/7 ◑1 ⚠1`) for a narrow card;
+ *  a flat parent is never `working`, since its sub-issues' cards show their own spinners. */
 export function familyMark(own: ReturnType<typeof mark>, f: Family, frame = 0): ReturnType<typeof mark> {
   if (own.s.startsWith("⚠")) return own
   if (f.you) return { s: "● you", c: t.you, live: true }
   if (own.live) return own
-  if (f.working) return { s: `${SPIN[frame % SPIN.length]} ${f.done}/${f.total}`, c: t.working, live: true }
-  return { s: `${f.done}/${f.total}`, c: f.done === f.total ? t.text : t.dim }
+  const count = `${f.done}/${f.total}`
+  const whole = f.summary?.s ?? count
+  const short = f.summary && f.summary.short !== whole ? { short: f.summary.short } : {}
+  if (f.working) return { s: `${SPIN[frame % SPIN.length]} ${count}`, c: t.working, live: true }
+  return { s: whole, ...short, c: f.done === f.total ? t.text : t.dim }
 }
 
 const statusIcon = (s: Status) => COLUMNS.find((c) => c.status === s)?.icon ?? (s === "backlog" ? "◌" : "✕")
@@ -206,20 +217,33 @@ export function prMark(pr: Issue["pr"]): Mark {
 }
 
 export function Board(p: {
+  /** Flat (DEV-17928): a sub-issue's nearest parent's title, for its chip; null for a top-level
+   *  issue, and always in nested mode, where a sub-issue hangs under its parent instead. */
+  chipOf?: (i: Issue) => string | null
   columns: Column[]
   empty?: string | null
   family: (i: Issue) => Family | null
   filtered?: boolean
+  /** Sub-issues flat (DEV-17928): no folds, so a parent's card has no ▸. */
+  flat?: boolean
   frame: number
   height: number
   keyOf: (id: string) => string
   narrow: boolean
   open: Set<string>
   selected: Issue | null
+  /** Flat (DEV-17928): the selected card's tree, which stands out (`│` beside each card) while the
+   *  rest dims; null when the selection is in none, or nested. */
+  tree?: Set<string> | null
   verdictOf: (i: Issue) => { s: string; verdict: string } | null
   watcher: Watcher
   width: number
 }) {
+  // Out of the selected tree: dimmed, mark and all. In it: a bar the selection's `▌` stands out from,
+  // since under NO_COLOR the dimming is gone and only the shape says it.
+  const outOf = (i: Issue) => !!p.tree && !p.tree.has(i.id)
+  const gutter = (i: Issue, on: boolean) => (on ? "▌" : p.tree?.has(i.id) ? "│" : " ")
+  const dimmed = (f: Fitted | null, i: Issue): Fitted | null => (f && outOf(i) ? { ...f, c: t.faint } : f)
   // A card's mark, a parent's fold (▸ closed, ▾ open), and how far in it sits.
   const cardOf = (c: Column, i: Issue) => {
     const own = mark(i, p.watcher.live(i), p.frame, p.watcher.reviewing(i), p.keyOf, p.verdictOf(i))
@@ -228,7 +252,7 @@ export function Board(p: {
     // A sub-issue under its parent may be in another column: its key says which (◐ DEV-91; a
     // sub-issue with sub-issues of its own, theirs).
     const icon = depth ? statusIcon(f?.column ?? i.status) : ""
-    return { m: f ? familyMark(own, f, p.frame) : own, fold: f ? (p.open.has(i.id) ? "▾ " : "▸ ") : "", depth: Math.min(depth, 3), ind: Math.min(depth, 3) * INDENT, key: icon ? `${icon} ${i.key}` : i.key, icon }
+    return { m: f ? familyMark(own, f, p.frame) : own, fold: f && !p.flat ? (p.open.has(i.id) ? "▾ " : "▸ ") : "", depth: Math.min(depth, 3), ind: Math.min(depth, 3) * INDENT, key: icon ? `${icon} ${i.key}` : i.key, icon }
   }
   const total = p.columns.reduce((n, c) => n + c.issues.length, 0)
   const backlog = p.columns[0]?.status === "backlog"
@@ -254,13 +278,19 @@ export function Board(p: {
           const gone = l.col.status === "canceled" // dimmed: out of sight but for the search
           const kw = keyW && key !== i.key ? keyW + 2 : keyW
           const titleW = p.width - 20 - kw - ind - Bun.stringWidth(fold)
+          const title = fit(i.title, titleW - 2)
+          // Flat, the parent's chip takes what the title leaves, and goes before the title is cut.
+          const parent = p.chipOf?.(i)
+          const chip = parent ? parentChip(parent, titleW - 2 - Bun.stringWidth(title) - 1) : null
+          const out = outOf(i)
           return (
             <box key={i.id} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
-              <text fg={on ? t.accent : t.faint} selectable={false}>{(on ? "▌" : " ") + " ".repeat(ind)}</text>
-              {kw ? <text fg={t.dim}>{pad(key, kw)}</text> : null}
+              <text fg={on || p.tree?.has(i.id) ? t.accent : t.faint} selectable={false}>{gutter(i, on) + " ".repeat(ind)}</text>
+              {kw ? <text fg={out ? t.faint : t.dim}>{pad(key, kw)}</text> : null}
               {fold ? <text fg={t.dim} selectable={false}>{fold}</text> : null}
-              <text id={TITLE + i.id} fg={gone ? t.dim : t.text}>{pad(fit(i.title, titleW - 2), titleW)}</text>
-              <MarkText f={fitMark(m, p.width - 1 - ind - kw - Bun.stringWidth(fold) - titleW)} />
+              <text id={TITLE + i.id} fg={gone || out ? t.dim : t.text}>{chip ? title : pad(title, titleW)}</text>
+              {chip ? <text fg={t.faint} selectable={false}>{pad(` ${chip}`, titleW - Bun.stringWidth(title))}</text> : null}
+              <MarkText f={dimmed(fitMark(m, p.width - 1 - ind - kw - Bun.stringWidth(fold) - titleW), i)} />
             </box>
           )
         })}
@@ -301,17 +331,24 @@ export function Board(p: {
               const w = colW - ind
               const fw = Bun.stringWidth(fold)
               const foot = footAt(step, x)
+              // Flat, the parent's chip takes what the key and mark leave on the card's second line:
+              // the first thing to go as the column narrows (DEV-17928).
+              const parent = p.chipOf?.(i)
+              const used = Bun.stringWidth(foot.key) + (foot.f?.s ? Bun.stringWidth(foot.f.s + (foot.f.ok ?? "")) + 1 : 0)
+              const chip = parent ? parentChip(parent, w - 2 - used) : null
+              const bar = gutter(i, on)
+              const out = outOf(i)
               return (
                 <box key={i.id} flexDirection="row" height={k === shown.length - 1 ? 2 : 3} paddingLeft={ind}>
                   <box flexDirection="column" height={2} backgroundColor={on ? t.selBg : undefined}>
-                    <text fg={on ? t.accent : t.faint} selectable={false}>{on ? "▌\n▌" : " \n "}</text>
+                    <text fg={on || p.tree?.has(i.id) ? t.accent : t.faint} selectable={false}>{`${bar}\n${bar}`}</text>
                   </box>
                   <box flexDirection="column" flexGrow={1} height={2} backgroundColor={on ? t.selBg : undefined}>
                     <box flexDirection="row" height={1}>
                       {fold ? <text fg={t.dim} selectable={false}>{fold}</text> : null}
-                      <text id={TITLE + i.id} fg={t.text}>{pad(fit(i.title, w - 3 - fw), w - 2 - fw)}</text>
+                      <text id={TITLE + i.id} fg={out ? t.dim : t.text}>{pad(fit(i.title, w - 3 - fw), w - 2 - fw)}</text>
                     </box>
-                    <CardFoot f={foot} />
+                    <CardFoot f={{ ...foot, f: dimmed(foot.f, i) }} chip={chip} out={out} />
                   </box>
                 </box>
               )
@@ -374,17 +411,18 @@ function footOf(m: Mark, k: string, icon: string, team: string, kw: number, w: n
   return { key: bare, f: sign && Bun.stringWidth(sign) <= w - Bun.stringWidth(bare) ? { s: sign, c: m.c } : null, cut: true }
 }
 
-function CardFoot({ f: { key, f } }: { f: ReturnType<typeof footOf> }) {
+function CardFoot({ chip = null, f: { key, f }, out = false }: { chip?: string | null; f: ReturnType<typeof footOf>; out?: boolean }) {
   return (
     <box flexDirection="row" height={1}>
-      <text fg={t.dim}>{key}</text>
+      <text fg={out ? t.faint : t.dim}>{key}</text>
       <MarkText f={f} />
+      {chip ? <text fg={t.faint} selectable={false}>{f?.s ? ` ${chip}` : chip}</text> : null}
     </box>
   )
 }
 
 function MarkText({ f }: { f: Fitted | null }) {
-  if (!f) return null
+  if (!f?.s) return null
   return (
     <text selectable={false}>
       <span fg={f.c}>{f.s}</span>

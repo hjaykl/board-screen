@@ -44,7 +44,7 @@ test("the hints say what they said before the table", () => {
   expect(hints({ view: board, mode: "normal", split: true, focusThread: true })).toBe("i write · A assign · j/k scroll · r relations · ? keys")
   expect(hints({ view: board, mode: "insert", split: false, focusThread: false, changes: true })).toBe("write what to change · enter sends it back · ctrl+g editor · esc cancel")
   expect(hints({ view: board, mode: "insert", split: false, focusThread: false })).toBe("enter send · @ mention · / command · ctrl+g editor · esc stop typing")
-  expect(hints({ view: board, mode: "filter", split: false, focusThread: false })).toBe("j/k choose · h/l team, project, repo, milestone · x all · enter done")
+  expect(hints({ view: board, mode: "filter", split: false, focusThread: false })).toBe("j/k choose · h/l team, project, repo, milestone, parent · x all · enter done")
   expect(hints({ view: home, mode: "normal", split: false, focusThread: false, changes: false, at: "other", todo: true })).toBe("j/k move · x done · enter open · t to-do · T all to-dos · ? keys · q quit")
   expect(hints({ view: home, mode: "todo", split: false, focusThread: false })).toBe("end with due 2026-12-20, today or tomorrow · enter makes it · esc cancel")
   expect(hints({ view: home, mode: "finish", split: false, focusThread: false })).toBe("a note, if you like · enter finishes it · esc cancel")

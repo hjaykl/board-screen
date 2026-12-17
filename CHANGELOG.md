@@ -3,6 +3,14 @@
 The versions the work laptop runs. `main` moves many times a day. A tag is a version Jacob chose,
 and the laptop moves to one only when he moves it ([docs/work.md](docs/work.md#the-version-it-runs)).
 
+## Unreleased
+
+**Sub-issues nested or flat.** `zi` on a board shows sub-issues flat: each one a card in the column
+its own status puts it in, naming its parent (`↳ lead & keeper`), the parent one card that sums them
+up (`3/7 · 1 in review · 1 stuck`). Selecting any card of a tree marks the whole tree in every column
+and dims the rest. `P` follows one parent's work across the board (the filter row has a parent field
+too). Nested stays the default, and each board view keeps its own choice across restarts.
+
 ## v1.0.0: 2026-12-16
 
 The first version for work.

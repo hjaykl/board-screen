@@ -1,0 +1,210 @@
+// Sub-issues flat across the board (DEV-17928): zi switches a board view between nested (folds, the
+// default) and flat (every sub-issue a card in its own column), the parent's chip on each, the
+// selected tree standing out, the parent's summary, P following one parent, and the choice kept per
+// board view across restarts.
+import {
+  expect,
+  test,
+} from "bun:test"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { act } from "react"
+import { testRender } from "@opentui/react/test-utils"
+import { App } from "../../src/ui/app"
+import { ViewPrefs } from "../../src/ui/view-prefs"
+import type { TaskState } from "../../src/model"
+import {
+  AT,
+  type Labels,
+} from "../fakes"
+import {
+  config,
+  filled,
+  old,
+} from "./screen"
+
+// DEV-10 "The lead & keeper" has four sub-issues across the columns, one stuck and one in review;
+// DEV-12 has one of its own, DEV-15. DEV-2..6 are the screen's usual issues, in no tree.
+function family(extra: Record<string, Labels> = {}) {
+  const made = filled()
+  const add = (id: string, text: string, labels: Labels, state: TaskState = "ready") => made.store.put(old(id, text, { ...labels, ...extra[id] }, { task: { state } }))
+  add("10", "The lead & keeper: one layer above the agents", { project: "screen", status: "progress" })
+  add("11", "Read the board snapshot", { parent: "10", status: "done" }, "completed")
+  add("12", "Morning brief", { parent: "10", status: "progress", agent: "claude" })
+  add("13", "Suggestions accepted with y", { parent: "10", status: "review", review: "agent" })
+  add("14", "Talk it through", { parent: "10", status: "progress", agent: "claude", stuck: "stopped", "stuck.at": AT })
+  add("15", "Brief on Home", { parent: "12", status: "todo" })
+  return made
+}
+
+/** The App over `made` after `keys`, with `views` keeping nested or flat (in memory unless given). */
+async function frame(width: number, height: number, keys: string[], made = family(), views = new ViewPrefs(null)) {
+  const { store, watcher, actions } = made
+  const s = await testRender(<App store={store} watcher={watcher} actions={actions} config={config} views={views} />, { width, height })
+  for (const k of keys) {
+    await act(async () => {
+      if (k === "return") s.mockInput.pressEnter()
+      else if (k === "escape") {
+        s.mockInput.pressEscape()
+        await new Promise((r) => setTimeout(r, 50))
+      } else s.mockInput.pressKey(k)
+    })
+    await s.renderOnce()
+  }
+  await s.renderOnce()
+  const out = s.captureCharFrame()
+  s.renderer.destroy()
+  return out
+}
+
+// On the board DEV-2 is selected first. Flat, the columns are Todo (DEV-2, DEV-15), In Progress
+// (DEV-3, DEV-10, DEV-12, DEV-14), In Review (DEV-4, DEV-13) and Done (DEV-11, DEV-5).
+const FLAT = ["b", "z", "i"]
+const ON_PARENT = [...FLAT, "l", "j"] // DEV-10
+const ON_DONE_KID = [...FLAT, "l", "l", "l"] // DEV-11
+const line = (f: string, has: string) => f.split("\n").find((l) => l.includes(has)) ?? ""
+/** The rows of a card's two lines: whichever line has `has`, with the one above it. */
+const selectedBar = (f: string, has: string) => line(f, has).includes("▌")
+
+test("nested is the default: a parent is one folded card, and nothing says flat", async () => {
+  const f = await frame(140, 30, ["b"])
+  expect(f).toMatch(/▸ The lead & keeper/)
+  for (const k of ["DEV-11", "DEV-12", "DEV-13", "DEV-14", "DEV-15"]) expect(f).not.toContain(k)
+  expect(f).not.toContain("flat")
+  expect(f).not.toContain("↳")
+})
+
+test("zi shows every sub-issue as a card in its own status's column, its nearest parent named on it", async () => {
+  const f = await frame(140, 30, FLAT)
+  expect(line(f, "Board")).toContain("· flat")
+  expect(f).toContain("sub-issues flat") // the note says what happened
+  expect(f).toMatch(/Todo\s+2/)
+  expect(f).toMatch(/In Progress\s+4/)
+  expect(f).toMatch(/In Review\s+2/)
+  expect(f).toMatch(/Done\s+2/)
+  // Each in the column its own status puts it in, with its parent's short title.
+  expect(f).toMatch(/DEV-11 ↳ lead & keeper/)
+  expect(f).toMatch(/DEV-13 ◇ reviewer ↳ lead & keep…/)
+  // A sub-issue's sub-issue names its nearest parent; that parent is a sub-issue too.
+  expect(f).toMatch(/DEV-15 ↳ morning brief/)
+  expect(f).toMatch(/DEV-12 0\/1 ↳ lead & keeper/)
+  // No folds in flat: no ▸ on a parent, and no status icon before a sub-issue's key.
+  expect(f).not.toContain("▸ The lead")
+  expect(f).not.toMatch(/[◐◑✓○] DEV-1[1-5]/)
+  // A card in no tree has no chip.
+  expect(f).not.toMatch(/DEV-[2-5]\s+↳/)
+})
+
+test("flat, the parent stays one card and sums its sub-issues up; they don't repeat it", async () => {
+  const wide = await frame(200, 30, FLAT)
+  expect(wide).toMatch(/DEV-10 1\/4 · 1 in review · 1 stuck/)
+  // The stuck one says so itself: the parent doesn't cover it with ● you.
+  expect(wide).toMatch(/DEV-14 ⚠ no hand-off/)
+  expect(wide.match(/in review/g)?.length).toBe(1)
+  // Narrower, its short form; nested, the count alone and ● you for the stuck one under it.
+  expect(await frame(140, 30, FLAT)).toMatch(/DEV-10 1\/4 ◑1 ⚠1/)
+  expect(await frame(200, 30, ["b"])).toMatch(/DEV-10 ● you/)
+})
+
+test("flat, selecting a parent marks its whole tree in every column with │, and nothing else", async () => {
+  const f = await frame(140, 30, ON_PARENT)
+  expect(selectedBar(f, "DEV-10")).toBe(true)
+  for (const k of ["DEV-11", "DEV-12", "DEV-13", "DEV-14", "DEV-15"]) expect(line(f, `${k} `)).toMatch(new RegExp(`│${k} `))
+  for (const k of ["DEV-2", "DEV-3", "DEV-4", "DEV-5"]) expect(f).not.toMatch(new RegExp(`[│▌]${k} `))
+  // A sub-issue's sub-issue selected marks the tree from the top parent down, not only its siblings.
+  const deep = await frame(140, 30, [...FLAT, "j"]) // DEV-15
+  expect(selectedBar(deep, "DEV-15")).toBe(true)
+  for (const k of ["DEV-10", "DEV-11", "DEV-13"]) expect(line(deep, `${k} `)).toContain(`│${k} `)
+  // A card in no tree marks nothing.
+  expect(await frame(140, 30, FLAT)).not.toContain("│DEV")
+})
+
+test("nested, nothing is marked: the tree is under its parent already", async () => {
+  expect(await frame(140, 30, ["b", "l", "j", "z", "o"])).not.toContain("│DEV")
+})
+
+test("at 80×24 a flat card drops the chip before its title, key or mark", async () => {
+  const f = await frame(80, 24, ON_PARENT)
+  expect(f).toContain("Talk it through")
+  expect(line(f, "DEV-14")).toMatch(/DEV-14 ⚠ idle\s*$/) // the mark's short form, no chip
+  expect(f).toMatch(/│DEV-13 ◇ reviewer\s+DEV-5/)
+  expect(f).toContain("│DEV-12 0/1")
+  expect(f).toContain("│DEV-11 ↳ lead &…") // a card with room left still names it, cut
+})
+
+test("at 60 columns, the one list: a chip only where the title leaves room for it", async () => {
+  const f = await frame(60, 24, [...FLAT, "j"]) // DEV-15: j walks the list
+  expect(f).toContain("▌DEV-15 Brief on Home ↳ morning brief")
+  expect(line(f, "DEV-14")).toMatch(/│DEV-14 Talk it through ↳ lead & keeper\s+⚠ no hand-off/)
+  expect(line(f, "DEV-10")).toMatch(/│DEV-10 The lead & keeper: one layer a…\s+1\/4 ◑1 ⚠1/) // its title is cut: no room for a chip
+  expect(line(f, "DEV-2 ")).not.toContain("│")
+})
+
+test("flat, h and l land on the selected tree's nearest card in the next column", async () => {
+  const done = await frame(140, 30, ON_DONE_KID)
+  expect(selectedBar(done, "DEV-11")).toBe(true)
+  // In Review's first card is DEV-4, in no tree; DEV-13 is the tree's.
+  const left = await frame(140, 30, [...ON_DONE_KID, "h"])
+  expect(selectedBar(left, "DEV-13")).toBe(true)
+  const again = await frame(140, 30, [...ON_DONE_KID, "h", "h"])
+  expect(selectedBar(again, "DEV-10")).toBe(true)
+  // From a card in no tree, the same row as before.
+  expect(selectedBar(await frame(140, 30, [...FLAT, "l"]), "DEV-3")).toBe(true)
+})
+
+test("switching modes keeps the selection: a parent, and a sub-issue whose parent opens to show it", async () => {
+  const parent = await frame(140, 30, [...ON_PARENT, "z", "i"])
+  expect(line(parent, "Board")).not.toContain("flat")
+  expect(selectedBar(parent, "DEV-10")).toBe(true)
+  const kid = await frame(140, 30, [...ON_DONE_KID, "h", "z", "i"]) // DEV-13, then nested
+  expect(kid).toMatch(/▾ The lead & keeper/)
+  expect(selectedBar(kid, "DEV-13")).toBe(true)
+  expect(kid).toMatch(/◑ DEV-13/) // under its parent, its status beside its key
+  // And back to flat, the parent first.
+  const back = await frame(140, 30, [...ON_PARENT, "z", "i", "z", "i"])
+  expect(selectedBar(back, "DEV-10")).toBe(true)
+})
+
+test("flat, the fold keys say there's nothing to fold", async () => {
+  expect(await frame(140, 30, [...ON_PARENT, "z", "o"])).toContain("Sub-issues are flat here")
+})
+
+test("P follows the selected tree's top parent across the board, and again shows all", async () => {
+  const f = await frame(140, 30, [...FLAT, "j", "P"]) // on DEV-15, under DEV-12 under DEV-10
+  expect(f).toContain("following DEV-10")
+  expect(line(f, "team all")).toContain("parent DEV-10 The lead & keepe…")
+  for (const k of ["DEV-10", "DEV-11", "DEV-12", "DEV-13", "DEV-14", "DEV-15"]) expect(f).toContain(k)
+  for (const k of ["DEV-2 ", "DEV-3 ", "DEV-4 ", "DEV-5 "]) expect(f).not.toContain(k)
+  const off = await frame(140, 30, [...FLAT, "j", "P", "P"])
+  expect(off).toContain("DEV-2 ")
+  expect(line(off, "team all")).toContain("parent all")
+  // On an issue in no tree there's nothing to follow.
+  expect(await frame(140, 30, [...FLAT, "P"])).toContain("DEV-2 has no sub-issues and no parent")
+})
+
+test("nested, P shows the parent alone, its sub-issues under its fold", async () => {
+  const f = await frame(140, 30, ["b", "l", "j", "P"])
+  expect(f).toMatch(/▸ The lead & keeper/)
+  expect(f).not.toContain("DEV-3 ")
+})
+
+test("f's parent field lists the parents and narrows the board to one", async () => {
+  const f = await frame(140, 30, [...FLAT, "f", "l", "l", "l", "l", "j", "j"]) // DEV-10, then DEV-12
+  expect(f).toContain("Show which parent?")
+  expect(f).toContain("DEV-10 The lead & keeper")
+  expect(line(f, "team all")).toContain("parent DEV-12 Morning brief")
+  expect(f).toContain("DEV-15")
+  expect(f).not.toContain("DEV-13 ")
+})
+
+test("the choice is kept for the board view across a restart", async () => {
+  const views = join(mkdtempSync(join(tmpdir(), "flat-")), "views.json")
+  await frame(140, 30, FLAT, family(), new ViewPrefs(views))
+  const after = await frame(140, 30, ["b"], family(), new ViewPrefs(views))
+  expect(line(after, "Board")).toContain("· flat")
+  expect(after).toContain("DEV-13")
+  // Back to nested is kept too.
+  await frame(140, 30, ["b", "z", "i"], family(), new ViewPrefs(views))
+  expect(await frame(140, 30, ["b"], family(), new ViewPrefs(views))).not.toContain("DEV-13")
+})

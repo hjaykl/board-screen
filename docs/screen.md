@@ -338,6 +338,45 @@ and `parent=110` on DEV-111), counts as none: each is a card of its own.
 
 The counting and folding are `src/model.ts` (`subIssues`, `columnOf`, `family`, `inLoop`, `foldRows`).
 
+### Nested or flat
+
+Folded under their parent, sub-issues hide where each one is, even unfolded (DEV-17928). So a board
+view shows them one of two ways, and `zi` switches (vim's own key for folds on and off):
+
+- **Nested**, the default: as above, the parent one card with its sub-issues folded under it.
+- **Flat**: every sub-issue is a card in the column its own status puts it in, like any other issue.
+  The tabs line says `· flat`; nested says nothing, being the default.
+
+The choice is kept per board view, across restarts: the all-issues board, each project's board, and
+each with a repo filter, so `all`, `screen` and `all repo=lab` are three choices. It is the screen's
+own (`views.json` in the state folder, `src/ui/view-prefs.ts`), not the board's.
+
+Flat, a card says more about where it belongs:
+
+- **A sub-issue names its nearest parent** on its second line, after its key and mark: `DEV-13 ◇
+  reviewer ↳ lead & keeper`. The chip is the parent's title cut short (its first line up to a colon,
+  dash or bracket, without a leading article), then cut to the room left with `…`. It is the first
+  thing a card drops: below 8 cells it goes, before the mark shortens or the key loses its prefix.
+  In the one list (below 80 columns) it takes what the title leaves, so a long title has none.
+- **The parent stays one card**, in the column its sub-issues put it in, with no `▸`. Its mark sums
+  them up: `3/7 · 1 in review · 1 stuck` (a sub-issue with a stuck one under it counts as stuck), or
+  `3/7 ◑1 ⚠1` in a narrower column, or `3/7`. Its sub-issues' cards don't repeat it. Each of them
+  shows its own `● you` and spinner, so the parent's are its own only.
+- **The selected card's tree stands out**: select a parent or any issue under it and every card of
+  that tree, from the top parent down, has a bar `│` beside it (the selected one `▌`) in every
+  column, and the rest dims. The bar says it under `NO_COLOR`, where nothing dims.
+- **`h` and `l`** land on the tree's nearest card in the next column, when it has one, so a piece of
+  work can be walked across the board; else the card at the same height, as nested.
+- **`zi` keeps the selection**: a parent stays selected either way, and a sub-issue selected while
+  flat stays selected nested, its parents' folds opened to show it.
+- The fold keys (`zo` `zc` `za` `zR` `zM`) say there is nothing to fold.
+
+**Following one piece of work.** `P` on a parent or any issue under it sets the filter row's parent to
+its top parent, so the board shows that tree alone (nested: the parent card, its sub-issues in its
+fold); `P` again shows all. `f` reaches the same field (below).
+
+The tree, the chip and the summary are `src/sub-issues.ts`.
+
 ## Blockers
 
 An issue waits on others through its task's needs (the board's: it turns ready by itself once they
@@ -408,7 +447,7 @@ find replies by label, and the feed keeps them current.
 ## Search and the filter row
 
 A board view (all issues, or a project's) has one header row under the top line: `team all ·
-project all · repo all · milestone all`, and the search when there is one, with how many it found (and how many the
+project all · repo all · milestone all · parent all`, and the search when there is one, with how many it found (and how many the
 other tab has: `2 found · 1 in the backlog`). Canceled issues are out of sight on both tabs, but the
 count names those the search matches (`0 found · 1 canceled`), and while the search has text the
 Backlog tab lists them under the backlog, dimmed, as `✕ Canceled 1` (DEV-11178): cleaning up (a
@@ -422,7 +461,7 @@ the search's own text is cut (DEV-13974 review 1).
   match the title, each somewhere. `enter` keeps it, `esc` drops it, and
   `esc` on the board drops a kept one before it goes back. From Home it searches all issues; from a
   thread, the board it was opened from. `[` `]` in a thread walk only what's shown.
-- `f` changes the row: `h/l` picks team, project, repo or milestone, `j/k` walks its values
+- `f` changes the row: `h/l` picks team, project, repo, milestone or parent, `j/k` walks its values
   (applied as it moves), `x` sets it back to all, `enter` or `esc` done. The project is the view's
   own (setting it is the project's board); team, repo and milestone stay set across board views, so
   the row always says what's hidden.
@@ -430,6 +469,10 @@ the search's own text is cut (DEV-13974 review 1).
   that it doesn't define (`typo ✕ unknown`), then "no milestone"; on all issues, every project's,
   each with its project's name. A milestone of another project than the one on screen counts as
   all, since it would hide everything. Last in the row, so `f` `l` still reaches the repo.
+- The parent values (DEV-17928) are the issues with sub-issues, oldest first, the board's project's
+  only when it has one, each named by its key and title; one shows that parent and every issue under
+  it, at any depth ([Nested or flat](#nested-or-flat)). Like the milestone, a parent of another
+  project than the one on screen counts as all. `P` on a card sets it.
 - An issue's repo is its `repo` label; a sub-issue without one takes its parent's. The repo values
   are the config's, then any only issues name, marked `nope ✕ not in config` (the runner refuses to
   start, review or land those issues). `c` on a

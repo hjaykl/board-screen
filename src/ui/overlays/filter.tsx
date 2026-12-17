@@ -19,7 +19,7 @@ import type {
 
 const rows = [
   { id: "filter.choose", label: "j k", does: "choose a value", hint: "j/k choose", keys: { j: "filterDown", down: "filterDown", k: "filterUp", up: "filterUp" } },
-  { id: "filter.field", label: "h l", does: "team, project, repo, milestone", hint: "h/l team, project, repo, milestone", keys: { h: "filterLeft", left: "filterLeft", l: "filterRight", right: "filterRight", tab: "filterRight" } },
+  { id: "filter.field", label: "h l", does: "team, project, repo, milestone, parent", hint: "h/l team, project, repo, milestone, parent", keys: { h: "filterLeft", left: "filterLeft", l: "filterRight", right: "filterRight", tab: "filterRight" } },
   { id: "filter.all", label: "x", does: "all", hint: "x all", keys: { x: "filterAll" } },
   { id: "filter.done", label: "enter", does: "done", hint: "enter done", keys: { return: "closeFilter", escape: "closeFilter", f: "closeFilter" } },
 ] as const satisfies readonly OverlayRow[]
@@ -41,7 +41,7 @@ export const filter: Overlay<"filter", typeof rows> = {
   draw: ({ filt, width }) => <FilterPicker field={filt.field} values={filt.values(filt.field)} at={filt.at} width={width} />,
 }
 
-/** The board view's one header row: team, project, repo and milestone (each "all" unless set), and
+/** The board view's one header row: team, project, repo, milestone and parent (each "all" unless set), and
  *  the search with how many it found, in the other tab, and canceled (which the backlog lists while
  *  it searches, DEV-11178). `focus`: the field f is changing. The count is what the search
  *  is for, so it is made room for first (DEV-13974 review 1: a fourth field squeezed it to `1…` at 80

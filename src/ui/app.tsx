@@ -75,6 +75,11 @@ import {
 } from "../review"
 import { stuckText } from "../stuck"
 import {
+  familySummary,
+  topOf,
+  viewKey,
+} from "../sub-issues"
+import {
   namedIssues,
   needsYouWhat,
 } from "../next"
@@ -160,6 +165,8 @@ import {
 import { Thread } from "./thread"
 import { useBlockers } from "./use-blockers"
 import { useBoard } from "./use-board"
+import { useSubIssues } from "./use-sub-issues"
+import { ViewPrefs } from "./view-prefs"
 import { useFilter } from "./use-filter"
 import { useHomeSelection } from "./use-home"
 import { useSpend } from "./use-spend"
@@ -202,7 +209,8 @@ const SPLIT_ROWS = BOARD_ROWS + 1 + THREAD_ROWS
  *  if it took it. `editor` gives back text written in $EDITOR (ctrl+g, the lead's e), from what it starts
  *  with; tests pass their own. `linear` reads Linear for I (DEV-13114); without it, I says Linear can't be read.
  *  `github` and `origin` read the PRs tab's pull requests (DEV-12729): gh, and the GitHub repo of a
- *  folder's origin (tests pass fakes). */
+ *  folder's origin (tests pass fakes). `views` keeps which board views show sub-issues flat (DEV-17928;
+ *  tests pass one in memory). */
 export function App({
   actions,
   clipboard,
@@ -214,6 +222,7 @@ export function App({
   openUrl,
   origin,
   store,
+  views,
   watcher,
 }: {
   actions: Actions
@@ -226,6 +235,7 @@ export function App({
   openUrl?: (url: string) => boolean
   origin?: (folder: string) => Promise<Repo | null>
   store: Store
+  views?: ViewPrefs
   watcher: Watcher
 }) {
   useSyncExternalStore(store.subscribe, () => store.version)
@@ -271,7 +281,13 @@ export function App({
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [store.version])
   const kids = useMemo(() => subIssues(issues), [store.version])
   const youIds = new Set(needs.map((n) => n.issue.id))
-  const familyOf = (i: Issue) => family(i, kids, youIds, working)
+  const familyOf = (i: Issue) => {
+    const f = family(i, kids, youIds, working)
+    // Flat, a parent's card sums up its sub-issues (DEV-17928). Their own cards are on the board, each
+    // with its own mark, so the parent says ● you or a spinner only for itself: a stuck one is
+    // counted in the summary (`1 stuck`) rather than hiding it behind ● you.
+    return f && subs.flat ? { ...f, summary: familySummary(i, kids), you: youIds.has(i.id), working: false } : f
+  }
 
   // What Jacob sent, for ↑ in every message field: a thread's and the lead's view's share it, as a shell's.
   const sent = useMemo(() => history ?? new History(), [history])
@@ -308,9 +324,13 @@ export function App({
   const tab: Tab = place?.tab === "prs" && !prProjects.size ? "board" : (place?.tab ?? "board")
   const narrow = width < 80
   const oneList = narrow || tab === "backlog"
+  // Nested or flat (DEV-17928), kept per board view: its project and the repo it is narrowed to.
+  const prefs = useMemo(() => views ?? new ViewPrefs(), [views])
+  const subs = useSubIssues(prefs, viewKey(boardProject, filter.repo))
   const board = useBoard({
     byId,
     filter,
+    flat: subs.flat,
     issues,
     kids,
     oneList,
@@ -318,6 +338,9 @@ export function App({
     tab,
   })
   const { columns, flat, selected } = board
+  // Flat, a sub-issue's card names its nearest parent (DEV-17928); a parent label that loops or names
+  // no issue makes no sub-issue (subIssues), so no chip either.
+  const chipOf = (i: Issue) => (subs.flat && i.parent && kids.get(i.parent)?.some((k) => k.id === i.id) ? (byId.get(i.parent)?.title ?? null) : null)
   const onPrs = view.kind === "board" && tab === "prs"
   const threadIssue = view.kind === "thread" ? (byId.get(view.id) ?? null) : split && view.kind === "board" && !onPrs ? selected : null
   // The PRs tab's repos: those its projects' issues work in (and a project's own repo label), as the
@@ -351,7 +374,7 @@ export function App({
     link: (folder, n) => prLinks.get(`${folder}#${n}`) ?? null,
     open: onPrs,
     origin: origin ?? originRepo,
-    passes: (r) => prMatches(r, filter.query) && (!r.issue || passes(r.issue, { ...filter, query: "" }, r.issue.parent ? (byId.get(r.issue.parent) ?? null) : null)),
+    passes: (r) => prMatches(r, filter.query) && (!r.issue || passes(r.issue, { ...filter, query: "" }, r.issue.parent ? (byId.get(r.issue.parent) ?? null) : null, byId)),
     sources: prSources,
     working: (i) => watcher.live(i)?.state === "working",
   })
@@ -973,6 +996,20 @@ export function App({
     foldToggle: () => board.fold("a"),
     foldAll: () => board.fold("R"),
     foldNone: () => board.fold("M"),
+    subIssuesMode: () => {
+      const to = subs.toggle()
+      // A sub-issue selected while flat stays selected: its parents' folds open to show it.
+      if (to === "nested" && selected) board.reveal(selected.id)
+      setNote({ text: to === "flat" ? "sub-issues flat: each in its own column, its parent named · zi nests them" : "sub-issues nested under their parents · zi shows them flat" })
+    },
+    followParent: () => {
+      if (!selected) return
+      const top = topOf(selected, byId)
+      if (top === selected && !kids.has(selected.id)) return setNote({ text: `${selected.key} has no sub-issues and no parent: nothing to follow` })
+      const again = filter.parent === top.id
+      filt.setParent(again ? null : top.id)
+      setNote({ text: again ? "following no parent: all issues" : `following ${top.key} and its sub-issues · P again shows all` })
+    },
     // the PRs tab
     prsDown: () => prs.move(1),
     prsUp: () => prs.move(-1),
@@ -1126,7 +1163,7 @@ export function App({
       <text id={view.kind === "thread" ? HEAD + view.id : undefined} fg={t.text} attributes={BOLD} flexShrink={view.kind === "board" ? 0 : 1}>
         {crumbs(view, projects, byId, width, width - 2 - rightW)}
       </text>
-      {view.kind === "board" ? <Tabs at={tab} tabs={tabs} /> : null}
+      {view.kind === "board" ? <Tabs at={tab} flat={subs.flat} tabs={tabs} /> : null}
       <box flexGrow={1} />
       <text selectable={false}>
         {right.map((x) => (
@@ -1312,14 +1349,17 @@ export function App({
             <text fg={t.dim} selectable={false}>{fit(columns.map((c) => `${c.icon} ${c.name} ${c.count}`).join("   "), width - 2)}</text>
           ) : (
             <Board
+              chipOf={chipOf}
               columns={columns}
               family={familyOf}
+              flat={subs.flat}
               frame={frame}
               height={boardH}
               keyOf={store.keyOf.bind(store)}
               narrow={oneList}
               open={board.open}
               selected={selected}
+              tree={board.tree}
               verdictOf={verdictOf}
               watcher={watcher}
               width={width}
@@ -1338,16 +1378,19 @@ export function App({
   } else
     body = (
       <Board
+        chipOf={chipOf}
         columns={columns}
         empty={boardProject}
         family={familyOf}
-        filtered={!!(filter.query.trim() || filter.team || filter.milestone || filter.repo)}
+        flat={subs.flat}
+        filtered={!!(filter.query.trim() || filter.team || filter.milestone || filter.repo || filter.parent)}
         frame={frame}
         height={bodyH}
         keyOf={store.keyOf.bind(store)}
         narrow={oneList}
         open={board.open}
         selected={selected}
+        tree={board.tree}
         verdictOf={verdictOf}
         watcher={watcher}
         width={width}

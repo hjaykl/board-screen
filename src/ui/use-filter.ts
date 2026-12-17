@@ -12,14 +12,16 @@ import {
   type Milestone,
   NO_MILESTONE,
   type Project,
+  projectOf,
 } from "../model"
 import type { View } from "./view"
 
-/** The filter row: team, milestone and repo, and the / search. Kept across board views, and shown on
+/** The filter row: team, milestone, repo and parent, and the / search. Kept across board views, and shown on
  *  each, so what's hidden is never a surprise. Its project is the board view's own (`boardProject`),
  *  which setting it changes, through `setStack`. The milestone (DEV-13974) is one of that project's,
  *  or of any with none set: a milestone of another project than the one set shows as all, since it
- *  would hide every issue. While f is open, `field` is the field it changes and `at` the highlighted
+ *  would hide every issue; so does a parent (DEV-17928) of another project, or one gone from the
+ *  board. While f is open, `field` is the field it changes and `at` the highlighted
  *  value (0 = all). */
 export function useFilter(p: {
   boardProject: string | null
@@ -29,7 +31,7 @@ export function useFilter(p: {
   projects: Project[]
   setStack: (f: (s: View[]) => View[]) => void
 }) {
-  const [filt, setFilt] = useState<Omit<Filter, "project">>({ team: null, milestone: null, repo: null, query: "" })
+  const [filt, setFilt] = useState<Omit<Filter, "project">>({ team: null, milestone: null, parent: null, repo: null, query: "" })
   const [filtering, setFiltering] = useState<{ field: number; at: number }>({ field: 0, at: 0 })
   const repoNames = Object.keys(p.config.repos)
   const values = (f: FilterField) => [
@@ -46,7 +48,9 @@ export function useFilter(p: {
   ]
   // A milestone counts only while it is of the project set (or none is): `none` (no milestone) always.
   const milestone = filt.milestone && (!p.boardProject || filt.milestone === NO_MILESTONE || filt.milestone.startsWith(`${p.boardProject}/`)) ? filt.milestone : null
-  const now = (f: FilterField) => (f === "project" ? p.boardProject : f === "milestone" ? milestone : filt[f])
+  const followed = filt.parent ? p.issues.find((i) => i.id === filt.parent) : undefined
+  const parent = followed && (!p.boardProject || projectOf(followed, new Map(p.issues.map((i) => [i.id, i]))) === p.boardProject) ? followed.id : null
+  const now = (f: FilterField) => (f === "project" ? p.boardProject : f === "milestone" ? milestone : f === "parent" ? parent : filt[f])
   const set = (f: FilterField, value: string | null) => {
     if (f !== "project") return setFilt((x) => ({ ...x, [f]: value }))
     p.setStack((s) => s.map((v, k) => (k === s.length - 1 && v.kind === "board" ? { ...v, project: value } : v)))
@@ -55,13 +59,15 @@ export function useFilter(p: {
   const at = (f: FilterField) => Math.max(0, values(f).findIndex((v) => v.value === now(f)))
 
   return {
-    filter: { ...filt, milestone, project: p.boardProject } as Filter,
+    filter: { ...filt, milestone, parent, project: p.boardProject } as Filter,
     field,
     at: filtering.at,
     values,
     /** What the row shows for a field: its value's name, or "all". */
     nameOf: (f: FilterField) => values(f).find((v) => v.value === now(f))?.name ?? now(f) ?? "all",
     setQuery: (query: string) => setFilt((f) => ({ ...f, query })),
+    /** P: follow one parent's work across the board (DEV-17928), or null to show all again. */
+    setParent: (id: string | null) => setFilt((f) => ({ ...f, parent: id })),
     /** f: the picker opens on the field it was last on, at the value set now. */
     start: () => setFiltering({ field: filtering.field, at: at(field) }),
     /** Up and down the field's values, which apply as they're passed. */

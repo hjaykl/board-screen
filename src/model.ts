@@ -615,16 +615,18 @@ export function matchesQuery(i: Issue, query: string): boolean {
 }
 
 /** The board's filter row: a team (its key), a project (its slug), a repo, a milestone (milestoneKey,
- *  or NO_MILESTONE), each null for all, and the / search. The milestone comes last in the row, so f
- *  then l still reaches the repo, as before milestones (DEV-13974). */
+ *  or NO_MILESTONE), a parent (its ID: it and every issue under it, DEV-17928), each null for all,
+ *  and the / search. The milestone and the parent come last in the row, so f then l still reaches
+ *  the repo, as before milestones (DEV-13974). */
 export type Filter = {
   milestone?: string | null
+  parent?: string | null
   project: string | null
   query: string
   repo: string | null
   team: string | null
 }
-export const FILTER_FIELDS = ["team", "project", "repo", "milestone"] as const
+export const FILTER_FIELDS = ["team", "project", "repo", "milestone", "parent"] as const
 export type FilterField = (typeof FILTER_FIELDS)[number]
 
 /** A milestone as the filter names it: its project and slug, since a slug is only its project's. */
@@ -633,9 +635,11 @@ export const milestoneKey = (project: string, slug: string) => `${project}/${slu
 export const NO_MILESTONE = "none"
 
 /** Whether an issue passes the filter. A sub-issue with no project or milestone of its own takes its
- *  parent's (`parent`), as its Rex session does. */
-export function passes(i: Issue, f: Filter, parent?: Issue | null): boolean {
+ *  parent's (`parent`), as its Rex session does. The parent field lets through that parent and every
+ *  issue under it, at any depth (`byId` finds them; without it, only its own sub-issues). */
+export function passes(i: Issue, f: Filter, parent?: Issue | null, byId?: ById): boolean {
   if (f.team && i.team.key !== f.team) return false
+  if (f.parent && i.id !== f.parent && parent?.id !== f.parent && !(byId && ancestorIs(i, byId, (p) => p.id === f.parent))) return false
   const project = i.project ?? parent?.project ?? null
   if (f.project && project !== f.project) return false
   if (f.milestone) {
@@ -667,12 +671,13 @@ type FilterValuesOptions = {
 
 /** What a filter field can be set to, after "all" (null): the config's teams; the projects (those
  *  with a thread first, by name, then slugs only issues name); the repos in the config, then those
- *  only issues name. Each with the name the row shows. A repo the config doesn't have (a typo like
+ *  only issues name; the parents (parentValues). Each with the name the row shows. A repo the config doesn't have (a typo like
  *  `repo=nope`) is still there to filter by, but marked `stray` and named so, since starts, reviews
  *  and landings refuse its issues (DEV-9967, DEV-11316). */
 export function filterValues({ field, issues, milestones = [], project = null, projects, repos, teams }: FilterValuesOptions): { value: string; name: string; stray?: true }[] {
   if (field === "team") return teams.map((t) => ({ value: t.key, name: t.name }))
   if (field === "milestone") return milestoneValues(issues, projects, milestones, project)
+  if (field === "parent") return parentValues(issues, project)
   if (field === "project") {
     const named = [...projects].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.slug, name: p.name }))
     const known = new Set(named.map((p) => p.value))
@@ -682,6 +687,18 @@ export function filterValues({ field, issues, milestones = [], project = null, p
   const known = new Set(repos)
   const stray = [...new Set(issues.map((i) => i.repo).filter((r): r is string => !!r && !known.has(r)))].sort()
   return [...[...known].sort().map((r) => ({ value: r, name: r })), ...stray.map((r) => ({ value: r, name: `${r} ✕ not in config`, stray: true as const }))]
+}
+
+/** The parent filter's values (DEV-17928): every issue with open sub-issues, oldest first, those of
+ *  the board's project only when it has one; each named by its key and title. A canceled parent has
+ *  none to follow. */
+function parentValues(issues: Issue[], project: string | null): { value: string; name: string }[] {
+  const byId = new Map(issues.map((i) => [i.id, i]))
+  const kids = subIssues(issues)
+  return issues
+    .filter((i) => kids.has(i.id) && i.status !== "canceled" && (!project || projectOf(i, byId) === project))
+    .sort((a, b) => Number(a.id) - Number(b.id))
+    .map((i) => ({ value: i.id, name: `${i.key} ${i.title}` }))
 }
 
 /** The milestone filter's values (DEV-13974): the project's milestones in order, then those its

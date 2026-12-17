@@ -29,6 +29,7 @@ Object.assign(process.env, {
   BOARD_SCREEN_CONFIG: join(root, "config.json"), // none: a test that needs one writes its own
   BOARD_SCREEN_HISTORY: join(root, "history.json"),
   BOARD_SCREEN_STATE: join(root, "state"),
+  BOARD_SCREEN_VIEWS: join(root, "views.json"), // which board views show sub-issues flat (src/ui/view-prefs.ts): no test writes it but through its own ViewPrefs
   BOARD_SERVER_DIR: join(root, "board"), // a local board's folder (src/setup.ts)
   BOARD_TOKEN: "test",
   BOARD_TURBO_CACHE: join(root, "turbo"), // bin/cached's shared cache (DEV-14204), should a test run npm test

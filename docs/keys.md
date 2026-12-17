@@ -35,13 +35,15 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `gg G` first, last card of the column
 - `enter` open the thread
 - `[ ]` switch tabs: Board, Backlog, PRs (with pull requests on)
-- `f` filter by team, project, repo, milestone
+- `f` filter by team, project, repo, milestone, parent
 - `s` the stacked split: board above, thread below
 - `tab` switch between the split's panes
 - `c` new issue (in the Backlog tab, a backlog issue)
 - `I` import a Linear issue from its key or link, into Backlog, and open its thread (one imported already opens)
 - `zo zc za` open, close, toggle a parent's sub-issues
 - `zR zM` open all, close all
+- `zi` sub-issues nested under their parent, or flat: each a card in its own status's column, its parent named on it (kept for this board view)
+- `P` follow a piece of work: filter to this parent and everything under it (on a sub-issue, its top parent); again to show all
 - `u` in a project's view: the keeper writes its update now
 
 ## PRs tab

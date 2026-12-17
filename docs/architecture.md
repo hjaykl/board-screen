@@ -250,6 +250,7 @@ each concern is a module of `src/runner/`, functions of the context they share (
 - `src/field.ts`
 - `src/main.tsx`
 - `src/milestone-writes.ts`
+- `src/sub-issues.ts`
 - `src/ui/`
 - `src/watch.ts`
 
@@ -262,6 +263,7 @@ The Watcher (`watch.ts`) observes: it lists agent panes once a second for their 
 `milestone-writes.ts` is what writing a milestone takes (its reply's text, renumbering), shared by `Actions` and the milestones made from Linear's (DEV-16779).
 `bin/board-screen` starts it, and the runner's tab, as one caller: the board's address and the caller's secret from `bin/board-env` (which `bin/issue` sources too for Jacob's commands), a machine's own board started first.
 `field.ts` is the message field without a terminal: the history up and down, what an `@` or a `/` could become, what a sent `/command` means.
+`sub-issues.ts` is what the board's flat mode shows beyond folds: the tree a selection marks, a sub-issue's parent chip, a parent's summary, and which board view a choice of nested or flat is kept for (pure, DEV-17928).
 
 ### Self-update
 
@@ -502,6 +504,7 @@ runner/setup-<a|b>.log    that checkout's setup
 start.log                 what `issue runner start --wait` said, started by Rex's config or a closed tab
 test-slots/               the machine's test slots: held-*.json and wait-*.json, by every checkout's bin/test-slot and the landing, and landing-*.json, a landing's tests saying when they took theirs (src/slots.ts)
 usage.json                what agents' transcripts used, by file, and how far each was read: a cache, read again from the transcripts when gone (src/usage.ts)
+views.json                the board views Jacob set to show sub-issues flat, the screen's own ($BOARD_SCREEN_VIEWS moves it elsewhere; src/ui/view-prefs.ts)
 worktrees/<repo>/<branch>.log   a worktree's setup output (.unfinished beside it while it runs)
 ```
 

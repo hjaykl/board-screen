@@ -129,7 +129,7 @@ export function Tabs({ at, flat = false, tabs = TABS }: { at: Tab; flat?: boolea
 type Column = (typeof COLUMNS)[number] & { issues: Issue[]; count: number; depth: Map<string, number> }
 // summary: what a parent's card says in flat mode in place of its count, and its short form
 // (`3/7 · 1 in review`, `3/7 ◑1`; DEV-17928).
-type Family = { done: number; total: number; you: boolean; working?: boolean; column?: Status; summary?: { s: string; short: string } }
+type Family = { done: number; total: number; parked?: number; you: boolean; working?: boolean; column?: Status; summary?: { s: string; short: string } }
 
 /** A parent's card has one mark too: its sub-issues done of all (`1/4`), or `● you` when it or any
  *  of them waits for Jacob. A question in its own tab, or something live on the parent itself
@@ -143,8 +143,11 @@ export function familyMark(own: ReturnType<typeof mark>, f: Family, frame = 0): 
   if (f.you) return { s: "● you", c: t.you, live: true }
   if (own.live) return own
   const count = `${f.done}/${f.total}`
-  const whole = f.summary?.s ?? count
-  const short = f.summary && f.summary.short !== whole ? { short: f.summary.short } : {}
+  // Parked sub-issues aren't done (DEV-17906): the count says how many of the rest are (`3/4 · 1 parked`).
+  const nested = f.parked ? { s: `${count} · ${f.parked} parked`, short: `${count} ⏸${f.parked}` } : null
+  const whole = f.summary?.s ?? nested?.s ?? count
+  const shortOf = f.summary?.short ?? nested?.short
+  const short = shortOf && shortOf !== whole ? { short: shortOf } : {}
   if (f.working) return { s: `${SPIN[frame % SPIN.length]} ${count}`, c: t.working, live: true }
   return { s: whole, ...short, c: f.done === f.total ? t.text : t.dim }
 }

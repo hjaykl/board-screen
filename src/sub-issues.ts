@@ -9,7 +9,7 @@
 import {
   ancestorIs,
   type ById,
-  columnOf,
+  countsAs,
   firstLine,
   type Issue,
   projectOf,
@@ -92,12 +92,15 @@ export function parentChip(title: string, w: number): string | null {
  *  The children's own cards don't repeat it. */
 export function familySummary(i: Issue, kids: Map<string, Issue[]>): { s: string; short: string } {
   const mine = kids.get(i.id) ?? []
-  const cols = mine.map((k) => columnOf(k, kids))
+  // Counted by what each is (countsAs): a parked one isn't done, and is said apart from those in review
+  // (DEV-17906: `3/4 · 1 parked`).
+  const cols = mine.map((k) => countsAs(k, kids))
   const count = `${cols.filter((c) => c === "done").length}/${mine.length}`
-  const review = cols.filter((c) => c === "review").length
+  const parked = mine.filter((k) => k.parked).length
+  const review = cols.filter((c) => c === "review").length - parked
   const stuck = mine.filter((k) => stuckUnder(k, kids, new Set())).length
-  const s = [count, review ? `${review} in review` : "", stuck ? `${stuck} stuck` : ""].filter(Boolean).join(" · ")
-  const short = [count, review ? `◑${review}` : "", stuck ? `⚠${stuck}` : ""].filter(Boolean).join(" ")
+  const s = [count, review ? `${review} in review` : "", parked ? `${parked} parked` : "", stuck ? `${stuck} stuck` : ""].filter(Boolean).join(" · ")
+  const short = [count, review ? `◑${review}` : "", parked ? `⏸${parked}` : "", stuck ? `⚠${stuck}` : ""].filter(Boolean).join(" ")
   return { s, short }
 }
 

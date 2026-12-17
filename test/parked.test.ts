@@ -31,12 +31,23 @@ import {
   Actions,
   type Eyes,
 } from "../src/actions"
-import { whereOf } from "../src/keeper"
+import {
+  keeperFacts,
+  whereOf,
+} from "../src/keeper"
 import {
   columnOf,
+  countsAs,
+  family,
   hisReview,
+  type Milestone,
+  milestoneRows,
   needsYou,
+  parentCantMove,
   passes,
+  projectRows,
+  subIssues,
+  toProject,
 } from "../src/model"
 import {
   cantOpen,
@@ -47,6 +58,8 @@ import {
 import { pending } from "../src/requests"
 import { onWrite } from "../src/resurrect"
 import { Runner } from "../src/runner"
+import { familySummary } from "../src/sub-issues"
+import { familyMark } from "../src/ui/board"
 import { Watcher } from "../src/watch"
 import { ensure } from "../src/worktrees"
 import {
@@ -460,4 +473,38 @@ test("a parked issue is in Done though In Review, not his review, and the state 
   // Its agent's answer to something Jacob wrote still reaches him, as a reply.
   expect(needsYou([parked])).toEqual([])
   expect(needsYou([{ ...parked, waitingYou: true, waitingSince: "2026-12-16T10:00:00Z" }]).map((n) => n.kind)).toEqual(["reply"])
+})
+
+test("parked work is drawn in Done but counts as In Review: a milestone isn't finished, a project still has work, a parent says 3/4 · 1 parked", () => {
+  const at = "2026-12-16T09:00:00Z"
+  const p = (id: string, o: Parameters<typeof issue>[1] = {}) => issue(id, { project: "board", milestone: "laptop", ...o })
+  const parked = p("4", { status: "review", review: null, parked: at })
+  const done = [p("1", { status: "done" }), p("2", { status: "done" }), p("3", { status: "done" })]
+  const issues = [...done, parked]
+  const kids = subIssues(issues)
+  expect(columnOf(parked, kids)).toBe("done") // where it's drawn
+  expect(countsAs(parked, kids)).toBe("review") // what it counts as
+  // The milestone: 3/4, not finished, so it stays current and its issues still start first.
+  const ms: Milestone = { id: "m", project: "board", slug: "laptop", name: "Laptop", doneWhen: "", order: 1, target: null, createdAt: at }
+  expect(milestoneRows("board", [ms], issues)[0]).toMatchObject({ done: 3, total: 4, finished: false, current: true })
+  // Home: the project still has work in flight, 3 of 4 done; all parked, it stays too.
+  const board = toProject(project("100", "board"), null)!
+  expect(projectRows({ projects: [board], issues, working: new Set() }).map((r) => [r.done, r.total])).toEqual([[3, 4]])
+  expect(projectRows({ projects: [board], issues: [parked], working: new Set() }).map((r) => [r.done, r.total])).toEqual([[0, 1]])
+  // The keeper's (and so the lead's) count.
+  expect(keeperFacts({ issues, since: null, slug: "board" })).toMatchObject({ done: 3, total: 4 })
+  // A parent whose last open sub-issue is parked: drawn in Done, as its sub-issues are, but not done.
+  const parent = p("10", { status: "progress", milestone: null })
+  const subs = issues.map((i) => ({ ...i, parent: "10", milestone: null }))
+  const fam = subIssues([parent, ...subs])
+  expect(columnOf({ ...parent, status: "todo" }, fam)).toBe("done")
+  expect(countsAs({ ...parent, status: "todo" }, fam)).toBe("review")
+  expect(parentCantMove({ ...parent, status: "todo" }, "done", fam)).toContain("has open sub-issues")
+  const f = family(parent, fam, new Set())!
+  expect(f).toMatchObject({ done: 3, total: 4, parked: 1 })
+  expect(familyMark({ s: "", c: "" } as any, f)).toMatchObject({ s: "3/4 · 1 parked", short: "3/4 ⏸1" })
+  expect(familySummary(parent, fam)).toEqual({ s: "3/4 · 1 parked", short: "3/4 ⏸1" })
+  // With none parked, as before.
+  const plain = family(parent, subIssues([parent, ...done.map((i) => ({ ...i, parent: "10" }))]), new Set())!
+  expect(familyMark({ s: "", c: "" } as any, plain).s).toBe("3/3")
 })

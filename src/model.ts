@@ -417,7 +417,7 @@ type ProjectRowsOptions = {
 }
 
 /** The home view's projects: counted from their issues. Progress counts the top-level ones (a
- *  parent by its sub-issues' column, columnOf); the marks count sub-issues too, a sub-issue with
+ *  parent by its sub-issues' column, countsAs: parked work isn't done, DEV-17906); the marks count sub-issues too, a sub-issue with
  *  no project of its own being its parent's (DEV-10063), so a sub-issue that waits for Jacob or has
  *  an agent at work shows on its project's row. Each has its current milestone (DEV-13974), when
  *  it has one. Projects with nothing open drop out. */
@@ -431,7 +431,7 @@ export function projectRows({ blocked = new Map(), issues, milestones = [], now 
       const mine = all.filter((i) => !isKid.has(i.id))
       return {
         project,
-        done: mine.filter((i) => columnOf(i, kids) === "done").length,
+        done: mine.filter((i) => countsAs(i, kids) === "done").length,
         total: mine.length,
         youCount: needsYou(all, blocked).length,
         working: all.filter((i) => working.has(i.id)).length,
@@ -719,7 +719,7 @@ function parentValues(issues: Issue[], project: string | null): { value: string;
   const byId = new Map(issues.map((i) => [i.id, i]))
   const kids = subIssues(issues)
   const parents = issues.filter((i) => kids.has(i.id) && i.status !== "canceled" && (!project || projectOf(i, byId) === project))
-  const done = (i: Issue) => columnOf(i, kids) === "done"
+  const done = (i: Issue) => countsAs(i, kids) === "done"
   const open = parents.filter((i) => !done(i)).sort((a, b) => Number(a.id) - Number(b.id))
   const finished = parents.filter(done).sort((a, b) => Number(b.id) - Number(a.id))
   return [...open, ...finished].map((i) => ({ value: i.id, name: `${i.key} ${i.title}` }))
@@ -768,14 +768,28 @@ export function subIssues(issues: Issue[]): Map<string, Issue[]> {
  *  nothing it does hides in Todo or Done. A Done parent with open sub-issues goes where they put
  *  it (Todo when none has started), so it never hides open work in Done. Counted here, never
  *  written to the board. An issue with no sub-issues, or a canceled one, is in its own column. A parked
- *  one (DEV-17906) is in Done: approved and finished, though its task stays open until its PR merges. */
+ *  one (DEV-17906) is drawn in Done: approved and finished, though its task stays open until its PR
+ *  merges. This is where a card is drawn; what it counts as is countsAs. */
 export function columnOf(i: Issue, kids: Map<string, Issue[]>, seen = new Set<string>()): Status {
-  if (i.parked) return "done" // finished but not shipped (DEV-17906): shown in Done, its task still open
+  return column(i, kids, seen, true)
+}
+
+/** The column an issue counts as in every count (DEV-17906): a project's progress, a milestone's and
+ *  whether it's finished, a parent's sub-issues done and its parent's column, the keeper's and the
+ *  lead's counts. As columnOf, except that a parked issue counts as what it is, In Review, its PR not
+ *  merged: a milestone whose last open issue is parked isn't finished, and a project with only parked
+ *  work left still has work in flight. */
+export function countsAs(i: Issue, kids: Map<string, Issue[]>, seen = new Set<string>()): Status {
+  return column(i, kids, seen, false)
+}
+
+function column(i: Issue, kids: Map<string, Issue[]>, seen: Set<string>, drawn: boolean): Status {
+  if (i.parked && drawn) return "done" // finished but not shipped (DEV-17906): shown in Done, its task still open
   const mine = kids.get(i.id)
   const own = i.status
   if (!mine?.length || own === "canceled" || own === "progress" || own === "review" || seen.has(i.id)) return own
   seen.add(i.id)
-  const cols = mine.map((k) => columnOf(k, kids, seen))
+  const cols = mine.map((k) => column(k, kids, seen, drawn))
   const theirs: Status | null = cols.every((s) => s === "done") ? "done" : cols.every((s) => s === "done" || s === "review") ? "review" : cols.some((s) => s === "progress" || s === "review" || s === "done") ? "progress" : null
   return theirs ?? (own === "done" ? "todo" : own)
 }
@@ -786,7 +800,7 @@ export function columnOf(i: Issue, kids: Map<string, Issue[]>, seen = new Set<st
 export function parentCantMove(i: Issue, to: Status, kids: Map<string, Issue[]>): string | null {
   const mine = kids.get(i.id)
   if (!mine?.length || to === "canceled") return null
-  if (to === "done") return mine.every((k) => columnOf(k, kids) === "done") ? null : "has open sub-issues: it's done when they are"
+  if (to === "done") return mine.every((k) => countsAs(k, kids) === "done") ? null : "has open sub-issues: it's done when they are"
   if (columnOf({ ...i, status: to }, kids) === columnOf(i, kids)) return "follows its sub-issues, so it stays in the column they put it in"
   return null
 }
@@ -794,8 +808,9 @@ export function parentCantMove(i: Issue, to: Status, kids: Map<string, Issue[]>)
 /** What a parent's card counts: its sub-issues done of all of them (canceled ones aside), whether
  *  it or any issue under it waits for Jacob (`you`: the ids in Needs you), and whether an agent is
  *  at work under it (`working`: the Watcher's ids, a worker, a reviewer or a landing), so a folded
- *  parent doesn't hide work in flight (DEV-10063); and its column (columnOf). */
-export function family(i: Issue, kids: Map<string, Issue[]>, you: Set<string>, working: Set<string> = new Set()): { done: number; total: number; you: boolean; working: boolean; column: Status } | null {
+ *  parent doesn't hide work in flight (DEV-10063); and its column (columnOf). Done counts by countsAs,
+ *  so a parked sub-issue isn't done, and `parked` says how many are (DEV-17906: `3/4 · 1 parked`). */
+export function family(i: Issue, kids: Map<string, Issue[]>, you: Set<string>, working: Set<string> = new Set()): { done: number; total: number; parked: number; you: boolean; working: boolean; column: Status } | null {
   const mine = kids.get(i.id)
   if (!mine?.length) return null
   const under: Issue[] = []
@@ -804,8 +819,9 @@ export function family(i: Issue, kids: Map<string, Issue[]>, you: Set<string>, w
   }
   walk(i)
   return {
-    done: mine.filter((k) => columnOf(k, kids) === "done").length,
+    done: mine.filter((k) => countsAs(k, kids) === "done").length, // a parked one isn't (DEV-17906)
     total: mine.length,
+    parked: mine.filter((k) => k.parked).length,
     you: you.has(i.id) || under.some((k) => you.has(k.id)),
     working: under.some((k) => working.has(k.id)),
     column: columnOf(i, kids),
@@ -954,7 +970,7 @@ export function milestoneOf(i: Issue, byId: ById): string | null {
 /** A project's milestones in order with their progress, then any its issues name that it doesn't
  *  define (unknown, by slug). An issue counts toward the milestone its own label names, when it is in
  *  the project (its own label or its parent's: projectOf); a parent counts as done when its column is
- *  (columnOf: when its sub-issues are). A to-do counts when its project label is the project. */
+ *  (countsAs: when its sub-issues are; a parked one isn't, DEV-17906). A to-do counts when its project label is the project. */
 export function milestoneRows(project: string, milestones: Milestone[], issues: Issue[], todos: MilestoneTodo[] = []): MilestoneRow[] {
   const byId = new Map(issues.map((i) => [i.id, i]))
   const kids = subIssues(issues)
@@ -963,7 +979,7 @@ export function milestoneRows(project: string, milestones: Milestone[], issues: 
   const count = (slug: string) => {
     const is = mine.filter((i) => i.milestone === slug)
     const ts = myTodos.filter((t) => t.milestone === slug)
-    const done = is.filter((i) => columnOf(i, kids) === "done").length + ts.filter((t) => t.done).length
+    const done = is.filter((i) => countsAs(i, kids) === "done").length + ts.filter((t) => t.done).length
     const total = is.length + ts.length
     return { done, total, finished: total > 0 && done === total }
   }

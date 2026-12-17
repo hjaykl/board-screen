@@ -28,7 +28,7 @@
 // still writes, its failures counted) is in src/short-run.ts (DEV-16994).
 
 import {
-  columnOf,
+  countsAs,
   type Issue,
   type Milestone,
   milestoneRank,
@@ -170,7 +170,7 @@ export function keeperFacts({ blocked = new Map(), issues, milestones = [], sinc
     .map((i) => ({ ...line(i), at: i.doneAt! }))
   const todo = all.filter((i) => i.status === "todo")
   return {
-    done: top.filter((i) => columnOf(i, kids) === "done").length,
+    done: top.filter((i) => countsAs(i, kids) === "done").length, // parked work isn't done (DEV-17906)
     total: top.length,
     since,
     landed,

@@ -351,7 +351,7 @@ describe("sub-issues and folds", () => {
 
   test("a parent counts its sub-issues done, and says when it or any of them waits for Jacob", () => {
     const m = subIssues(all)
-    expect(family(parent, m, new Set())).toEqual({ done: 1, total: 3, you: false, working: false, column: "progress" })
+    expect(family(parent, m, new Set())).toEqual({ done: 1, total: 3, parked: 0, you: false, working: false, column: "progress" })
     expect(family(parent, m, new Set(["13"]))!.you).toBe(true)
     expect(family(parent, m, new Set(["10"]))!.you).toBe(true)
     expect(family(issue("20"), m, new Set())).toBe(null)

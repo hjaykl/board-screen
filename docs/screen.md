@@ -366,8 +366,9 @@ Flat, a card says more about where it belongs:
   thing a card drops: below 8 cells it goes, before the mark shortens or the key loses its prefix.
   In the one list (below 80 columns) it takes what the title leaves, so a long title has none.
 - **The parent stays one card**, in the column its sub-issues put it in, with no `▸`. Its mark sums
-  them up: `3/7 · 1 in review · 1 stuck` (a sub-issue with a stuck one under it counts as stuck), or
-  `3/7 ◑1 ⚠1` in a narrower column, or `3/7`. Its sub-issues' cards don't repeat it. Each of them
+  them up: `3/7 · 1 in review · 1 parked · 1 stuck` (a sub-issue with a stuck one under it counts as
+  stuck; a parked one, DEV-17906, isn't done, its PR not merged), or `3/7 ◑1 ⏸1 ⚠1` in a narrower
+  column, or `3/7`. Nested, the count says its parked ones too: `3/4 · 1 parked` (`3/4 ⏸1`). Its sub-issues' cards don't repeat it. Each of them
   shows its own `● you` and spinner, so the parent's are its own only.
 - **The selected card's tree stands out**: select a parent or any issue under it and every card of
   that tree, from the top parent down, has a bar `│` beside it (the selected one `▌`) in every

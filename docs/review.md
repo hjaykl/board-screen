@@ -494,7 +494,12 @@ batch to open together.
 - **A fact, not a status.** The issue stays In Review with no `review` label and its task open, so
   what needs it keeps waiting (its code isn't on main) and nothing completes. The screen draws it at
   the top of Done, above the merged ones: finished, not shipped. Its card says `⏸ parked · branch ·
-  3d` (narrow: `⏸ parked 3d`); there is no Needs-you row and no reminder, the age is enough. The
+  3d` (narrow: `⏸ parked 3d`); there is no Needs-you row and no reminder, the age is enough. Done is
+  only where it's drawn: every count takes it as In Review (`countsAs` in `src/model.ts`, beside
+  `columnOf`, which draws it), since its PR hasn't merged. A milestone whose last open issue is parked
+  isn't finished (so its issues still start first), a project with only parked work left is still on
+  Home, the keeper's and the lead's counts leave it out of done, and a parent whose last open
+  sub-issue is parked isn't done (it can't be moved to Done) and says so: `3/4 · 1 parked`. The
   filter's `state` field, `parked`, lists every parked issue across projects. `a` on it is refused
   (it's approved already). Writing to it brings its agent back in its conversation with what you wrote,
   as writing to a Done issue's does, for a small change; it stays parked, its answer comes to Needs you,

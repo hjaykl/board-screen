@@ -21,7 +21,15 @@ import {
   leadKey,
   leadMorning,
   morningLine,
+  newestOf,
 } from "../src/lead-morning"
+import type { LogEntry } from "../src/log"
+import {
+  lineOf,
+  parsePart,
+  type Suggestion,
+  suggestionLabels,
+} from "../src/suggestions"
 import type { Reply } from "../src/model"
 import { Runner } from "../src/runner"
 import {
@@ -34,7 +42,7 @@ import {
 const iso = (ms: number) => new Date(ms).toISOString()
 const MIN = 60_000
 const TZ = "Europe/London"
-const Z = (hhmm: string, day = 17) => Date.parse(`2026-12-${day}T${hhmm}:00Z`) // London is on UTC in December
+const Z = (hhmm: string, day = 17) => Date.parse(`2026-12-${String(day).padStart(2, "0")}T${hhmm}:00Z`) // London is on UTC in December
 
 // ---- the rule
 
@@ -87,40 +95,72 @@ test("missed, it runs the same day; a day that passed isn't made up", () => {
   expect(m({ began: iso(Z("23:50", 16)), now: Z("08:05") })).toEqual({ act: "begin" })
 })
 
-test("skipped only when nothing changed since its last answer, after a run that posted it", () => {
-  expect(briefOrSkip({ key: "k", lastKey: "k", lastPosted: true })).toBe("skip")
-  expect(briefOrSkip({ key: "k", lastKey: "j", lastPosted: true })).toBe("run")
-  expect(briefOrSkip({ key: "k", lastKey: "k", lastPosted: false })).toBe("run") // its last run posted nothing
-  expect(briefOrSkip({ key: "k", lastKey: null, lastPosted: false })).toBe("run") // never ran
+test("skipped only when nothing changed since its last answer, after a run that posted it, with nothing logged or ended since", () => {
+  const b = (o: Partial<Parameters<typeof briefOrSkip>[0]>) => briefOrSkip({ key: "k", lastKey: "k", lastPosted: true, lastAt: iso(Z("18:00", 16)), newest: null, ...o })
+  expect(b({})).toBe("skip")
+  expect(b({ lastKey: "j" })).toBe("run")
+  expect(b({ lastPosted: false })).toBe("run") // its last run posted nothing
+  expect(b({ lastKey: null, lastPosted: false, lastAt: null })).toBe("run") // never ran
+  expect(b({ newest: iso(Z("17:00", 16)) })).toBe("skip") // logged before its last run: it read that
+  expect(b({ newest: iso(Z("19:00", 16)) })).toBe("run") // a note, or an accept or drop, since
 })
 
-test("the key leaves out what moves by itself: the time, ages, its own answers, the log's and the ended's windows", () => {
-  const facts = (o: Partial<Parameters<typeof leadFacts>[0]> = {}, now = Z("08:00")): LeadFacts =>
-    leadFacts({
-      blocked: new Map(),
-      issues: [],
-      lead: { id: "9", focus: "v1", focusAt: iso(now - 3 * 86400e3) },
-      log: [],
-      milestones: [],
-      now,
-      projects: [{ slug: "p", id: "900", name: "P", about: "", branch: null, update: "Quiet.", updateAt: iso(now - 3600e3) }],
-      replies: [],
-      start: { rank: () => 0, hasAgent: () => false, openNeeds: () => [], failed: () => false, max: () => 3, repoMax: () => null, repoOf: () => null, projectIn: () => "p", reviewing: () => false } as never,
-      suggestions: [],
-      todos: [],
-      waiters: () => [],
-      world: { issue: () => undefined, keyOf: (id: string) => `DEV-${id}`, taskState: () => "ready" } as never,
-      ...o,
-    })
-  const base = leadKey(facts(), null)
+const at17 = (h: number, day = 17) => Z(`${String(h).padStart(2, "0")}:00`, day)
+const suggestion = (id: string, by: string, o: Partial<Suggestion> = {}): Suggestion =>
+  ({ id, key: `DEV-${id}`, by, project: "p", line: `Line ${id}`, why: `Why ${id}`, parts: [parsePart("assign 2")], together: false, ended: null, endedAt: null, taskState: "ready", team: { channel: "dev", key: "DEV", name: "Dev" }, createdAt: iso(at17(7)), ...o }) as Suggestion
+const entry = (id: string, at: number): LogEntry => ({ id, at: iso(at), author: "jacob", entry: "note", project: null, text: `Note ${id}` })
+
+function facts(o: Partial<Parameters<typeof leadFacts>[0]> = {}, now = Z("08:00")): LeadFacts {
+  return leadFacts({
+    blocked: new Map(),
+    issues: [],
+    lead: { id: "9", focus: "v1", focusAt: iso(now - 3 * 86400e3) },
+    log: [],
+    milestones: [],
+    now,
+    projects: [{ slug: "p", id: "900", name: "P", about: "", branch: null, update: "Quiet.", updateAt: iso(now - 3600e3) }],
+    replies: [],
+    start: { rank: () => 0, hasAgent: () => false, openNeeds: () => [], failed: () => false, max: () => 3, repoMax: () => null, repoOf: () => null, projectIn: () => "p", reviewing: () => false } as never,
+    suggestions: [],
+    todos: [],
+    waiters: () => [],
+    world: { issue: () => undefined, keyOf: (id: string) => `DEV-${id}`, taskState: () => "ready" } as never,
+    ...o,
+  })
+}
+
+test("the key leaves out what moves by itself: the time, ages, its own answers and its own open suggestions", () => {
+  const base = leadKey(facts())
   expect(base).toMatch(/^[0-9a-f]{16}$/)
   // A day later, its own answer posted, the update and the focus note older: the same.
   const answer: Reply = { agent: true, at: iso(Z("08:10")), id: "1", kind: "morning", text: "DEV-1 first.", version: 1, who: "lead" }
-  expect(leadKey(facts({ replies: [answer] }, Z("08:00", 18)), null)).toBe(base)
-  // What changed does count: a new update, a log entry, the focus note.
-  expect(leadKey(facts({ projects: [{ slug: "p", id: "900", name: "P", about: "", branch: null, update: "Landed DEV-3.", updateAt: iso(Z("07:00")) }] }), null)).not.toBe(base)
-  expect(leadKey(facts(), iso(Z("07:00")))).not.toBe(base)
-  expect(leadKey(facts({ lead: { id: "9", focus: "the lab", focusAt: iso(Z("07:00")) } }), null)).not.toBe(base)
+  expect(leadKey(facts({ replies: [answer] }, Z("08:00", 18)))).toBe(base)
+  // What it filed in that run, even when it pushes another off Next's three shown (review 1).
+  const others = [suggestion("50", "keeper"), suggestion("51", "keeper"), suggestion("52", "runner")]
+  const before = leadKey(facts({ suggestions: others }))
+  expect(leadKey(facts({ suggestions: [suggestion("60", "lead", { createdAt: iso(at17(6)) }), ...others] }))).toBe(before)
+  // What changed does count: a new update, the focus note, someone else's suggestion.
+  expect(leadKey(facts({ projects: [{ slug: "p", id: "900", name: "P", about: "", branch: null, update: "Landed DEV-3.", updateAt: iso(Z("07:00")) }] }))).not.toBe(base)
+  expect(leadKey(facts({ lead: { id: "9", focus: "the lab", focusAt: iso(Z("07:00")) } }))).not.toBe(base)
+  expect(leadKey(facts({ suggestions: [suggestion("50", "keeper")] }))).not.toBe(base)
+})
+
+test("the log and what was ended leaving their windows change neither the key nor the newest past its last run (review 1)", () => {
+  // A note on Friday the 18th at 17:00, the lead's answer at 18:00, then nothing all weekend.
+  const lastAt = iso(at17(18, 18))
+  const log = [entry("1", at17(17, 18))]
+  const saturday = facts({ log }, at17(8, 19))
+  const sunday = facts({ log }, at17(8, 20)) // the note is out of the two days
+  expect(leadKey(sunday)).toBe(leadKey(saturday))
+  expect(newestOf(saturday, iso(at17(17, 18)))).toBe(iso(at17(17, 18)))
+  for (const newest of [iso(at17(17, 18)), null]) expect(briefOrSkip({ key: "k", lastKey: "k", lastPosted: true, lastAt, newest })).toBe("skip")
+  // A drop 14 days ago passing out of what it reads: the same.
+  const dropped = suggestion("70", "keeper", { ended: "dropped", endedAt: iso(at17(12, 3)) })
+  expect(leadKey(facts({ suggestions: [dropped] }, at17(8, 17)))).toBe(leadKey(facts({ suggestions: [dropped] }, at17(8, 18))))
+  // A new note, or Jacob accepting the lead's own suggestion, after its last run is newer: it runs.
+  expect(newestOf(saturday, iso(at17(9, 19)))).toBe(iso(at17(9, 19)))
+  const accepted = suggestion("60", "lead", { ended: "accepted", endedAt: iso(at17(19, 18)) })
+  expect(newestOf(facts({ suggestions: [accepted] }, at17(8, 19)), null)).toBe(iso(at17(19, 18)))
 })
 
 const reply = (id: string, text: string, at: number, kind: string | null = "morning"): Reply => ({ agent: true, at: iso(at), id, kind, text, version: 1, who: "lead" })
@@ -327,6 +367,31 @@ test("nothing changed since its last answer, which he asked for: skipped with it
   await runner.look([], at(8, 1, 18))
   await until(() => leads().length === 2)
   expect(labels(store)["lead.facts"]).not.toBe(key)
+})
+
+test("what the lead filed in the run before isn't a change; Jacob dropping it is (review 1)", async () => {
+  const { store, runner } = setup({ done: true, lead: {} })
+  await runner.handle({ kind: "lead" })
+  // It files a suggestion during its run, as it may (a new issue: one about an open issue would run p's keeper).
+  const part = parsePart("new Write the docs")
+  store.put(task("60", suggestionLabels([part], { by: "lead", project: "p", together: false }) as never, { text: `${lineOf([part], (x) => `DEV-${x}`)}\n\nIt's next.` }))
+  onTestClock(store, at(18, 0, 16))
+  await finishLead(store, runner, labels(store)["lead.block"]!, at(18, 1, 16), "File the docs.")
+  expect(store.suggestions().filter((x) => x.by === "lead" && !x.ended)).toHaveLength(1)
+
+  await runner.look([], at(8, 0))
+  await until(() => !!labels(store)["morning.at"])
+  await runner.look([], at(8, 1))
+  await until(() => labels(store)["lead.day"] === "2026-12-17")
+  await Bun.sleep(10)
+  expect(leads()).toHaveLength(1) // skipped: only what it filed is new
+
+  // Jacob drops it that morning: the next morning runs.
+  store.relabel("60", { ended: "dropped", "ended.at": iso(at(9, 0)) })
+  await runner.look([], at(8, 0, 18))
+  await until(() => labels(store)["morning.at"] === iso(at(8, 0, 18)))
+  await runner.look([], at(8, 1, 18))
+  await until(() => leads().length === 2)
 })
 
 test("a last answer that never came doesn't count as nothing changed: it runs", async () => {

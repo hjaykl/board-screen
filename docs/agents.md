@@ -518,10 +518,11 @@ morning's: what changed since yesterday that matters, what to do first today, an
 - **Once a day:** the day is `lead.day` on its root, written before its tab opens. Missed (the machine
   asleep, the runner down) it runs at the next look the same day; a day that passed is skipped.
 - **Not when nothing changed** since its last answer, whoever asked for it: every run's start writes
-  `lead.facts`, a hash of what its brief is counted from, leaving out what moves by itself (the time,
-  ages, its own answers, and the two-day windows of the log and of what Jacob ended, for which the newest
-  of each goes in). A morning with the same hash, after a run that posted its answer, writes only
-  `lead.day`. So a quiet weekend costs nothing.
+  `lead.facts`, a hash of what its brief is counted from, leaving out what moves by itself: the time,
+  ages, and its own answers and open suggestions, which it makes in that run. A morning with the same
+  hash, after a run that posted its answer, and with no log entry and no accept or drop newer than that
+  run's start, writes only `lead.day`. The log and what Jacob ended are asked that rather than hashed,
+  since their windows lose entries as the days pass. So a quiet weekend costs nothing.
 - **Its answer** is posted in its thread as `kind=morning`, and its first line is on Home, above Needs you,
   until he opens the lead's view or the day ends ([Home](screen.md#the-lead-on-home)). "Nothing to add." is
   posted and never shown on Home.

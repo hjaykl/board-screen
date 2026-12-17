@@ -83,7 +83,7 @@ export function leadsMorning(c: Ctx, now = Date.now()) {
     writing: !!label(LEAD_BLOCK) || c.leadStarts.has("lead"),
   })
   if (!due || due.act === "wait") return
-  const work = due.act === "begin" ? begin(c, now) : brief(c, due.day)
+  const work = due.act === "begin" ? begin(c, now) : brief(c, due.day, now)
   const held = work.catch((err) => {
     c.leadMorningAt = now + RETRY_AFTER
     c.fail(`couldn't ${due.act === "begin" ? "begin" : "start"} the lead's morning brief: ${(err as Error).message}`)
@@ -101,12 +101,13 @@ async function begin(c: Ctx, now: number) {
 
 /** The keepers are done, or it waited long enough: the brief runs, unless nothing changed since the
  *  lead's last answer, when only the day is written. */
-async function brief(c: Ctx, day: string) {
+async function brief(c: Ctx, day: string, now: number) {
   const lead = await persist(() => c.store.leadThread(), c.deps.waits)
-  const key = await readKey(c.store, briefOptions(c))
+  const { key, newest } = await readKey(c.store, { ...briefOptions(c), now })
+  const lastAt = c.store.labelOf(lead.id, LEAD_AT)
   const posted = c.store.labelOf(lead.id, LEAD_POSTED)
-  const lastPosted = posted !== null && posted === c.store.labelOf(lead.id, LEAD_AT)
-  if (briefOrSkip({ key, lastKey: c.store.labelOf(lead.id, LEAD_FACTS), lastPosted }) === "skip") {
+  const lastPosted = posted !== null && posted === lastAt
+  if (briefOrSkip({ key, lastKey: c.store.labelOf(lead.id, LEAD_FACTS), lastPosted, lastAt, newest }) === "skip") {
     await c.label(lead.id, { [LEAD_DAY]: day })
     return c.log("skipped the lead's morning brief: nothing changed since its last answer")
   }
@@ -119,7 +120,7 @@ async function brief(c: Ctx, day: string) {
 export async function askedLead(c: Ctx) {
   await c.leadStarts.get(MORNING) // a morning brief being counted, which then says it is at it
   const lead = await persist(() => c.store.leadThread(), c.deps.waits)
-  const key = await readKey(c.store, briefOptions(c)).catch(() => null)
+  const key = await readKey(c.store, briefOptions(c)).then((k) => k.key, () => null)
   return askedRun(c, runOf(c, lead.id, key ? { marks: { [LEAD_FACTS]: key } } : {}), tabOf(c))
 }
 

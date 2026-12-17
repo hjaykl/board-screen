@@ -76,7 +76,7 @@ Labels on its thread's root, as a project's keeper's are on its: `lead.block`, i
 `lead.at`, when its last run started, written before its tab opens;
 `lead.failed`, how many runs in a row ended without an answer;
 `lead.posted`, when the last run whose answer was posted started;
-`lead.facts`, a hash of what the last run's brief was counted from, written with its start, asked or not: a morning where it is the same, after a run that posted its answer, is skipped (DEV-145);
+`lead.facts`, a hash of what the last run's brief was counted from (not its own open suggestions, the log or what was ended), written with its start, asked or not: a morning where it is the same, after a run that posted its answer and with nothing logged, accepted or dropped since `lead.at`, is skipped (DEV-145);
 `lead.day`, the last day (YYYY-MM-DD) its morning brief ran or was skipped, written with `lead.at` before its tab opens;
 `lead.morning`, the start of its last morning run, so its answer is posted as `kind=morning`;
 `morning.at`, when this morning's run began: the first look at or after the config's `morning`, which the brief waits 20 minutes from at most ([The morning brief](agents.md#the-morning-brief));

@@ -7,7 +7,10 @@ import {
   type LeadFacts,
   leadFacts,
 } from "./lead"
-import { leadKey } from "./lead-morning"
+import {
+  leadKey,
+  newestOf,
+} from "./lead-morning"
 import type { Lead } from "./lead-thread"
 import {
   dayOf,
@@ -45,11 +48,12 @@ export async function readBrief(store: Store, o: ReadBriefOptions & { morning?: 
   return leadBrief({ cli: o.cli, facts, ...(o.morning ? { morning: true } : {}) })
 }
 
-/** What the brief is counted from, and the hash of it that lead.facts keeps (DEV-145, leadKey), so a
- *  morning where nothing changed since the lead's last answer is skipped. */
-export async function readKey(store: Store, o: ReadBriefOptions): Promise<string> {
+/** The hash of what the brief is counted from that lead.facts keeps (DEV-145, leadKey), and the newest
+ *  log entry or accept or drop it reads (newestOf), so a morning where nothing changed since the lead's
+ *  last answer is skipped. */
+export async function readKey(store: Store, o: ReadBriefOptions): Promise<{ key: string; newest: string | null }> {
   const { facts, logNewest } = await readFacts(store, o)
-  return leadKey(facts, logNewest)
+  return { key: leadKey(facts), newest: newestOf(facts, logNewest) }
 }
 
 /** The lead's facts from the board, and when the newest entry of the log they read was written. */

@@ -248,12 +248,14 @@ export function dropOf(p: Part): { what: string; days: number | null } {
 }
 
 /** When Jacob dropped this part, if a drop of it still holds: the latest. Dropping a suggestion drops
- *  each of its parts, so one turns up dropped alone or inside another bundle. */
-export function droppedAt(p: Part, ended: Suggestion[], now: number): string | null {
+ *  each of its parts, so one turns up dropped alone or inside another bundle. A `new` or `todo` is its
+ *  title in its project (`project`): the same title dropped in another project is another one. */
+export function droppedAt(p: Part, ended: Suggestion[], now: number, project: string | null = null): string | null {
   const want = dropOf(p)
   let at: string | null = null
   for (const s of ended) {
     if (s.ended !== "dropped" || !s.endedAt) continue
+    if (ALONE.includes(p.act) && s.project !== project) continue
     if (!s.parts.some((q) => dropOf(q).what === want.what)) continue
     if (want.days !== null && now - Date.parse(s.endedAt) >= want.days * DAY) continue
     if (!at || s.endedAt > at) at = s.endedAt
@@ -283,14 +285,17 @@ export type Refused = Extract<Verdict, { is: "refused" }>
 /** Whether one part still stands: refused (and why) when its issue isn't where the act needs it, the
  *  change isn't one this board can make, or Jacob dropped it and the drop holds; done when the change
  *  is made already (that is never a refusal); else do. `key`: the suggestion's, once filed, which what
- *  its `new` or `todo` makes is labelled from. `extra`: a refusal of the caller's own (filing's). */
-export function judgePart(p: Part, w: World, key: string | null = null, extra?: (p: Part, i: Issue | null) => string | null): Verdict {
+ *  its `new` or `todo` makes is labelled from; `project`, its project; `parts`, all of the suggestion's
+ *  (a move to Todo goes by the profile its own `assign` of that issue gives). `extra`: a refusal of the
+ *  caller's own (filing's). */
+export function judgePart(p: Part, w: World, o: { key?: string | null; project?: string | null; parts?: Part[]; extra?: (p: Part, i: Issue | null) => string | null } = {}): Verdict {
+  const { key = null, extra } = o
   const no = (why: string): Verdict => ({ part: p, is: "refused", why })
   const done: Verdict = { part: p, is: "done" }
   const standing = (): Verdict => {
     const own = extra?.(p, issue)
     if (own) return no(own)
-    const at = droppedAt(p, w.ended, w.now)
+    const at = droppedAt(p, w.ended, w.now, o.project ?? null)
     return at ? no(`Jacob dropped this on ${dayText(at)}`) : { part: p, is: "do" }
   }
   if (!(ACTS as readonly string[]).includes(p.act)) return no(`${p.act || "nothing"} isn't a change a suggestion makes: it makes ${andList([...ACTS])}`)
@@ -338,9 +343,13 @@ export function judgePart(p: Part, w: World, key: string | null = null, extra?: 
     const why = cantMove(issue.status, to as Status) ?? parentCantMove(issue, to as Status, w.kids)
     if (why) return no(`${k} ${why}`)
     if (profile && !w.profiles.includes(profile)) return no(`there's no profile ${profile}: there are ${andList([...w.profiles])}`)
-    if (to === "todo" && !issue.agent && !profile) return no(`${k} has nobody on it, so a move to Todo needs a profile`)
+    // The suggestion's own assign of the issue is who starts it: made first (acceptOrder), so the move
+    // must name the same profile, and someone else on the issue now is no refusal.
+    const assigned = to === "todo" ? (o.parts ?? []).find((q) => q.act === "assign" && q.issue === p.issue)?.value : undefined
+    if (assigned && profile && assigned !== profile) return no(`it says ${profile}, but its assign of ${k} says ${assigned}`)
+    if (to === "todo" && !issue.agent && !profile && !assigned) return no(`${k} has nobody on it, so a move to Todo needs a profile`)
     // The line says who starts it: one with someone else on it would start them instead.
-    if (profile && issue.agent && issue.agent !== profile) return no(`${k} has ${issue.agent} on it, not ${profile}`)
+    if (profile && issue.agent && issue.agent !== profile && assigned !== profile) return no(`${k} has ${issue.agent} on it, not ${profile}`)
     return standing()
   }
   // needs
@@ -370,7 +379,7 @@ export type Plan = {
   leftOut: Refused[]
 }
 
-type Judged = Pick<Suggestion, "parts" | "together"> & { key?: string | null }
+type Judged = Pick<Suggestion, "parts" | "together"> & { key?: string | null; project?: string | null }
 
 /** Whether two parts are tied, and how: a refusal of one then takes the other with it. Tied when they
  *  change the same issue; one's issue waits on the other's, or would by a `needs` part of the same
@@ -396,7 +405,7 @@ function reasonNames(reason: string, w: World): string[] {
 /** What may be done of a suggestion: each part judged (judgePart), then all of it; or the rest without
  *  the refused parts, when no part still to do is tied to a refused one; or none, saying why. */
 export function judge(s: Judged, w: World, extra?: (p: Part, i: Issue | null) => string | null): Plan {
-  const verdicts = s.parts.map((p) => judgePart(p, w, s.key ?? null, extra))
+  const verdicts = s.parts.map((p) => judgePart(p, w, { key: s.key ?? null, project: s.project ?? null, parts: s.parts, extra }))
   const refused = verdicts.filter((v): v is Refused => v.is === "refused")
   const todo = verdicts.filter((v) => v.is === "do").map((v) => v.part)
   const text = (p: Part) => partText(p, w.keyOf)
@@ -443,13 +452,17 @@ const theirs = (s: Suggestion, who: Who) => !s.ended && s.by === who.by && (who.
  *  at most 200 characters, and eight parts can be longer), and how many earlier ones of the same parts
  *  no longer count: accepted, withdrawn, or dropped with the drop lapsed. The board hands back what a key
  *  first made, for good and even canceled, so a dropped one filed again is that one, still dropped. */
-export function suggestionKey(parts: Part[], ended: Suggestion[], now: number): string {
-  const hash = partsHash(parts)
-  const gone = ended.filter((s) => s.ended && partsHash(s.parts) === hash && (s.ended !== "dropped" || lapsed(s, now))).length
+export function suggestionKey(parts: Part[], ended: Suggestion[], now: number, project: string | null = null): string {
+  const hash = partsHash(parts, project)
+  const gone = ended.filter((s) => s.ended && partsHash(s.parts, s.project) === hash && (s.ended !== "dropped" || lapsed(s, now))).length
   return `suggestion-${hash}-${gone}`
 }
 
-const partsHash = (parts: Part[]) => createHash("sha256").update([...new Set(parts.map(partLabel))].sort().join("\n")).digest("hex").slice(0, 40)
+/** The parts' hash; a `new` or `todo` with its project, so the same title in two projects is two. */
+const partsHash = (parts: Part[], project: string | null = null) => {
+  const alone = parts.some((p) => ALONE.includes(p.act))
+  return createHash("sha256").update([...new Set(parts.map(partLabel))].sort().join("\n") + (alone && project ? `\nin ${project}` : "")).digest("hex").slice(0, 40)
+}
 
 /** What filing a suggestion comes to: the parts to file (those to do), what was left out and why, and
  *  its key; or why nothing is filed, or the open one that is the same. */
@@ -478,17 +491,19 @@ export function mayFile(o: { parts: Part[]; together: boolean; who: Who; w: Worl
     if (o.needsYou.has(i.id)) return `${i.key} is in Needs you already, so Jacob sees it there`
     return null
   }
-  const plan = judge({ parts, together: o.together }, w, extra)
+  const into = o.project ?? (who.by === "keeper" ? who.project : null) // where a new or todo goes
+  const plan = judge({ parts, together: o.together, project: into }, w, extra)
   if (plan.may === "done") return { refused: `nothing to suggest: ${parts.length === 1 ? "that change is" : "those changes are"} made already` }
   if (plan.may === "none") return { refused: `nothing was filed: ${plan.why}` }
   const filed = plan.todo
-  const key = suggestionKey(filed, w.ended, w.now)
-  const same = o.all.find((s) => !s.ended && partsHash(s.parts) === partsHash(filed))
+  const projects = [...new Set(filed.map((p) => (p.issue ? w.projectOf(w.issue(p.issue)!) : into)))]
+  const project = projects.length === 1 ? (projects[0] ?? null) : null
+  const key = suggestionKey(filed, w.ended, w.now, project)
+  const same = o.all.find((s) => !s.ended && partsHash(s.parts, s.project) === partsHash(filed, project))
   if (same) return { open: same }
   const open = o.all.filter((s) => theirs(s, who))
   if (open.length >= OPEN_MAX) return { refused: `you have ${open.length} open suggestions (${andList(open.map((s) => s.key))}): one more waits until Jacob accepts or drops one` }
-  const projects = [...new Set(filed.map((p) => (p.issue ? w.projectOf(w.issue(p.issue)!) : (o.project ?? (who.by === "keeper" ? who.project : null)))))]
-  return { parts: filed, leftOut: plan.verdicts.filter((v) => v.is !== "do"), key, project: projects.length === 1 ? (projects[0] ?? null) : null }
+  return { parts: filed, leftOut: plan.verdicts.filter((v) => v.is !== "do"), key, project }
 }
 
 // ---- what `issue suggest` typed

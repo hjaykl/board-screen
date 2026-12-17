@@ -59,8 +59,15 @@ export async function suggest(c: Ctx, req: Extract<Request, { kind: "suggest" }>
       value = `${value[0]}${other.id}`
     }
     if (p.act === "assign" && !value) value = defaultProfile(c)
-    if (p.act === "move" && value === "todo" && !i.agent) value = `todo ${defaultProfile(c)}`
     parts.push({ act: p.act, issue: i.id, value })
+  }
+  // A move to Todo with no profile named: its own assign's of that issue, else the default when nobody
+  // is on it, so the line names who starts it.
+  for (const q of parts) {
+    if (q.act !== "move" || q.value !== "todo") continue
+    const assigned = parts.find((a) => a.act === "assign" && a.issue === q.issue)?.value
+    if (assigned) q.value = `todo ${assigned}`
+    else if (!c.store.find(q.issue!)?.agent) q.value = `todo ${defaultProfile(c)}`
   }
   const now = Date.now()
   const w = worldOf(c.store, profiles(c), now)

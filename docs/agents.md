@@ -442,8 +442,9 @@ change with one key (DEV-147, step 1 of [the plan](proposals/lead.md); `src/sugg
   other's, or would by a `needs` part; one names the other's issue as the reason it is canceled; or it
   was filed `--together`. Done already is never refused, whatever column the issue is in now. A move to
   Todo is starting the issue: made once it is in Todo with someone on it or has gone on since, so
-  accepting never pulls a running issue back; one for a profile is refused while someone else is on it,
-  since it would start them instead.
+  accepting never pulls a running issue back. It goes by the profile the same suggestion's `assign` of
+  that issue gives (filled in from it when left out, refused when they differ), else it is refused while
+  someone else is on the issue, since it would start them instead.
 - **Filing,** `issue suggest`, an agent's own command: the runner knows who asks from the pane (a
   project root's `keeper.block` is that project's keeper; the lead's pane joins in DEV-135, in
   `suggesterPanes`). It refuses, with a reason the agent can act on: a pane that is neither, an act not
@@ -463,7 +464,7 @@ change with one key (DEV-147, step 1 of [the plan](proposals/lead.md); `src/sugg
   next, alone or in another bundle. For good, but 7 days for starting an issue (`assign`, or a `move` to
   Todo, whatever the profile: dropping "assign opus" refuses "assign claude" too). `cancel` counts for
   the issue whatever the reason; `milestone`, `needs` and any other `move` for the issue and the value;
-  `new` and `todo` for the title as written, so a reworded one isn't caught: the briefs ask for that not
+  `new` and `todo` for the title as written in that project, so a reworded one isn't caught: the briefs ask for that not
   to be tried. Its key, a hash of the parts with how many earlier ones of them no longer count, makes
   the board hand back the dropped one if the same is filed again.
 - **The runner's look** ends as accepted an open one whose parts are all made (by Jacob's own keys, or

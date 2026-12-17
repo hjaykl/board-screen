@@ -329,3 +329,38 @@ test("a keeper's suggestion of a new issue in another project, or one the board 
   expect(await suggest([p("new", null, "A thing")], { project: "other" })).toEqual({ ok: false, error: "you keep screen: a new issue or to-do you suggest goes there, not in other" })
   expect(store.created).toEqual([])
 })
+
+// ---- review 2: an assign and a move to Todo of the same issue
+
+test("assign and move to Todo with the profile left out: the move takes the assign's, and accepting starts that one", async () => {
+  const { store, suggest, run } = setup()
+  expect(await suggest([p("assign", "DEV-1", "opus"), p("move", "DEV-1", "todo")])).toEqual({ ok: true, text: "filed DEV-1000: Assign DEV-1 to opus; move DEV-1 to Todo for opus" })
+  expect(store.created[0]!.labels as Record<string, string>).toMatchObject({ "part.2": "move 1 todo opus" })
+  expect(await run("accept", ["DEV-1000"])).toEqual({ code: 0, out: "Accepted DEV-1000. Done: assign DEV-1 to opus; move DEV-1 to Todo for opus." })
+  expect(store.labels("1")).toMatchObject({ status: "todo", agent: "opus" })
+})
+
+test("an assign and a move to Todo that name different profiles are refused", async () => {
+  const { suggest, store } = setup()
+  const a = await suggest([p("assign", "DEV-1", "claude"), p("move", "DEV-1", "todo opus")])
+  expect(a).toEqual({ ok: false, error: "nothing was filed: move DEV-1 to Todo for opus is refused (it says opus, but its assign of DEV-1 says claude), and assign DEV-1 to claude goes with it: they change the same issue" })
+  expect(store.created).toEqual([])
+})
+
+test("reassigning an issue someone is on, and moving it to Todo, is filed and accepted", async () => {
+  const { suggest, run, store } = setup(task("9", { status: "backlog", project: "screen", agent: "claude" }, { text: "Nine" }))
+  expect(await suggest([p("assign", "DEV-9", "opus"), p("move", "DEV-9", "todo")])).toEqual({ ok: true, text: "filed DEV-1000: Assign DEV-9 to opus; move DEV-9 to Todo for opus" })
+  expect((await run("accept", ["DEV-1000"])).code).toBe(0)
+  expect(store.labels("9")).toMatchObject({ status: "todo", agent: "opus" })
+})
+
+test("a stop between the assign and the move: the look leaves it open, and a second accept makes the move and ends it", async () => {
+  const { store, runner, run } = setup(task("9", { status: "backlog", project: "screen", agent: "claude" }, { text: "Nine" }), filed("50", ["assign 9 opus", "move 9 todo opus"]))
+  store.relabel("100", { "keeper.block": undefined })
+  store.relabel("9", { agent: "opus" }) // the assign was made, then the accept stopped
+  await runner.look([])
+  expect(store.suggestion("50")).toMatchObject({ ended: null, finished: false })
+  expect(store.posted.filter((r) => r.id === "50")).toEqual([])
+  expect(await run("accept", ["DEV-50"])).toEqual({ code: 0, out: "Accepted DEV-50. Done: move DEV-9 to Todo for opus." })
+  expect(store.labels("9")).toMatchObject({ status: "todo", agent: "opus" })
+})

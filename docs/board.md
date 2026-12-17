@@ -274,7 +274,7 @@ Its first line is what accepting does, written by code from its parts, never by 
 `together=yes` when it was filed as all or none (`issue suggest --together`);
 `ended=accepted|dropped|withdrawn` and `ended.at` once it ends, none while it is open.
 Accepted, its task completes; dropped or withdrawn, it is canceled.
-Filed once per idempotency key, `suggestion-<hash of its parts, sorted>-<how many earlier ones of the same parts no longer count>` (accepted, withdrawn, or dropped with the drop lapsed): the board hands back what a key first made, even canceled, so a dropped one stays dropped.
+Filed once per idempotency key, `suggestion-<hash of its parts, sorted, and for a new or todo its project>-<how many earlier ones of the same parts no longer count>` (accepted, withdrawn, or dropped with the drop lapsed): the board hands back what a key first made, even canceled, so a dropped one stays dropped.
 A drop holds for good, but 7 days for starting an issue (`assign`, a `move` to Todo, whatever the profile), and counts for each of its parts wherever one turns up next ([Suggestions](agents.md#suggestions)).
 An issue or to-do a `new` or `todo` part made carries `from=<the suggestion's key>` and was created with the key `suggested:<its ID>`, so it is made once.
 Accepting or a withdrawal posts what happened as a reply on it.

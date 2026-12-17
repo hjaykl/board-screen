@@ -329,3 +329,15 @@ test("a keeper's new issue or to-do goes in its own project only; a project the 
   expect(file(store, ["new A thing"], { project: "nope", who: { by: "lead" } })).toEqual({ refused: "there's no project nope on the board" })
   expect(file(store, ["new A thing"], { project: "other", who: { by: "lead" } })).toMatchObject({ project: "other" })
 })
+
+test("a new issue's title in one project is another suggestion from the same title in another: its key, the open one, a drop", () => {
+  const store = board(suggestion("50", ["new Update the deps"], { project: "screen" }), suggestion("51", ["todo Ask Sam"], { project: "screen", ended: "dropped" }))
+  const lead: Who = { by: "lead" }
+  expect(file(store, ["new Update the deps"])).toMatchObject({ open: { key: "DEV-50" } })
+  expect(file(store, ["new Update the deps"], { who: lead, project: "other" })).toMatchObject({ project: "other" })
+  expect(file(store, ["todo Ask Sam"])).toMatchObject({ refused: expect.stringContaining("Jacob dropped this") })
+  expect(file(store, ["todo Ask Sam"], { who: lead, project: "other" })).toMatchObject({ project: "other" })
+  expect(suggestionKey(parts("new A"), [], T, "screen")).not.toBe(suggestionKey(parts("new A"), [], T, "other"))
+  // An issue's parts are the same whatever project is said.
+  expect(suggestionKey(parts("assign 1 opus"), [], T, "screen")).toBe(suggestionKey(parts("assign 1 opus"), [], T, null))
+})

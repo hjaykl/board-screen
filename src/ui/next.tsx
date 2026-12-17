@@ -156,7 +156,9 @@ export function nextItems(d: NextData, o: { base: number; row: number; w: number
   // to 3); with three there is no room for it.
   const stand = d.stand
   if (stand && (d.shown.length === 0 || (d.shown.length < 3 && stand.rule <= 3))) {
-    items.push({ lines: 1, counts: false, section: "Next", draw: () => <text key="next-stand" height={1} fg={t.dim}>{"  " + fit(stand.text, w - 2)}</text> })
+    // Nothing running and nothing ready is the lead's question (DEV-16997): L opens its view, where u asks it.
+    const text = stand.rule === 4 ? `${stand.text} · L asks the lead` : stand.text
+    items.push({ lines: 1, counts: false, section: "Next", draw: () => <text key="next-stand" height={1} fg={t.dim}>{"  " + fit(text, w - 2)}</text> })
   }
   return items
 }

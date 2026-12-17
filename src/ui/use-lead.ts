@@ -1,0 +1,87 @@
+// The lead's view (DEV-16997), out of the App: its thread's answers and the one { } has focused, its
+// scroll, its run, and what `u` and `e` do there. The rules are src/lead-run.ts's; asking the lead and
+// setting the focus note are Actions' (src/actions.ts), as `issue lead` and `issue focus` call them.
+
+import type { ScrollBoxRenderable } from "@opentui/core"
+import {
+  useRef,
+  useState,
+} from "react"
+import type { Actions } from "../actions"
+import {
+  LEAD_AT,
+  LEAD_BLOCK,
+  LEAD_FAILED,
+  LEAD_OPENED,
+} from "../labels"
+import { leadRun } from "../lead-run"
+import type { Store } from "../store"
+import type { Watcher } from "../watch"
+import { MSG } from "./copy"
+import type { Note } from "./home"
+
+/** The lead's view's state and keys. `edit`: the text written in $EDITOR, from what it starts with;
+ *  null when it couldn't be opened. `open`: the view is on screen, so its thread is read from the board
+ *  then, not at the screen's start. */
+export function useLead(o: {
+  actions: Actions
+  edit: (text: string) => Promise<string | null>
+  open: boolean
+  setNote: (n: Note | null) => void
+  store: Store
+  watcher: Watcher
+}) {
+  const { actions, store, watcher, setNote } = o
+  const lead = store.lead()
+  const replies = !lead ? [] : o.open ? store.replies(lead.id) : null
+  // Its answers, oldest first: the root is the focus note, which { } doesn't walk.
+  const messages = (replies ?? []).map((r) => ({ id: r.id, text: r.text }))
+  const [msgAt, setMsgAt] = useState<number | null>(null)
+  const msgFocus = msgAt !== null && msgAt < messages.length ? msgAt : null
+  const scroll = useRef<ScrollBoxRenderable>(null)
+  // A note the board refused (too long, empty), so the next `e` opens what he wrote rather than losing it.
+  const draft = useRef<string | null>(null)
+  const label = (k: Parameters<Store["labelOf"]>[1]) => (lead ? store.labelOf(lead.id, k) : null)
+  const run = leadRun({ at: label(LEAD_AT), block: label(LEAD_BLOCK), opened: label(LEAD_OPENED), failed: label(LEAD_FAILED) }, watcher.listed)
+  const live = run.state === "working" ? watcher.leadLive() : null
+
+  return {
+    lead,
+    replies,
+    messages,
+    msgFocus,
+    scroll,
+    run,
+    live,
+    /** u: the lead says what's next now, unless it is at it already. */
+    ask: () => {
+      const r = actions.lead()
+      setNote("refused" in r ? { text: r.refused, bad: true } : { text: r.text })
+    },
+    /** e: the focus note in $EDITOR; saved changed, it is set as `issue focus` sets it. */
+    editFocus: async () => {
+      const had = lead?.focus ?? ""
+      const written = await o.edit(draft.current ?? had)
+      if (written === null) return
+      if (written.trim() === had.trim()) {
+        draft.current = null
+        return setNote({ text: had ? "your focus note is as it was" : "no focus note written" })
+      }
+      const r = await actions.setFocus(written)
+      if ("refused" in r) {
+        draft.current = written.trim() ? written : null
+        return setNote({ text: `${r.refused} · e opens what you wrote`, bad: true })
+      }
+      draft.current = null
+      setNote({ text: r.text })
+    },
+    /** { }: the previous or next answer, scrolled into view. */
+    stepMessage: (dir: 1 | -1) => {
+      if (!messages.length) return setNote({ text: "the lead hasn't answered yet · u asks it what's next" })
+      const at = Math.max(0, Math.min(messages.length - 1, msgFocus === null ? (dir < 0 ? messages.length - 1 : 0) : msgFocus + dir))
+      setMsgAt(at)
+      scroll.current?.scrollChildIntoView(MSG + messages[at]!.id)
+    },
+    dropMessage: () => setMsgAt(null),
+  }
+}

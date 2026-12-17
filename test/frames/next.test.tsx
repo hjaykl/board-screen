@@ -90,7 +90,7 @@ test("Next is never blank: 4, nothing running, nothing ready, a backlog", async 
   m.store.relabel("2", { status: "backlog" })
   const f = await frame(80, 24, [], m)
   console.log(f)
-  expect(linesFrom(f, "Next", 2)).toEqual([" Next", "   Nothing is running: room for 3, 2 in Backlog"])
+  expect(linesFrom(f, "Next", 2)).toEqual([" Next", "   Nothing is running: room for 3, 2 in Backlog · L asks the lead"])
 })
 
 test("Next is never blank: 5, anything else, with the agents at work", async () => {
@@ -194,7 +194,7 @@ test("a suggestion to drop a canceled need is a Needs-you row, counted in the he
   expect(f).toContain("● 3 need you")
   expect(f).toMatch(/● DEV-2 Write the README +waits on canceled DEV-9 · y drop it +1h/)
   expect(await frame(120, 24, [], m)).toMatch(/● DEV-2 Write the README +waits on canceled DEV-9 · y drop it +1h/)
-  expect(linesFrom(f, " Next", 2)[1]).toBe("   Nothing is running: room for 3, 1 in Backlog") // it isn't in Next too
+  expect(linesFrom(f, " Next", 2)[1]).toBe("   Nothing is running: room for 3, 1 in Backlog · L asks the lead") // it isn't in Next too
   expect(await frame(80, 24, ["j", "j"], m)).toContain("j/k move · y do it · x drop · enter open · ? keys")
   // enter opens the issue; y drops the need.
   expect(await frame(80, 24, ["j", "j", "return"], m)).toMatch(/^ DEV-2 {2}Write the README/)

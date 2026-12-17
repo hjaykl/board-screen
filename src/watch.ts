@@ -54,6 +54,8 @@ import {
   AGENTS,
   BRANCH,
   FOLLOWED,
+  LEAD_AT,
+  LEAD_BLOCK,
   RESUME,
   REVIEW_AT,
   REVIEW_BLOCK,
@@ -178,6 +180,17 @@ export class Watcher {
     return { row, state, msg: row?.msg ?? null, since: Number.isNaN(since) ? Date.now() : since, steps: this.stepsOf.get(block) ?? [] }
   }
 
+  /** The lead's run, while its pane is labelled on its root (DEV-16997): its row and steps, blocked at a
+   *  question in its tab, else working since its run started. Whether it still writes is src/lead-run.ts's. */
+  leadLive(): Live | null {
+    const lead = this.store.lead()
+    const block = lead ? this.store.labelOf(lead.id, LEAD_BLOCK) : null
+    if (!lead || !block) return null
+    const row = this.rows.get(block) ?? null
+    const since = Date.parse(this.store.labelOf(lead.id, LEAD_AT) ?? "")
+    return { row, state: row?.state === "blocked" ? "blocked" : "working", msg: row?.msg ?? null, since: Number.isNaN(since) ? Date.now() : since, steps: this.stepsOf.get(block) ?? [] }
+  }
+
   live(issue: Issue): Live | null {
     const block = this.blockOf(issue)
     if (!block) return null
@@ -237,6 +250,11 @@ export class Watcher {
       const rrow = reviewer ? this.rows.get(reviewer) : undefined
       if (rrow) this.stepsOf.set(reviewer!, steps(rrow))
     }
+    // The lead's run, whose steps its view shows (DEV-16997).
+    const lead = this.store.lead()
+    const leadBlock = lead ? this.store.labelOf(lead.id, LEAD_BLOCK) : null
+    const leadRow = leadBlock ? this.rows.get(leadBlock) : undefined
+    if (leadRow) this.stepsOf.set(leadBlock!, steps(leadRow))
     this.changed()
   }
 

@@ -179,7 +179,8 @@ what waits on what and the start facts, with no agent's turn and nothing filed. 
 3. Something is ready but there's no room: `Wait for room (3 of 3 agents at work), then DEV-2 starts`,
    the next in the runner's order.
 4. Nothing is running and nothing is ready, with a backlog: `Nothing is running: room for 3, 60 in
-   Backlog`.
+   Backlog · L asks the lead` ([The lead's view](#the-leads-view); the lead's brief has the line without
+   it).
 5. Anything else: `No suggested actions right now`, with `· 3 agents at work` when some are.
 
 Under one or two suggestions a line about waiting (1 to 3) shows too; under three there's no room for
@@ -247,6 +248,28 @@ its last card, or both on the `↑` line when the board is too short for a line 
 
 A note on the bottom line (`› approved DEV-12: merging`) goes after 5 seconds, so it doesn't outlive
 what it said; a failure (`✕ …`) stays until the next key, and one too long for the line takes two.
+
+## The lead's view
+
+`L`, from anywhere, opens the lead's view (DEV-16997, step 8 of [the plan](proposals/lead.md); `src/ui/lead.tsx`):
+where Jacob reads what the lead says is next ([The lead](agents.md#the-lead)). `esc` goes back to where he
+was, Home, a board, a thread or the split as he left it.
+
+- **At the top, his focus note** and how old it is (`3d · e`), the age in his colour once it is over a week
+  old. A long one keeps its line breaks and a few lines, the last cut. With none: `No focus note yet · e
+  writes one`.
+- **`e`** opens the note in `$EDITOR`, as `ctrl+g` does for a message. Saved changed, it is set as
+  `issue focus` sets it (`Actions.setFocus`); saved as it was, nothing is written. One the board refuses
+  (empty, over 500 characters) is said on the bottom line, and the next `e` opens what he wrote.
+- **Under it, the lead's answers,** newest last, drawn as a thread's messages are: Markdown, `{ }` to
+  focus one, `y` copies it (else the newest), `gx` opens its link, `j k` and `ctrl+d/u` scroll. With none:
+  `No answers yet · u asks the lead what's next`.
+- **`u`** asks it for what's next now, as `issue lead` does, and as `u` asks the keeper; refused while it
+  is at it. While it runs, its live steps and the working line (`⠹ the lead is working · 2m`) are under
+  the answers, as an agent's are in a thread; stopped at a question in its tab, that question.
+- **A run that posted nothing** leaves a line under the answers until one posts: `✕ its last run ended
+  without an answer · u asks again` (with how many in a row, and at 3 that it runs again only when
+  asked). Why is on the top line, as the runner says for any run of its own.
 
 ## Sub-issues
 

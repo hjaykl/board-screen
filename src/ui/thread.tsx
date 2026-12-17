@@ -55,7 +55,6 @@ import {
   statusSummary,
 } from "./relations"
 
-/** An agent's steps in its current turn, live under the thread; never kept. */
 /** What the state line says while its pull request has it (DEV-12700): his, as its Needs-you row says
  *  it (a draft to mark ready, closed without merging), or the team's once ready; before it opens (its
  *  description being written), that it waits for one. */
@@ -68,7 +67,9 @@ function prState(issue: Issue): { s: string; c: string | undefined } {
   return { s: pr.state === "ready" ? `◇ ${which} is the team's: they review and merge it on GitHub` : `◇ ${which}`, c: t.dim }
 }
 
-function Steps(p: { live: Live; frame: number; width: number; what: string }) {
+/** An agent's steps in its current turn, live under the thread (and under the lead's answers,
+ *  DEV-16997); never kept. */
+export function Steps(p: { live: Live; frame: number; width: number; what: string }) {
   return (
     <box flexDirection="column" paddingLeft={2} paddingBottom={1}>
       {p.live.steps.length === 0 ? <text fg={t.dim}>Thinking…</text> : null}

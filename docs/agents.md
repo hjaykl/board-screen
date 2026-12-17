@@ -470,7 +470,7 @@ messages workers (DEV-14988), and it never messages one.
   characters, through `Actions.setFocus`. Only Jacob writes it: `issue focus "…"` is refused from a pane
   Rex lists an agent in, from an issue's agent's or reviewer's pane, and, inside Rex, when Rex can't be
   asked. Reading it is anyone's.
-- **When:** only when he asks, `issue lead`; refused while one runs. Its morning run is DEV-145.
+- **When:** only when he asks, `issue lead` or `u` in its view; refused while one runs. Its morning run is DEV-145.
 - **Who and where:** the config's `lead` profile, else the default one ([config.md](config.md)), in a tab
   `lead` in the runner's Rex session and the config's `cwd`, with no worktree. A short run as the keeper's
   is: its last reply is posted and its tab closes; past 30 minutes, or ended any other way, nothing is
@@ -497,7 +497,10 @@ messages workers (DEV-14988), and it never messages one.
   nothing; `--focus "…"` puts another focus note in place of his. Give that to an agent with a line to file
   nothing, and read what it says.
 
-Later steps: its view (DEV-16997), the morning (DEV-145), writing to it (DEV-149).
+- **Where he reads it:** `L`, from anywhere, opens its view: the focus note, its answers, and its run
+  while it is at it ([The lead's view](screen.md#the-leads-view), DEV-16997).
+
+Later steps: the morning (DEV-145), writing to it (DEV-149).
 
 ## Suggestions
 
@@ -717,7 +720,7 @@ Only reads, the transcripts on disk, not the board's: an estimate, and it says s
 
 `issue focus ["what you're on"|-]`
 
-(no key yet): Jacob's focus note, which the lead weighs everything against ([The lead](#the-lead)), at most 500 characters; with nothing after it, prints it and its age.
+`e` in the lead's view (DEV-16997): Jacob's focus note, which the lead weighs everything against ([The lead](#the-lead)), at most 500 characters; with nothing after it, prints it and its age.
 Jacob's only: refused from any agent's pane.
 
 #### `issue keeper`
@@ -730,7 +733,7 @@ Jacob's only: refused from any agent's pane.
 
 `issue lead [--brief [--focus "…"]]`
 
-(no key yet): the lead says what's next across the projects, in its own thread ([The lead](#the-lead));
+`u` in the lead's view (DEV-16997): the lead says what's next across the projects, in its own thread ([The lead](#the-lead));
 `--brief` prints what it would be told now and runs nothing, with `--focus` as the focus note in place of his.
 
 #### `issue linear`

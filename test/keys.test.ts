@@ -54,7 +54,7 @@ test("the hints say what they said before the table", () => {
 })
 
 test("Help shows the sections docs/keys.md does, ending with writing", () => {
-  expect(HELP.map((s) => s.where)).toEqual(["Anywhere", "Home", "Board", "PRs tab", "An issue", "Thread", "Writing"])
+  expect(HELP.map((s) => s.where)).toEqual(["Anywhere", "Home", "Board", "PRs tab", "An issue", "Thread", "The lead", "Writing"])
   expect(HELP.at(-1)!.keys.at(-1)).toEqual(["esc", "close the suggestions, or stop typing"])
 })
 

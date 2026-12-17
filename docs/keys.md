@@ -14,6 +14,7 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `gr` restart the runner
 - `n` write in today's log: a note, a meeting, a decision (the project on screen goes with it)
 - `t` a to-do for you (in a thread, it says it came from that issue)
+- `L` the lead's view: your focus note and the lead's answers (esc goes back to where you were)
 - `drag` copy the text you drag over
 
 ## Home
@@ -81,6 +82,17 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `zo zc za` show a long Sub-issues or Blocks group's every line, fold it to +N more, toggle
 - `enter` open the highlighted line's issue (on +N more, show the rest), or unfold the focused event; else write
 - `gx` open the focused message's link (else its pull request, or the newest message's link); again for its next
+
+## The lead
+
+- `u` ask the lead what's next now (its answer comes here)
+- `e` write your focus note in $EDITOR: what the lead weighs everything against
+- `j k` scroll
+- `ctrl+d/u` scroll half a page down, up
+- `gg G` the top, the bottom
+- `{ }` focus the previous, next answer
+- `y` copy the focused answer (else the newest)
+- `gx` open the focused answer's link (else the newest one's); again for its next
 
 ## Writing
 

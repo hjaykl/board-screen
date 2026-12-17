@@ -21,8 +21,8 @@ export type KeyEvent = { name: string; ctrl?: boolean; shift?: boolean }
 /** A key map. A view has its own (`home`, `board`, `prs`: the PRs tab's, `thread`), and so does each mode (`insert` and the
  *  overlays). `anywhere` is every view's; `boardview` a board's, whichever of the split's panes has
  *  the keys; `issue` an issue's keys wherever one is at hand (a card, a thread, a Needs-you row);
- *  `always` works in every mode. */
-export type MapName = "always" | "anywhere" | "home" | "boardview" | "board" | "prs" | "thread" | "issue" | Exclude<Mode, "normal">
+ *  `always` works in every mode. `lead` is the lead's view's (DEV-16997). */
+export type MapName = "always" | "anywhere" | "home" | "boardview" | "board" | "prs" | "thread" | "lead" | "issue" | Exclude<Mode, "normal">
 
 /** A thread's line of hints, by what the issue is at (DEV-10160): every key of a thread was ~200
  *  characters, cut at every width, and the keys a review needs fell off the end. `review`: in Jacob's
@@ -31,7 +31,7 @@ export type MapName = "always" | "anywhere" | "home" | "boardview" | "board" | "
 export type ThreadAt = "review" | "pr" | "feedback" | "working" | "planning" | "done" | "relation" | "other"
 
 /** A bottom line of hints: one per view, and one per mode. */
-export type Line = "home" | "home.next" | "home.todo" | "board" | "backlog" | "prs" | `thread.${ThreadAt}` | "changes" | Exclude<Mode, "normal" | "stopped">
+export type Line = "home" | "home.next" | "home.todo" | "board" | "backlog" | "prs" | `thread.${ThreadAt}` | "lead" | "changes" | Exclude<Mode, "normal" | "stopped">
 
 export type Row = {
   /** The key as Help and docs/keys.md show it. */
@@ -81,6 +81,7 @@ export const KEYS = [
       { label: "gr", does: "restart the runner", keys: { gr: "restartRunner" } },
       { label: "n", does: "write in today's log: a note, a meeting, a decision (the project on screen goes with it)", keys: { n: "log" } },
       { id: "todo.new", label: "t", does: "a to-do for you (in a thread, it says it came from that issue)", hint: "t to-do", keys: { t: "newTodo" } },
+      { label: "L", does: "the lead's view: your focus note and the lead's answers (esc goes back to where you were)", keys: { L: "lead" } },
       { label: "drag", does: "copy the text you drag over" },
     ],
   },
@@ -202,6 +203,21 @@ export const KEYS = [
         hint: ({ line }) => (line === "thread.pr" || line === "thread.feedback" ? "gx open PR" : "gx open link"),
         keys: { gx: "openLink" },
       },
+    ],
+  },
+  {
+    // The lead's view (DEV-16997): its answers scroll and copy as a thread's messages do.
+    map: "lead",
+    title: "The lead",
+    rows: [
+      { id: "lead.ask", label: "u", does: "ask the lead what's next now (its answer comes here)", hint: "u what's next", keys: { u: "askLead" } },
+      { id: "lead.focus", label: "e", does: "write your focus note in $EDITOR: what the lead weighs everything against", hint: "e focus", keys: { e: "editFocus" } },
+      { id: "lead.scroll", label: "j k", does: "scroll", hint: "j/k scroll", keys: { j: "scrollDown", down: "scrollDown", k: "scrollUp", up: "scrollUp" } },
+      { label: "ctrl+d/u", does: "scroll half a page down, up", keys: { "ctrl+d": "pageDown", "ctrl+u": "pageUp" } },
+      { label: "gg G", does: "the top, the bottom", keys: { gg: "threadTop", G: "threadBottom" } },
+      { id: "lead.messages", label: "{ }", does: "focus the previous, next answer", hint: "{ } answers", keys: { "{": "prevMessage", "shift+[": "prevMessage", "}": "nextMessage", "shift+]": "nextMessage" } },
+      { id: "lead.copy", label: "y", does: "copy the focused answer (else the newest)", hint: "y copy", keys: { y: "copyMessage" } },
+      { id: "lead.link", label: "gx", does: "open the focused answer's link (else the newest one's); again for its next", hint: "gx open link", keys: { gx: "openLink" } },
     ],
   },
   {
@@ -348,6 +364,8 @@ const LINES: Record<Line, Hints> = {
   "thread.done": ["write", "copy", "scroll", "step", "help"],
   "thread.relation": ["relations", "thread.enter", "back"],
   "thread.other": ["write", "assign", "scroll", "relations", "step", "help"],
+  // The lead's view's (DEV-16997): asking it, the note, its answers.
+  lead: ["lead.ask", "lead.focus", "lead.messages", "lead.copy", "back", "help"],
   // A board's: moving, the split, and what a card is for; search, filter, tabs and folds are in Help
   // (DEV-12017). In the split, tab thread and s zoom take c new's room.
   board: ["board.move", "board.open", "panes", "split", "board.new", "assign", "move", "help"],
@@ -370,8 +388,9 @@ function linesMaps(line: Line, split: boolean): MapName[] {
   if (line === "board" || line === "backlog") return ["anywhere", "boardview", "board", "issue"]
   if (line === "prs") return ["anywhere", "prs"]
   if (line.startsWith("thread.")) return ["anywhere", ...(split ? (["boardview"] as const) : []), "thread", "issue"]
+  if (line === "lead") return ["anywhere", "lead"]
   if (line === "changes") return ["insert"]
-  return [line as Exclude<Line, `thread.${ThreadAt}` | "home" | "home.next" | "home.todo" | "board" | "backlog" | "prs" | "changes">]
+  return [line as Exclude<Line, `thread.${ThreadAt}` | "home" | "home.next" | "home.todo" | "board" | "backlog" | "prs" | "lead" | "changes">]
 }
 
 const rowsById = new Map(sections.flatMap((s) => s.rows.filter((r) => r.id).map((r) => [r.id!, { row: r, map: r.on ?? s.map }] as const)))
@@ -417,6 +436,7 @@ export function hints({ at = "other", changes = false, focusThread, mode, split,
   const overlay = overlayOf(mode)
   if (overlay) return hintLine(overlay.mode)
   if (view.kind === "home") return hintLine(suggestion ? "home.next" : todo ? "home.todo" : "home")
+  if (view.kind === "lead") return hintLine("lead")
   if (view.kind === "board" && view.tab === "prs") return hintLine("prs")
   if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)

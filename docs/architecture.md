@@ -157,6 +157,7 @@ In a team's repo (pull requests on, or `private` in the config), `leak.ts` is th
 ### Lead
 
 - `src/lead-read.ts`
+- `src/lead-run.ts`
 - `src/lead-thread.ts`
 - `src/lead.ts`
 - `src/runner/lead.ts`
@@ -165,7 +166,8 @@ The lead ([agents.md](agents.md#the-lead), DEV-135): what's next across the proj
 `lead-thread.ts` is its one thread and the focus note its first message holds (pure; the Store makes it when first needed, `leadThread`);
 `lead.ts` is the facts counted from the board and the brief (pure);
 `lead-read.ts` reads the board for them, for the runner's run and for `issue lead --brief`, which prints the brief and runs nothing;
-`runner/lead.ts` starts and follows the run, a short run as the keeper's is.
+`runner/lead.ts` starts and follows the run, a short run as the keeper's is;
+`lead-run.ts` is what the lead's view says of the run and the note: at it, failed, a note over a week old (pure; the view is `src/ui/lead.tsx`, DEV-16997).
 
 ### Linear
 
@@ -250,7 +252,7 @@ each concern is a module of `src/runner/`, functions of the context they share (
 The App holds where Jacob is and what each key does;
 which key does what, where, is the table in `keys.ts`, which Help, the hints and [keys.md](keys.md) come from;
 an overlay (what opens above the bottom line to pick or type something) is one object in its own file in `overlays/`, with its keys, hints, lines, focus and drawing, its state in a hook of its own (`use-*.ts`), and `overlays/list.ts` is the list the App and the table go through;
-`home.tsx`, `board.tsx`, `thread.tsx` and `help.tsx` draw the views, `next.tsx` Home's Next block, whose state and `y` and `x` are `use-next.ts`'s.
+`home.tsx`, `board.tsx`, `thread.tsx`, `lead.tsx` and `help.tsx` draw the views, `next.tsx` Home's Next block, whose state and `y` and `x` are `use-next.ts`'s; the lead's view's state, `u` and `e` are `use-lead.ts`'s, and it draws its answers with the thread's `Message`.
 The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version.
 `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests.
 `milestone-writes.ts` is what writing a milestone takes (its reply's text, renumbering), shared by `Actions` and the milestones made from Linear's (DEV-16779).

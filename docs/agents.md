@@ -394,9 +394,11 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   the facts it would be briefed with (`keeper.facts`): they are what the update is written from,
   counted with no model, so the same facts make the same update, and a label holds a hash where it
   couldn't hold them. What landed since the last update is left out of it, since the morning's own
-  update moves that (a landing still shows, in the progress and what's in flight), and so is the
-  thread, whose latest reply is that update. A morning run that posted nothing runs again the next
-  day on the same facts. A quiet project or weekend costs nothing.
+  update moves that, and so is the thread, whose latest reply is that update; in their place go how
+  many of the project's issues are done at every level and the latest `done.at`, so a sub-issue that
+  landed overnight counts. It is skipped as nothing new only when the keeper's last run posted its
+  update: a morning run whose start failed, that a restart cut off before its tab opened, or that
+  posted nothing runs again the next day on the same facts. A quiet project or weekend costs nothing.
 - **What it's told:** the project as the runner counts it from the issues: progress as Home counts
   it, what landed since the last run that posted an update (or the project's last reply, before one
   ever did), what's in flight and with whom (a review waiting for room is "its reviewer waits for
@@ -437,7 +439,7 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   count reviewers, not every agent, so that doesn't change it.
 
 Later steps ([the plan](proposals/lead.md#the-steps)): its morning look at the backlog, filing what it
-finds as [suggestions](#suggestions) (DEV-14017, DEV-14020), and label and link fixes (DEV-14026).
+finds as [suggestions](#suggestions) (DEV-14020), and label and link fixes (DEV-14026).
 
 ## Suggestions
 

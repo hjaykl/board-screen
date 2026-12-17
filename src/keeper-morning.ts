@@ -12,10 +12,15 @@
 //   from the last morning run. The facts are what its update is written from, counted by the runner
 //   with no model, so the same facts would make the same update; and a label holds a short hash where
 //   it couldn't hold the facts. What landed since the last update (and when that was) is left out: the
-//   morning run's own update moves it, so every day after a run would look new. A landing still shows,
-//   in the progress and in what's in flight. The thread is left out for the same reason (the run's own
-//   update is its latest reply). A run that posted nothing (keeper.failed) runs again the next morning
-//   on the same facts, since its update isn't there.
+//   morning run's own update moves it, so every day after a run would look new. In its place goes what
+//   moves with every landing and not with an update: how many of the project's issues are done, at
+//   every level, and the latest done.at, since progress counts only top-level issues and a sub-issue
+//   filed and landed between two mornings changed nothing else (review 1). The thread is left out for
+//   the same reason (the run's own update is its latest reply).
+// - Skipped as nothing new only when the last run posted its update (keeper.posted is keeper.at): a
+//   morning run whose start failed, or that a restart cut off before its tab opened, or that posted
+//   nothing, wrote keeper.facts with its start but left no update, so the next morning runs again on
+//   the same facts (review 1).
 // - It goes beside the runs after landings, not through their hour: a landing at 07:50 doesn't cost
 //   the morning run. But one keeper a project at a time: while one writes, it waits.
 
@@ -27,10 +32,13 @@ import {
 import { morningDue } from "./morning"
 
 /** The facts' hash as keeper.facts keeps it: of everything but what is counted from the last update
- *  (since, landed). */
-export function factsKey(f: KeeperFacts): string {
+ *  (since, landed), and with what moves at every landing instead. `doneAts`: the done.at of each of the
+ *  project's issues, sub-issues included (none for one done before there was that label). */
+export function factsKey(f: KeeperFacts, doneAts: (string | null)[]): string {
   const { since: _since, landed: _landed, ...rest } = f
-  return createHash("sha256").update(JSON.stringify(rest)).digest("hex").slice(0, 16)
+  const done = doneAts.filter((d): d is string => d !== null)
+  const landings = { done: done.length, last: done.reduce((a, b) => (b > a ? b : a), "") }
+  return createHash("sha256").update(JSON.stringify({ ...rest, landings })).digest("hex").slice(0, 16)
 }
 
 /** What a project's morning is now: nothing (not due, or done today); wait (a keeper is writing or
@@ -44,6 +52,8 @@ type KeeperMorningOptions = {
   day: string | null
   /** keeper.failed, as a count (runsFailed). */
   failed: number
+  /** Whether the keeper's last run posted its update (keeper.posted is keeper.at). */
+  lastPosted: boolean
   /** factsKey() of the facts it would be briefed with now: asked only once the morning is due. */
   key: () => string
   /** keeper.facts: the key of the last morning run. */
@@ -68,6 +78,6 @@ export function keeperMorning(o: KeeperMorningOptions): KeeperMorning {
   if (!o.open) return { act: "skip", day, why: "no open issues" }
   if (o.failed >= KEEPER_TRIES) return { act: "skip", day, why: "stopped" }
   const key = o.key()
-  if (key === o.lastKey && o.failed === 0) return { act: "skip", day, why: "nothing new" }
+  if (key === o.lastKey && o.lastPosted) return { act: "skip", day, why: "nothing new" }
   return { act: "run", day, key }
 }

@@ -83,11 +83,12 @@ export function keepers(c: Ctx, now = Date.now()) {
  *  starts, or it waits for a keeper writing or starting. Its follow is a run's after landings. */
 function morning(c: Ctx, project: Project, now: number): boolean {
   const slug = project.slug
-  let facts: KeeperFacts | undefined
+  const posted = c.store.labelOf(project.id, KEEPER_POSTED)
   const due = keeperMorning({
     day: c.store.labelOf(project.id, KEEPER_DAY),
     failed: runsFailed(c.store.labelOf(project.id, KEEPER_FAILED)),
-    key: () => factsKey((facts ??= factsOf(c, project))),
+    key: () => factsKey(factsOf(c, project), c.store.issues().filter((i) => c.projectOf(i) === slug).map((i) => i.doneAt)),
+    lastPosted: posted !== null && posted === c.store.labelOf(project.id, KEEPER_AT),
     lastKey: c.store.labelOf(project.id, KEEPER_FACTS),
     morning: c.config.morning,
     now,
@@ -99,12 +100,16 @@ function morning(c: Ctx, project: Project, now: number): boolean {
   if (due.act === "skip") {
     void c.label(project.id, { [KEEPER_DAY]: due.day }).then(
       () => c.log(`skipped ${slug}'s morning update: ${due.why}`),
-      (err) => c.fail(`couldn't mark ${slug}'s morning update skipped: ${(err as Error).message}`),
+      (err) => {
+        // Not tried again every look: a look a second held the runner's top line (RETRY_AFTER).
+        c.keeperRetryAt.set(slug, now + RETRY_AFTER)
+        c.fail(`couldn't mark ${slug}'s morning update skipped: ${(err as Error).message}`)
+      },
     )
     return false
   }
   void startRun(c, runOf(c, project, { [KEEPER_DAY]: due.day, [KEEPER_FACTS]: due.key }), tabOf(c, project)).catch((err) => {
-    c.keeperRetryAt.set(slug, Date.now() + RETRY_AFTER)
+    c.keeperRetryAt.set(slug, now + RETRY_AFTER)
     c.fail(`couldn't start the morning keeper for ${slug}: ${(err as Error).message}`)
   })
   return true

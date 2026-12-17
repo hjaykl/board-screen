@@ -36,11 +36,12 @@ test("the morning runs a project with something new, skips the rest with why, an
   const now = Date.parse("2026-12-17T08:05:00Z")
   let asked = 0
   const m = (o: Partial<Parameters<typeof keeperMorning>[0]>) =>
-    keeperMorning({ day: "2026-12-16", failed: 0, key: () => (asked++, "k2"), lastKey: "k1", morning: "08:00", now, open: true, timeZone: "Europe/London", writing: false, ...o })
+    keeperMorning({ day: "2026-12-16", failed: 0, lastPosted: true, key: () => (asked++, "k2"), lastKey: "k1", morning: "08:00", now, open: true, timeZone: "Europe/London", writing: false, ...o })
   expect(m({})).toEqual({ act: "run", day: "2026-12-17", key: "k2" })
   expect(m({ lastKey: "k2" })).toEqual({ act: "skip", day: "2026-12-17", why: "nothing new" })
-  // Its last run posted nothing: the same facts run again, since there is no update from them.
-  expect(m({ lastKey: "k2", failed: 1 })).toEqual({ act: "run", day: "2026-12-17", key: "k2" })
+  // Its last run posted nothing, or never started: the same facts run again, since there is no update from them.
+  expect(m({ lastKey: "k2", failed: 1, lastPosted: false })).toEqual({ act: "run", day: "2026-12-17", key: "k2" })
+  expect(m({ lastKey: "k2", lastPosted: false })).toEqual({ act: "run", day: "2026-12-17", key: "k2" })
   expect(m({ failed: KEEPER_TRIES })).toEqual({ act: "skip", day: "2026-12-17", why: "stopped" })
   expect(m({ open: false })).toEqual({ act: "skip", day: "2026-12-17", why: "no open issues" })
   expect(m({ writing: true })).toEqual({ act: "wait" })
@@ -57,14 +58,17 @@ test("the facts' key leaves out what the last update moves, and changes with the
     issue("2", { status: "review", project: "p", review: "you" }),
     issue("3", { status: "todo", project: "p" }),
   ]
+  const doneAts = issues.map((i) => i.doneAt)
   const before = keeperFacts({ slug: "p", issues, since: "2026-12-16T09:00:00.000Z" })
   const after = keeperFacts({ slug: "p", issues, since: "2026-12-16T11:00:00.000Z" })
   expect(before.landed).toHaveLength(1)
   expect(after.landed).toHaveLength(0)
-  expect(factsKey(before)).toBe(factsKey(after))
-  expect(factsKey(before)).toMatch(/^[0-9a-f]{16}$/)
+  expect(factsKey(before, doneAts)).toBe(factsKey(after, doneAts))
+  expect(factsKey(before, doneAts)).toMatch(/^[0-9a-f]{16}$/)
   const moved = issues.map((i) => (i.id === "2" ? { ...i, status: "done" as const } : i))
-  expect(factsKey(keeperFacts({ slug: "p", issues: moved, since: null }))).not.toBe(factsKey(before))
+  expect(factsKey(keeperFacts({ slug: "p", issues: moved, since: null }), doneAts)).not.toBe(factsKey(before, doneAts))
+  // A sub-issue filed and landed in between changes no top-level count: its done.at still moves the key.
+  expect(factsKey(after, [...doneAts, "2026-12-17T07:55:00.000Z"])).not.toBe(factsKey(after, doneAts))
 })
 
 // ---- the runner
@@ -72,10 +76,15 @@ test("the facts' key leaves out what the last update moves, and changes with the
 const calls: { spawn: any[]; closed: string[] } = { spawn: [], closed: [] }
 let rows: any[] = []
 let answers: Record<string, string> = {}
+let spawnFails: string | null = null
 const rex = {
   listAgents: async () => rows,
   answer: async (b: string) => answers[b] ?? "",
-  spawn: async (o: any) => (calls.spawn.push(o), { block_id: `block:keep${calls.spawn.length}`, session_id: "s" }),
+  spawn: async (o: any) => {
+    if (spawnFails) throw new Error(spawnFails)
+    calls.spawn.push(o)
+    return { block_id: `block:keep${calls.spawn.length}`, session_id: "s" }
+  },
   closeTab: async (b: string) => (calls.closed.push(b), true),
   paneExists: async () => true,
   waits: [],
@@ -225,4 +234,70 @@ test('with "morning": false nothing runs in the morning and no day is written', 
   await Bun.sleep(10)
   expect(calls.spawn).toHaveLength(0)
   expect(store.labels("100")["keeper.day"]).toBeUndefined()
+})
+
+test("a morning run whose start failed runs again the next morning on the same facts (review 1)", async () => {
+  const { store, runner } = setup()
+  spawnFails = "Rex isn't up"
+  try {
+    await runner.look([], at(8, 0, 16))
+    await until(() => runner.lastError?.includes("Rex isn't up") ?? false)
+  } finally {
+    spawnFails = null
+  }
+  expect(runner.lastError).toContain("couldn't start the morning keeper for p")
+  expect(store.labels("100")["keeper.day"]).toBe("2026-12-16") // written first: not again that day
+  await runner.look([], at(9, 0, 16))
+  await Bun.sleep(10)
+  expect(calls.spawn).toHaveLength(0)
+  await runner.look([], at(8, 0))
+  await until(() => calls.spawn.length === 1)
+  expect(store.labels("100")["keeper.day"]).toBe("2026-12-17")
+})
+
+test("a restart between the day's label and the tab runs it the next morning, on the same facts (review 1)", async () => {
+  const { store, dir, runner } = setup()
+  // Yesterday's morning ran and posted; today's wrote its labels and the runner stopped there.
+  await runner.look([], at(8, 0, 16))
+  await until(() => !!store.labels("100")["keeper.block"])
+  await finish(store, runner, "block:keep1", at(8, 1, 16))
+  const key = store.labels("100")["keeper.facts"]!
+  store.relabel("100", { "keeper.day": "2026-12-17", "keeper.at": iso(at(8, 0)), "keeper.facts": key })
+  const again = new Runner(store, CONFIG, dir, undefined, rex)
+  await again.look([], at(9, 0))
+  await Bun.sleep(10)
+  expect(calls.spawn).toHaveLength(1) // not twice that day
+  await again.look([], at(8, 0, 18))
+  await until(() => calls.spawn.length === 2)
+  expect(store.labels("100")["keeper.day"]).toBe("2026-12-18")
+})
+
+test("a sub-issue that landed overnight isn't nothing new (review 1)", async () => {
+  const { store, runner } = setup()
+  await runner.look([], at(8, 0, 16))
+  await until(() => !!store.labels("100")["keeper.block"])
+  await finish(store, runner, "block:keep1", at(8, 1, 16))
+  store.put(task("3", { project: "p", parent: "2", status: "done", "done.at": iso(at(7, 55)) }, { task: { state: "completed" } }))
+  await runner.look([], at(8, 0))
+  await until(() => calls.spawn.length === 2)
+  expect(store.labels("100")["keeper.day"]).toBe("2026-12-17")
+})
+
+test("a skip the board refuses waits before the next try (review 1)", async () => {
+  const { store, runner } = setup()
+  store.relabel("100", { "keeper.failed": String(KEEPER_TRIES) })
+  store.board.refuse("label", "the board is busy", 502)
+  let n = 0
+  const label = store.label.bind(store)
+  store.label = (...a: Parameters<typeof label>) => (n++, label(...a))
+  const tries = () => n
+  await runner.look([], at(8, 0))
+  await until(() => runner.lastError?.includes("couldn't mark p's morning update skipped") ?? false)
+  const once = tries()
+  for (let k = 1; k <= 4; k++) await runner.look([], at(8, k)) // within RETRY_AFTER (5 minutes)
+  await Bun.sleep(20)
+  expect(tries()).toBe(once)
+  store.board.refuse("label", null)
+  await runner.look([], at(8, 10))
+  await until(() => store.labels("100")["keeper.day"] === "2026-12-17")
 })

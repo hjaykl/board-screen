@@ -57,7 +57,7 @@ Labels on its root: `keeper.block`, its pane while it writes the update;
 `keeper.opened`, when `keeper.block` was written, what Rex's grace for listing a new pane counts from (DEV-14132);
 `keeper.at`, when its last run started, written before its tab opens and kept after it (runs that weren't asked for, and starts that failed, are an hour apart);
 `keeper.day`, the last day (YYYY-MM-DD) its morning run ran or was skipped, written with `keeper.at` before its tab opens, so a restart never runs it twice; every project gets it each morning, skipped or not, so the lead's morning brief (DEV-145) can tell skipped from not yet (DEV-14017);
-`keeper.facts`, a hash of the facts the last morning run was briefed with: a morning where they are the same is skipped ([The project keeper](agents.md#the-project-keeper));
+`keeper.facts`, a hash of the facts the last morning run was briefed with, and of how many of the project's issues are done and its latest `done.at`: a morning where it is the same, and the keeper's last run posted its update, is skipped ([The project keeper](agents.md#the-project-keeper));
 `keeper.failed`, how many runs in a row ended without an update: at 3 it runs unasked only once an issue lands after its last run (DEV-14132), and an update removes it;
 `keeper.posted`, when the last run whose update was posted started: the next run counts landings from it, so a run that posted nothing covers nothing.
 

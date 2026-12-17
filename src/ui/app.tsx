@@ -644,9 +644,16 @@ export function App({
     setStoppedAsk({ id: i.id, text: stoppedQuestion(i.key, i.agent ?? "agent", c), resurrect: c.resurrect })
     setMode("stopped")
   }
-  const taken = (raw: string) => {
-    msg.history.add(raw)
+  // What arrived leaves the field, and the draft held for it while the lead's view is over its thread,
+  // so it doesn't come back to be sent twice (DEV-10164; DEV-16997, review 2). What was typed after stays.
+  const arrived = (i: Issue, raw: string) => {
     emptyField(field.current, raw)
+    const h = held.current
+    if (h?.id === i.id && h.text.startsWith(raw)) held.current = h.text.length > raw.length ? { id: h.id, text: h.text.slice(raw.length) } : null
+  }
+  const taken = (i: Issue, raw: string) => {
+    msg.history.add(raw)
+    arrived(i, raw)
     setChanges(false)
   }
   // A command isn't a message, so once taken it leaves typing: the keys are the issue's again, as the
@@ -659,7 +666,7 @@ export function App({
   const toAgent = (i: Issue, raw: string, text: string) =>
     void actions.command(i, text).then((ok) => {
       if (!ok) return // it has no running agent: the watcher's error says so
-      taken(raw)
+      taken(i, raw)
       leaveField()
       setNote({ text: `sent ${text.split(" ")[0]} to ${i.agent}` })
     })
@@ -683,7 +690,7 @@ export function App({
       setSlash({ raw, text: cmd.text, name: cmd.name })
       return setMode("slash")
     }
-    taken(raw)
+    taken(threadIssue, raw)
     if (cmd.name === "edit") return void editField()
     leaveField()
     if (cmd.name === "move") return void moveTo(threadIssue, cmd.status)
@@ -706,7 +713,7 @@ export function App({
       const kept = field.current?.plainText.startsWith(raw)
       return setNote({ text: `not sent to ${i.key}: ${r.refused}${kept ? "" : " · ↑ in the field brings it back"}`, bad: true })
     }
-    emptyField(field.current, raw)
+    arrived(i, raw)
     setNote(null)
     if (asked) {
       field.current?.blur()

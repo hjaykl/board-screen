@@ -67,10 +67,11 @@ async function lead(made = withLead(), o: { width?: number; height?: number; edi
     await s.renderOnce()
     return s.captureCharFrame()
   }
-  const press = async (...keys: string[]) => {
+  const press = async (...keys: (string | { type: string })[]) => {
     for (const k of keys) {
       await act(async () => {
-        if (k === "escape") {
+        if (typeof k !== "string") await s.mockInput.typeText(k.type)
+        else if (k === "escape") {
           s.mockInput.pressEscape()
           await new Promise((r) => setTimeout(r, 50))
         } else if (k === "return") s.mockInput.pressEnter()
@@ -282,4 +283,22 @@ test("L starts a fresh look: an answer focused last time isn't, so y copies the 
   await l.press("L", "{", "{", "q", "L", "y")
   expect(l.copied).toEqual([ANSWERS[2]![1]])
   l.end()
+})
+
+test("a message on its way when L opens doesn't come back into the field once the board takes it; refused, it does (review 2)", async () => {
+  for (const answer of ["sent", { refused: "the board is unreachable" }] as const) {
+    const made = withLead()
+    const sent: string[] = []
+    let take = () => {}
+    made.actions.message = (_i, text) => (sent.push(text), new Promise((r) => (take = () => r(answer))))
+    const l = await lead(made, { width: 100, height: 30 })
+    await l.press("return", "i", { type: "ship it please" }, "return", "escape", "L")
+    await act(async () => take())
+    const f = await l.press("escape")
+    l.end()
+    expect(f).toMatch(/^ DEV-3 {2}Message field/)
+    expect(sent).toEqual(["ship it please"])
+    if (answer === "sent") expect(f).not.toContain("ship it please")
+    else expect(f).toContain("ship it please")
+  }
 })

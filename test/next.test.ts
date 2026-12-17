@@ -11,6 +11,7 @@ import type {
 import {
   acceptedNote,
   afterParts,
+  fullsInTurn,
   namedIssues,
   needsYouIssue,
   needsYouWhat,
@@ -127,4 +128,14 @@ test("the bottom line after y: what was done, in a start's own words, then what 
   expect(acceptedNote(sg, { did: did.slice(2), notDone: [], leftOut }, { keyOf, startWords }).text).toBe("DEV-50: put DEV-3 in milestone v1 · left out: cancel DEV-5 (DEV-5 is Done: there's nothing to cancel)")
   expect(acceptedNote(sg, { did: [], notDone: [{ part: did[0]!, why: "the board refused it" }], leftOut: [] }, { keyOf, startWords })).toEqual({ text: "DEV-50 not done: assign DEV-2 to claude (the board refused it)", bad: true })
   expect(acceptedNote(sg, { did: [], notDone: [], leftOut: [] }, { keyOf, startWords }).text).toBe("DEV-50: every change was made already")
+})
+
+test("several started at once take the room in turn: under a limit of one only the first starts now", () => {
+  const xs = ["20", "21", "22"].map((id, k) => issue(id, { status: "todo", agent: "claude", project: "screen", createdAt: `2026-12-14T10:00:0${k}.000Z` }))
+  const f = { hasAgent: () => false, started: () => false, openNeeds: () => [], failed: () => false, group: () => "screen", max: () => 1, reviewing: () => false }
+  const full = fullsInTurn(xs, f)
+  expect(full.get("20")).toBeNull()
+  expect(full.get("21")).toMatchObject({ kind: "project", name: "screen", max: 1 })
+  expect(full.get("22")).toMatchObject({ max: 1 })
+  expect(fullsInTurn(xs, { ...f, max: () => 3 }).get("22")).toBeNull()
 })

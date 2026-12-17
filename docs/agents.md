@@ -687,7 +687,7 @@ Jacob's only: agents' briefs don't name it.
 `issue list [--status todo,review] [--project p] [--milestone slug|none] [--team DEV] [--waiting] [--all]`
 
 The board and its filter row (open issues unless `--status` or `--all`);
-`--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up, an agent's question in its tab (it says so when Rex can't be asked) a to-do of Jacob's an issue waits on (the issue's row, `← your to-do DEV-n: …`) and a suggestion to drop a canceled need (`← waits on canceled DEV-n: issue accept DEV-m drops it`, DEV-1095) included.
+`--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up, an agent's question in its tab (it says so when Rex can't be asked), a to-do of Jacob's an issue waits on (the issue's row, `← your to-do DEV-n: …`) and a suggestion to drop a canceled need (`← waits on canceled DEV-n: issue accept DEV-m drops it`, DEV-1095) included.
 
 #### `issue milestone edit`
 

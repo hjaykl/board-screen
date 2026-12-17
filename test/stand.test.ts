@@ -104,3 +104,36 @@ test("5: anything else: nothing to suggest, with how many agents are at work", (
   expect(whereThingsStand(xs, facts(xs, { running: ["1"] })).text).toBe("No suggested actions right now · 1 agent at work")
   expect(whereThingsStand([], facts([])).text).toBe("No suggested actions right now")
 })
+
+test("1: work in Todo it waits on counts as in flight only when that work can start: not when it waits on Backlog", () => {
+  const xs = [issue("1", { status: "backlog" }), issue("2", { status: "todo", agent: "claude" }), issue("3", { status: "todo", agent: "claude" }), issue("4", { status: "progress", agent: "claude" })]
+  expect(whereThingsStand(xs, facts(xs, { needs: { "2": ["1"], "3": ["2"] } })).text).toBe("Nothing is running: room for 3, 1 in Backlog")
+  // The same chain on work in flight: the wait for DEV-4 comes first, in start order.
+  expect(whereThingsStand(xs, facts(xs, { running: ["4"], needs: { "2": ["4"], "3": ["2"] } })).text).toBe("Wait for DEV-4 to land, then DEV-2 starts")
+})
+
+test("2: an issue whose suggestion to drop a canceled need is in Needs you is his move, not work in flight", () => {
+  // The screen counts that issue as his (src/ui/use-next.ts): DEV-2 can't start until he drops it.
+  const xs = [issue("2", { status: "todo", agent: "claude" }), issue("8", { status: "todo", agent: "claude" })]
+  expect(whereThingsStand(xs, facts(xs, { needs: { "2": ["9"], "8": ["2"] }, yours: ["2"] })).text).toBe("DEV-2 waits on you above; once it lands, DEV-8 starts")
+})
+
+test("1 and 2 promise only the starts there is room for once the wait is over", () => {
+  // A limit of 1: DEV-1 landing frees its place for one of the two.
+  const xs = [issue("1", { status: "progress", agent: "claude" }), issue("3", { status: "todo", agent: "claude" }), issue("4", { status: "todo", agent: "claude" })]
+  expect(whereThingsStand(xs, facts(xs, { running: ["1"], max: 1, needs: { "3": ["1"], "4": ["1"] } })).text).toBe("Wait for DEV-1 to land, then DEV-3 starts, and DEV-4 once there is room")
+  // DEV-1 in review holds no place, and another agent has the only one.
+  const ys = [issue("1", { status: "review", review: "agent" }), issue("3", { status: "todo", agent: "claude" }), issue("5", { status: "progress", agent: "claude" })]
+  expect(whereThingsStand(ys, facts(ys, { running: ["5"], max: 1, needs: { "3": ["1"] } })).text).toBe("Wait for DEV-1 to land, then DEV-3 starts once there is room")
+  // His move, the same.
+  expect(whereThingsStand(ys, facts(ys, { running: ["5"], max: 1, needs: { "3": ["1"] }, yours: ["1"] })).text).toBe("DEV-1 waits on you above; once it lands, DEV-3 starts once there is room")
+})
+
+test("a parent in Todo with open sub-issues and nobody on it isn't work to start (DEV-16591); one with an agent is", () => {
+  const xs = [issue("1", { status: "todo" }), issue("2", { status: "backlog", parent: "1" }), issue("3", { status: "backlog", parent: "1" })]
+  expect(whereThingsStand(xs, facts(xs)).text).toBe("Nothing is running: room for 3, 2 in Backlog")
+  const ys = [...xs, issue("9", { status: "progress", agent: "claude" })]
+  expect(whereThingsStand(ys, facts(ys, { running: ["9"], needs: { "1": ["9"] } })).rule).toBe(5)
+  const zs = [{ ...xs[0]!, agent: "claude" }, ...xs.slice(1), issue("9", { status: "progress", agent: "claude" })]
+  expect(whereThingsStand(zs, facts(zs, { running: ["9"], needs: { "1": ["9"] } })).text).toBe("Wait for DEV-9 to land, then DEV-1 starts")
+})

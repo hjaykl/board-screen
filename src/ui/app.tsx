@@ -854,7 +854,9 @@ export function App({
     escape: () => {
       if (renderer.hasSelection) return renderer.clearSelection()
       if (relAt !== null) return focus.dropRelation()
-      if (view.kind === "home" && next.open) return next.close()
+      // Closing an opened suggestion puts the selection on it first, so a part's row going doesn't
+      // leave it on the next suggestion, where y would act on that one.
+      if (view.kind === "home" && next.open) return (home.select(`sug:${next.open}`), next.close())
       if (view.kind === "board" && filter.query) return setQuery("")
       if (msgFocus !== null && onThread) return focus.dropMessage()
       back()

@@ -137,12 +137,13 @@ dropping one brings up the next. Reviews and questions aren't here: they are in 
 
 A suggestion is two lines, as a review's row is: what it does, written from its changes (with the
 issue's title after its key when it changes one issue and there's room), who suggested it and its age,
-in Needs you's columns; then why, dim. One that changes several issues names every one of them, on a
-second line when it must, never "and 2 more".
+in Needs you's columns; then why, dim. One that changes several issues names every one of them, on as
+many more lines as that takes, never "and 2 more".
 
 - **`y`** does it, every change in it, through the method its own key calls, at once; a move to Done
   asks first what `>` asks. The bottom line then says what was done, in the words that key uses
-  (`DEV-50: DEV-2: claude starts now`), and what was left out and why, on a second line rather than
+  (`DEV-50: DEV-2: claude starts now`; of several started under a full limit, only those there is
+  room for start now), and what was left out and why, on a second line rather than
   cut; or, with nothing done, why not (the board's refusal included). The suggestion stays when
   nothing could be done.
 - **`x`** drops it, every change in it, and it isn't suggested again (for good, or 7 days for
@@ -166,12 +167,15 @@ work there. `issue list --waiting` lists it too.
 **Next is never blank: it says where things stand** (`src/stand.ts`), as one dim line, from the issues,
 what waits on what and the start facts, with no agent's turn and nothing filed. The first that is true:
 
-1. Something in Todo waits on work in flight (In Progress, In Review, or in Todo with an agent):
-   `Wait for DEV-7 to land, then DEV-2 and DEV-8 start`; with nobody on DEV-2, or its start failed,
-   `…, then start DEV-2`. The wait that lets the most start comes first, then the runner's start order;
-   one that waits on two names both. A wait on Backlog or a canceled issue doesn't help, so it isn't said.
-2. What it waits on is his move, in Needs you above: `DEV-4 waits on you above; once it lands, DEV-2
-   starts` (a to-do of his: `once it is done`).
+1. Something in Todo waits on work in flight (In Progress, In Review, or in Todo with an agent and
+   nothing it waits on but work in flight): `Wait for DEV-7 to land, then DEV-2 and DEV-8 start`; with
+   nobody on DEV-2, or its start failed, `…, then start DEV-2`; with room then for only one, `…, then
+   DEV-2 starts, and DEV-8 once there is room`. The wait that lets the most start comes first, then the
+   runner's start order; one that waits on two names both. A wait on Backlog or a canceled issue
+   doesn't help, so it isn't said.
+2. What it waits on is his move, in Needs you above (an issue there, its suggestion to drop a canceled
+   need included, or a to-do of his): `DEV-4 waits on you above; once it lands, DEV-2 starts` (a to-do:
+   `once it is done`).
 3. Something is ready but there's no room: `Wait for room (3 of 3 agents at work), then DEV-2 starts`,
    the next in the runner's order.
 4. Nothing is running and nothing is ready, with a backlog: `Nothing is running: room for 3, 60 in
@@ -179,7 +183,9 @@ what waits on what and the start facts, with no agent's turn and nothing filed. 
 5. Anything else: `No suggested actions right now`, with `· 3 agents at work` when some are.
 
 Under one or two suggestions a line about waiting (1 to 3) shows too; under three there's no room for
-it. An issue the line says starts has an agent assigned and nothing else in its way.
+it. An issue the line says starts has an agent assigned, nothing else in its way and room once the wait
+is over. A parent in Todo with open sub-issues and nobody on it isn't work to start (its sub-issues are,
+DEV-16591), as `issue next` leaves it out.
 
 ## Cards
 

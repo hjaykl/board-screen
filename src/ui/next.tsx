@@ -37,10 +37,10 @@ export type NextData = {
 /** The cells of the column that says who suggested it (`runner`), and the gap before the age. */
 const BY_W = 8
 
-/** A row's first line, and a second when it must: its line with the issue's title after its key when
- *  it names one issue and there is room (`Move DEV-100 The project keeper to Done`); too long, it goes
- *  on to a second line, or, when two don't hold it, the second names every issue it changes, never
- *  "and 2 more". `room`: the first line's cells, `wide`: the second's. */
+/** A row's first line, and more when it must: its line with the issue's title after its key when it
+ *  names one issue and there is room (`Move DEV-100 The project keeper to Done`); too long, it goes on
+ *  to a second line, or, when two don't hold it, the lines after the first name every issue it changes,
+ *  as many lines as that takes, never "and 2 more". `room`: the first line's cells, `wide`: the others'. */
 export function whatLines(s: Suggestion, issue: (id: string) => Issue | null, room: number, wide: number): string[] {
   const ids = namedIssues(s)
   const one = ids.length === 1 ? issue(ids[0]!) : null
@@ -54,7 +54,19 @@ export function whatLines(s: Suggestion, issue: (id: string) => Issue | null, ro
   }
   const rest = line.slice(first.length).trim()
   if (first && Bun.stringWidth(rest) <= wide) return [first, rest]
-  return [fit(line, room), fit(andList(ids.map((id) => issue(id)?.key ?? `#${id}`)), wide)]
+  return [fit(line, room), ...wordLines(andList(ids.map((id) => issue(id)?.key ?? `#${id}`)), wide)]
+}
+
+/** Text in lines of at most `w` cells, broken between words and never cut: eight five-digit keys don't
+ *  fit one line at 80 columns, and each must be named. */
+function wordLines(text: string, w: number): string[] {
+  const out: string[] = []
+  for (const word of text.split(" ")) {
+    const last = out.at(-1)
+    if (last !== undefined && Bun.stringWidth(`${last} ${word}`) <= w) out[out.length - 1] = `${last} ${word}`
+    else out.push(word)
+  }
+  return out
 }
 
 /** Next's items for Home's list, from j/k's place `base` on: the heading, then each suggestion (and,
@@ -98,7 +110,7 @@ export function nextItems(d: NextData, o: { base: number; row: number; w: number
               <text fg={t.text}>{pad(what[0]!, room)}</text>
               <text fg={t.dim} selectable={false}>{`${(s.by ?? "").padStart(BY_W - 2)}  ${ago(s.createdAt, o.now)}`}</text>
             </box>
-            {what[1] ? <text height={1} fg={t.text}>{"   " + what[1]}</text> : null}
+            {what.slice(1).map((l, n) => <text key={n} height={1} fg={t.text}>{"   " + l}</text>)}
             {s.why ? <text height={1} fg={t.dim}>{"     " + fit(firstLine(s.why), w - 5)}</text> : null}
           </box>
         )

@@ -13,6 +13,15 @@ import {
   type Status,
 } from "./model"
 import {
+  type Cap,
+  capsOf,
+  fullCap,
+  ready,
+  type StartFacts,
+  startOrder,
+  taken,
+} from "./starting"
+import {
   inShowOrder,
   type Part,
   partText,
@@ -91,6 +100,21 @@ export function afterParts(i: Issue, parts: Part[]): Issue {
       const [to, profile] = p.value.split(" ") as [Status, string | undefined]
       out = { ...out, status: to, agent: profile && !out.agent ? profile : out.agent }
     }
+  }
+  return out
+}
+
+/** The cap each issue ready to start waits on, with the room counted as the runner counts it (toStart):
+ *  the ready ones in start order, each taking a place while there is one, so of several started at once
+ *  under a limit of one, only the first starts now. `issues`: the board, as the parts leave it. Null for
+ *  one that has room. */
+export function fullsInTurn(issues: Issue[], f: StartFacts): Map<string, Cap | null> {
+  const busy = taken(issues, f)
+  const out = new Map<string, Cap | null>()
+  for (const i of issues.filter((x) => ready(x, f)).sort(startOrder(f.rank))) {
+    const full = fullCap(busy, i, f)
+    out.set(i.id, full)
+    if (!full) for (const c of capsOf(i, f)) busy.set(c.key, (busy.get(c.key) ?? 0) + 1)
   }
   return out
 }

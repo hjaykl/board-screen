@@ -278,3 +278,44 @@ test("Home with a full Needs you still scrolls to Next and past it", async () =>
   console.log(past)
   expect(past).toMatch(/▌Board screen/)
 })
+
+test("esc on a part's line closes it with the selection on its suggestion, so y does that one, not the next", async () => {
+  const two = () => made(old("7", "Two issues", { project: "screen", status: "backlog" }), sug("50", ["assign 7 claude", "assign 6 claude"]), sug("51", ["cancel 6"], { age: HOUR / 2 }))
+  for (const parts of [1, 2]) {
+    const m = two()
+    const f = await typed(120, 24, ["j", "j", "return", ...Array(parts).fill("j"), "escape", "y", "settle"], m)
+    console.log(f)
+    expect(m.store.find("7")?.agent).toBe("claude")
+    expect(m.store.find("6")?.status).toBe("backlog") // DEV-51's cancel wasn't made
+    expect(m.store.suggestion("51")).toMatchObject({ ended: null })
+  }
+})
+
+test("where things stand counts an issue in Needs you for a canceled need as his move", async () => {
+  const m = made(old("9", "The old plan", { project: "screen", status: "canceled" }, { task: { state: "canceled" } }), old("8", "After the README", { project: "screen", status: "todo", agent: "claude" }), sug("50", ["needs 2 -9"], { by: "runner" }))
+  m.store.relabel("2", { agent: "claude" })
+  m.store.put({ ...m.store.root("2"), task: { ...m.store.root("2").task!, needs: ["9"], state: "waiting" } }, { ...m.store.root("8"), task: { ...m.store.root("8").task!, needs: ["2"], state: "waiting" } })
+  const f = await frame(120, 24, [], m)
+  console.log(f)
+  expect(f).toContain("DEV-2 waits on you above; once it lands, DEV-8 starts")
+  expect(f).not.toContain("Wait for DEV-2 to land")
+})
+
+test("a row of eight cancels with five-digit keys names every issue at 80 columns, on as many lines as it takes", async () => {
+  const ids = Array.from({ length: 8 }, (_, k) => String(16990 + k))
+  const m = made(...ids.map((id) => old(id, `Old idea ${id}`, { project: "screen", status: "backlog" })), sug("60", ids.map((id) => `cancel ${id} overtaken by the plan`)))
+  const f = await frame(80, 30, [], m)
+  console.log(f)
+  const row = linesFrom(f, "◇", 4).join(" ")
+  for (const id of ids) expect(row).toContain(`DEV-${id}`)
+  expect(row).not.toMatch(/DEV-1…|and \d+ more/)
+})
+
+test("after y starts several under a limit of one, the bottom line says only the first starts now", async () => {
+  const m = made(...["20", "21", "22"].map((id, k) => old(id, `Part ${k + 1}`, { project: "screen", status: "todo" }, { createdAt: ago(3 * HOUR - k * 60e3) })), sug("50", ["assign 20 claude", "assign 21 claude", "assign 22 claude"], { by: "lead" }))
+  m.store.relabel("1", { agents: "1" })
+  const f = await typed(120, 24, ["j", "j", "y", "settle"], m)
+  console.log(f)
+  const bottom = f.trimEnd().split("\n").slice(-2).map((l) => l.trim()).join(" ")
+  expect(bottom).toContain("DEV-20: claude starts now; DEV-21: claude starts when one of screen's 1 agents finishes; DEV-22: claude starts when one of screen's 1 agents finishes")
+})

@@ -12,6 +12,7 @@ import type { Issue } from "../model"
 import {
   acceptedNote,
   afterParts,
+  fullsInTurn,
   nextRows,
   type PartLine,
   partLines,
@@ -52,7 +53,9 @@ export function useNext(o: {
   const rows = nextRows(store.suggestions(), w)
   const opened = open ? (rows.shown.find((s) => s.id === open) ?? null) : null
   const parts = opened ? partLines(opened, judge(opened, w), w) : null
-  const stand = whereThingsStand(o.issues, { ...watcher.startFacts(), issue: w.issue, keyOf: w.keyOf, yours: (id) => o.yours.has(id) })
+  // A Needs-you suggestion's issue is his move too: it can't start until he drops its canceled need.
+  const stuck = new Set(rows.needsYou.map((x) => x.issue.id))
+  const stand = whereThingsStand(o.issues, { ...watcher.startFacts(), issue: w.issue, keyOf: w.keyOf, yours: (id) => o.yours.has(id) || stuck.has(id) })
   const data: NextData = { shown: rows.shown, total: rows.total, open: opened?.id ?? null, parts, stand, issue: w.issue }
   // Home's rows, by a name of their own: each suggestion, and an opened one's lines under it.
   const nextIds: string[] = []
@@ -79,7 +82,12 @@ export function useNext(o: {
       .then((r) => {
         if ("question" in r) return o.ask(r.question, () => accept(s, true))
         if ("refused" in r) return setNote({ text: r.refused, bad: true })
-        setNote({ long: true, ...acceptedNote(s, r, { keyOf: (id) => store.keyOf(id), startWords: (id) => ((i) => (i ? watcher.startNote(afterParts(i, r.did)) : null))(store.find(id)) }) })
+        // Each issue started as the parts leave it, the room counted in turn: three started under a
+        // limit of one aren't all "starts now".
+        const after = new Map(store.issues().map((i) => [i.id, afterParts(i, r.did)]))
+        const full = fullsInTurn([...after.values()], watcher.startFacts())
+        const startWords = (id: string) => ((i) => (i ? watcher.startNote(i, false, full.get(id) ?? null) : null))(after.get(id))
+        setNote({ long: true, ...acceptedNote(s, r, { keyOf: (id) => store.keyOf(id), startWords }) })
       })
       .catch((err: Error) => setNote({ text: `${s.key} not done: ${err.message}`, bad: true }))
       .finally(() => (busy.current = false))

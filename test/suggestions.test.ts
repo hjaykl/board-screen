@@ -302,3 +302,30 @@ test("what issue suggest typed: changes joined by --and, each needs key its own,
   expect(parseSuggest(["assign", "DEV-1", "--and", "--why", "x"])).toContain("each change after --and needs an act")
   expect(parseSuggest(["assign", "DEV-1", "--nope", "--why", "x"])).toBe("no option --nope")
 })
+
+// ---- review 1
+
+test("a move to Todo is made once the issue has started, so it never pulls a running issue back; filing one is made already", () => {
+  const store = board()
+  expect(is(plan(store, ["move 8 todo claude"]))[0]).toBe("done")
+  expect(is(plan(store, ["move 5 todo claude"]))[0]).toBe("done")
+  expect(file(store, ["move 8 todo claude"])).toEqual({ refused: "nothing to suggest: that change is made already" })
+})
+
+test("a move to Todo for a profile is refused while someone else is on the issue: the line would say one thing and do another", () => {
+  const store = board(task("9", { status: "backlog", project: "screen", agent: "claude" }, { text: "Nine" }))
+  expect(is(plan(store, ["move 9 todo opus"]))[0]).toBe("refused: DEV-9 has claude on it, not opus")
+  expect(is(plan(store, ["move 9 todo claude"]))[0]).toBe("do")
+})
+
+test("made already is never refused, closed or not: a milestone, a need, an assign on a Done issue", () => {
+  const store = board(task("9", { status: "done", project: "screen", milestone: "v1", agent: "opus" }, { text: "Nine", task: { state: "completed", needs: ["5"] } }))
+  expect(plan(store, ["milestone 9 v1", "move 9 done", "needs 9 +5", "needs 9 -1", "assign 9 opus"]).may).toBe("done")
+})
+
+test("a keeper's new issue or to-do goes in its own project only; a project the board doesn't have is refused", () => {
+  const store = board()
+  expect(file(store, ["new A thing"], { project: "other" })).toEqual({ refused: "you keep screen: a new issue or to-do you suggest goes there, not in other" })
+  expect(file(store, ["new A thing"], { project: "nope", who: { by: "lead" } })).toEqual({ refused: "there's no project nope on the board" })
+  expect(file(store, ["new A thing"], { project: "other", who: { by: "lead" } })).toMatchObject({ project: "other" })
+})

@@ -70,9 +70,9 @@ function setup(...more: ReturnType<typeof task>[]) {
   const run = (cmd: JacobCommand, args: string[] = []) => jacob(cmd, args, { store, actions, eyes, config: CONFIG, said, noPanes: null, json: false, stdin: async () => "" })
   let n = 0
   /** The keeper (or another pane) asks to file; what the runner answered. */
-  const suggest = async (parts: Extract<Request, { kind: "suggest" }>["parts"], o: { block?: string; together?: boolean; why?: string } = {}) => {
+  const suggest = async (parts: Extract<Request, { kind: "suggest" }>["parts"], o: { block?: string; together?: boolean; why?: string; project?: string } = {}) => {
     const id = `s${n++}`
-    await runner.handle({ kind: "suggest", block: o.block ?? "block:keep", id, parts, why: o.why ?? "Because.", ...(o.together ? { together: true } : {}) })
+    await runner.handle({ kind: "suggest", block: o.block ?? "block:keep", id, parts, why: o.why ?? "Because.", ...(o.together ? { together: true } : {}), ...(o.project ? { project: o.project } : {}) })
     return takeAnswer(id, dir)
   }
   return { store, runner, actions, run, suggest, said, dir }
@@ -275,4 +275,57 @@ test("from a keeper's pane only reading runs of Jacob's commands; the rest say t
   expect(refusedInPane("milestone", ["set", "DEV-1", "v1"], keeper)).toContain("issue suggest")
   for (const c of ["move", "assign", "cancel", "new", "accept", "drop", "reply", "edit", "needs"] as const) expect(refusedInPane(c, [], keeper)).toStartWith("you're screen's keeper: `issue " + c + "` is Jacob's")
   expect(refusedInPane("move", [], null)).toBeNull()
+})
+
+// ---- review 1
+
+test("stopped halfway, then the runner starts the issue: a second accept doesn't pull it back to Todo, and the look ends it once the rest is made", async () => {
+  const { store, run, runner } = setup(filed("50", ["move 1 todo opus", "needs 2 +7"]))
+  store.relabel("100", { "keeper.block": undefined })
+  store.board.refuse("needs", "read-only just now")
+  expect((await run("accept", ["DEV-50"])).code).toBe(1)
+  store.relabel("1", { status: "progress" }) // the runner started it
+  store.board.refuse("needs", null)
+  expect(await run("accept", ["DEV-50"])).toEqual({ code: 0, out: "Accepted DEV-50. Done: make DEV-2 wait on DEV-7." })
+  expect(store.labels("1").status).toBe("progress")
+  // The same, made by Jacob's own keys, with the look after the start.
+  const other = setup(filed("51", ["move 1 todo opus"]))
+  other.store.relabel("100", { "keeper.block": undefined })
+  other.store.relabel("1", { status: "progress", agent: "opus" })
+  await other.runner.look([])
+  expect(other.store.suggestion("51")).toMatchObject({ ended: "accepted", finished: true })
+  expect(runner.lastError).toBeNull()
+})
+
+test("a fully made suggestion with a stop before the ending is accepted, by the look and by a second accept, never withdrawn", async () => {
+  const one = setup(filed("50", ["milestone 1 v1", "move 1 done"]))
+  one.store.relabel("100", { "keeper.block": undefined })
+  one.store.relabel("1", { milestone: "v1", status: "done" })
+  await one.runner.look([])
+  expect(one.store.suggestion("50")).toMatchObject({ ended: "accepted" })
+  expect(one.store.root("50").task!.state).toBe("completed")
+  expect(one.store.posted.filter((r) => r.id === "50")).toEqual([])
+  const two = setup(filed("50", ["milestone 1 v1", "move 1 done"]))
+  two.store.relabel("1", { milestone: "v1", status: "done" })
+  expect(await two.run("accept", ["DEV-50"])).toEqual({ code: 0, out: "Accepted DEV-50. Every change was made already." })
+})
+
+test("filing a move to Todo for a profile while someone else is on it is refused", async () => {
+  const { suggest } = setup(task("9", { status: "backlog", project: "screen", agent: "claude" }, { text: "Nine" }))
+  expect(await suggest([p("move", "DEV-9", "todo opus")])).toEqual({ ok: false, error: "nothing was filed: move DEV-9 to Todo for opus (DEV-9 has claude on it, not opus)" })
+})
+
+test("accepting a move to Done asks what issue move asks when its repo can't be read", async () => {
+  const { store, run } = setup(task("9", { status: "review", project: "screen", branch: "issue-9", repo: "nowhere" }, { text: "Nine" }), filed("50", ["move 9 done"]))
+  const q = await run("accept", ["DEV-50"])
+  expect(q.code).toBe(1)
+  expect(q.out).toStartWith("couldn't tell whether issue-9 is on main")
+  expect(q.out).toContain("Done anyway? (--yes accepts it all the same")
+  expect(store.labels("9").status).toBe("review")
+})
+
+test("a keeper's suggestion of a new issue in another project, or one the board doesn't have, is refused", async () => {
+  const { suggest, store } = setup()
+  expect(await suggest([p("new", null, "A thing")], { project: "other" })).toEqual({ ok: false, error: "you keep screen: a new issue or to-do you suggest goes there, not in other" })
+  expect(store.created).toEqual([])
 })

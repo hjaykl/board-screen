@@ -1008,8 +1008,9 @@ export class Actions {
    *  made, or left out by the rule, the suggestion ends as accepted; stopped halfway it stays open, and
    *  the parts already made count as done next time. Either way the answer, also posted on the
    *  suggestion, says what was done and what wasn't. A move to Done asks what `>` asks first
-   *  (beforeMove): `yes` answers it, dropping what it waits on. `profiles`: the config's. */
-  async acceptSuggestion(s: Suggestion, o: { profiles: readonly string[]; yes?: boolean; now?: number }): Promise<Accepted> {
+   *  (beforeMove, told why its repo can't be read, `noRepo`, as `>` and `issue move` tell it: DEV-9967):
+   *  `yes` answers it, dropping what it waits on. `profiles`: the config's. */
+  async acceptSuggestion(s: Suggestion, o: { profiles: readonly string[]; noRepo: (i: Issue) => string | null; yes?: boolean; now?: number }): Promise<Accepted> {
     if (s.ended) return { refused: `${s.key} was ${s.ended} already` }
     const now = o.now ?? Date.now()
     const w = worldOf(this.store, o.profiles, now)
@@ -1020,7 +1021,7 @@ export class Actions {
     const questions: string[] = []
     for (const p of plan.todo.filter((p) => p.act === "move" && p.value.split(" ")[0] === "done")) {
       const i = w.issue(p.issue!)!
-      const q = await this.beforeMove(i, "done", this.store.repoFolderOf(i))
+      const q = await this.beforeMove(i, "done", this.store.repoFolderOf(i), o.noRepo(i))
       if (q && "refused" in q) return { refused: `${s.key} can't be done: ${q.refused}` }
       if (q) (questions.push(q.question), drops.set(i.id, q.drop))
     }

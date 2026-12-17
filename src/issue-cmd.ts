@@ -701,7 +701,9 @@ async function suggestions(cmd: "suggestions" | "accept" | "drop", args: string[
     return "refused" in r ? no(r.refused) : done(r.text)
   }
   if (c.noPanes) return no(`${s.key} isn't accepted: couldn't tell whether agents run (${c.noPanes})`)
-  const r = await c.actions.acceptSuggestion(s, { profiles, yes: o.on.has("yes") })
+  const byId = new Map(c.store.issues().map((i) => [i.id, i]))
+  const noRepo = (i: Issue) => repoProblem(c.config, c.store.labelOf(i.id, REPO) ?? repoOf(i, byId))
+  const r = await c.actions.acceptSuggestion(s, { profiles, noRepo, yes: o.on.has("yes") })
   if ("question" in r) return no(`${r.question} (--yes accepts it all the same, dropping what it waits on)`, { question: r.question })
   if ("refused" in r) return no(r.refused)
   return r.ended ? done(r.text, { ended: true }) : no(r.text, { ended: false })

@@ -139,7 +139,7 @@ function tabOf(c: Ctx, project: Project): Tab {
 
 /** The issues whose agent waits at a question in its tab, as Home counts them (Watcher.blocked): from
  *  the panes this look listed. */
-function blockedNow(c: Ctx): Map<string, { msg: string; since: string }> {
+export function blockedNow(c: Ctx): Map<string, { msg: string; since: string }> {
   const out = new Map<string, { msg: string; since: string }>()
   for (const i of c.store.issues()) {
     const block = c.blockOf(i)

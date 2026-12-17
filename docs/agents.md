@@ -440,7 +440,10 @@ change with one key (DEV-147, step 1 of [the plan](proposals/lead.md); `src/sugg
   it, or Jacob dropped it). Then all of it; or the rest without the refused parts, when no part still to
   do is tied to one; or none, saying why. Tied: they change the same issue; one's issue waits on the
   other's, or would by a `needs` part; one names the other's issue as the reason it is canceled; or it
-  was filed `--together`. Done already is never refused.
+  was filed `--together`. Done already is never refused, whatever column the issue is in now. A move to
+  Todo is starting the issue: made once it is in Todo with someone on it or has gone on since, so
+  accepting never pulls a running issue back; one for a profile is refused while someone else is on it,
+  since it would start them instead.
 - **Filing,** `issue suggest`, an agent's own command: the runner knows who asks from the pane (a
   project root's `keeper.block` is that project's keeper; the lead's pane joins in DEV-135, in
   `suggesterPanes`). It refuses, with a reason the agent can act on: a pane that is neither, an act not
@@ -518,8 +521,8 @@ Those are an agent's own, about its issue (DEV-1280), and the brief teaches thre
   the keeper's and the lead's, from their own pane only ([Suggestions](#suggestions)): `assign DEV-n
   [profile]`, `cancel DEV-n [reason]`, `milestone DEV-n <slug>|none`, `move DEV-n <column> [profile]`,
   `needs DEV-n +DEV-a -DEV-b`, `new "title"`, `todo "title"`; several changes joined by `--and`, at
-  most eight. A profile left out is the config's default. `--project` says where a `new` or `todo` goes
-  (the keeper's own project when it files). Queued with no runner, like `log`.
+  most eight. A profile left out is the config's default. `--project` says where the lead's `new` or
+  `todo` goes, a project the board has; the keeper's go in its own project, and no other. Queued with no runner, like `log`.
 
 All three work from the reviewer's pane too (as the reviewer). The runner answers each (and `follow-up`) in
 `<state>/answers/<id>.json`, which `issue` prints and deletes; it waits up to 30 s. With no runner,

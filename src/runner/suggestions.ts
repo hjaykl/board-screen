@@ -30,6 +30,7 @@ import {
   whyOf,
 } from "../writes"
 import type { Ctx } from "./context"
+import { blockedNow } from "./keeper"
 import { AUTHOR } from "../labels"
 
 /** The config's profiles, and the one a move to Todo or an assign with none named gets. */
@@ -80,12 +81,13 @@ export async function suggest(c: Ctx, req: Extract<Request, { kind: "suggest" }>
   return `filed ${s.key}: ${line}${left.length ? `. ${left.join(". ")}` : ""}`
 }
 
-/** The issues in Needs you, by ID: a suggestion about one is refused, since Jacob sees it there. Rex's
- *  view of the panes isn't read here: an agent stopped at a question is stuck=blocked on the board. */
+/** The issues in Needs you, by ID, as Home counts them (an agent at a question in its tab from the
+ *  panes this look listed, as the keeper's facts read them): a suggestion about one is refused, since
+ *  Jacob sees it there. */
 function needsYouIds(c: Ctx): Set<string> {
   const issues = c.store.issues()
   const waited = sortTodos(c.store.todos(), (id) => todoWaiters(c.store, id).filter(waitsOnYou)).waited.flatMap((t) => t.issues)
-  return new Set([...needsYou(issues).map((r) => r.issue.id), ...waited.map((i) => i.id)])
+  return new Set([...needsYou(issues, blockedNow(c)).map((r) => r.issue.id), ...waited.map((i) => i.id)])
 }
 
 /** On each look: an open suggestion whose every part is made is ended as accepted; one with a part

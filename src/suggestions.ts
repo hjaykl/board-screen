@@ -205,6 +205,8 @@ export type World = {
   milestones(project: string): string[]
   kids: Map<string, Issue[]>
   profiles: readonly string[]
+  /** Whether the board has this project (a `new` or `todo` goes in one). */
+  hasProject(slug: string): boolean
   /** Whether what a suggestion's `new` or `todo` makes is there already: an issue or to-do from it. */
   made(key: string): boolean
   ended: Suggestion[]
@@ -222,6 +224,7 @@ export function worldOf(store: Store, profiles: readonly string[], now = Date.no
     projectOf: (i) => projectOf(i, byId),
     milestones: (p) => store.milestones().filter((m) => m.project === p).map((m) => m.slug),
     kids: subIssues(issues),
+    hasProject: (slug) => store.projectRoot(slug) !== null,
     profiles,
     made: (key) => issues.some((i) => store.labelOf(i.id, FROM) === key) || store.todos().some((t) => t.from === key),
     ended: store.suggestions().filter((s) => s.ended),
@@ -302,8 +305,8 @@ export function judgePart(p: Part, w: World, key: string | null = null, extra?: 
   const where = `${k} is ${STATUS_NAME[issue.status]}`
   if (p.act === "assign") {
     if (!w.profiles.includes(p.value)) return no(`there's no profile ${p.value || "named"}: there are ${andList([...w.profiles])}`)
-    if (closed) return no(`${where}: there's nothing to start`)
     if (issue.agent === p.value) return done
+    if (closed) return no(`${where}: there's nothing to start`)
     if (issue.status !== "backlog" && issue.status !== "todo") return no(`${where}: assigning it now would start another agent on it`)
     return standing()
   }
@@ -315,31 +318,38 @@ export function judgePart(p: Part, w: World, key: string | null = null, extra?: 
     return standing()
   }
   if (p.act === "milestone") {
+    // Made already is never refused, closed or not: a stop before the ending isn't withdrawn.
+    if (p.value === "none" ? !issue.milestone : issue.milestone === p.value) return done
     if (closed) return no(`${where}: its milestone stays`)
-    if (p.value === "none") return issue.milestone ? standing() : done
+    if (p.value === "none") return standing()
     const project = w.projectOf(issue)
     if (!project) return no(`${k} has no project, and a milestone is a project's`)
     if (!w.milestones(project).includes(p.value)) return no(`${project} has no milestone ${p.value}`)
-    return issue.milestone === p.value ? done : standing()
+    return standing()
   }
   if (p.act === "move") {
     const [to = "", profile] = p.value.split(" ") as [string, string | undefined]
     if (!(STATUSES as readonly string[]).includes(to) || to === "canceled") return no(`a move goes to backlog, todo, progress, review or done, not ${to || "nowhere"}`)
-    if (to === issue.status && (to !== "todo" || issue.agent)) return done
+    // A move to Todo is starting it: made once it is in Todo with someone on it, or has gone on since
+    // (the runner starts it the next look), so it never pulls a running issue back.
+    const started = issue.status === "progress" || issue.status === "review" || issue.status === "done"
+    if (to === "todo" ? started || (issue.status === "todo" && !!issue.agent) : to === issue.status) return done
     if (issue.status === "canceled") return no(`${where}: it moves no further`)
     const why = cantMove(issue.status, to as Status) ?? parentCantMove(issue, to as Status, w.kids)
     if (why) return no(`${k} ${why}`)
     if (profile && !w.profiles.includes(profile)) return no(`there's no profile ${profile}: there are ${andList([...w.profiles])}`)
     if (to === "todo" && !issue.agent && !profile) return no(`${k} has nobody on it, so a move to Todo needs a profile`)
+    // The line says who starts it: one with someone else on it would start them instead.
+    if (profile && issue.agent && issue.agent !== profile) return no(`${k} has ${issue.agent} on it, not ${profile}`)
     return standing()
   }
   // needs
   const m = p.value.match(/^([+-])(\d+)$/)
   if (!m) return no(`what ${k} waits on changes by +<issue> or -<issue>, not ${p.value || "nothing"}`)
   const other = m[2]!
+  if (m[1] === "-" ? !issue.needs.includes(other) : issue.needs.includes(other)) return done
   if (closed) return no(`${where}: what it waits on can't change`)
-  if (m[1] === "-") return issue.needs.includes(other) ? standing() : done
-  if (issue.needs.includes(other)) return done
+  if (m[1] === "-") return standing()
   if (other === issue.id) return no(`${k} can't wait on itself`)
   const state = w.taskState(other)
   if (state === null) return no(`there's no issue ${w.keyOf(other)} on the board`)
@@ -456,6 +466,9 @@ export function mayFile(o: { parts: Part[]; together: boolean; who: Who; w: Worl
   if (!parts.length) return { refused: "a suggestion needs a change to make" }
   if (parts.length > PARTS_MAX) return { refused: `a suggestion holds at most ${PARTS_MAX} changes, and this has ${parts.length}` }
   if (parts.length > 1 && parts.some((p) => ALONE.includes(p.act))) return { refused: "a new issue or a to-do is a suggestion of its own, with no other change in it" }
+  // Where a new issue or to-do goes: the keeper's own project, never another's (whose three it would use).
+  if (o.project && who.by === "keeper" && o.project !== who.project) return { refused: `you keep ${who.project}: a new issue or to-do you suggest goes there, not in ${o.project}` }
+  if (o.project && !w.hasProject(o.project)) return { refused: `there's no project ${o.project} on the board` }
   const long = parts.find((p) => !labelFits(partLabel(p)))
   if (long) return { refused: `${partText(long, w.keyOf)} is too long: a change is at most 256 characters as the board holds it, on one line` }
   const extra = (p: Part, i: Issue | null): string | null => {

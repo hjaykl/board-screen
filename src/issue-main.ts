@@ -20,6 +20,9 @@
 //                                adds an entry to Jacob's daily log (DEV-12640): a note, or a decision
 //                                with its reason, under this issue, with the agent as its author and
 //                                the issue's project (`-` reads stdin)
+//   issue suggest <act> [DEV-n] [value…] [--and <act> …]… --why "…" [--together] [--project p]
+//                                a project's keeper, or the lead, puts a change to Jacob (DEV-147,
+//                                src/suggestions.ts); the runner knows which it is from its pane
 //   issue runner restart         stops the board's runner and starts a new one, from its pinned
 //                                checkout (when the screen says it's failing, or it gave up); from
 //                                main when main was moved back past it (a rollback, DEV-16822)
@@ -28,9 +31,10 @@
 //
 // Jacob's (DEV-334): list, show, next, new (outside an agent's worktree and pane), edit, move,
 // needs, cancel, reply, send, assign, resurrect, keeper, milestone, linear (an import from Linear,
-// which this process reads itself with the keychain's key, DEV-13111), in src/issue-cmd.ts, through the screen's own
-// Actions. These read and write the board as Jacob, with the screen's credentials (bin/issue finds
-// them as bin/board-screen does), and leave the runner what touches an agent, as the screen does.
+// which this process reads itself with the keychain's key, DEV-13111), suggestions, accept, drop, in
+// src/issue-cmd.ts, through the screen's own Actions. These read and write the board as Jacob, with
+// the screen's credentials (bin/issue finds them as bin/board-screen does), and leave the runner what
+// touches an agent, as the screen does. From a keeper's pane only the reading ones run (DEV-147).
 
 import { execFileSync } from "node:child_process"
 import {
@@ -54,8 +58,14 @@ import {
   jacob,
   type JacobCommand,
   needsPanes,
+  refusedInPane,
   USAGE_JACOB,
 } from "./issue-cmd"
+import {
+  ACTS,
+  parseSuggest,
+  suggesterOf,
+} from "./suggestions"
 import {
   REVIEW_BLOCK,
   REX_BLOCK,
@@ -83,6 +93,10 @@ const USAGE = [
   '       issue new "title" [--body "text" | --body - < body.md] [--status backlog|todo] [--needs DEV-a]...',
   '       issue follow-up "what\'s left"   (a Done issue\'s work that needs another landing; `-` reads stdin)',
   '       issue log "what happened" [--decision]   (an entry in today\'s daily log; `-` reads stdin)',
+  `       issue suggest <act> [DEV-n] [value…] [--and <act> [DEV-n] [value…]]… --why "…" [--together] [--project p]`,
+  `                    (the keeper's or the lead's: a change for Jacob to accept or drop; the acts are ${ACTS.join(", ")}:`,
+  "                    assign DEV-n [profile], cancel DEV-n [reason], milestone DEV-n <slug>|none, move DEV-n <column> [profile],",
+  '                    needs DEV-n +DEV-a -DEV-b, new "title", todo "title"; at most 8 changes, a new or todo alone)',
   "       issue runner restart",
   "       issue runner start [--wait]",
   "Jacob's, on any issue:",
@@ -130,10 +144,12 @@ async function board(): Promise<{ store: Store; config: ReturnType<typeof loadCo
 
 /** Jacob's commands that leave the runner nothing to do: one a line, in name order. */
 const READS: readonly string[] = [
+  "drop",
   "linear",
   "list",
   "next",
   "show",
+  "suggestions",
   "todo",
 ]
 
@@ -141,6 +157,12 @@ const READS: readonly string[] = [
 async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnType<typeof board>>): Promise<never> {
   const json = args.includes("--json")
   const { store, config } = held ?? (await board())
+  // A keeper's pane (DEV-147): only reading runs, and a change is a suggestion.
+  const refused = refusedInPane(c, args, suggesterOf(store, process.env.REX_BLOCK))
+  if (refused) {
+    store.stop()
+    die(refused)
+  }
   const said: string[] = []
   const watcher = new Watcher(store)
   let noPanes: string | null = null
@@ -234,6 +256,7 @@ const AGENTS_OWN: readonly (string | undefined)[] = [
   "log",
   "new",
   "ready",
+  "suggest",
   "thread",
 ]
 if (!AGENTS_OWN.includes(cmd)) die(cmd ? `no command ${cmd}\n${USAGE}` : USAGE, 2)
@@ -256,6 +279,7 @@ const LATER: Partial<Record<Request["kind"], { does: string; shows?: string }>> 
   file: { does: "it's filed", shows: 'its "filed" note' },
   followUp: { does: "it's opened", shows: 'its "Follow-up:" note' },
   log: { does: "it's logged" },
+  suggest: { does: "it's filed" },
 }
 
 /** Asks the runner and prints its answer, waiting up to `ms` for it. */
@@ -263,7 +287,7 @@ async function ask(req: Request & { id: string }, ms = 30000): Promise<never> {
   if (runnerPid() === null) {
     if (req.kind === "thread") die("the board's runner isn't running, so it can't read the thread: `issue runner start` starts it")
     enqueue(req)
-    console.log(`issue: queued; the board's runner isn't running, so ${LATER[req.kind]?.does} when it starts${req.kind === "log" ? "" : " (`issue thread` then shows it)"}`)
+    console.log(`issue: queued; the board's runner isn't running, so ${LATER[req.kind]?.does} when it starts${LATER[req.kind]?.shows ? " (`issue thread` then shows it)" : ""}`)
     process.exit(0)
   }
   const file = enqueue(req)
@@ -284,6 +308,11 @@ async function ask(req: Request & { id: string }, ms = 30000): Promise<never> {
   // An entry shows nowhere an agent can read, and asked again it's logged twice.
   if (req.kind === "log") {
     console.log("issue: queued; the runner hasn't answered yet, but it will log it: don't ask again")
+    process.exit(0)
+  }
+  // Asked again it is the same suggestion (its key), but the answer would say so: no need.
+  if (req.kind === "suggest") {
+    console.log("issue: queued; the runner hasn't answered yet, but it will file it: don't ask again")
     process.exit(0)
   }
   console.log(req.kind === "thread" ? "issue: the runner didn't answer in time; try again" : `issue: queued; the runner hasn't answered yet, so check \`issue thread\` for ${LATER[req.kind]?.shows} before asking again`)
@@ -308,6 +337,13 @@ if (cmd === "log") {
   if (typeof a === "string") throw die(`${a}\n${USAGE}`, 2)
   which()
   await ask({ kind: "log", issue, ...(block ? { block } : {}), ...(branch ? { branch } : {}), id: crypto.randomUUID(), ...a })
+}
+
+if (cmd === "suggest") {
+  const a = parseSuggest(rest)
+  if (typeof a === "string") throw die(`${a}\n${USAGE}`, 2)
+  if (!block) die("only a project's keeper, or the lead, files a suggestion, from its own Rex pane, and this is no Rex pane ($REX_BLOCK is unset)")
+  await ask({ kind: "suggest", block: block!, id: crypto.randomUUID(), parts: a.parts, why: a.why, ...(a.together ? { together: true } : {}), ...(a.project ? { project: a.project } : {}) })
 }
 
 const text = (rest.length === 1 && rest[0] === "-" ? await Bun.stdin.text() : rest.join(" ")).trim()

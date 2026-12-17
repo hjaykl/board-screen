@@ -173,9 +173,10 @@ export function splitText(text: string): { title: string; body: string } {
 }
 
 /** The issue a task's root is, or null. A to-do (kind=todo, src/todos.ts) is a task too, but work for
- *  Jacob rather than an agent: never an issue (DEV-160). */
+ *  Jacob rather than an agent: never an issue (DEV-160). Nor is a suggestion (kind=suggestion,
+ *  src/suggestions.ts, DEV-147): read as one, each would show as a Todo issue and start an agent. */
 export function toIssue(m: MessageView, teams: Team[]): Issue | null {
-  if (m.re !== null || !m.task || m.deleted || m.labels?.[KIND] === KINDS.todo) return null
+  if (m.re !== null || !m.task || m.deleted || m.labels?.[KIND] === KINDS.todo || m.labels?.[KIND] === KINDS.suggestion) return null
   const team = teamOf(m.channel, teams)
   if (!team) return null
   const l = m.labels ?? {}

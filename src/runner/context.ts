@@ -181,6 +181,7 @@ export type RunnerConfig = Pick<
     Pick<
       Config,
       | "branchPrefix"
+      | "defaultProfile"
       | "keepAwake"
       | "keeper"
       | "linear"

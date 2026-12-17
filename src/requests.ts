@@ -1,10 +1,10 @@
 // How the screen and the runner talk, through files in the state folder
 // ($XDG_STATE_HOME/board-screen, or $BOARD_SCREEN_STATE):
 //   queue/<time>-<n>-<id>.json  what the screen asks of agents (start, resurrect or message one, review,
-//                           approve, clear up), and agents of the board (`issue ready|thread|new|follow-up|log`);
+//                           approve, clear up), and agents of the board (`issue ready|thread|new|follow-up|log|suggest`);
 //                           the runner does each in order and deletes it, so nothing is lost while the
 //                           runner is busy or restarting
-//   answers/<id>.json       the runner's answer to an agent's `issue ready|thread|new|follow-up|log`, which
+//   answers/<id>.json       the runner's answer to an agent's `issue ready|thread|new|follow-up|log|suggest`, which
 //                           its `issue` prints and deletes
 //   runner.lock             the running runner's process id: one runner at a time; it counts only while
 //                           that process is Bun and started before the file was written (a pid is reused)
@@ -112,6 +112,18 @@ export type Request =
   | { kind: "resurrect"; issue: string; repo: string }
   | { kind: "review"; issue: string; repo: string } // ask the reviewer now (R): a first review
   | { kind: "send"; issue: string; text: string; upto?: string } // a message (upto: its reply's board ID): opens a turn
+  // A project's keeper, or the lead, files a suggestion (`issue suggest`, DEV-147): who it is comes
+  // from its pane (`block`). Its changes, issues by key; `project`, where a new issue or to-do goes.
+  // Answered as `thread`: what was filed and what left out, or why nothing was.
+  | {
+      kind: "suggest"
+      block: string
+      id: string
+      parts: { act: string; issue: string | null; value: string }[]
+      project?: string
+      together?: boolean
+      why: string
+    }
   // An agent reads its issue's thread (`issue thread`, DEV-1280): the runner answers in
   // answers/<id>.json (writeAnswer), as Markdown, only the messages after `since` when given.
   | { kind: "thread"; issue: string; block?: string; branch?: string; id: string; since?: string }
@@ -154,7 +166,7 @@ export function pending(dir = stateDir()): Queued[] {
 
 export const done = (q: Queued) => rmSync(q.file, { force: true })
 
-// ---- answers to an agent's request (`issue ready`, `issue thread`, `issue new`, `issue follow-up`, `issue log`):
+// ---- answers to an agent's request (`issue ready`, `issue thread`, `issue new`, `issue follow-up`, `issue log`, `issue suggest`):
 // answers/<id>.json, which the agent's `issue` prints and deletes
 
 export type Answer = { ok: true; text: string } | { ok: false; error: string }

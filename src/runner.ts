@@ -18,7 +18,7 @@
 //   pr.ts              with pull requests on, Jacob's approval opens a draft pull request instead
 //   pr-poll.ts         its PR followed on GitHub: draft, ready, merged (Done), closed (DEV-12691)
 //   resurrect.ts       resurrecting a stopped agent, and what Jacob wrote meanwhile (catchUp)
-//   agent-requests.ts  `issue ready|thread|new|follow-up`
+//   agent-requests.ts  `issue ready|thread|new|follow-up|log|suggest`
 //   messages.ts        Jacob's messages and the runner's own to an agent, one at a time per pane
 //   worktree.ts        an issue's worktree, made and set up
 //   clear-up.ts        what a Done or canceled issue leaves behind: its tab and worktree
@@ -26,6 +26,7 @@
 //   log-entries.ts     the daily log's `done` entries, from an issue done or handed off (DEV-12637)
 //   keeper.ts          the project keeper: a project's update after its issues land, or on `u` (DEV-100)
 //   short-run.ts       a short run in a tab of its own, its reply posted once: the keeper's, later the lead's (DEV-16994)
+//   suggestions.ts     `issue suggest`, and ending suggestions that are made or no longer stand (DEV-147)
 //   linear.ts          the look in Linear: imported issues' comments and changes as events, questions (DEV-13125)
 //
 // It runs in a Rex tab, and stops (lock released) when that tab is gone (DEV-449): a runner whose
@@ -114,6 +115,7 @@ import {
   turns,
 } from "./runner/turns"
 import { exportLog } from "./runner/log-export"
+import { keepSuggestions } from "./runner/suggestions"
 import {
   askedKeeper,
   keepers,
@@ -319,6 +321,7 @@ export class Runner {
     await this.step("start waiting agents", () => autostart(this.c))
     await this.step("follow the reviews", () => reviews(this.c, now))
     await this.step("keep the projects' updates", () => keepers(this.c, now))
+    await this.step("end the suggestions made or no longer standing", () => keepSuggestions(this.c, now))
     await this.step("catch up agents brought back", () => catchUp(this.c, now))
     await this.step("work through the queue", () => this.queue())
     await this.step("clear up after Done issues", () => clearLeftover(this.c, now))
@@ -346,9 +349,10 @@ export class Runner {
    *  again; in its issue's thread too when that's because the board will never take it. */
   private async queue() {
     for (const q of pending(this.c.stateDir)) {
-      const { kind, issue } = q.req
+      const { kind } = q.req
+      const issue = "issue" in q.req ? q.req.issue : ""
       await this.handle(q.req).catch(async (err) => {
-        const on = q.req.kind === "keeper" ? null : this.c.store.find(issue)
+        const on = q.req.kind === "keeper" || !issue ? null : this.c.store.find(issue)
         if (on && forGood(err)) await this.c.notTaken(on, `request:${basename(q.file)}`, `${ASKED_TO[kind] ?? kind} ${on.key}`, err)
         else this.c.fail(q.req.kind === "keeper" ? `couldn't start the keeper for ${q.req.project}: ${(err as Error).message}` : `couldn't ${kind} on #${issue}: ${(err as Error).message}`)
       })
@@ -362,7 +366,7 @@ export class Runner {
   /** Does one request, from the queue (or a test). An agent's is answered in answers/<id>.json; any
    *  other throws why it couldn't be done. */
   async handle(req: Request) {
-    if (req.kind === "ready" || req.kind === "thread" || req.kind === "file" || req.kind === "followUp" || req.kind === "log") return agentRequest(this.c, req)
+    if (req.kind === "ready" || req.kind === "thread" || req.kind === "file" || req.kind === "followUp" || req.kind === "log" || req.kind === "suggest") return agentRequest(this.c, req)
     if (req.kind === "keeper") return askedKeeper(this.c, req.project)
     const issue = this.c.store.find(req.issue)
     if (!issue) throw new Error("no such issue on the board")

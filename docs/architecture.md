@@ -285,10 +285,19 @@ When an issue's agent may start (Todo, assigned, unblocked, under the project's 
 - `src/todos.ts`
 - `src/writes.ts`
 
-The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `createTodo`, `setNeeds`, `completeTask`).
-`model.ts` turns messages into issues, projects and Needs-you rows, `todos.ts` into Jacob's to-dos and the order Home shows them in (pure).
+The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `createTodo`, `createSuggestion`, `endSuggestion`, `setNeeds`, `completeTask`).
+`model.ts` turns messages into issues, projects and Needs-you rows, `todos.ts` into Jacob's to-dos and the order Home shows them in, `suggestions.ts` into suggestions (pure); a to-do's task and a suggestion's are never issues.
 `labels.ts` names every label and reply kind once ([board.md](board.md));
 a write that fails throws its own `WriteError` (`writes.ts`), said once when it never will work, tried again when it might ([A write the board doesn't take](#a-write-the-board-doesnt-take)).
+
+### Suggestions
+
+- `src/runner/suggestions.ts`
+- `src/suggestions.ts`
+
+A change put to Jacob to accept or drop, a task labelled `kind=suggestion` ([agents.md](agents.md#suggestions), DEV-147): what one is, its first line, whether each part stands, what may be done of one with several parts, whether one may be filed, its key, and what a drop counts for (pure);
+the runner files the keeper's or the lead's (`issue suggest`) and, on each look, ends those that are made and withdraws those that no longer stand;
+accepting and dropping are `Actions.acceptSuggestion` and `dropSuggestion`.
 
 ### Supervisor
 
@@ -374,6 +383,7 @@ step is a function of `src/runner/<module>`, named here):
 1. `startWaiting` (`reviews.ts`): start the reviews that waited for room in their project and have it now (DEV-13287); then `autostart` (`starts.ts`): start the agents that may start, in the room left. The limit counts workers and reviewers together.
 1. `reviews` (`reviews.ts`): read finished reviewers' verdicts and move their issues on.
 1. `keepers` (`keeper.ts`): post the update of a project keeper that has finished, and start one where issues landed since the last update (a burst gone quiet, an hour since its last run).
+1. `keepSuggestions` (`suggestions.ts`): end as accepted each open suggestion whose every part is made, withdraw each with a part refused and nothing left that may be done, and finish the task of one ended whose task is still open ([Suggestions](agents.md#suggestions)).
 1. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
 1. the queue: each request in order (`Runner.handle`), deleted once handled.
 1. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
@@ -426,6 +436,7 @@ From an agent's `issue`:
 - `followUp`
 - `log`
 - `ready`
+- `suggest` (`issue suggest`, the keeper's or the lead's, known by its pane)
 - `thread`
 
 An agent's requests are each answered in `answers/<id>.json` (what was done, or why not), which

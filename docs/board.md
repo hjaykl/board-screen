@@ -263,6 +263,22 @@ Done (`x`): Jacob's note, if he wrote one, is a reply on it;
 each unfinished issue that waits is told in its thread by a reply labelled `todo=<the to-do's ID>` (`Done: <title>` and the note, sent on to its agent when that runs; once per note, so `x` again after a refusal tells a changed note and not the same one twice);
 only then its task completes, so what needs it turns ready with the note already in its thread.
 
+### A suggestion
+
+A task in a team's channel labelled `kind=suggestion` (DEV-147, `src/suggestions.ts`): a change, or up to eight that belong together, that the runner, a project's keeper or the lead puts to Jacob, who accepts or drops all of it at once.
+Not an issue, so it has no `status`, column or agent, and nothing reads it as one.
+Its first line is what accepting does, written by code from its parts, never by the agent; the rest is why, the agent's words.
+`by=runner|keeper|lead`, who made it;
+`part.1`, `part.2`… (`part` and its number) one change each, `<act> <issue's ID> <value>` (`move 14490 todo opus`), or `<act> <title>` for `new` and `todo`, which stand alone; the acts are `assign`, `cancel`, `milestone`, `move`, `needs` (`+<id>` or `-<id>`), `new` (an issue, in Backlog) and `todo` (a to-do for Jacob);
+`project=<slug>` when its parts are in one project;
+`together=yes` when it was filed as all or none (`issue suggest --together`);
+`ended=accepted|dropped|withdrawn` and `ended.at` once it ends, none while it is open.
+Accepted, its task completes; dropped or withdrawn, it is canceled.
+Filed once per idempotency key, `suggestion-<hash of its parts, sorted>-<how many earlier ones of the same parts no longer count>` (accepted, withdrawn, or dropped with the drop lapsed): the board hands back what a key first made, even canceled, so a dropped one stays dropped.
+A drop holds for good, but 7 days for starting an issue (`assign`, a `move` to Todo, whatever the profile), and counts for each of its parts wherever one turns up next ([Suggestions](agents.md#suggestions)).
+An issue or to-do a `new` or `todo` part made carries `from=<the suggestion's key>` and was created with the key `suggested:<its ID>`, so it is made once.
+Accepting or a withdrawal posts what happened as a reply on it.
+
 ### A milestone
 
 A reply in its project's thread labelled `kind=milestone`, `milestone=<slug>` (made from its name when it's made, `work-laptop`, and kept when it's renamed), `order=<n>` (its place among the project's milestones, lowest first) and maybe `target=<YYYY-MM-DD>` (shown, nothing enforced).

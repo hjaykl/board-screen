@@ -11,7 +11,9 @@ import {
   backlogBrief,
   backlogLook,
   DROPPED_DAYS,
+  DROPPED_MAX,
   LANDED_DAYS,
+  LANDED_MAX,
   TEXT_MAX,
   textStart,
 } from "../src/keeper-backlog"
@@ -158,4 +160,24 @@ test("the start of a text is on one line and cut at a word", () => {
   expect(textStart("one two three", 9)).toBe("one two…")
   expect(textStart("x".repeat(20), 10)).toBe(`${"x".repeat(10)}…`)
   expect(textStart("")).toBe("")
+})
+
+test("past their caps, landed lately and the drops keep the newest and say how many older are left out, and how to list them (review 1)", () => {
+  const landed = Array.from({ length: LANDED_MAX + 7 }, (_, k) => issue(String(2000 + k), { project: "p", status: "done", title: `Landed ${k}`, doneAt: iso(NOW - DAY + k * 60e3) }))
+  const drops = Array.from({ length: DROPPED_MAX + 3 }, (_, k) => suggestion(String(3000 + k), `Cancel DEV-${k}`, { ended: "dropped", daysAgo: 1 + k / 100 }))
+  const l = look({ issues: landed, suggestions: drops })
+  expect(l.landed).toHaveLength(LANDED_MAX)
+  expect(l.landedLeft).toBe(7)
+  expect(l.landed[0]!.title).toBe(`Landed ${LANDED_MAX + 6}`) // the newest first
+  expect(l.landed.map((x) => x.title)).not.toContain("Landed 0")
+  expect(l.dropped).toHaveLength(DROPPED_MAX)
+  expect(l.droppedLeft).toBe(3)
+  const b = backlogBrief({ look: l, slug: "p", cli: "issue" })
+  expect(b).toContain(`Landed in the last ${LANDED_DAYS} days, newest first (the newest ${LANDED_MAX}; 7 older ones are left out: \`issue list --project p --status done\` lists every done issue):`)
+  expect(b).toContain(`(the newest ${DROPPED_MAX}; 3 older ones are left out: \`issue suggestions --project p --ended\` lists them)`)
+
+  // Under the caps, nothing is said to be left out.
+  const few = backlogBrief({ look: look({ issues: landed.slice(0, 2) }), slug: "p", cli: "issue" })
+  expect(few).toContain(`Landed in the last ${LANDED_DAYS} days, newest first:\n`)
+  expect(few).not.toContain("left out")
 })

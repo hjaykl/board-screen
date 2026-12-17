@@ -411,8 +411,9 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   from (its `from`, or the Done issue it follows) or is under, and the first 200 characters of its
   text, oldest first; about 4,000 tokens for 60 issues. With more than 80, the 40 oldest and the 40
   newest, and the brief says how many in between are left out. Beside it: what landed in the last 14
-  days, the project's open suggestions, and what Jacob dropped in the last 30 days, which it's told
-  not to suggest again in other words (a reworded `new` has new parts, so the drop can't catch it).
+  days (the newest 150), the project's open suggestions, and what Jacob dropped in the last 30 days
+  (the newest 20), which it's told not to suggest again in other words (a reworded `new` has new parts,
+  so the drop can't catch it). A list cut to its cap says how many are left out and how to list them.
   It looks for three things: already built, the same as another issue, overtaken by something decided
   or built since; not style, size, priority or what to do next, which are the lead's. It must check
   first: both issues with `issue show`, and the code or `git log` for "already built", since a wrong

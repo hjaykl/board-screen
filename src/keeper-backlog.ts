@@ -10,6 +10,7 @@
 // oldest and the newest, and how many in between are left out. Beside it, what landed lately (in flight
 // is in the update's facts already), its project's open suggestions, and what Jacob dropped lately, so a
 // `new` reworded can't come back (the board keys a drop by its parts, and a reworded title is new parts).
+// Every list cut to a cap says how many it left out and how to list them (review 1).
 //
 // What it looks for: already built, the same as another issue, overtaken by something decided or built
 // since. Not style, size, priority or what to do next: that is the lead's (DEV-135).
@@ -34,12 +35,14 @@ export const BACKLOG_MAX = 80
 export const TEXT_MAX = 200
 /** What counts as landed lately: what an issue in the backlog may have been built by. */
 export const LANDED_DAYS = 14
-/** The most landed lately the brief holds, newest first. */
-export const LANDED_MAX = 40
+/** The most landed lately the brief holds, newest first: a title is about 20 tokens, so 150 is about
+ *  3,000. board-screen landed about 190 issues in the 14 days to 17 Dec, and 40 covered less than a day
+ *  (review 1); past it, the brief says how many are left out and how to list them. */
+export const LANDED_MAX = 150
 /** What counts as dropped lately: what the brief asks not to be suggested again in other words. */
 export const DROPPED_DAYS = 30
-/** The most dropped lately the brief holds, newest first. */
-const DROPPED_MAX = 20
+/** The most dropped lately the brief holds, newest first; past it, the brief says how many are left out. */
+export const DROPPED_MAX = 20
 /** How much of a dropped suggestion's reason the brief holds. */
 const WHY_MAX = 160
 
@@ -49,13 +52,15 @@ const DAY = 86400e3
 export type BacklogLine = { key: string; title: string; age: number; from: string | null; parent: string | null; text: string }
 
 /** What the morning run is given beside the update's facts. `left`: backlog issues left out, in the
- *  middle by age. */
+ *  middle by age; `landedLeft`, `droppedLeft`: the oldest of each left out past their caps. */
 export type BacklogLook = {
   backlog: BacklogLine[]
   left: number
   landed: { key: string; title: string; at: string }[]
+  landedLeft: number
   open: { key: string; line: string }[]
   dropped: { key: string; line: string; why: string; at: string }[]
+  droppedLeft: number
 }
 
 /** The start of a text on one line: at most `max` characters, cut at a word with "…" when longer. */
@@ -95,6 +100,12 @@ export function backlogLook({ fromOf, issues, now, slug, suggestions }: BacklogL
     const i = p.issue ? byId.get(p.issue) : undefined
     return !!i && ours(i)
   })
+  const landed = issues
+    .filter((i) => i.status === "done" && i.doneAt && now - Date.parse(i.doneAt) < LANDED_DAYS * DAY && ours(i))
+    .sort((a, b) => b.doneAt!.localeCompare(a.doneAt!))
+  const dropped = suggestions
+    .filter((s) => s.ended === "dropped" && s.endedAt && now - Date.parse(s.endedAt) < DROPPED_DAYS * DAY && theirs(s))
+    .sort((a, b) => b.endedAt!.localeCompare(a.endedAt!))
   return {
     backlog: shown.map((i) => ({
       key: i.key,
@@ -105,17 +116,11 @@ export function backlogLook({ fromOf, issues, now, slug, suggestions }: BacklogL
       text: textStart(i.body),
     })),
     left: all.length - shown.length,
-    landed: issues
-      .filter((i) => i.status === "done" && i.doneAt && now - Date.parse(i.doneAt) < LANDED_DAYS * DAY && ours(i))
-      .sort((a, b) => b.doneAt!.localeCompare(a.doneAt!))
-      .slice(0, LANDED_MAX)
-      .map((i) => ({ key: i.key, title: i.title, at: i.doneAt! })),
+    landed: landed.slice(0, LANDED_MAX).map((i) => ({ key: i.key, title: i.title, at: i.doneAt! })),
+    landedLeft: Math.max(0, landed.length - LANDED_MAX),
     open: suggestions.filter((s) => !s.ended && theirs(s)).map((s) => ({ key: s.key, line: s.line })),
-    dropped: suggestions
-      .filter((s) => s.ended === "dropped" && s.endedAt && now - Date.parse(s.endedAt) < DROPPED_DAYS * DAY && theirs(s))
-      .sort((a, b) => b.endedAt!.localeCompare(a.endedAt!))
-      .slice(0, DROPPED_MAX)
-      .map((s) => ({ key: s.key, line: s.line, why: textStart(s.why, WHY_MAX), at: s.endedAt! })),
+    dropped: dropped.slice(0, DROPPED_MAX).map((s) => ({ key: s.key, line: s.line, why: textStart(s.why, WHY_MAX), at: s.endedAt! })),
+    droppedLeft: Math.max(0, dropped.length - DROPPED_MAX),
   }
 }
 
@@ -161,8 +166,8 @@ export function backlogBrief(o: { look: BacklogLook; slug: string; cli: string }
       "- The update stays the update: don't list your suggestions in it. Home shows them.",
     ].join("\n"),
     `The backlog, oldest first (${shown + look.left} issues${look.left ? `, ${shown} of them here` : ""}): key, title, age, the issue it came from or is under, and the start of its text:\n${backlog}`,
-    `Landed in the last ${LANDED_DAYS} days, newest first:\n${lines(look.landed, (l) => `${l.key} ${l.title} (${l.at.slice(0, 10)})`)}`,
+    `Landed in the last ${LANDED_DAYS} days, newest first${look.landedLeft ? ` (the newest ${look.landed.length}; ${look.landedLeft} older ones are left out: \`${cli} list --project ${slug} --status done\` lists every done issue)` : ""}:\n${lines(look.landed, (l) => `${l.key} ${l.title} (${l.at.slice(0, 10)})`)}`,
     `Your project's open suggestions:\n${lines(look.open, (s) => `${s.key} ${s.line}`)}`,
-    `What Jacob dropped in the last ${DROPPED_DAYS} days. Don't suggest any of it again, in these words or in others:\n${lines(look.dropped, (s) => `${s.line} (dropped ${dayText(s.at)})${s.why ? `: ${s.why}` : ""}`)}`,
+    `What Jacob dropped in the last ${DROPPED_DAYS} days${look.droppedLeft ? ` (the newest ${look.dropped.length}; ${look.droppedLeft} older ones are left out: \`${cli} suggestions --project ${slug} --ended\` lists them)` : ""}. Don't suggest any of it again, in these words or in others:\n${lines(look.dropped, (s) => `${s.line} (dropped ${dayText(s.at)})${s.why ? `: ${s.why}` : ""}`)}`,
   ].join("\n\n")
 }

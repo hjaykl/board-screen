@@ -68,7 +68,7 @@ test("the keeper suggests from its pane through the runner; from any other pane 
   expect(await issue(dir, ["suggest", "move", "DEV-1", "todo"], { block: "block:keep" })).toMatchObject({ code: 2, err: expect.stringContaining("a suggestion needs --why") })
 }, 30000)
 
-test("from a keeper's pane Jacob's writing commands are refused and reading ones run", async () => {
+test("from a keeper's pane, or the lead's, Jacob's writing commands are refused and reading ones run", async () => {
   const dir = temp("suggest-cli")
   const port = freePort()
   const url = `http://127.0.0.1:${port}/api/board`
@@ -93,6 +93,17 @@ test("from a keeper's pane Jacob's writing commands are refused and reading ones
     expect(await issue(dir, ["list"], keeper)).toMatchObject({ code: 0, out: expect.stringContaining("Add a retry") })
     expect((await issue(dir, ["milestone", "list"], keeper)).code).toBe(0)
     expect((await issue(dir, ["cancel", made.key], keeper)).err).toContain("`issue cancel` is Jacob's")
+    // The lead's pane likewise, and no agent's writes the focus note (DEV-135).
+    await store["team"].post(team.channel, { text: "The work laptop", labels: { kind: "lead", "lead.block": "block:lead" } })
+    const lead = { block: "block:lead", env }
+    expect((await issue(dir, ["focus", "theirs"], lead)).err).toStartWith("issue: you're the lead: `issue focus` is Jacob's")
+    expect((await issue(dir, ["move", made.key, "todo"], lead)).err).toStartWith("issue: you're the lead: `issue move` is Jacob's")
+    expect((await issue(dir, ["lead"], lead)).err).toContain("`issue lead` is Jacob's")
+    expect(await issue(dir, ["focus"], lead)).toMatchObject({ code: 0, out: "The work laptop" })
+    expect((await issue(dir, ["lead", "--brief"], lead)).out).toContain("> The work laptop")
+    expect((await issue(dir, ["focus", "theirs"], keeper)).err).toContain("`issue focus` is Jacob's")
+    expect((await issue(dir, ["focus", "Release v1"], { env })).code).toBe(0)
+    expect((await issue(dir, ["focus"], { env })).out).toStartWith("Release v1\n(set ")
     // Anywhere else it is Jacob's, as before.
     expect(await issue(dir, ["cancel", made.key], { env })).toMatchObject({ code: 0, out: `canceled ${made.key}` })
   } finally {

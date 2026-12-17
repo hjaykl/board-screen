@@ -61,6 +61,22 @@ Labels on its root: `keeper.block`, its pane while it writes the update;
 `keeper.failed`, how many runs in a row ended without an update: at 3 it runs unasked only once an issue lands after its last run (DEV-14132), and an update removes it;
 `keeper.posted`, when the last run whose update was posted started: the next run counts landings from it, so a run that posted nothing covers nothing.
 
+### The lead's thread
+
+One thread, labelled `kind=lead`, in the first team's channel (DEV-135, `src/lead-thread.ts`): made when it is first needed (`issue focus "…"` or `issue lead`), keyed `lead-<channel>`, so two that need it at once make one.
+Never read as a project or an issue.
+Its first message is Jacob's focus note, what he is on this week in his own words, at most 500 characters; `(no focus note yet)` until he sets one.
+`focus.at`: when he last set it.
+Its replies labelled `author=lead` are the lead's answers, keyed `lead:<the thread>:<lead.at>`, so a retry doesn't post one twice ([The lead](agents.md#the-lead)).
+
+### The lead at work
+
+Labels on its thread's root, as a project's keeper's are on its: `lead.block`, its pane while it runs, what `issue suggest` knows it by;
+`lead.opened`, when `lead.block` was written;
+`lead.at`, when its last run started, written before its tab opens;
+`lead.failed`, how many runs in a row ended without an answer;
+`lead.posted`, when the last run whose answer was posted started.
+
 ### An issue's project
 
 Label `project=<slug>`.

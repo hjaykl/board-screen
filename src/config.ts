@@ -50,6 +50,9 @@ export type Config = {
   /** The profile that writes projects' updates (DEV-100, src/keeper.ts): `keeper` when there is one, else
    *  the reviewer's. */
   keeper: string
+  /** The profile that says what's next, when asked (DEV-135, src/lead.ts): `lead` when there is one, else
+   *  defaultProfile. */
+  lead: string
   /** Turns Linear on (src/linear.ts, DEV-13108): { teams, projects }, a Linear team's key to the board
    *  team (and project) its issues land in, and a Linear project's name to a board project. None: nothing
    *  reads Linear. The key isn't here: it is in the keychain (docs/setup.md). */
@@ -123,6 +126,8 @@ export function loadConfig(): Config {
   if (!profiles[reviewer]) throw new Error(`${path}: reviewer names no profile (${reviewer})`)
   const keeper = c.keeper ?? (profiles.keeper ? "keeper" : reviewer)
   if (!profiles[keeper]) throw new Error(`${path}: keeper names no profile (${keeper})`)
+  const lead = c.lead ?? (profiles.lead ? "lead" : defaultProfile)
+  if (!profiles[lead]) throw new Error(`${path}: lead names no profile (${lead})`)
   if (c.branchPrefix !== undefined && (typeof c.branchPrefix !== "string" || /\s/.test(c.branchPrefix))) throw new Error(`${path}: branchPrefix isn't the start of a branch name`)
   // Read in this order, so a config with more than one fault always names the same one first.
   const cwd = tilde(c.cwd ?? "~")
@@ -142,6 +147,7 @@ export function loadConfig(): Config {
     hooks,
     ...(c.keepAwake ? { keepAwake: true } : {}),
     keeper,
+    lead,
     ...(linear ? { linear } : {}),
     log,
     ...(morning ? { morning } : {}),

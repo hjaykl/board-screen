@@ -312,6 +312,39 @@ for (const [name, world] of Object.entries(boards))
       expect((await w.store.logEntries("log", "2026-12-15"))!.map((m) => m.text)).toEqual(["third time"])
     })
 
+    test("the lead's thread: none until it's needed, then one in the first team's channel, whoever makes it; never a project or an issue (DEV-135)", async () => {
+      const w = world()
+      const other = w.fake ? w.store : Object.assign(new Store([DEV, HOME]), { team: w.team }) // a second writer, as a shell beside the runner
+      expect(w.store.lead()).toBeNull()
+      const [a, b] = await Promise.all([w.store.leadThread(), other.leadThread()])
+      expect(b).toEqual(a)
+      expect(a).toMatchObject({ focus: null, focusAt: null })
+      const roots = async (channel: string) => (await w.team.threads({ channel, label: { kind: "lead" }, limit: 10 })).threads.map((t) => t.message.id)
+      expect([await roots("dev"), await roots("home")]).toEqual([[a.id], []])
+      await w.store.edit(a.id, "The work laptop")
+      await w.store.label(a.id, { "focus.at": "2026-12-17T09:00:00.000Z" })
+      expect(w.store.lead()).toEqual({ id: a.id, focus: "The work laptop", focusAt: "2026-12-17T09:00:00.000Z" })
+      expect((await other.leadThread()).id).toBe(a.id)
+      expect([w.store.projects(), w.store.issues()]).toEqual([[], []])
+      // Read again from the board by a store that starts now.
+      const fresh = w.fake ? w.store : Object.assign(new Store([DEV, HOME]), { team: w.team })
+      await fresh.load()
+      expect(fresh.lead()).toEqual({ id: a.id, focus: "The work laptop", focusAt: "2026-12-17T09:00:00.000Z" })
+      fresh.stop()
+    })
+
+    test("the lead's thread, deleted, is started again (DEV-135)", async () => {
+      const w = world()
+      const first = await w.store.leadThread()
+      if (w.fake) w.fake.roots.set(first.id, { ...w.fake.roots.get(first.id)!, deleted: true, labels: {}, text: "" })
+      else await w.team.delete(first.id)
+      const fresh = new Store([DEV, HOME]) // it never saw the first
+      fresh["team"] = w.team
+      const again = await fresh.leadThread()
+      expect(again.id).not.toBe(first.id)
+      expect((await fresh.leadThread()).id).toBe(again.id)
+    })
+
     test("a project's milestones: replies in its thread, read when it loads, changed in place, never its update (DEV-13974)", async () => {
       const w = world()
       const p = await w.team.post("dev", { text: "Board", labels: { kind: "project", project: "board" } })

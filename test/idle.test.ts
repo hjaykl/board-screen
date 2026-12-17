@@ -39,6 +39,7 @@ const WORK: Record<string, { start: (q: Quiet) => unknown; end: (q: Quiet) => un
   completing: { start: ({ c }) => c.completing.add("1"), end: ({ c }) => c.completing.delete("1") },
   keeperStarts: { start: ({ c }) => c.keeperStarts.set("p", job), end: ({ c }) => c.keeperStarts.delete("p") },
   "labelled merge": { start: ({ store }) => store.relabel("1", { merge: "running" }), end: ({ store }) => store.relabel("1", { merge: undefined }) },
+  leadStarts: { start: ({ c }) => c.leadStarts.set("lead", job), end: ({ c }) => c.leadStarts.delete("lead") },
   linearLook: { start: ({ c }) => (c.linearLook = job), end: ({ c }) => (c.linearLook = null) },
   logExport: { start: ({ c }) => (c.logExport = job), end: ({ c }) => (c.logExport = null) },
   merging: { start: ({ c }) => c.merging.add("1"), end: ({ c }) => c.merging.delete("1") },

@@ -1,7 +1,6 @@
 // A short run's rules (DEV-16994), pure: one agent's short turn in a tab of its own, whose pane and
-// failures are labels on a thread's root. The project keeper's runs are these (src/runner/short-run.ts
-// follows them, src/runner/keeper.ts starts them); the lead's will be too (DEV-135,
-// docs/proposals/lead.md, step 4).
+// failures are labels on a thread's root. The project keeper's runs and the lead's (DEV-135) are these:
+// src/runner/short-run.ts follows them, src/runner/keeper.ts and src/runner/lead.ts start them.
 
 import { TURN_ENDS_AFTER_GONE } from "./turns"
 

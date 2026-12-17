@@ -116,7 +116,8 @@ export type KeeperFacts = {
 const LIST_MAX = 15
 
 const WHERE: Record<string, string> = { agent: "agent review", you: "your review", pr: "its pull request", handoff: "landing" }
-const WHY: Record<NeedsYou["kind"], string> = {
+/** What a Needs-you row waits for, as a brief says it: the keeper's, and the lead's (src/lead.ts). */
+export const WAITS_FOR: Record<NeedsYou["kind"], string> = {
   answer: "an answer to read",
   leftover: "not cleared up",
   linear: "a change in Linear to answer",
@@ -130,7 +131,7 @@ const WHY: Record<NeedsYou["kind"], string> = {
 
 /** Where an issue in flight is, for the keeper's brief. A review that waits for room in its project
  *  (review.due, DEV-13287) has no reviewer at work yet, as its card says (DEV-14988). */
-function whereOf(i: Issue): string {
+export function whereOf(i: Issue): string {
   if (i.status === "progress") return "In Progress"
   if (i.review === "agent" && i.reviewDue) return "In Review, its reviewer waits for room"
   return `In Review, ${WHERE[i.review ?? "you"] ?? "your review"}`
@@ -172,7 +173,7 @@ export function keeperFacts({ blocked = new Map(), issues, milestones = [], sinc
     since,
     landed,
     inFlight: all.filter((i) => i.status === "progress" || i.status === "review").map((i) => ({ ...line(i), where: whereOf(i) })),
-    waiting: needsYou(all, blocked).map((n) => ({ ...line(n.issue), why: WHY[n.kind] })),
+    waiting: needsYou(all, blocked).map((n) => ({ ...line(n.issue), why: WAITS_FOR[n.kind] })),
     todos: todos.filter((t) => !t.done && t.project === slug).map((t) => ({ key: t.key, title: t.title })),
     // In the order the runner starts them (DEV-13974): the current milestone's first, then oldest.
     next: todo.filter((i) => !i.blockedBy.length).sort(startOrder(milestoneRank(milestones, issues, todos))).map(line),

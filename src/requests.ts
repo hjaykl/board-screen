@@ -86,6 +86,8 @@ export type Request =
   // Jacob asked for a project's update now (`u`, `issue keeper`, DEV-100): the keeper writes it,
   // unless one is writing already. `issue` is the project's root, `project` its slug.
   | { kind: "keeper"; issue: string; project: string }
+  // Jacob asked the lead what's next (`issue lead`, DEV-135): one run, unless one is at it already.
+  | { kind: "lead" }
   // An agent adds an entry to today's daily log (`issue log`, DEV-12640): a note or a decision, under
   // its issue, as its author (author=<profile>, project= its issue's), posted once by its id.
   // Answered as `thread`.

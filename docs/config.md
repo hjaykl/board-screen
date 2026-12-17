@@ -10,6 +10,7 @@
   "defaultProfile": "claude",
   "reviewer": "pi",
   "keeper": "pi",
+  "lead": "opus",
   "repos": { "board-screen": "~/Dev/board-screen" },
   "cwd": "~/Dev",
   "log": { "channel": "log", "export": "~/Notes/log" },
@@ -56,6 +57,10 @@ figures show and how they are counted: [work.md](work.md#spend-on-the-board).
 `keeper` is the profile that writes projects' updates (DEV-100, [The project keeper](agents.md#the-project-keeper));
 left out, a profile named `keeper`, else the reviewer's. A short turn that only reads, so a cheaper
 model does; `issue keeper <project>` tries a new one at once.
+
+`lead` is the profile that answers "what's next?" across the projects (DEV-135, [The lead](agents.md#the-lead));
+left out, a profile named `lead`, else `defaultProfile`. A short turn now and then that takes judgment, so a
+strong model is worth it. One the config doesn't have is refused.
 
 `morning` (`"08:00"` unless it says) is when each project's keeper writes its morning update and reads
 its backlog (DEV-14020), local time, so it stays at 08:00 when the clocks change (DEV-14017, [The project keeper](agents.md#the-project-keeper)).

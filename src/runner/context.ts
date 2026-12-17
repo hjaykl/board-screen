@@ -184,6 +184,7 @@ export type RunnerConfig = Pick<
       | "defaultProfile"
       | "keepAwake"
       | "keeper"
+      | "lead"
       | "linear"
       | "log"
       | "morning"
@@ -254,6 +255,7 @@ export class Ctx {
   landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
   lastLook: number | null = null // when its last look began (ms): a long gap since was a sleep (src/runner/waking.ts)
   lastTab: Promise<unknown> = Promise.resolve() // the last agent's tab queued to open: one at a time (openTab)
+  leadStarts = new Map<string, Promise<void>>() // the lead being started, under its one key (src/runner/lead.ts)
   linearDown: string | null = null // why the last look couldn't reach Linear, said once until one works
   linearLook: Promise<void> | null = null // the look in Linear under way (src/runner/linear.ts)
   linearNext: number | null = null // no look in Linear before then (ms)

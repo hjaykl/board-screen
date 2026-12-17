@@ -30,22 +30,24 @@
 //                                when the Rex server starts: it waits up to a minute for Rex to answer)
 //
 // Jacob's (DEV-334): list, show, next, new (outside an agent's worktree and pane), edit, move,
-// needs, cancel, reply, send, assign, resurrect, keeper, milestone, linear (an import from Linear,
+// needs, cancel, reply, send, assign, resurrect, keeper, lead, focus (DEV-135), milestone, linear (an import from Linear,
 // which this process reads itself with the keychain's key, DEV-13111), suggestions, accept, drop, in
 // src/issue-cmd.ts, through the screen's own Actions. These read and write the board as Jacob, with
 // the screen's credentials (bin/issue finds them as bin/board-screen does), and leave the runner what
-// touches an agent, as the screen does. From a keeper's pane only the reading ones run (DEV-147).
+// touches an agent, as the screen does. From a keeper's pane, or the lead's, only the reading ones run (DEV-147).
 
 import { execFileSync } from "node:child_process"
 import {
   existsSync,
   rmSync,
 } from "node:fs"
+import { join } from "node:path"
 import {
   Actions,
   type Eyes,
 } from "./actions"
 import { loadConfig } from "./config"
+import { readBrief } from "./lead-read"
 import { Linear } from "./linear"
 import {
   fromBranch,
@@ -145,6 +147,7 @@ async function board(): Promise<{ store: Store; config: ReturnType<typeof loadCo
 /** Jacob's commands that leave the runner nothing to do: one a line, in name order. */
 const READS: readonly string[] = [
   "drop",
+  "focus",
   "linear",
   "list",
   "next",
@@ -157,7 +160,7 @@ const READS: readonly string[] = [
 async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnType<typeof board>>): Promise<never> {
   const json = args.includes("--json")
   const { store, config } = held ?? (await board())
-  // A keeper's pane (DEV-147): only reading runs, and a change is a suggestion.
+  // A keeper's pane (DEV-147), or the lead's: only reading runs, and a change is a suggestion.
   const refused = refusedInPane(c, args, suggesterOf(store, process.env.REX_BLOCK))
   if (refused) {
     store.stop()
@@ -183,11 +186,21 @@ async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnTyp
   let linear: Linear | null = null
   const r = await jacob(c, args.filter((a) => a !== "--json"), {
     actions: new Actions(store, eyes),
+    brief: (focus) =>
+      readBrief(store, {
+        blocked: watcher.blocked(),
+        cli: join(import.meta.dir, "../bin/issue"),
+        ...(focus !== undefined ? { focus } : {}),
+        log: config.log?.channel ?? null,
+        profiles: Object.keys(config.profiles),
+        start: watcher.startFacts(),
+      }),
     config,
     eyes,
     json,
     linear: () => (linear ??= new Linear()),
     noPanes,
+    ...(process.env.REX_BLOCK ? { pane: process.env.REX_BLOCK } : {}),
     said,
     stdin: () => Bun.stdin.text(),
     store,
@@ -196,7 +209,7 @@ async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnTyp
   if (r.code === 0) console.log(r.out)
   else console.error(r.code === 2 || json ? r.out : `issue: ${r.out}`)
   // What touches an agent, or Done's clear-up, waits in the queue for the runner.
-  if (r.code === 0 && !READS.includes(c) && runnerPid() === null) console.error("issue: the board's runner isn't running, so what it does next (starting, sending, clearing up) waits: `issue runner start` starts it")
+  if (r.code === 0 && !READS.includes(c) && !(c === "lead" && args.includes("--brief")) && runnerPid() === null) console.error("issue: the board's runner isn't running, so what it does next (starting, sending, clearing up) waits: `issue runner start` starts it")
   process.exit(r.code)
 }
 

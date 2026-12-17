@@ -31,6 +31,11 @@ import {
 import { WriteError } from "./writes"
 import { dayRoot } from "./log"
 import {
+  type Lead,
+  leadRoot,
+  toLead,
+} from "./lead-thread"
+import {
   JACOB,
   type Todo,
   toTodo,
@@ -74,7 +79,7 @@ type Labelling = { version: number; now: Record<string, string | undefined>; had
 
 export class Store {
   private team = board()
-  private roots = new Map<string, MessageView>() // task roots and project roots, by ID
+  private roots = new Map<string, MessageView>() // task roots, project roots and the lead's, by ID
   private lastReply = new Map<string, MessageView>() // a project's latest reply, by its root's ID
   private milestoneReplies = new Map<string, MessageView>() // the milestones in projects' threads (DEV-13974), by their reply's ID
   private milestoned: { version: number; milestones: Milestone[] } | null = null // what milestones() made, of which version
@@ -116,11 +121,15 @@ export class Store {
         if (page.tasks.length < 200) break
         after = page.cursor
       }
-      const projects = await this.team.threads({ channel: t.channel, label: { [KIND]: KINDS.project }, limit: 500 })
+      const [projects, leads] = await Promise.all([
+        this.team.threads({ channel: t.channel, label: { [KIND]: KINDS.project }, limit: 500 }),
+        this.team.threads({ channel: t.channel, label: { [KIND]: KINDS.lead }, limit: 20 }),
+      ])
       for (const p of projects.threads) {
         newest(this.roots, [p.message])
         if (p.last) this.lastReply.set(p.message.id, p.last)
       }
+      newest(this.roots, leads.threads.map((l) => l.message))
       await Promise.all(projects.threads.map((p) => this.loadMilestones(p.message, p.last)))
     }
     this.changed()
@@ -225,6 +234,14 @@ export class Store {
       if (p) out.push(p)
     }
     return out.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  /** The lead's thread (DEV-135), with Jacob's focus note: the oldest, should there be two; null until
+   *  it is first needed (leadThread). */
+  lead(): Lead | null {
+    let first: MessageView | null = null
+    for (const m of this.roots.values()) if (toLead(m) && (!first || Number(m.id) < Number(first.id))) first = m
+    return first && toLead(first)
   }
 
   /** Every project's milestones (DEV-13974), in no order: model's inOrder and milestoneRows order and
@@ -513,6 +530,23 @@ export class Store {
     else await this.cancel(id, how)
   }
 
+  /** The lead's thread, made in the first team's channel when there is none (DEV-135): keyed, so two
+   *  that need it at once make one. When the one that key made was deleted, the board hands that one
+   *  back, and a fresh one is started, keyed after it, as startDay does. Throws a WriteError. */
+  async leadThread(): Promise<Lead> {
+    const had = this.lead()
+    if (had) return had
+    const channel = this.teams[0]!.channel
+    const r = leadRoot(channel)
+    const post = (id: string) => this.write("couldn't start the lead's thread", () => this.team.post(channel, { text: r.text, labels: r.labels, id }))
+    let root = await post(r.key)
+    for (let n = 0; root.deleted && n < DAY_RESTARTS; n++) root = await post(`${r.key}-after-${root.id}`)
+    this.take(root)
+    const lead = toLead(root)
+    if (!lead) throw new WriteError("couldn't start the lead's thread", new Error("it was deleted each time it was started"))
+    return lead
+  }
+
   /** Labels a root. `label` answers no message, so the change shows at once here, and the feed's
    *  newer view of the message (a higher version) replaces it. One the board refuses is taken back
    *  here too (DEV-10152), and throws. */
@@ -694,7 +728,7 @@ export class Store {
   }
 }
 
-/** How many deleted threads of a day the log starts again after before it gives up, and deleted
+/** How many deleted threads of a day, or of the lead's, are started again after before it gives up, and deleted
  *  issues a keyed createIssue makes again after: past one or two, someone is deleting them on purpose. */
 const DAY_RESTARTS = 5
 

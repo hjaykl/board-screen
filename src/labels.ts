@@ -315,6 +315,20 @@ export const TEST = "test" as const
 /** How many minutes a turn may run before its agent counts as stuck (src/stuck.ts). */
 export const WORKING_LIMIT = "working.limit" as const
 
+// ---- the lead's root (KINDS.lead, DEV-135, src/lead-thread.ts): its first message is Jacob's focus note
+
+/** When Jacob last set his focus note (`issue focus`): the note is the root's own text. */
+export const FOCUS_AT = "focus.at" as const
+/** The lead's run, as a project's keeper's labels are its (src/runner/short-run.ts): when its last run
+ *  started (LEAD_AT), its pane while it writes (LEAD_BLOCK: what `issue suggest` knows it by) and when
+ *  that was written (LEAD_OPENED), how many runs in a row ended without an answer (LEAD_FAILED), and
+ *  when the last run whose answer was posted started (LEAD_POSTED). */
+export const LEAD_AT = "lead.at" as const
+export const LEAD_BLOCK = "lead.block" as const
+export const LEAD_FAILED = "lead.failed" as const
+export const LEAD_OPENED = "lead.opened" as const
+export const LEAD_POSTED = "lead.posted" as const
+
 // ---- a reply's labels; KIND too
 
 /** A landing: already there (ALREADY), how many commits, the branch it went into (INTO), pushed, and
@@ -325,7 +339,8 @@ export const INTO = "into" as const
 export const PUSHED = "pushed" as const
 export const STANDS = "stands" as const
 export const WHY = "why" as const
-/** Who wrote it: an agent's profile, a reviewer's, or `runner`. */
+/** Who wrote it: an agent's profile, a reviewer's, `runner`, `keeper` (a project's update) or `lead` (its
+ *  answer, in its own thread). */
 export const AUTHOR = "author" as const
 /** Who approved: jacob, a reviewer's profile, or none. On a suggestion's root, who made it
  *  (SUGGESTERS). */
@@ -411,6 +426,7 @@ export const KINDS = {
   followUp: "follow-up",
   handOff: "summary", // an agent's hand-off (`issue ready`)
   landAgain: "land-again", // a branch unchanged since its landing's tests failed, landed again (DEV-14988)
+  lead: "lead", // the lead's one thread, its root (DEV-135)
   leftover: "leftover",
   linear: "linear", // what happened in Linear: the comments before import (DEV-13111), and the look's events
   log: "log", // a day's root in the log channel (DEV-133)

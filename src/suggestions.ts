@@ -38,6 +38,7 @@ import {
   KIND,
   KINDS,
   labelFits,
+  LEAD_BLOCK,
   PART,
   PROJECT,
   STATUSES,
@@ -438,17 +439,22 @@ export function acceptOrder(parts: Part[]): Part[] {
 
 // ---- filing
 
-/** Whose pane is whose: each project's keeper while it runs (its root's keeper.block). The lead's pane
- *  goes here too when it has one (DEV-135): `{ block, who: { by: "lead" } }`. */
-export function suggesterPanes(store: Pick<Store, "projects" | "labelOf">): { block: string; who: Who }[] {
-  return store.projects().flatMap((p) => {
-    const block = store.labelOf(p.id, KEEPER_BLOCK)
-    return block ? [{ block, who: { by: "keeper" as const, project: p.slug } }] : []
-  })
+/** Whose pane is whose: each project's keeper while it runs (its root's keeper.block), and the lead's
+ *  (its thread's lead.block, DEV-135). */
+export function suggesterPanes(store: Pick<Store, "projects" | "labelOf" | "lead">): { block: string; who: Who }[] {
+  const lead = store.lead()
+  const pane = lead && store.labelOf(lead.id, LEAD_BLOCK)
+  return [
+    ...store.projects().flatMap((p) => {
+      const block = store.labelOf(p.id, KEEPER_BLOCK)
+      return block ? [{ block, who: { by: "keeper" as const, project: p.slug } }] : []
+    }),
+    ...(pane ? [{ block: pane, who: { by: "lead" as const } }] : []),
+  ]
 }
 
 /** Who runs in `block`, of those who may file a suggestion; null for anyone else. */
-export const suggesterOf = (store: Pick<Store, "projects" | "labelOf">, block: string | null | undefined): Who | null => (block ? (suggesterPanes(store).find((p) => p.block === block)?.who ?? null) : null)
+export const suggesterOf = (store: Pick<Store, "projects" | "labelOf" | "lead">, block: string | null | undefined): Who | null => (block ? (suggesterPanes(store).find((p) => p.block === block)?.who ?? null) : null)
 
 /** Whether an open suggestion counts toward `who`'s OPEN_MAX: the same keeper (by its project), or the lead. */
 const theirs = (s: Suggestion, who: Who) => !s.ended && s.by === who.by && (who.by !== "keeper" || s.project === who.project)

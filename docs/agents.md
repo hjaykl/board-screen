@@ -445,7 +445,7 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   run's start, since the start (the thread read, the wait for other tabs, the spawn) can take longer
   than that (DEV-14132).
   How a run starts, is followed, posts and counts its failures is a short run's
-  (`src/runner/short-run.ts`, DEV-16994), which the lead will share; the keeper gives it its labels,
+  (`src/runner/short-run.ts`, DEV-16994), which the lead shares; the keeper gives it its labels,
   brief and words.
 - **When it keeps failing:** after 3 runs in a row that posted nothing (a broken profile, an agent
   that errors), it no longer runs unasked on the same landings every hour: only once an issue lands
@@ -455,6 +455,48 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   count reviewers, not every agent, so that doesn't change it.
 
 A later step ([the plan](proposals/lead.md#the-steps)): label and link fixes (DEV-14026).
+
+## The lead
+
+The answer to "what's next?" across every project (DEV-135, step 7 of [the plan](proposals/lead.md);
+`src/lead.ts`, `src/runner/lead.ts`). What is true now, Home shows; which thing to do first, what can run
+side by side and what should wait takes judgment, and that is the lead's: one short turn with a fresh
+context, weighed against what Jacob says he is on. It isn't the `[lead]` Claude Code session that
+messages workers (DEV-14988), and it never messages one.
+
+- **Its thread** ([board.md](board.md#the-leads-thread)): one, whose first message is Jacob's focus note
+  and whose replies are its answers.
+- **The focus note:** `issue focus "…"` sets it, `issue focus` prints it with its age, at most 500
+  characters, through `Actions.setFocus`. Only Jacob writes it: `issue focus "…"` is refused from a pane
+  Rex lists an agent in, from an issue's agent's or reviewer's pane, and, inside Rex, when Rex can't be
+  asked. Reading it is anyone's.
+- **When:** only when he asks, `issue lead`; refused while one runs. Its morning run is DEV-145.
+- **Who and where:** the config's `lead` profile, else the default one ([config.md](config.md)), in a tab
+  `lead` in the runner's Rex session and the config's `cwd`, with no worktree. A short run as the keeper's
+  is: its last reply is posted and its tab closes; past 30 minutes, or ended any other way, nothing is
+  posted and the runner says why. It is no issue's agent, so it counts against no project's `agents`.
+- **What it's told,** about 6,000 tokens at most, counted by the runner: the focus note and its age; each
+  project's counts, current milestone and the keeper's first line; the room for agents under each cap;
+  what Home shows (Needs you, Next with where things stand, his to-dos), to leave out; what is in
+  flight, ready and waiting in Todo; the backlog's titles (at most 100, a place each project in turn, a
+  current milestone's first, then the newest); the log's notes, meetings and decisions of today and
+  yesterday (the newest 40, not `done`); its last three answers; what Jacob accepted and dropped in
+  two weeks. A list cut to its cap says how many are left out and how to list them. It may read more with
+  `issue show` and `issue list`.
+- **What it's told to do:** weigh everything against the focus note, and with none go by the current
+  milestones and say so once; never repeat what Home shows; say why this before the others; read an issue
+  before naming it; make up no number, tallies of its own included. Issues that can run side by side are
+  one suggestion, for no more than there is room for. What already waits on what, Next says; the lead's
+  part is what the board can't see, two issues that change the same code: it suggests the second behind
+  the first (the need, then the move to Todo), so Jacob says yes now and it starts when the first lands.
+- **What it may do:** answer in a few lines, the first standing alone, and file suggestions, three open at
+  most, for any project ([Suggestions](#suggestions)). With nothing Home doesn't say, its answer is exactly
+  "Nothing to add." From its pane Jacob's writing commands are refused, as from a keeper's.
+- **Trying a change to the brief:** `issue lead --brief` prints what it would be told now and runs
+  nothing; `--focus "…"` puts another focus note in place of his. Give that to an agent with a line to file
+  nothing, and read what it says.
+
+Later steps: its view (DEV-16997), the morning (DEV-145), writing to it (DEV-149).
 
 ## Suggestions
 
@@ -481,7 +523,7 @@ change with one key (DEV-147, step 1 of [the plan](proposals/lead.md); `src/sugg
   that issue gives (filled in from it when left out, refused when they differ), else it is refused while
   someone else is on the issue, since it would start them instead.
 - **Filing,** `issue suggest`, an agent's own command: the runner knows who asks from the pane (a
-  project root's `keeper.block` is that project's keeper; the lead's pane joins in DEV-135, in
+  project root's `keeper.block` is that project's keeper, the lead's thread's `lead.block` the lead:
   `suggesterPanes`). It refuses, with a reason the agent can act on: a pane that is neither, an act not
   on the list, an issue that isn't there or is in another keeper's project, a change already made, one
   Jacob dropped (with the date), an issue in Needs you already, and a fourth open suggestion from the
@@ -507,11 +549,12 @@ change with one key (DEV-147, step 1 of [the plan](proposals/lead.md); `src/sugg
   be done, saying why on it. A withdrawn one isn't a drop: it may be filed again once it stands.
 - **The runner isn't held to three open,** as a keeper or the lead is: a canceled need is one suggestion an
   issue.
-- **The keeper's pane runs only reading.** From a pane that is a project's `keeper.block`, Jacob's
-  commands that change the board are refused, saying to use `issue suggest`; `list`, `next`, `show`,
-  `suggestions` and `milestone list` run. This stops a mistake, not an agent set on getting round it:
-  the keeper runs as Jacob on his machine and could reach his credentials. A real wall needs agents
-  with a board login of their own (DEV-141).
+- **The keeper's pane, and the lead's, run only reading.** From a pane that is a project's `keeper.block`,
+  or the lead's (DEV-135), Jacob's commands that change the board are refused, saying to use `issue
+  suggest`; `list`, `next`, `show`, `suggestions`, `milestone list`, `focus` with nothing to set and `lead
+  --brief` run. This stops a mistake, not an agent set on getting round it: both run as Jacob on his
+  machine and could reach his credentials. A real wall needs agents with a board login of their own
+  (DEV-141).
 
 ### The runner's own: counted rules
 
@@ -669,11 +712,25 @@ Only reads, the transcripts on disk, not the board's: an estimate, and it says s
 
 (no key yet); a done or canceled parent is refused, as `C` refuses one; `--linear` ties it to a Linear issue by hand, as an import would ([linear.md](linear.md#by-hand)).
 
+#### `issue focus`
+
+`issue focus ["what you're on"|-]`
+
+(no key yet): Jacob's focus note, which the lead weighs everything against ([The lead](#the-lead)), at most 500 characters; with nothing after it, prints it and its age.
+Jacob's only: refused from any agent's pane.
+
 #### `issue keeper`
 
 `issue keeper <project>`
 
 `u`: the keeper writes the project's update now ([The project keeper](#the-project-keeper)).
+
+#### `issue lead`
+
+`issue lead [--brief [--focus "…"]]`
+
+(no key yet): the lead says what's next across the projects, in its own thread ([The lead](#the-lead));
+`--brief` prints what it would be told now and runs nothing, with `--focus` as the focus note in place of his.
 
 #### `issue linear`
 

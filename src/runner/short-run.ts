@@ -1,8 +1,8 @@
 // A short run (DEV-16994, step 4 of docs/proposals/lead.md): one agent's short turn in a tab of its
 // own, followed by labels on a thread's root, its last reply posted once, its tab closed, its failures
 // counted. The project keeper's runs are these (src/runner/keeper.ts: when one is due, its facts, its
-// brief, what it posts); the lead's will be too (DEV-135), so it doesn't copy what DEV-100 and DEV-14132
-// got right (a slow start, a failed read, an agent that always fails).
+// brief, what it posts), and so are the lead's (src/runner/lead.ts, DEV-135), so it doesn't copy what
+// DEV-100 and DEV-14132 got right (a slow start, a failed read, an agent that always fails).
 //
 // What the runs differ in is given (Run, Tab): the root, the label names, how long a run may take, the
 // brief, the folder and Rex session, how the reply is posted, and what it is called in what the runner

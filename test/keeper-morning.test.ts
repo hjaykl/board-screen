@@ -28,7 +28,6 @@ import {
 } from "./fakes"
 
 const iso = (ms: number) => new Date(ms).toISOString()
-const MIN = 60_000
 
 // ---- the rule
 
@@ -108,13 +107,17 @@ function setup(config: Record<string, unknown> = CONFIG) {
   const dir = mkdtempSync(join(tmpdir(), "keeper-morning-"))
   return { store, dir, runner: new Runner(store, config as typeof CONFIG, dir, undefined, rex) }
 }
+/** Waits for `ok`, and fails the test when it never comes: a wait that gave up quietly let a test whose
+ *  run was skipped pass on the label a skip writes too (review 2). */
 const until = async (ok: () => boolean) => {
   for (let i = 0; i < 200 && !ok(); i++) await Bun.sleep(5)
+  if (!ok()) throw new Error(`never came: ${ok.toString()}`)
 }
 /** Ends the keeper writing in `block` with `text`, and waits for the runner to post it. */
 async function finish(store: FakeStore, runner: Runner, block: string, now: number, text = "Quiet.") {
   answers[block] = text
-  rows = [{ block_id: block, session_id: "s", state: "done", since: iso(Date.now() + 1000), agent: "claude" }]
+  // After the run's start, whichever clock that was on: the test's, or the real one startRun writes.
+  rows = [{ block_id: block, session_id: "s", state: "done", since: iso(Math.max(Date.now(), now) + 1000), agent: "claude" }]
   await runner.look(rows, now)
   await until(() => !store.labels("100")["keeper.block"])
   rows = []
@@ -179,7 +182,7 @@ test("a run after a landing at 07:50 doesn't cost the morning's: it goes beside 
 
 test("one keeper at a time: the morning waits for a run after landings to end, then runs", async () => {
   const { store, runner } = setup()
-  store.relabel("100", { "keeper.block": "block:k", "keeper.at": iso(Date.now() - MIN), "keeper.opened": iso(Date.now() - MIN) })
+  store.relabel("100", { "keeper.block": "block:k", "keeper.at": iso(at(7, 59)), "keeper.opened": iso(at(7, 59)) })
   rows = [{ block_id: "block:k", session_id: "s", state: "working", agent: "claude" }]
   await runner.look(rows, at(8, 0))
   await Bun.sleep(10)

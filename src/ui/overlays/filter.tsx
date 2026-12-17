@@ -46,8 +46,9 @@ export const filter: Overlay<"filter", typeof rows> = {
  *  it searches, DEV-11178). `focus`: the field f is changing. The count is what the search
  *  is for, so it is made room for first (DEV-13974 review 1: a fourth field squeezed it to `1…` at 80
  *  columns): fields left at all go from the end (the one f is on stays), then the values shorten to
- *  12 and below, and only then is the search's own text cut, never its count. Without a search the
- *  row fits the same way, so a value set (a parent P followed, DEV-17928) is always in sight. */
+ *  12 and below (a parent never past its key), and only then is the search's own text cut, never its
+ *  count. Without a search the row fits the same way, so a value set (a parent P followed, DEV-17928)
+ *  stays in sight; with every field set at 60 columns, the others fold into `+N set` first. */
 export function FilterRow(p: {
   canceled: number
   elsewhere: number
@@ -63,8 +64,16 @@ export function FilterRow(p: {
   const other = p.tab === "backlog" ? "on the board" : "in the backlog"
   const count = q ? `  ${p.found} found${p.elsewhere ? ` · ${p.elsewhere} ${other}` : ""}${p.canceled ? ` · ${p.canceled} canceled` : ""}` : ""
   const want = q || p.searching ? Bun.stringWidth(`/ ${q}${count}`) : 0
-  const widthOf = (fields: readonly FilterField[], nameW: number) => fields.reduce((n, f, k) => n + (k ? 3 : 0) + f.length + 1 + Bun.stringWidth(fit(p.names(f), nameW)), 0)
-  const fits = (fields: readonly FilterField[], nameW: number) => widthOf(fields, nameW) + (want ? 2 + want : 0) <= p.width
+  // A field's value cut to `cap` cells, but never under what it needs to say which: a parent keeps its
+  // key whole (`DEV-10…`), any other 4 cells.
+  const least = (f: FilterField) => (f === "parent" && p.filter.parent ? Bun.stringWidth(p.names(f).split(" ")[0]!) + 1 : 4)
+  const valueW = (f: FilterField, cap: number) => Math.max(least(f), cap)
+  // Set fields folded away at the very last (`+2 set`), counted at the row's start.
+  let hidden = 0
+  const tag = () => (hidden ? `+${hidden} set · ` : "")
+  const widthOf = (fields: readonly FilterField[], cap: number) => Bun.stringWidth(tag()) + fields.reduce((n, f, k) => n + (k ? 3 : 0) + f.length + 1 + Bun.stringWidth(fit(p.names(f), valueW(f, cap))), 0)
+  // The search wants all of itself, or at the least its count and a little of its text.
+  const fits = (fields: readonly FilterField[], cap: number, search = want) => widthOf(fields, cap) + (search ? 2 + search : 0) <= p.width
   // Fields left at all go from the end until the row fits, with or without a search (DEV-17928: a
   // fifth field ran the row off the screen at 60 columns, the value P set out of sight).
   let fields: readonly FilterField[] = FILTER_FIELDS
@@ -72,15 +81,31 @@ export function FilterRow(p: {
     const f = FILTER_FIELDS[k]!
     if (!p.filter[f] && p.focus !== f) fields = fields.filter((x) => x !== f)
   }
-  // Then the values shorten: to 12, then to what is left for each, never under 4.
-  const setW = fields.filter((f) => p.filter[f] || p.focus === f).length || 1
-  const nameW = fits(fields, 24) ? 24 : fits(fields, 12) ? 12 : Math.max(4, 12 - Math.ceil((widthOf(fields, 12) + (want ? 2 + want : 0) - p.width) / setW))
+  // Then the values shorten, a cell at a time: to 12 beside the whole search, then cut further beside
+  // the search cut to its count, each value to what says which (least).
+  const fewest = want ? Math.min(want, Bun.stringWidth(count) + 4) : 0
+  const shorten = () => {
+    let w = 24
+    while (w > 12 && !fits(fields, w)) w--
+    while (w > 1 && !fits(fields, w) && !fits(fields, w, fewest)) w--
+    return w
+  }
+  let nameW = shorten()
+  // Still too wide (every field set at 60 columns): set fields fold into `+N set` from the left, the
+  // parent and the one f is on last, so the most particular value stays in sight.
+  while (!fits(fields, nameW, fewest) && fields.length > 1) {
+    const drop = fields.find((f) => f !== "parent" && f !== p.focus) ?? fields[0]!
+    fields = fields.filter((f) => f !== drop)
+    hidden++
+    nameW = shorten()
+  }
   const leftW = widthOf(fields, nameW)
   const room = Math.max(0, p.width - leftW - 2)
   const right = !want ? "" : want <= room ? `/ ${q}${count}` : Bun.stringWidth(count) + 4 <= room ? `/ ${fit(q, room - 2 - Bun.stringWidth(count))}${count}` : fit(`/ ${q}${count}`, room)
   return (
     <box height={1} flexDirection="row" flexShrink={0}>
       <text flexShrink={0} selectable={false}>
+        {hidden ? <span fg={t.dim}>{tag()}</span> : null}
         {fields.map((f, k) => {
           const set = !!p.filter[f]
           const on = p.focus === f
@@ -89,7 +114,7 @@ export function FilterRow(p: {
               <span fg={t.faint}>{k ? " · " : ""}</span>
               <span fg={on ? t.accent : t.dim}>{`${f} `}</span>
               <span fg={on ? t.accent : set ? t.text : t.dim} bg={on ? t.selBg : undefined} attributes={set || on ? BOLD : 0}>
-                {fit(p.names(f), nameW)}
+                {fit(p.names(f), valueW(f, nameW))}
               </span>
             </span>
           )

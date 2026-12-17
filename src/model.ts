@@ -634,19 +634,21 @@ export const milestoneKey = (project: string, slug: string) => `${project}/${slu
 /** The milestone filter's value for issues that serve none. */
 export const NO_MILESTONE = "none"
 
-/** Whether an issue passes the filter. A sub-issue with no project or milestone of its own takes its
- *  parent's (`parent`), as its Rex session does. The parent field lets through that parent and every
- *  issue under it, at any depth (`byId` finds them; without it, only its own sub-issues). */
+/** Whether an issue passes the filter. A sub-issue with no project, milestone or repo of its own
+ *  takes its parent's (`parent`), as its Rex session does; with `byId`, the nearest of its parents'
+ *  that has one, at any depth (DEV-17928: a sub-issue's sub-issue made with C has no project label,
+ *  and flat mode on a project's board lost it). The parent field lets through that parent and every
+ *  issue under it, at any depth (without `byId`, only its own sub-issues). */
 export function passes(i: Issue, f: Filter, parent?: Issue | null, byId?: ById): boolean {
   if (f.team && i.team.key !== f.team) return false
   if (f.parent && i.id !== f.parent && parent?.id !== f.parent && !(byId && ancestorIs(i, byId, (p) => p.id === f.parent))) return false
-  const project = i.project ?? parent?.project ?? null
+  const project = byId ? projectOf(i, byId) : (i.project ?? parent?.project ?? null)
   if (f.project && project !== f.project) return false
   if (f.milestone) {
-    const slug = i.milestone ?? parent?.milestone ?? null
+    const slug = byId ? milestoneOf(i, byId) : (i.milestone ?? parent?.milestone ?? null)
     if (f.milestone === NO_MILESTONE ? slug !== null : !project || !slug || milestoneKey(project, slug) !== f.milestone) return false
   }
-  if (f.repo && (i.repo ?? parent?.repo ?? null) !== f.repo) return false
+  if (f.repo && (byId ? repoOf(i, byId) : (i.repo ?? parent?.repo ?? null)) !== f.repo) return false
   return matchesQuery(i, f.query)
 }
 

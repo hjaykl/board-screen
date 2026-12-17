@@ -12,8 +12,12 @@ import { join } from "node:path"
 import { act } from "react"
 import { testRender } from "@opentui/react/test-utils"
 import { App } from "../../src/ui/app"
+import { FilterRow } from "../../src/ui/overlays/filter"
 import { ViewPrefs } from "../../src/ui/view-prefs"
-import type { TaskState } from "../../src/model"
+import type {
+  Filter,
+  TaskState,
+} from "../../src/model"
 import {
   AT,
   type Labels,
@@ -262,4 +266,58 @@ test("c while following a parent makes an issue of its own and lets go of the pa
   expect(f).toContain("has no parent, so the board follows none now")
   expect(line(f, "team all")).toContain("parent all")
   expect(f).toMatch(/▌Loose end/)
+})
+
+// DEV-60 (screen) > DEV-61 > DEV-62, labelled as C makes them: only the top has a project.
+function deepInProject() {
+  const made = filled()
+  made.store.put(old("60", "Deep epic", { project: "screen", status: "progress" }))
+  made.store.put(old("61", "Middle part", { parent: "60", status: "progress" }))
+  made.store.put(old("62", "Bottom step", { parent: "61", status: "todo" }))
+  return made
+}
+
+test("on a project's board, flat shows a sub-issue's sub-issue, whose project is its top parent's", async () => {
+  const board = ["j", "j", "return"] // Home: DEV-3, DEV-4, then the screen project's row
+  const f = await frame(140, 30, [...board, "z", "i"], deepInProject())
+  expect(f).toMatch(/Todo\s+2/) // DEV-2 and DEV-62
+  expect(f).toContain("DEV-62 ↳ middle part")
+  // And P from the bottom follows the whole tree on this board.
+  const followed = await frame(140, 30, [...board, "z", "i", "j", "P"], deepInProject())
+  expect(followed).toContain("following DEV-60")
+  for (const k of ["DEV-60", "DEV-61", "DEV-62"]) expect(followed).toContain(k)
+  expect(followed).not.toContain("DEV-2 ")
+})
+
+/** The filter row alone, `filter` set and each field's value named as `names` says. */
+async function row(width: number, filter: Partial<Filter>, query = "") {
+  const names: Record<string, string> = { team: "Dev", project: "Board screen", repo: "board-screen", milestone: "Work laptop", parent: "DEV-10 The lead & keeper: one layer above the agents" }
+  const set = { team: null, project: null, repo: null, query, ...filter } as Filter
+  const s = await testRender(
+    <FilterRow canceled={0} elsewhere={0} filter={set} focus={null} found={3} names={(f) => (set[f] ? names[f]! : "all")} searching={false} tab="board" width={width} />,
+    { width, height: 1 },
+  )
+  await s.renderOnce()
+  const out = s.captureCharFrame().split("\n")[0]!.trimEnd()
+  s.renderer.destroy()
+  return out
+}
+
+test("the filter row fits with several fields set, the parent always keeping its key", async () => {
+  const four = { team: "DEV", project: "screen", repo: "board-screen", parent: "10" }
+  const at60 = await row(60, four)
+  expect(Bun.stringWidth(at60)).toBeLessThanOrEqual(60)
+  expect(at60).toMatch(/parent DEV-10[^\s]*…$/)
+  const five = { ...four, milestone: "screen/laptop" }
+  const at80 = await row(80, five)
+  expect(Bun.stringWidth(at80)).toBeLessThanOrEqual(80)
+  expect(at80).toMatch(/parent DEV-10[^ ]*…$/)
+  // Every field set at 60: the first ones fold into a count, the parent stays.
+  const tight = await row(60, five)
+  expect(Bun.stringWidth(tight)).toBeLessThanOrEqual(60)
+  expect(tight).toMatch(/^\+\d set · .*parent DEV-10[^ ]*…$/)
+  // A long search is cut before the parent loses its number.
+  const searching = await row(80, five, "a long search for something in the titles")
+  expect(searching).toContain("parent DEV-10")
+  expect(searching).toMatch(/3 found$/)
 })

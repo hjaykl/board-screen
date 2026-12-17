@@ -458,7 +458,9 @@ duplicate is canceled) has to reach them, and `j`/`k` and `enter` do. An empty s
 The count always shows whole: when the row is too
 narrow for it, fields left at all go first, from the end (the one `f` is on stays), then the values shorten, then
 the search's own text is cut (DEV-13974 review 1). Without a search the row fits the same way, so a
-field that is set always shows its value, cut with `…` (DEV-17928).
+field that is set shows its value, cut with `…` (DEV-17928); a parent keeps at least its key
+(`parent DEV-10…`). With every field set at 60 columns even that doesn't fit, so the first set fields
+fold into a count at the row's start (`+2 set · repo … · parent DEV-10…`), the parent last.
 
 - `/` searches, at the foot like vim's, filtering as it's typed: a number (`92`, `DEV-92`) matches
   keys from the start, and bare digits the title too (`404` finds `Fix 404 page`, DEV-10160); words
@@ -478,7 +480,7 @@ field that is set always shows its value, cut with `…` (DEV-17928).
   newest first; one shows that parent and every issue under
   it, at any depth ([Nested or flat](#nested-or-flat)). Like the milestone, a parent of another
   project than the one on screen counts as all. `P` on a card sets it.
-- An issue's repo is its `repo` label; a sub-issue without one takes its parent's. The repo values
+- An issue's repo is its `repo` label; a sub-issue without one takes its nearest parent's that has one. The repo values
   are the config's, then any only issues name, marked `nope ✕ not in config` (the runner refuses to
   start, review or land those issues). `c` on a
   filtered board makes the issue in that team, repo and milestone (with the milestone's project), as it does the project (on Home, where

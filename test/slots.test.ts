@@ -63,7 +63,9 @@ test("a holder whose process is gone has its slot taken, and a dead waiter is no
   enter(dir, "issue-3", false, { pid: 5002, alive }) // killed while it waited
   const me = enter(dir, "issue-4", false, { pid: 1004, alive })
   expect(tryTake(dir, me, 2, { alive }).taken).toBe(true)
-  expect(readdirSync(dir).filter((f) => f.includes("-5"))).toEqual([]) // nothing of theirs is left
+  // Nothing of theirs is left: a file of pid 5001 or 5002 (a ticket is <first>-<when>-<pid>-<seq>, and
+  // seq counts every ticket this process made, so it can hold a 5 of its own: matched by the pid alone).
+  expect(readdirSync(dir).filter((f) => /^(held|wait)-\d-\d+-500[12]-/.test(f))).toEqual([])
 })
 
 test("a landing's mark says its tests' bin/test-slot waits, then since when it holds its slot (DEV-14324)", () => {

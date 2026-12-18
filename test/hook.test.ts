@@ -17,11 +17,15 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { hookFlags } from "../src/agents"
+import {
+  hookFlags,
+  startLine,
+} from "../src/agents"
 import {
   allowed,
+  allowedByPrefix,
+  bashRules,
   parts,
-  refusals,
   refused,
   rewrite,
   workers,
@@ -106,6 +110,7 @@ test("in a longer command only the test run changes, read where its cd went", ()
     ["cd $DIR && npm test", "cd $DIR && S npm test"],
     ["(cd web && npx jest); npm test", "(cd web && S npx jest --maxWorkers=3); S npm test"],
     ["CI=1 timeout 300 npx jest $(git diff --name-only) &> o", "CI=1 timeout 300 S npx jest --maxWorkers=3 $(git diff --name-only) &> o"],
+    ["command npx jest", "command S npx jest --maxWorkers=3"],
     ["if npx jest; then echo y; fi", "if S npx jest --maxWorkers=3; then echo y; fi"],
     ["npx jest # npm test", "S npx jest --maxWorkers=3 # npm test"],
     ["git status \\\n && npx tsc\nnpx jest", "git status \\\n && S npx tsc\nS npx jest --maxWorkers=3"],
@@ -117,6 +122,8 @@ test("left alone: not a test run, one that watches or lists, one in a slot alrea
   for (const c of [
     "ls", "npm install jest", "npx playwright install", "git commit -m 'npm test; npx jest'", 'echo "a; npm test"', "grep -r jest .", "npm run testing",
     "npx jest --watch", "npx tsc -w", "npm run test:watch", "npm run test:dev", "npm test -- --watch", "npx vitest watch", "npx vitest list", "npx jest --version", "npx playwright test --ui",
+    "command -v pytest || pip install pytest", "if command -v jest; then echo y; fi", "command -V jest", "command -pv jest", // looked up, not run
+    "env CI=1 npx jest", "cross-env NODE_ENV=test jest", "exec npx jest", "gtimeout 60 npx jest", // Claude Code's rules don't look past these
     "/x/bin/test-slot npx jest", "test-slot sh -c 'npx jest && npx tsc'",
     "cat > x.sh <<'EOF'\nnpm test\nEOF", "echo `npx jest`", "case $1 in jest) vitest;; esac", "jest() { :; }", "a=(npx jest)", "npx jest 'open", 'echo "$(cat "a; npm test")"', "npx jest )",
   ]) expect([c, run(c)]).toEqual([c, null])
@@ -159,18 +166,25 @@ test("every way to start a test run that it knows is allowed as rewritten, and n
 })
 
 test("a deny or ask rule's command is known, however the rule is written", () => {
-  const rules = refusals(JSON.stringify({ permissions: { allow: ["Bash(npx tsc *)"], ask: ["Bash(npm run test:*)", "Read(x)"], deny: ["Bash(npx jest *)"] } }))
-  expect(rules).toEqual(["npx jest *", "npm run test:*"])
+  const { allow, refuse: rules } = bashRules(JSON.stringify({ permissions: { allow: ["Bash(npx tsc *)"], ask: ["Bash(npm run test:*)", "Read(x)"], deny: ["Bash(npx jest *)"] } }))
+  expect([allow, rules]).toEqual([["npx tsc *"], ["npx jest *", "npm run test:*"]])
   for (const c of ["npx jest", "npx jest src", "cd web && CI=1 npx jest | tail", "npm run test"]) expect([c, refused(c, rules)]).toEqual([c, true])
   for (const c of ["npx tsc", "npx jestx", "npm test"]) expect([c, refused(c, rules)]).toEqual([c, false])
-  expect([refusals(null), refusals("{"), refusals("[]")]).toEqual([[], [], []])
+  for (const text of [null, "{", "[]"]) expect(bashRules(text)).toEqual({ allow: [], refuse: [] })
+})
+
+test("a command allowed by what comes before its test run is known, unless the rule allows it with a slot too", () => {
+  expect(allowedByPrefix("cd web && CI=1 npm test", ["CI=1 npm test"])).toBe(true)
+  expect(allowedByPrefix("CI=1 npx jest src", ["CI=1 npx jest *"])).toBe(true)
+  for (const rule of ["*", "CI=1 *", "npm test", "npx jest *"]) expect([rule, allowedByPrefix("CI=1 npm test", [rule])]).toEqual([rule, false])
+  expect(allowedByPrefix("npm test", ["npm test"])).toBe(false) // our own rules allow it wrapped
 })
 
 // ---- the two ways in
 
 const repo = join(tmp, "repo")
 mkdirSync(join(repo, ".claude"), { recursive: true })
-writeFileSync(join(repo, ".claude/settings.json"), JSON.stringify({ permissions: { deny: ["Bash(npx tsc *)"] } }))
+writeFileSync(join(repo, ".claude/settings.json"), JSON.stringify({ permissions: { allow: ["Bash(FOO=1 npx jest *)"], deny: ["Bash(npx tsc *)"] } }))
 
 /** What bin/board-hook answers a tool call with. */
 function hook(stdin: string, env: Record<string, string | undefined> = {}) {
@@ -191,6 +205,7 @@ test("Claude Code's hook says nothing to anything else: another command, a denie
   const nothing = { code: 0, out: "" }
   expect(hook(call("ls"))).toEqual(nothing)
   expect(hook(call("npx tsc --noEmit"))).toEqual(nothing) // the project denies it: left for its rule to stop
+  expect(hook(call("FOO=1 npx jest src"))).toEqual(nothing) // the project allows it as written
   expect(hook(call("npx jest"), { TEST_SLOT_HELD: "1" })).toEqual(nothing)
   expect(hook("not json")).toEqual(nothing)
 })
@@ -219,4 +234,11 @@ test("an agent starts with the hook from outside its repo: Claude Code by a sett
   expect(settings.permissions).toEqual({ allow: allowed(join(ROOT, "bin/test-slot")) })
   expect(hookFlags("pi")).toEqual(["-e", join(ROOT, "src/hook-main.ts")])
   expect(hookFlags("codex")).toEqual([])
+})
+
+test("an agent's start line has its model, its effort by its harness's flag, our flags, then its brief from a file", () => {
+  const brief = '"$(cat /t/brief.md && rm -f /t/brief.md)"'
+  expect(startLine({ agent: "claude", model: "opus", effort: "high" }, ["--settings", "/a b/s.json"], "/t/brief.md")).toBe(`claude --model opus --effort high --settings '/a b/s.json' ${brief}`)
+  expect(startLine({ agent: "pi", model: "github-copilot/x", effort: "low" }, ["-e", "/h.ts"], "/t/brief.md")).toBe(`pi --model github-copilot/x --thinking low -e /h.ts ${brief}`)
+  expect(startLine({ agent: "claude" }, [], "/t/brief.md")).toBe(`claude ${brief}`)
 })

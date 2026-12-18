@@ -3,7 +3,8 @@
 // Claude Code: bin/board-hook, a PreToolUse hook on Bash (claudeSettings). The tool call comes as JSON
 // on stdin; a test run is answered with its input changed, anything else with nothing. It gives no
 // permission decision: Claude Code's own rules judge the changed command. One that a deny or ask rule
-// in the settings files names is left alone, so the rule still stops it (refused).
+// in the settings files names is left alone, so the rule still stops it (refused), and so is one that an allow rule knows by
+// what comes before the test run (allowedByPrefix).
 // pi: this file is the extension (`pi -e src/hook-main.ts`), and changes the bash call in place. pi
 // loads it in Node, so nothing here may need Bun.
 //
@@ -19,9 +20,11 @@ import { fileURLToPath } from "node:url"
 import { testSlots } from "./config"
 import { notUnderTest } from "./guard"
 import {
-  refusals,
+  allowedByPrefix,
+  bashRules,
   refused,
   rewrite,
+  type Rules,
   workers,
 } from "./hook"
 
@@ -45,15 +48,16 @@ function inSlot(command: unknown, cwd: string): string | null {
   }
 }
 
-/** The deny and ask rules Claude Code has here: Jacob's, the project's, and the machine's managed ones. */
-function rules(project: string): string[] {
+/** The Bash rules Claude Code has here: Jacob's, the project's, and the machine's managed ones. */
+function rules(project: string): Rules {
   const home = process.env.CLAUDE_CONFIG_DIR || notUnderTest(join(homedir(), ".claude"), "CLAUDE_CONFIG_DIR")
-  return [
+  const all = [
     "/Library/Application Support/ClaudeCode/managed-settings.json",
     join(home, "settings.json"),
     join(project, ".claude/settings.json"),
     join(project, ".claude/settings.local.json"),
-  ].flatMap((path) => refusals(read(path)))
+  ].map((path) => bashRules(read(path)))
+  return { allow: all.flatMap((r) => r.allow), refuse: all.flatMap((r) => r.refuse) }
 }
 
 type ToolCall = { toolName: string; input: { command?: unknown } }
@@ -73,7 +77,11 @@ if (import.meta.main) {
     const call = JSON.parse(readFileSync(0, "utf8")) as { cwd?: string; tool_input?: { command?: unknown }; tool_name?: string }
     const cwd = call.cwd ?? process.cwd()
     let command = call.tool_name === "Bash" ? inSlot(call.tool_input?.command, cwd) : null
-    if (command !== null && refused(String(call.tool_input?.command), rules(process.env.CLAUDE_PROJECT_DIR || cwd))) command = null
+    if (command !== null) {
+      const { allow, refuse } = rules(process.env.CLAUDE_PROJECT_DIR || cwd)
+      const written = String(call.tool_input?.command)
+      if (refused(written, refuse) || allowedByPrefix(written, allow)) command = null
+    }
     // updatedInput replaces the whole input, so the fields that don't change go back too.
     if (command !== null) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { ...call.tool_input, command } } }))
   } catch {} // not a call it can read: the command runs as it is

@@ -242,7 +242,8 @@ N is the cores divided by `testSlots`, at least 1: 3 on 10 cores with 3 slots, o
 It leaves alone anything else: a command that watches, lists or prints its version, one in a slot already, a
 script that queues itself (board-screen's own `npm test`), and one it can't read (a heredoc,
 backticks). It doesn't know `pnpm --filter web test` or another flag before the script's name, so
-those don't queue. If the hook fails, the command runs as the agent wrote it. The wait counts toward
+those don't queue. Nor does a test run behind `env`, `cross-env`, `exec` or `gtimeout` typed on the command
+line (in a package.json script they are fine), which Claude Code's rules don't look past. If the hook fails, the command runs as the agent wrote it. The wait counts toward
 the agent's own time limit on the command, since it is part of it.
 
 **Claude Code** is started with `--settings <state>/agent-settings.json`, which the runner writes on each
@@ -252,7 +253,8 @@ wrapped form the hook makes (`…/bin/test-slot npx jest *`), never `…/bin/tes
 allow any command put behind it; and the test run is wrapped where it stands, so whatever else is on
 the line is still judged as it was. The result is that an agent the board starts may run the test
 commands above without being asked. A `Bash(…)` deny or ask rule in your settings, the project's or the
-machine's still holds: the hook leaves a command that one names as it is.
+machine's still holds: the hook leaves a command that one names as it is. So it does one that an allow
+rule of yours knows with a variable in front (`Bash(CI=1 npm test)`).
 **pi** is started with `-e src/hook-main.ts`, the same rules as an extension. Any other harness has no
 hook.
 

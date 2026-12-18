@@ -225,16 +225,22 @@ export function parts(s: string): Part[] | null {
 }
 
 const KEYWORDS = new Set(["!", "do", "elif", "else", "if", "then", "until", "while", "{"])
-/** Commands that run the one after their own flags and numbers. The slot goes inside them, where
- *  Claude Code's rules, which look past `timeout` and its like, still find it. */
-const WRAPPERS = new Set(["command", "cross-env", "env", "exec", "gtimeout", "nice", "nohup", "time", "timeout"])
+/** Commands that run the one after their own flags and numbers, and that Claude Code's rules look past
+ *  as well, so the slot goes inside them and its rule still matches. Others (`env`, `exec`, `gtimeout`)
+ *  aren't looked past there: a rule that allowed the command wouldn't match it with a slot in the
+ *  middle, so a test run behind one is left alone. */
+const WRAPPERS = new Set(["command", "nice", "nohup", "stdbuf", "time", "timeout"])
+/** What a package.json script may have before its runner. A script is only read, never rewritten. */
+const SCRIPT_WRAPPERS = new Set([...WRAPPERS, "cross-env", "env", "exec", "gtimeout"])
 
-/** Where a simple command's own words start: after keywords, `A=b` and wrappers. */
-function start(words: Word[]): number {
+/** Where a simple command's own words start: after keywords, `A=b` and wrappers. Past its end for
+ *  `command -v x`, which only looks x up. */
+function start(words: Word[], wrappers = WRAPPERS): number {
   let k = 0
   for (let wrapped = false; k < words.length; k++) {
     const t = words[k]!.text
-    if (WRAPPERS.has(t)) wrapped = true
+    if (t === "command" && /^-\w*[vV]/.test(words[k + 1]?.text ?? "")) return words.length
+    if (wrappers.has(t)) wrapped = true
     else if (!(KEYWORDS.has(t) || /^[A-Za-z_]\w*=/.test(t) || (wrapped && /^(?:-|\d)/.test(t)))) break
   }
   return k
@@ -296,7 +302,7 @@ function scriptRun(name: string, n: number, at: Place): { leave: boolean; cap: s
   const all = parts(text)
   if (!all) return { leave: false, cap: null }
   const runs = all.map((p) => {
-    const words = p.words.slice(start(p.words)).map((w) => w.text)
+    const words = p.words.slice(start(p.words, SCRIPT_WRAPPERS)).map((w) => w.text)
     const r = runnerOf(words)
     return r && { runner: r.runner, args: words.slice(r.length) }
   })
@@ -389,26 +395,44 @@ export function rewrite(command: string, o: { cwd: string; n: number; read: Read
 
 // ---- Claude Code's settings
 
-/** The `Bash(…)` deny and ask rules in a settings file's text. */
-export function refusals(text: string | null): string[] {
+/** The `Bash(…)` rules in a settings file's text: what its deny and ask rules name, and its allow rules. */
+export type Rules = { allow: string[]; refuse: string[] }
+export function bashRules(text: string | null): Rules {
   try {
-    const { permissions } = JSON.parse(text ?? "{}") as { permissions?: { ask?: unknown; deny?: unknown } }
-    return [permissions?.deny, permissions?.ask].flatMap((l) => (Array.isArray(l) ? l : [])).flatMap((r) => /^Bash\((.*)\)$/s.exec(String(r))?.[1] ?? [])
+    const { permissions } = JSON.parse(text ?? "{}") as { permissions?: { allow?: unknown; ask?: unknown; deny?: unknown } }
+    const named = (l: unknown) => (Array.isArray(l) ? l : []).flatMap((r) => /^Bash\((.*)\)$/s.exec(String(r))?.[1] ?? [])
+    return { allow: named(permissions?.allow), refuse: [...named(permissions?.deny), ...named(permissions?.ask)] }
   } catch {
-    return []
+    return { allow: [], refuse: [] }
   }
 }
+
+/** Whether a Bash rule (what is between its brackets) matches a simple command. */
+function matches(rule: string, command: string): boolean {
+  const glob = rule.replace(/:\*$/, " *")
+  const body = (g: string) => g.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")
+  return new RegExp(`^${glob.endsWith(" *") ? `${body(glob.slice(0, -2))}(?: .*)?` : body(glob)}$`, "s").test(command)
+}
+
+const textOf = (words: Word[]) => words.map((w) => w.text).join(" ")
 
 /** Whether a deny or ask rule names something in `command`. Claude Code judges the command as
  *  rewritten, which `Bash(npm test *)` no longer matches, so one a rule stops is left as it is, for the
  *  rule to stop. */
-export function refused(command: string, rules: string[]): boolean {
-  const all = (parts(command) ?? []).map((p) => p.words.slice(start(p.words)).map((w) => w.text).join(" "))
-  return rules.some((rule) => {
-    const glob = rule.replace(/:\*$/, " *")
-    const body = (g: string) => g.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")
-    const re = new RegExp(`^${glob.endsWith(" *") ? `${body(glob.slice(0, -2))}(?: .*)?` : body(glob)}$`, "s")
-    return [command, ...all].some((c) => re.test(c))
+export function refused(command: string, refuse: string[]): boolean {
+  const all = (parts(command) ?? []).map((p) => textOf(p.words.slice(start(p.words))))
+  return refuse.some((rule) => [command, ...all].some((c) => matches(rule, c)))
+}
+
+/** Whether an allow rule lets part of `command` run by what comes before its own words (`CI=1 npm
+ *  test`), and wouldn't with a slot in between. Our own rules start at the slot, and Claude Code looks
+ *  past only some variables, so such a command is left as it is, still allowed. */
+export function allowedByPrefix(command: string, allow: string[]): boolean {
+  return (parts(command) ?? []).some((p) => {
+    const k = start(p.words)
+    if (k === 0 || k === p.words.length) return false
+    const slotted = `${textOf(p.words.slice(0, k))} test-slot ${textOf(p.words.slice(k))}`
+    return allow.some((rule) => matches(rule, textOf(p.words)) && !matches(rule, slotted))
   })
 }
 

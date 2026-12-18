@@ -151,9 +151,12 @@ export function hookFlags(agent: string, state = stateDir()): string[] {
   return ["--settings", path]
 }
 
-/** A profile's command, as the dotfiles' lib.spawn_command writes it. */
-function startCommand(p: Profile): string[] {
-  return [p.agent, ...(p.model ? ["--model", p.model] : []), ...(p.effort ? [p.agent === "pi" ? "--thinking" : "--effort", p.effort] : [])]
+/** The shell line that starts a profile's agent, as the dotfiles' lib.spawn_command writes it, with
+ *  `flags` of ours before the brief, which is read from `file`. */
+export function startLine(p: Profile, flags: string[], file: string): string {
+  const model = p.model ? ["--model", p.model] : []
+  const effort = p.effort ? [p.agent === "pi" ? "--thinking" : "--effort", p.effort] : []
+  return resumeShell([p.agent, ...model, ...effort, ...flags], file)
 }
 
 /** Starts an agent in a background tab labelled `label`, in the Rex session called `session` (one
@@ -164,7 +167,7 @@ export async function spawn(o: { profile: Profile; cwd: string; label: string; b
   const file = join(dir, "brief.md")
   writeFileSync(file, o.brief)
   const flags = hookFlags(o.profile.agent)
-  if (flags.length) return resume({ agent: o.profile.agent, cwd: o.cwd, label: o.label, line: resumeShell([...startCommand(o.profile), ...flags], file), session: o.session })
+  if (flags.length) return resume({ agent: o.profile.agent, cwd: o.cwd, label: o.label, line: startLine(o.profile, flags, file), session: o.session })
   const id = await sessionNamed(o.session)
   const args = ["agent_spawn", `agent=${o.profile.agent}`, `label=${o.label}`, "focus=false", `cwd=${o.cwd}`, `prompt_file=${file}`, "reply=false"]
   args.push(id ? `session=${id}` : `new_session=${o.session}`)

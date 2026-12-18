@@ -342,7 +342,7 @@ keeps the reason on the issue (`stuck`, `stuck.at`), so it survives restarts:
 | Reason | When | Needs-you row · card |
 | --- | --- | --- |
 | `working` | its turn has run longer than the project's `working.limit` (default 60 min) and has gone quiet: no progress for 20 min (below); a turn the runner opened on seeing the agent already at work counts from when Rex saw it start, which can be before the runner looked (after a restart) | `working 75 min` · `⚠ working 75m` (narrow: `⚠ working`) |
-| `blocked` | it has waited at a prompt in its tab (Rex's blocked state) for over 5 min | `waits in its tab: trust this folder` · `⚠ trust this folder` |
+| `blocked` | it has waited at a prompt in its tab (Rex's blocked state) for over 5 min, or a draft in its input box has kept a landing from it that long ([below](#when-what-it-waits-on-lands)) | `waits in its tab: trust this folder` · `⚠ trust this folder` |
 | `stopped` | In Progress, its turn ended over 30 min ago without `issue ready` and without asking anything | `stopped without handing off` · `⚠ no hand-off` |
 | `gone` | In Progress and its tab has been gone for over 2 min | `tab gone · write to resurrect · A re-assign` · `✕ tab gone` |
 
@@ -375,6 +375,23 @@ sleep clears on waking, and comes back if the agent is still quiet 20 minutes pa
 past the limit counted from it. The minutes the row shows are still the turn's own. `gone` keeps its
 own clock: the runner's, which a sleep doesn't stretch past 2 minutes of the pane really missing.
 Keeping the Mac awake while agents work, and what a shut lid does: [work.md](work.md#when-the-lid-closes).
+
+## When what it waits on lands
+
+Once every issue an In Progress issue needs has landed, the runner tells its agent, once: `DEV-8
+landed: rebase onto your base branch if you need it, then carry on.` (`src/runner/needs.ts`, DEV-14988). It goes
+by the issue's needs, not by how the agent's last turn ended (DEV-18133): DEV-18001's agent said it was
+waiting in answer to a message of Jacob's, so the turn was his to read and nothing told the agent.
+
+- **Once:** it counts what landed since the agent stopped (`waiting.at`, or Rex's time for it when a
+  turn left none). Told, it works, and that time moves on.
+- **Not over Jacob's move:** while a question to him stands (`asked=yes`) or a message of his didn't
+  arrive, it isn't told, since the turn that opens would take that out of Needs you. His answer carries
+  it on. Nor while its tab waits at a prompt.
+- **Never over a draft:** with something typed in its input box the message waits until that clears, for
+  as long as it takes. After 5 minutes the row says `waits in its tab: a draft is in its input box
+  (DEV-8 landed)`. Between tries (10 minutes each) nothing is in flight for 10 seconds, so the runner can still move to a new version.
+- One that was pasted and never arrived is Jacob's, said in the thread.
 
 ## The project keeper
 

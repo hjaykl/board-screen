@@ -331,7 +331,7 @@ export class Runner {
     await this.step("give back descriptions never asked for", () => unasked(this.c))
     await this.step("complete Done issues", () => settle(this.c, now))
     await this.step("see which landings have been pushed since", () => pushedSince(this.c, now))
-    await this.step("tell agents what they waited on landed", () => needsLanded(this.c))
+    await this.step("tell agents what they waited on landed", () => needsLanded(this.c, now))
     await this.step("start waiting reviews", () => startWaiting(this.c))
     await this.step("start waiting agents", () => autostart(this.c))
     await this.step("follow the reviews", () => reviews(this.c, now))

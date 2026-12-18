@@ -31,6 +31,11 @@ doesn't push. The filter has a `state` field whose `parked` lists every parked i
 project's board, the thread, the lead's view), with the same issue selected and the same filter and
 search. Home only the first time, or when that view no longer exists.
 
+**An agent is told when what it waits on lands.** Once every issue an In Progress issue needs has landed,
+its agent gets a short message to rebase and carry on, once, however its last turn ended: before, one that
+said it was waiting in answer to you was never told. If something is typed in the agent's input box, the
+message waits for that to clear, and after 5 minutes the issue's row in Needs you says so.
+
 **Updating:** nothing; add `"pr.open": "manual"` to a repo's `settings`, or `pr.open=manual` to a
 project's root, to use it.
 

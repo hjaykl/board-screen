@@ -76,9 +76,10 @@ And not:
 - **an issue waiting on another issue.** A worker whose turn ends naming an unfinished issue it
   needs (`DEV-14824`, or `14824`), asking him nothing, is labelled `waiting=needs`: its card shows
   `⊘ DEV-14824` and its thread `⊘ waits on DEV-14824 · claude is told when it lands`. When its needs
-  have all landed (one that lands while that turn is still running counts) the runner tells the agent so (a message that opens its turn) and notes it in the
-  thread. Waiting only on his to-do, or on a canceled issue or one this board doesn't hold, it's
-  his; so is a turn his own message started (he asked, so he reads the answer), and one whose needs
+  have all landed (one that lands while that turn is still running counts) the runner tells the agent so
+  and notes it in the thread ([When what it waits on lands](agents.md#when-what-it-waits-on-lands)). Waiting only on his to-do, or on a canceled issue or one this board doesn't hold, it's
+  his; so is a turn his own message started (he asked, so he reads the answer; the agent is told of the
+  landing all the same), and one whose needs
   he dropped. Moved out of In Progress, it waits on nothing.
 - **an answer to the lead.** A turn the lead opened (the message that opened it starts `[lead]`:
   the first one in the agent's transcript stamped from the turn's start on, a long paste included,

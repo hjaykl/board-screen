@@ -72,6 +72,11 @@ test("whose move a turn's end is: Jacob's, the lead's, or the issue it waits on"
   expect(end("Done in 148245 ms.", false, [dev("DEV-14824")])).toBe("you")
   // The answer to Jacob's own message is his, whatever it says (review 1).
   expect(end("Still waiting on DEV-14824.", false, [dev("DEV-14824")], true)).toBe("you")
+  // Unless all it says it waits on landed while it wrote that (DEV-18133): it carries on.
+  const landed = { ...dev("DEV-14824"), landed: true }
+  expect(end("Still waiting on DEV-14824.", false, [landed], true)).toBe("needs")
+  expect(end("Still waiting on DEV-14824 and DEV-9.", false, [landed, dev("DEV-9")], true)).toBe("you")
+  expect(end("Waiting on DEV-14824. Or should I drop it?", false, [landed], true)).toBe("you")
   // DEV-14137 and DEV-14206: a report to the lead.
   expect(end("Done. Want me to hand off?", true)).toBe("lead")
   expect(end("Done, and waiting on DEV-14824 before I hand off.", true, [dev("DEV-14824")])).toBe("needs")
@@ -149,7 +154,7 @@ test("a turn that ends waiting on another issue isn't Jacob's: the thread says w
   await store.completeTask("8")
   await look()
   await until(() => sent.length === 1)
-  expect(sent[0]).toStartWith("DEV-8, which DEV-7 waited on, has landed.")
+  expect(sent[0]).toBe("DEV-8 landed: rebase onto your base branch if you need it, then carry on.")
   await until(() => !!store.labels("7")["turn.at"])
   expect(store.labels("7").waiting).toBeUndefined()
   await until(() => store.posted.some((p) => p.labels?.kind === "need-landed"))
@@ -312,7 +317,7 @@ test("a nudge that fails after Jacob's message opened a turn doesn't leave his m
     prompts: () => null,
     deliver: async () => {
       await gate.promise
-      throw new Undelivered("something stayed typed in the agent's prompt for 10 minutes, so it was never pasted")
+      throw new Undelivered("it was pasted, but never showed up in the agent's conversation", true)
     },
     waits: [],
   })
@@ -435,7 +440,7 @@ test("a need that lands during the turn that says it waits on it is told to the 
   await c.look() // the turn ends waiting on it, and the same look tells the agent
   await until(() => c.sent.length === 1)
   expect(c.store.labelled.some((w) => w.id === "7" && w.set.waiting === "needs")).toBe(true)
-  expect(c.sent[0]).toStartWith("DEV-8, which DEV-7 waited on, has landed.")
+  expect(c.sent[0]).toBe("DEV-8 landed: rebase onto your base branch if you need it, then carry on.")
 })
 
 test("a need that landed in the very millisecond the turn opened (the nudge's own turn) isn't told again", async () => {

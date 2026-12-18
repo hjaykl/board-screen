@@ -16,6 +16,7 @@ import {
   workingLimit,
 } from "../stuck"
 import type { Ctx } from "./context"
+import { heldByDraft } from "./needs"
 import type { AgentRow } from "../agents"
 import { stateDir } from "../requests"
 import {
@@ -54,7 +55,8 @@ export function stuck(c: Ctx, now = Date.now()) {
     const limit = workingLimit(c.setting(issue, WORKING_LIMIT))
     const from = countsFrom(turnAt, c.woke)
     const long = !!row && !!from && now - Date.parse(from) > limit * 60_000 // only then is progress asked for
-    const verdict = stuckNow({
+    // A landing it can't be told of for a draft in its input box (DEV-18133) is a wait in its tab too.
+    const verdict = (row ? heldByDraft(c, issue, now) : null) ?? stuckNow({
       status: issue.status,
       block,
       starting: c.starts.has(issue.id),

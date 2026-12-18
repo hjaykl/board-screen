@@ -64,8 +64,8 @@ export function forJacob(text: string): boolean {
 
 /** What one of an issue's open needs is: an unfinished issue on the board (its landing will tell the
  *  agent), or anything else (Jacob's to-do, a canceled issue, a task the board here doesn't hold),
- *  which is his to sort out. `key` its key, DEV-14824. */
-export type Need = { kind: "issue" | "other"; key: string }
+ *  which is his to sort out. `key` its key, DEV-14824; `landed` when it landed during the turn. */
+export type Need = { kind: "issue" | "other"; key: string; landed?: boolean }
 
 /** Whether a reply names one of these needs, by key (DEV-14824) or by number alone (14824). */
 const names = (text: string, needs: Need[]) =>
@@ -79,15 +79,18 @@ const names = (text: string, needs: Need[]) =>
  *   you    Jacob's: waiting=you, Needs you. A reply that says it's for him (forJacob) always is.
  *   needs  it waits on an unfinished issue it names, and doesn't ask him anything (a question in its
  *          last paragraph): the card says what it waits on, and its agent is told when that lands. An
- *          answer to the lead that says it waits is this too, so the landing still tells it. Never the
- *          answer to Jacob's own message: he asked, so he reads it.
+ *          answer to the lead that says it waits is this too, so the landing still tells it. Not the
+ *          answer to Jacob's own message: he asked, so he reads it (and its agent is told all the same,
+ *          DEV-18133), unless all it names waiting on landed meanwhile: then it carries on at once.
  *   lead   an answer to the lead: the lead reads it in the tab, so it changes nothing of Jacob's.
  *  `lead` is whether the lead opened the turn, not whether it wrote during it. Waiting only on
- *  Jacob's to-dos or a canceled issue is his, and so is a turn his own message opened, always. */
+ *  Jacob's to-dos or a canceled issue is his. */
 export function turnEnd(o: { text: string; lead: boolean; jacob?: boolean; needs: Need[] }): "you" | "needs" | "lead" {
-  if (forJacob(o.text) || o.jacob) return "you"
+  if (forJacob(o.text)) return "you"
   const waits = o.needs.filter((n) => n.kind === "issue")
-  if (!o.jacob && waits.length && names(o.text, waits) && (o.lead || !asks(o.text))) return "needs"
+  const waiting = waits.length > 0 && names(o.text, waits)
+  if (o.jacob) return waiting && waits.length === o.needs.length && waits.every((n) => n.landed) && !asks(o.text) ? "needs" : "you"
+  if (waiting && (o.lead || !asks(o.text))) return "needs"
   return o.lead ? "lead" : "you"
 }
 

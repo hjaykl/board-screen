@@ -65,6 +65,7 @@ import {
   stagesOf,
 } from "../review"
 import type { Opened } from "./messages"
+import type { Owed } from "./needs"
 import { passedEnv } from "../start"
 import {
   issueCommand,
@@ -269,6 +270,7 @@ export class Ctx {
   messageTurns = new Map<string, Opened>() // the turn of the last message on its way, per issue: a failed one before it hands on what it gives back (DEV-12333)
   naming = new Map<string, Promise<unknown>>() // the last branch naming queued per repo: one at a time there (branchFor)
   nudging = new Set<string>() // issues whose agent is being told that what it waited on landed (src/runner/needs.ts)
+  owed = new Map<string, Owed>() // what landed that an issue's agent is still to be told, from the first try until it has arrived (src/runner/needs.ts)
   parkedBack = new Set<string>() // parked issues whose agent this runner brought back for its PR's opening (DEV-17906, src/runner/parked.ts): once, so one that can't come back is given up, not tried in a loop
   parentBranches = new Map<string, { sig: string; at: number; ahead: boolean }>() // done parents: whether git said their own branch has commits not on main, for which versions, when (src/runner/counted.ts)
   posting = new Set<string>() // blocks whose reply is being posted

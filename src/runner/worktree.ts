@@ -34,14 +34,21 @@ import {
   LINEAR_BRANCH,
 } from "../labels"
 
+/** A new worktree's setup that failed: `output` is its log (DEV-18131: its last line is why). */
+export class SetupFailed extends Error {
+  constructor(message: string, readonly output: string, readonly code: number) {
+    super(message)
+  }
+}
+
 /** The issue's worktree (null when `repo` isn't a git checkout), made if need be. With pull requests
  *  on, a new one starts from the remote's main (origin/main), fetched first unless it starts from
  *  `base` (a sub-issue's parent's branch, when that exists), so it starts from, and is compared
  *  with, what the team has now (DEV-12755). A new one is set up first by the repo's "worktree created" hook (src/hooks.ts), so
  *  what works in it finds its packages; so is one whose setup didn't finish (it failed, or the runner stopped mid-way). When
  *  the setup fails the issue's thread says so, with its log's end, it's Jacob's, and this throws:
- *  `who` doesn't start. */
-export async function checkout(c: Ctx, issue: Issue, repo: string, branch: string, base: string | null, who: string): Promise<worktrees.Worktree | null> {
+ *  `who` doesn't start. With `again` (a start about to be tried once more, DEV-18131) it only throws. */
+export async function checkout(c: Ctx, issue: Issue, repo: string, branch: string, base: string | null, who: string, again = false): Promise<worktrees.Worktree | null> {
   const remote = c.stagesFor(issue).prs
   if (remote && !(base && (await worktrees.hasBranch(repo, base)))) await fetched(c, repo)
   const wt = await worktrees.ensure(repo, branch, base, c.worktreeRoot, remote)
@@ -55,9 +62,11 @@ export async function checkout(c: Ctx, issue: Issue, repo: string, branch: strin
   const configured = c.config.hooks?.[repo] ?? c.config.hooks?.[main]
   const r = await runHook("worktree created", { cwd: wt.path, repo: main, env: { BOARD_BRANCH: branch }, configured, log })
   if (r && r.code !== 0) {
-    await c.note(issue, setupFailedText(who, r), { [AUTHOR]: "runner", [KIND]: KINDS.setupFailed })
-    await c.label(issue.id, waitsForYou()).catch((err) => c.fail(`couldn't mark ${issue.key} as waiting for you: ${whyOf(err)}`))
-    throw new Error(`its worktree's setup (${r.source}) failed with exit ${r.code}; see ${log}`)
+    if (!again) {
+      await c.note(issue, setupFailedText(who, r), { [AUTHOR]: "runner", [KIND]: KINDS.setupFailed })
+      await c.label(issue.id, waitsForYou()).catch((err) => c.fail(`couldn't mark ${issue.key} as waiting for you: ${whyOf(err)}`))
+    }
+    throw new SetupFailed(`its worktree's setup (${r.source}) failed with exit ${r.code}; see ${log}`, r.output, r.code)
   }
   rmSync(unfinished)
   if (r) c.log(`set up ${issue.key}'s worktree (${r.source})`)

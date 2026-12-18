@@ -161,6 +161,7 @@ import {
   REX_BLOCK,
   SEEN,
   START,
+  START_LABELS,
   STATUS,
   TARGET,
   TODO_DONE,
@@ -185,6 +186,8 @@ export type Eyes = {
   fullFor(issue: Issue): Cap | null
   /** Issues whose agent waits at a question in its tab, with the question and since when. */
   blocked(): Map<string, { msg: string; since: string }>
+  /** Issues whose agent's pane is gone with no turn open, and since when (DEV-18131). None unless it says. */
+  dead?(): Map<string, string>
 }
 
 /** What came of one of the actions that say it rather than through Eyes: the line to show, or why
@@ -369,7 +372,8 @@ export class Actions {
     if (issue.status === "done" || issue.status === "canceled") return `${issue.key} is ${issue.status}: nothing to start`
     if (issue.status === "backlog" || issue.status === "todo") {
       try {
-        await this.store.label(issue.id, { [AGENT]: profileName }, [START])
+        // A failed start goes with its reason, and with the setup's "waits for you" (DEV-18131).
+        await this.store.label(issue.id, { [AGENT]: profileName }, [...START_LABELS, ...(issue.startFailed ? WAITING_LABELS : [])])
       } catch (err) {
         return this.watcher.say(`${profileName} isn't assigned to ${issue.key}: ${whyOf(err)}`), null
       }
@@ -1020,7 +1024,7 @@ export class Actions {
     // A move ends parking (DEV-17906): back to work, Done by hand, or into review again, where a parked
     // label left over would read as approved and parked. Out of review, the opening asked for goes too.
     const parked = [...PARKED_LABELS, ...(status !== "review" ? [PARKED_OPEN] : [])].filter((k) => this.store.labelOf(issue.id, k) !== null)
-    const unset = [...(status === "done" ? done : status === "todo" ? [START] : []), ...due, ...feedback, ...parked]
+    const unset = [...(status === "done" ? done : status === "todo" ? [...START_LABELS, ...(this.store.labelOf(issue.id, START) === "failed" ? WAITING_LABELS : [])] : []), ...due, ...feedback, ...parked]
     try {
       await this.store.label(issue.id, { [STATUS]: status }, [...unset, ...(this.approvalKept(issue) ? APPROVED_LABELS : [])])
     } catch (err) {

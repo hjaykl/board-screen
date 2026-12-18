@@ -284,7 +284,7 @@ export class Ctx {
   told = new Set<string>() // done issues still waiting, told in their thread: <id>:<needs>
   turnSeen = new Map<string, string>() // <issue>:<block> → Rex's since when this runner first saw the turn it hasn't opened (DEV-11393)
   unfetched = new Set<string>() // repos whose last fetch of origin failed, said once (DEV-12755)
-  unmarked = new Map<string, number>() // failed starts the board couldn't be told of (start=failed): the issue's version then
+  unmarked = new Map<string, { set: Record<string, string>; version: number }>() // failed starts the board couldn't be told of yet: the labels to write (start=failed, why), and the issue's version then
   woke: number | null = null // when the machine last woke from sleep (ms), kept in its heartbeat across restarts (src/runner/waking.ts)
 
   // ---- what went wrong, for the heartbeat

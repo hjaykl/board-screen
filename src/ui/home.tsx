@@ -116,6 +116,7 @@ const ROWS: Record<NeedsYou["kind"], RowKind> = {
   question: { loud: true, what: (n) => `⚠ ${n.msg} · gt` },
   reply: { what: yourTurn },
   review: { what: yourTurn },
+  start: { loud: true, wide: true, what: (n) => `✕ no start: ${n.msg}` }, // DEV-18131: why, in words; its thread has the keys
   stuck: { loud: true, what: (n, _, reason) => reason(n) },
 }
 

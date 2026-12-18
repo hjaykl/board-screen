@@ -20,10 +20,15 @@ import {
   maxAgents,
   type StartFacts,
   toStart,
+  triedAgain,
   wentFirst,
+  whyNotStarted,
   workerBrief,
 } from "../starting"
-import { whyOf } from "../writes"
+import {
+  whyOf,
+  WriteError,
+} from "../writes"
 import * as worktrees from "../worktrees"
 import {
   type Ctx,
@@ -34,17 +39,22 @@ import {
 import {
   branchFor,
   checkout,
+  SetupFailed,
 } from "./worktree"
 import {
   AGENT,
   AGENTS,
   BRANCH,
   KINDS,
+  labelText,
   RESUME,
   REVIEW_BLOCK,
   REX_BLOCK,
   SENT_UPTO,
   START,
+  START_AT,
+  START_LABELS,
+  START_WHY,
   STATUS,
   TURN,
   UNDELIVERED_LABELS,
@@ -61,7 +71,7 @@ export const startFacts = (c: Ctx): StartFacts => ({
   },
   started: (i) => !!c.blockOf(i),
   openNeeds: (i) => c.store.openNeeds(i.id),
-  failed: (i) => c.store.labelOf(i.id, START) === "failed" || c.unmarked.get(i.id) === i.version,
+  failed: (i) => c.store.labelOf(i.id, START) === "failed" || c.unmarked.get(i.id)?.version === i.version,
   group: (i) => sessionName(i, c.parentOf(i)),
   max: (g) => maxAgents(c.store.projectLabel(g, AGENTS)),
   repo: (i) => c.repoOf(i),
@@ -73,9 +83,10 @@ export const startFacts = (c: Ctx): StartFacts => ({
 
 /** Starts the agents of assigned issues in Todo that nothing blocks, as many as their projects
  *  have room for (DEV-366). On every look, so one starts as soon as its last blocker completes or
- *  another agent hands off. A start that fails is marked (start=failed) and not tried again until
- *  Jacob assigns it or moves it to Todo again. */
+ *  another agent hands off. A start that fails is tried once more at once (start); one that fails
+ *  again is marked (start=failed, start.why) and left until Jacob assigns it or moves it to Todo. */
 export function autostart(c: Ctx) {
+  markAgain(c)
   const issues = c.store.issues()
   const f = startFacts(c)
   const list = toStart(issues, f)
@@ -87,7 +98,7 @@ export function autostart(c: Ctx) {
       c.log(`starting ${profile} on ${issue.key}: it's in Todo, assigned, and nothing blocks it${wentFirst(issue, issues, f, milestoneName(c, issue), starting)}`)
     } catch (err) {
       c.fail(`couldn't start ${profile} on ${issue.key}: ${(err as Error).message}`)
-      void startFailed(c, issue)
+      void startFailed(c, issue, err)
     }
   }
 }
@@ -102,39 +113,77 @@ function milestoneName(c: Ctx, issue: Issue): string | null {
 
 /** Starts an agent on an issue in the background, since a new worktree's setup can take minutes
  *  (npm ci) and the runner keeps looking meanwhile. One start per issue at a time. One that fails
- *  is marked start=failed, so the start rule doesn't try it again by itself. */
+ *  is tried once more (DEV-18131), then marked start=failed with the reason, so the start rule
+ *  doesn't try it for ever. */
 export function start(c: Ctx, issue: Issue, profileName: string, repo: string) {
   if (c.starts.has(issue.id)) throw new Error(`${issue.key}'s agent is already starting`)
   if (!c.config.profiles[profileName]) throw new Error(`no agent profile named ${profileName}`)
-  const job = assign(c, issue, profileName, repo)
+  const job = twice(c, issue, profileName, repo)
     .catch((err) => {
       c.fail(`couldn't start ${profileName} on ${issue.key}: ${(err as Error).message}`)
-      return startFailed(c, issue)
+      return startFailed(c, issue, err)
     })
     .finally(() => c.starts.delete(issue.id))
   c.starts.set(issue.id, job)
 }
 
-/** Marks an issue whose agent didn't start, so the start rule leaves it until Jacob does something.
- *  Told only here when the board doesn't take the mark: otherwise every look would start it again,
- *  worktree, setup, tab and all. It's tried again once anything about the issue changes. */
-async function startFailed(c: Ctx, issue: Issue) {
-  c.unmarked.set(issue.id, c.store.find(issue.id)?.version ?? issue.version)
+/** A start, tried a second time when the first fails (DEV-18131): what failed is often passing (a
+ *  registry, a lock, Rex restarting), and Jacob had to move the issue to Backlog and back. Both tries
+ *  are one start, so there's nothing to remember on the board: a runner stopped between them finds the
+ *  issue still in Todo and starts it. What can't work a second time isn't tried: a repo the config
+ *  hasn't, a write the board refused (it has tries of its own, and another tab would only open and
+ *  close), and a Rex that gave no answer (triedAgain). Not when the issue has changed hands or column
+ *  meanwhile either: that's Jacob's word, and the next look goes by it. */
+async function twice(c: Ctx, issue: Issue, profileName: string, repo: string) {
+  // In Progress, A asks for a start and changes no label: the last failure goes here.
+  if (c.store.labelOf(issue.id, START) !== null) await c.label(issue.id, {}, START_LABELS)
+  await c.refuseNoRepo(issue, "start", waitsForYou())
   try {
-    await c.label(issue.id, { [START]: "failed" })
+    return await assign(c, issue, profileName, repo, true)
+  } catch (err) {
+    const why = (err as Error).message
+    if (err instanceof WriteError || !triedAgain(why)) throw err
+    const now = c.store.find(issue.id)
+    if (!now || now.status !== issue.status || now.agent !== issue.agent) return c.log(`${issue.key}'s agent didn't start (${why}), and the issue has changed since: not tried again`)
+    c.warn(`couldn't start ${profileName} on ${issue.key}: ${why}; trying once more`)
+    await assign(c, now, profileName, repo, false)
+  }
+}
+
+/** Marks an issue whose agent didn't start, and why, so the start rule leaves it until Jacob does
+ *  something. Kept here while the board doesn't take the mark: otherwise every look would start it
+ *  again, worktree, setup, tab and all. */
+async function startFailed(c: Ctx, issue: Issue, err: unknown) {
+  const why = whyNotStarted((err as Error).message, err instanceof SetupFailed ? err : null)
+  const set = { [START]: "failed", [START_AT]: new Date().toISOString(), [START_WHY]: labelText(why) }
+  c.unmarked.set(issue.id, { set, version: c.store.find(issue.id)?.version ?? issue.version })
+  try {
+    await c.label(issue.id, set)
     c.unmarked.delete(issue.id)
   } catch (err) {
     c.fail(`couldn't mark that ${issue.key}'s agent didn't start: ${whyOf(err)}`)
   }
 }
 
-/** Starts an agent on an issue, briefed with the issue and its thread so far. */
-async function assign(c: Ctx, issue: Issue, profileName: string, repo: string) {
+/** Writes the marks the board didn't take (DEV-18131). Until one is there nothing shows why the issue
+ *  waits, and A couldn't start it: assigning the same profile changes no label, so the board keeps the
+ *  issue's version, which is what a start held back here waits on. One whose issue has changed
+ *  meanwhile is dropped, and the start rule takes it again. */
+function markAgain(c: Ctx) {
+  for (const [id, { set, version }] of c.unmarked) {
+    const issue = c.store.find(id)
+    if (!issue || issue.version !== version) c.unmarked.delete(id)
+    else if (!c.starts.has(id)) c.mark(issue, `start-failed:${id}:${version}`, `mark that ${issue.key}'s agent didn't start`, set, [], async () => void c.unmarked.delete(id))
+  }
+}
+
+/** Starts an agent on an issue, briefed with the issue and its thread so far. `again`: it's tried once
+ *  more if it fails, so the thread isn't told yet. */
+async function assign(c: Ctx, issue: Issue, profileName: string, repo: string, again: boolean) {
   const profile = c.config.profiles[profileName]
   if (!profile) throw new Error(`no agent profile named ${profileName}`)
-  await c.refuseNoRepo(issue, "start", waitsForYou())
   // Its own worktree on its own branch (a sub-issue's starts from its parent's), set up.
-  const wt = await checkout(c, issue, repo, await branchFor(c, issue, repo), c.store.parentBranchOf(issue), "the agent")
+  const wt = await checkout(c, issue, repo, await branchFor(c, issue, repo), c.store.parentBranchOf(issue), "the agent", again)
   const replies = await c.store.thread(issue.id)
   const brief = workerBrief({
     blockers: await blockerWork(c, issue),
@@ -162,7 +211,7 @@ async function assign(c: Ctx, issue: Issue, profileName: string, repo: string) {
     [
       RESUME,
       ...(upto ? [] : [SENT_UPTO]),
-      START,
+      ...START_LABELS,
       ...UNDELIVERED_LABELS,
       ...WAITING_LABELS,
     ],

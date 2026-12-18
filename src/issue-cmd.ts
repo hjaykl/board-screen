@@ -311,7 +311,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
       // an agent stopped at a question in its tab, which only Rex knows (the panes, listed first);
       // then a to-do of Jacob's an issue here waits on (DEV-160), a row each, as its waiting issue.
       const pool = want.size ? shown0.filter((i) => want.has(i.status)) : shown0
-      const rows = needsYou(pool, c.eyes.blocked())
+      const rows = needsYou(pool, c.eyes.blocked(), c.eyes.dead?.())
       const inPool = new Set(pool.map((i) => i.id))
       // A suggestion to drop a canceled need of an issue in Todo or later is a Needs-you row (DEV-1095).
       const sugs = nextRows(c.store.suggestions(), worldOf(c.store, Object.keys(c.config.profiles))).needsYou.filter((x) => inPool.has(x.issue.id))
@@ -879,6 +879,7 @@ const WAITING: Record<NeedsYou["kind"], string> = {
   question: "a question in its tab",
   reply: "your reply",
   review: "your review",
+  start: "its agent didn't start",
   stuck: "stuck",
 }
 

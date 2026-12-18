@@ -36,7 +36,8 @@ export type StartFacts = {
   started: (i: Issue) => boolean
   /** What it waits on that hasn't completed (canceled ones included: they never will). */
   openNeeds: (i: Issue) => string[]
-  /** Its last automatic start failed (label start=failed): not tried again until A or a move to Todo. */
+  /** Its last start failed, and so did the runner's second try (label start=failed, DEV-18131): not
+   *  tried again until A or a move to Todo. */
   failed: (i: Issue) => boolean
   /** Which limit it counts against: its project (a sub-issue's parent's), else its team. */
   group: (i: Issue) => string
@@ -177,6 +178,23 @@ export const reviewRoom = (issues: Issue[], i: Issue, f: RoomFacts): boolean => 
 /** Whether an issue is ready to start, the limit aside: in Todo, assigned, no agent yet, nothing open
  *  it waits on, and not a start that just failed. */
 export const ready = (i: Issue, f: StartFacts) => i.status === "todo" && !!i.agent && !f.hasAgent(i) && !f.failed(i) && f.openNeeds(i).length === 0
+
+/** Whether Rex gave no answer (src/agents.ts rex(): killed at its timeout, it printed nothing). */
+const noAnswer = (message: string) => /^Command failed: rex\b/.test(message)
+
+/** Whether a start that failed with `message` is tried once more (DEV-18131). Not when Rex gave no
+ *  answer: the tab may have opened all the same, and a second agent would work in the same worktree. */
+export const triedAgain = (message: string) => !noAnswer(message)
+
+/** Why a start failed, in words for the card and Home (DEV-18131): a setup's is its log's last line that
+ *  says something (`setup`), colours dropped, and alone: at 80 columns Home has room for little more. Any other failure says itself. */
+export function whyNotStarted(message: string, setup: { output: string; code: number } | null = null): string {
+  if (setup) {
+    const lines = setup.output.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split(/[\r\n]+/).map((l) => l.trim())
+    return lines.findLast(Boolean) ?? `its setup failed (exit ${setup.code}), and its log is empty`
+  }
+  return noAnswer(message) ? "Rex didn't answer: its tab may be open all the same, so look before A" : message
+}
 
 /** The issues to start now: the ready ones in their start order (startOrder: the current milestone's
  *  first, then oldest first), while their project, and their repo when it has a cap, has room. A

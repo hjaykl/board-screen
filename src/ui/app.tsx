@@ -276,10 +276,12 @@ export function App({
   const projects = store.projects()
   const working = watcher.working()
   const blocked = watcher.blocked()
-  const needs = needsYou(issues, blocked)
+  const dead = watcher.dead()
+  const needs = needsYou(issues, blocked, dead)
   const milestones = store.milestones()
   const rows = projectRows({
     blocked,
+    dead,
     issues,
     milestones,
     projects,

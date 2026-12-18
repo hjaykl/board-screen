@@ -103,3 +103,34 @@ test("a stuck agent is a Needs-you row saying why, and the reason is its card's 
   const gone = await frame(120, 16, [], stuck({ stuck: "gone", resume: JSON.stringify(["claude", "--resume", "conv-3"]) }, null))
   expect(gone).toContain("tab gone · write to resurrect · A re-assign")
 })
+
+test("an agent whose process has gone is in Needs you as soon as its card says stopped, not at work (DEV-18131)", async () => {
+  const made = stopped(false)
+  // Before the first look nothing is listed, so nobody is called dead.
+  expect(made.watcher.dead().size).toBe(0)
+  made.watcher.see([])
+  const home = await frame(120, 24, [], made)
+  expect(home).toMatch(/DEV-3\s+Message field keeps history\s+tab gone · A re-assign/)
+  expect(home).not.toContain("nothing needs you")
+  expect(home).not.toContain("agent at work")
+  expect(await frame(120, 16, ["b"], made)).toMatch(/DEV-3\s+✕ stopped/)
+  // Its turn still open, as when its tab has just opened and Rex hasn't listed it yet: not dead.
+  made.store.relabel("3", { "turn.at": new Date().toISOString() })
+  expect(made.watcher.dead().size).toBe(0)
+  // Listed again: it's back.
+  made.store.relabel("3", { "turn.at": undefined })
+  expect(made.watcher.dead().size).toBe(1)
+  made.watcher.see([{ block_id: "block:closed", session_id: "s", agent: "claude", state: "idle" }])
+  expect(made.watcher.dead().size).toBe(0)
+})
+
+test("an agent that didn't start says why on Home, its card and its thread (DEV-18131)", async () => {
+  const made = filled()
+  made.store.relabel("2", { agent: "claude", start: "failed", "start.at": new Date().toISOString(), "start.why": "npm error no lockfile" })
+  expect(await frame(120, 24, [], made)).toMatch(/DEV-2\s+Write the README\s+✕ no start: npm error no lockfile/)
+  expect(await frame(160, 16, ["b"], made)).toMatch(/DEV-2\s+✕ npm error no lockfile/)
+  // Where the reason doesn't fit whole, the card says what is wrong and Home starts the reason.
+  expect(await frame(80, 16, ["b"], made)).toMatch(/DEV-2\s+✕ no start/)
+  expect(await frame(80, 24, [], made)).toContain("✕ no start: npm error")
+  expect(await frame(120, 18, ["b", "return"], made)).toContain("✕ claude didn't start: npm error no lockfile · A tries again")
+})

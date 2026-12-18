@@ -126,6 +126,7 @@ export const WAITS_FOR: Record<NeedsYou["kind"], string> = {
   question: "a question in its tab",
   reply: "its agent asked you something",
   review: "your review",
+  start: "its agent didn't start",
   stuck: "its agent is stuck",
 }
 

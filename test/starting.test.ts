@@ -333,8 +333,8 @@ test("the runner starts an assigned Todo issue whose blockers completed, and mar
   const store = new FakeStore([task("12", { status: "done" }, { task: { state: "completed" } }), task("15", { agent: "ghost" }, { task: { state: "ready", needs: ["12"] } })])
   const r = new Runner(store, { profiles: {}, reviewer: "r", repos: {}, cwd: tmpdir() }, mkdtempSync(join(tmpdir(), "starting-state-")), undefined, { listAgents: async () => [] })
   await r.tick()
-  // no profile named ghost: it can't start, so it's marked and left alone
-  expect(store.labelled).toEqual([{ id: "15", set: { start: "failed" }, unset: [] }])
+  // no profile named ghost: it can't start, so it's marked, with why, and left alone
+  expect(store.labelled).toEqual([{ id: "15", set: { start: "failed", "start.at": expect.any(String), "start.why": "no agent profile named ghost" }, unset: [] }])
 })
 
 test("the brief teaches issue thread, issue new and issue log next to issue ready (DEV-1280, DEV-12640)", () => {

@@ -180,6 +180,7 @@ async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnTyp
     agentRow: watcher.agentRow,
     blocked: () => watcher.blocked(),
     choice: watcher.choice,
+    dead: () => watcher.dead(),
     listed: watcher.listed,
     running: watcher.running,
     say: (why) => void said.push(why),

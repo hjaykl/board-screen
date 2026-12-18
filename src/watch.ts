@@ -89,6 +89,7 @@ export type WatcherDeps = { listAgents: () => Promise<AgentRow[]> }
 export class Watcher {
   private rows = new Map<string, AgentRow>()
   private stepsOf = new Map<string, Step[]>()
+  private goneSince = new Map<string, string>() // issues whose agent's pane a look didn't list, since the first that didn't
   private timer: ReturnType<typeof setInterval> | null = null
   private listeners = new Set<() => void>()
   private local: string | null = null
@@ -212,6 +213,17 @@ export class Watcher {
     return out
   }
 
+  /** In Progress issues whose agent's pane is gone with no turn open, what their card calls stopped, and
+   *  since when a look first missed it (DEV-18131). None before the first look: nothing is listed yet. */
+  dead(): Map<string, string> {
+    const out = new Map<string, string>()
+    for (const i of this.store.issues()) {
+      const since = this.goneSince.get(i.id)
+      if (since && i.status === "progress" && this.live(i)?.state === "gone") out.set(i.id, since)
+    }
+    return out
+  }
+
   working(): Set<string> {
     const out = new Set<string>()
     for (const i of this.store.issues()) if (this.live(i)?.state === "working" || this.reviewing(i) || i.merging) out.add(i.id)
@@ -245,6 +257,8 @@ export class Watcher {
     for (const issue of this.store.issues()) {
       const block = this.blockOf(issue)
       const row = block ? this.rows.get(block) : undefined
+      if (!block || row) this.goneSince.delete(issue.id)
+      else if (!this.goneSince.has(issue.id)) this.goneSince.set(issue.id, new Date().toISOString())
       if (row && (row.state === "working" || this.store.labelOf(issue.id, TURN))) this.stepsOf.set(block!, steps(row))
       const reviewer = this.store.labelOf(issue.id, REVIEW_BLOCK)
       const rrow = reviewer ? this.rows.get(reviewer) : undefined
@@ -389,11 +403,14 @@ export class Watcher {
   /** The start rule's facts as the screen can tell them (DEV-1095: where things stand, src/stand.ts):
    *  capFacts, what each issue waits on, a start that failed, and each issue's milestone's rank. What
    *  only the runner knows (a start or review under way this second, a review it gave up on) it
-   *  can't: the next look shows it. */
+   *  can't: the next look shows it. An agent whose pane is gone isn't at work (DEV-18131): Home said
+   *  "1 agent at work" of one that had exited. */
   startFacts(): StartFacts {
     const issues = this.store.issues()
+    const dead = this.dead()
     return {
       ...this.capFacts(issues),
+      started: (i) => !!this.blockOf(i) && !dead.has(i.id),
       openNeeds: (i) => this.store.openNeeds(i.id),
       failed: (i) => this.store.labelOf(i.id, START) === "failed",
       rank: milestoneRank(this.store.milestones(), issues, this.store.todos()),

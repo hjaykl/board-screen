@@ -55,6 +55,9 @@ import {
   REVIEW_DUE,
   REVIEWS_OLD,
   ROUND,
+  START,
+  START_AT,
+  START_WHY,
   STATUS,
   STATUSES,
   STUCK,
@@ -106,6 +109,7 @@ export type Issue = {
   pr: IssuePr | null // its pull request, with pull requests on
   prAsk: { number: number; linear: string | null; at: string } | null // asks him whether it's Done: the PR whose merge left none that close it open, while it wasn't its PR's (labels pr.ask, pr.ask.at, linear: DEV-12726)
   approved: string | null // when Jacob approved it, while that stands (labels approved, approved.at; src/approval.ts)
+  startFailed: { why: string; at: string } | null // its agent didn't start, and why (labels start=failed, start.why, start.at; DEV-18131): only while assigned, in Todo or In Progress
   stuck: Stuck | null // its agent stopped making progress, and why (labels stuck, stuck.at, stuck.msg; src/stuck.ts)
   turnAt: string | null // when its agent's open turn started (label turn.at)
   linearAsk: { kind: LinearAsk; at: string } | null // a question about a change in Linear, and since when (labels linear.ask, linear.ask.at; DEV-13125)
@@ -214,6 +218,7 @@ export function toIssue(m: MessageView, teams: Team[]): Issue | null {
     pr: prOf(l),
     prAsk: Number.parseInt(l[PR_ASK] ?? "", 10) > 0 ? { number: Number.parseInt(l[PR_ASK]!, 10), linear: l[LINEAR] ?? null, at: l[PR_ASK_AT] ?? m.createdAt } : null,
     approved: l[APPROVED] ? (l[APPROVED_AT] ?? m.createdAt) : null,
+    startFailed: l[START] === "failed" && l[AGENT] && (status === "todo" || status === "progress") ? { why: l[START_WHY] ?? "its thread may say why", at: l[START_AT] ?? m.createdAt } : null,
     stuck: asKind(l[STUCK] ?? null) ? { kind: asKind(l[STUCK]!)!, at: l[STUCK_AT] ?? m.createdAt, msg: l[STUCK_MSG] ?? null } : null,
     turnAt: l[TURN] ?? null,
     linearAsk: (LINEAR_ASKS as readonly string[]).includes(l[LINEAR_ASK] ?? "") ? { kind: l[LINEAR_ASK] as LinearAsk, at: l[LINEAR_ASK_AT] ?? m.createdAt } : null,
@@ -301,6 +306,7 @@ export type NeedsYou = {
     | "question"
     | "reply"
     | "review"
+    | "start"
     | "stuck"
   since: string
   msg?: string
@@ -344,8 +350,11 @@ export const LINEAR_ASK_WHAT: Record<LinearAsk, string> = { canceled: "canceled 
  *  without merging, is his, DEV-12691).
  *  Of a Done issue, only its resurrected agent's answer until he has seen it, and a clear-up that
  *  was refused until it goes (src/leftover.ts); of a canceled one, only that clear-up (DEV-10407).
- *  Oldest first. `blocked` is live (from Rex), never on the board. */
-export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; since: string }> = new Map()): NeedsYou[] {
+ *  An agent that didn't start (DEV-18131) is his too, with the reason.
+ *  Oldest first. `blocked` and `dead` are live (from Rex), never on the board: `dead` is the agents whose
+ *  pane is gone with no turn open, and since when. The runner's own mark (stuck=gone) comes 2 minutes
+ *  later, and until then Home said "nothing needs you" over a card that said it had stopped. */
+export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; since: string }> = new Map(), dead: Map<string, string> = new Map()): NeedsYou[] {
   const out: NeedsYou[] = []
   for (const i of issues) {
     const q = blocked.get(i.id)
@@ -361,6 +370,7 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
     // Parked (DEV-17906): approved, its PR opened when he says; the card's age is the only reminder.
     // Its agent's answer to something he wrote still comes to him.
     else if (i.parked && !i.waitingYou) continue
+    else if (i.startFailed) out.push({ issue: i, kind: "start", since: i.startFailed.at, msg: i.startFailed.why })
     else if (i.stuck) out.push({ issue: i, kind: "stuck", since: i.stuck.at })
     // Its pull request has it: his while it's a draft or closed unmerged (DEV-12691), else the team's.
     else if (i.status === "review" && i.review === "pr") {
@@ -373,6 +383,8 @@ export function needsYou(issues: Issue[], blocked: Map<string, { msg: string; si
     else if (i.status === "review" && i.review === "handoff") continue // lands once its agent's turn ends
     else if (i.waitingYou) out.push({ issue: i, kind: i.status === "review" && !i.parked ? "review" : "reply", since: i.waitingSince ?? i.createdAt })
     else if (i.status === "review" && i.review !== "agent") out.push({ issue: i, kind: "review", since: i.createdAt })
+    // Drawn as the runner's mark will be, so the row doesn't change when that comes.
+    else if (i.status === "progress" && dead.has(i.id)) out.push({ issue: { ...i, stuck: { kind: "gone", at: dead.get(i.id)!, msg: null } }, kind: "stuck", since: dead.get(i.id)! })
   }
   return out.sort((a, b) => a.since.localeCompare(b.since))
 }
@@ -402,6 +414,8 @@ export function staleUpdate(updateAt: string | null, doneAts: (string | null)[],
 type ProjectRowsOptions = {
   /** The issues whose agent waits at a question in its tab (live, from Rex). None unless it says. */
   blocked?: Map<string, { msg: string; since: string }>
+  /** The issues whose agent's pane is gone, since when (live, from Rex). None unless it says. */
+  dead?: Map<string, string>
   /** Every issue on the board. */
   issues: Issue[]
   /** The milestones, for each project's current one. None unless it says. */
@@ -421,7 +435,7 @@ type ProjectRowsOptions = {
  *  no project of its own being its parent's (DEV-10063), so a sub-issue that waits for Jacob or has
  *  an agent at work shows on its project's row. Each has its current milestone (DEV-13974), when
  *  it has one. Projects with nothing open drop out. */
-export function projectRows({ blocked = new Map(), issues, milestones = [], now = Date.now(), projects, todos = [], working }: ProjectRowsOptions): ProjectRow[] {
+export function projectRows({ blocked = new Map(), dead = new Map(), issues, milestones = [], now = Date.now(), projects, todos = [], working }: ProjectRowsOptions): ProjectRow[] {
   const byId = new Map(issues.map((i) => [i.id, i]))
   const kids = subIssues(issues)
   const isKid = new Set([...kids.values()].flat().map((k) => k.id))
@@ -433,7 +447,7 @@ export function projectRows({ blocked = new Map(), issues, milestones = [], now 
         project,
         done: mine.filter((i) => countsAs(i, kids) === "done").length,
         total: mine.length,
-        youCount: needsYou(all, blocked).length,
+        youCount: needsYou(all, blocked, dead).length,
         working: all.filter((i) => working.has(i.id)).length,
         stale: staleUpdate(project.updateAt, all.map((i) => i.doneAt), now),
         milestone: currentMilestone(milestoneRows(project.slug, milestones, issues, todos)),

@@ -5,6 +5,12 @@ and the laptop moves to one only when he moves it ([docs/work.md](docs/work.md#t
 
 ## Unreleased
 
+**A failed start is tried again, then says why.** An agent that doesn't start is tried once more by
+itself. When that fails too, its card, its thread and a row in Needs you say why, in words (`✕ no
+start: npm error …`, the last line of the setup's log). `A` on it, or a move to Todo,
+starts it again. An agent whose process has exited is in Needs you as soon as its card says it
+stopped: for up to two minutes Home said "nothing needs you · 1 agent at work".
+
 **Sub-issues nested or flat.** `zi` on a board shows sub-issues flat: each one a card in the column
 its own status puts it in, naming its parent (`↳ lead & keeper`), the parent one card that sums them
 up (`3/7 · 1 in review · 1 stuck`). Selecting any card of a tree marks the whole tree in every column

@@ -128,6 +128,8 @@ export function Thread(p: {
       ? { s: `${SPIN[p.frame % SPIN.length]} ${reviewer} reviewing (review ${number}) · ${ago(new Date(reviewing.since).toISOString())}`, c: t.working }
       : live?.state === "working"
       ? { s: `${SPIN[p.frame % SPIN.length]} ${issue.agent} working · ${ago(new Date(live.since).toISOString())}`, c: t.working }
+      : issue.startFailed
+        ? { s: `✕ ${issue.agent} didn't start: ${issue.startFailed.why} · A tries again`, c: t.bad, long: true } // DEV-18131
       : p.reviewWait && issue.status === "review"
         ? { s: `◌ ${p.reviewWait}`, c: t.dim }
       : issue.status === "review" && issue.review === "pr"

@@ -76,8 +76,13 @@ Backlog is for discussing and refining: nothing in it starts or moves by itself.
   agents wait in the same line. Opening a tab first trusts its folder in `~/.claude.json` (the
   dotfiles' `agent-trust`), which has no lock: opened together, all but one could lose that and sit
   at Claude Code's "trust this folder". Worktrees are still made and set up side by side.
-- **A start that fails** (its worktree's setup, a missing profile) is marked `start=failed` and not
-  tried again by itself: `A` or moving it to Todo again clears that.
+- **A start that fails** (its worktree's setup, Rex) is tried once more at once (DEV-18131). When that
+  fails too it is marked `start=failed`, with why in words (`start.why`: the last line of the setup's
+  log, else the error), and it's a Needs-you row (`✕ no start: npm error …`), its card's mark
+  and its thread's state line. `A` or moving it to Todo clears that and starts it. Only the second
+  failure is noted in the thread. Some failures aren't tried again by themselves: a profile or a repo
+  the config hasn't, a write the board refused (it has its own tries), and Rex giving no answer, since its tab may have opened and a second agent would
+  work in the same worktree. Nor is one whose issue Jacob moved or re-assigned meanwhile.
 - **The brief carries what its blockers did**, since the code changed after the issue was written:
   each completed blocker's final summary (its hand-off, else its agent's last reply) and its
   commits (what its landing put on main, else what its branch has that main hasn't).
@@ -340,6 +345,10 @@ keeps the reason on the issue (`stuck`, `stuck.at`), so it survives restarts:
 | `blocked` | it has waited at a prompt in its tab (Rex's blocked state) for over 5 min | `waits in its tab: trust this folder` · `⚠ trust this folder` |
 | `stopped` | In Progress, its turn ended over 30 min ago without `issue ready` and without asking anything | `stopped without handing off` · `⚠ no hand-off` |
 | `gone` | In Progress and its tab has been gone for over 2 min | `tab gone · write to resurrect · A re-assign` · `✕ tab gone` |
+
+The screen doesn't wait for the runner's `gone` (DEV-18131): once an In Progress issue's pane is gone
+with no turn open, which is when its card says `✕ stopped`, Home has the same row, and it isn't
+counted as an agent at work. Before, Home said "nothing needs you" for up to those 2 minutes.
 
 Each is a Needs-you row on Home (`enter` opens the thread), and the reason is the card's mark. It
 clears when the agent moves on: its turn ends, Jacob writes to it (a new turn), it's answered in

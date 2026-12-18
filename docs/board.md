@@ -9,7 +9,7 @@ goes beside what it's closest to, never at the end by default.
 
 A label's value is at most 256 characters on one line: the board refuses a longer one, or one with a
 line break or other control character. Text the runner takes from elsewhere is made to fit
-(`labelText` in `src/labels.ts`): `stuck.msg`, `why` on a failed landing and `leftover` are one line,
+(`labelText` in `src/labels.ts`): `start.why`, `stuck.msg`, `why` on a failed landing and `leftover` are one line,
 cut with `…` (the last two at 200). `resume` can't be cut, so a command too long for it loses its
 model and effort flags, and one too long even then isn't kept: the issue's thread says it can only
 be re-assigned (DEV-11367).
@@ -101,7 +101,7 @@ A name the config hasn't, or whose folder is gone, isn't sent to `cwd`: its star
 
 ### Its assignee
 
-Label `agent=<profile>` (`A`); its agent once started, `rex.block=<pane>`; `start=failed` when its last start failed.
+Label `agent=<profile>` (`A`); its agent once started, `rex.block=<pane>`; `start=failed` when its last start failed, twice, with `start.at` (since when) and `start.why` (why, in words, one line): gone once it's assigned again, moved to Todo, started or resurrected ([Starting work](agents.md#starting-work)).
 
 ### Its agent's conversation
 

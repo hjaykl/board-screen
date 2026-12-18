@@ -61,6 +61,7 @@ its start only on a day a morning brief ran.
 Only what needs Jacob (`needsYou` in `src/model.ts`, DEV-14988):
 
 - an agent stopped at a question in its tab, or stuck ([Stuck agents](agents.md#stuck-agents));
+- an agent that didn't start, twice, with why ([Starting work](agents.md#starting-work), DEV-18131);
 - an agent's turn that ended with his move (`waiting=you`): a reply to him, a question, a failed
   delivery, a landing that can't go on without him;
 - a review that is his (In Review, with no reviewer agent, pull request or landing on it);

@@ -186,6 +186,8 @@ function oneMark(i: Issue, live: Live | null, frame: number, reviewing: Live | n
   if (live?.state === "blocked") return { s: `⚠ ${live.msg ?? "asks"}`, short: "⚠ prompt", c: t.you, live: true }
   if (reviewing?.state === "blocked") return { s: `⚠ reviewer: ${reviewing.msg ?? "asks"}`, short: "⚠ reviewer", c: t.you, live: true }
   if (i.merging) return { s: `${spin} merging`, short: `${spin} merge`, c: t.working, live: true }
+  // Its agent didn't start, and why (DEV-18131).
+  if (i.startFailed) return { s: `✕ ${i.startFailed.why}`, short: "✕ no start", c: t.bad, live: true }
   // Stuck (the runner's judgement, src/stuck.ts): the reason is its mark.
   if (i.stuck && i.status !== "done" && i.status !== "canceled") return { ...stuckMark(i.stuck, { turnAt: i.turnAt }), c: i.stuck.kind === "gone" ? t.bad : t.you, live: true }
   if (i.status === "done" && i.leftover && !i.turnAt && !i.waitingYou) return { s: "⚠ not cleared up", short: "⚠ cleanup", c: t.you, live: true }

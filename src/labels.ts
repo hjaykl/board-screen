@@ -243,8 +243,10 @@ export const REVIEW_SKIP = "review.skip" as const
 export const REX_BLOCK = "rex.block" as const
 /** The board ID of the last of Jacob's replies its agent was sent. */
 export const SENT_UPTO = "sent.upto" as const
-/** `failed` when its last start failed. */
+/** `failed` when its last start failed, twice (DEV-18131); since when, and why in words. */
 export const START = "start" as const
+export const START_AT = "start.at" as const
+export const START_WHY = "start.why" as const
 /** Its column (STATUSES). A canceled task is canceled, a completed one done, whatever this says. */
 export const STATUS = "status" as const
 /** Its agent is stuck (STUCK_KINDS), since when, and the question waiting in its tab (src/stuck.ts). */
@@ -663,6 +665,12 @@ export const REVIEW_LABELS = [
   REVIEW_HEAD,
   REVIEW_ROUND,
   REVIEWER,
+] as const
+/** What says its agent didn't start. */
+export const START_LABELS = [
+  START,
+  START_AT,
+  START_WHY,
 ] as const
 /** What says its agent is stuck. */
 export const STUCK_LABELS = [

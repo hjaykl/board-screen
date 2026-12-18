@@ -49,6 +49,7 @@ import {
   REX_BLOCK,
   SEEN,
   SENT_UPTO,
+  START_LABELS,
   STATUS,
   TURN,
   UNDELIVERED_LABELS,
@@ -172,6 +173,7 @@ async function resurrectAgent(c: Ctx, issue: Issue, repo: string) {
   const unset = [
     ...(done ? [LEFTOVER, LEFTOVER_AT] : []),
     ...(text ? [] : [TURN]),
+    ...START_LABELS, // a new agent that didn't start no longer matters: the old one is back
     ...UNDELIVERED_LABELS, // a failed delivery is old news: the agent's told afresh
     ...(text ? WAITING_LABELS : []),
   ]

@@ -216,7 +216,7 @@ test("a message, a move or R takes back an approval that stands through a fix", 
   expect(refused.did()).toEqual([])
   const moved = talking(fixing)
   await moved.actions.move(moved.issue, "todo", "/nowhere")
-  expect(moved.did()).toEqual([`label: {"status":"todo"} -start,${gone}`])
+  expect(moved.did()).toEqual([`label: {"status":"todo"} -start,start.at,start.why,${gone}`])
   const asked = talking(fixing)
   expect(await asked.actions.review(asked.issue, repoWith("issue-15"))).toBe(true)
   expect(asked.did()).toEqual([`label: {} -${gone}`])
@@ -235,7 +235,7 @@ test("a message or a move takes back what a failed rebase kept for a lighter rev
   expect(said.did()).toEqual(["reply: also rename it", `label: {} -${gone}`])
   const moved = talking(rebasing)
   await moved.actions.move(moved.issue, "todo", "/nowhere")
-  expect(moved.did()).toEqual([`label: {"status":"todo"} -start,${gone}`])
+  expect(moved.did()).toEqual([`label: {"status":"todo"} -start,start.at,start.why,${gone}`])
 })
 
 // DEV-10450: approving with nothing to land, against the reviewer's verdict, asks before Done.

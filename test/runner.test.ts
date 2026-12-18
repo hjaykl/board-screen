@@ -679,7 +679,7 @@ function slowRex(failFirst = false) {
     seen.most = Math.max(seen.most, ++opening)
     await Bun.sleep(5)
     opening--
-    if (failFirst && !seen.failed.length) {
+    if (failFirst && (!seen.failed.length || seen.failed[0] === o.label)) { // both its tries (DEV-18131)
       seen.failed.push(o.label)
       throw new Error("rex: timeout")
     }
@@ -735,9 +735,10 @@ test("a tab that fails to open is that issue's failure only: the ones queued beh
   await r.tick()
   await r.started()
   const [key] = rex.seen.failed as [string]
+  expect(rex.seen.failed).toEqual([key, key])
   const id = key.replace("DEV-", "")
   expect(rex.seen.opened.toSorted()).toEqual(["DEV-1", "DEV-2", "DEV-3", "DEV-4"].filter((k) => k !== key))
-  expect(store.labels(id)).toEqual({ status: "todo", agent: "claude", project: `p${id}`, start: "failed" })
+  expect(store.labels(id)).toEqual({ status: "todo", agent: "claude", project: `p${id}`, start: "failed", "start.at": expect.any(String), "start.why": "rex: timeout" })
   expect(r.lastError).toBe(`couldn't start claude on ${key}: rex: timeout`)
 })
 

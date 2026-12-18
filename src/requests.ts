@@ -21,8 +21,8 @@
 // Others keep their own files there: the runner's checkouts (src/checkout.ts: runner/a, runner/b,
 // runner-checkout), a resurrected agent's first message (prompts/), a worktree's setup log
 // (worktrees/<repo>/<branch>.log), start.log, the message field's history.json (src/field.ts), the
-// machine's test slots (test-slots/, src/slots.ts), and the board views shown flat (views.json,
-// src/ui/view-prefs.ts).
+// machine's test slots (test-slots/, src/slots.ts), and the board views shown flat
+// and the view the screen was last on (views.json, src/ui/view-prefs.ts).
 // docs/architecture.md has the whole folder.
 //
 // Starting, stopping and restarting the runner is src/start.ts.

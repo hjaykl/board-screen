@@ -29,7 +29,8 @@ const doneOrder = (a: Issue, b: Issue) => (a.parked ? 0 : 1) - (b.parked ? 0 : 1
  *  them (zo/zc/za, zR all, zM none). Folded by default, so a parent is one card. `oneList`: one list
  *  rather than columns (the backlog, or a narrow screen), which j/k walk through whole. `flat`
  *  (DEV-17928): every sub-issue a card in its own column, with no folds; the selected card's tree
- *  (`tree`) is what stands out. */
+ *  (`tree`) is what stands out. `start` is the card selected when the last screen closed (DEV-18135),
+ *  with the folds above it open so it's on the board. */
 export function useBoard(p: {
   byId: Map<string, Issue>
   filter: Filter
@@ -38,6 +39,7 @@ export function useBoard(p: {
   kids: Map<string, Issue[]>
   oneList: boolean
   setNote: (n: Note) => void
+  start?: string | null
   tab: Tab
 }) {
   const {
@@ -49,8 +51,15 @@ export function useBoard(p: {
     oneList,
     tab,
   } = p
-  const [sel, setSel] = useState<string | null>(null)
-  const [open, setOpen] = useState<Set<string>>(() => new Set())
+  // The issues above one, up to its top parent.
+  const above = (id: string | null) => {
+    const i = id ? byId.get(id) : null
+    const up: string[] = []
+    if (i) ancestorIs(i, byId, (x) => (up.push(x.id), false))
+    return up
+  }
+  const [sel, setSel] = useState<string | null>(p.start ?? null)
+  const [open, setOpen] = useState<Set<string>>(() => new Set(above(p.start ?? null)))
 
   const parentOf = (i: Issue) => (i.parent ? (byId.get(i.parent) ?? null) : null)
   const passing = (i: Issue) => passes(i, filter, parentOf(i), byId)
@@ -162,13 +171,7 @@ export function useBoard(p: {
     /** Opens a parent's fold (its new sub-issue shows under it). */
     unfold: (id: string) => setOpen((s) => new Set(s).add(id)),
     /** Opens every fold above an issue, so a sub-issue selected while flat stays selected nested. */
-    reveal: (id: string) => {
-      const i = byId.get(id)
-      if (!i) return
-      const up: string[] = []
-      ancestorIs(i, byId, (x) => (up.push(x.id), false))
-      setOpen((s) => new Set([...s, ...up]))
-    },
+    reveal: (id: string) => setOpen((s) => new Set([...s, ...above(id)])),
     tree,
     move,
     fold,

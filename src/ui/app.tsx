@@ -168,7 +168,10 @@ import { Thread } from "./thread"
 import { useBlockers } from "./use-blockers"
 import { useBoard } from "./use-board"
 import { useSubIssues } from "./use-sub-issues"
-import { ViewPrefs } from "./view-prefs"
+import {
+  openingViews,
+  ViewPrefs,
+} from "./view-prefs"
 import { useFilter } from "./use-filter"
 import { useHomeSelection } from "./use-home"
 import { useSpend } from "./use-spend"
@@ -211,8 +214,8 @@ const SPLIT_ROWS = BOARD_ROWS + 1 + THREAD_ROWS
  *  if it took it. `editor` gives back text written in $EDITOR (ctrl+g, the lead's e), from what it starts
  *  with; tests pass their own. `linear` reads Linear for I (DEV-13114); without it, I says Linear can't be read.
  *  `github` and `origin` read the PRs tab's pull requests (DEV-12729): gh, and the GitHub repo of a
- *  folder's origin (tests pass fakes). `views` keeps which board views show sub-issues flat (DEV-17928;
- *  tests pass one in memory). */
+ *  folder's origin (tests pass fakes). `views` keeps which board views show sub-issues flat (DEV-17928)
+ *  and the view to open on next time (DEV-18135); without it, they last only as long as the screen. */
 export function App({
   actions,
   clipboard,
@@ -245,7 +248,10 @@ export function App({
   const renderer = useRenderer()
   const { width, height } = useTerminalDimensions()
 
-  const [stack, setStack] = useState<View[]>([{ kind: "home" }])
+  // Each opening is a new process: it opens on the view the last one closed on (DEV-18135).
+  const prefs = useMemo(() => views ?? new ViewPrefs(null), [views])
+  const [last] = useState(prefs.last)
+  const [stack, setStack] = useState<View[]>(() => openingViews(last, store.issues(), store.projects()))
   const view = stack[stack.length - 1]!
   const [mode, setMode] = useState<Mode>("normal")
   const [split, setSplit] = useState(false)
@@ -316,6 +322,7 @@ export function App({
     milestones,
     projects,
     setStack,
+    start: last?.filter,
   })
   const filter = filt.filter
   // The PRs tab is there while a project in view has pull requests on (DEV-12729): the board's own
@@ -327,7 +334,6 @@ export function App({
   const narrow = width < 80
   const oneList = narrow || tab === "backlog"
   // Nested or flat (DEV-17928), kept per board view: its project and the repo it is narrowed to.
-  const prefs = useMemo(() => views ?? new ViewPrefs(), [views])
   const subs = useSubIssues(prefs, viewKey(boardProject, filter.repo))
   const board = useBoard({
     byId,
@@ -337,6 +343,7 @@ export function App({
     kids,
     oneList,
     setNote,
+    start: last?.card,
     tab,
   })
   const { columns, flat, selected } = board
@@ -416,7 +423,11 @@ export function App({
   const atWaited = atSugs + needSugs.length
   const atNext = atWaited + waited.length
   const atTodos = atNext + next.nextIds.length
-  const home = useHomeSelection([...needs.map((n) => n.issue.id), ...needSugs.map((x) => `sug:${x.s.id}`), ...waited.map((x) => `todo:${x.todo.id}`), ...next.nextIds, ...shownTodos.map((x) => `todo:${x.id}`), ...rows.map((r) => r.project.id)])
+  const home = useHomeSelection([...needs.map((n) => n.issue.id), ...needSugs.map((x) => `sug:${x.s.id}`), ...waited.map((x) => `todo:${x.todo.id}`), ...next.nextIds, ...shownTodos.map((x) => `todo:${x.id}`), ...rows.map((r) => r.project.id)], last?.home)
+  useEffect(() => {
+    const { project: _, ...row } = filter // the board view's own
+    prefs.keep({ card: place ? (selected?.id ?? null) : null, filter: row, home: home.id, stack })
+  })
   const spend = useSpend({ store, config }) // what agents spent: a Done issue's, the month's (DEV-16807)
   const inRange = (from: number, n: number) => home.row >= from && home.row < from + n
   // The to-do on Home's selected row, if it is one's.

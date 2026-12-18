@@ -8,9 +8,10 @@ import {
 /** The selected row of Home, `ids` its rows in order: its Needs-you rows, Next's, its to-dos, then
  *  its projects, each by a name of its own (a to-do's row and its waiting issue's are two). The selection
  *  stays on its issue, to-do or project when a row above it comes or goes, so `a` never approves a
- *  neighbour that slid under it (DEV-1249); when its own row goes, the next takes its place. */
-export function useHomeSelection(ids: string[]) {
-  const [sel, setSel] = useState<{ id: string | null; at: number }>({ id: null, at: 0 }) // what it is, and where it was
+ *  neighbour that slid under it (DEV-1249); when its own row goes, the next takes its place. `start`
+ *  is the row it was on when the last screen closed (DEV-18135): gone since, it's the top row. */
+export function useHomeSelection(ids: string[], start: string | null = null) {
+  const [sel, setSel] = useState<{ id: string | null; at: number }>(() => (start !== null && ids.includes(start) ? { id: start, at: ids.indexOf(start) } : { id: null, at: 0 })) // what it is, and where it was
   const clamp = (at: number) => Math.max(0, Math.min(ids.length - 1, at))
   const rowOf = (s: typeof sel) => {
     const at = s.id === null ? -1 : ids.indexOf(s.id)
@@ -32,5 +33,5 @@ export function useHomeSelection(ids: string[]) {
    *  suggestion accepted or dropped, DEV-1095) the row that comes into its place has it, not the one
    *  under where the selection was. */
   const select = (id: string) => setSel({ id, at: Math.max(0, ids.indexOf(id)) })
-  return { row, rows: ids.length, moveTo, select }
+  return { id: sel.id, row, rows: ids.length, moveTo, select }
 }

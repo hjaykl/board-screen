@@ -2,6 +2,18 @@
 
 The keys are in [keys.md](keys.md). This is what the views do beyond them.
 
+## Reopening
+
+Each `cmd+j` starts a new screen, and it opens on the view the last one closed on (DEV-18135): that
+board, tab, thread or the lead's view, with the same card and Home row selected, the same filter row
+and search, and `esc` going back through the same views. It opens at Home the first time, or when that
+view's issue or project is no longer on the board. A card that has gone leaves the first one selected,
+and a filter value that has gone shows all. The split, open folds (but those above the selected card),
+the PRs tab's selected row and unsent text aren't kept.
+
+It is saved as he moves, not on closing, since closing the popup just ends the process: `views.json`
+in the state folder (`src/ui/view-prefs.ts`). With two screens open, the one he moved in last counts.
+
 ## Home
 
 Home is one list: Needs you (the runner's own trouble first), Next ([Next](#next)), your other

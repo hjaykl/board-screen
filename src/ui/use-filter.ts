@@ -22,7 +22,8 @@ import type { View } from "./view"
  *  or of any with none set: a milestone of another project than the one set shows as all, since it
  *  would hide every issue; so does a parent (DEV-17928) of another project, or one gone from the
  *  board. While f is open, `field` is the field it changes and `at` the highlighted
- *  value (0 = all). */
+ *  value (0 = all). `start` is the row as the last screen closed on it (DEV-18135): a value that is
+ *  no longer one of its field's shows all. */
 export function useFilter(p: {
   boardProject: string | null
   config: Config
@@ -30,9 +31,8 @@ export function useFilter(p: {
   milestones?: Milestone[]
   projects: Project[]
   setStack: (f: (s: View[]) => View[]) => void
+  start?: Omit<Filter, "project">
 }) {
-  const [filt, setFilt] = useState<Omit<Filter, "project">>({ team: null, milestone: null, parent: null, repo: null, state: null, query: "" })
-  const [filtering, setFiltering] = useState<{ field: number; at: number }>({ field: 0, at: 0 })
   const repoNames = Object.keys(p.config.repos)
   const values = (f: FilterField) => [
     { value: null as string | null, name: "all" },
@@ -46,6 +46,11 @@ export function useFilter(p: {
       teams: p.config.teams,
     }),
   ]
+  const [filt, setFilt] = useState<Omit<Filter, "project">>(() => {
+    const was = (f: Exclude<FilterField, "project">) => (values(f).some((v) => v.value === p.start?.[f]) ? (p.start?.[f] ?? null) : null)
+    return { team: was("team"), milestone: was("milestone"), parent: was("parent"), repo: was("repo"), state: was("state"), query: p.start?.query ?? "" }
+  })
+  const [filtering, setFiltering] = useState<{ field: number; at: number }>({ field: 0, at: 0 })
   // A milestone counts only while it is of the project set (or none is): `none` (no milestone) always.
   const milestone = filt.milestone && (!p.boardProject || filt.milestone === NO_MILESTONE || filt.milestone.startsWith(`${p.boardProject}/`)) ? filt.milestone : null
   const followed = filt.parent ? p.issues.find((i) => i.id === filt.parent) : undefined

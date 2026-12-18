@@ -21,6 +21,10 @@ a conflict goes to the agent first. `pr.open=auto`, the default, opens it at onc
 cards now say where their work went: `◇ merged #14`, or `● main (not pushed)` in a project that
 doesn't push. The filter has a `state` field whose `parked` lists every parked issue.
 
+**The screen reopens where you left it.** `cmd+j` opens on the view the screen closed on (the
+project's board, the thread, the lead's view), with the same issue selected and the same filter and
+search. Home only the first time, or when that view no longer exists.
+
 **Updating:** nothing; add `"pr.open": "manual"` to a repo's `settings`, or `pr.open=manual` to a
 project's root, to use it.
 

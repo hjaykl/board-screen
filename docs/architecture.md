@@ -508,7 +508,7 @@ runner/setup-<a|b>.log    that checkout's setup
 start.log                 what `issue runner start --wait` said, started by Rex's config or a closed tab
 test-slots/               the machine's test slots: held-*.json and wait-*.json, by every checkout's bin/test-slot and the landing, and landing-*.json, a landing's tests saying when they took theirs (src/slots.ts)
 usage.json                what agents' transcripts used, by file, and how far each was read: a cache, read again from the transcripts when gone (src/usage.ts)
-views.json                the board views Jacob set to show sub-issues flat, the screen's own ($BOARD_SCREEN_VIEWS moves it elsewhere; src/ui/view-prefs.ts)
+views.json                the board views Jacob set to show sub-issues flat, and the view the screen was last on, where the next one opens; the screen's own ($BOARD_SCREEN_VIEWS moves it elsewhere; src/ui/view-prefs.ts)
 worktrees/<repo>/<branch>.log   a worktree's setup output (.unfinished beside it while it runs)
 ```
 

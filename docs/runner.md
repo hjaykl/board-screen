@@ -49,6 +49,25 @@ settings' `me`. `$BOARD_URL` doesn't move either: `bin/board-screen` sets it fro
 address and the caller's secret always come from the same place. `$BOARD_TOKEN` is never passed: a
 secret doesn't go on a command line.
 
+**A board it can't reach** (DEV-18137, `src/outage.ts`, `src/runner/outage.ts`) is waited for, for ever:
+nobody listening, no answer in time, or a proxy's 5xx in its place. Not a crash, so its supervisor
+never gives up on it.
+
+- *Down when it starts:* it keeps its lock, tab and heartbeat, tries the board again after 2 s, 5 s,
+  10 s, 30 s, then every minute, and does nothing else until it has read it. After 30 s the top line
+  says `runner failing: board unreachable since Thu 14:02, still trying`. A board that answers and
+  refuses on the first try (a bad secret, the wrong address) still ends it, and so does any failure of
+  a version on trial, whose old runner carries on.
+- *Down while it runs:* its live feed reconnects by itself. Requests (a hand-off, an approval) stay in
+  the queue until it has, since one tried meanwhile would fail and be gone, and it doesn't move to a
+  new version.
+- *Said:* an outage of more than 3 minutes is on the screen's bottom line while it lasts, and once it's
+  over there and as a note in the day's log (when the config has one): from when to when, and how long.
+  When it began is in the heartbeat (`boardDown`), so a runner restarted meanwhile still knows. An
+  outage the machine slept through counts from its waking.
+
+On a machine that keeps its own board, a server that can't start is still exit 3 (below), not waited for.
+
 **Restarted after a crash.** The tab runs the runner under a small supervisor (`src/supervise.ts`),
 which starts it again when it exits with an error: after 2 s, then 10 s, then 60 s (the wait grows
 along a run of crashes each within 5 minutes of the last, so one that crashes every few minutes waits

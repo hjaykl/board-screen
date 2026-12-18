@@ -36,6 +36,11 @@ its agent gets a short message to rebase and carry on, once, however its last tu
 said it was waiting in answer to you was never told. If something is typed in the agent's input box, the
 message waits for that to clear, and after 5 minutes the issue's row in Needs you says so.
 
+**The runner rides out a board outage.** When the board can't be reached, the runner keeps trying, up
+to a minute apart, for ever, and carries on by itself when it answers; it used to crash three times and
+stay down until `gr`. Hand-offs and approvals asked for meanwhile wait instead of failing. An outage of
+more than 3 minutes is on the screen while it lasts, and once it's over there and in the day's log.
+
 **Updating:** nothing; add `"pr.open": "manual"` to a repo's `settings`, or `pr.open=manual` to a
 project's root, to use it.
 

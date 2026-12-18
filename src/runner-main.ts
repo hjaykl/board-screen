@@ -7,6 +7,8 @@
 // replacement itself, so it is up whenever Rex is; `issue runner restart` (gr on the screen) restarts
 // it. When main moves and the change touches it, it moves itself to the new code (src/update.ts).
 //
+// When the board can't be reached as it starts, it waits for it, for ever (DEV-18137, src/runner/outage.ts).
+//
 // BOARD_RUNNER_TAKEOVER=<pid>: it's a new version, started by the old runner <pid> to take over from
 // it, which waits to see it run cleanly (src/update.ts); it takes the lock over from that one.
 import { loadConfig } from "./config"
@@ -20,6 +22,7 @@ import {
   ensureRunner,
   holdLock,
 } from "./start"
+import { unreachable } from "./outage"
 import { Runner } from "./runner"
 import { Store } from "./store"
 import {
@@ -39,10 +42,16 @@ if (!holdLock(undefined, undefined, takeover || undefined)) {
 
 const config = loadConfig()
 const store = new Store(config.teams, config)
+// A board that can't be reached is waited for (DEV-18137), by the runner's looks below. Not on trial: the
+// old runner is still there, and takes the lock back when this one ends.
+let away: Error | null = null
 try {
   await store.load()
 } catch (err) {
-  console.error(`board-runner: couldn't read the board at ${process.env.BOARD_URL}: ${(err as Error).message}`)
+  away = err as Error
+}
+if (away && (takeover || !unreachable(away))) {
+  console.error(`board-runner: couldn't read the board at ${process.env.BOARD_URL}: ${away.message}`)
   process.exit(1)
 }
 const dir = stateDir()
@@ -51,6 +60,8 @@ console.log(`board-runner: running (process ${process.pid}, state in ${dir}, cod
 // Its own pane: when that closes, it stops (DEV-449) and starts a new one (below).
 const pane = process.env.REX_BLOCK || null
 const runner = new Runner(store, config, undefined, undefined, { pane, ownsLock: () => runnerPid(dir) === process.pid })
+
+if (away) runner.awaitBoard(away, () => store.load())
 
 // Moving to new code after a merge: only from its own checkout, never one started by hand elsewhere.
 const update = ownCheckout(dir, code) ? new SelfUpdate(runner, { code, dir, block: pane, log: (l) => console.log(`${new Date().toISOString()} ${l}`) }) : null

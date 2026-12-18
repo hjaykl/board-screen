@@ -222,6 +222,13 @@ the runner's `done` entries from an issue done or handed off, and an agent's own
 `log`, Jacob's command for it, which posts to the board as him;
 `n` in the screen.
 
+### Outages
+
+- `src/outage.ts`
+- `src/runner/outage.ts`
+
+A board that can't be reached (DEV-18137): what counts as one, how long between tries and the words (pure); the runner waits for it, keeps its queue, and says a long one ([runner.md](runner.md)).
+
 ### Queue
 
 - `src/requests.ts`
@@ -413,6 +420,7 @@ Once a second (`Runner.tick`), in this order, each step reading the board and th
 step is a function of `src/runner/<module>`, named here):
 
 1. `noticeWaking` (`waking.ts`), before the agents are listed: a gap of more than 2 minutes since the last look was a sleep, and the stuck clocks count from no earlier than the waking (DEV-16805).
+1. `followBoard` (`outage.ts`), before the agents are listed too: while the board couldn't be read at the start, try it again and stop there; say an outage of more than 3 minutes, and its end ([runner.md](runner.md), DEV-18137).
 1. `keepResume` (`turns.ts`): copy each agent's resume record onto its issue, since Rex forgets it when the pane closes.
 1. `turns` (`turns.ts`): start and end turns; post the replies of ended ones.
 1. `stuck` (`stuck.ts`): judge agents stuck, and clear the mark when they move on; `keepAwake` (`awake.ts`): with the config's `keepAwake`, hold `caffeinate -i` while agents or reviewers are at work ([work.md](work.md)); `unstick` (`landing.ts`): free a landing (or a pull request's opening) a restart cut off.
@@ -423,7 +431,7 @@ step is a function of `src/runner/<module>`, named here):
 1. `followLead` (`lead.ts`): post the lead's answer once its turn has ended, and close its tab (DEV-135); then `leadsMorning`: begin the morning (`morning.at`) at its first look, and once the keepers are done or 20 minutes have passed, start the lead's morning brief or mark it skipped (`lead-morning.ts`, DEV-145); then `answerLead`: start a run for what Jacob wrote in its thread that has no answer, when none is at it (`lead-asked.ts`, DEV-149).
 1. `keepSuggestions` (`suggestions.ts`): end as accepted each open suggestion whose every part is made, withdraw each with a part refused and nothing left that may be done, and finish the task of one ended whose task is still open ([Suggestions](agents.md#suggestions)); then `countSuggestions` (`counted.ts`): file what the counted rules find that no open suggestion makes and Jacob hasn't dropped, git asked only about a done parent's branch ([The runner's own](agents.md#the-runners-own-counted-rules)).
 1. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
-1. the queue: each request in order (`Runner.handle`), deleted once handled.
+1. the queue: each request in order (`Runner.handle`), deleted once handled; left alone while the board can't be reached.
 1. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
 1. `exportLog` (`log-export.ts`): on the first look of a day, export the last week of the daily log to Markdown, in the background ([log.md](log.md#the-export)).
 1. `checkGitHub` (`github.ts`): look, in the background, at `gh`'s login for each repo with pull requests on not looked at yet ([What it needs from GitHub](#what-it-needs-from-github)); then `pollPrs` (`pr-poll.ts`): read, in the background, each such repo's PRs that open issues hold, once a minute (15 s after a new one), and follow them: ready, a draft again, merged (Done), closed ([review.md](review.md#following-the-pull-request), DEV-12691); while open, failing checks to the worker, a conflict updated in the background, someone else's push fetched (`pr-fix.ts`, [review.md](review.md#checks-conflicts-and-fixes), DEV-12697); and every 5 minutes, in the same job, look through the repo's open and newly merged PRs for ones that name an issue's Linear key or branch, and link them ([review.md](review.md#prs-linked-by-their-linear-key-or-branch), DEV-12726), and teammates' feedback to the worker for its view, then to Jacob (`pr-feedback.ts`, [review.md](review.md#teammates-feedback), DEV-12718).
@@ -496,7 +504,7 @@ prompts/                  a resurrected agent's first message, as a file its res
 queue/*.json              requests, oldest first; deleted once handled
 runner-checkout           a link to the runner's own checkout: one of runner/a, runner/b
 runner.down.json          its supervisor gave up after three crashes, or its tab failed before that: the error (Needs you; gr clears it)
-runner.json               its heartbeat and latest error, and when the machine last woke from sleep
+runner.json               its heartbeat and latest error, when the machine last woke from sleep, and since when the board can't be reached
 runner.killed             the process id about to get a SIGKILL on purpose, so its supervisor doesn't restart it
 runner.lock               the running runner's process id: one runner at a time
 runner.lock.break         held for a moment while a starter takes over a stale lock

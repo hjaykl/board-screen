@@ -23,6 +23,7 @@
 //   worktree.ts        an issue's worktree, made and set up
 //   clear-up.ts        what a Done or canceled issue leaves behind: its tab and worktree
 //   log-export.ts      the daily log's nightly export to Markdown (DEV-133)
+//   outage.ts          a board that can't be reached: waited for, and said (DEV-18137)
 //   log-entries.ts     the daily log's `done` entries, from an issue done or handed off (DEV-12637)
 //   keeper.ts          the project keeper: a project's update after its issues land, each morning, or on `u` (DEV-100, DEV-14017)
 //   lead.ts            the lead: what's next across the projects, when Jacob asks or writes to it (DEV-135, DEV-149)
@@ -95,6 +96,13 @@ import {
 import { unasked } from "./runner/pr"
 import { pushedSince } from "./runner/pushed"
 import { send } from "./runner/messages"
+import {
+  awaitBoard,
+  awaitingError,
+  boardAnswers,
+  followBoard,
+  keptDown,
+} from "./runner/outage"
 import {
   catchUp,
   resurrect,
@@ -169,7 +177,14 @@ export class Runner {
 
   constructor(store: Store, config: RunnerConfig, stateDir?: string, worktreeRoot = worktrees.ROOT, deps: Partial<RunnerDeps> = {}) {
     this.c = new Ctx(store, config, defaultDeps(deps), stateDir, worktreeRoot)
+    this.c.boardDown = keptDown(stateDir, Date.now())
     this.c.woke = keptWoke(stateDir)
+  }
+
+  /** The board couldn't be reached when it started (`err`, DEV-18137): its looks try `load` again, for
+   *  ever, and do nothing else until it has answered. Called before run(). */
+  awaitBoard(err: unknown, load: () => Promise<void>) {
+    awaitBoard(this.c, err, load, Date.now())
   }
 
   /** Looks once a second until stopped. Never two looks at once: a slow start waits for the last. */
@@ -210,6 +225,7 @@ export class Runner {
   idle(): boolean {
     const c = this.c
     const inFlight = [
+      c.boardDown !== null, // the board is away, or its outage isn't told of yet: a new version's trial would fail on it
       c.completing.size, // tasks completing
       c.keeperStarts.size, // project keepers starting
       this.landingsBusy, // an issue labelled as landing, whoever lands it
@@ -277,7 +293,8 @@ export class Runner {
       this.stop()
       return this.c.log(`stopping: its pane (${this.c.deps.pane}) is gone`)
     }
-    if (await this.step("list agents", async () => void (this.c.rows = new Map((await this.c.deps.listAgents()).map((r) => [r.block_id, r]))))) {
+    await this.step("follow the board", () => followBoard(this.c, Date.now()))
+    if (!this.c.awaiting && (await this.step("list agents", async () => void (this.c.rows = new Map((await this.c.deps.listAgents()).map((r) => [r.block_id, r])))))) {
       this.okAt = Date.now()
       await this.steps()
     }
@@ -288,6 +305,7 @@ export class Runner {
     const status = {
       beat: Date.now(),
       block: this.c.deps.pane,
+      boardDown: this.c.boardDown,
       error: this.c.error,
       errorAt: this.c.errorAt,
       github: githubProblems(this.c),
@@ -297,6 +315,7 @@ export class Runner {
       pid: process.pid,
       since: this.since,
       woke: this.c.woke,
+      ...awaitingError(this.c),
     }
     writeStatus(status, this.c.stateDir)
   }
@@ -366,8 +385,10 @@ export class Runner {
   }
 
   /** The requests waiting, in order, each deleted once handled. One that fails is said and not tried
-   *  again; in its issue's thread too when that's because the board will never take it. */
+   *  again; in its issue's thread too when that's because the board will never take it. They wait while
+   *  the board can't be reached. */
   private async queue() {
+    if (!boardAnswers(this.c)) return // one tried now would fail and be gone (DEV-18137)
     for (const q of pending(this.c.stateDir)) {
       const { kind } = q.req
       const issue = "issue" in q.req ? q.req.issue : ""

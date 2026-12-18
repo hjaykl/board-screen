@@ -66,6 +66,8 @@ import {
 } from "../review"
 import type { Opened } from "./messages"
 import type { Owed } from "./needs"
+import type { Awaiting } from "./outage"
+import { RETRY } from "../outage"
 import { passedEnv } from "../start"
 import {
   issueCommand,
@@ -105,6 +107,8 @@ import {
 export type RunnerDeps = {
   /** A pane's last finished reply. */
   answer: (block: string) => Promise<string>
+  /** How long to wait before each further try of a board that couldn't be read at the start (DEV-18137). */
+  boardWaits: readonly number[]
   /** Closes an agent's tab. */
   closeTab: (block: string, hint?: string) => Promise<boolean>
   /** Jacob's message, sent to the agent and checked to have arrived (throws Undelivered when not). */
@@ -149,6 +153,7 @@ export type RunnerDeps = {
 /** The real ones, with `deps` in place of theirs. */
 export const defaultDeps = (deps: Partial<RunnerDeps>): RunnerDeps => ({
   answer,
+  boardWaits: RETRY,
   closeTab,
   deliver,
   dotfiles: () => missingFromDotfiles(dotfilesProbe()),
@@ -247,7 +252,11 @@ export class Ctx {
   // (work that a move to a new version must wait for is a line of idle() too, src/runner.ts)
   // Issues whose agent was just resurrected: what Jacob wrote after its first message (while it
   // came back) is sent once its pane is listed, or dropped after CATCH_UP_FOR. By issue ID: since when.
+  awaiting: Awaiting | null = null // the board couldn't be read when it started: how and when it's tried again (src/runner/outage.ts)
   awake: (() => void) | null = null // lets go of caffeinate while it keeps the Mac awake (src/runner/awake.ts)
+  boardBack: number | null = null // when the board answered again after an outage not told of yet (ms)
+  boardDown: number | null = null // since when the board can't be reached (ms), until the outage is told of; kept in its heartbeat across restarts (src/runner/outage.ts)
+  boardSaid = false // the outage under way has been said on the screen
   catchUps = new Map<string, number>()
   clearAt = new Map<string, number>() // Done issues whose clear-up was refused: when to try again
   completing = new Set<string>() // issues whose task is being completed

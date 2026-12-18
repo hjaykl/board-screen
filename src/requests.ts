@@ -382,6 +382,7 @@ export function unlock(dir = stateDir(), pid = process.pid) {
 export type Status = {
   beat: number
   block?: string | null // its own pane, when it runs in one
+  boardDown?: number | null // since when the board can't be reached, until that outage is told of (src/runner/outage.ts, DEV-18137)
   error: string | null
   errorAt: number | null
   github?: string[] // what stops gh for the repos with pull requests on, each with its fix (src/runner/github.ts)

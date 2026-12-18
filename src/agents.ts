@@ -11,6 +11,7 @@
 import { execFile } from "node:child_process"
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -21,7 +22,13 @@ import {
   tmpdir,
 } from "node:os"
 import { join } from "node:path"
+import { claudeSettings } from "./hook"
 import { lastEntryAt } from "./last-entry"
+import {
+  stateDir,
+  writeAtomic,
+} from "./requests"
+import { resumeShell } from "./resurrect"
 
 const HERE = new URL("..", import.meta.url).pathname
 const HOME = homedir()
@@ -132,12 +139,32 @@ async function sessionNamed(label: string): Promise<string | null> {
   return sessionLabelled((await rexJSON<{ sessions: { session_id: string; label?: string }[] }>(["ls"])).sessions, label)
 }
 
+/** The flags that start an agent with the test-slot hook (DEV-18129, src/hook.ts): Claude Code's from a
+ *  settings file in the state folder, written each time so it is this version's, and pi's as an
+ *  extension. Nothing is written in the repo. None for a harness it has no hook for. */
+export function hookFlags(agent: string, state = stateDir()): string[] {
+  if (agent === "pi") return ["-e", join(HERE, "src/hook-main.ts")]
+  if (agent !== "claude") return []
+  const path = join(state, "agent-settings.json")
+  mkdirSync(state, { recursive: true })
+  writeAtomic(path, JSON.stringify(claudeSettings({ hook: join(HERE, "bin/board-hook"), slot: join(HERE, "bin/test-slot") }), null, 2))
+  return ["--settings", path]
+}
+
+/** A profile's command, as the dotfiles' lib.spawn_command writes it. */
+function startCommand(p: Profile): string[] {
+  return [p.agent, ...(p.model ? ["--model", p.model] : []), ...(p.effort ? [p.agent === "pi" ? "--thinking" : "--effort", p.effort] : [])]
+}
+
 /** Starts an agent in a background tab labelled `label`, in the Rex session called `session` (one
- *  per project), made with this tab as its first when there is none yet. */
+ *  per project), made with this tab as its first when there is none yet. One with the test-slot hook
+ *  opens as a resumed one does, by its whole line, since agent_spawn takes no flags of ours. */
 export async function spawn(o: { profile: Profile; cwd: string; label: string; brief: string; session: string }): Promise<{ block_id: string; session_id: string }> {
   const dir = mkdtempSync(join(tmpdir(), "board-screen-"))
   const file = join(dir, "brief.md")
   writeFileSync(file, o.brief)
+  const flags = hookFlags(o.profile.agent)
+  if (flags.length) return resume({ agent: o.profile.agent, cwd: o.cwd, label: o.label, line: resumeShell([...startCommand(o.profile), ...flags], file), session: o.session })
   const id = await sessionNamed(o.session)
   const args = ["agent_spawn", `agent=${o.profile.agent}`, `label=${o.label}`, "focus=false", `cwd=${o.cwd}`, `prompt_file=${file}`, "reply=false"]
   args.push(id ? `session=${id}` : `new_session=${o.session}`)

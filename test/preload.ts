@@ -34,6 +34,7 @@ Object.assign(process.env, {
   BOARD_TOKEN: "test",
   BOARD_TURBO_CACHE: join(root, "turbo"), // bin/cached's shared cache (DEV-14204), should a test run npm test
   BOARD_URL: "http://127.0.0.1:9/api/board", // nothing listens: a test's store never reaches the board
+  CLAUDE_CONFIG_DIR: join(root, "claude"), // none: Claude Code's settings, read for their deny rules (src/hook-main.ts)
   VB_SETTINGS: join(root, "vb/settings"), // none: bin/issue and bin/board-screen find no board of Jacob's (DEV-334); bin/board-setup's and the local board's settings (src/server/settings.ts)
   WT_ROOT: join(root, "worktrees"),
   XDG_STATE_HOME: join(root, "xdg-state"),

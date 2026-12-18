@@ -314,7 +314,7 @@ test("resurrect opens the conversation in a new tab, told what Jacob wrote meanw
   const o = calls.resume[0]!
   expect({ agent: o.agent, cwd: o.cwd, label: o.label, session: o.session }).toEqual({ agent: "claude", cwd: tmpdir(), label: "DEV-7", session: "screen" })
   const file = o.line.match(/cat (\S+) &&/)![1]!
-  expect(o.line).toBe(`claude --resume conv-7 "$(cat ${file} && rm -f ${file})"`)
+  expect(o.line).toBe(`claude --resume conv-7 --settings ${join(dir, "agent-settings.json")} "$(cat ${file} && rm -f ${file})"`)
   expect(readFileSync(file, "utf8")).toBe("While your tab was closed Jacob wrote these in the issue's thread:\n\nare you there?\n\nand then that")
   expect(store.labels("7")["rex.block"]).toBe("block:new")
   expect(store.labels("7")["turn.at"]).toBeString()
@@ -325,7 +325,8 @@ test("resurrect opens the conversation in a new tab, told what Jacob wrote meanw
 
 test("resurrect types the resume line into its pane when that's open at a shell", async () => {
   const { store, calls } = resurrecting({ "sent.upto": "5" }) // nothing missed
-  const r = new Runner(store, CONFIG, stateDir(), undefined, {
+  const dir = stateDir()
+  const r = new Runner(store, CONFIG, dir, undefined, {
     resume: async (o) => (calls.resume.push(o), { block_id: "block:new", session_id: "s" }),
     foreground: async () => ({ name: "zsh", argv0: "-zsh" }),
     typeInto: async (b, t) => (calls.typed.push([b, t]), true),
@@ -333,7 +334,7 @@ test("resurrect types the resume line into its pane when that's open at a shell"
   })
   await r.handle({ kind: "resurrect", issue: "7", repo: "/w/issue 7" })
   await r.started()
-  expect(calls.typed).toEqual([["block:old", "\x15cd '/w/issue 7' && claude --resume conv-7\r"]])
+  expect(calls.typed).toEqual([["block:old", `\x15cd '/w/issue 7' && claude --resume conv-7 --settings ${join(dir, "agent-settings.json")}\r`]])
   expect(calls.resume).toEqual([])
   expect(store.labels("7")["rex.block"]).toBe("block:old")
   expect(store.labels("7")["turn.at"]).toBeUndefined() // no first message: it waits for Jacob

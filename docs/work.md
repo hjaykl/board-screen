@@ -390,7 +390,7 @@ about.
 | `review.you` | on (the default) | Nothing reaches a PR without your `a` |
 | `pr.open` | `auto` (the default), unless the team wants PRs when you say | `manual` parks what you approve instead of opening its PR: committed, nothing pushed, at the top of Done (`⏸ parked · branch · 3d`), and its Linear issue stays put until the PR merges. `O` (or `issue pr DEV-n …`) opens it later, rebased onto the latest main, tested and checked first. Choose `manual` when the team takes PRs in batches or by release, when a change must wait for a teammate's, or while you'd rather review several finished issues before any of them reach the team. It costs a turn at `O` (the agent writes the description then) rather than at your approval ([Parked](review.md#parked-approved-its-pr-opened-later)) |
 | keeper | `copilot-small` (pi, a small Copilot model) | It can't be turned off (DEV-16768). It runs at most once an hour after issues go Done, which with PRs is when their PR merges: about $1 a run on Fable here, about 12 credits on Copilot's Claude Haiku 4.5, and less on Haiku 5.5 if the plan has it. A short turn that only reads, so a small model will do |
-| tests | `test=` the unit tests, quiet | Work repos have no test cache, and shouldn't get one: board-screen's (Turborepo, and its evidence via `bin/test-slot`) would mean committing board files to the team's repo. So the reviewer and the PR's opening each run the tests again. What costs tokens is how much the output says, since agents read it: pick a reporter that prints failures, not every test |
+| tests | `test=` the unit tests, quiet | However you set it, agents' test commands queue for the machine's [test slots](config.md#the-hook-any-repos-tests) with a worker cap, with nothing added to the repo. Work repos have no test cache, and shouldn't get one: board-screen's (Turborepo, and its evidence via `bin/test-slot`) would mean committing board files to the team's repo. So the reviewer and the PR's opening each run the tests again. What costs tokens is how much the output says, since agents read it: pick a reporter that prints failures, not every test |
 | `effort` | unset | A profile's `"effort": "medium"` (pi: `--thinking`) is the next lever if a month runs hot |
 
 ### What an issue costs
@@ -534,7 +534,7 @@ The board treats pi as it does Claude Code, with these differences (pi was tried
 real pi in DEV-98, [agents.md](agents.md)):
 
 - **Trust.** The dotfiles' `agent-trust` trusts `~/Dev` for both (`~/.pi/agent/trust.json` for pi),
-  and their `agent_spawn` trusts each new worktree under it before its tab opens, so neither stops at a
+  and their `lib.spawn` trusts each new worktree under it before its tab opens, so neither stops at a
   trust prompt. Outside `~/Dev` the Claude reviewer does ([step 6](#6-the-work-repo)).
 - **Transcripts.** pi's session is `~/.pi/agent/sessions/<folder>/<time>_<id>.jsonl`, found from its
   `resume` label: the thread's live steps, its last reply and the stuck check's progress read it.
@@ -550,6 +550,8 @@ real pi in DEV-98, [agents.md](agents.md)):
 - **Instructions.** pi reads `AGENTS.md` or `CLAUDE.md` in the folders above where it starts, so the
   repo notes in `~/Dev/.worktrees/<repo>/CLAUDE.md` ([Private by default](#private-by-default))
   reach it too.
+- **Test slots.** The same hook, as an extension the board starts it with (`pi -e`), where Claude Code
+  gets a settings file (`--settings`): neither touches the repo.
 - **No permission prompts.** pi runs any command without asking. The brief's rules (no push, the
   board stays private) and the leak check before every push are what hold it, as they hold a Claude
   agent.

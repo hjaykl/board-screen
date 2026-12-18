@@ -173,7 +173,8 @@ their reviewers each running the whole suite, the tests were the load (a load av
 
 `bin/test-slot <command…>` waits for a slot, then runs the command, its output and exit code passed
 through. board-screen's `npm test` and `npm run check` go through it, so every agent's and reviewer's
-run queues without being told; `bun test test/x.test.ts` alone doesn't. The slots are files in the
+run queues without being told, and [the hook](#the-hook-any-repos-tests) puts the test commands of
+the agents the board starts through it in every repo. The slots are files in the
 state folder's `test-slots/`, so every checkout and worktree shares them. A run whose process is gone
 (killed, crashed) loses its slot to the next one to look, so nothing waits for ever.
 
@@ -211,3 +212,49 @@ the state folder by the code's fingerprint, as `npm test`, and a failure forgets
 package.json's test script, or a script that one names (board-screen's `test` is `bin/cached
 test:run`, whose `test:run` passes it); run by hand, on one test file say, it says so and records
 nothing. `npm run check` doesn't pass it, since a type check isn't the tests.
+
+### The hook: any repo's tests
+
+An agent the board starts (or brings back) has its test commands put in a slot for it, in any repo,
+with nothing added to the repo (DEV-18129). Agents choose which tests to run; this keeps the machine
+from paying for all of them at once. `cd web && npx jest src | tail` runs as
+
+```
+cd web && …/bin/test-slot npx jest --maxWorkers=3 src | tail
+```
+
+It knows these, run directly or through `npx`, `pnpm exec`, `yarn`, `node_modules/.bin/`, `uv run` and
+the like (`src/hook.ts` has the table, one line a runner):
+
+| Command | Cap added when it sets none |
+| --- | --- |
+| `jest` | `--maxWorkers=N` |
+| `vitest` | `--maxWorkers=N`, with `--minWorkers=1` before version 4: 1 and 2 fail without it, 4 refuses it. None when the installed version can't be found |
+| `playwright test` | `--workers=N` |
+| `pytest`, `python -m pytest` | `-n auto` becomes `-n N`; nothing added without `-n` |
+| `go test` | `-p N` |
+| `cargo test` | `-j N` |
+| `bun test`, `tsc`, `make test`, `turbo run test` | none, a slot only |
+| `npm test`, `npm run test:*`, and pnpm's, yarn's and bun's | the script in package.json is read: the cap of the runner its last command is, else a slot only |
+
+N is the cores divided by `testSlots`, at least 1: 3 on 10 cores with 3 slots, or 12 with 4.
+
+It leaves alone anything else: a command that watches, lists or prints its version, one in a slot already, a
+script that queues itself (board-screen's own `npm test`), and one it can't read (a heredoc,
+backticks). It doesn't know `pnpm --filter web test` or another flag before the script's name, so
+those don't queue. If the hook fails, the command runs as the agent wrote it. The wait counts toward
+the agent's own time limit on the command, since it is part of it.
+
+**Claude Code** is started with `--settings <state>/agent-settings.json`, which the runner writes on each
+start: a PreToolUse hook on Bash (`bin/board-hook`), and permission rules. It judges a rewritten
+command as rewritten, so without rules of its own one that was allowed would ask. The rules name each
+wrapped form the hook makes (`…/bin/test-slot npx jest *`), never `…/bin/test-slot *`, which would
+allow any command put behind it; and the test run is wrapped where it stands, so whatever else is on
+the line is still judged as it was. The result is that an agent the board starts may run the test
+commands above without being asked. A `Bash(…)` deny or ask rule in your settings, the project's or the
+machine's still holds: the hook leaves a command that one names as it is.
+**pi** is started with `-e src/hook-main.ts`, the same rules as an extension. Any other harness has no
+hook.
+
+An agent already running when this version arrives gets the hook when it is next started or
+resurrected.

@@ -41,6 +41,14 @@ to a minute apart, for ever, and carries on by itself when it answers; it used t
 stay down until `gr`. Hand-offs and approvals asked for meanwhile wait instead of failing. An outage of
 more than 3 minutes is on the screen while it lasts, and once it's over there and in the day's log.
 
+**Test runs queue in every repo.** A test command an agent runs (jest, vitest, playwright, pytest, go
+test, cargo test, bun test, tsc, `npm test` and its like) waits for one of the machine's test slots, and
+gets a worker cap when it sets none: the cores divided by the slots. Nothing is added to the repo: the
+board starts Claude Code with a settings file of its own (`--settings`) and pi with an extension (`-e`).
+Agents may run these test commands without being asked; your deny and ask rules still hold
+([docs/config.md](docs/config.md#the-hook-any-repos-tests)). Agents already running get it when they
+are next started or resurrected.
+
 **Updating:** nothing; add `"pr.open": "manual"` to a repo's `settings`, or `pr.open=manual` to a
 project's root, to use it.
 

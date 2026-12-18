@@ -32,7 +32,8 @@ node_modules/.bin/bun test --timeout 30000 test/land.test.ts   # one file
   `--timeout 30000` too. Don't give a test its own shorter timeout unless it is about one.
 - Both go through `bin/test-slot`, the machine's queue for heavy runs (DEV-13285, `docs/config.md`):
   `waiting for a test slot (3 in use: …)` on stderr means it is queued behind those runs, not stuck.
-  Let it wait, and don't raise `npm test`'s `--timeout` by hand. A one-file `bun test` doesn't queue.
+  Let it wait, and don't raise `npm test`'s `--timeout` by hand. A one-file `bun test` queues too when
+  the board started you (the test-slot hook, DEV-18129).
 - Both are cached by Turborepo (`turbo.json`, `bin/cached`, DEV-14204): on code that already passed
   they replay that pass's output at once (`cache hit, replaying logs` … `FULL TURBO`). That is the same
   code passing, not a skipped run; `npm test -- --force` runs it for real. A replay can repeat the

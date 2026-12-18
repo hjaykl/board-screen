@@ -116,7 +116,7 @@ rank is model's `milestoneRank` (`src/model.ts`), counted from the board on ever
 
 ## Where an agent runs
 
-The runner starts one ([Starting work](#starting-work)) through the dotfiles' Rex tooling (`rex do agent_spawn`), briefed with
+The runner starts one ([Starting work](#starting-work)) through the dotfiles' Rex tooling (Claude Code and pi by their whole command, with the [test-slot hook](config.md#the-hook-any-repos-tests), through `rex/resume.lua`; another harness with `rex do agent_spawn`), briefed with
 the issue and its thread. It is a background tab named after the issue (`DEV-221`) in a Rex session named after
 the issue's project (`board-screen`; a sub-issue with no project of its own takes its parent's), or
 its team (`dev`) when it has none; the screen finds that session or makes it, and keeps its own.
@@ -232,7 +232,9 @@ waiting for a test slot (3 in use: issue-12333, issue-12676, landing)
 That is three runs ahead of it, by branch, or the runner's landing: the run is queued, not stuck,
 and starts when one of them ends. The brief says so, and not to pass `--timeout` by hand: with the
 queue the machine isn't loaded past what `npm test`'s own timeout (30 s a test, DEV-12225) allows for, and a test that still
-times out is worth knowing about. Running one file with `bun test test/x.test.ts` doesn't queue.
+times out is worth knowing about. An agent's `bun test test/x.test.ts` queues as well, and so does any
+test command it runs in any repo, by the hook it is started with (DEV-18129,
+[config.md](config.md#the-hook-any-repos-tests)).
 
 Both are cached (DEV-14204, [architecture.md](architecture.md#tests)): a run on code that already
 passed, a worker's last run again, its reviewer's of the same commit, or a landing where main hasn't

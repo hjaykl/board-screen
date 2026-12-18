@@ -1,0 +1,6 @@
+#!/bin/sh
+# `board-hook`: Claude Code's PreToolUse hook on Bash for the agents the board starts (DEV-18129): a
+# test run waits for one of the machine's test slots, with a worker cap (src/hook-main.ts, src/hook.ts).
+# Never exits 2, which would block the command.
+here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
+"$here/node_modules/.bin/bun" "$here/src/hook-main.ts" || exit 0

@@ -352,9 +352,12 @@ Home's Next ([screen.md](screen.md#next), DEV-1095): `next.ts` picks the open on
 
 ### Test runs
 
+- `bin/board-hook`
 - `bin/cached`
 - `bin/test-slot`
 - `src/guard.ts`
+- `src/hook-main.ts`
+- `src/hook.ts`
 - `src/slots.ts`
 - `src/stopped-main.ts`
 - `src/test-slot-main.ts`
@@ -362,6 +365,7 @@ Home's Next ([screen.md](screen.md#next), DEV-1095): `next.ts` picks the open on
 What keeps `npm test` and `npm run check` off Jacob's folders, off a busy machine, and from running twice on the same code ([Tests](#tests)).
 `guard.ts`: a default path asked for under test throws.
 `slots.ts`: the machine's test slots, which `bin/test-slot` (`test-slot-main.ts`) waits for (DEV-13285).
+`hook.ts` finds the test runs in an agent's command and puts each in a slot with a worker cap, in any repo (pure, DEV-18129); `hook-main.ts` is Claude Code's hook (`bin/board-hook`) and pi's extension, and `hookFlags` in `agents.ts` starts agents with it ([config.md](config.md#the-hook-any-repos-tests)).
 `bin/cached` replays a pass on the same code through Turborepo, which it runs under `stopped-main.ts` so a stopped run fails (DEV-14204).
 
 ### Tidy
@@ -496,6 +500,7 @@ folder (`cwd` until DEV-10486; DEV-12243 dropped the old name).
 issue; all of it can be deleted with the runner stopped. In name order:
 
 ```
+agent-settings.json       the settings the runner starts Claude Code with: the test-slot hook and its permission rules, written again at each start (src/agents.ts)
 answers/*.json            the runner's answer to `issue ready|thread|new|follow-up|log`; `issue` prints and deletes it
 evidence/<repo>/<tree>.json   a pass of a repo's tests the board saw, by the code's fingerprint, for a day: by bin/test-slot --evidence, as package.json's test script (src/evidence.ts)
 history.json              the message field's history ($BOARD_SCREEN_HISTORY moves it elsewhere)
@@ -549,7 +554,7 @@ These are used by path or name, unversioned, so a rename there breaks the runner
 | `lib.spawn_command` | the same | `rex/resume.lua` |
 | `cmd=draft` | `~/.config/rex/agents/cli.lua` | `src/deliver.ts` |
 | `cmd=send` | the same | `src/deliver.ts` |
-| the `agent_spawn` action | `~/.config/rex/agents/init.lua` | `src/agents.ts` |
+| the `agent_spawn` action | `~/.config/rex/agents/init.lua` | `src/agents.ts`, for an agent with no test-slot hook (neither Claude Code nor pi) |
 | `hunk-open`, honouring `HUNK_AGENT` and `REX_SESSION` | `~/.bin/hunk-open` | `src/actions.ts` (`gd`) |
 | the popup (`cmd+j`) and `issue runner start --wait` at Rex's start | `~/.config/rex/init.lua` | starts the screen and the runner |
 | `vb-as`'s settings and callers file | `~/.config/vb/` | `bin/board-env`, for `bin/board-screen` (the screen and the runner) and `bin/issue`'s commands for Jacob (an agent's own need neither); `bin/board-server` and `bin/board-setup` on a machine with its own board ([setup.md](setup.md)), which also write them |

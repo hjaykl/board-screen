@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { join } from "node:path"
+import { hookFlags } from "../agents"
 import {
   type Issue,
   sessionName,
@@ -152,7 +153,7 @@ async function resurrectAgent(c: Ctx, issue: Issue, repo: string) {
     writeFileSync(file, text)
   }
   const dir = wt?.path ?? home
-  const line = resumeShell(command, file)
+  const line = resumeShell([...command, ...hookFlags(command[0]!, c.stateDir ?? stateDir())], file)
   // Typed into its old pane only when a shell runs in front there; an agent Rex's list missed, any
   // other program, or not knowing gets a new tab, and the old pane is left as it is.
   const atShell = !!block && isShell(await c.deps.foreground(block).catch(() => null))

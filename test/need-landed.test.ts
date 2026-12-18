@@ -1,5 +1,5 @@
-// An agent is told when what its issue waits on lands (DEV-18133): by the issue's needs, however its
-// last turn ended, once, and never over a draft in its input box. How a turn's end says whose move it
+// An agent is told when what its issue waits on lands (DEV-18133): by the issue's needs (label
+// needs.owed, kept by each look while they're open), however its last turn ended, once, and never over a draft in its input box. How a turn's end says whose move it
 // is: test/needs-you.test.ts.
 
 import {
@@ -23,7 +23,8 @@ const MIN = 60_000
 const CONFIG = { profiles: { claude: { agent: "claude" } }, reviewer: "reviewer", repos: {}, cwd: tmpdir() }
 const start = Date.now()
 const iso = (ms: number) => new Date(start + ms).toISOString()
-const TOLD = "DEV-8 landed: rebase onto your base branch if you need it, then carry on."
+const REST = " If you're waiting for Jacob's answer or go on something, that still stands: leave it, and end by asking him again."
+const TOLD = `DEV-8 landed: rebase onto your base branch if you need it, then carry on.${REST}`
 const draft = () => new Undelivered("something stayed typed in the agent's prompt for 10 minutes, so it was never pasted")
 const settle = () => Bun.sleep(5)
 
@@ -61,7 +62,7 @@ function waiting(labels: Labels, o: { deliver?: (n: number) => Promise<void>; mo
 test("an agent whose answer to Jacob said it waits is told when that lands, and its answer stays his until then", async () => {
   const c = waiting({ "turn.at": iso(-2 * MIN), "turn.jacob": iso(-2 * MIN) }, { reply: "Committed.\n\nWaiting on DEV-8." })
   await c.look()
-  expect(c.store.labels("7")).toMatchObject({ waiting: "you", asked: "no" })
+  expect(c.store.labels("7")).toMatchObject({ waiting: "you", "needs.owed": "8" })
   expect(needsYou(c.store.issues()).map((n) => n.kind)).toEqual(["reply"])
   expect(c.sent).toEqual([])
   await c.land("8", MIN)
@@ -69,70 +70,111 @@ test("an agent whose answer to Jacob said it waits is told when that lands, and 
   expect(c.sent).toEqual([TOLD])
   expect(c.store.labels("7")["turn.at"]).toBeString()
   expect(c.store.labels("7").waiting).toBeUndefined()
+  expect(c.store.labels("7")["needs.owed"]).toBeUndefined()
   expect(c.store.posted.at(-1)!.text).toBe("DEV-8 landed: claude was told to carry on.")
 })
 
-test("a need that lands during the turn that answers Jacob, waiting on it, is told too", async () => {
-  const c = waiting({ "turn.at": iso(-2 * MIN), "turn.jacob": iso(-2 * MIN) }, { reply: "Waiting on DEV-8." })
-  await c.land("8", -1.5 * MIN)
-  await c.look()
-  await c.look()
-  expect(c.sent).toEqual([TOLD])
+// Review 1: the reply needn't name it, and one that waits for Jacob's go stays his.
+test("a need that lands while a turn runs is told once that ends, whatever its reply says and whoever opened it", async () => {
+  for (const reply of ["Prep is done. I'll hand off once the parking work is on main.", "Yes: rebased now that DEV-8 is in. Plan below; I'll wait for your go before the schema change."])
+    for (const jacob of [{}, { "turn.jacob": iso(-2 * MIN) }] as Labels[]) {
+      const c = waiting({ "turn.at": iso(-2 * MIN), ...jacob }, { reply })
+      c.row.state = "working"
+      await c.look()
+      await c.land("8")
+      await c.look()
+      expect(c.sent).toEqual([])
+      c.row.state = "done"
+      await c.look() // the turn ends
+      await c.look()
+      if (jacob["turn.jacob"]) expect(c.store.labelled.some((w) => w.id === "7" && w.set.waiting === "you")).toBe(true)
+      expect(c.sent).toEqual([TOLD])
+      // The turn the message opened ends: Jacob's again, and not told twice.
+      c.row.since = new Date(Date.now() + MIN).toISOString()
+      await c.look()
+      await c.look()
+      expect(needsYou(c.store.issues()).map((n) => n.kind)).toEqual(["reply"])
+      expect(c.sent).toHaveLength(1)
+    }
 })
 
 test("an agent whose last turn answered the lead, with no word of waiting, is told", async () => {
   const c = waiting({})
+  await c.look()
   await c.land("8")
   await c.look()
   expect(c.sent).toEqual([TOLD])
 })
 
 test("it's told once every need has landed, of all that landed, and only once, a restart included", async () => {
-  const c = waiting({ waiting: "you", "waiting.at": iso(-MIN), asked: "no" }, { more: ["9"], reply: "Rebased." })
+  const c = waiting({}, { more: ["9"], reply: "Rebased." })
+  await c.look()
+  expect(c.store.labels("7")["needs.owed"]).toBe("8 9")
   await c.land("8")
   await c.look()
   expect(c.sent).toEqual([])
-  await c.land("9")
-  await c.look()
-  expect(c.sent).toEqual(["DEV-8 and DEV-9 landed: rebase onto your base branch if you need them, then carry on."])
-  // Its turn ends, without a hand-off: that's not news again, for this runner or the next.
-  c.row.since = new Date(Date.now() + MIN).toISOString()
-  await c.look(start + 2 * MIN)
-  expect(c.store.labels("7")).toMatchObject({ waiting: "you" })
-  await c.look(start + 2 * MIN)
   c.restart()
-  await c.look(start + 2 * MIN)
+  await c.land("9") // with no runner looking
+  await c.look()
+  expect(c.sent).toEqual([`DEV-8 and DEV-9 landed: rebase onto your base branch if you need them, then carry on.${REST}`])
+  c.row.since = new Date(Date.now() + MIN).toISOString()
+  await c.look()
+  expect(c.store.labels("7")).toMatchObject({ waiting: "you" })
+  c.restart()
+  await c.look()
   expect(c.sent).toHaveLength(1)
 })
 
-test("what landed before its agent last stopped isn't news", async () => {
+test("a need that had landed before its agent had it isn't news", async () => {
   const c = waiting({})
-  await c.land("8", -2 * MIN)
+  await c.land("8")
   await c.look()
   expect(c.sent).toEqual([])
 })
 
-test("a question Jacob hasn't answered, or a message of his that didn't arrive, stays in Needs you", async () => {
-  for (const labels of [{ asked: "yes" }, { asked: "no", undelivered: "unpasted" }] as Labels[]) {
-    const c = waiting({ waiting: "you", "waiting.at": iso(-MIN), ...labels })
-    await c.land("8")
-    await c.look()
-    expect(c.sent).toEqual([])
-    expect(c.store.labels("7").waiting).toBe("you")
-  }
-})
-
-test("a last paragraph to Jacob with no question mark counts as asking him", async () => {
-  const c = waiting({ "turn.at": iso(-2 * MIN) }, { reply: "Waiting on DEV-8.\n\nJacob: the remote needs your token." })
+// Review 1: DEV-18001's later reply asked Jacob to start the issue it waited on; he may just do that.
+test("a question to Jacob doesn't keep a landing from its agent, which is told it's no answer of his", async () => {
+  const c = waiting({ "turn.at": iso(-2 * MIN) }, { reply: "Waiting on DEV-8.\n\nJacob: which name do you want?" })
   await c.look()
   expect(c.store.labels("7")).toMatchObject({ waiting: "you", asked: "yes" })
-  await c.land("8", MIN)
+  await c.land("8")
+  await c.look()
+  expect(c.sent).toEqual([TOLD])
+  c.row.since = new Date(Date.now() + MIN).toISOString()
+  await c.look()
+  expect(needsYou(c.store.issues()).map((n) => n.kind)).toEqual(["reply"]) // his again
+})
+
+test("a message of Jacob's that didn't arrive comes first, and the landing is told after it", async () => {
+  const c = waiting({ waiting: "you", "waiting.at": iso(-MIN), undelivered: "unpasted" })
+  await c.look()
+  await c.land("8")
   await c.look()
   expect(c.sent).toEqual([])
+  c.store.relabel("7", { undelivered: undefined })
+  await c.look()
+  expect(c.sent).toEqual([TOLD])
+})
+
+test("the board down as it's told: told once, and the label goes when the board is back", async () => {
+  const c = waiting({ waiting: "needs", "waiting.at": iso(-MIN), "needs.owed": "8" })
+  await c.look()
+  await c.land("8")
+  const label = c.store.label.bind(c.store)
+  c.store.label = async () => { throw new Error("fetch failed") }
+  await c.look()
+  expect(c.sent).toEqual([TOLD])
+  expect(c.store.labels("7")["needs.owed"]).toBe("8")
+  c.store.label = label
+  await c.look()
+  expect(c.sent).toHaveLength(1)
+  await c.look(Date.now() + 11_000)
+  expect(c.store.labels("7")["needs.owed"]).toBeUndefined()
+  expect(c.sent).toHaveLength(1)
 })
 
 test("a permission prompt in its tab is never pasted into", async () => {
-  const c = waiting({ waiting: "needs", "waiting.at": iso(-MIN) })
+  const c = waiting({ waiting: "needs", "waiting.at": iso(-MIN), "needs.owed": "8" })
   c.row.state = "blocked"
   await c.land("8")
   await c.look()
@@ -141,7 +183,7 @@ test("a permission prompt in its tab is never pasted into", async () => {
 
 test("a draft in its input box: the message waits, the row says so after 5 minutes, and it goes once the draft clears", async () => {
   const gate = Promise.withResolvers<void>()
-  const c = waiting({ waiting: "needs", "waiting.at": iso(-MIN) }, { deliver: () => gate.promise })
+  const c = waiting({ waiting: "needs", "waiting.at": iso(-MIN), "needs.owed": "8" }, { deliver: () => gate.promise })
   await c.land("8")
   for (let m = 0; m <= 5; m++) await c.look(start + m * MIN) // a minute at a time: a longer gap is a sleep
   expect(c.store.labels("7").stuck).toBeUndefined()
@@ -157,7 +199,7 @@ test("a draft in its input box: the message waits, the row says so after 5 minut
 })
 
 test("a draft that outlasts a try isn't given up on: nothing in flight between tries, the row still says so", async () => {
-  const c = waiting({ waiting: "needs", "waiting.at": iso(-MIN) }, { deliver: async (n) => { if (n === 1) throw draft() } })
+  const c = waiting({ waiting: "needs", "waiting.at": iso(-MIN), "needs.owed": "8" }, { deliver: async (n) => { if (n === 1) throw draft() } })
   await c.land("8")
   await c.look()
   expect(c.tries()).toBe(1)
@@ -171,22 +213,27 @@ test("a draft that outlasts a try isn't given up on: nothing in flight between t
 })
 
 test("a turn that opened while a draft held the message back doesn't lose it", async () => {
-  const c = waiting({ waiting: "needs", "waiting.at": iso(-MIN) }, { deliver: async (n) => { if (n === 1) throw draft() } })
+  const c = waiting({ waiting: "needs", "waiting.at": iso(-MIN), "needs.owed": "8" }, { deliver: async (n) => { if (n === 1) throw draft() } })
   await c.land("8")
   await c.look()
   const at = new Date().toISOString()
   c.store.relabel("7", { "turn.at": at, "turn.jacob": at, waiting: undefined, "waiting.at": undefined })
   c.row.state = "working"
   await c.look(Date.now() + 11_000)
+  expect(c.tries()).toBe(1) // told once the turn is over
+  c.row.state = "done"
+  c.row.since = new Date(Date.now() + MIN).toISOString()
+  await c.look(Date.now() + 11_000)
+  await c.look(Date.now() + 11_000)
   expect(c.sent).toEqual([TOLD])
-  expect(c.store.labels("7")["turn.at"]).toBe(at) // still Jacob's
 })
 
 test("moved out of In Progress while a draft held it back, it's told nothing", async () => {
-  const c = waiting({ waiting: "needs", "waiting.at": iso(-MIN) }, { deliver: async () => { throw draft() } })
+  const c = waiting({ waiting: "needs", "waiting.at": iso(-MIN), "needs.owed": "8" }, { deliver: async () => { throw draft() } })
   await c.land("8")
   await c.look()
   c.store.relabel("7", { status: "backlog" })
   await c.look(Date.now() + 11_000)
   expect(c.tries()).toBe(1)
+  expect(c.store.labels("7")["needs.owed"]).toBeUndefined()
 })

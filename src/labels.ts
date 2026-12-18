@@ -115,6 +115,10 @@ export const MERGE_TURN = "merge.turn" as const
 /** The milestone it serves (DEV-13974): a slug its project's thread defines, on an issue or a to-do;
  *  on a milestone's own reply (KINDS.milestone), that milestone's slug. */
 export const MILESTONE = "milestone" as const
+/** The unfinished issues it needed that the runner has seen while its agent had it, by ID,
+ *  space-separated: what its agent is still to be told of once they have all landed, gone when it has
+ *  been (DEV-18133, src/runner/needs.ts). */
+export const NEEDS_OWED = "needs.owed" as const
 /** Its parent issue: a sub-issue takes its parent's project, repo and Rex session. */
 export const PARENT = "parent" as const
 /** Approved and parked, since when (DEV-17906, src/parked.ts): with `pr.open=manual` its approval

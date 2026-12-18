@@ -72,11 +72,6 @@ test("whose move a turn's end is: Jacob's, the lead's, or the issue it waits on"
   expect(end("Done in 148245 ms.", false, [dev("DEV-14824")])).toBe("you")
   // The answer to Jacob's own message is his, whatever it says (review 1).
   expect(end("Still waiting on DEV-14824.", false, [dev("DEV-14824")], true)).toBe("you")
-  // Unless all it says it waits on landed while it wrote that (DEV-18133): it carries on.
-  const landed = { ...dev("DEV-14824"), landed: true }
-  expect(end("Still waiting on DEV-14824.", false, [landed], true)).toBe("needs")
-  expect(end("Still waiting on DEV-14824 and DEV-9.", false, [landed, dev("DEV-9")], true)).toBe("you")
-  expect(end("Waiting on DEV-14824. Or should I drop it?", false, [landed], true)).toBe("you")
   // DEV-14137 and DEV-14206: a report to the lead.
   expect(end("Done. Want me to hand off?", true)).toBe("lead")
   expect(end("Done, and waiting on DEV-14824 before I hand off.", true, [dev("DEV-14824")])).toBe("needs")
@@ -154,7 +149,7 @@ test("a turn that ends waiting on another issue isn't Jacob's: the thread says w
   await store.completeTask("8")
   await look()
   await until(() => sent.length === 1)
-  expect(sent[0]).toBe("DEV-8 landed: rebase onto your base branch if you need it, then carry on.")
+  expect(sent[0]).toStartWith("DEV-8 landed: rebase onto your base branch if you need it, then carry on.")
   await until(() => !!store.labels("7")["turn.at"])
   expect(store.labels("7").waiting).toBeUndefined()
   await until(() => store.posted.some((p) => p.labels?.kind === "need-landed"))
@@ -310,7 +305,7 @@ test("what it waited on dropped by Jacob, or the issue moved out of In Progress,
 
 test("a nudge that fails after Jacob's message opened a turn doesn't leave his move beside it", async () => {
   const gate = Promise.withResolvers<void>()
-  const store = new FakeStore([task("7", { status: "progress", agent: "claude", "rex.block": "block:a", waiting: "needs", "waiting.at": at }, { task: { needs: ["8"] } }), task("8", { status: "done", "done.at": new Date().toISOString() })])
+  const store = new FakeStore([task("7", { status: "progress", agent: "claude", "rex.block": "block:a", waiting: "needs", "waiting.at": at, "needs.owed": "8" }, { task: { needs: ["8"] } }), task("8", { status: "done", "done.at": new Date().toISOString() })])
   const r = new Runner(store, CONFIG, stateDir(), undefined, {
     listAgents: async () => [{ block_id: "block:a", session_id: "s", state: "done", since: at, agent: "claude" }],
     answer: async () => "",
@@ -434,13 +429,13 @@ test("Jacob typing after an old [lead] message opens a turn that isn't the lead'
 })
 
 test("a need that lands during the turn that says it waits on it is told to the agent", async () => {
-  const c = ended("Committed. Once DEV-8 has landed I'll rebase and hand off.", { needs: ["8"] })
+  const c = ended("Committed. Once DEV-8 has landed I'll rebase and hand off.", { needs: ["8"], labels: { "needs.owed": "8" } }) // as the looks during it left it
   c.store.relabel("8", { status: "done", "done.at": new Date().toISOString() })
   await c.store.completeTask("8")
   await c.look() // the turn ends waiting on it, and the same look tells the agent
   await until(() => c.sent.length === 1)
   expect(c.store.labelled.some((w) => w.id === "7" && w.set.waiting === "needs")).toBe(true)
-  expect(c.sent[0]).toBe("DEV-8 landed: rebase onto your base branch if you need it, then carry on.")
+  expect(c.sent[0]).toStartWith("DEV-8 landed: rebase onto your base branch if you need it, then carry on.")
 })
 
 test("a need that landed in the very millisecond the turn opened (the nudge's own turn) isn't told again", async () => {

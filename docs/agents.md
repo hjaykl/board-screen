@@ -379,15 +379,16 @@ Keeping the Mac awake while agents work, and what a shut lid does: [work.md](wor
 ## When what it waits on lands
 
 Once every issue an In Progress issue needs has landed, the runner tells its agent, once: `DEV-8
-landed: rebase onto your base branch if you need it, then carry on.` (`src/runner/needs.ts`, DEV-14988). It goes
-by the issue's needs, not by how the agent's last turn ended (DEV-18133): DEV-18001's agent said it was
-waiting in answer to a message of Jacob's, so the turn was his to read and nothing told the agent.
+landed: rebase onto your base branch if you need it, then carry on.` (`src/runner/needs.ts`, DEV-14988).
+It goes by the issue's needs alone, not by how the agent's last turn ended (DEV-18133): DEV-18001's agent
+said it was waiting in answer to a message of Jacob's, so the turn was his to read and nothing told it.
 
-- **Once:** it counts what landed since the agent stopped (`waiting.at`, or Rex's time for it when a
-  turn left none). Told, it works, and that time moves on.
-- **Not over Jacob's move:** while a question to him stands (`asked=yes`) or a message of his didn't
-  arrive, it isn't told, since the turn that opens would take that out of Needs you. His answer carries
-  it on. Nor while its tab waits at a prompt.
+- **Once:** each look writes the open needs it sees on the issue (`needs.owed`), and telling the agent
+  takes them off. So a landing during a turn, or with the runner stopped, is told when the turn is over or
+  the runner back.
+- **Jacob's move stays his:** the message adds that anything waiting for his answer or his go still
+  stands, to be left alone and asked again. His row goes while that turn runs and is back when it ends.
+- **After a message of his that didn't arrive,** which comes first, and not while its tab waits at a prompt.
 - **Never over a draft:** with something typed in its input box the message waits until that clears, for
   as long as it takes. After 5 minutes the row says `waits in its tab: a draft is in its input box
   (DEV-8 landed)`. Between tries (10 minutes each) nothing is in flight for 10 seconds, so the runner can still move to a new version.

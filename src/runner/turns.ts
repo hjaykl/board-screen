@@ -250,7 +250,7 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   // Strictly after the turn began: one landed by then (in the same millisecond, as when the nudge
   // itself opened this turn) was told already.
   const during = (n: string) => c.store.taskState(n) === "completed" && (c.store.find(n)?.doneAt ?? "") > turnAt
-  const needs = c.store.labelOf(issue.id, STATUS) === "progress" ? [...c.store.openNeeds(issue.id), ...c.store.needsOf(issue.id).filter(during)].map((n) => ({ ...needOf(c, n), landed: during(n) })) : []
+  const needs = c.store.labelOf(issue.id, STATUS) === "progress" ? [...c.store.openNeeds(issue.id), ...c.store.needsOf(issue.id).filter(during)].map((n) => needOf(c, n)) : []
   const end = turnEnd({ text: text ?? "", lead, jacob, needs })
   // A landing whose tests failed, its branch left as it was and nothing asked of Jacob: landed again,
   // but only at the end of the turn its merge error opened. Any other turn ends that chance: what
@@ -268,9 +268,8 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
   if (end === "lead" || (lead && end === "needs" && was === WAITINGS.you)) return c.store.label(issue.id, {}, off)
   if (end === "needs") return c.store.label(issue.id, { ...waitsOnNeeds(turnAt), [ASKED]: "no" }, off) // since the turn began, so a need landed during it counts (needsLanded)
   // Whether it asked him anything: a turn that ended In Progress with neither that nor a hand-off
-  // is stuck after a while (src/stuck.ts), and one that did isn't told of a landing over his question
-  // (src/runner/needs.ts), a last paragraph to him without a question mark too.
-  await c.store.label(issue.id, { ...waitsForYou(), [ASKED]: asks(text ?? "") || forJacob(text ?? "") ? "yes" : "no" }, off)
+  // is stuck after a while (src/stuck.ts).
+  await c.store.label(issue.id, { ...waitsForYou(), [ASKED]: text && asks(text) ? "yes" : "no" }, off)
 }
 
 /** One of an issue's open needs (src/turns.ts, Need): an unfinished issue the board here holds, or

@@ -144,9 +144,9 @@ The team's words, not Jacob's: never sent to an agent as his (a resurrect's catc
 
 Labels `waiting=you` and `waiting.at` (set when an agent's turn ends; cleared when he writes, moves it to done, or, on a Done issue, opens its thread, and when a turn opens).
 A turn the lead started (its prompt starts `[lead]`) neither takes it away nor sets it: it changes nothing of his.
-`waiting=needs` instead when the turn ends naming an unfinished issue it needs and asking him nothing, unless his own message started it (label `turn.jacob`, that turn's `turn.at`, while it's open; such a turn ends his, unless all it names waiting on landed while it ran).
+`waiting=needs` instead when the turn ends naming an unfinished issue it needs and asking him nothing, unless his own message started it (label `turn.jacob`, that turn's `turn.at`, while it's open; such a turn always ends his).
 Whether the lead opened a turn is label `turn.lead`, its `turn.at`, written when it opens, judged by the message stamped from its start on.
-However its last turn ended, an In Progress issue's agent is told when all its needs have landed, with a reply labelled `author=runner`, `kind=need-landed` ([When what it waits on lands](agents.md#when-what-it-waits-on-lands), DEV-18133).
+`needs.owed`: the unfinished issues it needs that the runner has seen while its agent had it, by ID, space-separated. However its last turn ended, the agent is told when they have all landed, which takes the label off, with a reply labelled `author=runner`, `kind=need-landed` ([When what it waits on lands](agents.md#when-what-it-waits-on-lands), DEV-18133).
 A reply whose last paragraph starts "Jacob:" is his either way ([What is in Needs you](screen.md#what-is-in-needs-you), DEV-14988).
 
 ### A Done issue's agent was resurrected

@@ -101,7 +101,7 @@ import {
   awaitingError,
   boardAnswers,
   followBoard,
-  keptDown,
+  keepDown,
 } from "./runner/outage"
 import {
   catchUp,
@@ -177,7 +177,7 @@ export class Runner {
 
   constructor(store: Store, config: RunnerConfig, stateDir?: string, worktreeRoot = worktrees.ROOT, deps: Partial<RunnerDeps> = {}) {
     this.c = new Ctx(store, config, defaultDeps(deps), stateDir, worktreeRoot)
-    this.c.boardDown = keptDown(stateDir, Date.now())
+    keepDown(this.c, Date.now())
     this.c.woke = keptWoke(stateDir)
   }
 

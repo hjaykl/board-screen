@@ -19,10 +19,11 @@ export const SAID_AFTER = 3 * MIN
 const BUSY = [408, 425, 429] // it answered, but only to say not now
 
 /** Whether reading the board failed because it's away, not because it refused: nobody listening, no
- *  route or name, no answer in time, or a proxy's error (or its page) in its place. A refusal (a bad
- *  token, no board at that address) and a bug aren't: those end the runner, and its supervisor says why. */
+ *  route or name, no answer in time, or a proxy's error (or its page) in its place. The board's own
+ *  refusal (a bad token) and a bug aren't: those end the runner, and its supervisor says why. */
 export function unreachable(err: unknown): boolean {
-  if (err instanceof BoardError) return err.status >= 500 || BUSY.includes(err.status)
+  // http_error: an error page that isn't the board's own, such as a proxy's 404 while the lab comes up.
+  if (err instanceof BoardError) return err.status >= 500 || BUSY.includes(err.status) || err.code === "http_error"
   if (!(err instanceof Error)) return false
   if (err.name === "TimeoutError" || err instanceof SyntaxError) return true // SyntaxError: the answer wasn't the board's JSON
   // What fetch throws names its fault in `code` (ConnectionRefused, ECONNRESET, ENOTFOUND…); a bug has none.

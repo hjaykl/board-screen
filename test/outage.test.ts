@@ -16,7 +16,10 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { BoardError } from "@vercel/board"
+import {
+  board,
+  BoardError,
+} from "@vercel/board"
 import {
   backText,
   downText,
@@ -34,6 +37,7 @@ import {
 import { Runner } from "../src/runner"
 import { followBoard } from "../src/runner/outage"
 import { serveBoard } from "../src/server/board"
+import { Store } from "../src/store"
 import {
   DEV,
   FakeStore,
@@ -60,6 +64,9 @@ describe("what counts as unreachable", () => {
     const page = await new Response("<html>").json().catch((e) => e)
     expect(unreachable(page)).toBe(true)
     for (const s of [500, 502, 503, 504, 429]) expect(unreachable(new BoardError("http_error", "no", s))).toBe(true)
+  })
+  test("a proxy's own 404 or 403 is the board away, not refusing", () => {
+    for (const s of [403, 404]) expect(unreachable(new BoardError("http_error", "no", s))).toBe(true)
   })
   test("a refusal and a bug aren't", () => {
     for (const s of [0, 400, 401, 403, 404]) expect(unreachable(new BoardError("no", "no", s))).toBe(false)
@@ -159,6 +166,53 @@ describe("down while it runs", () => {
     expect([w.c.error, w.entries]).toEqual([null, []])
   })
 
+  test("one said before a sleep keeps its start, and its end is told however soon after the waking (review 1)", async () => {
+    const w = runner()
+    w.store.feed = "retrying"
+    await followBoard(w.c, T)
+    await followBoard(w.c, T + SAID_AFTER)
+    w.c.woke = T + 600 * MIN
+    await followBoard(w.c, T + 600 * MIN)
+    w.store.feed = "live"
+    await followBoard(w.c, T + 600 * MIN + 5000)
+    expect(w.c.error).toContain("couldn't reach the board from Thu 14:02 to Fri 00:02 (10 h)")
+    expect(w.entries).toHaveLength(1)
+    expect(w.c.boardDown).toBeNull()
+  })
+
+  test("a feed back before the first look after a waking isn't an outage of the whole sleep", async () => {
+    const w = runner()
+    w.store.feed = "retrying"
+    await followBoard(w.c, T)
+    w.c.woke = T + 480 * MIN
+    w.store.feed = "live"
+    await followBoard(w.c, T + 480 * MIN)
+    expect([w.c.error, w.entries, w.c.boardDown]).toEqual([null, [], null])
+  })
+
+  test("a feed the board refused is begun again by reading the board, with growing waits while it's refused (review 1)", async () => {
+    const w = runner()
+    let loads = 0
+    w.store.load = async () => {
+      await Bun.sleep(1) // as a real one: not within the look that asks for it
+      w.store.feed = ++loads < 3 ? "stopped" : "live"
+    }
+    w.store.feed = "stopped"
+    w.store.readError = "the board's feed stopped: not yet"
+    enqueue({ kind: "review", issue: "404", repo: "/repo" }, w.dir)
+    await w.r.tick()
+    expect(readStatus(w.dir)!.error).toContain("feed stopped: not yet")
+    expect(pending(w.dir)).toHaveLength(1)
+    let most = 0
+    for (let i = 0; i < 50 && w.c.boardDown !== null; i++) {
+      await Bun.sleep(2)
+      await w.r.tick()
+      most = Math.max(most, w.c.boardTries)
+    }
+    expect([loads, most, w.c.boardDown, w.c.boardTries]).toEqual([3, 3, null, 0])
+    expect(pending(w.dir)).toEqual([])
+  })
+
   test("requests wait for the board instead of failing, and are done once it's back", async () => {
     const w = runner()
     enqueue({ kind: "review", issue: "404", repo: "/repo" }, w.dir)
@@ -180,6 +234,7 @@ describe("down when it starts", () => {
     w.r.awaitBoard(new Error("connect"), async () => {
       const e = errors[tries++]
       if (e) throw e
+      w.store.feed = "live"
     })
     await w.r.tick()
     let s = readStatus(w.dir)!
@@ -212,7 +267,8 @@ describe("down when it starts", () => {
     const dir = fresh()
     const beat = { pid: 1, error: null, errorAt: null, boardDown: T }
     writeStatus({ ...beat, beat: Date.now() }, dir)
-    expect(runner(undefined, { dir }).c.boardDown).toBe(T)
+    const { c } = runner(undefined, { dir })
+    expect([c.boardDown, c.boardSaid]).toEqual([T, true])
     writeStatus({ ...beat, beat: Date.now() - 60 * MIN }, dir)
     expect(runner(undefined, { dir }).c.boardDown).toBeNull()
   })
@@ -252,5 +308,48 @@ test("the runner's own process waits for a board that isn't there, and carries o
   } finally {
     proc.kill("SIGKILL")
     await server?.stop()
+  }
+})
+
+test("a real board that refuses the feed once as it comes back is followed again, with what was missed (review 1)", async () => {
+  const dir = fresh()
+  const port = freePort()
+  const url = `http://127.0.0.1:${port}/api/board`
+  const secret = "j".repeat(43)
+  const was = { BOARD_URL: process.env.BOARD_URL!, BOARD_TOKEN: process.env.BOARD_TOKEN! }
+  Object.assign(process.env, { BOARD_URL: url, BOARD_TOKEN: secret })
+  const serve = () => serveBoard({ dir: join(dir, "board"), url, callers: new Map([["jacob", secret]]), owner: "jacob", port })
+  const store = new Store([DEV])
+  mkdirSync(join(dir, "state"))
+  const r = new Runner(store, { profiles: {}, reviewer: "reviewer", repos: {}, cwd: dir }, join(dir, "state"), join(dir, "wt"), { boardWaits: [20], listAgents: async () => [], waits: [] })
+  const until = async (ok: () => boolean, look = false) => {
+    for (let i = 0; i < 400 && !ok(); i++) {
+      if (look) await r.tick()
+      await Bun.sleep(25)
+    }
+    expect(ok()).toBe(true)
+  }
+  let stop: () => unknown = () => {}
+  try {
+    const first = await serve()
+    stop = () => first.stop()
+    await store.load()
+    await until(() => store.feed === "live")
+    await first.stop()
+    const refusing = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => Response.json({ error: { code: "unauthorized", message: "not yet" } }, { status: 401 }) })
+    stop = () => refusing.stop(true)
+    await until(() => store.feed === "stopped")
+    await r.tick()
+    expect(r.idle()).toBe(false)
+    await refusing.stop(true)
+    const back = await serve()
+    stop = () => back.stop()
+    await board().tasks.create("dev", { text: "made while the feed was stopped" })
+    await until(() => store.feed === "live" && r["c"].boardDown === null, true)
+    expect(store.issues().map((i) => i.title)).toContain("made while the feed was stopped")
+  } finally {
+    store.stop()
+    Object.assign(process.env, was)
+    await stop()
   }
 })

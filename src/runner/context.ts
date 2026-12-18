@@ -257,6 +257,7 @@ export class Ctx {
   boardBack: number | null = null // when the board answered again after an outage not told of yet (ms)
   boardDown: number | null = null // since when the board can't be reached (ms), until the outage is told of; kept in its heartbeat across restarts (src/runner/outage.ts)
   boardSaid = false // the outage under way has been said on the screen
+  boardTries = 0 // how often the board was tried again in the outage under way: the waits grow with it
   catchUps = new Map<string, number>()
   clearAt = new Map<string, number>() // Done issues whose clear-up was refused: when to try again
   completing = new Set<string>() // issues whose task is being completed

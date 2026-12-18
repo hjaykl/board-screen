@@ -90,7 +90,9 @@ export class Store {
   private projectRoots: { version: number; roots: Map<string, MessageView> } | null = null // the same, projects' roots by slug
   private abort = new AbortController()
   version = 0
-  feed: "connecting" | "live" | "retrying" = "connecting"
+  /** The live feed. `stopped`: the board refused it (a 4xx), so nothing more arrives until load() is
+   *  called again, which begins a new one, as the runner does (src/runner/outage.ts, DEV-18137). */
+  feed: "connecting" | "live" | "retrying" | "stopped" = "connecting"
   /** Why something nobody waits for couldn't be read: the live feed stopped, or a thread being shown.
    *  Never a write's: that one is thrown to its caller. */
   readError: string | null = null
@@ -180,6 +182,7 @@ export class Store {
   }
 
   private async follow() {
+    this.feed = "connecting"
     const channels = new Set(this.teams.map((t) => t.channel))
     try {
       for await (const e of this.team.events({}, { signal: this.abort.signal, onState: (s) => ((this.feed = s), this.changed()) })) {
@@ -195,6 +198,7 @@ export class Store {
       }
     } catch (err) {
       if (!this.abort.signal.aborted) {
+        this.feed = "stopped"
         this.readError = `the board's feed stopped: ${(err as Error).message}`
         this.changed()
       }

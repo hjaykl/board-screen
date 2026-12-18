@@ -364,6 +364,10 @@ test("nothing changed since its last answer, which he asked for: skipped with it
   store.put(task("5", { project: "p", status: "backlog" }, { text: "Five" }))
   await runner.look([], at(8, 0, 18))
   await until(() => labels(store)["morning.at"] === iso(at(8, 0, 18)))
+  // The issue starts p's keeper too, which stamps its start from the real clock: from 18 December 2026
+  // that is after the next look's, so it counted as still writing and the lead waited (DEV-18114).
+  await until(() => !!store.labels("100")["keeper.block"] && !!store.labels("100")["keeper.opened"])
+  store.relabel("100", { "keeper.at": iso(at(7, 0, 18)), "keeper.opened": iso(at(7, 0, 18)) })
   await runner.look([], at(8, 1, 18))
   await until(() => leads().length === 2)
   expect(labels(store)["lead.facts"]).not.toBe(key)

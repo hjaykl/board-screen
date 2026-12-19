@@ -41,8 +41,8 @@ import {
 /** Its lines, the gap under them included: one more for a project with milestones. */
 export const projectHeadLines = (milestones: MilestoneRow[]) => (milestones.length ? 4 : 3)
 
-/** Above a project's board: its description and branch, then its latest update (the keeper's) and
- *  its age, then its milestones in order with their progress (DEV-13974). Two lines (three with
+/** Above a project's board: its description and branch, then its latest update and its
+ *  age, then its milestones in order with their progress (DEV-13974). Two lines (three with
  *  milestones) and a gap, whatever the width; the name is in the header already. */
 export function ProjectHead({ project, width, milestones = [] }: { project: Project; width: number; milestones?: MilestoneRow[] }) {
   const branch = `⎇ ${project.branch ?? "main"}`

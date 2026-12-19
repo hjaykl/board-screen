@@ -24,7 +24,6 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `c` new issue
 - `x` on a to-do: finish it, with a note if you like (an issue waiting on it is told)
 - `T` all your to-dos, or only the first 5
-- `u` on a project: the keeper writes its update now (it's posted in the project's thread)
 - `a A B gd …` on a Needs-you row: every key of an issue, below
 
 ## Board
@@ -42,7 +41,6 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `zR zM` open all, close all
 - `zi` sub-issues nested under their parent, or flat: each a card in its own status's column, its parent named on it (kept for this board view)
 - `P` follow a piece of work: filter to this parent and everything under it (on a sub-issue, its top parent); again to show all
-- `u` in a project's view: the keeper writes its update now
 
 ## PRs tab
 

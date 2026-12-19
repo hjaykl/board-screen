@@ -95,7 +95,6 @@ export const KEYS = [
       { id: "home.new", label: "c", does: "new issue", hint: "c new issue", keys: { c: "newIssue" } },
       { id: "todo.done", label: "x", does: "on a to-do: finish it, with a note if you like (an issue waiting on it is told)", hint: "x done", keys: { x: "finishTodo" } },
       { id: "todo.all", label: "T", does: "all your to-dos, or only the first 5", hint: "T all to-dos", keys: { T: "allTodos" } },
-      { label: "u", does: "on a project: the keeper writes its update now (it's posted in the project's thread)", keys: { u: "keeper" } },
       { label: "a A B gd …", does: "on a Needs-you row: every key of an issue, below" },
     ],
   },
@@ -122,7 +121,6 @@ export const KEYS = [
       { label: "zR zM", does: "open all, close all", keys: { zR: "foldAll", zM: "foldNone" } },
       { label: "zi", does: "sub-issues nested under their parent, or flat: each a card in its own status's column, its parent named on it (kept for this board view)", keys: { zi: "subIssuesMode" } },
       { label: "P", does: "follow a piece of work: filter to this parent and everything under it (on a sub-issue, its top parent); again to show all", keys: { P: "followParent" } },
-      { label: "u", does: "in a project's view: the keeper writes its update now", keys: { u: "keeper" } },
     ],
   },
   {

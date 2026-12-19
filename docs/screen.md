@@ -29,12 +29,11 @@ project of its own is its parent's, so one that waits for Jacob or has an agent 
 the row (DEV-10063). After the mark comes its current milestone and how far it is, `◆ Work laptop ·
 9/17`, when it has one ([Milestones](#milestones)).
 
-Under the name, a project's row shows its update: the first line of its thread's latest reply, which
-the keeper writes to stand alone there ([The project keeper](agents.md#the-project-keeper)), and its
-age (`2h`). Once that update is over a day old and an issue of the project has landed since (its
+Under the name, a project's row shows its update: the first line of its thread's latest reply, and its
+age (`2h`). Nothing writes one by itself since the project keeper
+went (DEV-18145). Once that update is over a day old and an issue of the project has landed since (its
 `done.at`), the line is fainter and says so: `Reviews are in.  1d · stale`. A day old with nothing
-landed since isn't stale: there was nothing new to say. `u` on the row asks the keeper for an update
-now, as `u` does in the project's view (DEV-100).
+landed since isn't stale: there was nothing new to say.
 
 Beside the Projects heading, faint, is what agents spent this month against the config's budgets
 (DEV-16807): `this month ~$84 of $300 · $216 left · Copilot ~412 of 1,900 credits · 1,488 left`. Only

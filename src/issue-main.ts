@@ -27,11 +27,11 @@
 //                                when the Rex server starts: it waits up to a minute for Rex to answer)
 //
 // Jacob's (DEV-334): list, show, next, new (outside an agent's worktree and pane), edit, move,
-// needs, cancel, reply, send, assign, resurrect, keeper, milestone, linear (an import from Linear,
+// needs, cancel, reply, send, assign, resurrect, milestone, linear (an import from Linear,
 // which this process reads itself with the keychain's key, DEV-13111), in
 // src/issue-cmd.ts, through the screen's own Actions. These read and write the board as Jacob, with
 // the screen's credentials (bin/issue finds them as bin/board-screen does), and leave the runner what
-// touches an agent, as the screen does. From a keeper's pane only the reading ones run (DEV-147).
+// touches an agent, as the screen does.
 
 import { execFileSync } from "node:child_process"
 import {
@@ -55,10 +55,8 @@ import {
   jacob,
   type JacobCommand,
   needsPanes,
-  refusedInPane,
   USAGE_JACOB,
 } from "./issue-cmd"
-import { readerIn } from "./reading-panes"
 import {
   REVIEW_BLOCK,
   REX_BLOCK,
@@ -144,12 +142,6 @@ const READS: readonly string[] = [
 async function asJacob(c: JacobCommand, args: string[], held?: Awaited<ReturnType<typeof board>>): Promise<never> {
   const json = args.includes("--json")
   const { store, config } = held ?? (await board())
-  // A keeper's pane (DEV-147): only reading runs.
-  const refused = refusedInPane(c, args, readerIn(store, process.env.REX_BLOCK))
-  if (refused) {
-    store.stop()
-    die(refused)
-  }
   const said: string[] = []
   const watcher = new Watcher(store)
   let noPanes: string | null = null

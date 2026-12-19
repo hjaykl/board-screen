@@ -18,10 +18,6 @@ import {
   type RepoHooks,
 } from "./hooks"
 import { LOG_CHANNEL } from "./log"
-import {
-  isMorning,
-  MORNING_DEFAULT,
-} from "./morning"
 import { REPO_SETTINGS } from "./settings"
 import {
   andList,
@@ -47,9 +43,6 @@ export type Config = {
   /** Keeps the Mac awake (caffeinate -i) while agents or reviewers are at work (DEV-16805,
    *  src/runner/awake.ts): off unless it says `true`. For a laptop's board: docs/work.md. */
   keepAwake?: boolean
-  /** The profile that writes projects' updates (DEV-100, src/keeper.ts): `keeper` when there is one, else
-   *  the reviewer's. */
-  keeper: string
   /** Turns Linear on (src/linear.ts, DEV-13108): { teams, projects }, a Linear team's key to the board
    *  team (and project) its issues land in, and a Linear project's name to a board project. None: nothing
    *  reads Linear. The key isn't here: it is in the keychain (docs/setup.md). */
@@ -58,9 +51,6 @@ export type Config = {
    *  says), and the folder the runner exports them to as Markdown each night (none unless it says; made,
    *  and made a git repo, when it isn't one). */
   log: LogConfig
-  /** When each project's keeper writes its morning update (DEV-14017, src/morning.ts): a local time,
-   *  `HH:MM`, 08:00 unless it says; `false` in the file turns it off, and it's left out. */
-  morning?: string
   /** The folders of the repos whose entry in `repos` says `private: true`, a team's, where the board stays
    *  private (DEV-12806, src/leak.ts); by folder, as `hooks` is, so an issue with no repo label working in
    *  the same folder (`cwd`) is private too. */
@@ -114,15 +104,13 @@ const configPath = () => process.env.BOARD_SCREEN_CONFIG ?? notUnderTest(join(ho
 export function loadConfig(): Config {
   const path = configPath()
   if (!existsSync(path)) throw new Error(`no config at ${path} (README.md shows one)`)
-  const c = parse(path) as Partial<Omit<Config, "repos" | "log" | "linear" | "budgets" | "morning">> & { repos?: Record<string, RepoEntry>; log?: Partial<LogConfig>; linear?: unknown; budgets?: unknown; morning?: unknown }
+  const c = parse(path) as Partial<Omit<Config, "repos" | "log" | "linear" | "budgets">> & { repos?: Record<string, RepoEntry>; log?: Partial<LogConfig>; linear?: unknown; budgets?: unknown }
   if (!c.teams?.length) throw new Error(`${path} names no teams`)
   const profiles = c.profiles ?? { claude: { agent: "claude" } }
   const { repos, hooks, privateRepos, repoAgents, repoSettings } = readRepos(c.repos ?? {}, path)
   const defaultProfile = c.defaultProfile ?? Object.keys(profiles)[0]!
   const reviewer = c.reviewer ?? (profiles.reviewer ? "reviewer" : defaultProfile)
   if (!profiles[reviewer]) throw new Error(`${path}: reviewer names no profile (${reviewer})`)
-  const keeper = c.keeper ?? (profiles.keeper ? "keeper" : reviewer)
-  if (!profiles[keeper]) throw new Error(`${path}: keeper names no profile (${keeper})`)
   if (c.branchPrefix !== undefined && (typeof c.branchPrefix !== "string" || /\s/.test(c.branchPrefix))) throw new Error(`${path}: branchPrefix isn't the start of a branch name`)
   // Read in this order, so a config with more than one fault always names the same one first.
   const cwd = tilde(c.cwd ?? "~")
@@ -132,7 +120,6 @@ export function loadConfig(): Config {
   if (c.keepAwake !== undefined && typeof c.keepAwake !== "boolean") throw new Error(`${path}: keepAwake isn't true or false`)
   readBilling(profiles, path)
   const budgets = c.budgets !== undefined ? readBudgets(c.budgets, path) : undefined
-  const morning = readMorning(c.morning, path)
   // One setting a line, in name order; one that's unset and has no default is left out.
   return {
     ...(c.branchPrefix ? { branchPrefix: c.branchPrefix } : {}),
@@ -141,10 +128,8 @@ export function loadConfig(): Config {
     defaultProfile,
     hooks,
     ...(c.keepAwake ? { keepAwake: true } : {}),
-    keeper,
     ...(linear ? { linear } : {}),
     log,
-    ...(morning ? { morning } : {}),
     ...(privateRepos.length ? { privateRepos } : {}),
     profiles,
     ...(Object.keys(repoAgents).length ? { repoAgents } : {}),
@@ -198,14 +183,6 @@ export function readBudgets(b: unknown, path = "the config"): Budgets {
     out[k] = v
   }
   return out
-}
-
-/** The config's `morning`: a time of day, `HH:MM`, or false (none: off); unset, MORNING_DEFAULT. */
-export function readMorning(m: unknown, path = "the config"): string | null {
-  if (m === undefined || m === null) return MORNING_DEFAULT
-  if (m === false) return null
-  if (typeof m !== "string" || !isMorning(m)) throw new Error(`${path}: morning is a time of day ("08:00", from 00:00 to 23:59) or false, not ${JSON.stringify(m)}`)
-  return m
 }
 
 /** The config's `testSlots`: a whole number from 1, else the default (about a third of the cores). */

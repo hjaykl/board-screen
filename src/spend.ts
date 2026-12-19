@@ -3,9 +3,7 @@
 // keep a folder of transcripts per working folder, which stays when the worktree goes. So an issue's
 // transcripts are that folder's: no label has to remember a reviewer's session, and issues done before
 // this was written count too. A session whose brief starts as a reviewer's (src/review.ts reviewBrief)
-// is a review; any other there is its worker's (a re-assigned one starts a new session). A project's
-// keeper runs in the repo itself, among Jacob's own sessions, so its are told by its brief
-// (src/keeper.ts keeperBrief), which names the project.
+// is a review; any other there is its worker's (a re-assigned one starts a new session).
 //
 // Reading goes through src/usage.ts, which keeps what it read, so only what a transcript gained since
 // is read again.
@@ -72,10 +70,8 @@ export function sessionsIn(cwd: string): string[][] {
   return out
 }
 
-/** How a reviewer's brief starts, and a keeper's (src/review.ts, src/keeper.ts): test/spend.test.ts
- *  fails when either brief stops starting so. */
+/** How a reviewer's brief starts (src/review.ts): test/spend.test.ts fails when it stops starting so. */
 export const REVIEW_BRIEF = "You're reviewing"
-export const KEEPER_BRIEF = "You're the project keeper for "
 
 /** What some sessions spent: by day (their replies with no usage included), and how many sessions. */
 export type Part = { daily: Daily; sessions: number }
@@ -108,9 +104,9 @@ function session(files: string[], billing: Billing, day?: (d: string) => boolean
   return { first: u.first, part }
 }
 
-/** What of the config this reads: the profiles (their billing), the reviewer's and keeper's profiles
- *  (`api` without them), and where agents work. */
-export type SpendConfig = Pick<Config, "profiles" | "repos" | "cwd"> & Partial<Pick<Config, "reviewer" | "keeper">>
+/** What of the config this reads: the profiles (their billing), the reviewer's profile (`api`
+ *  without it), and where agents work. */
+export type SpendConfig = Pick<Config, "profiles" | "repos" | "cwd"> & Partial<Pick<Config, "reviewer">>
 
 /** Where an issue's agents ran and how each is paid for: its worktree (none before it has a branch),
  *  its worker's profile's billing and its reviewer's. */
@@ -146,23 +142,6 @@ export function issueSpend(place: IssuePlace, day?: (d: string) => boolean): Iss
   return { worker: whole(p.worker), reviewer: whole(p.reviewer) }
 }
 
-/** What projects' keepers spent, by project slug, on the days `day` keeps: their sessions in the
- *  config's repos and its cwd, where a keeper runs (src/runner/keeper.ts folderOf). */
-export function keeperParts(config: SpendConfig, day?: (d: string) => boolean): Map<string, Part> {
-  const billing: Billing = (config.keeper && config.profiles[config.keeper]?.billing) || "api"
-  const out = new Map<string, Part>()
-  for (const folder of new Set([...Object.values(config.repos), config.cwd])) {
-    for (const files of sessionsIn(folder)) {
-      const first = fileUsage(files[0]!)?.first ?? ""
-      const project = first.startsWith(KEEPER_BRIEF) ? /\(project ([^)\s]+)\)/.exec(first)?.[1] : undefined
-      if (!project) continue
-      const s = session(files, billing, day)
-      if (s) out.set(project, addPart(out.get(project) ?? noPart(), s.part))
-    }
-  }
-  return out
-}
-
 /** The days of `now`'s month so far. */
 export const thisMonth = (now = new Date()) => {
   const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
@@ -170,9 +149,8 @@ export const thisMonth = (now = new Date()) => {
 }
 
 /** What each issue's agents spent on the days `day` keeps, an issue whose worktree another has already
- *  counted left out, and each project's keeper. What was read is kept in the state folder for the next
- *  look. */
-export function boardParts(store: Store, config: SpendConfig, day?: (d: string) => boolean): { issues: { issue: Issue; worker: Part; reviewer: Part }[]; keepers: Map<string, Part> } {
+ *  counted left out. What was read is kept in the state folder for the next look. */
+export function boardParts(store: Store, config: SpendConfig, day?: (d: string) => boolean): { issue: Issue; worker: Part; reviewer: Part }[] {
   const all = store.issues()
   const byId = new Map(all.map((i) => [i.id, i]))
   const seen = new Set<string>()
@@ -184,16 +162,13 @@ export function boardParts(store: Store, config: SpendConfig, day?: (d: string) 
     const p = issueParts(place, day)
     if (p.worker.sessions + p.reviewer.sessions) issues.push({ issue, ...p })
   }
-  const keepers = keeperParts(config, day)
   saveUsage()
-  return { issues, keepers }
+  return issues
 }
 
 /** Everything the board's agents spent on the days `day` keeps, as one: Home's month so far. */
 export function boardSpend(store: Store, config: SpendConfig, day: (d: string) => boolean): Spend {
-  const b = boardParts(store, config, day)
   const all = noPart()
-  for (const i of b.issues) addPart(addPart(all, i.worker), i.reviewer)
-  for (const k of b.keepers.values()) addPart(all, k)
+  for (const i of boardParts(store, config, day)) addPart(addPart(all, i.worker), i.reviewer)
   return whole(all)
 }

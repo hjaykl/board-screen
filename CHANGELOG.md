@@ -53,14 +53,21 @@ are next started or resurrected.
 its suggestions and its line about where things stand, is out, and so are `y` and `x` on a suggestion (`y`
 copies an issue's key, `x` finishes a to-do, as before) and `issue suggest`, `accept`, `drop` and
 `suggestions`. The runner no longer suggests assigning ready issues, dropping a canceled need or closing a
-finished parent. An issue that waits on a canceled one is no longer a row in Needs you. The keeper's
-morning run writes its update only, without reading the backlog for duplicates. Suggestions already on the board stay there, ignored
+finished parent. An issue that waits on a canceled one is no longer a row in Needs you. Suggestions already on the
+board stay there, ignored
 ([the plan](docs/proposals/v2.md)).
 
 **The lead is gone.** `L` and its view, `issue lead`, `issue focus` and the focus note, and the lead's
-morning brief with its line at the top of Home are out. The keeper still writes each project's update,
-each morning and on `u`. A `lead` setting in the config is ignored: take it out when you like. The lead's
-thread stays on the board, unread ([the plan](docs/proposals/v2.md)).
+morning brief with its line at the top of Home are out. A `lead` setting in the config is
+ignored: take it out when you like. The lead's thread stays on the board, unread
+([the plan](docs/proposals/v2.md)).
+
+**The keeper and the morning are gone.** Nothing writes a project's update any more, after its issues land or
+each morning; `u` on a project and `issue keeper` are out. Home and a project's view still show the latest
+reply in the project's thread, so the keeper's last update stays there until another reply is posted, and
+says `stale` once it is a day old and issues have landed since. `keeper` and `morning` in the config are
+ignored: take them out when you like. What past keeper runs cost is no longer counted in Home's month or
+`issue cost` ([the plan](docs/proposals/v2.md)).
 
 **Updating:** nothing; add `"pr.open": "manual"` to a repo's `settings`, or `pr.open=manual` to a
 project's root, to use it.

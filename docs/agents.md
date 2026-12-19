@@ -396,84 +396,6 @@ said it was waiting in answer to a message of Jacob's, so the turn was his to re
   (DEV-8 landed)`. Between tries (10 minutes each) nothing is in flight for 10 seconds, so the runner can still move to a new version.
 - One that was pasted and never arrived is Jacob's, said in the thread.
 
-## The project keeper
-
-Home's line for a project is its thread's latest reply, and nobody wrote one: board-screen's said
-"First slice works…" for a day and about 120 issues. The keeper is an agent that keeps it current
-(DEV-100, step 1 of the brief's keeper; `src/keeper.ts`, `src/runner/keeper.ts`).
-
-- **Who:** the config's `keeper` profile, chosen as the reviewer's is: a profile named `keeper`, else
-  the reviewer's ([config.md](config.md)).
-- **When:** after issues of a project land or move to Done (the runner labels each `done.at` as it
-  completes its task), once that burst has gone quiet for 10 minutes (or, in a busy stretch that
-  never goes quiet, once the oldest landing it hasn't covered is an hour old: DEV-14988), and at most
-  once an hour: one run after a burst, not one per landing. And whenever Jacob asks: `u` on the project's row on Home
-  or in its view, or `issue keeper <project>` (refused while one is writing it).
-- **Each morning** (DEV-14017, `src/morning.ts`, `src/keeper-morning.ts`): at the config's `morning`
-  (08:00 local time unless it says; `false` turns it off), each project's keeper runs once, so the day
-  starts with a fresh update. It goes by the runner's own clock, not `vb schedule`, whose pending sends
-  a restarted local board never sends: at the first look at or after the time, so a machine that slept
-  through it, or a runner that was down, runs it at its next look that day; a day that passed entirely
-  isn't made up. It goes beside the runs after landings, not through their hour (a landing at 07:50
-  doesn't cost it), but one keeper a project at a time: while one writes, the morning waits. The day
-  is `keeper.day` on the project's root, written with the run's start before its tab opens, so a
-  restart never runs it twice. Skipped, with the day written all the same: a project with no open issues; a keeper stopped after failing (below);
-  and a project where nothing changed since its last morning run. Nothing changed is told by a hash of
-  the facts it would be briefed with (`keeper.facts`): they are what the update is written from,
-  counted with no model, so the same facts make the same update, and a label holds a hash where it
-  couldn't hold them. What landed since the last update is left out of it, since the morning's own
-  update moves that, and so is the thread, whose latest reply is that update; in their place go how
-  many of the project's issues are done at every level and the latest `done.at`, so a sub-issue that
-  landed overnight counts. It is skipped as nothing new only when the keeper's last run posted its
-  update: a morning run whose start failed, that a restart cut off before its tab opened, or that
-  posted nothing runs again the next day on the same facts. A quiet project or weekend costs nothing.
-- **What it's told:** the project as the runner counts it from the issues: progress as Home counts
-  it, what landed since the last run that posted an update (or the project's last reply, before one
-  ever did), what's in flight and with whom (a review waiting for room is "its reviewer waits for
-  room", not an agent review), what waits on Jacob (agents at a question in their tab
-  included, as Home counts them) and his open to-dos in the project, what starts next (in the runner's [start order](#start-order)), the backlog's
-  size; the thread's last update and its recent replies. It may read more (`issue show`, `issue list`, `git log`); the counts are the
-  runner's, and it's told never to make up its own.
-- **What it writes:** its final message, which the runner posts in the project's thread, labelled
-  `author=keeper`, `kind=update` and keyed `update:<slug>:<run>`, so a retry doesn't post it twice. A
-  first line that stands alone on Home, then **Built**, **In flight**, **Next** and **Waiting on
-  you**, short. Nothing else: it starts no work, moves
-  nothing and edits no issue (agreed 2026-12-14), and its brief says so. It has no board secret of its own beyond what any agent's pane
-  has, so the limit is mostly its brief's, like the reviewer's "never edit"; but from its pane
-  Jacob's writing commands are refused ([Panes that only read](#panes-that-only-read)).
-- **How it runs:** a short turn in a background tab of its own (`<project> keeper`, in the project's
-  Rex session), in the repo most of the project's issues name, with no worktree: it reads main as it
-  is and changes nothing there. When its turn ends done, its last reply is posted and its tab
-  closes. Ended any other way (its tab gone, an error, past 30 minutes) nothing is posted, since its
-  last words may be a half-done turn or an error message, and the runner says why; what landed before
-  that run counts for the next. A finished update whose transcript can't be read just then (a Rex
-  timeout) is read again by the next look, until the run is past its 30 minutes. Its pane and when
-  that opened, when its run started, how many runs in a row posted nothing and when the last run that
-  posted started are labels on the project's root (`keeper.block`, `keeper.opened`, `keeper.at`,
-  `keeper.failed`, `keeper.posted`), so a restarted runner follows it. Its run's start is written
-  before its tab opens, so a start that fails waits the hour too (five minutes when the board refused
-  even that), never a try a second. A keeper whose tab opened in the last 15 seconds counts as writing
-  though Rex doesn't list it yet, so two quick `u`s start one; counted from the tab opening, not the
-  run's start, since the start (the thread read, the wait for other tabs, the spawn) can take longer
-  than that (DEV-14132).
-  How a run starts, is followed, posts and counts its failures is a short run's
-  (`src/runner/short-run.ts`, DEV-16994); the keeper gives it its labels, brief and words.
-- **When it keeps failing:** after 3 runs in a row that posted nothing (a broken profile, an agent
-  that errors), it no longer runs unasked on the same landings every hour: only once an issue lands
-  after its last run, or when Jacob presses `u`. An update posted clears the count (DEV-14132).
-- **The agents limit:** it doesn't count against a project's `agents`. It isn't an issue's agent, there
-  is at most one per project and it runs a few minutes at most once an hour, and once each morning. DEV-13287 makes the limit
-  count reviewers, not every agent, so that doesn't change it.
-
-A later step ([the plan](proposals/lead.md#the-steps)): label and link fixes (DEV-14026).
-
-## Panes that only read
-
-From a pane that is a project's `keeper.block`, Jacob's commands that change the board are refused
-(DEV-147, `src/reading-panes.ts`); `list`, `next`, `show` and `milestone list` run. This stops a
-mistake, not an agent set on getting round it: a keeper runs as Jacob on his machine and could reach his
-credentials. A real wall needs agents with a board login of their own (DEV-141).
-
 ## The `issue` command
 
 Finishing is said on purpose. The brief teaches the agent `bin/issue ready "what changed"` (by
@@ -567,7 +489,7 @@ Refused for a parent with open sub-issues, as Done is: they'd still start, and l
 
 `issue cost [--project p] [--since 2026-12-01] [--by day|month]`
 
-(no key: what the thread's header, its landing's line and Home show, as a table): a row an issue, its worker's, its review's and the whole, a row a project's keeper, and the total, each allowance apart; with `--by`, a row a day or a month (DEV-16807, [work.md](work.md#spend-on-the-board)).
+(no key: what the thread's header, its landing's line and Home show, as a table): a row an issue, its worker's, its review's and the whole, and the total, each allowance apart; with `--by`, a row a day or a month (DEV-16807, [work.md](work.md#spend-on-the-board)).
 Only reads, the transcripts on disk, not the board's: an estimate, and it says so.
 
 #### `issue edit`
@@ -575,12 +497,6 @@ Only reads, the transcripts on disk, not the board's: an estimate, and it says s
 `issue edit DEV-n [--title …] [--body …|-] [--project p|none] [--repo r|none] [--parent DEV-n|none] [--linear ENG-482]`
 
 (no key yet); a done or canceled parent is refused, as `C` refuses one; `--linear` ties it to a Linear issue by hand, as an import would ([linear.md](linear.md#by-hand)).
-
-#### `issue keeper`
-
-`issue keeper <project>`
-
-`u`: the keeper writes the project's update now ([The project keeper](#the-project-keeper)).
 
 #### `issue linear`
 

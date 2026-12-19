@@ -153,7 +153,7 @@ which is Jacob's to run unless his brief says yours.
 Everything above, and:
 
 - **Follow [work.md](work.md)** for the config: the team key unlike any key in the team's world, the
-  profiles (workers and the keeper on pi through Copilot, the reviewer on Claude through the API key,
+  profiles (workers on pi through Copilot, the reviewer on Claude through the API key,
   no Fable), `cwd`, `linear`.
 - **One board project per Linear project**, even on a shared repo, mapped in `linear.projects`. Its
   milestones are the Linear project's (`issue milestone linear <project>` brings them). Plus one project per repo for issues in no Linear project

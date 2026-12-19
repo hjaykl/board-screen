@@ -235,13 +235,11 @@ Edit `~/.config/board-screen/config.json` ([config.md](config.md)) to this shape
   "teams": [{ "channel": "eng", "key": "JB", "name": "Eng" }],
   "profiles": {
     "copilot": { "agent": "pi", "model": "github-copilot/gpt-5.3-codex" },
-    "copilot-small": { "agent": "pi", "model": "github-copilot/claude-haiku-4.5" },
     "opus": { "agent": "claude", "model": "opus" },
     "sonnet": { "agent": "claude", "model": "sonnet" }
   },
   "defaultProfile": "copilot",
   "reviewer": "sonnet",
-  "keeper": "copilot-small",
   "budgets": { "api": 300, "copilot": 50000 },
   "repos": {
     "app": {
@@ -389,7 +387,6 @@ about.
 | `review.rounds=2` | in the repo's `settings`, not the default 4 | One review, one fix, a second review, then yours. Here an issue had 1.7 reviews on average, and the long tail (7 rounds) is where the money goes |
 | `review.you` | on (the default) | Nothing reaches a PR without your `a` |
 | `pr.open` | `auto` (the default), unless the team wants PRs when you say | `manual` parks what you approve instead of opening its PR: committed, nothing pushed, at the top of Done (`⏸ parked · branch · 3d`), and its Linear issue stays put until the PR merges. `O` (or `issue pr DEV-n …`) opens it later, rebased onto the latest main, tested and checked first. Choose `manual` when the team takes PRs in batches or by release, when a change must wait for a teammate's, or while you'd rather review several finished issues before any of them reach the team. It costs a turn at `O` (the agent writes the description then) rather than at your approval ([Parked](review.md#parked-approved-its-pr-opened-later)) |
-| keeper | `copilot-small` (pi, a small Copilot model) | It can't be turned off (DEV-16768). It runs at most once an hour after issues go Done, which with PRs is when their PR merges: about $1 a run on Fable here, about 12 credits on Copilot's Claude Haiku 4.5, and less on Haiku 5.5 if the plan has it. A short turn that only reads, so a small model will do |
 | tests | `test=` the unit tests, quiet | However you set it, agents' test commands queue for the machine's [test slots](config.md#the-hook-any-repos-tests) with a worker cap, with nothing added to the repo. Work repos have no test cache, and shouldn't get one: board-screen's (Turborepo, and its evidence via `bin/test-slot`) would mean committing board files to the team's repo. So the reviewer and the PR's opening each run the tests again. What costs tokens is how much the output says, since agents read it: pick a reporter that prints failures, not every test |
 | `effort` | unset | A profile's `"effort": "medium"` (pi: `--thinking`) is the next lever if a month runs hot |
 
@@ -467,7 +464,7 @@ agents spent from their transcripts on disk (DEV-16807) and shows it in four pla
   `this month ~$84 of $300 · $216 left · Copilot ~4,120 of 50,000 credits · 45,880 left`. Only what is
   billed shows, so a machine whose profiles are all a subscription has no line.
 - **`issue cost [--project p] [--since 2026-12-01] [--by day|month]`**: a table, a row an issue (its
-  worker, its review, the whole), a row a project's keeper, and the total; with `--by`, a row a day
+  worker, its review, the whole) and the total; with `--by`, a row a day
   or a month. `--json` for the numbers.
 
 Every figure is an estimate, and says so (`~`): tokens times list prices, no discounts.
@@ -487,9 +484,7 @@ An issue's worker and its reviewers all run in its worktree, and both harnesses 
 transcripts per working folder, which stays after the worktree is removed. So an issue's transcripts
 are that folder's (`src/spend.ts`): no label records a reviewer's session, and issues done before
 this was built count too. A session whose brief starts `You're reviewing` is a review; any other there
-is the worker's. A session Jacob opens by hand in an issue's worktree counts as its worker's. A
-project's keeper runs in the repo itself, among Jacob's own sessions there, so its sessions are told
-by their brief, which names the project.
+is the worker's. A session Jacob opens by hand in an issue's worktree counts as its worker's.
 
 A reply with no usage (a harness that doesn't record it) is said beside the figure (`~$1.80 + 12
 replies unknown`), or is the figure (`unknown`) when nothing else was counted, on the day it was
@@ -657,9 +652,6 @@ macOS stops every process while it sleeps, and starts them again on waking. Noth
   If it gives up, its turn ends with an error in its tab. Then write to it (`enter`, then "carry on")
   and it starts a new turn. pi, which runs the workers here, is the same to you: an error that lasts
   30 s ends the turn, and it comes to you ([pi](#whats-different-with-a-pi-agent)).
-- **A keeper run the lid cut off** is closed on waking as `<project>'s keeper ran past 30 minutes
-  without an update`: its clock counts the sleep. It's one of the three failed runs in a row that stop
-  the keeper until something new lands (or `u`), so one after a night is nothing to act on.
 - **No false alarms on waking** (DEV-16805): the runner sees the sleep as a gap between its looks (it
   looks once a second; a gap of more than 2 minutes was a sleep) and keeps when it woke in its
   heartbeat. The stuck clocks count from no earlier than that ([agents.md](agents.md#stuck-agents)): an
@@ -824,4 +816,3 @@ are the places it can be:
 - The import sets no repo (DEV-16765).
 - An issue with no project and no `repo` label, with `cwd` pointing elsewhere than the repo, gets no
   repo's settings, so it lands on local main (DEV-16762).
-- The keeper can't be turned off (DEV-16768).

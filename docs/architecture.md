@@ -111,27 +111,10 @@ main checkout after a landing fast-forwards it (DEV-14321).
 - `src/issue-args.ts`
 - `src/issue-cmd.ts`
 - `src/issue-main.ts`
-- `src/reading-panes.ts`
 
 The board from a shell.
 An agent's own commands about its issue ([agents.md](agents.md#the-issue-command)) queue a request and wait for the answer; neither they nor `runner start|restart` hold a board secret.
 Jacob's ([agents.md](agents.md#jacobs-commands-on-any-issue), `src/issue-cmd.ts`, DEV-334) read and write the board with the screen's credentials, through the screen's `Actions`, so each is the same change as its key.
-From a keeper's pane only those that read run (`reading-panes.ts`, pure, DEV-147).
-
-### Keeper
-
-- `src/keeper-morning.ts`
-- `src/keeper.ts`
-- `src/morning.ts`
-- `src/runner/keeper.ts`
-- `src/runner/short-run.ts`
-- `src/short-run.ts`
-
-The project keeper ([agents.md](agents.md#the-project-keeper)): when a project's update is due, the facts and brief it's given (pure);
-its morning run: when the morning is due on the runner's own clock (`morning.ts`) and whether a project runs or is skipped (`keeper-morning.ts`), both pure;
-starting it, following its turn, posting its update in the project's thread.
-Those last three are a short run's (`short-run.ts`, DEV-16994): a turn in a tab of its own, labels on a thread's root, its last reply posted once, its tab closed, its failures counted.
-The keeper gives it what is its own: the root and the `keeper.*` labels, the brief, the folder and session, how the update is posted, and its words.
 
 ### Landing
 
@@ -284,7 +267,7 @@ A new machine's config, settings, secrets, board and first project; again, harml
 What each issue's agents spent (DEV-16807, [work.md](work.md#spend-on-the-board)): `usage.ts` reads a transcript's tokens by day and model, Claude Code's and pi's, read on from where it got to and kept in the state folder's `usage.json`;
 `prices.ts` is the one price list, the Claude API's in dollars and Copilot's in AI credits (pure);
 `cost.ts` sums them, each allowance apart, and says it (pure);
-`spend.ts` finds an issue's transcripts by its worktree's folder, a review by its brief, and a keeper's in the repo by its;
+`spend.ts` finds an issue's transcripts by its worktree's folder, and a review by its brief;
 `use-spend.ts` counts them for a Done issue's thread and Home's month, after the frame;
 `cost-cmd.ts` is `issue cost`.
 Neither the runner nor `issue`'s agents' commands read them.
@@ -396,7 +379,6 @@ step is a function of `src/runner/<module>`, named here):
 1. `settle` (`done.ts`): complete the task of every issue in Done, labelling it `done.at` first.
 1. `startWaiting` (`reviews.ts`): start the reviews that waited for room in their project and have it now (DEV-13287); then `autostart` (`starts.ts`): start the agents that may start, in the room left. The limit counts workers and reviewers together.
 1. `reviews` (`reviews.ts`): read finished reviewers' verdicts and move their issues on.
-1. `keepers` (`keeper.ts`): post the update of a project keeper that has finished; start each project's morning run at the first look after the config's `morning`, or mark it skipped (`keeper-morning.ts`, DEV-14017); and start one where issues landed since the last update (a burst gone quiet, an hour since its last run).
 1. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
 1. the queue: each request in order (`Runner.handle`), deleted once handled; left alone while the board can't be reached.
 1. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
@@ -437,7 +419,6 @@ From the screen, and Jacob's `issue` commands:
 - `assign`: start an agent now
 - `clearUp` (Done)
 - `command`: a `/command` for the agent
-- `keeper` (`u`): a project's update now
 - `prReady` (`a` on a draft pull request): `gh pr ready`
 - `resurrect`
 - `review` (`R`)

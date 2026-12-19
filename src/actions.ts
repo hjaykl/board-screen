@@ -1,7 +1,7 @@
 // Jacob's actions (DEV-10480, out of src/watch.ts): assign, move, what an issue waits on, a new
 // issue, edit, cancel, approve, message, ask for changes, ask for a review, resurrect, a /command, go
-// to an agent's tab, open the diff, ask the keeper for a project's update,
-// import from Linear. Each writes his own change to the board and, for anything that
+// to an agent's tab, open the diff, import from Linear. Each writes
+// his own change to the board and, for anything that
 // touches an agent, queues a request the runner does (src/requests.ts). The screen's keys call them,
 // and so does `issue` (src/issue-cmd.ts, DEV-334), so a change made from a shell is the same change
 // as the key's: a move to Done completes the task and clears up, as `>` does. What they need to know
@@ -72,7 +72,6 @@ import {
   milestoneReply,
   renumber,
 } from "./milestone-writes"
-import { runWrites } from "./short-run"
 import {
   type Choice,
   onWrite,
@@ -102,9 +101,6 @@ import {
   BY,
   FOLLOWED,
   FOLLOWS,
-  KEEPER_AT,
-  KEEPER_BLOCK,
-  KEEPER_OPENED,
   KIND,
   KINDS,
   type Label,
@@ -1166,17 +1162,6 @@ export class Actions {
     }
     enqueue({ kind: "command", issue: issue.id, text })
     return true
-  }
-
-  /** Asks the project keeper for the project's update now (`u`, `issue keeper`, DEV-100): queued, the
-   *  runner starts it, whatever the hour since its last run. Refused while one writes it already. */
-  keeper(slug: string): Outcome {
-    const project = this.store.projects().find((p) => p.slug === slug)
-    if (!project) return { refused: `no project ${slug} on the board` }
-    // Listed, or opened so lately Rex may not list it yet: two quick u's start one keeper.
-    if (runWrites(this.store.labelOf(project.id, KEEPER_BLOCK), this.store.labelOf(project.id, KEEPER_OPENED) ?? this.store.labelOf(project.id, KEEPER_AT), this.watcher.listed)) return { refused: `the keeper is already writing ${project.name}'s update` }
-    enqueue({ kind: "keeper", issue: project.id, project: slug })
-    return { text: `asked the keeper for ${project.name}'s update: it's posted in the project's thread` }
   }
 
   async goTo(issue: Issue) {

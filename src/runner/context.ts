@@ -189,10 +189,8 @@ export type RunnerConfig = Pick<
       | "branchPrefix"
       | "defaultProfile"
       | "keepAwake"
-      | "keeper"
       | "linear"
       | "log"
-      | "morning"
       | "privateRepos"
       | "repoAgents"
       | "repoSettings"
@@ -261,8 +259,6 @@ export class Ctx {
   clearAt = new Map<string, number>() // Done issues whose clear-up was refused: when to try again
   completing = new Set<string>() // issues whose task is being completed
   goneSince = new Map<string, number>() // issues whose agent's pane Rex no longer lists: since when (ms)
-  keeperRetryAt = new Map<string, number>() // projects whose keeper failed to start unasked: no new try before then (ms)
-  keeperStarts = new Map<string, Promise<void>>() // project keepers being started, by the project's slug (src/runner/keeper.ts)
   landings = new Map<string, Promise<void>>() // the last landing queued per repo: one at a time there
   lastLook: number | null = null // when its last look began (ms): a long gap since was a sleep (src/runner/waking.ts)
   lastTab: Promise<unknown> = Promise.resolve() // the last agent's tab queued to open: one at a time (openTab)

@@ -32,10 +32,6 @@ import {
   type Eyes,
 } from "../src/actions"
 import {
-  keeperFacts,
-  whereOf,
-} from "../src/keeper"
-import {
   columnOf,
   countsAs,
   family,
@@ -524,7 +520,6 @@ test("a parked issue is in Done though In Review, not his review, and the state 
   const other = issue("10", { status: "review", review: "you" })
   expect(columnOf(parked, new Map())).toBe("done")
   expect(hisReview(parked)).toBe(false)
-  expect(whereOf(parked)).toStartWith("Parked")
   const f = { team: null, project: null, repo: null, query: "", state: "parked" }
   expect(passes(parked, f)).toBe(true)
   expect(passes(other, f)).toBe(false)
@@ -553,8 +548,6 @@ test("parked work is drawn in Done but counts as In Review: a milestone isn't fi
   const board = toProject(project("100", "board"), null)!
   expect(projectRows({ projects: [board], issues, working: new Set() }).map((r) => [r.done, r.total])).toEqual([[3, 4]])
   expect(projectRows({ projects: [board], issues: [parked], working: new Set() }).map((r) => [r.done, r.total])).toEqual([[0, 1]])
-  // The keeper's count.
-  expect(keeperFacts({ issues, since: null, slug: "board" })).toMatchObject({ done: 3, total: 4 })
   // A parent whose last open sub-issue is parked: drawn in Done, as its sub-issues are, but not done.
   const parent = p("10", { status: "progress", milestone: null })
   const subs = issues.map((i) => ({ ...i, parent: "10", milestone: null }))

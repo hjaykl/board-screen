@@ -27,14 +27,12 @@
 //   assign DEV-n [--profile p]
 //   pr DEV-n [DEV-m …]         opens parked issues' pull requests (pr.open=manual, DEV-17906), as O does
 //   resurrect DEV-n
-//   keeper <project>           the project's update, written now by the keeper (DEV-100), as `u` asks
 //   cost [--project p] [--since YYYY-MM-DD] [--by day|month]   what agents spent (DEV-16807, src/cost-cmd.ts)
 //   milestone new <project> "name" [--done-when "…"] [--target YYYY-MM-DD] [--after <slug>|first]
 //   milestone list [--project p]          each project's milestones in order, with their progress
 //   milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date|none] [--after <slug>|first]
 //   milestone set DEV-n <slug>|none       (DEV-13974; a to-do of Jacob's too)
 //   milestone linear <project>            its Linear project's milestones, without their issues (DEV-16779)
-// From a keeper's pane only the reading ones run (refusedInPane, DEV-147).
 // Every one takes --json. This module never exits or prints: src/issue-main.ts does, so tests run
 // it over the fake board (test/issue-cmd.test.ts).
 
@@ -80,7 +78,6 @@ import {
   subIssues,
 } from "./model"
 import type { Store } from "./store"
-import type { Reader } from "./reading-panes"
 import { threadMarkdown } from "./thread"
 import { linearNotSetUp } from "./linear-import"
 import {
@@ -109,7 +106,6 @@ export const JACOB_COMMANDS = [
   "cancel",
   "cost",
   "edit",
-  "keeper",
   "linear",
   "list",
   "milestone",
@@ -137,29 +133,6 @@ export const NEEDS_PANES: readonly JacobCommand[] = [
   "send",
 ]
 
-/** Jacob's commands that only read the board: all a keeper's pane may run of his (DEV-147),
- *  beside `milestone list`. One a line, in name order. */
-export const READING: readonly JacobCommand[] = [
-  "list",
-  "next",
-  "show",
-]
-
-/** Whether a command, as typed, only reads the board. What can't be read as typed isn't said to. */
-function reads(cmd: JacobCommand, typed: string[]): boolean {
-  const args = typed.filter((a) => a !== "--json") // as src/issue-main.ts gives them to the command
-  if (cmd === "milestone") return args[0] === "list"
-  return READING.includes(cmd)
-}
-
-/** Why one of Jacob's commands is refused from `who`'s pane (a project's keeper: see
- *  src/reading-panes.ts), or null: there only reading runs (DEV-147). It stops a mistake, not an agent set on getting round it: these agents
- *  run as Jacob on his machine, and one could run the board's own tools with his credentials. */
-export function refusedInPane(cmd: JacobCommand, args: string[], who: Reader | null): string | null {
-  if (!who || reads(cmd, args)) return null
-  return `you're ${who.project}'s keeper: \`issue ${cmd}\` is Jacob's, and from here only reading runs (${READING.join(", ")}, milestone list)`
-}
-
 /** Whether this command lists the agents' panes first: NEEDS_PANES, and `list --waiting`, whose
  *  questions waiting in a tab only Rex knows. */
 export const needsPanes = (cmd: JacobCommand, args: string[]) => NEEDS_PANES.includes(cmd) || (cmd === "list" && args.includes("--waiting"))
@@ -169,7 +142,7 @@ export type Ctx = {
   actions: Actions
   /** The Actions' Eyes: whether an agent runs, what starting it waits for. */
   eyes: Eyes
-  config: Pick<Config, "teams" | "profiles" | "defaultProfile" | "repos" | "cwd" | "linear"> & Partial<Pick<Config, "reviewer" | "keeper">>
+  config: Pick<Config, "teams" | "profiles" | "defaultProfile" | "repos" | "cwd" | "linear"> & Partial<Pick<Config, "reviewer">>
   /** Linear, read only (src/linear.ts): made when a command first needs it. */
   linear?: () => LinearReader
   /** What Actions said went wrong (its Eyes' say), in order. */
@@ -202,7 +175,6 @@ export const USAGE_JACOB = [
   "       issue assign DEV-n [--profile p]",
   "       issue pr DEV-n [DEV-m …]            (opens parked issues' pull requests: rebased, tested and checked first)",
   "       issue resurrect DEV-n",
-  "       issue keeper <project>               (its update, written now by the keeper)",
   COST_USAGE,
   '       issue milestone new <project> "name" [--done-when "…"] [--target 2026-12-20] [--after <slug>|first]',
   "       issue milestone list [--project p]",
@@ -595,13 +567,6 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     return done(r.text, { issue: issueJson(c.store, r.issue), made: r.made })
   }
 
-  if (cmd === "keeper") {
-    const o = parseOptions(args, [])
-    if (typeof o === "string") return usage(o)
-    if (o.words.length !== 1) return usage(`keeper takes a project: ${andList(c.store.projects().map((p) => p.slug)) || "the board has none"}`)
-    const r = c.actions.keeper(o.words[0]!)
-    return "refused" in r ? no(r.refused) : done(r.text)
-  }
   if (cmd === "milestone") return milestone(args, c, done, no)
   if (cmd === "cost") {
     const r = costCommand(args, c.store, c.config, c.json)

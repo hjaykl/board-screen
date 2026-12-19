@@ -6,7 +6,7 @@ import { asks } from "./stuck"
 
 /** A turn whose agent's pane has been gone this long has ended. (Not src/stuck.ts's GONE_AFTER:
  *  how long a missing pane takes to count as stuck.) */
-export const TURN_ENDS_AFTER_GONE = 15000
+const TURN_ENDS_AFTER_GONE = 15000
 
 /** How long an agent's error must last to end its turn (DEV-11777). pi says error at a provider's
  *  overloaded or rate-limit reply even when it will retry: it waits (2, 4, then 8 s by default) and

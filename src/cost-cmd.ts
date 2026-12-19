@@ -1,7 +1,7 @@
 // `issue cost [--project p] [--since YYYY-MM-DD] [--by day|month]` (DEV-16807): what the board's agents
 // spent, from their transcripts on disk (src/spend.ts): a row an issue (its worker, its reviews, the
-// whole), a row a project's keeper, and the total, each allowance apart (src/cost.ts); or, with --by,
-// a row a day or a month. Every price is an estimate, and the table says so.
+// whole) and the total, each allowance apart (src/cost.ts); or, with --by, a row a day or a month.
+// Every price is an estimate, and the table says so.
 
 import {
   addDaily,
@@ -38,17 +38,15 @@ export function costCommand(args: string[], store: Store, config: SpendConfig, j
   if (by !== undefined && by !== "day" && by !== "month") return { out: `--by takes day or month, not ${by}`, code: 2, usage: true }
   const project = o.opts.project ?? null
 
-  const b = boardParts(store, config, since ? (d) => d >= since : undefined)
+  const parts = boardParts(store, config, since ? (d) => d >= since : undefined)
   const byId = new Map(store.issues().map((i) => [i.id, i]))
-  const issues = b.issues.filter((x) => !project || projectOf(x.issue, byId) === project).sort((x, y) => keyNumber(x.issue.key) - keyNumber(y.issue.key))
-  const keepers = [...b.keepers].filter(([p]) => !project || p === project).sort(([x], [y]) => x.localeCompare(y))
+  const issues = parts.filter((x) => !project || projectOf(x.issue, byId) === project).sort((x, y) => keyNumber(x.issue.key) - keyNumber(y.issue.key))
   const total: Part = { daily: new Map(), sessions: 0 }
   const into = (p: Part) => {
     addDaily(total.daily, p.daily)
     total.sessions += p.sessions
   }
   for (const x of issues) [x.worker, x.reviewer].forEach(into)
-  for (const [, k] of keepers) into(k)
   const all = whole(total)
   const say = (s: Spend) => spendText(s) ?? "-"
 
@@ -65,18 +63,16 @@ export function costCommand(args: string[], store: Store, config: SpendConfig, j
       out: JSON.stringify({
         ok: true,
         issues: issues.map((x) => ({ key: x.issue.key, title: x.issue.title, worker: whole(x.worker), reviewer: whole(x.reviewer), text: say(both(x.worker, x.reviewer)) })),
-        keepers: keepers.map(([p, k]) => ({ project: p, spend: whole(k), text: say(whole(k)) })),
         total: all,
         text: say(all),
       }),
       code: 0,
     }
   }
-  if (!issues.length && !keepers.length) return { out: "nothing spent", code: 0 }
+  if (!issues.length) return { out: "nothing spent", code: 0 }
   const rows = [
     ["", "", "worker", "review", "all"],
     ...issues.map((x) => [x.issue.key, short(x.issue.title), say(whole(x.worker)), say(whole(x.reviewer)), say(both(x.worker, x.reviewer))]),
-    ...keepers.map(([p, k]) => ["keeper", p, "", "", say(whole(k))]),
     ["total", "", "", "", say(all)],
   ]
   return { out: [...columns(rows), "", ESTIMATE].join("\n"), code: 0 }

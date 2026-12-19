@@ -118,5 +118,4 @@ Both are optional: the channel is `log` unless it says, and with no `export` not
 ## Not built yet
 
 From the brief, still to come: an evening
-`summary` (and Home showing its first line), keepers promoting
-decisions to their projects' threads.
+`summary` (and Home showing its first line).

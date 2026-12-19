@@ -41,8 +41,8 @@ export const BACK = "back" as const
 export const SEEN = "seen.at" as const
 /** Its branch, checked out in its agent's worktree; on a project's root, the project's branch. */
 export const BRANCH = "branch" as const
-/** When the runner saw it Done and completed its task (DEV-100): what the keeper's runs and Home's
- *  stale update count landings by. Issues done before it have none. */
+/** When the runner saw it Done and completed its task (DEV-100): what Home's stale update counts
+ *  landings by, and what tells that a need landed during a turn. Issues done before it have none. */
 export const DONE_AT = "done.at" as const
 /** On a Done issue: its follow-up, which its agent moved onto. */
 export const FOLLOWED = "followed" as const
@@ -299,22 +299,6 @@ export const DUE = "due" as const
 export const AGENTS = "agents" as const
 /** `each-time`: every landing needs Jacob's `a`, so his approval doesn't stand through a fix. */
 export const APPROVAL = "approval" as const
-/** The keeper writing the project's update (DEV-100, src/keeper.ts): when its last run started
- *  (KEEPER_AT, written before its tab opens and kept after it, for the hour between runs); its pane
- *  while it writes (KEEPER_BLOCK) and when that was written (KEEPER_OPENED, what Rex not listing it
- *  yet is counted from, DEV-14132); how many runs in a row ended without an update (KEEPER_FAILED,
- *  DEV-14132); and when the last run whose update was posted started (KEEPER_POSTED, what the next
- *  one counts landings from). */
-export const KEEPER_AT = "keeper.at" as const
-export const KEEPER_BLOCK = "keeper.block" as const
-/** The keeper's morning run (DEV-14017, src/keeper-morning.ts): the last day it ran or was skipped
- *  (KEEPER_DAY, YYYY-MM-DD, written before its tab opens), and a hash of the facts the last morning run
- *  was briefed with (KEEPER_FACTS), so a project where nothing changed since is skipped. */
-export const KEEPER_DAY = "keeper.day" as const
-export const KEEPER_FACTS = "keeper.facts" as const
-export const KEEPER_FAILED = "keeper.failed" as const
-export const KEEPER_OPENED = "keeper.opened" as const
-export const KEEPER_POSTED = "keeper.posted" as const
 /** `project` on a project's root (KINDS.project), `todo` on a to-do's; on a reply, what kind of event
  *  it is (KINDS). */
 export const KIND = "kind" as const
@@ -353,7 +337,7 @@ export const INTO = "into" as const
 export const PUSHED = "pushed" as const
 export const STANDS = "stands" as const
 export const WHY = "why" as const
-/** Who wrote it: an agent's profile, a reviewer's, `runner`, or `keeper` (a project's update). */
+/** Who wrote it: an agent's profile, a reviewer's, or `runner`. */
 export const AUTHOR = "author" as const
 /** Who approved: jacob, a reviewer's profile, or none. */
 export const BY = "by" as const
@@ -450,7 +434,6 @@ export const KINDS = {
   suggestion: "suggestion", // an old suggestion's root (DEV-147): nothing files one since DEV-18141, and it is never an issue
   todo: "todo", // a to-do for Jacob (src/todos.ts)
   undelivered: "undelivered",
-  update: "update", // a project's update, in its thread: the keeper's (author=keeper), or one written by hand
   updateFailed: "update-failed",
 } as const
 /** LINEAR_ASK's values: what Linear says that may change the work (DEV-13125). */

@@ -1,7 +1,8 @@
 // Done completes an issue's task (DEV-106; DEV-10480, out of src/runner.ts), so what needs it turns
 // ready: every issue in Done whose task isn't completed, whoever moved it there and whenever. That is
 // also when it goes in the daily log as done (DEV-12637, src/runner/log-entries.ts), and when it is
-// labelled done.at, the time the project keeper's runs and Home's stale update count by (DEV-100).
+// labelled done.at, the time Home's stale update and a turn's
+// landed needs (src/runner/turns.ts) go by (DEV-100).
 
 import {
   andList,
@@ -60,7 +61,7 @@ function tellWaiting(c: Ctx, issue: Issue) {
 export async function complete(c: Ctx, issue: Issue) {
   await logDone(c, issue)
   // Before the task completes, so a runner stopped between the two still labels it on its next look.
-  // Only a landing time: without it the keeper misses one run, so it doesn't hold up the completing.
+  // Only a landing time, so a failed write of it doesn't hold up the completing.
   if (!c.store.labelOf(issue.id, DONE_AT)) await c.label(issue.id, { [DONE_AT]: new Date().toISOString() }).catch((err) => c.fail(`couldn't note when ${issue.key} was done: ${whyOf(err)}`))
   try {
     await c.store.completeTask(issue.id)

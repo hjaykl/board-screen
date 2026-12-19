@@ -84,9 +84,6 @@ export type Request =
   // follow-up issue linked to it, which the agent moves onto. Found as `ready` finds its issue;
   // answered as `thread` (where the agent works now).
   | { kind: "followUp"; issue: string; block?: string; branch?: string; text: string; id: string }
-  // Jacob asked for a project's update now (`u`, `issue keeper`, DEV-100): the keeper writes it,
-  // unless one is writing already. `issue` is the project's root, `project` its slug.
-  | { kind: "keeper"; issue: string; project: string }
   // An agent adds an entry to today's daily log (`issue log`, DEV-12640): a note or a decision, under
   // its issue, as its author (author=<profile>, project= its issue's), posted once by its id.
   // Answered as `thread`.

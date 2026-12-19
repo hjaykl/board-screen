@@ -375,16 +375,6 @@ test("pr: parked issues' pull requests queued for the runner, several at once, a
   expect((await none.run("pr", [])).code).toBe(2)
 })
 
-test("keeper: the project's update asked of the runner, as u asks it (DEV-100); refused for a project that isn't there", async () => {
-  const w = world()
-  expect(await w.run("keeper", ["screen"])).toEqual({ code: 0, out: "asked the keeper for screen's update: it's posted in the project's thread" })
-  expect(w.queued()).toEqual([{ kind: "keeper", issue: "1", project: "screen" }])
-  expect(await w.run("keeper", ["nope"])).toEqual({ code: 1, out: "no project nope on the board" })
-  expect((await w.run("keeper", [])).code).toBe(2)
-  expect(w.queued()).toHaveLength(1)
-  expect(w.store.labelled).toEqual([]) // only the runner writes: the keeper's labels, its reply
-})
-
 test("--json says the same as a result: ok and its text, or the error", async () => {
   const { run } = world()
   expect(JSON.parse((await run("needs", ["DEV-13", "+DEV-10"], { json: true })).out)).toEqual({ ok: true, text: "DEV-13 waits on DEV-10" })

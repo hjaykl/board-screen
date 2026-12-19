@@ -69,7 +69,7 @@ What a project can set (its review stages, tests, push, how many agents): [docs/
 
 The keys of each view are in [docs/keys.md](docs/keys.md), written from the table in `src/ui/keys.ts`.
 
-A project's view is its board under the project's head: its description and branch, its latest update (the keeper's) and its age, and its milestones in order with their progress (`issue milestone` makes them; the runner starts the current one's issues first).
+A project's view is its board under the project's head: its description and branch, its latest update and its age, and its milestones in order with their progress (`issue milestone` makes them; the runner starts the current one's issues first).
 
 `?` shows these in the screen, one per line over the whole of it: `j/k` scroll, any other key closes. More on each view: [docs/screen.md](docs/screen.md).
 

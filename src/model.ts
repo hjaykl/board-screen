@@ -795,8 +795,8 @@ export function columnOf(i: Issue, kids: Map<string, Issue[]>, seen = new Set<st
 }
 
 /** The column an issue counts as in every count (DEV-17906): a project's progress, a milestone's and
- *  whether it's finished, a parent's sub-issues done and its parent's column, the keeper's
- *  counts. As columnOf, except that a parked issue counts as what it is, In Review, its PR not
+ *  whether it's finished, a parent's sub-issues done and its parent's column.
+ *  As columnOf, except that a parked issue counts as what it is, In Review, its PR not
  *  merged: a milestone whose last open issue is parked isn't finished, and a project with only parked
  *  work left still has work in flight. */
 export function countsAs(i: Issue, kids: Map<string, Issue[]>, seen = new Set<string>()): Status {

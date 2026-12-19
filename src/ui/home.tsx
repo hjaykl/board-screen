@@ -350,7 +350,7 @@ export function Home({
                 <span fg={t.text}>{goal}</span>
               </text>
             </box>
-            {/* Its update's first line, which the keeper writes to stand alone here (DEV-100), and its age;
+            {/* Its update's first line (its thread's latest reply, DEV-100), and its age;
                 fainter, and saying stale, once it's over a day old and issues have landed since. */}
             <text height={1} fg={r.stale ? t.faint : t.dim}>{"  " + fit(r.project.update ? firstLine(r.project.update) : (r.project.about ?? ""), w - (r.stale ? 17 : 10)) + (r.project.updateAt ? `  ${ago(r.project.updateAt)}` : "") + (r.stale ? " · stale" : "")}</text>
           </box>

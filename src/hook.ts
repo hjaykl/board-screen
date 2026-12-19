@@ -29,6 +29,9 @@ type Runner = {
   /** The words that run it, after any launcher. */
   words: string[]
   launchers: readonly string[]
+  /** Known only with nothing after it: its other words are more targets or tasks to run (`make test
+   *  deploy`), which a rule for this one would allow too. */
+  alone?: true
   /** Flags that mean it sets its own workers. */
   own: string[]
   /** The cap's flags for `n` workers; null for none (it has no such flag, or which one isn't known). */
@@ -61,14 +64,14 @@ const RUNNERS: Runner[] = [
   { words: ["cargo", "test"], launchers: [""], own: ["--jobs", "-j"], cap: (n) => `-j ${n}`, idle: [] },
   { words: ["go", "test"], launchers: [""], own: ["-p", "--p"], cap: (n) => `-p ${n}`, idle: [] },
   { words: ["jest"], launchers: JS, own: ["--max-workers", "--maxWorkers", "--run-in-band", "--runInBand", "-i", "-w"], cap: (n) => `--maxWorkers=${n}`, idle: ["--clearCache", "--init", "--listTests", "--showConfig", "--watch", "--watchAll"] },
-  { words: ["make", "test"], launchers: [""], own: [], cap: none, idle: ["-n"] },
+  { words: ["make", "test"], launchers: [""], alone: true, own: [], cap: none, idle: [] },
   { words: ["playwright", "test"], launchers: JS, own: ["--workers", "-j"], cap: (n) => `--workers=${n}`, idle: ["--debug", "--list", "--ui"] },
   { words: ["pytest"], launchers: PYTHON, own: [], cap: none, idle: ["--co", "--collect-only", "--fixtures"] }, // its `-n auto`: pytestAuto
   { words: ["python", "-m", "pytest"], launchers: PYTHON, own: [], cap: none, idle: ["--co", "--collect-only", "--fixtures"] },
   { words: ["python3", "-m", "pytest"], launchers: PYTHON, own: [], cap: none, idle: ["--co", "--collect-only", "--fixtures"] },
   { words: ["tsc"], launchers: JS, own: [], cap: none, idle: ["--init", "--showConfig", "--watch", "-v", "-w"] },
-  { words: ["turbo", "run", "test"], launchers: JS, own: [], cap: none, idle: ["--dry", "--dry-run"] },
-  { words: ["turbo", "test"], launchers: JS, own: [], cap: none, idle: ["--dry", "--dry-run"] },
+  { words: ["turbo", "run", "test"], launchers: JS, alone: true, own: [], cap: none, idle: [] },
+  { words: ["turbo", "test"], launchers: JS, alone: true, own: [], cap: none, idle: [] },
   { words: ["vitest"], launchers: JS, own: ["--file-parallelism", "--fileParallelism", "--max-workers", "--maxWorkers", "--min-workers", "--minWorkers", "--no-file-parallelism", "--poolOptions"], cap: vitestCap, idle: ["--ui", "--watch", "-w"], subs: ["bench", "related", "run"], notSubs: ["dev", "init", "list", "watch"] },
 ]
 const IDLE = ["--help", "--version", "-h"]
@@ -341,7 +344,7 @@ function edits(part: Part, o: { slot: string; n: number }, at: Place): Edit[] {
   if (found) {
     const { runner } = found
     const args = texts.slice(found.length)
-    if (idle(runner, args)) return []
+    if (idle(runner, args) || (runner.alone && args.length)) return []
     if (runner.words.at(-1) === "pytest") return [slot, ...pytestAuto(words.slice(found.length), o.n)]
     const cap = hasAny(args, runner.own) ? null : runner.cap(o.n, at)
     const after = words[found.length - 1 + ((runner.subs ?? []).includes(args[0] ?? "") ? 1 : 0)]!
@@ -441,8 +444,9 @@ export function allowedByPrefix(command: string, allow: string[]): boolean {
 export function allowed(slot: string): string[] {
   const s = quote(slot)
   return [
-    ...RUNNERS.flatMap((r) => r.launchers.map((l) => `Bash(${s} ${l}${r.words.join(" ")} *)`)),
-    ...SCRIPTS.map((x) => `Bash(${s} ${x.head} test*)`),
+    ...RUNNERS.flatMap((r) => r.launchers.map((l) => `Bash(${s} ${l}${r.words.join(" ")}${r.alone ? "" : " *"})`)),
+    // `test` and `test:unit`, not `test-deploy`. Two stars: a rule's last `:*` means ` *`.
+    ...SCRIPTS.flatMap((x) => [`Bash(${s} ${x.head} test *)`, `Bash(${s} ${x.head} test:**)`]),
     `Bash(${s} npm t *)`,
     `Bash(${s} pnpm t *)`,
   ]

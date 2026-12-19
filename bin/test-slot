@@ -3,4 +3,12 @@
 # waiting for one first (src/test-slot-main.ts, src/slots.ts, DEV-13285). package.json's test and
 # check go through it.
 here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
-exec "$here/node_modules/.bin/bun" "$here/src/test-slot-main.ts" "$@"
+# It runs in any repo (DEV-18129), so Bun reads neither that folder's .env nor its bunfig.toml: the command
+# would get their variables, and the slot would run their preload. NODE_ENV is handed over under another
+# name for the command alone: under NODE_ENV=test the slot would refuse Jacob's folders (src/guard.ts).
+# board-screen's own tests keep it, so that guard still holds for them.
+if [ -n "${NODE_ENV+set}" ] && [ -z "${TESTS_RUNNING_BOARD_SCREEN:-}" ]; then
+  export TEST_SLOT_NODE_ENV="$NODE_ENV"
+  unset NODE_ENV
+fi
+exec "$here/node_modules/.bin/bun" --no-env-file --config=/dev/null "$here/src/test-slot-main.ts" "$@"

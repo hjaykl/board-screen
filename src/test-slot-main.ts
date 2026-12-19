@@ -159,9 +159,9 @@ async function remember(code: number) {
 
 // Its own process group, so that a stop reaches everything under it (signalGroup). Ctrl-C in the
 // terminal then reaches this process alone, which passes it on.
-// Not the landing's queue: a run inside this one is in its slot (TEST_SLOT_HELD).
-const { TEST_SLOT_LANDING: _queue, TEST_SLOT_MARK: _mark, TEST_SLOTS: _n, ...env } = process.env
-child = spawn(args[0]!, args.slice(1), { stdio: "inherit", detached: true, env: { ...env, TEST_SLOT_HELD: "1" } })
+// NODE_ENV is the caller's again (bin/test-slot put it aside). Not the landing's queue: a run inside this one is in its slot (TEST_SLOT_HELD).
+const { TEST_SLOT_LANDING: _queue, TEST_SLOT_MARK: _mark, TEST_SLOT_NODE_ENV: nodeEnv, TEST_SLOTS: _n, ...env } = process.env
+child = spawn(args[0]!, args.slice(1), { stdio: "inherit", detached: true, env: { ...env, ...(nodeEnv !== undefined ? { NODE_ENV: nodeEnv } : {}), TEST_SLOT_HELD: "1" } })
 child.on("error", (err) => {
   console.error(`test-slot: couldn't run ${args[0]}: ${err.message}`)
   process.exit(127)

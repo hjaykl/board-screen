@@ -123,6 +123,7 @@ test("left alone: not a test run, one that watches or lists, one in a slot alrea
     "ls", "npm install jest", "npx playwright install", "git commit -m 'npm test; npx jest'", 'echo "a; npm test"', "grep -r jest .", "npm run testing",
     "npx jest --watch", "npx tsc -w", "npm run test:watch", "npm run test:dev", "npm test -- --watch", "npx vitest watch", "npx vitest list", "npx jest --version", "npx playwright test --ui",
     "command -v pytest || pip install pytest", "if command -v jest; then echo y; fi", "command -V jest", "command -pv jest", // looked up, not run
+    "make test deploy", "npx turbo run test deploy", "npx turbo run test --filter=web", "npm run test-deploy", // more than the tests may run
     "env CI=1 npx jest", "cross-env NODE_ENV=test jest", "exec npx jest", "gtimeout 60 npx jest", // Claude Code's rules don't look past these
     "/x/bin/test-slot npx jest", "test-slot sh -c 'npx jest && npx tsc'",
     "cat > x.sh <<'EOF'\nnpm test\nEOF", "echo `npx jest`", "case $1 in jest) vitest;; esac", "jest() { :; }", "a=(npx jest)", "npx jest 'open", 'echo "$(cat "a; npm test")"', "npx jest )",
@@ -157,11 +158,11 @@ test("a command that was allowed is still allowed once rewritten", () => {
 test("every way to start a test run that it knows is allowed as rewritten, and nothing else behind the slot is", () => {
   const rules = allowed("S")
   for (const r of rules) {
-    const command = r.slice("Bash(S ".length, -1).replace(/ ?\*$/, "")
+    const command = r.slice("Bash(S ".length, -1).replace(/:\*\*$/, ":unit").replace(/ \*$/, "")
     const after = run(command)
     expect([command, after !== null && lets(after, rules)]).toEqual([command, true])
   }
-  for (const c of ["S rm -rf x", "S sh -c 'npx jest'", "S npx jest; rm -rf x", "S npx cowsay", "S npm install", "S pnpm exec rm x"]) expect([c, lets(c, rules)]).toEqual([c, false])
+  for (const c of ["S rm -rf x", "S sh -c 'npx jest'", "S npx jest; rm -rf x", "S npx cowsay", "S npm install", "S pnpm exec rm x", "S make test deploy", "S npx turbo run test deploy", "S npm run test-deploy", "S npm run tests"]) expect([c, lets(c, rules)]).toEqual([c, false])
   expect(run("npx jest; rm -rf x")).toBe("S npx jest --maxWorkers=3; rm -rf x") // so the rm is still judged
 })
 
@@ -241,4 +242,28 @@ test("an agent's start line has its model, its effort by its harness's flag, our
   expect(startLine({ agent: "claude", model: "opus", effort: "high" }, ["--settings", "/a b/s.json"], "/t/brief.md")).toBe(`claude --model opus --effort high --settings '/a b/s.json' ${brief}`)
   expect(startLine({ agent: "pi", model: "github-copilot/x", effort: "low" }, ["-e", "/h.ts"], "/t/brief.md")).toBe(`pi --model github-copilot/x --thinking low -e /h.ts ${brief}`)
   expect(startLine({ agent: "claude" }, [], "/t/brief.md")).toBe(`claude ${brief}`)
+})
+
+/** Runs `argv` as an agent in a work repo would: in a folder with a .env and a bunfig.toml of its own,
+ *  under NODE_ENV=test, and with nothing saying it's under our tests. Home and state are temporary. */
+function inWorkRepo(argv: string[], stdin = "") {
+  const dir = mkdtempSync(join(tmp, "work-"))
+  writeFileSync(join(dir, ".env"), "FROM_DOTENV=leaked\n")
+  writeFileSync(join(dir, ".env.test"), "FROM_DOTENV=leaked\n")
+  writeFileSync(join(dir, "bunfig.toml"), 'preload = ["./pre.ts"]\n')
+  writeFileSync(join(dir, "pre.ts"), 'console.log("preload ran")\n')
+  const env = { HOME: dir, NODE_ENV: "test", PATH: process.env.PATH, XDG_CONFIG_HOME: join(dir, "config"), XDG_STATE_HOME: join(dir, "state") }
+  const p = Bun.spawnSync(argv, { cwd: dir, env, stdin: Buffer.from(stdin) })
+  return { code: p.exitCode, err: p.stderr.toString(), out: p.stdout.toString() }
+}
+
+test("in a work repo the slot runs the command under NODE_ENV=test, with nothing from the repo's .env or bunfig.toml", () => {
+  const show = 'echo "NODE_ENV=$NODE_ENV dotenv=$FROM_DOTENV held=$TEST_SLOT_HELD aside=$TEST_SLOT_NODE_ENV"; exit 3'
+  expect(inWorkRepo([join(ROOT, "bin/test-slot"), "--label", "x", "sh", "-c", show])).toEqual({ code: 3, err: "", out: "NODE_ENV=test dotenv= held=1 aside=\n" })
+})
+
+test("in a work repo the hook still answers under NODE_ENV=test, and runs nothing of the repo's", () => {
+  const { code, err, out } = inWorkRepo([join(ROOT, "bin/board-hook")], call("NODE_ENV=test npx jest -i"))
+  expect([code, err]).toEqual([0, ""])
+  expect(JSON.parse(out).hookSpecificOutput.updatedInput.command).toBe(`NODE_ENV=test ${join(ROOT, "bin/test-slot")} npx jest -i`)
 })

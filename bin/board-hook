@@ -3,4 +3,7 @@
 # test run waits for one of the machine's test slots, with a worker cap (src/hook-main.ts, src/hook.ts).
 # Never exits 2, which would block the command.
 here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
-"$here/node_modules/.bin/bun" "$here/src/hook-main.ts" || exit 0
+# As in bin/test-slot: nothing of the repo's (.env, bunfig.toml) is loaded, and the agent's NODE_ENV=test
+# isn't our tests'.
+[ -n "${TESTS_RUNNING_BOARD_SCREEN:-}" ] || unset NODE_ENV
+"$here/node_modules/.bin/bun" --no-env-file --config=/dev/null "$here/src/hook-main.ts" || exit 0

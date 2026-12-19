@@ -239,11 +239,14 @@ the like (`src/hook.ts` has the table, one line a runner):
 
 N is the cores divided by `testSlots`, at least 1: 3 on 10 cores with 3 slots, or 12 with 4.
 
-It leaves alone anything else: a command that watches, lists or prints its version, one in a slot already, a
+It leaves alone anything else: `make test` and `turbo run test` with more after them (`make test deploy`
+may run more than the tests), a command that watches, lists or prints its version, one in a slot already, a
 script that queues itself (board-screen's own `npm test`), and one it can't read (a heredoc,
 backticks). It doesn't know `pnpm --filter web test` or another flag before the script's name, so
 those don't queue. Nor does a test run behind `env`, `cross-env`, `exec` or `gtimeout` typed on the command
-line (in a package.json script they are fine), which Claude Code's rules don't look past. If the hook fails, the command runs as the agent wrote it. The wait counts toward
+line (in a package.json script they are fine), which Claude Code's rules don't look past. If the hook fails, the command runs as the agent wrote it.
+Neither the hook nor `bin/test-slot` loads the repo's `.env` or `bunfig.toml`, so the tests see the
+variables they would have seen without a slot. The wait counts toward
 the agent's own time limit on the command, since it is part of it.
 
 **Claude Code** is started with `--settings <state>/agent-settings.json`, which the runner writes on each

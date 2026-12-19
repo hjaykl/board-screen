@@ -40,7 +40,6 @@ const WORK: Record<string, { start: (q: Quiet) => unknown; end: (q: Quiet) => un
   completing: { start: ({ c }) => c.completing.add("1"), end: ({ c }) => c.completing.delete("1") },
   "labelled merge": { start: ({ store }) => store.relabel("1", { merge: "running" }), end: ({ store }) => store.relabel("1", { merge: undefined }) },
   linearLook: { start: ({ c }) => (c.linearLook = job), end: ({ c }) => (c.linearLook = null) },
-  logExport: { start: ({ c }) => (c.logExport = job), end: ({ c }) => (c.logExport = null) },
   merging: { start: ({ c }) => c.merging.add("1"), end: ({ c }) => c.merging.delete("1") },
   posting: { start: ({ c }) => c.posting.add("block:a"), end: ({ c }) => c.posting.delete("block:a") },
   nudging: { start: ({ c }) => c.nudging.add("1"), end: ({ c }) => c.nudging.delete("1") },

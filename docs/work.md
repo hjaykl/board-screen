@@ -606,8 +606,8 @@ in the config's `linear.projects`:
 - **Odd issues in no Linear project** go in a project per repo for the strays (`app-misc`, the Linear
   team's project in step 7), so they show together. One left with no project still gets the repo's
   settings, by the folder it works in (its `repo` label, else `cwd`).
-- **Non-code things** ("ask Sam for the API key") are to-dos (`t`), not issues. An issue that waits
-  on one says so (`issue needs`), and the to-do is in Needs you.
+- **Non-code things** ("ask Sam for the API key") are issues with no agent, which
+  nothing starts. An issue that waits on one says so (`issue needs`); move it to Done when it's done.
 
 **An issue with no project gets its repo's settings** (DEV-16777): with `prs=on` in the repo's
 `settings`, an approved one goes to a draft PR as any other, where before it got the defaults and

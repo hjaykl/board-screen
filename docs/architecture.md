@@ -169,23 +169,6 @@ The look (DEV-13125): `src/runner/linear.ts` every 5 minutes, by the rule in `sr
 A machine that can't reach the lab's board keeps its own: @vercel/board over SQLite, on 127.0.0.1, its callers' secrets from the callers file.
 `bin/board-screen` starts it ([setup.md](setup.md)).
 
-### Log
-
-- `bin/log`
-- `src/log-export.ts`
-- `src/log-main.ts`
-- `src/log.ts`
-- `src/runner/log-entries.ts`
-- `src/runner/log-export.ts`
-- `src/ui/use-log.ts`
-- `Store.log*`
-
-The daily log ([log.md](log.md)): a thread a day in the log channel, its entries, a day as Markdown (pure);
-the export of a day to a git repo, nightly by the runner;
-the runner's `done` entries from an issue done or handed off, and an agent's own (`issue log`);
-`log`, Jacob's command for it, which posts to the board as him;
-`n` in the screen.
-
 ### Outages
 
 - `src/outage.ts`
@@ -283,11 +266,10 @@ When an issue's agent may start (Todo, assigned, unblocked, under the project's 
 - `src/labels.ts`
 - `src/model.ts`
 - `src/store.ts`
-- `src/todos.ts`
 - `src/writes.ts`
 
-The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `createTodo`, `setNeeds`, `completeTask`).
-`model.ts` turns messages into issues, projects and Needs-you rows, `todos.ts` into Jacob's to-dos and the order Home shows them in; a to-do's task is never an issue, nor is an old suggestion's ([board.md](board.md#a-suggestion)).
+The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `setNeeds`, `completeTask`).
+`model.ts` turns messages into issues, projects and Needs-you rows; an old suggestion's task is never an issue ([board.md](board.md#a-suggestion)).
 `labels.ts` names every label and reply kind once ([board.md](board.md));
 a write that fails throws its own `WriteError` (`writes.ts`), said once when it never will work, tried again when it might ([A write the board doesn't take](#a-write-the-board-doesnt-take)).
 
@@ -382,7 +364,6 @@ step is a function of `src/runner/<module>`, named here):
 1. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
 1. the queue: each request in order (`Runner.handle`), deleted once handled; left alone while the board can't be reached.
 1. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
-1. `exportLog` (`log-export.ts`): on the first look of a day, export the last week of the daily log to Markdown, in the background ([log.md](log.md#the-export)).
 1. `checkGitHub` (`github.ts`): look, in the background, at `gh`'s login for each repo with pull requests on not looked at yet ([What it needs from GitHub](#what-it-needs-from-github)); then `pollPrs` (`pr-poll.ts`): read, in the background, each such repo's PRs that open issues hold, once a minute (15 s after a new one), and follow them: ready, a draft again, merged (Done), closed ([review.md](review.md#following-the-pull-request), DEV-12691); while open, failing checks to the worker, a conflict updated in the background, someone else's push fetched (`pr-fix.ts`, [review.md](review.md#checks-conflicts-and-fixes), DEV-12697); and every 5 minutes, in the same job, look through the repo's open and newly merged PRs for ones that name an issue's Linear key or branch, and link them ([review.md](review.md#prs-linked-by-their-linear-key-or-branch), DEV-12726), and teammates' feedback to the worker for its view, then to Jacob (`pr-feedback.ts`, [review.md](review.md#teammates-feedback), DEV-12718).
 1. `lookInLinear` (`linear.ts`): every 5 minutes, with Linear on, look in the background at each open imported issue in Linear and bring its comments and changes in as events, and canceled, done and reassigned as questions ([linear.md](linear.md#the-look)).
 
@@ -428,7 +409,6 @@ From an agent's `issue`:
 
 - `file` (`issue new`)
 - `followUp`
-- `log`
 - `ready`
 - `thread`
 
@@ -443,7 +423,7 @@ issue; all of it can be deleted with the runner stopped. In name order:
 
 ```
 agent-settings.json       the settings the runner starts Claude Code with: the test-slot hook and its permission rules, written again at each start (src/agents.ts)
-answers/*.json            the runner's answer to `issue ready|thread|new|follow-up|log`; `issue` prints and deletes it
+answers/*.json            the runner's answer to `issue ready|thread|new|follow-up`; `issue` prints and deletes it
 evidence/<repo>/<tree>.json   a pass of a repo's tests the board saw, by the code's fingerprint, for a day: by bin/test-slot --evidence, as package.json's test script (src/evidence.ts)
 history.json              the message field's history ($BOARD_SCREEN_HISTORY moves it elsewhere)
 landed/<repo>.log         the repo's landed hook's output, from the last landing that ran it

@@ -395,7 +395,7 @@ export class Watcher {
       started: (i) => !!this.blockOf(i) && !dead.has(i.id),
       openNeeds: (i) => this.store.openNeeds(i.id),
       failed: (i) => this.store.labelOf(i.id, START) === "failed",
-      rank: milestoneRank(this.store.milestones(), issues, this.store.todos()),
+      rank: milestoneRank(this.store.milestones(), issues),
     }
   }
 

@@ -4,7 +4,7 @@
 # callers file, exactly as vb-as finds them. Nothing here prints a secret.
 #   board-screen            the screen
 #   board-screen <file> [args…]  run another script of this repo the same way, with its arguments
-#                                (bin/log; a check)
+#                                (a check, say)
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 . "$here/bin/board-env"

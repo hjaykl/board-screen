@@ -19,11 +19,9 @@ import type {
 import type { useBlockers } from "../use-blockers"
 import type { useFilter } from "../use-filter"
 import type { useLinearImport } from "../use-linear"
-import type { useLog } from "../use-log"
 import type { useMilestonePick } from "../use-milestone"
 import type { useNewIssue } from "../use-new-issue"
 import type { usePick } from "../use-pick"
-import type { useTodos } from "../use-todos"
 
 /** What the App gives every overlay: where Jacob is, and the state each one's hook (src/ui/use-*.ts)
  *  holds, as of this render. One a line, in name order. */
@@ -34,13 +32,8 @@ export type Given = {
   boardProject: string | null
   byId: Map<string, Issue>
   config: Config
-  /** Writes what a field holds in $EDITOR and puts it back. */
-  editField: (field: React.RefObject<TextareaRenderable | null>) => Promise<void>
   filt: ReturnType<typeof useFilter>
   importer: ReturnType<typeof useLinearImport>
-  /** n's, which its hook reads. */
-  logField: React.RefObject<TextareaRenderable | null>
-  logger: ReturnType<typeof useLog>
   mpick: ReturnType<typeof useMilestonePick>
   /** c's and C's form. */
   newIssue: ReturnType<typeof useNewIssue>
@@ -51,7 +44,6 @@ export type Given = {
   /** The board's selected card. */
   selected: Issue | null
   setMode: (mode: "normal") => void
-  todos: ReturnType<typeof useTodos>
   width: number
 }
 

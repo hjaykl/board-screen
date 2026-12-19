@@ -18,13 +18,11 @@
 //   pr.ts              with pull requests on, Jacob's approval opens a draft pull request instead
 //   pr-poll.ts         its PR followed on GitHub: draft, ready, merged (Done), closed (DEV-12691)
 //   resurrect.ts       resurrecting a stopped agent, and what Jacob wrote meanwhile (catchUp)
-//   agent-requests.ts  `issue ready|thread|new|follow-up|log`
+//   agent-requests.ts  `issue ready|thread|new|follow-up`
 //   messages.ts        Jacob's messages and the runner's own to an agent, one at a time per pane
 //   worktree.ts        an issue's worktree, made and set up
 //   clear-up.ts        what a Done or canceled issue leaves behind: its tab and worktree
-//   log-export.ts      the daily log's nightly export to Markdown (DEV-133)
 //   outage.ts          a board that can't be reached: waited for, and said (DEV-18137)
-//   log-entries.ts     the daily log's `done` entries, from an issue done or handed off (DEV-12637)
 //   linear.ts          the look in Linear: imported issues' comments and changes as events, questions (DEV-13125)
 //
 // It runs in a Rex tab, and stops (lock released) when that tab is gone (DEV-449): a runner whose
@@ -124,7 +122,6 @@ import {
   keepResume,
   turns,
 } from "./runner/turns"
-import { exportLog } from "./runner/log-export"
 import {
   checkGitHub,
   githubProblems,
@@ -209,11 +206,10 @@ export class Runner {
   idle(): boolean {
     const c = this.c
     const inFlight = [
-      c.boardDown !== null, // the board is away, or its outage isn't told of yet: a new version's trial would fail on it
+      c.boardDown !== null, // the board is away: a new version's trial would fail on it
       c.completing.size, // tasks completing
       this.landingsBusy, // an issue labelled as landing, whoever lands it
       c.linearLook, // a look in Linear
-      c.logExport, // the log's export
       c.merging.size, // landings
       c.nudging.size, // agents being told that what they waited on landed, and the labels and notes after
       c.posting.size, // replies being posted
@@ -340,7 +336,6 @@ export class Runner {
     await this.step("open the pull requests of parked issues", () => parkedLook(this.c))
     await this.step("work through the queue", () => this.queue())
     await this.step("clear up after Done issues", () => clearLeftover(this.c, now))
-    await this.step("export the log", () => exportLog(this.c, now))
     await this.step("check gh for pull requests", () => checkGitHub(this.c, now))
     await this.step("follow the pull requests", () => pollPrs(this.c, now))
     await this.step("mark pull requests ready", () => readyAgain(this.c))
@@ -383,7 +378,7 @@ export class Runner {
   /** Does one request, from the queue (or a test). An agent's is answered in answers/<id>.json; any
    *  other throws why it couldn't be done. */
   async handle(req: Request) {
-    if (req.kind === "ready" || req.kind === "thread" || req.kind === "file" || req.kind === "followUp" || req.kind === "log") return agentRequest(this.c, req)
+    if (req.kind === "ready" || req.kind === "thread" || req.kind === "file" || req.kind === "followUp") return agentRequest(this.c, req)
     const issue = this.c.store.find(req.issue)
     if (!issue) throw new Error("no such issue on the board")
     if (req.kind === "assign") return start(this.c, issue, req.profile, req.repo)
@@ -413,9 +408,6 @@ export class Runner {
 
   /** The look in Linear under way, done (for tests). */
   linearLooked = () => this.c.linearLook ?? Promise.resolve()
-
-  /** The log's export under way, done (for tests). */
-  exported = () => this.c.logExport ?? Promise.resolve()
 
   /** Every message being delivered, done (for tests). */
   async delivered() {

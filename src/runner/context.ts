@@ -190,7 +190,6 @@ export type RunnerConfig = Pick<
       | "defaultProfile"
       | "keepAwake"
       | "linear"
-      | "log"
       | "privateRepos"
       | "repoAgents"
       | "repoSettings"
@@ -251,8 +250,7 @@ export class Ctx {
   // came back) is sent once its pane is listed, or dropped after CATCH_UP_FOR. By issue ID: since when.
   awaiting: Awaiting | null = null // the board couldn't be read when it started: how and when it's tried again (src/runner/outage.ts)
   awake: (() => void) | null = null // lets go of caffeinate while it keeps the Mac awake (src/runner/awake.ts)
-  boardBack: number | null = null // when the board answered again after an outage not told of yet (ms)
-  boardDown: number | null = null // since when the board can't be reached (ms), until the outage is told of; kept in its heartbeat across restarts (src/runner/outage.ts)
+  boardDown: number | null = null // since when the board can't be reached (ms), until the outage is over; kept in its heartbeat across restarts (src/runner/outage.ts)
   boardSaid = false // the outage under way has been said on the screen
   boardTries = 0 // how often the board was tried again in the outage under way: the waits grow with it
   catchUps = new Map<string, number>()
@@ -265,9 +263,6 @@ export class Ctx {
   linearDown: string | null = null // why the last look couldn't reach Linear, said once until one works
   linearLook: Promise<void> | null = null // the look in Linear under way (src/runner/linear.ts)
   linearNext: number | null = null // no look in Linear before then (ms)
-  logExport: Promise<void> | null = null // the daily log's export under way (src/runner/log-export.ts)
-  logExportAt: number | null = null // no export before then (ms): set by the first look, and after a failed one
-  logExported: string | null = null // the day whose nightly export ran
   merging = new Set<string>() // issues being landed (approved), by ID
   messageTurns = new Map<string, Opened>() // the turn of the last message on its way, per issue: a failed one before it hands on what it gives back (DEV-12333)
   naming = new Map<string, Promise<unknown>>() // the last branch naming queued per repo: one at a time there (branchFor)

@@ -83,11 +83,6 @@ import {
   stagesOf,
 } from "./review"
 import type { Store } from "./store"
-import {
-  type Todo,
-  todoDoneText,
-  todoWaiters,
-} from "./todos"
 import * as worktrees from "./worktrees"
 import {
   usedKey,
@@ -139,7 +134,6 @@ import {
   START_LABELS,
   STATUS,
   TARGET,
-  TODO_DONE,
   WAITING_LABELS,
 } from "./labels"
 
@@ -820,15 +814,15 @@ export class Actions {
   /** A project's milestones in order with their progress, then any its issues name that it doesn't
    *  define (model's milestoneRows). */
   milestoneRows(project: string): MilestoneRow[] {
-    return milestoneRows(project, this.store.milestones(), this.store.issues(), this.store.todos())
+    return milestoneRows(project, this.store.milestones(), this.store.issues())
   }
 
-  /** Puts an issue, or a to-do of Jacob's, in one of its project's milestones (M, `issue milestone
+  /** Puts an issue in one of its project's milestones (M, `issue milestone
    *  set`), or in none (null): its label milestone. A milestone is its project's, so one with no
    *  project (a sub-issue's comes from its parent) has none to be in; a slug its project doesn't
    *  define is refused, with the ones it does, since a typo would count toward nothing. */
-  async setMilestone(item: Issue | Todo, slug: string | null): Promise<Outcome> {
-    const project = "status" in item ? projectOf(item, new Map(this.store.issues().map((i) => [i.id, i]))) : item.project
+  async setMilestone(item: Issue, slug: string | null): Promise<Outcome> {
+    const project = projectOf(item, new Map(this.store.issues().map((i) => [i.id, i])))
     const had = item.milestone
     if (slug === null) {
       if (!had) return { text: `${item.key} is in no milestone` }
@@ -1082,65 +1076,6 @@ export class Actions {
     if (answered(issue)) await this.store.label(issue.id, { [SEEN]: new Date().toISOString() }, WAITING_LABELS).catch((err) => this.watcher.say(`couldn't mark ${issue.key}'s answer read: ${whyOf(err)}`))
   }
 
-  /** Jacob finished a to-do (x, DEV-160), with an optional note. The note goes on the to-do's thread;
-   *  then each unfinished issue that waits on it is told in its own thread (tellOfTodo); and only when
-   *  every one was, the to-do's task completes, so those issues turn ready: an agent that starts on the
-   *  completion has the note in its brief, and none starts without it. Pressed again after a refusal,
-   *  an issue isn't told the same thing twice, but a corrected or added note reaches it as it does the
-   *  to-do's thread (DEV-12950: each note has its own key). What became of each issue, and whether the
-   *  to-do is done; the screen has said why when not. */
-  async finishTodo(todo: Todo, note: string): Promise<{ done: boolean; told: { key: string; how: Told }[] }> {
-    const told: { key: string; how: Told }[] = []
-    const no = (why: string) => (this.watcher.say(why), { done: false, told })
-    const text = note.trim()
-    if (text) {
-      try {
-        await this.store.reply(todo.id, text, undefined, `todo-note:${todo.id}:${Bun.hash(text).toString(36)}`)
-      } catch (err) {
-        return no(`${todo.key} isn't finished: your note didn't go on the board: ${whyOf(err)}`)
-      }
-    }
-    for (const i of todoWaiters(this.store, todo.id)) {
-      const how = await this.tellOfTodo(i, todo, text)
-      if (typeof how === "object") return no(`${todo.key} isn't finished, so ${i.key} doesn't start without your note: it wasn't told: ${how.refused}`)
-      told.push({ key: i.key, how })
-    }
-    try {
-      await this.store.completeTask(todo.id, "done")
-    } catch (err) {
-      return no(`${todo.key} isn't finished: ${(err as Error).message}`)
-    }
-    return { done: true, told }
-  }
-
-  /** Tells an issue that a to-do it waits on is done, in its thread: a reply labelled todo=<the
-   *  to-do's ID>. Pressing x again after a refusal finds one with this same text there and doesn't
-   *  tell it twice ("already", or "stopped" while its tab is still closed, so the bottom line keeps
-   *  saying so); a changed note is a new reply, keyed by its text, and sent on like the first
-   *  (DEV-12950: the agent would otherwise start with no note or the wrong one, since its brief leaves
-   *  to-dos out). Sent on to its agent when that runs ("sent"); with its tab closed only posted, and
-   *  said so ("stopped": writing in its thread resurrects it, and nothing here clears its waiting=you,
-   *  so it stays in Needs you); with no agent yet, posted for the brief it starts with ("posted").
-   *  Unlike message(), it changes no label: Jacob's standing approval stays, and a turn the message
-   *  starts clears waiting=you as any does (src/runner/turns.ts). */
-  private async tellOfTodo(issue: Issue, todo: Todo, note: string): Promise<Told | { refused: string }> {
-    const text = todoDoneText(todo, note)
-    const block = this.blockOf(issue)
-    const running = !!block && this.watcher.listed(block)
-    let m: { id: string }
-    try {
-      if ((await this.store.thread(issue.id)).some((r) => r.labels?.[TODO_DONE] === todo.id && r.text.trim() === text)) return block && !running ? "stopped" : "already"
-      m = await this.store.reply(issue.id, text, { [TODO_DONE]: todo.id }, `todo-done:${todo.id}:${issue.id}:${Bun.hash(text).toString(36)}`)
-    } catch (err) {
-      return { refused: whyOf(err) }
-    }
-    if (running) {
-      enqueue({ kind: "send", issue: issue.id, text: hisReview(issue) ? questionForWorker(text) : text, upto: m.id })
-      return "sent"
-    }
-    return block ? "stopped" : "posted"
-  }
-
   /** Resurrects the issue's agent in the same conversation (queued: the runner does it): one still
    *  running is only brought into view (focused). Null, with the screen saying why, when it can't. */
   resurrect(issue: Issue, repo: string): "queued" | "focused" | null {
@@ -1215,11 +1150,6 @@ const STATUS_NAMES: Record<Status, string> = { backlog: "Backlog", todo: "Todo",
 /** Why `of` can't take a sub-issue, or null when it can: a done or canceled issue's work is over,
  *  so more is a follow-up issue (C, `issue new --parent`). */
 export const noSubIssue = (of: Issue): string | null => (of.status === "done" || of.status === "canceled" ? `${of.key} is ${of.status === "done" ? "done" : "canceled"}: more work is a follow-up issue, not a sub-issue` : null)
-
-/** What became of telling a waiting issue its to-do is done: sent to its running agent; posted, for
- *  the brief an agent starts with; posted with its agent's tab closed; or nothing, since it had been
- *  told this already (DEV-12950). */
-export type Told = "sent" | "posted" | "stopped" | "already"
 
 /** What became of a message to an issue's agent: sent; its tab closed (the screen asks what to do);
  *  a Done issue's agent being resurrected (DEV-828); the board didn't take it, and why, so nothing

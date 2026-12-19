@@ -66,7 +66,7 @@ test("whose move a turn's end is: Jacob's, the lead's, or the issue it waits on"
   expect(end("Committed. Once DEV-14824 has landed I'll rebase and hand off.", false, [dev("DEV-14824")])).toBe("needs")
   expect(end("Committed; waiting on 14824 before I hand off.", false, [dev("DEV-14824")])).toBe("needs") // by number
   expect(end("DEV-14824 isn't in yet. Should I work around it?", false, [dev("DEV-14824")])).toBe("you") // asks him
-  expect(end("Waiting on your to-do DEV-20.", false, [dev("DEV-20", "other")])).toBe("you") // he's the one it waits on
+  expect(end("Waiting on DEV-20, which you canceled.", false, [dev("DEV-20", "other")])).toBe("you") // he's the one it waits on
   // A reply that doesn't say it waits on the need isn't waiting on it (review 1).
   expect(end("Yes: the flag is gone and the tests pass.", false, [dev("DEV-14824")])).toBe("you")
   expect(end("Done in 148245 ms.", false, [dev("DEV-14824")])).toBe("you")

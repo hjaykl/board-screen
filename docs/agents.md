@@ -433,14 +433,9 @@ Those are an agent's own, about its issue (DEV-1280), and the brief teaches thre
   there is no option to give it one: whatever an agent finds would otherwise join the current
   milestone, which would never finish. Jacob pulls one in (`M`, `issue milestone set`).
 
-- **`issue log "…" [--decision]`** adds an entry to today's daily log (DEV-12640): a note, or a
-  decision with its reason, under the issue, labelled with the agent as its author and the issue's
-  project. For what the board doesn't already say: hand-offs and landings are logged by the runner
-  ([log.md](log.md#what-agents-log)).
-
-All three work from the reviewer's pane too (as the reviewer). The runner answers each (and `follow-up`) in
+Both work from the reviewer's pane too (as the reviewer). The runner answers each (and `follow-up`) in
 `<state>/answers/<id>.json`, which `issue` prints and deletes; it waits up to 30 s. With no runner,
-`thread` fails and `new` and `log` are queued (done when it starts).
+`thread` fails and `new` is queued (done when it starts).
 
 ### Jacob's commands, on any issue
 
@@ -510,7 +505,7 @@ Jacob's only: agents' briefs don't name it.
 `issue list [--status todo,review] [--project p] [--milestone slug|none] [--team DEV] [--waiting] [--all]`
 
 The board and its filter row (open issues unless `--status` or `--all`);
-`--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up, an agent's question in its tab (it says so when Rex can't be asked) and a to-do of Jacob's an issue waits on (the issue's row, `← your to-do DEV-n: …`) included.
+`--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up and an agent's question in its tab (it says so when Rex can't be asked) included.
 
 #### `issue milestone edit`
 
@@ -540,7 +535,7 @@ The project view's milestone line: each project's milestones in order, with prog
 
 `issue milestone set DEV-n <slug>|none`
 
-`M`; a to-do of Jacob's too (by its key), which then counts toward the milestone.
+`M`.
 
 #### `issue move`
 

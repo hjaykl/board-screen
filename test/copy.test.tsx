@@ -28,7 +28,6 @@ import {
 const config: Config = {
   cwd: "/tmp",
   defaultProfile: "claude",
-  log: { channel: "log", export: null },
   profiles: { claude: { agent: "claude" } },
   repos: {},
   reviewer: "claude",

@@ -1,5 +1,5 @@
 // Home: its rows, what they say, the keys that act on the selected one, and a Home longer or narrower
-// than the screen. What a feature adds to Home (to-dos, milestones, a project's update) is in that
+// than the screen. What a feature adds to Home (milestones, a project's update) is in that
 // feature's file.
 import {
   expect,

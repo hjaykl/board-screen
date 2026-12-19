@@ -64,7 +64,7 @@ never gives up on it.
   the queue until it has, since one tried meanwhile would fail and be gone, and it doesn't move to a
   new version.
 - *Said:* an outage of more than 3 minutes is on the screen's bottom line while it lasts, and once it's
-  over there and as a note in the day's log (when the config has one): from when to when, and how long.
+  over there too: from when to when, and how long.
   When it began is in the heartbeat (`boardDown`), so a runner restarted meanwhile still knows. An
   outage not said yet when the machine slept counts from its waking; one said already keeps its start,
   and its end is always told.
@@ -164,8 +164,6 @@ for another stays open, since only Jacob drops a need (by answering the screen's
 runner says so once in its thread, and completes it when what it waits on completes. What needs it
 stays in its column: nothing leaves Backlog by itself, since moving an issue to Todo is what
 commits to it. One in Todo and assigned starts once nothing it waits on is open ([Starting work](agents.md#starting-work)).
-Just before completing it, the runner puts it in today's log as done, or as merged when it landed
-([What the runner logs](log.md#what-the-runner-logs)); a hand-off goes there too.
 
 A turn lives on the board (label `turn.at`) and its reply is posted with the turn as idempotency
 key, so a restarted runner posts the replies of turns that ended while it was down, and never one

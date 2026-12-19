@@ -224,7 +224,7 @@ could be closed under the runner.
 What doesn't start it: your own `bin/issue` commands (`list`, `show`, `move`, …) and `vb-as` talk to
 the board at its address and nothing more. With the server down, `bin/issue` fails with
 `ECONNREFUSED`, and `vb-as` says `Couldn't reach the board. the board didn't answer: fetch failed`.
-`bin/board-server start` is the fix. Setup, the runner's tab, the screen and `bin/log` start it, and
+`bin/board-server start` is the fix. Setup, the runner's tab and the screen start it, and
 nothing else does: it's down after `bin/board-server stop` until one of them runs, and after a reboot
 until Rex loads, or longer if the runner had given up (`runner.down.json`), since Rex then opens no
 runner tab.

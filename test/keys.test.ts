@@ -30,7 +30,7 @@ test("docs/keys.md is the table's", () => {
 })
 
 test("every line of hints offers only keys dispatched where it is shown", () => {
-  const lines: Line[] = ["home", "home.todo", "todo", "finish", "board", "backlog", "prs", "thread.review", "thread.working", "thread.planning", "thread.done", "thread.relation", "thread.other", "changes", "insert", "new", "pick", "blockers", "search", "filter", "help", "confirm"]
+  const lines: Line[] = ["home", "board", "backlog", "prs", "thread.review", "thread.working", "thread.planning", "thread.done", "thread.relation", "thread.other", "changes", "insert", "new", "pick", "blockers", "search", "filter", "help", "confirm"]
   for (const line of lines) for (const split of [false, true]) expect(hintLine(line, split)).not.toBe("")
 })
 
@@ -45,9 +45,6 @@ test("the hints say what they said before the table", () => {
   expect(hints({ view: board, mode: "insert", split: false, focusThread: false, changes: true })).toBe("write what to change · enter sends it back · ctrl+g editor · esc cancel")
   expect(hints({ view: board, mode: "insert", split: false, focusThread: false })).toBe("enter send · @ mention · / command · ctrl+g editor · esc stop typing")
   expect(hints({ view: board, mode: "filter", split: false, focusThread: false })).toBe("j/k choose · h/l team, project, repo, milestone, parent · x all · enter done")
-  expect(hints({ view: home, mode: "normal", split: false, focusThread: false, changes: false, at: "other", todo: true })).toBe("j/k move · x done · enter open · t to-do · T all to-dos · ? keys · q quit")
-  expect(hints({ view: home, mode: "todo", split: false, focusThread: false })).toBe("end with due 2026-12-20, today or tomorrow · enter makes it · esc cancel")
-  expect(hints({ view: home, mode: "finish", split: false, focusThread: false })).toBe("a note, if you like · enter finishes it · esc cancel")
   expect(hints({ view: { kind: "board", project: null, tab: "prs" }, mode: "normal", split: true, focusThread: false })).toBe("enter thread · gx open · a ready · gc re-run checks · [ ] tabs · ? keys")
   expect(hintLine("help")).toBe("j/k scroll · any other key closes")
   expect(hintLine("confirm")).toBe("y yes · any other key no")

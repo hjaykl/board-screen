@@ -20,7 +20,6 @@ import {
   parseOptions,
 } from "../src/issue-args"
 import {
-  isJacobCommand,
   jacob,
   type JacobCommand,
   needsPanes,
@@ -113,25 +112,12 @@ test("list --waiting is Home's Needs you: a Done issue's unread answer, a refuse
   expect((await blind.run("list", ["--waiting"])).out).toEndWith("(couldn't check for questions in agents' tabs (rex: no server))")
 })
 
-test("list --waiting has the to-dos of Jacob's an issue waits on, as Home's Needs you does (DEV-160)", async () => {
-  const w = world()
-  w.store.put(task("40", { kind: "todo", assignee: "jacob" }, { text: "Ask Sam for the key" }), task("41", { status: "progress", project: "screen" }, { text: "Waits on Sam", task: { needs: ["40"] } }), task("42", { status: "backlog", project: "screen" }, { text: "Later too", task: { needs: ["40"] } }))
-  const out = (await w.run("list", ["--waiting"])).out.split("\n")
-  expect(out.find((l) => l.startsWith("DEV-41"))).toContain("← your to-do DEV-40: Ask Sam for the key")
-  expect(out.some((l) => l.startsWith("DEV-42"))).toBe(false) // Backlog waits on nobody yet
-  const json = JSON.parse((await w.run("list", ["--waiting"], { json: true })).out)
-  expect(json.issues.at(-1)).toMatchObject({ key: "DEV-41", waiting: "todo", todo: { key: "DEV-40", title: "Ask Sam for the key", for: ["DEV-41"] } })
-  expect((await w.run("list", ["--waiting", "--project", "other"])).out).toBe("nothing waits for you")
-})
-
 test("next: Todo with nothing open it waits on and no agent yet, oldest first, saying which aren't assigned", async () => {
   const { run, store } = world()
   expect((await run("next")).out).toBe(["DEV-10  todo  -  screen  First  unassigned", "DEV-15  todo  -  -       Part of it  unassigned"].join("\n"))
   await store.completeTask("10")
   expect((await run("next")).out.split("\n").map((l) => l.split(" ")[0])).toEqual(["DEV-11", "DEV-15"])
-  // DEV-162's `todo "…"` would make a to-do: not a word `next` takes, nor a command of its own yet.
   expect(await run("next", ["ask", "X"])).toMatchObject({ code: 2, out: expect.stringContaining("next takes options only") })
-  expect(isJacobCommand("todo")).toBe(false)
 })
 
 test("show: where it is, what it waits on and blocks, its sub-issues and labels, then the thread", async () => {

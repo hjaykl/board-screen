@@ -6,28 +6,22 @@ import type {
 } from "../keys"
 import { blockers } from "./blockers"
 import { filter } from "./filter"
-import { finish } from "./finish"
 import { linear } from "./linear"
-import { log } from "./log"
 import { milestone } from "./milestone"
 import { newIssue } from "./new"
 import type { Given } from "./overlay"
 import { pick } from "./pick"
 import { search } from "./search"
-import { todo } from "./todo"
 
 /** In name order. */
 export const OVERLAYS = [
   blockers,
   filter,
-  finish,
   linear,
-  log,
   milestone,
   newIssue,
   pick,
   search,
-  todo,
 ] as const
 
 type Each = (typeof OVERLAYS)[number]

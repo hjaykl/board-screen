@@ -6,7 +6,7 @@
 // there through any turn, question or restart until the agent has been told.
 // A worker whose turn ended waiting on another issue (src/turns.ts turnEnd: label waiting=needs) isn't
 // Jacob's move: the card shows what it waits on and it stays out of Needs you. One still waiting only
-// on Jacob (his to-do, a canceled issue) is his.
+// on a canceled issue is his.
 // A draft in the agent's input box is never pasted over: the message waits for it to clear for as long
 // as it takes, and after DRAFT_SAID_AFTER the issue's row says so (heldByDraft, for src/runner/stuck.ts).
 
@@ -58,9 +58,8 @@ export function landedText(landed: string[]): string {
  *  (needs.owed); once none is left, its agent, there with no turn open, is told of those that landed.
  *  With no agent there (its tab gone) the stuck rules bring it to Jacob, and it's told once it's back.
  *  Not while a message of Jacob's that didn't reach it stands: that comes first, and the news keeps.
- *  One labelled waiting=needs that now waits only on something Jacob can move (his to-do, a canceled
- *  issue), or with nothing landed (he dropped what it waited on), is his. Out of In Progress (he moved
- *  it), it waits on nothing. */
+ *  One labelled waiting=needs that now waits only on a canceled issue, or with nothing landed (he
+ *  dropped what it waited on), is his. Out of In Progress (he moved it), it waits on nothing. */
 export function needsLanded(c: Ctx, now = Date.now()) {
   for (const issue of c.store.issues()) {
     if (c.nudging.has(issue.id)) continue
@@ -82,7 +81,7 @@ export function needsLanded(c: Ctx, now = Date.now()) {
       continue
     }
     const open = c.store.openNeeds(issue.id)
-    const issues = open.filter((n) => c.store.find(n) && c.store.taskState(n) !== "canceled" && !c.store.todo(n))
+    const issues = open.filter((n) => c.store.find(n) && c.store.taskState(n) !== "canceled")
     const unseen = issues.filter((n) => !seen.includes(n))
     if (block && unseen.length) {
       const all = [...seen, ...unseen]

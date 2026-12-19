@@ -1,10 +1,5 @@
-// What `issue thread`, `issue new` and `issue log` are given (src/issue-main.ts), read into a request's fields.
+// What `issue thread` and `issue new` are given (src/issue-main.ts), read into a request's fields.
 // A string is the usage error to print.
-
-import {
-  AGENT_ENTRIES,
-  type AgentEntry,
-} from "./log"
 
 export type NewArgs = { title: string; body?: string; status: "backlog" | "todo"; needs: string[] }
 
@@ -34,26 +29,6 @@ export async function parseNew(args: string[], stdin: () => Promise<string> = ()
   if (status !== "backlog" && status !== "todo") return `--status is backlog or todo, not ${status}`
   for (const n of needs) if (!/^(#?\d+|[A-Za-z]+-\d+)$/.test(n)) return `--needs takes issue keys like DEV-12, not ${n}`
   return { title, ...(body?.trim() ? { body: body.trim() } : {}), status, needs }
-}
-
-/** `issue log "what happened" [--decision|--note]` (DEV-12640): a note unless it says; the text may
- *  be several words unquoted, or `-` reads it from `stdin()`. */
-export async function parseLog(args: string[], stdin: () => Promise<string> = () => Bun.stdin.text()): Promise<{ entry: AgentEntry; text: string } | string> {
-  let entry: AgentEntry | null = null
-  const words: string[] = []
-  for (const a of args) {
-    if (!a.startsWith("--")) {
-      words.push(a)
-      continue
-    }
-    const kind = a.slice(2)
-    if (!(AGENT_ENTRIES as readonly string[]).includes(kind)) return `no option ${a} (an agent logs a note, or a decision with --decision)`
-    if (entry && entry !== kind) return "an entry has one kind"
-    entry = kind as AgentEntry
-  }
-  const text = (words.length === 1 && words[0] === "-" ? await stdin() : words.join(" ")).trim()
-  if (!text) return "log needs what to log"
-  return { entry: entry ?? "note", text }
 }
 
 /** `issue thread [--since <id>]`: the message ID (`#123` or `123`) to show what came after. */

@@ -48,7 +48,6 @@ import {
   join,
 } from "node:path"
 import { notUnderTest } from "./guard"
-import type { AgentEntry } from "./log"
 
 const defaultStateDir = () => join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "board-screen")
 
@@ -84,18 +83,6 @@ export type Request =
   // follow-up issue linked to it, which the agent moves onto. Found as `ready` finds its issue;
   // answered as `thread` (where the agent works now).
   | { kind: "followUp"; issue: string; block?: string; branch?: string; text: string; id: string }
-  // An agent adds an entry to today's daily log (`issue log`, DEV-12640): a note or a decision, under
-  // its issue, as its author (author=<profile>, project= its issue's), posted once by its id.
-  // Answered as `thread`.
-  | {
-      kind: "log"
-      block?: string
-      branch?: string
-      entry: AgentEntry
-      id: string
-      issue: string
-      text: string
-    }
   // Jacob opens a parked issue's pull request (`O`, `issue pr`, DEV-17906): labelled parked.open, its
   // agent brought back to write the description, then the opening goes on as an approval's does.
   | { kind: "openPr"; issue: string; repo: string }
@@ -155,7 +142,7 @@ export function pending(dir = stateDir()): Queued[] {
 
 export const done = (q: Queued) => rmSync(q.file, { force: true })
 
-// ---- answers to an agent's request (`issue ready`, `issue thread`, `issue new`, `issue follow-up`, `issue log`):
+// ---- answers to an agent's request (`issue ready`, `issue thread`, `issue new`, `issue follow-up`):
 // answers/<id>.json, which the agent's `issue` prints and deletes
 
 export type Answer = { ok: true; text: string } | { ok: false; error: string }

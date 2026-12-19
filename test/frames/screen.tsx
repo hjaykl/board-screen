@@ -18,7 +18,6 @@ import {
 export const config: Config = {
   cwd: "/tmp",
   defaultProfile: "claude",
-  log: { channel: "log", export: null },
   profiles: { claude: { agent: "claude" } },
   repos: {},
   reviewer: "claude",
@@ -85,7 +84,7 @@ export async function frame(width: number, height: number, keys: string[] = [], 
   for (const k of keys) {
     await act(async () => {
       if (k === "return") s.mockInput.pressEnter()
-      // pressKey types a string as its letters: "tab" was t, a, b, until t made a to-do (DEV-160).
+      // pressKey types a string as its letters: "tab" is t, a, b.
       else if (k === "tab") s.mockInput.pressTab()
       else if (k === "escape") {
         // A lone escape is told from an escape sequence only after a short wait.

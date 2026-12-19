@@ -11,7 +11,6 @@
   "reviewer": "pi",
   "repos": { "board-screen": "~/Dev/board-screen" },
   "cwd": "~/Dev",
-  "log": { "channel": "log", "export": "~/Notes/log" },
   "testSlots": 3,
   "branchPrefix": "jacob/",
   "keepAwake": true,
@@ -51,12 +50,8 @@ credits, whatever the profile says. `budgets` (none unless it says) gives each a
 `api` in dollars, `copilot` in AI credits, each optional; Home says what's left of each. Where the
 figures show and how they are counted: [work.md](work.md#spend-on-the-board).
 
-Only the channels named as teams are read or written, and the log's. Never name `work`: the
+Only the channels named as teams are read or written. Never name `work`: the
 dispatcher acts on its tasks.
-
-`log` is the daily log ([log.md](log.md)): `channel`, the channel its days are threads in (`log` unless
-it says; never a team's), and `export`, the folder each day is written to as Markdown (none unless it
-says).
 
 `branchPrefix` (none unless it says) goes in front of each new branch in a project with pull
 requests on (`prs`), where the team's convention wants one: `jacob/add-a-retry`. Not in front of

@@ -54,8 +54,8 @@ afterEach(async () => {
 
 /** A runner looking at DEV-7 (claude in block:a, on branch add-a-retry), DEV-8 (in review) and DEV-9 (done, pi in
  *  block:c, at work, so the runner doesn't clear up after it), in a project with no agent review, so a hand-off is Jacob's at once. It holds the lock
- *  as a running one does. The next message on the board is #100. `log`: it keeps a daily log. */
-function board(log = false) {
+ *  as a running one does. The next message on the board is #100. */
+function board() {
   const dir = temp("issue-cli")
   const store = new FakeStore(
     [
@@ -68,7 +68,7 @@ function board(log = false) {
     { nextId: 100 },
   )
   const row = (block_id: string, agent: string, state: string) => ({ block_id, session_id: "s", state, agent })
-  const runner = new Runner(store, { profiles: {}, reviewer: "reviewer", repos: {}, cwd: dir, ...(log ? { log: { channel: "log", export: null } } : {}) }, dir, temp("issue-cli-worktrees"), { listAgents: async () => [row("block:a", "claude", "idle"), row("block:c", "pi", "working")] })
+  const runner = new Runner(store, { profiles: {}, reviewer: "reviewer", repos: {}, cwd: dir }, dir, temp("issue-cli-worktrees"), { listAgents: async () => [row("block:a", "claude", "idle"), row("block:c", "pi", "working")] })
   expect(lock(dir)).toBe(true)
   // Its looks, as Runner.run has them, but without the second between.
   let open = true
@@ -106,14 +106,6 @@ test("an agent reads its thread, files an issue and hands off, each through the 
   expect(pending(dir)).toEqual([])
 }, 30000)
 
-test("an agent logs a decision in today's log through the runner (DEV-12640)", async () => {
-  const { dir, store } = board(true)
-  const logged = await issue(dir, ["log", "--decision", "-"], { block: "block:a", stdin: "Kept the old key.\n" })
-  expect(logged).toEqual({ code: 0, err: "", out: "logged in today's log, as a decision of DEV-7 (project screen)" })
-  expect(store.posted.filter((p) => p.labels?.entry === "decision")).toMatchObject([{ text: "DEV-7 Do it: Kept the old key.", labels: { entry: "decision", project: "screen", author: "claude" } }])
-  expect(await issue(dir, ["log", "--meeting", "x"], { block: "block:a" })).toMatchObject({ code: 2, err: expect.stringContaining("no option --meeting") })
-}, 30000)
-
 test("a refusal is the agent's to see: said on stderr, with a failing exit", async () => {
   const { dir, store } = board()
   const done = { block: "block:c" }
@@ -135,17 +127,15 @@ test("outside an agent's pane the issue is its branch's, issue-<n> or another na
   expect(await issue(dir, ["thread"], { cwd: repo })).toMatchObject({ code: 1, err: expect.stringContaining("can't tell which issue this is") })
 }, 30000)
 
-test("with no runner, a hand-off, a new issue and a log entry wait in the queue for it; a thread can't be read", async () => {
+test("with no runner, a hand-off and a new issue wait in the queue for it; a thread can't be read", async () => {
   const dir = temp("issue-cli")
   const me = { block: "block:a" }
   expect(await issue(dir, ["ready", "Did", "it."], me)).toMatchObject({ code: 0, out: expect.stringContaining("queued; the board's runner isn't running") })
   expect(await issue(dir, ["new", "More", "--status", "todo"], me)).toMatchObject({ code: 0, out: expect.stringContaining("it's filed when it starts") })
   expect(await issue(dir, ["thread"], me)).toMatchObject({ code: 1, err: expect.stringContaining("the board's runner isn't running") })
-  expect(await issue(dir, ["log", "Noted."], me)).toEqual({ code: 0, err: "", out: "issue: queued; the board's runner isn't running, so it's logged when it starts" })
   expect(pending(dir).map((q) => q.req)).toMatchObject([
     { kind: "ready", block: "block:a", text: "Did it." },
     { kind: "file", block: "block:a", title: "More", status: "todo" },
-    { kind: "log", block: "block:a", text: "Noted.", entry: "note" },
   ])
 }, 30000)
 

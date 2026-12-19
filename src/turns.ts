@@ -63,7 +63,7 @@ export function forJacob(text: string): boolean {
 }
 
 /** What one of an issue's open needs is: an unfinished issue on the board (its landing will tell the
- *  agent), or anything else (Jacob's to-do, a canceled issue, a task the board here doesn't hold),
+ *  agent), or anything else (a canceled issue, a task the board here doesn't hold),
  *  which is his to sort out. `key` its key, DEV-14824. */
 export type Need = { kind: "issue" | "other"; key: string }
 
@@ -83,7 +83,7 @@ const names = (text: string, needs: Need[]) =>
  *          answer to Jacob's own message: he asked, so he reads it.
  *   lead   an answer to the lead: the lead reads it in the tab, so it changes nothing of Jacob's.
  *  `lead` is whether the lead opened the turn, not whether it wrote during it. Waiting only on
- *  Jacob's to-dos or a canceled issue is his, and so is a turn his own message opened, always. */
+ *  a canceled issue is his, and so is a turn his own message opened, always. */
 export function turnEnd(o: { text: string; lead: boolean; jacob?: boolean; needs: Need[] }): "you" | "needs" | "lead" {
   if (forJacob(o.text) || o.jacob) return "you"
   const waits = o.needs.filter((n) => n.kind === "issue")

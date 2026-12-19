@@ -87,107 +87,70 @@ test("the words name the day, and how long it was", () => {
   expect(backText(at, at + 95 * 60_000)).toContain("(1 h 35 min)")
 })
 
-const LOG = { channel: "log" }
-function runner(store = new FakeStore([task("1")]), { dir = fresh(), log = true } = {}) {
-  const r = new Runner(store, { profiles: {}, reviewer: "reviewer", repos: {}, cwd: dir, ...(log ? { log: LOG as never } : {}) }, dir, join(dir, "wt"), { boardWaits: [0], listAgents: async () => [], waits: [] })
-  const entries: string[] = []
-  store.logEntry = async (channel, _day, text, labels, key) => {
-    entries.push([channel, labels.entry, labels.author, key, text].join("|"))
-    return task("99")
-  }
-  return { c: r["c"], dir, entries, r, store }
+function runner(store = new FakeStore([task("1")]), { dir = fresh() } = {}) {
+  const r = new Runner(store, { profiles: {}, reviewer: "reviewer", repos: {}, cwd: dir }, dir, join(dir, "wt"), { boardWaits: [0], listAgents: async () => [], waits: [] })
+  return { c: r["c"], dir, r, store }
 }
 const MIN = 60_000
 const T = new Date(2026, 11, 17, 14, 2).getTime()
 
 describe("down while it runs", () => {
-  test("a short blip says nothing; a long one is said once while it lasts, and once it's back, there and in the log", async () => {
+  test("a short blip says nothing; a long one is said once while it lasts, and once it's back", async () => {
     const w = runner()
     w.store.feed = "retrying"
-    await followBoard(w.c, T)
+    followBoard(w.c, T)
     w.store.feed = "live"
-    await followBoard(w.c, T + MIN)
-    expect([w.c.error, w.c.boardDown, w.entries]).toEqual([null, null, []])
+    followBoard(w.c, T + MIN)
+    expect([w.c.error, w.c.boardDown]).toEqual([null, null])
 
     w.store.feed = "retrying"
-    await followBoard(w.c, T)
-    await followBoard(w.c, T + SAID_AFTER - 1)
+    followBoard(w.c, T)
+    followBoard(w.c, T + SAID_AFTER - 1)
     expect(w.c.error).toBeNull()
-    await followBoard(w.c, T + SAID_AFTER)
+    followBoard(w.c, T + SAID_AFTER)
     expect(w.c.error).toBe("board unreachable since Thu 14:02, still trying")
     const said = w.c.errorAt
-    await followBoard(w.c, T + 60 * MIN)
+    followBoard(w.c, T + 60 * MIN)
     expect(w.c.errorAt).toBe(said)
     w.store.feed = "live"
-    await followBoard(w.c, T + 120 * MIN)
-    await followBoard(w.c, T + 121 * MIN)
-    const text = "The runner couldn't reach the board from Thu 14:02 to Thu 16:02 (2 h). It carried on when the board answered."
-    expect(w.c.error).toBe(text)
-    expect(w.entries).toEqual([`log|note|runner|outage:${T}|${text}`])
+    followBoard(w.c, T + 120 * MIN)
+    followBoard(w.c, T + 121 * MIN)
+    expect(w.c.error).toBe("The runner couldn't reach the board from Thu 14:02 to Thu 16:02 (2 h). It carried on when the board answered.")
     expect(w.c.boardDown).toBeNull()
-  })
-
-  test("an entry the log couldn't take is posted by a later look, with the same words", async () => {
-    const w = runner()
-    const post = w.store.logEntry
-    w.store.logEntry = async () => {
-      throw new BoardError("http_error", "not yet", 502)
-    }
-    w.store.feed = "retrying"
-    await followBoard(w.c, T)
-    w.store.feed = "live"
-    await followBoard(w.c, T + 10 * MIN)
-    expect(w.c.boardDown).toBe(T)
-    w.store.logEntry = post
-    await followBoard(w.c, T + 20 * MIN)
-    expect(w.entries).toHaveLength(1)
-    expect(w.entries[0]).toContain("(10 min)")
-    expect(w.c.boardDown).toBeNull()
-  })
-
-  test("with no log in the config the screen still says it", async () => {
-    const w = runner(undefined, { log: false })
-    w.store.feed = "retrying"
-    await followBoard(w.c, T)
-    w.store.feed = "live"
-    await followBoard(w.c, T + 10 * MIN)
-    expect(w.c.error).toContain("couldn't reach the board")
-    expect(w.entries).toEqual([])
   })
 
   test("a machine that slept through it counts from its waking", async () => {
     const w = runner()
     w.store.feed = "retrying"
-    await followBoard(w.c, T)
+    followBoard(w.c, T)
     w.c.woke = T + 480 * MIN
-    await followBoard(w.c, T + 480 * MIN)
+    followBoard(w.c, T + 480 * MIN)
     w.store.feed = "live"
-    await followBoard(w.c, T + 481 * MIN)
-    expect([w.c.error, w.entries]).toEqual([null, []])
+    followBoard(w.c, T + 481 * MIN)
+    expect(w.c.error).toBeNull()
   })
 
   test("one said before a sleep keeps its start, and its end is told however soon after the waking (review 1)", async () => {
     const w = runner()
     w.store.feed = "retrying"
-    await followBoard(w.c, T)
-    await followBoard(w.c, T + SAID_AFTER)
+    followBoard(w.c, T)
+    followBoard(w.c, T + SAID_AFTER)
     w.c.woke = T + 600 * MIN
-    await followBoard(w.c, T + 600 * MIN)
+    followBoard(w.c, T + 600 * MIN)
     w.store.feed = "live"
-    await followBoard(w.c, T + 600 * MIN + 5000)
+    followBoard(w.c, T + 600 * MIN + 5000)
     expect(w.c.error).toContain("couldn't reach the board from Thu 14:02 to Fri 00:02 (10 h)")
-    expect(w.entries).toHaveLength(1)
     expect(w.c.boardDown).toBeNull()
   })
 
   test("a feed back before the first look after a waking isn't an outage of the whole sleep", async () => {
     const w = runner()
     w.store.feed = "retrying"
-    await followBoard(w.c, T)
+    followBoard(w.c, T)
     w.c.woke = T + 480 * MIN
     w.store.feed = "live"
-    await followBoard(w.c, T + 480 * MIN)
-    expect([w.c.error, w.entries, w.c.boardDown]).toEqual([null, [], null])
+    followBoard(w.c, T + 480 * MIN)
+    expect([w.c.error, w.c.boardDown]).toEqual([null, null])
   })
 
   test("a feed the board refused is begun again by reading the board, with growing waits while it's refused (review 1)", async () => {

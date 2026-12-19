@@ -32,7 +32,7 @@ export type MapName = "always" | "anywhere" | "home" | "boardview" | "board" | "
 export type ThreadAt = "review" | "pr" | "feedback" | "parked" | "working" | "planning" | "done" | "relation" | "other"
 
 /** A bottom line of hints: one per view, and one per mode. */
-export type Line = "home" | "home.todo" | "board" | "backlog" | "prs" | `thread.${ThreadAt}` | "changes" | Exclude<Mode, "normal" | "stopped">
+export type Line = "home" | "board" | "backlog" | "prs" | `thread.${ThreadAt}` | "changes" | Exclude<Mode, "normal" | "stopped">
 
 export type Row = {
   /** The key as Help and docs/keys.md show it. */
@@ -80,8 +80,6 @@ export const KEYS = [
       { id: "quit", label: "q", does: "back, or quit at Home", hint: "q quit", keys: { q: "q" } },
       { label: "ctrl+c", does: "quit", on: "always", keys: { "ctrl+c": "quit" } },
       { label: "gr", does: "restart the runner", keys: { gr: "restartRunner" } },
-      { label: "n", does: "write in today's log: a note, a meeting, a decision (the project on screen goes with it)", keys: { n: "log" } },
-      { id: "todo.new", label: "t", does: "a to-do for you (in a thread, it says it came from that issue)", hint: "t to-do", keys: { t: "newTodo" } },
       { label: "drag", does: "copy the text you drag over" },
     ],
   },
@@ -91,10 +89,8 @@ export const KEYS = [
     rows: [
       { id: "home.move", label: "j k", does: "move", hint: "j/k move", keys: { j: "homeDown", down: "homeDown", k: "homeUp", up: "homeUp" } },
       { label: "gg G", does: "first, last row", keys: { gg: "homeFirst", G: "homeLast" } },
-      { id: "home.open", label: "enter", does: "open the issue or project (on a to-do, the issue it waits for or came from; on a question about Linear or a merged PR, its yes/no)", hint: "enter open", keys: { return: "homeOpen" } },
+      { id: "home.open", label: "enter", does: "open the issue or project (on a question about Linear or a merged PR, its yes/no)", hint: "enter open", keys: { return: "homeOpen" } },
       { id: "home.new", label: "c", does: "new issue", hint: "c new issue", keys: { c: "newIssue" } },
-      { id: "todo.done", label: "x", does: "on a to-do: finish it, with a note if you like (an issue waiting on it is told)", hint: "x done", keys: { x: "finishTodo" } },
-      { id: "todo.all", label: "T", does: "all your to-dos, or only the first 5", hint: "T all to-dos", keys: { T: "allTodos" } },
       { label: "a A B gd …", does: "on a Needs-you row: every key of an issue, below" },
     ],
   },
@@ -328,8 +324,6 @@ export function press(maps: readonly MapName[], key: KeyEvent, pending: string):
 const LINES: Record<Line, Hints> = {
   ...(Object.fromEntries(OVERLAYS.map((o) => [o.mode, o.hints])) as Record<OverlayMode, Hints>),
   home: ["home.move", "home.open", "approve", "diff", "board", "home.new", "help"],
-  // On a to-do's row (DEV-160): it has no issue keys, and x finishes it.
-  "home.todo": ["home.move", "todo.done", "home.open", "todo.new", "todo.all", "help", "quit"],
   // A thread's: the few keys its issue's state calls for, ? keys for the rest (DEV-10160).
   "thread.review": ["approve", "changes", "diff", "write", "scroll", "help"],
   // A draft pull request of his (DEV-12700): a marks it ready, x still asks for changes (in Help).
@@ -361,12 +355,12 @@ export const LINE_NAMES = Object.keys(LINES) as Line[]
 
 /** The maps whose keys a line may offer: the ones the handler dispatches from there. */
 function linesMaps(line: Line, split: boolean): MapName[] {
-  if (line === "home" || line === "home.todo") return ["anywhere", "home", "issue"]
+  if (line === "home") return ["anywhere", "home", "issue"]
   if (line === "board" || line === "backlog") return ["anywhere", "boardview", "board", "issue"]
   if (line === "prs") return ["anywhere", "prs"]
   if (line.startsWith("thread.")) return ["anywhere", ...(split ? (["boardview"] as const) : []), "thread", "issue"]
   if (line === "changes") return ["insert"]
-  return [line as Exclude<Line, `thread.${ThreadAt}` | "home" | "home.todo" | "board" | "backlog" | "prs" | "changes">]
+  return [line as Exclude<Line, `thread.${ThreadAt}` | "home" | "board" | "backlog" | "prs" | "changes">]
 }
 
 const rowsById = new Map(sections.flatMap((s) => s.rows.filter((r) => r.id).map((r) => [r.id!, { row: r, map: r.on ?? s.map }] as const)))
@@ -398,18 +392,16 @@ type HintsOptions = {
   mode: Mode
   /** The board is split, with a thread beside it. */
   split: boolean
-  /** Home's selected row is a to-do. No unless it says. */
-  todo?: boolean
   /** Where he is. */
   view: View
 }
 
 /** The line for where Jacob is and what he is doing. */
-export function hints({ at = "other", changes = false, focusThread, mode, split, todo = false, view }: HintsOptions): string {
+export function hints({ at = "other", changes = false, focusThread, mode, split, view }: HintsOptions): string {
   if (mode === "insert") return hintLine(changes ? "changes" : "insert")
   const overlay = overlayOf(mode)
   if (overlay) return hintLine(overlay.mode)
-  if (view.kind === "home") return hintLine(todo ? "home.todo" : "home")
+  if (view.kind === "home") return hintLine("home")
   if (view.kind === "board" && view.tab === "prs") return hintLine("prs")
   if (view.kind === "thread" || (split && focusThread)) return hintLine(`thread.${at}`, split && view.kind === "board")
   return hintLine(view.tab === "backlog" ? "backlog" : "board", split)

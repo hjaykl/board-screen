@@ -5,9 +5,8 @@ import {
   useState,
 } from "react"
 
-/** The selected row of Home, `ids` its rows in order: its Needs-you rows, its to-dos, then its
- *  projects, each by a name of its own (a to-do's row and its waiting issue's are two). The selection
- *  stays on its issue, to-do or project when a row above it comes or goes, so `a` never approves a
+/** The selected row of Home, `ids` its rows in order: its Needs-you rows, then its
+ *  projects, each by a name of its own. The selection stays on its issue or project when a row above it comes or goes, so `a` never approves a
  *  neighbour that slid under it (DEV-1249); when its own row goes, the next takes its place. `start`
  *  is the row it was on when the last screen closed (DEV-18135): gone since, it's the top row. */
 export function useHomeSelection(ids: string[], start: string | null = null) {

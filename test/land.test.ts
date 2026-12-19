@@ -505,16 +505,6 @@ test("approving lands it and moves it to Done, which clears up its worktree", as
   expect(existsSync(wt)).toBe(false) // cleared up; the branch stays
 })
 
-test("a landing goes in today's log as the issue done, when its task completes (DEV-12637)", async () => {
-  const b = board({}, { test: "test -f b" })
-  const r = new Runner(b, { ...CONFIG(repo), log: { channel: "log", export: null } })
-  await r.approve(b.issue("1"), repo)
-  await r.landed()
-  expect(b.posted.filter((p) => p.labels?.entry)).toEqual([])
-  await r.complete(b.issue("1")) // as the next look does, for an issue in Done
-  expect(b.posted.filter((p) => p.labels?.entry).map((p) => [p.text, p.labels])).toEqual([[`DEV-1 ${b.issue("1").title}: merged into main (1 commit)`, { entry: "done", project: "p", author: "runner" }]])
-})
-
 // The repo's landed hook (DEV-14321): a landing moves the main checkout's files, not what they drive
 // (its node_modules), so the repo gets to set that right there.
 test("after a landing the repo's landed hook runs in main's checkout, told what moved; one that fails is said, and it has landed", async () => {

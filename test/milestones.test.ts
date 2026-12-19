@@ -15,7 +15,6 @@ import {
   milestoneRows,
   milestoneSlug,
   milestoneText,
-  type MilestoneTodo,
   NO_MILESTONE,
   passes,
   reorder,
@@ -30,7 +29,6 @@ import {
 /** A milestone of project `board`, as its reply makes it. */
 const ms = (id: string, slug: string, order: number, o: Partial<Milestone> = {}): Milestone => ({ id, project: "board", slug, name: slug, doneWhen: "", order, target: null, createdAt: `2026-12-1${id}T10:00:00.000Z`, ...o })
 const inBoard = (id: string, o: Partial<Issue> = {}) => issue(id, { project: "board", ...o })
-const todo = (o: Partial<MilestoneTodo>): MilestoneTodo => ({ project: "board", milestone: null, done: false, canceled: false, ...o })
 
 test("a milestone is a reply labelled kind=milestone: its text the name, then the done-when line", () => {
   const m = message("50", "10", "Work laptop\nDone when: the PR flow runs on the work laptop", { kind: "milestone", milestone: "work-laptop", order: "2", target: "2026-12-20" })
@@ -49,18 +47,15 @@ test("a project's milestones in order; the same slug twice is the older", () => 
   expect(inOrder(all, "board")[0]!.name).toBe("a")
 })
 
-test("progress counts done of all, canceled left out; finished when all are done, Jacob's to-dos included", () => {
+test("progress counts done of all, canceled left out; finished when all are done", () => {
   const issues = [inBoard("1", { milestone: "laptop", status: "done" }), inBoard("2", { milestone: "laptop" }), inBoard("3", { milestone: "laptop", status: "canceled" }), inBoard("4", { milestone: "release", status: "done" }), inBoard("5")]
   const rows = milestoneRows("board", [ms("1", "laptop", 1), ms("2", "release", 2)], issues)
   expect(rows.map((r) => [r.milestone.slug, r.done, r.total, r.finished, r.current])).toEqual([
     ["laptop", 1, 2, false, true],
     ["release", 1, 1, true, false],
   ])
-  // Every issue done but a to-do of Jacob's left: not finished, and so still current.
   const done = issues.map((i) => (i.id === "2" ? { ...i, status: "done" as const } : i))
-  const withTodo = milestoneRows("board", [ms("1", "laptop", 1)], done, [todo({ milestone: "laptop" }), todo({ milestone: "laptop", canceled: true, done: true })])
-  expect(withTodo[0]).toMatchObject({ done: 2, total: 3, finished: false, current: true })
-  expect(milestoneRows("board", [ms("1", "laptop", 1)], done, [todo({ milestone: "laptop", done: true })])[0]).toMatchObject({ done: 3, total: 3, finished: true, current: false })
+  expect(milestoneRows("board", [ms("1", "laptop", 1)], done)[0]).toMatchObject({ done: 2, total: 2, finished: true, current: false })
 })
 
 test("the current milestone is the first by order that isn't finished; an empty one isn't finished", () => {

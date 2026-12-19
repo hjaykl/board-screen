@@ -1,5 +1,5 @@
-// The store itself: what it reads out of the board's messages, its writes, completing a task, the live
-// feed, and the log's days and entries.
+// The store itself: what it reads out of the board's messages, its writes, completing a task, and the
+// live feed.
 // Every test runs twice: on the board's own code, kept in memory (@vercel/board/backend-local), and on
 // the fake the other tests use (test/fakes.ts), which is what keeps the fake true to the board.
 import {
@@ -271,45 +271,15 @@ for (const [name, world] of Object.entries(boards))
       await expect(w.store.completeTask(w.fake ? "404" : r.id)).rejects.toThrow()
     })
 
-    test("the log: a day's first entry starts its thread, the rest go in it, and each day is its own (DEV-133)", async () => {
+    test("an old to-do of Jacob's is an issue in Todo with no agent: done, what waits on it is freed (DEV-18147)", async () => {
       const w = world()
-      expect(await w.store.logDay("log", "2026-12-15")).toBeNull()
-      expect(await w.store.logEntries("log", "2026-12-15")).toBeNull()
-      await w.store.logEntry("log", "2026-12-15", "first", { entry: "note" })
-      await w.store.logEntry("log", "2026-12-15", "we drop X", { entry: "decision", project: "screen" }, "k1")
-      await w.store.logEntry("log", "2026-12-15", "we drop X", { entry: "decision", project: "screen" }, "k1") // a retry: once
-      await w.store.logEntry("log", "2026-12-16", "next day", { entry: "note" })
-      const day = (await w.store.logDay("log", "2026-12-15"))!
-      expect(day).toMatchObject({ channel: "log", re: null, labels: { kind: "log", day: "2026-12-15" }, text: "Log · Tuesday 15 December 2026" })
-      expect((await w.store.logEntries("log", "2026-12-15"))!.map((m) => [m.text, m.labels])).toEqual([
-        ["first", { entry: "note" }],
-        ["we drop X", { entry: "decision", project: "screen" }],
-      ])
-      expect((await w.store.logEntries("log", "2026-12-16"))!.map((m) => m.text)).toEqual(["next day"])
-      expect(await w.store.logDay("other", "2026-12-15")).toBeNull() // another channel's isn't it
-      expect(w.store.issues()).toEqual([]) // nor an issue
-    })
-
-    test("the log: a deleted day's thread is started again, once for two writers, and its later entries are seen (DEV-12668)", async () => {
-      const w = world()
-      const other = w.fake ? w.store : Object.assign(new Store([DEV, HOME]), { team: w.team }) // a second writer, as `log` beside the screen
-      const del = async (id: string) => {
-        if (w.fake) w.fake.roots.set(id, { ...w.fake.roots.get(id)!, deleted: true, labels: {}, text: "" })
-        else await w.team.delete(id)
-      }
-      await w.store.logEntry("log", "2026-12-15", "lost", { entry: "note" })
-      const first = (await w.store.logDay("log", "2026-12-15"))!
-      await del(first.id)
-      expect(await w.store.logDay("log", "2026-12-15")).toBeNull()
-      await w.store.logEntry("log", "2026-12-15", "after", { entry: "note" })
-      await other.logEntry("log", "2026-12-15", "and more", { entry: "note" })
-      const second = (await w.store.logDay("log", "2026-12-15"))!
-      expect(second.id).not.toBe(first.id)
-      expect(second).toMatchObject({ labels: { kind: "log", day: "2026-12-15" }, text: "Log · Tuesday 15 December 2026" })
-      expect((await w.store.logEntries("log", "2026-12-15"))!.map((m) => m.text)).toEqual(["after", "and more"])
-      await del(second.id) // and again
-      await w.store.logEntry("log", "2026-12-15", "third time", { entry: "note" })
-      expect((await w.store.logEntries("log", "2026-12-15"))!.map((m) => m.text)).toEqual(["third time"])
+      const key = await make(w, "Ask Sam for the key", { kind: "todo", assignee: "jacob" } as never)
+      const waits = await make(w, "Wire it up", {}, [key])
+      expect(w.store.find(key)).toMatchObject({ key: `DEV-${key}`, title: "Ask Sam for the key", status: "todo", agent: null })
+      expect(w.store.openNeeds(waits)).toEqual([key])
+      await w.store.completeTask(key)
+      expect(w.store.find(key)!.status).toBe("done")
+      expect((await onBoard(w, waits)).state).toBe("ready")
     })
 
     test("the lead's old thread, still on the board, is never a project or an issue (DEV-18143)", async () => {
@@ -376,15 +346,6 @@ for (const [name, world] of Object.entries(boards))
       const fresh = w.fake ? w.store : Object.assign(new Store([DEV, HOME]), { team: w.team })
       if (!w.fake) await fresh.load()
       expect(inOrder(fresh.milestones(), "board").map((m) => m.name)).toEqual(["First"])
-    })
-
-    test("the log: a day's entries are read past one page", async () => {
-      const w = world()
-      for (let n = 0; n < 205; n++) await w.store.logEntry("log", "2026-12-15", `entry ${n}`, { entry: "note" })
-      const all = (await w.store.logEntries("log", "2026-12-15"))!
-      expect(all.length).toBe(205)
-      expect(all.at(0)!.text).toBe("entry 0")
-      expect(all.at(-1)!.text).toBe("entry 204")
     })
   })
 

@@ -17,7 +17,6 @@ import {
   HOOKS,
   type RepoHooks,
 } from "./hooks"
-import { LOG_CHANNEL } from "./log"
 import { REPO_SETTINGS } from "./settings"
 import {
   andList,
@@ -47,10 +46,6 @@ export type Config = {
    *  team (and project) its issues land in, and a Linear project's name to a board project. None: nothing
    *  reads Linear. The key isn't here: it is in the keychain (docs/setup.md). */
   linear?: LinearConfig
-  /** The daily log (src/log.ts): { channel, export }: the channel its days are threads in (`log` unless it
-   *  says), and the folder the runner exports them to as Markdown each night (none unless it says; made,
-   *  and made a git repo, when it isn't one). */
-  log: LogConfig
   /** The folders of the repos whose entry in `repos` says `private: true`, a team's, where the board stays
    *  private (DEV-12806, src/leak.ts); by folder, as `hooks` is, so an issue with no repo label working in
    *  the same folder (`cwd`) is private too. */
@@ -82,9 +77,6 @@ export type Config = {
  *  by Linear project name, the board project, which wins over the team's. */
 export type LinearConfig = { teams: Record<string, { team: string; project?: string }>; projects: Record<string, string> }
 
-/** The daily log's channel, and the folder its nightly export goes to (null: no export). */
-export type LogConfig = { channel: string; export: string | null }
-
 type RepoEntry = string | ({ path: string; agents?: unknown; private?: boolean; settings?: unknown } & RepoHooks)
 
 const tilde = (p: string) => p.replace(/^~(?=\/|$)/, homedir())
@@ -104,7 +96,7 @@ const configPath = () => process.env.BOARD_SCREEN_CONFIG ?? notUnderTest(join(ho
 export function loadConfig(): Config {
   const path = configPath()
   if (!existsSync(path)) throw new Error(`no config at ${path} (README.md shows one)`)
-  const c = parse(path) as Partial<Omit<Config, "repos" | "log" | "linear" | "budgets">> & { repos?: Record<string, RepoEntry>; log?: Partial<LogConfig>; linear?: unknown; budgets?: unknown }
+  const c = parse(path) as Partial<Omit<Config, "repos" | "linear" | "budgets">> & { repos?: Record<string, RepoEntry>; linear?: unknown; budgets?: unknown }
   if (!c.teams?.length) throw new Error(`${path} names no teams`)
   const profiles = c.profiles ?? { claude: { agent: "claude" } }
   const { repos, hooks, privateRepos, repoAgents, repoSettings } = readRepos(c.repos ?? {}, path)
@@ -114,7 +106,6 @@ export function loadConfig(): Config {
   if (c.branchPrefix !== undefined && (typeof c.branchPrefix !== "string" || /\s/.test(c.branchPrefix))) throw new Error(`${path}: branchPrefix isn't the start of a branch name`)
   // Read in this order, so a config with more than one fault always names the same one first.
   const cwd = tilde(c.cwd ?? "~")
-  const log = readLog(c.log ?? {}, c.teams, path)
   const testSlots = readSlots(c.testSlots, path)
   const linear = c.linear !== undefined ? readLinear(c.linear, c.teams, path) : undefined
   if (c.keepAwake !== undefined && typeof c.keepAwake !== "boolean") throw new Error(`${path}: keepAwake isn't true or false`)
@@ -129,7 +120,6 @@ export function loadConfig(): Config {
     hooks,
     ...(c.keepAwake ? { keepAwake: true } : {}),
     ...(linear ? { linear } : {}),
-    log,
     ...(privateRepos.length ? { privateRepos } : {}),
     profiles,
     ...(Object.keys(repoAgents).length ? { repoAgents } : {}),
@@ -201,15 +191,6 @@ export function testSlots(): number {
   } catch {
     return defaultSlots()
   }
-}
-
-/** The config's `log`. Its channel can't be a team's: the log's threads aren't issues. */
-export function readLog(log: Partial<LogConfig>, teams: Team[], path = "the config"): LogConfig {
-  const channel = log.channel ?? LOG_CHANNEL
-  if (typeof channel !== "string" || !channel) throw new Error(`${path}: log.channel isn't a channel's name`)
-  if (teams.some((t) => t.channel === channel)) throw new Error(`${path}: log.channel is ${channel}, a team's channel: the log needs one of its own`)
-  if (log.export !== undefined && log.export !== null && (typeof log.export !== "string" || !log.export)) throw new Error(`${path}: log.export isn't a folder`)
-  return { channel, export: log.export ? tilde(log.export) : null }
 }
 
 /** Where an issue's agent works: its repo=<name> label's folder, else the config's cwd. The cwd is

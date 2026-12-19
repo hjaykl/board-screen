@@ -16,10 +16,6 @@
 //                                that needs another landing (DEV-828): a follow-up issue linked to the
 //                                Done one, which this agent moves onto; it says where to work (the
 //                                first line is its title, the rest its text; `-` reads stdin)
-//   issue log "what happened" [--decision]
-//                                adds an entry to Jacob's daily log (DEV-12640): a note, or a decision
-//                                with its reason, under this issue, with the agent as its author and
-//                                the issue's project (`-` reads stdin)
 //   issue runner restart         stops the board's runner and starts a new one, from its pinned
 //                                checkout (when the screen says it's failing, or it gave up); from
 //                                main when main was moved back past it (a rollback, DEV-16822)
@@ -46,7 +42,6 @@ import { loadConfig } from "./config"
 import { Linear } from "./linear"
 import {
   fromBranch,
-  parseLog,
   parseNew,
   parseThread,
 } from "./issue-args"
@@ -83,7 +78,6 @@ const USAGE = [
   "       issue thread [--since <id>]",
   '       issue new "title" [--body "text" | --body - < body.md] [--status backlog|todo] [--needs DEV-a]...',
   '       issue follow-up "what\'s left"   (a Done issue\'s work that needs another landing; `-` reads stdin)',
-  '       issue log "what happened" [--decision]   (an entry in today\'s daily log; `-` reads stdin)',
   "       issue runner restart",
   "       issue runner start [--wait]",
   "Jacob's, on any issue:",
@@ -233,7 +227,6 @@ if (cmd === "runner") {
 /** An agent's own commands, about its issue: one a line, in name order. */
 const AGENTS_OWN: readonly (string | undefined)[] = [
   "follow-up",
-  "log",
   "new",
   "ready",
   "thread",
@@ -252,12 +245,11 @@ const which = () => {
 }
 
 /** What to say of a request still in the queue: what it does once the runner gets to it, and what in
- *  the thread then shows it was done (an entry in the log shows in no thread). */
-const LATER: Partial<Record<Request["kind"], { does: string; shows?: string }>> = {
+ *  the thread then shows it was done. */
+const LATER: Partial<Record<Request["kind"], { does: string; shows: string }>> = {
   ready: { does: "the issue moves to In Review", shows: "your summary" },
   file: { does: "it's filed", shows: 'its "filed" note' },
   followUp: { does: "it's opened", shows: 'its "Follow-up:" note' },
-  log: { does: "it's logged" },
 }
 
 /** Asks the runner and prints its answer, waiting up to `ms` for it. */
@@ -265,7 +257,7 @@ async function ask(req: Request & { id: string }, ms = 30000): Promise<never> {
   if (runnerPid() === null) {
     if (req.kind === "thread") die("the board's runner isn't running, so it can't read the thread: `issue runner start` starts it")
     enqueue(req)
-    console.log(`issue: queued; the board's runner isn't running, so ${LATER[req.kind]?.does} when it starts${LATER[req.kind]?.shows ? " (`issue thread` then shows it)" : ""}`)
+    console.log(`issue: queued; the board's runner isn't running, so ${LATER[req.kind]?.does} when it starts (\`issue thread\` then shows it)`)
     process.exit(0)
   }
   const file = enqueue(req)
@@ -283,11 +275,6 @@ async function ask(req: Request & { id: string }, ms = 30000): Promise<never> {
     rmSync(file, { force: true })
     die("the runner is busy and didn't get to it; try again in a minute")
   }
-  // An entry shows nowhere an agent can read, and asked again it's logged twice.
-  if (req.kind === "log") {
-    console.log("issue: queued; the runner hasn't answered yet, but it will log it: don't ask again")
-    process.exit(0)
-  }
   console.log(req.kind === "thread" ? "issue: the runner didn't answer in time; try again" : `issue: queued; the runner hasn't answered yet, so check \`issue thread\` for ${LATER[req.kind]?.shows} before asking again`)
   process.exit(req.kind === "thread" ? 1 : 0)
 }
@@ -303,13 +290,6 @@ if (cmd === "new") {
   if (typeof a === "string") throw die(`${a}\n${USAGE}`, 2)
   which()
   await ask({ kind: "file", issue, ...(block ? { block } : {}), ...(branch ? { branch } : {}), id: crypto.randomUUID(), title: a.title, status: a.status, ...(a.body ? { body: a.body } : {}), ...(a.needs.length ? { needs: a.needs } : {}) })
-}
-
-if (cmd === "log") {
-  const a = await parseLog(rest)
-  if (typeof a === "string") throw die(`${a}\n${USAGE}`, 2)
-  which()
-  await ask({ kind: "log", issue, ...(block ? { block } : {}), ...(branch ? { branch } : {}), id: crypto.randomUUID(), ...a })
 }
 
 const text = (rest.length === 1 && rest[0] === "-" ? await Bun.stdin.text() : rest.join(" ")).trim()

@@ -1,7 +1,6 @@
 // The agents' requests (DEV-10480, out of src/runner.ts): what an agent asks through `issue`
 // (src/issue-main.ts). `ready` hands its issue to review, `thread` reads its thread, `file` files a
-// new issue (`issue new`), `followUp` moves a Done issue's agent onto a follow-up issue (DEV-828),
-// `log` adds an entry to today's daily log (`issue log`, DEV-12640).
+// new issue (`issue new`), `followUp` moves a Done issue's agent onto a follow-up issue (DEV-828).
 // Each is answered in answers/<id>.json, which its `issue` prints.
 
 import {
@@ -44,15 +43,6 @@ import {
   evidenceOf,
   testsLabels,
 } from "./evidence"
-import {
-  logEntryFor,
-  logHandOff,
-} from "./log-entries"
-import {
-  AGENT_ENTRIES,
-  AGENT_ENTRY_MAX,
-  agentEntry,
-} from "../log"
 import {
   branchFor,
   checkout,
@@ -103,11 +93,10 @@ import {
 } from "../labels"
 
 /** An agent's request, answered (answer). */
-export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" | "log" }>) {
+export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" }>) {
   if (req.kind === "ready") return answer(c, req, () => ready(c, req))
   if (req.kind === "thread") return answer(c, req, () => thread(c, req))
   if (req.kind === "file") return answer(c, req, () => file(c, req))
-  if (req.kind === "log") return answer(c, req, () => log(c, req))
   return answer(c, req, () => followUp(c, req))
 }
 
@@ -189,23 +178,6 @@ async function file(c: Ctx, req: Extract<Request, { kind: "file" }>): Promise<st
   return `filed ${made.key}: ${title} (${where}${project ? `, project ${project}` : ""})${noted ? "" : `; couldn't note it in ${from.key}'s thread`}`
 }
 
-/** An agent adds an entry to today's daily log (`issue log`, DEV-12640): a note, or a decision with
- *  its reason, under its issue (agentEntry), labelled with its project and with it as the author, so
- *  the log says who wrote what and Jacob's own entries stay his. A new post, never an edit; posted
- *  once however often the request is tried. From an issue in any state: logging changes nothing on
- *  it, and a resurrected Done issue's agent may have something to say. */
-async function log(c: Ctx, req: Extract<Request, { kind: "log" }>): Promise<string> {
-  if (!c.config.log) throw new Error("this board keeps no daily log")
-  const issue = agentIssue(c, req, true)
-  const text = req.text.trim()
-  if (!text) throw new Error("log needs what to log")
-  if (!(AGENT_ENTRIES as readonly string[]).includes(req.entry)) throw new Error(`an agent logs a ${AGENT_ENTRIES.join(" or a ")}, not a ${req.entry}`)
-  if (text.length > AGENT_ENTRY_MAX) throw new Error(`an entry is at most ${AGENT_ENTRY_MAX} characters, and this is ${text.length}: say it in a line or two, and put the detail in ${issue.key}'s thread`)
-  await logEntryFor(c, issue, req.entry, agentEntry(issue.key, issue.title, text), authorOf(c, issue, req.block), `log:${req.id}`)
-  const project = c.projectOf(issue)
-  return `logged in today's log, as a ${req.entry} of ${issue.key}${project ? ` (project ${project})` : ""}`
-}
-
 /** The agent says its work is finished: its summary goes on the thread (labelled kind=summary,
  *  posted once however often the request is tried, and once a turn for the same text) and the issue
  *  moves to In Review. Handed off again while in Jacob's review with nothing changed since the
@@ -278,7 +250,6 @@ async function ready(c: Ctx, req: Extract<Request, { kind: "ready" }>): Promise<
     ...PARKED_LABELS,
     ...tests.unset,
   ])
-  await logHandOff(c, issue, text, turn ?? req.id)
   const handedOff = "handed off; it is In Review with your summary on its thread"
   c.log(`${issue.key} is ready for review`)
   try {

@@ -8,15 +8,11 @@
 // the board, since one tried now would fail and be gone.
 //
 // An outage of more than SAID_AFTER is said: on the screen while it lasts (the heartbeat's error), and
-// once the board is back there too and in the day's log, when the config has one. When it began is
-// kept in the heartbeat (`boardDown`) until that's done, so a runner restarted meanwhile still knows.
+// once the board is back there too. When it began is kept in the heartbeat (`boardDown`) until then, so a
+// runner restarted meanwhile still knows.
 // A machine asleep knows nothing of the board, so an outage not said yet counts from no earlier than its
 // waking. One said already keeps its start, and its end is always told, however soon after a waking.
 
-import {
-  dayOf,
-  entryLabels,
-} from "../log"
 import {
   backText,
   downText,
@@ -24,12 +20,7 @@ import {
   SAID_AFTER,
 } from "../outage"
 import { readStatus } from "../requests"
-import {
-  forGood,
-  persist,
-  usedKey,
-  whyOf,
-} from "../writes"
+import { whyOf } from "../writes"
 import type { Ctx } from "./context"
 
 /** The board not read yet: how to read it, when to try next, and the last reason it couldn't be. */
@@ -86,7 +77,7 @@ function tryBoard(c: Ctx, a: Awaiting, now: number) {
 }
 
 /** One look at whether the board is there, at `now`: tries it again, and says a long outage and its end. */
-export async function followBoard(c: Ctx, now: number) {
+export function followBoard(c: Ctx, now: number) {
   // Not said yet: what was seen before a waking may only have been the lid shutting.
   if (c.boardDown !== null && !c.boardSaid && c.woke !== null && c.woke > c.boardDown) c.boardDown = c.woke
   if (c.store.feed === "stopped" && !c.awaiting) {
@@ -96,7 +87,6 @@ export async function followBoard(c: Ctx, now: number) {
   }
   if (c.awaiting) tryBoard(c, c.awaiting, now)
   if (!boardAnswers(c)) {
-    c.boardBack = null // down again before its end was told: one outage
     c.boardDown ??= now
     if (!c.boardSaid && now - c.boardDown >= SAID_AFTER) {
       c.boardSaid = true
@@ -106,30 +96,8 @@ export async function followBoard(c: Ctx, now: number) {
   }
   if (c.boardDown === null) return
   if (c.store.feed === "connecting") return // read, but its feed may yet be refused: over once that's live
-  const since = c.boardDown
-  const first = c.boardBack === null
-  const until = (c.boardBack ??= now)
-  if (c.boardSaid || until - since >= SAID_AFTER) {
-    c.boardSaid = true
-    const text = backText(since, until)
-    if (first) c.fail(text)
-    if (!(await logged(c, text, `outage:${since}`, first))) return // the next look tries again
-  }
-  c.boardDown = c.boardBack = null
+  if (c.boardSaid || now - c.boardDown >= SAID_AFTER) c.fail(backText(c.boardDown, now))
+  c.boardDown = null
   c.boardSaid = false
   c.boardTries = 0
-}
-
-/** Posts `text` in today's log, once by `key`. False when the board couldn't take it just now. */
-async function logged(c: Ctx, text: string, key: string, first: boolean): Promise<boolean> {
-  const log = c.config.log
-  if (!log) return true
-  try {
-    await persist(() => c.store.logEntry(log.channel, dayOf(new Date()), text, entryLabels("note", null, "runner"), key), c.deps.waits)
-    return true
-  } catch (err) {
-    if (usedKey(err)) return true // told already
-    if (first || forGood(err)) c.fail(`couldn't log the board's outage: ${whyOf(err)}`)
-    return forGood(err)
-  }
 }

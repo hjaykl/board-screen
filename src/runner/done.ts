@@ -1,8 +1,7 @@
 // Done completes an issue's task (DEV-106; DEV-10480, out of src/runner.ts), so what needs it turns
 // ready: every issue in Done whose task isn't completed, whoever moved it there and whenever. That is
-// also when it goes in the daily log as done (DEV-12637, src/runner/log-entries.ts), and when it is
-// labelled done.at, the time Home's stale update and a turn's
-// landed needs (src/runner/turns.ts) go by (DEV-100).
+// also when it is labelled done.at, the time Home's stale update and a turn's landed needs
+// (src/runner/turns.ts) go by (DEV-100).
 
 import {
   andList,
@@ -14,7 +13,6 @@ import {
   whyOf,
 } from "../writes"
 import type { Ctx } from "./context"
-import { logDone } from "./log-entries"
 import {
   AUTHOR,
   DONE_AT,
@@ -56,10 +54,8 @@ function tellWaiting(c: Ctx, issue: Issue) {
 }
 
 /** Completes an issue's task. What needs it stays in its column: nothing leaves Backlog by itself.
- *  It goes in today's log first (DEV-12637), and is labelled done.at (DEV-100), so a runner stopped
- *  between those and the completing still does them when it completes the task on its next look. */
+ *  It is labelled done.at first (DEV-100). */
 export async function complete(c: Ctx, issue: Issue) {
-  await logDone(c, issue)
   // Before the task completes, so a runner stopped between the two still labels it on its next look.
   // Only a landing time, so a failed write of it doesn't hold up the completing.
   if (!c.store.labelOf(issue.id, DONE_AT)) await c.label(issue.id, { [DONE_AT]: new Date().toISOString() }).catch((err) => c.fail(`couldn't note when ${issue.key} was done: ${whyOf(err)}`))

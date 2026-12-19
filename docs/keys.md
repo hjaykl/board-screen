@@ -12,18 +12,14 @@ Written from the table in `src/ui/keys.ts` by `npm run tidy`: change a key there
 - `q` back, or quit at Home
 - `ctrl+c` quit
 - `gr` restart the runner
-- `n` write in today's log: a note, a meeting, a decision (the project on screen goes with it)
-- `t` a to-do for you (in a thread, it says it came from that issue)
 - `drag` copy the text you drag over
 
 ## Home
 
 - `j k` move
 - `gg G` first, last row
-- `enter` open the issue or project (on a to-do, the issue it waits for or came from; on a question about Linear or a merged PR, its yes/no)
+- `enter` open the issue or project (on a question about Linear or a merged PR, its yes/no)
 - `c` new issue
-- `x` on a to-do: finish it, with a note if you like (an issue waiting on it is told)
-- `T` all your to-dos, or only the first 5
 - `a A B gd …` on a Needs-you row: every key of an issue, below
 
 ## Board

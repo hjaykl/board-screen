@@ -1,5 +1,4 @@
-// Home: what needs Jacob (failures of the runner first, and to-dos an issue waits on last), then his other
-// to-dos, then his projects. And the two lines the screen keeps around every view: the runner's state at
+// Home: what needs Jacob (failures of the runner first), then his projects. And the two lines the screen keeps around every view: the runner's state at
 // the top, a note at the bottom.
 
 import {
@@ -9,11 +8,6 @@ import {
   type NeedsYou,
   projectRows,
 } from "../model"
-import {
-  dueText,
-  type Todo,
-  type Waited,
-} from "../todos"
 import type { RunnerAlert } from "../watch"
 import {
   BOLD,
@@ -124,7 +118,7 @@ type Item = {
   lines: number
   section: Section
 }
-type Section = "Needs you" | "Your to-dos" | "Projects"
+type Section = "Needs you" | "Projects"
 
 /** The items that fit in `room` lines, as [from, to): the first ones, or as far down as it takes to
  *  show item `at` whole. A last item that would fit on the "↓ more" line is shown instead of it.
@@ -140,7 +134,7 @@ function windowOf(items: Item[], at: number, room: number): [number, number] {
   return [from, rest <= room + 1 ? items.length : to]
 }
 
-/** Home is one list, Needs you, Your to-dos then Projects, in `height` lines: when they don't all fit it scrolls
+/** Home is one list, Needs you then Projects, in `height` lines: when they don't all fit it scrolls
  *  with the selected row, and says how many rows are out of sight each way (DEV-2384). The top line
  *  is always the heading of the first row shown, so a scrolled list still says what it lists. */
 export function Home({
@@ -149,14 +143,10 @@ export function Home({
   frame,
   height,
   needs,
-  now = new Date(),
   reason,
   row,
   rows,
   spend = null,
-  todos = [],
-  todoCount = todos.length, // after todos, which it counts
-  waited = [],
   width,
 }: {
   alerts?: RunnerAlert[]
@@ -164,14 +154,10 @@ export function Home({
   frame: number
   height: number
   needs: NeedsYou[]
-  now?: Date
   reason: (n: NeedsYou) => string
   row: number
   rows: ReturnType<typeof projectRows>
   spend?: string | null // the month so far, against the budgets (DEV-16807, src/ui/use-spend.ts), beside the Projects heading
-  todoCount?: number
-  todos?: Todo[]
-  waited?: Waited[]
   width: number
 }) {
   const w = width - 4
@@ -181,7 +167,7 @@ export function Home({
   const ownW = Math.max(0, ...needs.map((n, k) => (ROWS[n.kind].own ? Bun.stringWidth(ROWS[n.kind].what(n, rowFacts[k] ?? null, reason)) + 1 : 0)))
   // Past the usual most when it needs it: the question whether a merged PR finishes the issue (DEV-12726).
   const wantW = Math.max(ownW, Math.min(46, Math.max(rowFacts.some(Boolean) || needs.some((n) => ROWS[n.kind].wide) ? Math.max(24, Math.floor(w / 2) - 10) : 24, ownW)))
-  const keyW = keyWidth([...needs.map((n) => n.issue.key), ...waited.map((x) => x.issues[0]!.key)])
+  const keyW = keyWidth(needs.map((n) => n.issue.key))
   // Narrow, the state gives way before the title: at 40 columns the title went and the state stayed,
   // so a row said what was wrong but not with what (DEV-10160).
   const room = w - 12 - keyW
@@ -189,7 +175,7 @@ export function Home({
   const titleW = room - whatW
   const besideAge = keyW + titleW + whatW + 1 // a row between its mark and its age
   const items: Item[] = []
-  if (needs.length + alerts.length + waited.length === 0) items.push({ lines: 1, counts: false, section: "Needs you", draw: () => <text key="nothing" height={1} fg={t.dim}>  Nothing. Agents are working or idle.</text> })
+  if (needs.length + alerts.length === 0) items.push({ lines: 1, counts: false, section: "Needs you", draw: () => <text key="nothing" height={1} fg={t.dim}>  Nothing. Agents are working or idle.</text> })
   // The runner's own trouble (DEV-1071): first, and not a row to open (it has no issue).
   for (const a of alerts) {
     items.push({
@@ -234,77 +220,7 @@ export function Home({
       },
     })
   })
-  // A to-do an issue waits on (DEV-160): the issue's key, the to-do's title, and x to finish it.
-  waited.forEach((x, k) => {
-    const at = needs.length + k
-    const more = x.issues.length > 1 ? ` +${x.issues.length - 1}` : ""
-    items.push({
-      lines: 1,
-      counts: true,
-      at,
-      section: "Needs you",
-      draw: () => {
-        const on = row === at
-        return (
-          <box key={`todo-${x.todo.id}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
-            <text selectable={false}>
-              <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
-              <span fg={t.you}>● </span>
-            </text>
-            <text fg={t.dim}>{pad(x.issues[0]!.key, keyW)}</text>
-            <text fg={t.text}>{pad(fit(x.todo.title, titleW - 2), titleW)}</text>
-            <text fg={t.you}>{pad(fit(`waits on you${more} · x done`, whatW), whatW + 1)}</text>
-            <text fg={t.dim} selectable={false}>{ago(x.todo.createdAt)}</text>
-          </box>
-        )
-      },
-    })
-  })
-  // Your other to-dos: a heading saying how many there are when not all show, then a row each, its
-  // title and its date (in Jacob's colour when it is today or past), else nothing, and its age.
-  const base = needs.length + waited.length
-  if (todos.length) {
-    items.push({
-      lines: 2,
-      counts: false,
-      section: "Your to-dos",
-      heading: true,
-      draw: () => (
-        <text key="todos" height={2} selectable={false}>
-          <span fg={t.text} attributes={BOLD}>{"\nYour to-dos"}</span>
-          <span fg={t.faint}>{todoCount > todos.length ? `  ${todos.length} of ${todoCount} · T all` : ""}</span>
-        </text>
-      ),
-    })
-    // In Needs you's columns: the title where a row's key and title are, the date where its state is,
-    // so the ages line up, and narrow, the date gives way before the title as the state does.
-    const todoTitleW = keyW + titleW
-    todos.forEach((x, k) => {
-      const at = base + k
-      const due = x.due ? dueText(x.due, now) : null
-      items.push({
-        lines: 1,
-        counts: true,
-        at,
-        section: "Your to-dos",
-        draw: () => {
-          const on = row === at
-          return (
-            <box key={`todo-${x.id}`} flexDirection="row" height={1} backgroundColor={on ? t.selBg : undefined}>
-              <text selectable={false}>
-                <span fg={on ? t.accent : t.faint}>{on ? "▌" : " "}</span>
-                <span fg={t.dim}>○ </span>
-              </text>
-              <text fg={t.text}>{pad(fit(x.title, todoTitleW - 2), todoTitleW)}</text>
-              <text fg={due?.late ? t.you : t.dim}>{pad(fit(due?.text ?? "", whatW), whatW + 1)}</text>
-              <text fg={t.dim} selectable={false}>{ago(x.createdAt, now.getTime())}</text>
-            </box>
-          )
-        },
-      })
-    })
-  }
-  const first = base + todos.length // the first project's place in j/k's order
+  const first = needs.length // the first project's place in j/k's order
   items.push({
     lines: 2,
     counts: false,

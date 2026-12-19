@@ -273,10 +273,9 @@ async function finished(c: Ctx, issue: Issue, block: string, state: string, turn
 }
 
 /** One of an issue's open needs (src/turns.ts, Need): an unfinished issue the board here holds, or
- *  something else (Jacob's to-do, a canceled issue, a task not held here), and its key. */
+ *  something else (a canceled issue, a task not held here), and its key. */
 function needOf(c: Ctx, id: string): Need {
   const key = c.store.keyOf(id)
-  if (c.store.todo(id)) return { kind: "other", key }
   const state = c.store.taskState(id)
   return { kind: state === null || state === "canceled" || !c.store.find(id) ? "other" : "issue", key }
 }

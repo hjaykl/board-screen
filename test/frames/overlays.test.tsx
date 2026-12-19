@@ -6,13 +6,6 @@ import {
   test,
 } from "bun:test"
 import { testRender } from "@opentui/react/test-utils"
-import {
-  chmodSync,
-  mkdtempSync,
-  writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { act } from "react"
 import type { Config } from "../../src/config"
 import { App } from "../../src/ui/app"
@@ -40,15 +33,12 @@ const conf: Config = {
   profiles: { claude: { agent: "claude" }, pi: { agent: "pi" } },
 }
 
-/** filled(), with two milestones, two to-dos and an issue of another repo. `long`: and thirty issues more
+/** filled(), with two milestones and an issue of another repo. `long`: and thirty issues more
  *  that need Jacob, so Home is longer than 24 rows. */
 function board(long = false) {
   const made = filled()
-  const todo = { kind: "todo", assignee: "jacob" }
   made.store.put(
     LAB(),
-    old("9", "Renew the domain", todo),
-    old("10", "Book the dentist", todo),
     message("50", "1", "Setup\nDone when: it runs", { kind: "milestone", milestone: "setup", order: "1" }, { createdAt: ago(3 * HOUR) }),
     message("51", "1", "Release", { kind: "milestone", milestone: "release", order: "2" }, { createdAt: ago(3 * HOUR) }),
     ...(long ? Array.from({ length: 30 }, (_, k) => old(String(100 + k), `Waiting ${k}`, { project: "screen", status: "progress", agent: "claude", waiting: "you" })) : []),
@@ -70,7 +60,6 @@ async function screen(made = board(), height = 24) {
         if (typeof k !== "string") await s.mockInput.typeText(k.type)
         else if (k === "return") s.mockInput.pressEnter()
         else if (k === "settle") await new Promise((r) => setTimeout(r, 30)) // the board answers in the background
-        else if (k === "shift+return") s.mockInput.pressKey("j", { ctrl: true }) // ctrl+j: shift+enter where the terminal can't say it
         else if (k === "tab") s.mockInput.pressTab()
         else if (k === "up" || k === "down" || k === "left" || k === "right") s.mockInput.pressArrow(k)
         else if (k.startsWith("ctrl+")) s.mockInput.pressKey(k.slice(5), { ctrl: true })
@@ -132,24 +121,8 @@ async function overLongBacklog(open: string[], first: string, lines: number, clo
   s.end()
 }
 
-/** Down Home to a row in the middle of the thirty; and to the first to-do, under them. */
+/** Down Home to a row in the middle of the thirty. */
 const MIDDLE = Array.from({ length: 16 }, () => "j")
-const TODO_ROW = ["G", "k", "k"]
-
-/** $EDITOR replaced by a script that writes `text` in the file it's given, while `run` runs. */
-async function withEditor(text: string, run: () => Promise<void>) {
-  const editor = join(mkdtempSync(join(tmpdir(), "board-screen-editor-")), "editor")
-  writeFileSync(editor, `#!/bin/sh\nprintf '%s\\n' '${text}' > "$1"\n`)
-  chmodSync(editor, 0o755)
-  const had = process.env.VISUAL
-  process.env.VISUAL = editor
-  try {
-    await run()
-  } finally {
-    if (had === undefined) delete process.env.VISUAL
-    else process.env.VISUAL = had
-  }
-}
 
 test("blockers (B): ↑↓ and ctrl+n/p choose, typing searches, enter adds or removes, esc is done", async () => {
   const s = await screen()
@@ -220,24 +193,6 @@ test("filter takes its lines from the board, at most eight values and the questi
   await overLongBacklog(["f", "l"], "Show which project?", 9, "escape")
 })
 
-test("finish (x on a to-do): enter finishes it with the note, esc cancels", async () => {
-  const s = await screen()
-  const f = await s.press("j", "j", "x")
-  console.log(f)
-  expect(from(f, "Finish ")).toBe([" Finish Renew the domain: a note (or just enter)", "", " a note, if you like · enter finishes it · esc cancel"].join("\n"))
-  expect(await s.press({ type: "no" }, "escape")).not.toContain("Finish ")
-  expect(s.store.completed).toEqual([])
-  expect(from(await s.press("x"), "Finish ")).toContain("just enter)\n\n") // a new one, not the note he dropped
-  const done = await s.press({ type: "paid" }, "return")
-  expect(done).toContain("› done: Renew the domain")
-  expect(done).not.toContain("Finish ")
-  expect(s.store.completed).toEqual(["9"])
-  expect(s.store.posted.map((p) => p.text)).toEqual(["paid"])
-  s.end()
-})
-
-test("finish over a Home longer than the screen", () => overLongHome(TODO_ROW, "x", "Finish Renew the domain", 2))
-
 test("linear (I): enter imports it, esc cancels", async () => {
   const s = await screen()
   const f = await s.press("b", "I")
@@ -250,24 +205,6 @@ test("linear (I): enter imports it, esc cancels", async () => {
   expect(done).not.toContain("Import from Linear")
   s.end()
 })
-
-test("log (n): shift+enter is a new line, ctrl+g the editor, enter logs it, esc cancels", async () => {
-  const s = await screen()
-  const f = await s.press("G", "n") // on the project's row
-  console.log(f)
-  expect(from(f, "In today's log")).toBe([" In today's log · screen: a note, a meeting, a decision", "", "", "", " enter logs it · /meeting /decision /done first · ctrl+g editor · esc cancel"].join("\n"))
-  expect(from(await s.press({ type: "one" }, "shift+return", { type: "two" }), "In today's log")).toContain("decision\n one\n two\n")
-  expect(await s.press("escape")).not.toContain("In today's log")
-  await withEditor("from the editor", async () => {
-    expect(from(await s.press("n", "ctrl+g"), "In today's log")).toContain("decision\n from the editor\n")
-  })
-  const done = await s.press("ctrl+e", { type: "!" }, "return")
-  expect(done).toContain("noted in today's log · screen")
-  expect(s.store.board.wrote("reply").map((r) => r.text)).toEqual(["from the editor!"])
-  s.end()
-})
-
-test("log over a Home longer than the screen", () => overLongHome(MIDDLE, "n", "In today's log", 4))
 
 test("milestone (M): j/k choose, enter puts it there, esc cancels", async () => {
   const s = await screen()
@@ -349,19 +286,3 @@ test("search takes its line from the board, and from a Home longer than the scre
   s.end()
   await overLongBacklog(["/"], " / DEV-12, or words", 1, "return")
 })
-
-test("to-do (t): enter makes it, or closes an empty form; esc cancels", async () => {
-  const s = await screen()
-  const f = await s.press("t")
-  console.log(f)
-  expect(from(f, "New to-do")).toBe([" New to-do for you in DEV: what to do", "", " end with due 2026-12-20, today or tomorrow · enter makes it · esc cancel"].join("\n"))
-  expect(await s.press({ type: "never" }, "escape")).not.toContain("New to-do")
-  expect(await s.press("t", "return")).not.toContain("New to-do")
-  expect(s.store.created).toEqual([])
-  const made = await s.press("t", { type: "Call the bank" }, "return")
-  expect(made).toContain("○ Call the bank")
-  expect(made).not.toContain("New to-do")
-  s.end()
-})
-
-test("to-do over a Home longer than the screen", () => overLongHome(MIDDLE, "t", "New to-do", 2))

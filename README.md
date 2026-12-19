@@ -5,7 +5,7 @@ A terminal screen over Jacob's Vercel Board, and the runner behind it. He plans 
 issue moved to Todo with an agent assigned is started in its own git worktree, reviewed by another
 agent, shown to him, and landed on `main` when he approves.
 
-- **The screen** is a view: Home (what needs him, his to-dos, then his projects), a board, an issue's thread,
+- **The screen** is a view: Home (what needs him, then his projects), a board, an issue's thread,
   and where pull requests are on, the open PRs ([the PRs tab](docs/screen.md#the-prs-tab)).
 - **The runner** does everything that must happen with the screen closed: it starts agents, posts
   their replies, runs reviews, lands approved branches and clears up.
@@ -19,7 +19,6 @@ The design is the `board-design` skill in the dotfiles. Agents working on this r
 ```sh
 bin/board-screen          # the screen, as the settings' `me` (jacob)
 bin/issue runner start    # the runner, in a background Rex tab (Rex's config and the screen start it too)
-bin/log "what happened"   # an entry in today's daily log, from any shell (docs/log.md)
 bin/issue list --waiting  # the board from a shell: list, show, next, new, move, needs, reply, milestone… (bin/issue help)
 bin/board-setup           # a new machine with a board of its own (the work laptop): docs/setup.md
 bin/board-server status   # that machine's board server: start, stop, restart, status, backup
@@ -110,7 +109,6 @@ The versions the work laptop runs, and when to tag a new one: [CHANGELOG.md](CHA
 | [docs/board.md](docs/board.md) | every label and reply kind, the thread's event lines, project settings |
 | [docs/config.md](docs/config.md) | the config file, the reviewer, a new worktree's setup |
 | [docs/linear.md](docs/linear.md) | importing an issue from Linear (`issue linear`), its labels, twice, sub-issues, the branch |
-| [docs/log.md](docs/log.md) | the daily log: a thread a day in the log channel |
 | [docs/onboarding.md](docs/onboarding.md) | for an agent: setting the board up on a machine and onboarding a repo, with its hard rules |
 | [docs/review.md](docs/review.md) | agent review, the stages, Jacob's review, landing |
 | [docs/runner.md](docs/runner.md) | how the runner starts, restarts after a crash, and moves itself to new code |

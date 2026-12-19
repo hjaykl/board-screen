@@ -29,19 +29,9 @@ import {
   toReply,
 } from "./model"
 import { WriteError } from "./writes"
-import { dayRoot } from "./log"
 import {
-  JACOB,
-  type Todo,
-  toTodo,
-} from "./todos"
-import {
-  ASSIGNEE,
   BRANCH,
-  DAY,
-  DUE,
   FOLLOWED,
-  FROM,
   KIND,
   KINDS,
   type Label,
@@ -86,7 +76,7 @@ export class Store {
   readError: string | null = null
 
   /** `repos`: the config's, for the repos' settings and caps (DEV-16777); none, as a board tool that
-   *  reads no settings (the log, setup) has it: no repo has settings, and every issue works in `~`. */
+   *  reads no settings (setup) has it: no repo has settings, and every issue works in `~`. */
   constructor(
     readonly teams: Team[],
     private repos: RepoConfig = { cwd: "~", repos: {} },
@@ -321,26 +311,10 @@ export class Store {
     return settingOf((k) => this.projectLabel(slug, k), this.repos.repoSettings?.[this.projectFolderOf(slug)], key)
   }
 
-  /** An issue's key (DEV-12) when it's one held here, a to-do's likewise, else its ID (#12). */
+  /** An issue's key (DEV-12) when it's one held here, else its ID (#12). */
   keyOf(id: string): string {
     const m = this.roots.get(id)
-    return (m && (toIssue(m, this.teams) ?? toTodo(m, this.teams))?.key) || `#${id}`
-  }
-
-  /** Jacob's to-dos, open and done, oldest first (DEV-160). */
-  todos(): Todo[] {
-    const out: Todo[] = []
-    for (const m of this.roots.values()) {
-      const t = toTodo(m, this.teams)
-      if (t) out.push(t)
-    }
-    return out.sort((a, b) => Number(a.id) - Number(b.id))
-  }
-
-  /** The to-do with this ID, as it is now; null when it isn't one held here. */
-  todo(id: string): Todo | null {
-    const m = this.roots.get(id)
-    return m ? toTodo(m, this.teams) : null
+    return (m && toIssue(m, this.teams)?.key) || `#${id}`
   }
 
   /** What the task rooted at `id` waits for and hasn't completed, by ID: none unless the board says
@@ -443,32 +417,17 @@ export class Store {
 
   /** `o.needs`: the task IDs it waits for; `o.key`: an idempotency key, so a retry makes it once.
    *  The board hands back what a key first made for good, deleted or not: a key whose issue was
-   *  deleted makes a fresh one under a key named after it (as startDay does, DEV-13111), so it is
+   *  deleted makes a fresh one under a key named after it (DEV-13111), so it is
    *  never an issue that isn't there. */
   async createIssue(team: Team, title: string, labels: Record<string, string>, o: { needs?: string[]; key?: string } = {}): Promise<Issue> {
     const create = (key: string | undefined) =>
       this.write("couldn't create the issue", () => this.team.tasks.create(team.channel, { text: title, labels: { [STATUS]: "todo", ...labels }, ...(o.needs?.length ? { needs: o.needs } : {}), ...(key ? { id: key } : {}) }))
     let r = await create(o.key)
-    for (let n = 0; r.task.deleted && o.key && n < DAY_RESTARTS; n++) r = await create(`${o.key}-after-${r.task.id}`)
+    for (let n = 0; r.task.deleted && o.key && n < KEY_RESTARTS; n++) r = await create(`${o.key}-after-${r.task.id}`)
     const issue = toIssue(r.task, this.teams)
     if (!issue) throw new WriteError("couldn't create the issue", new Error(r.task.deleted ? "the issue its key made was deleted each time" : "the board answered with something that isn't an issue"))
     this.take(r.task)
     return issue
-  }
-
-  /** A to-do for Jacob (DEV-160): a task labelled kind=todo and assignee=jacob, with no status (it has
-   *  no column). `o.project`, `o.due`, `o.from`: its project, date and the issue it came from. */
-  async createTodo(team: Team, text: string, o: { project?: string | null; due?: string | null; from?: string | null } = {}): Promise<Todo> {
-    const labels: Record<string, string> = {
-      [ASSIGNEE]: JACOB,
-      ...(o.due ? { [DUE]: o.due } : {}),
-      ...(o.from ? { [FROM]: o.from } : {}),
-      [KIND]: KINDS.todo,
-      ...(o.project ? { [PROJECT]: o.project } : {}),
-    }
-    const r = await this.write("couldn't make the to-do", () => this.team.tasks.create(team.channel, { text, labels }))
-    this.take(r.task)
-    return toTodo(r.task, this.teams)!
   }
 
   /** Labels a root. `label` answers no message, so the change shows at once here, and the feed's
@@ -529,13 +488,12 @@ export class Store {
     return this.replies(id) ?? []
   }
 
-  /** Completes the task rooted at `id`, as Jacob, for an issue moved to Done (or a to-do finished,
-   *  `result` saying so). The board can't
+  /** Completes the task rooted at `id`, as Jacob, for an issue moved to Done. The board can't
    *  complete a task no one holds, so it claims it first, after taking down what stops a claim: a
    *  failed task is reopened, a held one unblocked, and one kept for a profile returned to the
    *  pool. Throws when it can't: canceled, still waiting for a task it needs (only Jacob drops a
    *  need, when he answers the screen's question), or held by an agent's live claim. */
-  async completeTask(id: string, result = "moved to Done"): Promise<void> {
+  async completeTask(id: string): Promise<void> {
     const tasks = this.team.tasks
     let task = (await this.team.thread(id, { limit: 1 })).message.task
     if (!task) throw new Error("it isn't a task")
@@ -547,7 +505,7 @@ export class Store {
     if (task?.state === "waiting") throw new Error(`it still waits on ${andList(task.needs.map((n) => this.keyOf(n)))}`)
     if (task?.for) step(await tasks.assign(id, null))
     const claim = await tasks.claim(id, { lease: 60 })
-    this.take(await claim.complete(result))
+    this.take(await claim.complete("moved to Done"))
   }
 
   /** Cancels the task rooted at `id` (`issue cancel`): it never completes, and what waits on it keeps
@@ -584,11 +542,11 @@ export class Store {
 
   /** Posts a milestone's reply in a project's thread (`issue milestone new`, DEV-13974), once per
    *  `key`. When the reply that key made was deleted (a milestone made, deleted by hand, made again),
-   *  the board hands that one back: a fresh one is posted then, keyed after the deleted one, as
-   *  startDay does for the log (DEV-12668). Throws a WriteError. */
+   *  the board hands that one back: a fresh one is posted then, keyed after the deleted one
+   *  (DEV-12668). Throws a WriteError. */
   async postMilestone(root: string, text: string, labels: Record<string, string>, key: string): Promise<MessageView> {
     let m = await this.reply(root, text, labels, key)
-    for (let n = 0; m.deleted && n < DAY_RESTARTS; n++) m = await this.reply(root, text, labels, `${key}-after-${m.id}`)
+    for (let n = 0; m.deleted && n < KEY_RESTARTS; n++) m = await this.reply(root, text, labels, `${key}-after-${m.id}`)
     if (m.deleted) throw new WriteError("couldn't make the milestone", new Error("its reply was deleted each time it was made"))
     return m
   }
@@ -597,63 +555,14 @@ export class Store {
   projectRoot(slug: string): string | null {
     return this.projects().find((p) => p.slug === slug)?.id ?? null
   }
-
-  // ---- the daily log (DEV-133, src/log.ts). Its channel isn't a team's, so none of it is held here:
-  // each of these asks the board.
-
-  /** A day's thread in the log channel, its oldest if two were started; null when nothing was logged
-   *  that day. */
-  async logDay(channel: string, day: string): Promise<MessageView | null> {
-    const found = await this.team.threads({ channel, label: { [KIND]: KINDS.log, [DAY]: day }, limit: 20 })
-    const roots = found.threads.map((t) => t.message).filter((m) => m.re === null && !m.deleted && m.labels?.[DAY] === day)
-    return roots.sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0] ?? null
-  }
-
-  /** Posts an entry in a day's thread, starting the thread with the day's first. `key` makes the
-   *  entry's own post idempotent. Throws a WriteError. */
-  async logEntry(channel: string, day: string, text: string, labels: Record<string, string>, key: string = crypto.randomUUID()): Promise<MessageView> {
-    return this.write("couldn't log it", async () => {
-      const root = (await this.logDay(channel, day)) ?? (await this.startDay(channel, day))
-      return this.team.reply(root.id, { text, labels, id: key })
-    })
-  }
-
-  /** Starts a day's thread, posted with the day's key so two writers starting it at once make one.
-   *  When the thread that key made was deleted, the board hands that one back, and an entry replied to
-   *  it would be lost from the day (DEV-12668): a fresh thread is started then, with a key named after
-   *  the deleted one, so two writers still make one. */
-  private async startDay(channel: string, day: string): Promise<MessageView> {
-    const r = dayRoot(day)
-    let root = await this.team.post(channel, { text: r.text, labels: r.labels, id: r.key })
-    for (let n = 0; root.deleted && n < DAY_RESTARTS; n++) root = await this.team.post(channel, { text: r.text, labels: r.labels, id: `${r.key}-after-${root.id}` })
-    if (root.deleted) throw new Error(`the log's thread for ${day} was deleted each time it was started`)
-    return root
-  }
-
-  /** Every reply of a day's thread, oldest first; null when nothing was logged that day. */
-  async logEntries(channel: string, day: string): Promise<MessageView[] | null> {
-    const root = await this.logDay(channel, day)
-    if (!root) return null
-    const out: MessageView[] = []
-    for (let after = root.id; ; ) {
-      const page = (await this.team.thread(root.id, { after, limit: LOG_PAGE })).replies
-      out.push(...page)
-      if (page.length < LOG_PAGE) break
-      after = page.at(-1)!.id
-    }
-    return out
-  }
 }
 
-/** How many deleted threads of a day are started again after before it gives up, and deleted
- *  issues a keyed createIssue makes again after: past one or two, someone is deleting them on purpose. */
-const DAY_RESTARTS = 5
+/** How many deleted issues a keyed createIssue makes again after before it gives up, and deleted
+ *  milestones postMilestone does: past one or two, someone is deleting them on purpose. */
+const KEY_RESTARTS = 5
 
 /** How many of a project's replies one read of the board takes, looking for its milestones. */
 const THREAD_PAGE = 200
-
-/** How many of a day's entries one read of the board takes. */
-const LOG_PAGE = 200
 
 /** `labels` with each of `change` set, or taken off where it's undefined. */
 function withLabels(labels: MessageView["labels"], change: Record<string, string | undefined>): MessageView["labels"] {

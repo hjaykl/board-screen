@@ -264,14 +264,10 @@ Labels `approved=jacob` and `approved.at` from his `a` until it lands or stops s
 `approved.drop`, the needs he said to drop;
 `approved.head` and `approved.base`, the branch's commit and the commit of main it was cut from, kept when a landing's rebase conflicted, for his standing approval or the reviewer's with his review off, so the worker's rebase is compared with them ([After a rebase](review.md#after-a-rebase), DEV-14231).
 
-### A to-do for Jacob
+### An old to-do
 
-A task in a team's channel labelled `kind=todo` and `assignee=jacob` (DEV-160): something only he can do, not an issue, so it has no `status`, column or agent.
-Its first line is what to do, the rest why; `project=<slug>` when it belongs to one, `due=<2026-12-20>` when it has a date, `from=<key>` the issue it came from (`t` in that issue's thread).
-An issue in Todo, In Progress or In Review whose task needs it waits on him: the to-do is in Needs you ([To-dos](screen.md#to-dos)).
-Done (`x`): Jacob's note, if he wrote one, is a reply on it;
-each unfinished issue that waits is told in its thread by a reply labelled `todo=<the to-do's ID>` (`Done: <title>` and the note, sent on to its agent when that runs; once per note, so `x` again after a refusal tells a changed note and not the same one twice);
-only then its task completes, so what needs it turns ready with the note already in its thread.
+A task labelled `kind=todo` and `assignee=jacob` (DEV-160): something only Jacob could do, once a kind of its own. Nothing makes one since DEV-18147: a thing only he can do is an issue with no agent.
+The ones left are read as issues: they have no `status`, so an open one is in Todo, where nothing starts it (it has no agent). Moved to Done its task completes, and what waited on it goes on.
 
 ### A suggestion
 
@@ -290,7 +286,6 @@ Its progress, whether it's finished and which is current are counted from its is
 ### An issue's milestone
 
 Label `milestone=<slug>`, one of its project's (a sub-issue's project is its parent's); at most one, and none is fine.
-On a to-do of Jacob's too, which then counts toward it.
 One its project doesn't define is shown as unknown.
 An agent's follow-up gets none.
 An issue imported from Linear also has `linear.milestone=<UUID>` when its Linear issue is in a milestone its board project takes: the one its milestone here last followed, so the look tells a move in Linear from one made here ([linear.md](linear.md#milestones-from-linear)).
@@ -299,15 +294,6 @@ An issue imported from Linear also has `linear.milestone=<UUID>` when its Linear
 ### A project's settings
 
 Labels on its root, each a block under [Project settings](#project-settings).
-
-### A day of the log
-
-A thread in the log channel (the config's `log.channel`, `log` unless it says), labelled `kind=log` and `day=<YYYY-MM-DD>`, posted with the idempotency key `log-<day>` by whoever logs the day's first entry ([The daily log](log.md)).
-
-### An entry in the log
-
-A reply in its day's thread labelled `entry=note|meeting|decision|done|summary`, and `project=<slug>` when it belongs to one;
-`author=<profile>` when an agent wrote it (`issue log`, keyed `log:<request>`: [What agents log](log.md#what-agents-log)), `author=runner` for a `done` entry made from a board event ([What the runner logs](log.md#what-the-runner-logs)), none when Jacob did.
 
 ## Events in the thread
 

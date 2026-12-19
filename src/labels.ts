@@ -112,7 +112,7 @@ export const MERGE_AGAIN = "merge.again" as const
 export const MERGE_BY = "merge.by" as const
 export const MERGE_HEAD = "merge.head" as const
 export const MERGE_TURN = "merge.turn" as const
-/** The milestone it serves (DEV-13974): a slug its project's thread defines, on an issue or a to-do;
+/** The milestone it serves (DEV-13974): a slug its project's thread defines, on an issue;
  *  on a milestone's own reply (KINDS.milestone), that milestone's slug. */
 export const MILESTONE = "milestone" as const
 /** The unfinished issues it needed that the runner has seen while its agent had it, by ID,
@@ -286,20 +286,13 @@ export const UNDELIVERED_KEPT = "undelivered.kept" as const
 export const WAITING = "waiting" as const
 export const WAITING_AT = "waiting.at" as const
 
-// ---- a to-do's root (KINDS.todo, DEV-160); PROJECT and FROM too
-
-/** Who it is for: `jacob` (src/todos.ts). */
-export const ASSIGNEE = "assignee" as const
-/** When it is due, a date (2026-12-20). */
-export const DUE = "due" as const
-
 // ---- a project's root (Project settings in docs/board.md); PROJECT and BRANCH too
 
 /** How many of its agents may run at once, workers and reviewers together (src/starting.ts). */
 export const AGENTS = "agents" as const
 /** `each-time`: every landing needs Jacob's `a`, so his approval doesn't stand through a fix. */
 export const APPROVAL = "approval" as const
-/** `project` on a project's root (KINDS.project), `todo` on a to-do's; on a reply, what kind of event
+/** `project` on a project's root (KINDS.project); on a reply, what kind of event
  *  it is (KINDS). */
 export const KIND = "kind" as const
 /** When an approval opens its pull request (DEV-17906): `auto` (the default) at once, `manual` only when
@@ -371,8 +364,6 @@ export const VERDICT = "verdict" as const
 export const SCOPE = "scope" as const
 /** Where a verdict sent the issue: worker or you. */
 export const TO = "to" as const
-/** On the reply telling an issue a to-do it waited on is done: the to-do's ID (DEV-160). */
-export const TODO_DONE = "todo" as const
 /** On the event of a worker's view of teammates' feedback (KINDS.pr, event=feedback, DEV-12718): how
  *  many changes it would make (VIEW_CHANGE) and push back on (VIEW_PUSH), absent when its answer didn't
  *  say in the shape it was asked for, and the event's line (VIEW_WHAT: `sam asked for changes on PR #14
@@ -380,13 +371,6 @@ export const TODO_DONE = "todo" as const
 export const VIEW_CHANGE = "change" as const
 export const VIEW_PUSH = "push.back" as const
 export const VIEW_WHAT = "what" as const
-
-// ---- the daily log (DEV-133, src/log.ts): a thread a day in the log channel; PROJECT and AUTHOR too
-
-/** On a day's root (KINDS.log): its day, YYYY-MM-DD. */
-export const DAY = "day" as const
-/** On an entry, a reply in a day's thread: what kind it is (ENTRIES). */
-export const ENTRY = "entry" as const
 
 // ---- values, where a label has few
 
@@ -397,17 +381,7 @@ export const CHECKS = [
   "identical",
   "rebase",
 ] as const
-/** ENTRY's values, in the order `log --kind`'s usage error names them (src/log.ts): Jacob's note, meeting
- *  and decision; done, what got done; the day's summary. */
-export const ENTRIES = [
-  "note",
-  "meeting",
-  "decision",
-  "done",
-  "summary",
-] as const
-
-/** KIND's values: a project's root, a day of the log, and the kinds of reply the screen and the runner tell apart. */
+/** KIND's values: a project's root, and the kinds of reply the screen and the runner tell apart. */
 export const KINDS = {
   approval: "approval", // Jacob's `Approved.`
   changes: "changes", // Jacob asked for changes
@@ -417,7 +391,6 @@ export const KINDS = {
   landAgain: "land-again", // a branch unchanged since its landing's tests failed, landed again (DEV-14988)
   leftover: "leftover",
   linear: "linear", // what happened in Linear: the comments before import (DEV-13111), and the look's events
-  log: "log", // a day's root in the log channel (DEV-133)
   merged: "merged",
   mergedOld: "merge", // a landing, before it was called merged
   mergeFailed: "merge-failed",
@@ -432,7 +405,6 @@ export const KINDS = {
   review: "review", // a reviewer's verdict
   setupFailed: "setup-failed",
   suggestion: "suggestion", // an old suggestion's root (DEV-147): nothing files one since DEV-18141, and it is never an issue
-  todo: "todo", // a to-do for Jacob (src/todos.ts)
   undelivered: "undelivered",
   updateFailed: "update-failed",
 } as const

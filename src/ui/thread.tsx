@@ -271,8 +271,7 @@ function Relations(p: {
   const statusOf = (r: Relation) => {
     const i = p.byId.get(r.id)
     if (i) return { title: i.title, status: i.parked ? "Parked" : statusName(p.column(i)) } // parked isn't Done (DEV-17906)
-    const todo = p.store.todo(r.id) // a to-do of Jacob's it waits on (DEV-160)
-    return todo ? { title: todo.title, status: todo.done ? "done" : "your to-do" } : { title: "", status: "not on this board" }
+    return { title: "", status: "not on this board" }
   }
   const lines = p.lines.length > p.rows ? p.lines.filter((l) => l.type !== "gap") : p.lines
   const stops = lines.filter((l) => l.type !== "gap")

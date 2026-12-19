@@ -5,7 +5,6 @@
 //   a team         a channel named in the config
 //   an issue       a task in a team's channel; labels: status, project, agent, parent, waiting
 //   a project      a thread labelled kind=project (and project=<slug>); first line its name
-//   a to-do        a task labelled kind=todo, assignee=jacob: Jacob's, not an issue (src/todos.ts)
 //   agent replies  replies labelled author=<profile>, posted by the runner (src/runner.ts)
 
 import type { MessageView } from "@vercel/board"
@@ -183,12 +182,12 @@ export function splitText(text: string): { title: string; body: string } {
   return { title: (first ?? "").trim(), body: rest.join("\n").trim() }
 }
 
-/** The issue a task's root is, or null. A to-do (kind=todo, src/todos.ts) is a task too, but work for
- *  Jacob rather than an agent: never an issue (DEV-160). Nor is a suggestion (kind=suggestion), which
- *  nothing files any more (DEV-18141) but the board still has: read as one, each would show as a Todo
- *  issue and start an agent. */
+/** The issue a task's root is, or null. A suggestion (kind=suggestion) isn't one: nothing files them any
+ *  more (DEV-18141) but the board still has some, and read as one, each would show as a Todo issue and
+ *  start an agent. An old to-do of Jacob's (kind=todo, DEV-160) is one, in Todo with no agent, so what
+ *  waits on it can still be freed: moving it to Done completes it (DEV-18147). */
 export function toIssue(m: MessageView, teams: Team[]): Issue | null {
-  if (m.re !== null || !m.task || m.deleted || m.labels?.[KIND] === KINDS.todo || m.labels?.[KIND] === KINDS.suggestion) return null
+  if (m.re !== null || !m.task || m.deleted || m.labels?.[KIND] === KINDS.suggestion) return null
   const team = teamOf(m.channel, teams)
   if (!team) return null
   const l = m.labels ?? {}
@@ -425,8 +424,6 @@ type ProjectRowsOptions = {
   now?: number
   /** The projects. */
   projects: Project[]
-  /** The to-dos, which count towards a milestone. None unless it says. */
-  todos?: MilestoneTodo[]
   /** The issues with an agent at work. */
   working: Set<string>
 }
@@ -436,7 +433,7 @@ type ProjectRowsOptions = {
  *  no project of its own being its parent's (DEV-10063), so a sub-issue that waits for Jacob or has
  *  an agent at work shows on its project's row. Each has its current milestone (DEV-13974), when
  *  it has one. Projects with nothing open drop out. */
-export function projectRows({ blocked = new Map(), dead = new Map(), issues, milestones = [], now = Date.now(), projects, todos = [], working }: ProjectRowsOptions): ProjectRow[] {
+export function projectRows({ blocked = new Map(), dead = new Map(), issues, milestones = [], now = Date.now(), projects, working }: ProjectRowsOptions): ProjectRow[] {
   const byId = new Map(issues.map((i) => [i.id, i]))
   const kids = subIssues(issues)
   const isKid = new Set([...kids.values()].flat().map((k) => k.id))
@@ -451,7 +448,7 @@ export function projectRows({ blocked = new Map(), dead = new Map(), issues, mil
         youCount: needsYou(all, blocked, dead).length,
         working: all.filter((i) => working.has(i.id)).length,
         stale: staleUpdate(project.updateAt, all.map((i) => i.doneAt), now),
-        milestone: currentMilestone(milestoneRows(project.slug, milestones, issues, todos)),
+        milestone: currentMilestone(milestoneRows(project.slug, milestones, issues)),
       }
     })
     .filter((r) => r.total > r.done)
@@ -914,7 +911,7 @@ export function foldRows(top: Issue[], kids: Map<string, Issue[]>, open: Set<str
 //
 // A milestone is a goal inside a project: a reply in the project's thread labelled kind=milestone,
 // milestone=<slug>, order=<n> and maybe target=<YYYY-MM-DD>; its text is the name, then the "done
-// when" line. An issue (or a to-do of Jacob's) serves at most one, by its own label milestone=<slug>.
+// when" line. An issue serves at most one, by its own label milestone=<slug>.
 // What a milestone has done, whether it is finished and which one is current are counted here from
 // the issues, never written: a written count would go stale the moment an issue moved.
 
@@ -960,13 +957,8 @@ export function inOrder(milestones: Milestone[], project: string): Milestone[] {
   return mine.filter((m) => !seen.has(m.slug) && seen.add(m.slug)).sort((a, b) => a.order - b.order || a.createdAt.localeCompare(b.createdAt) || Number(a.id) - Number(b.id))
 }
 
-/** What a milestone counts of a to-do of Jacob's (src/todos.ts): its project and milestone labels,
- *  and whether it is done or was canceled. */
-export type MilestoneTodo = { project: string | null; milestone: string | null; done: boolean; canceled: boolean }
-
-/** A milestone with what it has done: its issues and to-dos done of all of them, canceled ones left
- *  out. `finished` when it has some and all are done, Jacob's to-dos included (an empty one has
- *  nothing done yet, so it isn't). `current`: the project's first by order that isn't finished.
+/** A milestone with what it has done: its issues done of all of them, canceled ones left
+ *  out. `finished` when it has some and all are done (an empty one has nothing done yet, so it isn't). `current`: the project's first by order that isn't finished.
  *  `unknown`: issues name it but the project's thread doesn't define it, shown so as not to drop
  *  them (its name is its slug). */
 export type MilestoneRow = {
@@ -991,22 +983,20 @@ export function milestoneOf(i: Issue, byId: ById): string | null {
 /** A project's milestones in order with their progress, then any its issues name that it doesn't
  *  define (unknown, by slug). An issue counts toward the milestone its own label names, when it is in
  *  the project (its own label or its parent's: projectOf); a parent counts as done when its column is
- *  (countsAs: when its sub-issues are; a parked one isn't, DEV-17906). A to-do counts when its project label is the project. */
-export function milestoneRows(project: string, milestones: Milestone[], issues: Issue[], todos: MilestoneTodo[] = []): MilestoneRow[] {
+ *  (countsAs: when its sub-issues are; a parked one isn't, DEV-17906). */
+export function milestoneRows(project: string, milestones: Milestone[], issues: Issue[]): MilestoneRow[] {
   const byId = new Map(issues.map((i) => [i.id, i]))
   const kids = subIssues(issues)
   const mine = issues.filter((i) => i.milestone && i.status !== "canceled" && projectOf(i, byId) === project)
-  const myTodos = todos.filter((t) => t.milestone && !t.canceled && t.project === project)
   const count = (slug: string) => {
     const is = mine.filter((i) => i.milestone === slug)
-    const ts = myTodos.filter((t) => t.milestone === slug)
-    const done = is.filter((i) => countsAs(i, kids) === "done").length + ts.filter((t) => t.done).length
-    const total = is.length + ts.length
+    const done = is.filter((i) => countsAs(i, kids) === "done").length
+    const total = is.length
     return { done, total, finished: total > 0 && done === total }
   }
   const defined = inOrder(milestones, project)
   const known = new Set(defined.map((m) => m.slug))
-  const strays = [...new Set([...mine.map((i) => i.milestone!), ...myTodos.map((t) => t.milestone!)])].filter((s) => !known.has(s)).sort()
+  const strays = [...new Set(mine.map((i) => i.milestone!))].filter((s) => !known.has(s)).sort()
   let current = false
   const rows: MilestoneRow[] = defined.map((m) => {
     const c = count(m.slug)
@@ -1046,14 +1036,14 @@ export function milestoneText(r: MilestoneRow, o: { count?: boolean; width?: num
  *  that is finished or one the project doesn't define come after every milestone's (Infinity). A
  *  sub-issue goes by its parent's milestone when it has none (milestoneOf). `projectOf` names an
  *  issue's project as the runner groups it. */
-export function milestoneRank(milestones: Milestone[], issues: Issue[], todos: MilestoneTodo[] = []): (i: Issue) => number {
+export function milestoneRank(milestones: Milestone[], issues: Issue[]): (i: Issue) => number {
   const byId = new Map(issues.map((i) => [i.id, i]))
   const ranks = new Map<string, Map<string, number>>()
   const of = (project: string) => {
     let r = ranks.get(project)
     if (!r) {
       r = new Map(
-        milestoneRows(project, milestones, issues, todos)
+        milestoneRows(project, milestones, issues)
           .filter((x) => !x.finished && !x.unknown)
           .map((x, n) => [x.milestone.slug, n]),
       )

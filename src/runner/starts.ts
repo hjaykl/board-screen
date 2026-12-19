@@ -64,7 +64,7 @@ import {
 /** What the start rule (src/starting.ts) reads of the board and Rex: with each issue's milestone's
  *  rank among its project's unfinished ones (DEV-13974), counted from the board on each look. */
 export const startFacts = (c: Ctx): StartFacts => ({
-  rank: milestoneRank(c.store.milestones(), c.store.issues(), c.store.todos()),
+  rank: milestoneRank(c.store.milestones(), c.store.issues()),
   hasAgent: (i) => {
     const block = c.blockOf(i)
     return (!!block && c.rows.has(block)) || c.starts.has(i.id)
@@ -221,13 +221,11 @@ async function assign(c: Ctx, issue: Issue, profileName: string, repo: string, a
 
 /** What the issue's finished blockers did, for its brief: each one's final summary (its hand-off,
  *  else its agent's last reply) and its commits (what its landing put on main, else what its
- *  branch has that main hasn't). One that can't be read is left out rather than stop the start, and
- *  so is a to-do of Jacob's (DEV-160): it has no summary or commits, and what he noted when he
- *  finished it is in the issue's thread, which the brief carries. */
+ *  branch has that main hasn't). One that can't be read is left out rather than stop the start. */
 export async function blockerWork(c: Ctx, issue: Issue): Promise<BlockerWork[]> {
   const out: BlockerWork[] = []
   for (const id of issue.needs) {
-    if (c.store.taskState(id) !== "completed" || c.store.todo(id)) continue
+    if (c.store.taskState(id) !== "completed") continue
     const b = c.store.find(id)
     try {
       const replies = await c.store.thread(id)

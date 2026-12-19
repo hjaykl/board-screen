@@ -45,5 +45,5 @@ const lasted = (ms: number) => {
 
 /** While it's down: the screen's top line has room for about 50 cells of it, so the reason goes last. */
 export const downText = (since: number, why?: string) => `board unreachable since ${when(since)}, still trying${why ? `: ${why}` : ""}`
-/** Once it's back: in the day's log, and on the screen's bottom line. */
+/** Once it's back, on the screen's bottom line. */
 export const backText = (since: number, until: number) => `The runner couldn't reach the board from ${when(since)} to ${when(until)} (${lasted(until - since)}). It carried on when the board answered.`

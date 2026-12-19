@@ -31,7 +31,7 @@
 //   milestone new <project> "name" [--done-when "…"] [--target YYYY-MM-DD] [--after <slug>|first]
 //   milestone list [--project p]          each project's milestones in order, with their progress
 //   milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date|none] [--after <slug>|first]
-//   milestone set DEV-n <slug>|none       (DEV-13974; a to-do of Jacob's too)
+//   milestone set DEV-n <slug>|none       (DEV-13974)
 //   milestone linear <project>            its Linear project's milestones, without their issues (DEV-16779)
 // Every one takes --json. This module never exits or prints: src/issue-main.ts does, so tests run
 // it over the fake board (test/issue-cmd.test.ts).
@@ -80,11 +80,6 @@ import {
 import type { Store } from "./store"
 import { threadMarkdown } from "./thread"
 import { linearNotSetUp } from "./linear-import"
-import {
-  sortTodos,
-  todoWaiters,
-  waitsOnYou,
-} from "./todos"
 import {
   roomText,
   startOrder,
@@ -222,21 +217,13 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     const shown0 = all.filter((i) => passes(i, { team: o.opts.team?.toUpperCase() ?? null, project: o.opts.project ?? null, milestone, repo: null, query: "" }, i.parent ? ids.get(i.parent) : null))
     if (o.on.has("waiting")) {
       // Needs you, as Home has it: a Done issue's unread answer and a refused clear-up count too, and
-      // an agent stopped at a question in its tab, which only Rex knows (the panes, listed first);
-      // then a to-do of Jacob's an issue here waits on (DEV-160), a row each, as its waiting issue.
+      // an agent stopped at a question in its tab, which only Rex knows (the panes, listed first).
       const pool = want.size ? shown0.filter((i) => want.has(i.status)) : shown0
       const rows = needsYou(pool, c.eyes.blocked(), c.eyes.dead?.())
-      const inPool = new Set(pool.map((i) => i.id))
-      const todos = sortTodos(c.store.todos(), (id) => todoWaiters(c.store, id).filter((i) => waitsOnYou(i) && inPool.has(i.id))).waited
       const unsure = c.noPanes ? `couldn't check for questions in agents' tabs (${c.noPanes})` : null
-      const todoJson = todos.map((w) => ({ ...issueJson(c.store, w.issues[0]!), waiting: "todo", since: w.todo.createdAt, todo: { key: w.todo.key, title: w.todo.title, for: w.issues.map((i) => i.key) } }))
-      const count = rows.length + todos.length
-      if (c.json) return done(`${count} waiting`, { issues: [...rows.map((r) => ({ ...issueJson(c.store, r.issue), waiting: r.kind, since: r.since, ...(r.msg ? { question: r.msg } : {}) })), ...todoJson], ...(unsure ? { unsure } : {}) })
-      const notes = [
-        ...rows.map((r) => `← ${WAITING[r.kind]}${r.msg ? `: ${r.msg}` : ""}`),
-        ...todos.map((w) => `← your to-do ${w.todo.key}: ${w.todo.title}${w.issues.length > 1 ? ` (and ${andList(w.issues.slice(1).map((i) => i.key))})` : ""}`),
-      ]
-      const list = count ? table(c.store, [...rows.map((r) => r.issue), ...todos.map((w) => w.issues[0]!)], notes) : "nothing waits for you"
+      if (c.json) return done(`${rows.length} waiting`, { issues: rows.map((r) => ({ ...issueJson(c.store, r.issue), waiting: r.kind, since: r.since, ...(r.msg ? { question: r.msg } : {}) })), ...(unsure ? { unsure } : {}) })
+      const notes = rows.map((r) => `← ${WAITING[r.kind]}${r.msg ? `: ${r.msg}` : ""}`)
+      const list = rows.length ? table(c.store, rows.map((r) => r.issue), notes) : "nothing waits for you"
       return done(unsure ? `${list}\n(${unsure})` : list)
     }
     const shown = want.size ? shown0.filter((i) => want.has(i.status)) : o.on.has("all") ? shown0 : shown0.filter((i) => i.status !== "done" && i.status !== "canceled")
@@ -254,7 +241,7 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
       .issues()
       .filter((i) => i.status === "todo" && !c.store.labelOf(i.id, REX_BLOCK) && !c.store.openNeeds(i.id).length && (!!i.agent || !hasOpenSubs(i, kids)))
       .filter((i) => passes(i, { team: o.opts.team?.toUpperCase() ?? null, project: o.opts.project ?? null, repo: null, query: "" }, i.parent ? ids.get(i.parent) : null))
-      .sort(startOrder(milestoneRank(c.store.milestones(), c.store.issues(), c.store.todos()))) // the runner's order (src/starting.ts)
+      .sort(startOrder(milestoneRank(c.store.milestones(), c.store.issues()))) // the runner's order (src/starting.ts)
     // Which cap each assigned one waits on, its project's or its repo's (DEV-16777): none when it starts.
     const full = new Map(next.map((i) => [i.id, i.agent ? c.eyes.fullFor(i) : null]))
     const why = (i: Issue) => (!i.agent ? "unassigned" : full.get(i.id) ? roomText(full.get(i.id)!) : "")
@@ -641,7 +628,7 @@ async function milestone(args: string[], c: Ctx, done: (text: string, data?: Rec
     const [k, slug, ...more] = o.words
     if (!k || !slug || more.length) return usage("milestone set takes an issue and a milestone's slug, or none: issue milestone set DEV-12 work-laptop")
     const id = asKey(k)
-    const item = c.store.find(id) ?? c.store.todos().find((t) => t.key === id || t.id === id) ?? null
+    const item = c.store.find(id) ?? null
     if (!item) return no(`no issue ${k} on the board`)
     const r = await c.actions.setMilestone(item, /^(none|-)$/i.test(slug) ? null : slug)
     return "refused" in r ? no(r.refused) : done(r.text)

@@ -16,11 +16,10 @@ in the state folder (`src/ui/view-prefs.ts`). With two screens open, the one he 
 
 ## Home
 
-Home is one list: Needs you (the runner's own trouble first), your other
-to-dos, then the projects under it. When it is
+Home is one list: Needs you (the runner's own trouble first), then the projects under it. When it is
 taller than the screen it scrolls with the selected row, and nothing goes missing quietly: `↑ 5 more`
 beside the heading and `↓ 14 more` under the list count the rows out of sight. The heading is always
-that of the first row shown (`Projects ↑ 24 more` once every Needs-you row and to-do is above). A review's two
+that of the first row shown (`Projects ↑ 24 more` once every Needs-you row is above). A review's two
 lines, and a project's, show together or not at all.
 
 A project's row counts its top-level issues for its progress (`1/4`, a parent by the column its
@@ -51,8 +50,7 @@ Only what needs Jacob (`needsYou` in `src/model.ts`, DEV-14988):
 - a review that is his (In Review, with no reviewer agent, pull request or landing on it);
 - a pull request that is his: a draft to mark ready (`a`), one made a draft again or closed without
   merging, naming who ([The draft on the screen](review.md#the-draft-on-the-screen));
-- a Done issue's resurrected agent's answer until he has seen it, and a clear-up that was refused;
-- a to-do of his that an open issue waits on.
+- a Done issue's resurrected agent's answer until he has seen it, and a clear-up that was refused.
 
 And not:
 
@@ -60,7 +58,7 @@ And not:
   needs (`DEV-14824`, or `14824`), asking him nothing, is labelled `waiting=needs`: its card shows
   `⊘ DEV-14824` and its thread `⊘ waits on DEV-14824 · claude is told when it lands`. When its needs
   have all landed (one that lands while that turn is still running counts) the runner tells the agent so
-  and notes it in the thread ([When what it waits on lands](agents.md#when-what-it-waits-on-lands)). Waiting only on his to-do, or on a canceled issue or one this board doesn't hold, it's
+  and notes it in the thread ([When what it waits on lands](agents.md#when-what-it-waits-on-lands)). Waiting only on a canceled issue or one this board doesn't hold, it's
   his; so is a turn his own message started (he asked, so he reads the answer; the agent is told of the
   landing all the same), and one whose needs
   he dropped. Moved out of In Progress, it waits on nothing.
@@ -98,46 +96,6 @@ key or branch, merging while the issue wasn't at `review=pr`, DEV-12726): `◇ P
 ENG-482: Done? · enter`, which gets its full width. `enter` opens `? PR #21 merged and closes ENG-482:
 is DEV-31 Done?`: `y` moves it to Done (asking what a move to Done asks), any other key leaves it;
 either way the question goes ([review.md](review.md#prs-linked-by-their-linear-key-or-branch)).
-
-## To-dos
-
-A to-do is something only Jacob can do ("ask Sam for the API key"), a task labelled `kind=todo`
-([On the board](board.md)). Home shows the open ones in two places (DEV-160):
-
-- **In Needs you**, one row per to-do an open issue waits on (its task needs the to-do): the waiting
-  issue's key, the to-do's title, `waits on you · x done` (`+1` when two issues wait), and how old the
-  to-do is. The count at the top counts these rows too. The issue's card says `⊘ DEV-160`, as for any
-  blocker, and its thread's `Blocked by` line names the to-do (`DEV-160 Ask Sam… · your to-do`);
-  `enter` on the row opens that thread.
-- **Your to-dos**, under Needs you: the rest, those with a date first (soonest first), then the
-  oldest. At most 5, the heading saying `5 of 8 · T all`; `T` shows them all, and again the first 5.
-  A row is its title and its date (`due 20 Dec`, `due tomorrow`; `due today` and `overdue 2d` in
-  Jacob's colour), and its age. There's no heading at all when there are none. `enter` opens the
-  issue it came from, if any; else the bottom line gives its first line of why.
-
-`t` makes one from anywhere: its title, ending in `due 2026-12-20` (or `due today`, `due tomorrow`)
-for a date. In an issue's thread (zoomed, or the split's when it has the keys) it is in that issue's team and project and says it came from it
-(`from=`); on a project's board, the project's; else the first team's. Making one doesn't make an
-issue wait on it.
-
-Only an issue in Todo, In Progress or In Review puts its to-do in Needs you: one in Backlog is still
-being refined, and waits on nobody yet, so its to-do is in Your to-dos.
-
-`x` on a to-do's row finishes it, with a note if he types one (enter alone finishes it without).
-The note goes on the to-do's thread, and each issue waiting on it (any but a Done or canceled one)
-is told in its own thread (`Done: <title>`, then the note): sent on to its agent when that runs,
-only posted when it has none yet (it starts with the note in its brief). Then the to-do's task
-completes, so those issues turn ready. Telling changes no label of the issue: an approval of his
-that stands through a fix still stands, and a turn the message starts clears `waiting=you` as any
-does. An agent whose tab has closed isn't resurrected: the bottom line says so (`DEV-4's agent is
-stopped: it's in the thread, and writing there resurrects it`), and the issue stays in Needs you if
-it was. If the board refuses the note, a waiting issue's message or the completion, the to-do stays
-open (so no agent starts without the note), the bottom line says why and the field keeps the note:
-`x` again tells no issue the same thing twice (`DEV-2 was told already`), and a corrected or added
-note is posted on the to-do and told to each waiting issue as the first was. The form closes when the board
-answers only if it is still open, so what he opened meanwhile stays open (the same for `t`, which
-keeps what he typed on as the next one's title). A to-do's row takes no issue keys: on it the bottom line offers `x done`, `t to-do`
-and `T all to-dos`.
 
 ## Cards
 
@@ -331,7 +289,7 @@ one, by its `milestone` label, and needs none. Jacob makes and changes them with
 takes Linear's, at import or with `issue milestone linear` ([linear.md](linear.md#milestones-from-linear)).
 
 - **Progress is counted, never written:** a milestone's issues done of all of them, canceled ones
-  left out, Jacob's to-dos in it included (a parent counts as done when its column is). It is
+  left out (a parent counts as done when its column is). It is
   **finished** when it has some and all are done; an empty one isn't. The **current** one is the
   project's first by order that isn't finished. An issue counts by its own label only, so a parent
   and its sub-issues aren't counted twice; a sub-issue without a label of its own still starts with
@@ -485,17 +443,6 @@ board's limit: from 9,000 the field counts them, and a longer one isn't sent.
 
 A command leaves typing once it's taken (`/edit` aside), so the next key is the issue's again. One that
 can't be read (`/move nonsense`) stays to be fixed, with a `✕` note that the next key clears.
-
-## Today's log
-
-`n`, from any view, opens a field over the bottom line for an entry in today's daily log
-([log.md](log.md)): a note, a meeting, a decision. `enter` logs it, `shift+enter` is a new line,
-`ctrl+g` writes it in `$EDITOR`, `esc` drops it. A first word `/meeting`, `/decision` or `/done` says
-its kind (`/decision drop the peek line`); otherwise it's a note. It goes in the project on screen: a
-thread's issue's (or its parent's), a project's board, Home's selected project row; elsewhere in none.
-The field's heading names it (`In today's log · screen`). As with a message, it leaves the field only
-once the board has it: refused, it stays, with the reason on the bottom line (`src/ui/use-log.ts`,
-`test/log-frames.test.tsx`).
 
 ## Copying
 

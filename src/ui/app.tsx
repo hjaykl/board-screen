@@ -41,7 +41,6 @@ import {
   columnOf,
   countsAs,
   family,
-  firstLine,
   hisReview,
   type Issue,
   milestoneOf,
@@ -69,7 +68,6 @@ import {
 } from "../github"
 import { originRepo } from "../runner/github"
 import { stagesOf } from "../review"
-import type { Todo } from "../todos"
 import {
   askedNote,
   roundsFor,
@@ -171,12 +169,10 @@ import { useFilter } from "./use-filter"
 import { useHomeSelection } from "./use-home"
 import { useSpend } from "./use-spend"
 import { useLinearImport } from "./use-linear"
-import { useLog } from "./use-log"
 import { useMilestonePick } from "./use-milestone"
 import { useNewIssue } from "./use-new-issue"
 import { usePick } from "./use-pick"
 import { useThreadFocus } from "./use-thread"
-import { useTodos } from "./use-todos"
 import {
   type BoardView,
   type Mode,
@@ -253,12 +249,11 @@ export function App({
   const [frame, setFrame] = useState(0)
   const pending = useRef("") // the first key of gg, gt, gh, gb
   const field = useRef<TextareaRenderable>(null)
-  const logField = useRef<TextareaRenderable>(null)
   const [changes, setChanges] = useState(false) // the field is open for what to change (x): sending it asks for changes
   const helpScroll = useRef<ScrollBoxRenderable>(null)
   const searchField = useRef<TextareaRenderable>(null)
   // What Jacob typed leaves a field only once it has arrived: a message the board has, a command that
-  // was taken, an issue or to-do that was made (DEV-10164). Refused, it stays, to be fixed or sent again.
+  // was taken, an issue that was made (DEV-10164). Refused, it stays, to be fixed or sent again.
   // `busy` while the board hasn't answered, so a second enter doesn't send it twice.
   const busy = useRef(false)
 
@@ -275,7 +270,6 @@ export function App({
     issues,
     milestones,
     projects,
-    todos: store.todos(),
     working,
   })
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [store.version])
@@ -376,39 +370,14 @@ export function App({
     sources: prSources,
     working: (i) => watcher.live(i)?.state === "working",
   })
-  // Jacob's to-dos (DEV-160): those an open issue waits on are in Needs you, the rest under it.
-  const todos = useTodos({
-    actions,
-    boardProject,
-    busy,
-    byId,
-    clearErr: () => clearErr(),
-    config,
-    setMode,
-    setNote,
-    store,
-    team: filter.team,
-    thread: view.kind === "thread" || (view.kind === "board" && split && focusThread) ? threadIssue : null,
-    view,
-  })
-  const { waited, shown: shownTodos } = todos
-  // Home's rows, in order: Needs you (its issues, the to-dos issues wait on), Your to-dos,
-  // the projects. Each place below counts from where its rows start.
-  const atWaited = needs.length
-  const atTodos = atWaited + waited.length
-  const home = useHomeSelection([...needs.map((n) => n.issue.id), ...waited.map((x) => `todo:${x.todo.id}`), ...shownTodos.map((x) => `todo:${x.id}`), ...rows.map((r) => r.project.id)], last?.home)
+  // Home's rows, in order: Needs you, then the projects.
+  const home = useHomeSelection([...needs.map((n) => n.issue.id), ...rows.map((r) => r.project.id)], last?.home)
   useEffect(() => {
     const { project: _, ...row } = filter // the board view's own
     prefs.keep({ card: place ? (selected?.id ?? null) : null, filter: row, home: home.id, stack })
   })
   const spend = useSpend({ store, config }) // what agents spent: a Done issue's, the month's (DEV-16807)
-  const inRange = (from: number, n: number) => home.row >= from && home.row < from + n
-  // The to-do on Home's selected row, if it is one's.
-  const homeTodo: Todo | null = view.kind !== "home" ? null : inRange(atWaited, waited.length) ? waited[home.row - atWaited]!.todo : inRange(atTodos, shownTodos.length) ? shownTodos[home.row - atTodos]! : null
-  // Home's first project row: under Needs you and the to-dos. Whatever finds Home's selected
-  // project counts from here (enter, n), since the to-dos came between (DEV-160).
-  const firstProject = atTodos + shownTodos.length
-  const homeProject = view.kind === "home" && home.row >= firstProject ? (rows[home.row - firstProject] ?? null) : null
+  const homeProject = view.kind === "home" && home.row >= needs.length ? (rows[home.row - needs.length] ?? null) : null
   const failure = store.readError ?? watcher.error
   const status: Note | null = note ?? (failure ? { text: failure, bad: true } : null)
   const harness = threadIssue?.agent ? (config.profiles[threadIssue.agent]?.agent ?? threadIssue.agent) : null
@@ -421,7 +390,6 @@ export function App({
   const reading = threadIssue && mode !== "help" && (view.kind === "thread" || focusThread) && (store.replies(threadIssue.id) ?? []).some((r) => r.agent) ? threadIssue.id : null
   const sawAnswer = () => void (reading && threadIssue && actions.seen(threadIssue))
   useEffect(sawAnswer, [reading])
-  const logger = useLog({ store, log: config.log, field: logField, setNote, setMode })
   const mpick = useMilestonePick({ actions, byId, setNote, setMode })
   const pick = usePick({ assign: (i, profile) => assign(i, profile), byId, config, setMode })
   const blocking = useBlockers({ actions, blur: () => field.current?.blur(), byId, issues, setNote, setMode })
@@ -727,21 +695,12 @@ export function App({
     await renderer.resume()
     return readFileSync(file, "utf8").replace(/\n+$/, "")
   }
-  // ctrl+g: what a field holds, written in $EDITOR and put back (the message field's, or n's).
-  const editField = async (ta: React.RefObject<TextareaRenderable | null> = field) => {
-    const written = await inEditor(ta.current?.plainText ?? "")
-    if (written !== null) ta.current?.setText(written)
-    ta.current?.focus()
+  // ctrl+g: what the message field holds, written in $EDITOR and put back.
+  const editField = async () => {
+    const written = await inEditor(field.current?.plainText ?? "")
+    if (written !== null) field.current?.setText(written)
+    field.current?.focus()
   }
-  // n: today's log, in the project on screen (DEV-133): a thread's issue's (or its parent's), a
-  // project's board, Home's project row. Elsewhere, in none.
-  const startLog = () => {
-    const shown = view.kind === "thread" || (split && focusThread) ? threadIssue : null
-    field.current?.blur()
-    // On Home: the selected project's row, or a to-do's own project (DEV-160).
-    logger.start(shown ? projectOf(shown, byId) : view.kind === "board" ? boardProject : homeTodo ? homeTodo.project : (homeProject?.project.slug ?? null))
-  }
-
   const switchTab = (dir: 1 | -1) => {
     if (view.kind !== "board") return
     const k = tabs.findIndex((x) => x.tab === tab)
@@ -844,11 +803,8 @@ export function App({
     boardProject,
     byId,
     config,
-    editField,
     filt,
     importer,
-    logField,
-    logger,
     mpick,
     newIssue,
     pick,
@@ -856,7 +812,6 @@ export function App({
     searchField,
     selected,
     setMode,
-    todos,
     width,
   }
   const overlay = overlayOf(mode)
@@ -878,7 +833,6 @@ export function App({
     },
     q: () => (stack.length > 1 ? back() : quit()),
     restartRunner,
-    log: startLog,
     // Home
     homeDown: () => home.moveTo((r) => r + 1),
     homeUp: () => home.moveTo((r) => r - 1),
@@ -888,19 +842,10 @@ export function App({
       if (home.row < needs.length && needs[home.row]!.kind === "linear") answerLinear(needs[home.row]!.issue)
       else if (home.row < needs.length && needs[home.row]!.kind === "merged") answerMerged(needs[home.row]!.issue)
       else if (home.row < needs.length) go({ kind: "thread", id: needs[home.row]!.issue.id })
-      else if (inRange(atWaited, waited.length)) go({ kind: "thread", id: waited[home.row - atWaited]!.issues[0]!.id })
-      else if (homeTodo) {
-        // A to-do has no thread of its own here: enter opens the issue it came from, else says what it is.
-        const from = homeTodo.from ? store.find(homeTodo.from) : null
-        if (from) go({ kind: "thread", id: from.id })
-        else setNote({ text: homeTodo.why ? firstLine(homeTodo.why) : `${homeTodo.title}: x when it's done` })
-      } else if (homeProject) go({ kind: "board", project: homeProject.project.slug, tab: "board" })
+      else if (homeProject) go({ kind: "board", project: homeProject.project.slug, tab: "board" })
     },
     newIssue: () => newIssue.start(),
     importLinear: () => (field.current?.blur(), importer.start()),
-    newTodo: () => (field.current?.blur(), todos.start()),
-    finishTodo: () => todos.startFinish(homeTodo),
-    allTodos: todos.toggleAll,
     // a board, either of the split's panes
     split: () => {
       if (!split && bodyH < SPLIT_ROWS) return setNote({ text: `the split needs ${SPLIT_ROWS} rows for the board and the thread; this view has ${Math.max(0, bodyH)}`, bad: true })
@@ -989,7 +934,7 @@ export function App({
         const r = relations[relStop.at]!
         focus.dropRelation()
         if (byId.has(r.id)) return go({ kind: "thread", id: r.id })
-        return setNote(store.todo(r.id) ? { text: `${store.keyOf(r.id)} is a to-do of yours: x on its Home row finishes it` } : { text: `${store.keyOf(r.id)} isn't on this board`, bad: true })
+        return setNote({ text: `${store.keyOf(r.id)} isn't on this board`, bad: true })
       }
       if (msgFocus !== null && messages[msgFocus]?.fold) {
         const id = messages[msgFocus]!.id
@@ -1072,7 +1017,7 @@ export function App({
   // ---- drawing
 
   // The top line's right-hand side: what needs Jacob, the feed, the runner, a new version.
-  const needCount = needs.length + watcher.alerts.length + waited.length
+  const needCount = needs.length + watcher.alerts.length
   const others = [
     { s: needCount ? `  ● ${needCount} need you` : "  nothing needs you", c: needCount ? t.you : t.dim },
     ...(store.feed !== "live" ? [{ s: `  ◌ ${store.feed}`, c: t.bad }] : []),
@@ -1129,7 +1074,6 @@ export function App({
     focusThread,
     mode,
     split,
-    todo: !!homeTodo,
     view: view.kind === "board" ? { ...view, tab } : view,
   }
   // A failure too long for the line takes a second one rather than being cut (DEV-10160).
@@ -1151,7 +1095,7 @@ export function App({
 
   // A project's board opens under the project's head: what it is, its branch, its latest update.
   const project = view.kind === "board" && boardProject ? (projects.find((p) => p.slug === boardProject) ?? null) : null
-  const headRows = project ? milestoneRows(project.slug, milestones, issues, store.todos()) : []
+  const headRows = project ? milestoneRows(project.slug, milestones, issues) : []
   const head = project && !(split && focusThread) ? <ProjectHead project={project} width={width - 2} milestones={headRows} /> : null
   const row = view.kind === "board" ? (
     <FilterRow
@@ -1178,7 +1122,7 @@ export function App({
     const slug = milestoneOf(i, byId)
     const where = projectOf(i, byId)
     if (!slug) return null
-    const r = where ? milestoneRows(where, milestones, issues, store.todos()).find((x) => x.milestone.slug === slug) : null
+    const r = where ? milestoneRows(where, milestones, issues).find((x) => x.milestone.slug === slug) : null
     return r ? milestoneText(r, { count: false }) : `✕ ${slug} (unknown)`
   }
   // The open issue's thread: the whole body when zoomed, the lower half of the split.
@@ -1230,9 +1174,6 @@ export function App({
         row={home.row}
         rows={rows}
         spend={spend.month()}
-        todoCount={todos.yours.length}
-        todos={shownTodos}
-        waited={waited}
         width={width}
       />
     )

@@ -39,7 +39,7 @@ message waits for that to clear, and after 5 minutes the issue's row in Needs yo
 **The runner rides out a board outage.** When the board can't be reached, the runner keeps trying, up
 to a minute apart, for ever, and carries on by itself when it answers; it used to crash three times and
 stay down until `gr`. Hand-offs and approvals asked for meanwhile wait instead of failing. An outage of
-more than 3 minutes is on the screen while it lasts, and once it's over there and in the day's log.
+more than 3 minutes is on the screen while it lasts, and once it's over there too.
 
 **Test runs queue in every repo.** A test command an agent runs (jest, vitest, playwright, pytest, go
 test, cargo test, bun test, tsc, `npm test` and its like) waits for one of the machine's test slots, and
@@ -49,9 +49,9 @@ Agents may run these test commands without being asked; your deny and ask rules 
 ([docs/config.md](docs/config.md#the-hook-any-repos-tests)). Agents already running get it when they
 are next started or resurrected.
 
-**Suggestions and Next are gone.** Home is Needs you, your to-dos and the projects: the Next block, with
+**Suggestions and Next are gone.** Home is Needs you and the projects: the Next block, with
 its suggestions and its line about where things stand, is out, and so are `y` and `x` on a suggestion (`y`
-copies an issue's key, `x` finishes a to-do, as before) and `issue suggest`, `accept`, `drop` and
+copies an issue's key, as before) and `issue suggest`, `accept`, `drop` and
 `suggestions`. The runner no longer suggests assigning ready issues, dropping a canceled need or closing a
 finished parent. An issue that waits on a canceled one is no longer a row in Needs you. Suggestions already on the
 board stay there, ignored
@@ -68,6 +68,17 @@ reply in the project's thread, so the keeper's last update stays there until ano
 says `stale` once it is a day old and issues have landed since. `keeper` and `morning` in the config are
 ignored: take them out when you like. What past keeper runs cost is no longer counted in Home's month or
 `issue cost` ([the plan](docs/proposals/v2.md)).
+
+**To-dos are gone.** `t`, `T`, `x` on Home and the "Your to-dos" list are out, and so are a to-do's date
+and the note that finishing one sent to the agents. A thing only you can do is an issue with no agent:
+nothing starts it, an issue that waits on it says so (`B`, `issue needs`), and moving it to Done frees what
+waits. Your old to-dos are now such issues: an open one is in Todo on the board. Needs you no longer says
+that an issue waits on something only you can do; v2's Needs you will ([the plan](docs/proposals/v2.md)).
+
+**The daily log is gone.** `n`, `bin/log`, `issue log`, the runner's entries for hand-offs and landings and
+the nightly export to Markdown are out, and agents are no longer told to log. The days already logged stay
+in the log channel and in the export's folder. `log` in the config is ignored: take it out when you like
+([the plan](docs/proposals/v2.md)).
 
 **Updating:** nothing; add `"pr.open": "manual"` to a repo's `settings`, or `pr.open=manual` to a
 project's root, to use it.

@@ -400,7 +400,7 @@ export class Watcher {
     }
   }
 
-  /** The start rule's facts as the screen can tell them (DEV-1095: where things stand, src/stand.ts):
+  /** The start rule's facts as the screen can tell them (`issue lead --brief` reads them):
    *  capFacts, what each issue waits on, a start that failed, and each issue's milestone's rank. What
    *  only the runner knows (a start or review under way this second, a review it gave up on) it
    *  can't: the next look shows it. An agent whose pane is gone isn't at work (DEV-18131): Home said
@@ -426,11 +426,10 @@ export class Watcher {
   }
 
   /** What the status line says of an issue just moved or assigned: whether its agent starts now,
-   *  and if not, what it waits for (src/starting.ts). `full`: the cap it waits on, when the caller
-   *  has counted it (several started at once, DEV-1095). */
-  startNote(issue: Issue, moved = false, full: Cap | null = this.fullFor(issue)): string {
+   *  and if not, what it waits for (src/starting.ts). */
+  startNote(issue: Issue, moved = false): string {
     const blockers = this.store.openNeeds(issue.id).map((n) => ({ key: this.store.keyOf(n), canceled: this.store.taskState(n) === "canceled" }))
-    return startNote(issue, { blockers, hasAgent: this.running(issue), full }, moved)
+    return startNote(issue, { blockers, hasAgent: this.running(issue), full: this.fullFor(issue) }, moved)
   }
 
   /** What an issue whose review waits for room says (DEV-13287): when its reviewer starts, by the cap

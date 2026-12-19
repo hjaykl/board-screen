@@ -8,10 +8,7 @@ import {
   leadFacts,
 } from "./lead"
 import { askedOf } from "./lead-asked"
-import {
-  leadKey,
-  newestOf,
-} from "./lead-morning"
+import { leadKey } from "./lead-morning"
 import type { Lead } from "./lead-thread"
 import {
   dayOf,
@@ -22,7 +19,6 @@ import {
 import type { Reply } from "./model"
 import type { StartFacts } from "./starting"
 import type { Store } from "./store"
-import { worldOf } from "./suggestions"
 import { todoWaiters } from "./todos"
 
 /** What readBrief() is told: a field a line, in name order. */
@@ -38,8 +34,6 @@ type ReadBriefOptions = {
   /** The log's channel; null when the config has none. */
   log: string | null
   now?: number
-  /** The config's profiles. */
-  profiles: readonly string[]
   start: StartFacts
 }
 
@@ -58,12 +52,12 @@ export async function readBrief(store: Store, o: ReadBriefOptions & { morning?: 
   return leadBrief({ cli: o.cli, facts, ...(o.morning ? { morning: true } : {}) })
 }
 
-/** The hash of what the brief is counted from that lead.facts keeps (DEV-145, leadKey), and the newest
- *  log entry or accept or drop it reads (newestOf), so a morning where nothing changed since the lead's
+/** The hash of what the brief is counted from that lead.facts keeps (DEV-145, leadKey), and when the
+ *  newest log entry it reads was written, so a morning where nothing changed since the lead's
  *  last answer is skipped. */
 export async function readKey(store: Store, o: ReadBriefOptions): Promise<{ key: string; newest: string | null }> {
   const { facts, logNewest } = await readFacts(store, o)
-  return { key: leadKey(facts), newest: newestOf(facts, logNewest) }
+  return { key: leadKey(facts), newest: logNewest }
 }
 
 /** The lead's facts from the board, and when the newest entry of the log they read was written. */
@@ -77,6 +71,7 @@ async function readFacts(store: Store, o: ReadBriefOptions): Promise<{ facts: Le
     ...(o.asked !== undefined ? { asked: o.asked } : {}),
     blocked: o.blocked,
     issues: store.issues(),
+    keyOf: (id) => store.keyOf(id),
     lead,
     log,
     milestones: store.milestones(),
@@ -84,10 +79,8 @@ async function readFacts(store: Store, o: ReadBriefOptions): Promise<{ facts: Le
     projects: store.projects(),
     replies,
     start: o.start,
-    suggestions: store.suggestions(),
     todos: store.todos(),
     waiters: (id) => todoWaiters(store, id),
-    world: worldOf(store, o.profiles, now),
   })
   const logNewest = "unread" in log ? null : log.reduce<string | null>((a, e) => (a === null || e.at > a ? e.at : a), null)
   return { facts, logNewest }

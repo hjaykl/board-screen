@@ -18,7 +18,7 @@
 //   pr.ts              with pull requests on, Jacob's approval opens a draft pull request instead
 //   pr-poll.ts         its PR followed on GitHub: draft, ready, merged (Done), closed (DEV-12691)
 //   resurrect.ts       resurrecting a stopped agent, and what Jacob wrote meanwhile (catchUp)
-//   agent-requests.ts  `issue ready|thread|new|follow-up|log|suggest`
+//   agent-requests.ts  `issue ready|thread|new|follow-up|log`
 //   messages.ts        Jacob's messages and the runner's own to an agent, one at a time per pane
 //   worktree.ts        an issue's worktree, made and set up
 //   clear-up.ts        what a Done or canceled issue leaves behind: its tab and worktree
@@ -28,7 +28,6 @@
 //   keeper.ts          the project keeper: a project's update after its issues land, each morning, or on `u` (DEV-100, DEV-14017)
 //   lead.ts            the lead: what's next across the projects, when Jacob asks or writes to it (DEV-135, DEV-149)
 //   short-run.ts       a short run in a tab of its own, its reply posted once: the keeper's and the lead's (DEV-16994)
-//   suggestions.ts     `issue suggest`, and ending suggestions that are made or no longer stand (DEV-147)
 //   linear.ts          the look in Linear: imported issues' comments and changes as events, questions (DEV-13125)
 //
 // It runs in a Rex tab, and stops (lock released) when that tab is gone (DEV-449): a runner whose
@@ -135,8 +134,6 @@ import {
   leadsMorning,
 } from "./runner/lead"
 import { exportLog } from "./runner/log-export"
-import { keepSuggestions } from "./runner/suggestions"
-import { countSuggestions } from "./runner/counted"
 import {
   askedKeeper,
   keepers,
@@ -358,8 +355,6 @@ export class Runner {
     await this.step("follow the lead", () => followLead(this.c, now))
     await this.step("write the lead's morning brief", () => leadsMorning(this.c, now))
     await this.step("answer what Jacob wrote to the lead", () => answerLead(this.c, now))
-    await this.step("end the suggestions made or no longer standing", () => keepSuggestions(this.c, now))
-    await this.step("suggest what the counted rules find", () => countSuggestions(this.c, now))
     await this.step("catch up agents brought back", () => catchUp(this.c, now))
     await this.step("open the pull requests of parked issues", () => parkedLook(this.c))
     await this.step("work through the queue", () => this.queue())
@@ -407,7 +402,7 @@ export class Runner {
   /** Does one request, from the queue (or a test). An agent's is answered in answers/<id>.json; any
    *  other throws why it couldn't be done. */
   async handle(req: Request) {
-    if (req.kind === "ready" || req.kind === "thread" || req.kind === "file" || req.kind === "followUp" || req.kind === "log" || req.kind === "suggest") return agentRequest(this.c, req)
+    if (req.kind === "ready" || req.kind === "thread" || req.kind === "file" || req.kind === "followUp" || req.kind === "log") return agentRequest(this.c, req)
     if (req.kind === "keeper") return askedKeeper(this.c, req.project)
     if (req.kind === "lead") return askedLead(this.c)
     const issue = this.c.store.find(req.issue)

@@ -73,13 +73,13 @@ An answer to an asked run also has `answers`, the ID of his newest message its b
 
 ### The lead at work
 
-Labels on its thread's root, as a project's keeper's are on its: `lead.block`, its pane while it runs, what `issue suggest` knows it by;
+Labels on its thread's root, as a project's keeper's are on its: `lead.block`, its pane while it runs, from which only reading commands run ([agents.md](agents.md#panes-that-only-read));
 `lead.opened`, when `lead.block` was written;
 `lead.at`, when its last run started, written before its tab opens;
 `lead.asked`, the ID of Jacob's newest message in the thread that the last asked run's brief had, written with its pane once its tab has opened, when there is one, so a start that never got a tab leaves the message due: a message of his newer than it, and than every answer's `answers`, starts a run (DEV-149);
 `lead.failed`, how many runs in a row ended without an answer;
 `lead.posted`, when the last run whose answer was posted started;
-`lead.facts`, a hash of what the last run's brief was counted from (not its own open suggestions, the log or what was ended), written with its start, asked or not: a morning where it is the same, after a run that posted its answer and with nothing logged, accepted or dropped since `lead.at`, is skipped (DEV-145);
+`lead.facts`, a hash of what the last run's brief was counted from (not the log), written with its start, asked or not: a morning where it is the same, after a run that posted its answer and with nothing logged since `lead.at`, is skipped (DEV-145);
 `lead.day`, the last day (YYYY-MM-DD) its morning brief ran or was skipped, written with `lead.at` before its tab opens;
 `lead.morning`, the start of its last morning run, so its answer is posted as `kind=morning`;
 `morning.at`, when this morning's run began: the first look at or after the config's `morning`, which the brief waits 20 minutes from at most ([The morning brief](agents.md#the-morning-brief));
@@ -304,19 +304,9 @@ only then its task completes, so what needs it turns ready with the note already
 
 ### A suggestion
 
-A task in a team's channel labelled `kind=suggestion` (DEV-147, `src/suggestions.ts`): a change, or up to eight that belong together, that the runner, a project's keeper or the lead puts to Jacob, who accepts or drops all of it at once.
-Not an issue, so it has no `status`, column or agent, and nothing reads it as one.
-Its first line is what accepting does, written by code from its parts, never by the agent; the rest is why, the agent's words.
-`by=runner|keeper|lead`, who made it (the runner's from its counted rules, [agents.md](agents.md#the-runners-own-counted-rules));
-`part.1`, `part.2`… (`part` and its number) one change each, `<act> <issue's ID> <value>` (`move 14490 todo opus`), or `<act> <title>` for `new` and `todo`, which stand alone; the acts are `assign`, `cancel`, `milestone`, `move`, `needs` (`+<id>` or `-<id>`), `new` (an issue, in Backlog) and `todo` (a to-do for Jacob);
-`project=<slug>` when its parts are in one project;
-`together=yes` when it was filed as all or none (`issue suggest --together`);
-`ended=accepted|dropped|withdrawn` and `ended.at` once it ends, none while it is open.
-Accepted, its task completes; dropped or withdrawn, it is canceled.
-Filed once per idempotency key, `suggestion-<hash of its parts, sorted, and for a new or todo its project>-<how many earlier ones of the same parts no longer count>` (accepted, withdrawn, or dropped with the drop lapsed): the board hands back what a key first made, even canceled, so a dropped one stays dropped.
-A drop holds for good, but 7 days for starting an issue (`assign`, a `move` to Todo, whatever the profile), and counts for each of its parts wherever one turns up next ([Suggestions](agents.md#suggestions)).
-An issue or to-do a `new` or `todo` part made carries `from=<the suggestion's key>` and was created with the key `suggested:<its ID>`, so it is made once.
-Accepting or a withdrawal posts what happened as a reply on it.
+A task labelled `kind=suggestion` (DEV-147): a change the runner, a keeper or the lead once put to Jacob to accept or drop.
+Nothing files, shows or ends one since DEV-18141; those left on the board stay as they were.
+Never read as an issue: it has no `status`, so it would show in Todo and start an agent.
 
 ### A milestone
 

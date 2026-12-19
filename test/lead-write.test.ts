@@ -98,8 +98,8 @@ test("one message: posted in the lead's thread as his, then a run whose brief sa
   expect(brief).toContain("He wrote to you in your own thread")
   expect(brief).toContain("--- Jacob, 0s ago (answer this)\nwhy not the to-dos first?")
   expect(brief).toContain("answers what he wrote, straight")
-  // "start it" is a suggestion he accepts with y, and the brief says so.
-  expect(brief).toContain("you still don't: you file it as a suggestion, and he says yes to it with `y`")
+  // "start it" is his to run: the brief has it name the command, never do it.
+  expect(brief).toContain("you still don't: you name the command that does it")
   expect(brief).not.toContain('your whole message is exactly: Nothing to add.')
   expect(store.labels("300")["lead.asked"]).toBe("1000")
   // Its run is at it: the next look starts none.

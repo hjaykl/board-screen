@@ -15,9 +15,9 @@
 //   next look the same day; a day that passed is skipped (morningDue).
 // - **Not when nothing changed** since the lead's last answer, whoever asked for it: every run's start
 //   writes a hash of what its brief was counted from (lead.facts, leadKey), and a morning whose hash is
-//   the same, after a run that posted its answer, with no log entry and no accept or drop since that
-//   run started, writes only lead.day. The log and what was ended are asked "anything newer than the
-//   last run?" rather than hashed, since their windows lose entries as the days pass (review 1).
+//   the same, after a run that posted its answer, with no log entry since that run started, writes only
+//   lead.day. The log is asked "anything newer than the last run?" rather than hashed, since its window
+//   loses entries as the days pass (review 1).
 // - **On Home:** the newest morning answer's first line (morningLine), unless it is "Nothing to add.",
 //   it is of another day, or Jacob opened the lead's view since it came (seen.at on the lead's root).
 
@@ -80,36 +80,25 @@ export function leadMorning(o: LeadMorningOptions): LeadMorning {
 
 /** Once it's ready: skipped when nothing changed since the lead's last answer, else run. Nothing changed:
  *  the key is the one its last run started with (lastAt), that run posted its answer, and nothing in the
- *  log or among what Jacob accepted and dropped is newer than that start (`newest`: the newest of either
- *  that the brief reads, none when there is none). A last run that posted nothing, or none at all, runs. */
+ *  log is newer than that start (`newest`: the newest entry the brief reads, none when there is none). A last run that posted nothing, or none at all, runs. */
 export function briefOrSkip(o: { key: string; lastKey: string | null; lastPosted: boolean; lastAt: string | null; newest: string | null }): "run" | "skip" {
   const quiet = o.newest === null || (o.lastAt !== null && o.newest <= o.lastAt)
   return o.key === o.lastKey && o.lastPosted && quiet ? "skip" : "run"
 }
 
 /** The hash of what the lead's brief is counted from (lead.facts), with what moves by itself left out:
- *  the time, ages, its thread with Jacob (DEV-149: a morning brief isn't given it), and its own answers
- *  and open suggestions, which it makes in the run the hash was
- *  written for, so each would make the next morning look new (review 1): one it files is in neither its
- *  count nor Next here, and Next's order of the rest isn't, since its own can push one off the three
- *  shown. Jacob accepting or dropping one is a change, told by briefOrSkip's `newest`, as is the log:
- *  both are left out here, since their windows lose entries as the days pass. */
+ *  the time, ages, its thread with Jacob (DEV-149: a morning brief isn't given it), and its own answers,
+ *  one of which it makes in the run the hash was written for, so it would make the next morning look
+ *  new (review 1). A new log entry is told by briefOrSkip's `newest`, so the log is left out here: its
+ *  window loses entries as the days pass. */
 export function leadKey(f: LeadFacts): string {
-  const { answers: _answers, ended: _ended, focusAge: _age, log, mine: _mine, next, now: _now, projects, talk: _talk, ...rest } = f
+  const { answers: _answers, focusAge: _age, log, now: _now, projects, talk: _talk, ...rest } = f
   const kept = {
     ...rest,
     log: "unread" in log ? "unread" : "read",
-    next: [...next.shown, ...next.hidden].filter((s) => s.by !== "lead").map((s) => `${s.key} ${s.by} ${s.line}`).sort(),
     projects: projects.map(({ update, ...p }) => ({ ...p, update: update?.text ?? null })),
   }
   return createHash("sha256").update(JSON.stringify(kept)).digest("hex").slice(0, 16)
-}
-
-/** The newest entry of the log and of what Jacob accepted and dropped that the brief reads: what
- *  briefOrSkip compares with the last run's start. `logNewest`: the log's, read whole for its two days. */
-export function newestOf(f: LeadFacts, logNewest: string | null): string | null {
-  const all = [logNewest, ...f.ended.lines.map((s) => s.at)].filter((x): x is string => x !== null)
-  return all.length ? all.reduce((a, b) => (b > a ? b : a)) : null
 }
 
 /** The morning brief's line on Home: the newest morning answer's first line, its reply and when it

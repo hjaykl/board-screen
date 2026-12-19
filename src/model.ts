@@ -184,8 +184,9 @@ export function splitText(text: string): { title: string; body: string } {
 }
 
 /** The issue a task's root is, or null. A to-do (kind=todo, src/todos.ts) is a task too, but work for
- *  Jacob rather than an agent: never an issue (DEV-160). Nor is a suggestion (kind=suggestion,
- *  src/suggestions.ts, DEV-147): read as one, each would show as a Todo issue and start an agent. */
+ *  Jacob rather than an agent: never an issue (DEV-160). Nor is a suggestion (kind=suggestion), which
+ *  nothing files any more (DEV-18141) but the board still has: read as one, each would show as a Todo
+ *  issue and start an agent. */
 export function toIssue(m: MessageView, teams: Team[]): Issue | null {
   if (m.re !== null || !m.task || m.deleted || m.labels?.[KIND] === KINDS.todo || m.labels?.[KIND] === KINDS.suggestion) return null
   const team = teamOf(m.channel, teams)
@@ -774,6 +775,11 @@ export function subIssues(issues: Issue[]): Map<string, Issue[]> {
   for (const kids of out.values()) kids.sort((a, b) => Number(a.id) - Number(b.id))
   return out
 }
+
+/** Whether an issue is a parent with a sub-issue not yet done: its work is theirs for now, so `issue next`
+ *  doesn't list one nobody is on (DEV-14023, DEV-16591). One whose sub-issues are all done may have work
+ *  of its own left (its branch not landed). */
+export const hasOpenSubs = (i: Issue, kids: Map<string, Issue[]>) => (kids.get(i.id) ?? []).some((k) => k.status !== "done")
 
 /** The column a parent is in (DEV-10063). The brief: a parent follows its sub-issues, done when
  *  all are done, in review when all are done or in review, in progress once any has started. A

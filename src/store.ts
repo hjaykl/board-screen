@@ -41,17 +41,10 @@ import {
   toTodo,
 } from "./todos"
 import {
-  type Ended,
-  type Suggestion,
-  toSuggestion,
-} from "./suggestions"
-import {
   ASSIGNEE,
   BRANCH,
   DAY,
   DUE,
-  ENDED,
-  ENDED_AT,
   FOLLOWED,
   FROM,
   KIND,
@@ -345,27 +338,10 @@ export class Store {
     return settingOf((k) => this.projectLabel(slug, k), this.repos.repoSettings?.[this.projectFolderOf(slug)], key)
   }
 
-  /** An issue's key (DEV-12) when it's one held here, a to-do's or a suggestion's likewise, else its ID (#12). */
+  /** An issue's key (DEV-12) when it's one held here, a to-do's likewise, else its ID (#12). */
   keyOf(id: string): string {
     const m = this.roots.get(id)
-    return (m && (toIssue(m, this.teams) ?? toTodo(m, this.teams) ?? toSuggestion(m, this.teams))?.key) || `#${id}`
-  }
-
-  /** Every suggestion, open and ended, oldest first (DEV-147): the ended ones are what keeps a drop. */
-  suggestions(): Suggestion[] {
-    const out: Suggestion[] = []
-    for (const m of this.roots.values()) {
-      const s = toSuggestion(m, this.teams)
-      if (s) out.push(s)
-    }
-    return out.sort((a, b) => Number(a.id) - Number(b.id))
-  }
-
-  /** The suggestion with this ID or key, as it is now; null when it isn't one held here. */
-  suggestion(idOrKey: string): Suggestion | null {
-    const m = this.roots.get(idOrKey) ?? this.roots.get(idOrKey.slice(idOrKey.lastIndexOf("-") + 1))
-    const s = m ? toSuggestion(m, this.teams) : null
-    return s && (s.id === idOrKey || s.key === idOrKey) ? s : null
+    return (m && (toIssue(m, this.teams) ?? toTodo(m, this.teams))?.key) || `#${id}`
   }
 
   /** Jacob's to-dos, open and done, oldest first (DEV-160). */
@@ -499,7 +475,7 @@ export class Store {
 
   /** A to-do for Jacob (DEV-160): a task labelled kind=todo and assignee=jacob, with no status (it has
    *  no column). `o.project`, `o.due`, `o.from`: its project, date and the issue it came from. */
-  async createTodo(team: Team, text: string, o: { project?: string | null; due?: string | null; from?: string | null; key?: string } = {}): Promise<Todo> {
+  async createTodo(team: Team, text: string, o: { project?: string | null; due?: string | null; from?: string | null } = {}): Promise<Todo> {
     const labels: Record<string, string> = {
       [ASSIGNEE]: JACOB,
       ...(o.due ? { [DUE]: o.due } : {}),
@@ -507,31 +483,9 @@ export class Store {
       [KIND]: KINDS.todo,
       ...(o.project ? { [PROJECT]: o.project } : {}),
     }
-    const r = await this.write("couldn't make the to-do", () => this.team.tasks.create(team.channel, { text, labels, ...(o.key ? { id: o.key } : {}) }))
+    const r = await this.write("couldn't make the to-do", () => this.team.tasks.create(team.channel, { text, labels }))
     this.take(r.task)
     return toTodo(r.task, this.teams)!
-  }
-
-  /** Files a suggestion (DEV-147): a task labelled kind=suggestion, with no status, made once per `key`.
-   *  The board hands back what a key first made, for good, even ended: that is what keeps a dropped one
-   *  dropped, so the answer may be an ended suggestion. Throws a WriteError. */
-  async createSuggestion(team: Team, text: string, labels: Record<string, string>, key: string): Promise<Suggestion> {
-    const r = await this.write("couldn't file the suggestion", () => this.team.tasks.create(team.channel, { text, labels, id: key }))
-    this.take(r.task)
-    const s = toSuggestion(r.task, this.teams)
-    if (!s) throw new WriteError("couldn't file the suggestion", new Error("its key made something that isn't a suggestion"))
-    return s
-  }
-
-  /** Ends a suggestion: its `ended` label first, then its task, completed when accepted, else canceled.
-   *  Stopped in between, the label says how it ended and this finishes the task (the runner's look
-   *  calls it again for one ended whose task is still open). Throws a WriteError. */
-  async endSuggestion(id: string, how: Ended, at: string): Promise<void> {
-    if (this.labelOf(id, ENDED) !== how) await this.label(id, { [ENDED]: how, [ENDED_AT]: at })
-    const state = this.taskState(id)
-    if (state === "completed" || state === "canceled") return
-    if (how === "accepted") await this.write("couldn't complete the suggestion", () => this.completeTask(id, "accepted"))
-    else await this.cancel(id, how)
   }
 
   /** The lead's thread, made in the first team's channel when there is none (DEV-135): keyed, so two
@@ -676,13 +630,6 @@ export class Store {
   /** A project's root, by its slug; null when there's no such project. */
   projectRoot(slug: string): string | null {
     return this.projects().find((p) => p.slug === slug)?.id ?? null
-  }
-
-  /** The team whose channel a project's root is in: where a suggestion about it goes (DEV-147). */
-  projectTeam(slug: string): Team | null {
-    const root = this.projectRoot(slug)
-    const channel = root ? this.roots.get(root)?.channel : undefined
-    return (channel && this.teams.find((t) => t.channel === channel)) || null
   }
 
   // ---- the daily log (DEV-133, src/log.ts). Its channel isn't a team's, so none of it is held here:

@@ -111,14 +111,15 @@ main checkout after a landing fast-forwards it (DEV-14321).
 - `src/issue-args.ts`
 - `src/issue-cmd.ts`
 - `src/issue-main.ts`
+- `src/reading-panes.ts`
 
 The board from a shell.
 An agent's own commands about its issue ([agents.md](agents.md#the-issue-command)) queue a request and wait for the answer; neither they nor `runner start|restart` hold a board secret.
 Jacob's ([agents.md](agents.md#jacobs-commands-on-any-issue), `src/issue-cmd.ts`, DEV-334) read and write the board with the screen's credentials, through the screen's `Actions`, so each is the same change as its key.
+From a keeper's pane, or the lead's, only those that read run (`reading-panes.ts`, pure, DEV-147).
 
 ### Keeper
 
-- `src/keeper-backlog.ts`
 - `src/keeper-morning.ts`
 - `src/keeper.ts`
 - `src/morning.ts`
@@ -128,7 +129,6 @@ Jacob's ([agents.md](agents.md#jacobs-commands-on-any-issue), `src/issue-cmd.ts`
 
 The project keeper ([agents.md](agents.md#the-project-keeper)): when a project's update is due, the facts and brief it's given (pure);
 its morning run: when the morning is due on the runner's own clock (`morning.ts`, which the lead's morning brief uses too, DEV-145) and whether a project runs or is skipped (`keeper-morning.ts`), both pure;
-the morning run's look at the backlog, which only its brief has, and what it may suggest (`keeper-backlog.ts`, DEV-14020, pure);
 starting it, following its turn, posting its update in the project's thread.
 Those last three are a short run's (`short-run.ts`, DEV-16994), which the lead shares: a turn in a tab of its own, labels on a thread's root, its last reply posted once, its tab closed, its failures counted.
 The keeper gives it what is its own: the root and the `keeper.*` labels, the brief, the folder and session, how the update is posted, and its words.
@@ -268,7 +268,7 @@ each concern is a module of `src/runner/`, functions of the context they share (
 The App holds where Jacob is and what each key does;
 which key does what, where, is the table in `keys.ts`, which Help, the hints and [keys.md](keys.md) come from;
 an overlay (what opens above the bottom line to pick or type something) is one object in its own file in `overlays/`, with its keys, hints, lines, focus and drawing, its state in a hook of its own (`use-*.ts`), and `overlays/list.ts` is the list the App and the table go through;
-`home.tsx`, `board.tsx`, `thread.tsx`, `lead.tsx` and `help.tsx` draw the views, `next.tsx` Home's Next block, whose state and `y` and `x` are `use-next.ts`'s; the lead's view's state, `u` and `e` are `use-lead.ts`'s, and it draws its answers with the thread's `Message`.
+`home.tsx`, `board.tsx`, `thread.tsx`, `lead.tsx` and `help.tsx` draw the views; the lead's view's state, `u` and `e` are `use-lead.ts`'s, and it draws its answers with the thread's `Message`.
 The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version.
 `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests.
 `milestone-writes.ts` is what writing a milestone takes (its reply's text, renumbering), shared by `Actions` and the milestones made from Linear's (DEV-16779).
@@ -322,26 +322,10 @@ When an issue's agent may start (Todo, assigned, unblocked, under the project's 
 - `src/todos.ts`
 - `src/writes.ts`
 
-The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `createTodo`, `createSuggestion`, `endSuggestion`, `setNeeds`, `completeTask`).
-`model.ts` turns messages into issues, projects and Needs-you rows, `todos.ts` into Jacob's to-dos and the order Home shows them in, `suggestions.ts` into suggestions (pure); a to-do's task and a suggestion's are never issues.
+The board as a process holds it: a snapshot of every team's tasks and projects, kept current by the live feed, and the writes (`label`, `reply`, `createIssue`, `createTodo`, `setNeeds`, `completeTask`).
+`model.ts` turns messages into issues, projects and Needs-you rows, `todos.ts` into Jacob's to-dos and the order Home shows them in; a to-do's task is never an issue, nor is an old suggestion's ([board.md](board.md#a-suggestion)).
 `labels.ts` names every label and reply kind once ([board.md](board.md));
 a write that fails throws its own `WriteError` (`writes.ts`), said once when it never will work, tried again when it might ([A write the board doesn't take](#a-write-the-board-doesnt-take)).
-
-### Suggestions
-
-- `src/counted.ts`
-- `src/next.ts`
-- `src/runner/counted.ts`
-- `src/runner/suggestions.ts`
-- `src/stand.ts`
-- `src/suggestions.ts`
-
-A change put to Jacob to accept or drop, a task labelled `kind=suggestion` ([agents.md](agents.md#suggestions), DEV-147): what one is, its first line, whether each part stands, what may be done of one with several parts, whether one may be filed, its key, and what a drop counts for (pure);
-the runner files the keeper's or the lead's (`issue suggest`) and, on each look, ends those that are made and withdraws those that no longer stand;
-`counted.ts` is the runner's own three rules (pure, DEV-14023: ready with nobody on it, waiting on a canceled issue, a parent whose sub-issues are done), which `runner/counted.ts` files as `by=runner` on each look ([Suggestions](agents.md#suggestions));
-accepting and dropping are `Actions.acceptSuggestion` and `dropSuggestion`.
-Home's Next ([screen.md](screen.md#next), DEV-1095): `next.ts` picks the open ones it shows and the canceled need's that is a Needs-you row instead, a line a part of an opened one, and what the bottom line says after `y` (pure);
-`stand.ts` is where things stand, the line Next shows when it has room, from the issues, what waits on what and the start facts, with no agent's turn (pure; in `src/`, not `src/ui/`, because the lead's brief has the same line, DEV-135).
 
 ### Supervisor
 
@@ -433,7 +417,6 @@ step is a function of `src/runner/<module>`, named here):
 1. `reviews` (`reviews.ts`): read finished reviewers' verdicts and move their issues on.
 1. `keepers` (`keeper.ts`): post the update of a project keeper that has finished; start each project's morning run at the first look after the config's `morning`, or mark it skipped (`keeper-morning.ts`, DEV-14017); and start one where issues landed since the last update (a burst gone quiet, an hour since its last run).
 1. `followLead` (`lead.ts`): post the lead's answer once its turn has ended, and close its tab (DEV-135); then `leadsMorning`: begin the morning (`morning.at`) at its first look, and once the keepers are done or 20 minutes have passed, start the lead's morning brief or mark it skipped (`lead-morning.ts`, DEV-145); then `answerLead`: start a run for what Jacob wrote in its thread that has no answer, when none is at it (`lead-asked.ts`, DEV-149).
-1. `keepSuggestions` (`suggestions.ts`): end as accepted each open suggestion whose every part is made, withdraw each with a part refused and nothing left that may be done, and finish the task of one ended whose task is still open ([Suggestions](agents.md#suggestions)); then `countSuggestions` (`counted.ts`): file what the counted rules find that no open suggestion makes and Jacob hasn't dropped, git asked only about a done parent's branch ([The runner's own](agents.md#the-runners-own-counted-rules)).
 1. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
 1. the queue: each request in order (`Runner.handle`), deleted once handled; left alone while the board can't be reached.
 1. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
@@ -487,7 +470,6 @@ From an agent's `issue`:
 - `followUp`
 - `log`
 - `ready`
-- `suggest` (`issue suggest`, the keeper's or the lead's, known by its pane)
 - `thread`
 
 An agent's requests are each answered in `answers/<id>.json` (what was done, or why not), which

@@ -88,18 +88,6 @@ import {
   stagesOf,
 } from "./review"
 import type { Store } from "./store"
-import type { AcceptedParts } from "./next"
-import {
-  acceptOrder,
-  dropOf,
-  judge,
-  type Part,
-  partText,
-  START_DROP_DAYS,
-  type Suggestion,
-  tied,
-  worldOf,
-} from "./suggestions"
 import {
   type Todo,
   todoDoneText,
@@ -119,7 +107,6 @@ import {
   FOCUS_AT,
   FOLLOWED,
   FOLLOWS,
-  FROM,
   KEEPER_AT,
   KEEPER_BLOCK,
   KEEPER_OPENED,
@@ -193,10 +180,6 @@ export type Eyes = {
 /** What came of one of the actions that say it rather than through Eyes: the line to show, or why
  *  nothing changed. */
 export type Outcome = { text: string } | { refused: string }
-
-/** What came of accepting a suggestion: what was done (ended: it is accepted, not left open with what is
- *  left), why nothing was, or the question a move to Done asks first. */
-export type Accepted = ({ text: string; ended: boolean } & AcceptedParts) | { refused: string } | { question: string }
 
 export class Actions {
   constructor(
@@ -1040,119 +1023,6 @@ export class Actions {
    *  the worker's rebase (approved.head, DEV-14231). */
   private approvalKept(issue: Issue): boolean {
     return !!issue.approved || this.store.labelOf(issue.id, APPROVED_HEAD) !== null
-  }
-
-  // ---- suggestions (DEV-147, src/suggestions.ts)
-
-  /** Jacob accepts a suggestion (`issue accept`, and `y` on Home from DEV-1095): each part is checked
-   *  (judge) before anything changes, then made through the same method its own key calls, issue by
-   *  issue in acceptOrder. A part the board refuses halfway takes with it the parts still to do that are
-   *  tied to it (the same rule), and the rest go on; nothing already changed is undone. With every part
-   *  made, or left out by the rule, the suggestion ends as accepted; stopped halfway it stays open, and
-   *  the parts already made count as done next time. Either way the answer, also posted on the
-   *  suggestion, says what was done and what wasn't. A move to Done asks what `>` asks first
-   *  (beforeMove, told why its repo can't be read, `noRepo`, as `>` and `issue move` tell it: DEV-9967):
-   *  `yes` answers it, dropping what it waits on. `profiles`: the config's. */
-  async acceptSuggestion(s: Suggestion, o: { profiles: readonly string[]; noRepo: (i: Issue) => string | null; yes?: boolean; now?: number }): Promise<Accepted> {
-    if (s.ended) return { refused: `${s.key} was ${s.ended} already` }
-    const now = o.now ?? Date.now()
-    const w = worldOf(this.store, o.profiles, now)
-    const plan = judge(s, w)
-    if (plan.may === "none") return { refused: `${s.key} can't be done: ${plan.why}` }
-    const text = (p: Part) => partText(p, w.keyOf)
-    const drops = new Map<string, string[]>()
-    const questions: string[] = []
-    for (const p of plan.todo.filter((p) => p.act === "move" && p.value.split(" ")[0] === "done")) {
-      const i = w.issue(p.issue!)!
-      const q = await this.beforeMove(i, "done", this.store.repoFolderOf(i), o.noRepo(i))
-      if (q && "refused" in q) return { refused: `${s.key} can't be done: ${q.refused}` }
-      if (q) (questions.push(q.question), drops.set(i.id, q.drop))
-    }
-    if (questions.length && !o.yes) return { question: questions.join("; ") }
-    const did: Part[] = []
-    const failed: { part: Part; why: string }[] = []
-    const skipped: { part: Part; why: string }[] = []
-    for (const p of acceptOrder(plan.todo)) {
-      const with_ = failed.map((f) => ({ f, tie: tied(p, f.part, s, w) })).find((x) => x.tie)
-      if (with_) {
-        skipped.push({ part: p, why: `it goes with ${text(with_.f.part)}: ${with_.tie}` })
-        continue
-      }
-      const why = await this.makePart(s, p, drops)
-      if (why) failed.push({ part: p, why })
-      else did.push(p)
-    }
-    const whole = !failed.length && !skipped.length
-    const lines = [
-      ...(did.length ? [`Done: ${did.map(text).join("; ")}.`] : plan.may === "done" ? ["Every change was made already."] : []),
-      ...failed.map((f) => `Not done: ${text(f.part)} (${f.why}).`),
-      ...skipped.map((x) => `Not done: ${text(x.part)} (${x.why}).`),
-      ...(plan.leftOut.length ? [`Left out: ${plan.leftOut.map((r) => `${text(r.part)} (${r.why})`).join("; ")}.`] : []),
-    ]
-    let ended = whole
-    if (whole) {
-      try {
-        await this.store.endSuggestion(s.id, "accepted", new Date(now).toISOString())
-      } catch (err) {
-        ended = false
-        lines.push(`It isn't marked accepted yet (${whyOf(err)}): the runner does that on its next look.`)
-      }
-    } else lines.push(`${s.key} stays open with what is left: accept it again once that can be done, or drop it.`)
-    const answer = `${ended ? `Accepted ${s.key}` : `${s.key}, partly`}. ${lines.join(" ")}`
-    await this.store.reply(s.id, answer).catch((err) => this.watcher.say(`couldn't note on ${s.key} what was done: ${whyOf(err)}`))
-    return { text: answer, ended, did, notDone: [...failed, ...skipped], leftOut: plan.leftOut }
-  }
-
-  /** One part of a suggestion, made as its key makes it: null once made, else why not (what the
-   *  method said through Eyes, or its refusal). What `new` and `todo` make carries the suggestion's ID
-   *  as its key and its key as `from`, so it is made once, and the next look sees it made. `drops`: the
-   *  needs Jacob's yes to a move to Done drops, by issue. */
-  private async makePart(s: Suggestion, p: Part, drops: Map<string, string[]>): Promise<string | null> {
-    const said: string[] = []
-    const eyes = Object.create(this.watcher, { say: { value: (why: string) => void said.push(why) } }) as Eyes
-    const as = new Actions(this.store, eyes, this.rex)
-    const heard = (or: string) => said.join("; ") || or
-    try {
-      if (p.act === "new") {
-        const labels = { [FROM]: s.key, ...(s.project ? { [PROJECT]: s.project } : {}), [STATUS]: "backlog" }
-        await as.create(s.why ? `${p.value}\n\n${s.why}` : p.value, { team: s.team, labels, key: `suggested:${s.id}` })
-        return null
-      }
-      if (p.act === "todo") {
-        await this.store.createTodo(s.team, p.value, { project: s.project, from: s.key, key: `suggested:${s.id}` })
-        return null
-      }
-    } catch (err) {
-      return whyOf(err)
-    }
-    const i = this.store.find(p.issue ?? "")
-    if (!i) return `there's no issue #${p.issue} on the board`
-    const repo = this.store.repoFolderOf(i)
-    const outcome = (r: Outcome) => ("refused" in r ? r.refused : null)
-    if (p.act === "assign") return (await as.assign(i, p.value, repo)) === null ? heard(`${p.value} isn't assigned to ${i.key}`) : null
-    if (p.act === "cancel") return outcome(await as.cancel(i, p.value || `canceled, as ${s.key} suggested`))
-    if (p.act === "milestone") return outcome(await as.setMilestone(i, p.value === "none" ? null : p.value))
-    if (p.act === "needs") return outcome(await as.changeNeeds(i, p.value.startsWith("+") ? [p.value.slice(1)] : [], p.value.startsWith("-") ? [p.value.slice(1)] : []))
-    const [to, profile] = p.value.split(" ") as [Status, string | undefined]
-    if (to === "todo" && !i.agent && profile && (await as.assign(i, profile, repo)) === null) return heard(`${profile} isn't assigned to ${i.key}`)
-    const now = this.store.find(i.id) ?? i
-    if (now.status === to) return null
-    return (await as.move(now, to, repo, drops.get(i.id) ?? [])) ? null : heard(`${i.key} didn't move`)
-  }
-
-  /** Jacob drops a suggestion (`issue drop`, `x` on Home from DEV-1095): it ends as dropped, and each of
-   *  its parts with it, wherever one turns up next (src/suggestions.ts droppedAt): for good, but starting
-   *  an issue only for START_DROP_DAYS. */
-  async dropSuggestion(s: Suggestion, now = Date.now()): Promise<Outcome> {
-    if (s.ended) return { refused: `${s.key} was ${s.ended} already` }
-    try {
-      await this.store.endSuggestion(s.id, "dropped", new Date(now).toISOString())
-    } catch (err) {
-      return { refused: `${s.key} isn't dropped: ${whyOf(err)}` }
-    }
-    const starts = s.parts.filter((p) => dropOf(p).days !== null).length
-    const holds = starts === s.parts.length ? `for ${START_DROP_DAYS} days` : starts ? `for good (starting work, for ${START_DROP_DAYS} days)` : "for good"
-    return { text: `dropped ${s.key}: ${s.line}. It isn't suggested again ${holds}` }
   }
 
   /** Jacob's message: onto the board, then (by the runner) to the issue's agent if it has one, as

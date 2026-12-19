@@ -1,8 +1,7 @@
 // The lead (DEV-135, step 7 of docs/proposals/lead.md): the answer to "what's next?" across every
 // project. What is true now, Home shows; what Jacob should do and why takes judgment, and that is this:
 // one short turn with a fresh context, weighed against his focus note (src/lead-thread.ts), answered in
-// the lead's own thread. It files at most OPEN_MAX open suggestions (`issue suggest`) and changes nothing
-// else. It isn't the `[lead]` Claude Code session that messages workers (DEV-14988), and never messages one.
+// the lead's own thread. It changes nothing. It isn't the `[lead]` Claude Code session that messages workers (DEV-14988), and never messages one.
 //
 // It runs when Jacob asks (`issue lead`) or writes to it in its thread (DEV-149, src/lead-asked.ts: then
 // its brief has the thread's last messages and says which are his to answer), one at a time, and isn't an issue's agent, so it counts against
@@ -13,8 +12,6 @@
 // is given what Home shows, to leave out, and every number, since it may make up none. Every list cut to a
 // cap says how many it left out, and how to list them where an `issue` command does.
 
-import { hasOpenSubs } from "./counted"
-import { textStart } from "./keeper-backlog"
 import {
   type Said,
   thread,
@@ -42,6 +39,7 @@ import {
   currentMilestone,
   firstLine,
   fromJacob,
+  hasOpenSubs,
   type Issue,
   type Milestone,
   milestoneOf,
@@ -53,11 +51,6 @@ import {
   subIssues,
 } from "./model"
 import {
-  needsYouWhat,
-  nextRows,
-} from "./next"
-import { whereThingsStand } from "./stand"
-import {
   capsOf,
   fullCap,
   ready,
@@ -66,12 +59,6 @@ import {
   taken,
   working,
 } from "./starting"
-import {
-  dayText,
-  OPEN_MAX,
-  type Suggestion,
-  type World,
-} from "./suggestions"
 import {
   sortTodos,
   type Todo,
@@ -86,21 +73,15 @@ export const LEAD_TRIES = 3
 export const ANSWERS = 3
 /** The kinds of the log's entries it is given: what Jacob and the agents wrote. Not `done`, which the board says. */
 const LOGGED: readonly EntryKind[] = ["decision", "meeting", "note"]
-/** How far back what Jacob accepted and dropped goes. */
-export const ENDED_DAYS = 14
 
 /** The caps of the brief's lists, for about 6,000 tokens in all (docs/proposals/lead.md): board-screen's
  *  67 backlog titles were about 1,900 on 17 Dec. */
 export const BACKLOG_MAX = 100
 export const LOG_MAX = 40
-export const ENDED_MAX = 25
 const LIST_MAX = 20
-/** How much of a text the brief holds: a log entry, a suggestion's why, an earlier answer. */
+/** How much of a text the brief holds: a log entry, an earlier answer. */
 const ENTRY_TEXT = 240
-const WHY_TEXT = 160
 const ANSWER_TEXT = 1200
-
-const DAY = 86400e3
 
 type Line = { key: string; title: string }
 /** Some of a list, and how many were left out. */
@@ -129,25 +110,17 @@ export type Room = { name: string; kind: "project" | "repo"; working: number; ma
 export type LeadFacts = {
   answers: { at: string; text: string }[]
   backlog: { project: string | null; lines: (Line & { notes: string[] })[]; left: number }[]
-  /** What Jacob accepted and dropped lately, newest first. */
-  ended: Cut<{ at: string; by: string; how: "accepted" | "dropped"; line: string; why: string }>
   focus: string | null
   focusAge: string | null
   inFlight: Cut<Line & { project: string | null; where: string }>
   /** The log's notes, meetings and decisions of two days, oldest first; or why it couldn't be read. */
   log: Cut<{ author: string | null; entry: EntryKind; project: string | null; text: string; when: string }> | { unread: string }
-  /** How many suggestions of its own are open. */
-  mine: number
   needsYou: (Line & { why: string })[]
-  /** Home's Next: those it shows, then the open ones it has no room for. */
-  next: { hidden: { by: string; key: string; line: string }[]; shown: { by: string; key: string; line: string; why: string }[] }
   now: number
   projects: LeadProject[]
   /** In Todo with nothing in the way. */
   ready: Cut<Line & { how: string; project: string | null }>
   room: Room[]
-  /** Where things stand, the line Next shows (src/stand.ts). */
-  stand: string
   /** Its thread with Jacob, when he has written in it and the run was asked (DEV-149): the last messages,
    *  his and its own, oldest first, those of his with no answer marked; null otherwise, when its own last
    *  answers (`answers`) are what it said before. */
@@ -165,6 +138,8 @@ export type LeadFactsOptions = {
   /** The issues whose agent waits at a question in its tab (live, from Rex). */
   blocked: Map<string, { msg: string; since: string }>
   issues: Issue[]
+  /** An issue's or a to-do's key, by ID. */
+  keyOf: (id: string) => string
   /** The lead's thread; null before there is one. */
   lead: Lead | null
   /** The log's entries of today and yesterday, in any order; or why they couldn't be read. */
@@ -174,20 +149,27 @@ export type LeadFactsOptions = {
   projects: Project[]
   /** The lead's thread's replies, oldest first. */
   replies: Reply[]
-  /** What the start rule reads (src/starting.ts): for what is ready, the room, and where things stand. */
+  /** What the start rule reads (src/starting.ts): for what is ready, and the room. */
   start: StartFacts
-  suggestions: Suggestion[]
   todos: Todo[]
   /** The open issues that wait on a to-do (src/todos.ts todoWaiters). */
   waiters: (todo: string) => Issue[]
-  world: Pick<World, "issue" | "keyOf" | "taskState">
+}
+
+/** The start of a text on one line: at most `max` characters, cut at a word with "…" when longer. */
+export function textStart(text: string, max: number): string {
+  const one = text.replace(/\s+/g, " ").trim()
+  if (one.length <= max) return one
+  const cut = one.slice(0, max)
+  const at = cut.lastIndexOf(" ")
+  return `${(at > max / 2 ? cut.slice(0, at) : cut).trimEnd()}…`
 }
 
 const cut = <T>(xs: T[], max: number): Cut<T> => ({ lines: xs.slice(0, max), left: Math.max(0, xs.length - max) })
 
 /** The facts, from everything on the board. */
 export function leadFacts(o: LeadFactsOptions): LeadFacts {
-  const { issues, now, start, world } = o
+  const { issues, keyOf, now, start } = o
   const byId = new Map(issues.map((i) => [i.id, i]))
   const kids = subIssues(issues)
   const projectIn = (i: Issue) => projectOf(i, byId)
@@ -195,17 +177,9 @@ export function leadFacts(o: LeadFactsOptions): LeadFacts {
   const order = startOrder(start.rank)
 
   const rows = needsYou(issues, o.blocked)
-  const next = nextRows(o.suggestions, world)
   const { waited, yours } = sortTodos(o.todos, (id) => o.waiters(id).filter(waitsOnYou))
-  // What is Jacob's move, as Home has it (src/ui/use-next.ts).
-  const his = new Set([...rows.map((n) => n.issue.id), ...waited.map((w) => w.todo.id), ...next.needsYou.map((x) => x.issue.id)])
-
   // A parent with open sub-issues and nobody on it isn't work to start: they are (as `issue next` has it).
   const todo = issues.filter((i) => i.status === "todo" && !start.hasAgent(i) && (!!i.agent || !hasOpenSubs(i, kids))).sort(order)
-  const open = o.suggestions.filter((s) => !s.ended)
-  const ended = o.suggestions
-    .filter((s) => (s.ended === "accepted" || s.ended === "dropped") && s.endedAt && now - Date.parse(s.endedAt) < ENDED_DAYS * DAY)
-    .sort((a, b) => b.endedAt!.localeCompare(a.endedAt!))
 
   return {
     answers: o.replies.filter((r) => r.who === "lead").slice(-ANSWERS).map((r) => ({ at: r.at, text: clip(r.text, ANSWER_TEXT) })),
@@ -214,34 +188,26 @@ export function leadFacts(o: LeadFactsOptions): LeadFacts {
         const milestone = milestoneOf(i, byId)
         const needs = start.openNeeds(i)
         const parent = i.parent ? byId.get(i.parent) : undefined
-        return [...(milestone ? [`milestone ${milestone}`] : []), ...(needs.length ? [`waits on ${andList(needs.map(world.keyOf))}`] : []), ...(parent ? [`under ${parent.key}`] : [])]
+        return [...(milestone ? [`milestone ${milestone}`] : []), ...(needs.length ? [`waits on ${andList(needs.map(keyOf))}`] : []), ...(parent ? [`under ${parent.key}`] : [])]
       },
       order: (a, b) => rankFirst(a, b, start.rank),
       projectIn,
     }),
-    ended: cut(ended.map((s) => ({ at: s.endedAt!, by: s.by ?? "?", how: s.ended as "accepted" | "dropped", line: s.line, why: textStart(s.why, WHY_TEXT) })), ENDED_MAX),
     focus: o.lead?.focus ?? null,
     focusAge: focusAge(o.lead, now),
     inFlight: cut(issues.filter((i) => i.status === "progress" || i.status === "review").map((i) => ({ ...line(i), project: projectIn(i), where: whereOf(i) })), LIST_MAX),
     log: "unread" in o.log ? o.log : logOf(o.log, issues, now),
-    mine: open.filter((s) => s.by === "lead").length,
     needsYou: [
       ...rows.map((n) => ({ ...line(n.issue), why: WAITS_FOR[n.kind] })),
-      ...next.needsYou.map((x) => ({ ...line(x.issue), why: needsYouWhat(x.s, world.keyOf) })),
       ...waited.map((w) => ({ key: w.todo.key, title: w.todo.title, why: `his to-do, which ${andList(w.issues.map((i) => i.key))} ${w.issues.length === 1 ? "waits" : "wait"} on` })),
     ],
-    next: {
-      shown: next.shown.map((s) => ({ by: s.by ?? "?", key: s.key, line: s.line, why: textStart(s.why, WHY_TEXT) })),
-      hidden: open.filter((s) => !next.shown.includes(s) && !next.needsYou.some((x) => x.s === s)).map((s) => ({ by: s.by ?? "?", key: s.key, line: s.line })),
-    },
     now,
     projects: o.projects.map((p) => projectFacts(p, o)),
     ready: cut(todo.filter((i) => !start.openNeeds(i).length).map((i) => ({ ...line(i), how: !i.agent ? "nobody on it" : start.failed(i) ? `${i.agent} didn't start` : `${i.agent} starts by itself`, project: projectIn(i) })), LIST_MAX),
     room: roomNow(issues, start),
-    stand: whereThingsStand(issues, { ...start, issue: world.issue, keyOf: world.keyOf, yours: (id) => his.has(id) }).text,
     talk: o.asked !== undefined && o.replies.some(fromJacob) ? clipped(thread(o.replies, o.asked)) : null,
     todos: cut(yours.map((t) => ({ key: t.key, title: t.title })), LIST_MAX),
-    waiting: cut(todo.filter((i) => start.openNeeds(i).length).map((i) => ({ ...line(i), on: start.openNeeds(i).map(world.keyOf) })), LIST_MAX),
+    waiting: cut(todo.filter((i) => start.openNeeds(i).length).map((i) => ({ ...line(i), on: start.openNeeds(i).map(keyOf) })), LIST_MAX),
   }
 }
 
@@ -327,7 +293,6 @@ export const NOTHING = "Nothing to add."
  *  to it (DEV-149), what it said before is its thread with him, and it answers what he wrote. */
 export function leadBrief(o: { cli: string; facts: LeadFacts; morning?: boolean }): string {
   const { cli, facts: f } = o
-  const may = Math.max(0, OPEN_MAX - f.mine)
   const wrote = !o.morning && !!f.talk?.lines.some((l) => l.open)
   const why = o.morning
     ? `Nobody asked: this is your morning brief, once a day, after the projects' keepers have written their morning updates. Say what changed since yesterday that matters, what to do first today, and why. Your final message is posted as it is in your own thread, and its first line is shown at the top of his Home screen until he opens your thread.`
@@ -336,18 +301,16 @@ export function leadBrief(o: { cli: string; facts: LeadFacts; morning?: boolean 
       : `He asked what's next. Your final message is posted as it is in your own thread, and he reads it beside his Home screen.`
   return [
     `You're the lead of Jacob's board: the one agent that looks across all his projects. ${why}`,
-    `Home already shows him what is true: what waits on him, the open suggestions, where things stand. Read that again to him and you've wasted his time. You're there for what takes judgment: which one thing first and why, what can run side by side, and what should wait for a reason the board can't see.`,
-    `Your limits: you answer, and you file suggestions with \`${cli} suggest\` (below). Nothing else. Don't change the board yourself (no \`issue move\`, \`assign\`, \`new\`, \`edit\`, \`needs\`, \`cancel\`, \`reply\`, \`send\`, \`focus\` or \`log\`: they're Jacob's), edit no file, start no agent and write to none. You may read more: \`${cli} show DEV-n\` prints an issue with its thread, \`${cli} list --project <slug>\` a project's open issues.`,
-    `When he tells you to change something ("start it", "cancel that"), you still don't: you file it as a suggestion, and he says yes to it with \`y\` on his Home screen. That is how he wants it done.`,
+    `Home already shows him what is true: what waits on him, his to-dos, how each project is doing. Read that again to him and you've wasted his time. You're there for what takes judgment: which one thing first and why, what can run side by side, and what should wait for a reason the board can't see.`,
+    `Your limits: you answer. Nothing else. Don't change the board yourself (no \`issue move\`, \`assign\`, \`new\`, \`edit\`, \`needs\`, \`cancel\`, \`reply\`, \`send\`, \`focus\` or \`log\`: they're Jacob's), edit no file, start no agent and write to none. You may read more: \`${cli} show DEV-n\` prints an issue with its thread, \`${cli} list --project <slug>\` a project's open issues.`,
+    `When he tells you to change something ("start it", "cancel that"), you still don't: you name the command that does it (\`issue move DEV-n todo\`, \`issue cancel DEV-n\`), for him to run.`,
     focusText(f),
     boardText(f, cli),
     f.talk ? talkText(f, f.talk) : [
       "What you said before, oldest first. Don't say it again unless something changed; if he didn't act on it, weigh why:",
       f.answers.length ? f.answers.map((a) => `--- ${ago(a.at, f.now)} ago\n${a.text}`).join("\n") : "(nothing yet)",
     ].join("\n"),
-    `What he accepted and dropped in the last ${ENDED_DAYS} days, newest first${leftOut(f.ended.left, `${cli} suggestions --ended`)}. Don't suggest a dropped one again, in these words or others, and learn from both what he wants:\n${list(f.ended.lines, (s) => `${s.how} ${dayText(s.at)} (${s.by}'s): ${s.line}${s.why ? ` · ${s.why}` : ""}`)}`,
     thinkText(cli),
-    suggestText(cli, f, may),
     answerText(f, o.morning ? "morning" : wrote ? "wrote" : "asked"),
   ].join("\n\n")
 }
@@ -372,7 +335,6 @@ function boardText(f: LeadFacts, cli: string): string {
       ...(p.update ? [`  its keeper, ${p.update.age} ago: ${textStart(p.update.text, ENTRY_TEXT)}`] : []),
     ].join("\n")
   const room = (r: Room) => `${r.kind === "repo" ? `the ${r.name} repo, across its projects` : r.name}: ${r.working} of ${r.max} at work, room for ${r.left} more`
-  const shown = (s: { by: string; key: string; line: string; why: string }) => `${s.key} (${s.by}'s): ${s.line}${s.why ? ` · ${s.why}` : ""}`
   const backlog = f.backlog.map((b) => {
     const how = b.project ? `${cli} list --project ${b.project} --status backlog` : `${cli} list --status backlog`
     return `${b.project ?? "in no project"}${leftOut(b.left, how)}:\n${list(b.lines, (i) => [`${i.key} ${i.title}`, ...i.notes].join(" · "))}`
@@ -385,8 +347,6 @@ function boardText(f: LeadFacts, cli: string): string {
     [
       "**What Home shows him now.** Never repeat it:",
       `Needs you:\n${list(f.needsYou, (n) => `${n.key} ${n.title} · ${n.why}`)}`,
-      `Next:\n${list(f.next.shown, shown)}\n- where things stand: ${f.stand}`,
-      ...(f.next.hidden.length ? [`Open, but behind those three:\n${list(f.next.hidden, (s) => `${s.key} (${s.by}'s): ${s.line}`)}`] : []),
       `His to-dos${leftOut(f.todos.left, null)}:\n${list(f.todos.lines, (t) => `${t.key} ${t.title}`)}`,
     ].join("\n\n"),
     `In flight${leftOut(f.inFlight.left, `${cli} list --status progress,review`)}:\n${list(f.inFlight.lines, (i) => `${i.key} ${i.title}${inProject(i.project)} · ${i.where}`)}`,
@@ -409,21 +369,9 @@ function thinkText(cli: string): string {
     "**How to think about it**",
     "- What moves his focus furthest for the least of his time? What is it all waiting for, and who can unblock it?",
     `- Pick a few candidates from the titles, then read each with \`${cli} show\` before you name it: what it really asks, what it would change, whether it still holds. Six or so, not the whole board.`,
-    "- **Side by side:** issues that change different code can run at the same time. That is one suggestion, for at most as many as there is room for, and its why says what keeps them apart.",
-    "- **Waiting:** what already waits on what, Home says by itself. Yours is what the board can't see: two issues that would change the same code, one of them ready or in flight. When the second is worth doing next, suggest it behind the first, and say what they share: he says yes now, and it starts when the first lands. When it isn't, leave it out.",
+    "- **Side by side:** issues that change different code can run at the same time. Name at most as many as there is room for, and say what keeps them apart.",
+    "- **Waiting:** what already waits on what, the board says by itself. Yours is what the board can't see: two issues that would change the same code, one of them ready or in flight. When the second is worth doing next, say it goes behind the first, and what they share. When it isn't, leave it out.",
     "- The current work may be the right work: more agents isn't better. Duplicates and old issues are the keepers' to find.",
-  ].join("\n")
-}
-
-function suggestText(cli: string, f: LeadFacts, may: number): string {
-  if (!may) return `**Suggestions:** you have ${f.mine} open, the most you may, so file none now.`
-  return [
-    `**Suggestions:** what he could say yes to with one key goes in a suggestion, filed before you answer. ${f.mine ? `You have ${f.mine} open, so at most ${may} more.` : `At most ${may}; often one, or none.`}`,
-    `- Start several together: \`${cli} suggest move DEV-a todo --and move DEV-b todo --why "…"\``,
-    `- Start one behind another: \`${cli} suggest needs DEV-b +DEV-a --and move DEV-b todo --why "…"\``,
-    `- Also, when it's plainly what's next: \`assign DEV-n [profile]\`, \`milestone DEV-n <slug>\`, \`cancel DEV-n <reason>\`, \`new "title" --project <slug>\`, \`todo "title"\` (something only Jacob can do).`,
-    "- --why is one or two short sentences: why this, and why now. Home shows it under the change, which is written for you, so don't repeat the change.",
-    "- If one is refused, read why: correct it, or leave it. Don't file what Needs you or Next has already.",
   ].join("\n")
 }
 
@@ -438,14 +386,13 @@ function answerText(f: LeadFacts, run: "morning" | "wrote" | "asked"): string {
       : run === "wrote"
         ? "- The first line stands alone and answers what he wrote, straight: yes or no, or the one thing, and why, in a sentence or two. He may read only that. If he wrote more than once since your last answer, answer all of it together: the newest may change what he asked."
         : "- The first line stands alone: the one thing to do first, by its key and a few words of what it is, and why it comes before the others, in a sentence or two. He may read only that.",
-    ...(run === "wrote" ? ["- If he told you to change something, file it as a suggestion first, then say in a few words that it is on his Home screen for his `y`. Never say you did it."] : []),
+    ...(run === "wrote" ? ["- If he told you to change something, name the command that does it, in a few words. Never say you did it."] : []),
     ...(morning ? ["- Then what changed since yesterday that matters to what he does today, if anything does: a landing that frees something, a keeper's update that moves the plan, a decision in his log. Not a list of what landed: Home and the keepers say that."] : []),
     "- Then at most three more lines, a sentence or two each, only for what changes what he does: what should wait and for what, a choice only he can make, a risk he can't see from Home. Under 100 words in all: leave out the least useful, don't squeeze it in.",
-    "- What you filed shows on Home as its own row with its why. Past the first line, don't list it or explain it again.",
     "- Every number is one printed above. No tally of your own, not even of issues you read (not \"seven issues wait on it\": \"most of the MacBook work waits on it\").",
     "- Write to him, as \"you\". Plain, short sentences, as he writes. No headings, no bullets, no praise, no summary of the board (not even that nothing needs him), nothing about how you worked or what you couldn't check.",
     run === "wrote"
       ? `- He asked you something, so never answer only "${NOTHING}"`
-      : `- If Home says it all and you filed nothing, your whole message is exactly: ${NOTHING}${f.focus ? "" : " (Then leave out the focus note too.)"}`,
+      : `- If Home says it all, your whole message is exactly: ${NOTHING}${f.focus ? "" : " (Then leave out the focus note too.)"}`,
   ].join("\n")
 }

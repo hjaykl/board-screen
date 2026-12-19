@@ -62,8 +62,8 @@ model does; `issue keeper <project>` tries a new one at once.
 left out, a profile named `lead`, else `defaultProfile`. A short turn now and then that takes judgment, so a
 strong model is worth it. One the config doesn't have is refused.
 
-`morning` (`"08:00"` unless it says) is when each project's keeper writes its morning update and reads
-its backlog (DEV-14020), local time, so it stays at 08:00 when the clocks change (DEV-14017, [The project keeper](agents.md#the-project-keeper)).
+`morning` (`"08:00"` unless it says) is when each project's keeper writes its morning update,
+local time, so it stays at 08:00 when the clocks change (DEV-14017, [The project keeper](agents.md#the-project-keeper)).
 After the keepers, the lead writes its morning brief (DEV-145, [The morning brief](agents.md#the-morning-brief)).
 `false` turns it off; anything but a time from `"00:00"` to `"23:59"` or `false` is refused. It goes by
 the runner's own clock: at the first look at or after it, so a machine asleep at 08:00 runs it when it

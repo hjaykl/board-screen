@@ -88,7 +88,7 @@ export const atWork = (i: Issue, f: Pick<StartFacts, "hasAgent" | "started">) =>
 /** Whether a reviewer counts against its issue's limit (DEV-13287): one runs on it or is starting,
  *  and it isn't finished. With agents=10, reviewers starting on top of the limit had about 18
  *  agents running on the mini, each reviewer running the full tests too. */
-export const reviewerAtWork = (i: Issue, f: Pick<StartFacts, "reviewing">) => i.status !== "done" && i.status !== "canceled" && f.reviewing(i)
+const reviewerAtWork = (i: Issue, f: Pick<StartFacts, "reviewing">) => i.status !== "done" && i.status !== "canceled" && f.reviewing(i)
 
 /** A limit an issue's agents count against (DEV-16777): its project's (a sub-issue's parent's, else
  *  its team's: `group`), or its repo's, across all the repo's projects. `key` tells them apart in a

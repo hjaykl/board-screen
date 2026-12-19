@@ -1,8 +1,7 @@
 // The agents' requests (DEV-10480, out of src/runner.ts): what an agent asks through `issue`
 // (src/issue-main.ts). `ready` hands its issue to review, `thread` reads its thread, `file` files a
 // new issue (`issue new`), `followUp` moves a Done issue's agent onto a follow-up issue (DEV-828),
-// `log` adds an entry to today's daily log (`issue log`, DEV-12640), `suggest` files the keeper's or the
-// lead's suggestion (`issue suggest`, DEV-147, src/runner/suggestions.ts).
+// `log` adds an entry to today's daily log (`issue log`, DEV-12640).
 // Each is answered in answers/<id>.json, which its `issue` prints.
 
 import {
@@ -24,7 +23,6 @@ import {
 } from "../writes"
 import * as worktrees from "../worktrees"
 import { type Ctx } from "./context"
-import { suggest } from "./suggestions"
 import {
   hasRoom,
   onward,
@@ -105,8 +103,7 @@ import {
 } from "../labels"
 
 /** An agent's request, answered (answer). */
-export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" | "log" | "suggest" }>) {
-  if (req.kind === "suggest") return answer(c, { ...req, issue: "", branch: req.block }, () => suggest(c, req))
+export function agentRequest(c: Ctx, req: Extract<Request, { kind: "ready" | "thread" | "file" | "followUp" | "log" }>) {
   if (req.kind === "ready") return answer(c, req, () => ready(c, req))
   if (req.kind === "thread") return answer(c, req, () => thread(c, req))
   if (req.kind === "file") return answer(c, req, () => file(c, req))

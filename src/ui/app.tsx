@@ -82,10 +82,6 @@ import {
   viewKey,
 } from "../sub-issues"
 import {
-  namedIssues,
-  needsYouWhat,
-} from "../next"
-import {
   prUrl,
   verdictMark,
 } from "../events"
@@ -179,10 +175,6 @@ import { useLead } from "./use-lead"
 import { useLinearImport } from "./use-linear"
 import { useLog } from "./use-log"
 import { useMilestonePick } from "./use-milestone"
-import {
-  type SuggestionRow,
-  useNext,
-} from "./use-next"
 import { useNewIssue } from "./use-new-issue"
 import { usePick } from "./use-pick"
 import { useThreadFocus } from "./use-thread"
@@ -405,27 +397,11 @@ export function App({
     view,
   })
   const { waited, shown: shownTodos } = todos
-  // Next (DEV-1095): the open suggestions, a canceled need's among Needs you, and where things stand,
-  // which points to what is Jacob's move (an issue in Needs you, a to-do an issue waits on).
-  const next = useNext({
-    actions,
-    ask: (text, yes) => (field.current?.blur(), setAsk({ text, yes }), setMode("confirm")),
-    config,
-    issues,
-    noRepo: (i) => repoProblem(config, repoName(i)),
-    setNote,
-    store,
-    watcher,
-    yours: new Set([...needs.map((n) => n.issue.id), ...waited.map((x) => x.todo.id)]),
-  })
-  const needSugs = next.needsYou
-  // Home's rows, in order: Needs you (its issues, the suggestions in it, the to-dos issues wait on),
-  // Next, Your to-dos, the projects. Each place below counts from where its rows start.
-  const atSugs = needs.length
-  const atWaited = atSugs + needSugs.length
-  const atNext = atWaited + waited.length
-  const atTodos = atNext + next.nextIds.length
-  const home = useHomeSelection([...needs.map((n) => n.issue.id), ...needSugs.map((x) => `sug:${x.s.id}`), ...waited.map((x) => `todo:${x.todo.id}`), ...next.nextIds, ...shownTodos.map((x) => `todo:${x.id}`), ...rows.map((r) => r.project.id)], last?.home)
+  // Home's rows, in order: Needs you (its issues, the to-dos issues wait on), Your to-dos,
+  // the projects. Each place below counts from where its rows start.
+  const atWaited = needs.length
+  const atTodos = atWaited + waited.length
+  const home = useHomeSelection([...needs.map((n) => n.issue.id), ...waited.map((x) => `todo:${x.todo.id}`), ...shownTodos.map((x) => `todo:${x.id}`), ...rows.map((r) => r.project.id)], last?.home)
   useEffect(() => {
     const { project: _, ...row } = filter // the board view's own
     prefs.keep({ card: place ? (selected?.id ?? null) : null, filter: row, home: home.id, stack })
@@ -434,9 +410,7 @@ export function App({
   const inRange = (from: number, n: number) => home.row >= from && home.row < from + n
   // The to-do on Home's selected row, if it is one's.
   const homeTodo: Todo | null = view.kind !== "home" ? null : inRange(atWaited, waited.length) ? waited[home.row - atWaited]!.todo : inRange(atTodos, shownTodos.length) ? shownTodos[home.row - atTodos]! : null
-  // The suggestion on Home's selected row, if it is one's: in Needs you, or in Next (a part, when opened).
-  const homeSug: SuggestionRow | null = view.kind !== "home" ? null : inRange(atSugs, needSugs.length) ? { s: needSugs[home.row - atSugs]!.s, part: null } : inRange(atNext, next.nextIds.length) ? next.nextAt[home.row - atNext]! : null
-  // Home's first project row: under Needs you, Next and the to-dos. Whatever finds Home's selected
+  // Home's first project row: under Needs you and the to-dos. Whatever finds Home's selected
   // project counts from here (enter, n), since the to-dos came between (DEV-160).
   const firstProject = atTodos + shownTodos.length
   const homeProject = view.kind === "home" && home.row >= firstProject ? (rows[home.row - firstProject] ?? null) : null
@@ -786,16 +760,6 @@ export function App({
     if (written !== null) ta.current?.setText(written)
     ta.current?.focus()
   }
-  // enter on a suggestion in Next (DEV-1095): one that changes one issue opens it; several open into a
-  // line a part, or close again; a new issue or a to-do has none, so the bottom line says why. On a
-  // part, its issue.
-  const openSuggestion = ({ s, part }: SuggestionRow) => {
-    const ids = part ? (part.issue ? [part.issue] : []) : namedIssues(s)
-    if (ids.length > 1) return next.toggle(s)
-    const i = ids.length ? store.find(ids[0]!) : null
-    if (i) return go({ kind: "thread", id: i.id })
-    setNote({ text: ids.length ? `${next.keyOf(ids[0]!)} isn't on the board` : s.why ? firstLine(s.why) : `${s.line}: y does it, x drops it` })
-  }
   // n: today's log, in the project on screen (DEV-133): a thread's issue's (or its parent's), a
   // project's board, Home's project row. Elsewhere, in none.
   const startLog = () => {
@@ -840,7 +804,7 @@ export function App({
   const onThread = view.kind === "thread" || (view.kind === "board" && split && focusThread && !onPrs)
   // What an issue's keys act on: the thread's issue, the board's card, Home's Needs-you row. The PRs
   // tab has keys of its own instead (DEV-12729).
-  const target = onThread ? threadIssue : onPrs ? null : view.kind === "board" ? selected : view.kind === "home" ? (needs[home.row]?.issue ?? (inRange(atSugs, needSugs.length) ? needSugs[home.row - atSugs]!.issue : null)) : null
+  const target = onThread ? threadIssue : onPrs ? null : view.kind === "board" ? selected : view.kind === "home" ? (needs[home.row]?.issue ?? null) : null
   const keyMaps: MapName[] = onPrs
     ? ["anywhere", "prs"]
     : [
@@ -946,9 +910,6 @@ export function App({
     escape: () => {
       if (renderer.hasSelection) return renderer.clearSelection()
       if (relAt !== null) return focus.dropRelation()
-      // Closing an opened suggestion puts the selection on it first, so a part's row going doesn't
-      // leave it on the next suggestion, where y would act on that one.
-      if (view.kind === "home" && next.open) return (home.select(`sug:${next.open}`), next.close())
       if (view.kind === "board" && filter.query) return setQuery("")
       if (msgFocus !== null && onThread) return focus.dropMessage()
       if (onLead && lead.msgFocus !== null) return lead.dropMessage()
@@ -966,9 +927,7 @@ export function App({
       if (home.row < needs.length && needs[home.row]!.kind === "linear") answerLinear(needs[home.row]!.issue)
       else if (home.row < needs.length && needs[home.row]!.kind === "merged") answerMerged(needs[home.row]!.issue)
       else if (home.row < needs.length) go({ kind: "thread", id: needs[home.row]!.issue.id })
-      else if (inRange(atSugs, needSugs.length)) go({ kind: "thread", id: needSugs[home.row - atSugs]!.issue.id })
       else if (inRange(atWaited, waited.length)) go({ kind: "thread", id: waited[home.row - atWaited]!.issues[0]!.id })
-      else if (homeSug) openSuggestion(homeSug)
       else if (homeTodo) {
         // A to-do has no thread of its own here: enter opens the issue it came from, else says what it is.
         const from = homeTodo.from ? store.find(homeTodo.from) : null
@@ -979,10 +938,7 @@ export function App({
     newIssue: () => newIssue.start(),
     importLinear: () => (field.current?.blur(), importer.start()),
     newTodo: () => (field.current?.blur(), todos.start()),
-    // x: on a suggestion's row it drops it (DEV-1095); else it finishes a to-do.
-    finishTodo: () => (homeSug ? (home.select(`sug:${homeSug.s.id}`), next.drop(homeSug.s)) : todos.startFinish(homeTodo)),
-    // y: on a suggestion's row it does it, all of it (DEV-1095); elsewhere it is an issue's y.
-    homeYes: () => (homeSug ? (home.select(`sug:${homeSug.s.id}`), next.accept(homeSug.s)) : target && copy(issueText(target))),
+    finishTodo: () => todos.startFinish(homeTodo),
     allTodos: todos.toggleAll,
     // u: the project keeper writes the project's update now (DEV-100): Home's project row, or a project's view.
     keeper: () => {
@@ -1168,7 +1124,7 @@ export function App({
   // ---- drawing
 
   // The top line's right-hand side: what needs Jacob, the feed, the runner, a new version.
-  const needCount = needs.length + watcher.alerts.length + needSugs.length + waited.length
+  const needCount = needs.length + watcher.alerts.length + waited.length
   const others = [
     { s: needCount ? `  ● ${needCount} need you` : "  nothing needs you", c: needCount ? t.you : t.dim },
     ...(store.feed !== "live" ? [{ s: `  ◌ ${store.feed}`, c: t.bad }] : []),
@@ -1225,13 +1181,12 @@ export function App({
     focusThread,
     mode,
     split,
-    suggestion: !!homeSug,
     todo: !!homeTodo,
     view: view.kind === "board" ? { ...view, tab } : view,
   }
   // A failure too long for the line takes a second one rather than being cut (DEV-10160).
   const noteText = status ? noteLine(status) : null
-  const footerH = (status?.bad || status?.long) && noteText && Bun.stringWidth(noteText) > width - 2 ? 2 : 1
+  const footerH = status?.bad && noteText && Bun.stringWidth(noteText) > width - 2 ? 2 : 1
   const footer = (
     <box height={footerH} paddingLeft={1}>
       {mode === "confirm" && ask ? (
@@ -1324,8 +1279,6 @@ export function App({
         height={Math.max(0, bodyH - homeOverlayH)}
         lead={lead.morning}
         needs={needs}
-        needSugs={needSugs.map((x) => ({ ...x, what: `${needsYouWhat(x.s, next.keyOf)} · y drop it` }))}
-        next={next.data}
         reason={reason}
         row={home.row}
         rows={rows}

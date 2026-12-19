@@ -34,6 +34,12 @@ import {
 const TODO: Labels = { kind: "todo", assignee: "jacob" }
 const todo = (id: string, o: Partial<Todo> = {}): Todo => ({ ...toTodo(task(id, TODO), [DEV])!, ...o })
 
+test("a suggestion left on the board from before DEV-18141 is never an issue: read as one it would start an agent", () => {
+  expect(toIssue(task("7", { kind: "suggestion", by: "runner" }), [DEV])).toBeNull()
+  const store = new FakeStore([task("7", { kind: "suggestion", by: "runner" })])
+  expect([store.issues(), store.todos()]).toEqual([[], []])
+})
+
 test("a to-do is a task labelled kind=todo and assignee=jacob, and never an issue", () => {
   const m = task("7", { ...TODO, project: "screen", due: "2026-12-20", from: "DEV-3", milestone: "laptop" }, { text: "Ask Sam for the API key\nFor the staging deploy." })
   expect(toTodo(m, [DEV])).toEqual({ id: "7", key: "DEV-7", team: DEV, title: "Ask Sam for the API key", why: "For the staging deploy.", project: "screen", due: "2026-12-20", from: "DEV-3", milestone: "laptop", done: false, canceled: false, createdAt: AT })

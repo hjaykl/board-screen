@@ -435,29 +435,13 @@ Home's line for a project is its thread's latest reply, and nobody wrote one: bo
   included, as Home counts them) and his open to-dos in the project, what starts next (in the runner's [start order](#start-order)), the backlog's
   size; the thread's last update and its recent replies. It may read more (`issue show`, `issue list`, `git log`); the counts are the
   runner's, and it's told never to make up its own.
-- **Its morning look at the backlog** (DEV-14020, `src/keeper-backlog.ts`): the morning run's brief,
-  and only that one's, also has the project's backlog: each issue's key, title, age, the issue it came
-  from (its `from`, or the Done issue it follows) or is under, and the first 200 characters of its
-  text, oldest first; about 4,000 tokens for 60 issues. With more than 80, the 40 oldest and the 40
-  newest, and the brief says how many in between are left out. Beside it: what landed in the last 14
-  days (the newest 150), the project's open suggestions, and what Jacob dropped in the last 30 days
-  (the newest 20), which it's told not to suggest again in other words (a reworded `new` has new parts,
-  so the drop can't catch it). A list cut to its cap says how many are left out and how to list them.
-  It looks for three things: already built, the same as another issue, overtaken by something decided
-  or built since; not style, size, priority or what to do next, which are the lead's. It must check
-  first: both issues with `issue show`, and the code or `git log` for "already built", since a wrong
-  one costs Jacob more than a missed one, and nothing found is a fine answer. What it finds it files
-  with `issue suggest` ([Suggestions](#suggestions)), at most three open at a time, each with a reason
-  that names the other issue: mostly `cancel`, `needs` or `milestone` where that is plainly what's
-  wrong, and several changes in one only when they have one reason (three issues one landing
-  overtook). The runs after landings and on `u` get no backlog and are told not to suggest.
 - **What it writes:** its final message, which the runner posts in the project's thread, labelled
   `author=keeper`, `kind=update` and keyed `update:<slug>:<run>`, so a retry doesn't post it twice. A
   first line that stands alone on Home, then **Built**, **In flight**, **Next** and **Waiting on
-  you**, short. And on its morning run, suggestions (above). Nothing else: it starts no work, moves
+  you**, short. Nothing else: it starts no work, moves
   nothing and edits no issue (agreed 2026-12-14), and its brief says so. It has no board secret of its own beyond what any agent's pane
   has, so the limit is mostly its brief's, like the reviewer's "never edit"; but from its pane
-  Jacob's writing commands are refused ([Suggestions](#suggestions)).
+  Jacob's writing commands are refused ([Panes that only read](#panes-that-only-read)).
 - **How it runs:** a short turn in a background tab of its own (`<project> keeper`, in the project's
   Rex session), in the repo most of the project's issues name, with no worktree: it reads main as it
   is and changes nothing there. When its turn ends done, its last reply is posted and its tab
@@ -507,27 +491,26 @@ messages workers (DEV-14988), and it never messages one.
   posted and the runner says why. It is no issue's agent, so it counts against no project's `agents`.
 - **What it's told,** about 6,000 tokens at most, counted by the runner: the focus note and its age; each
   project's counts, current milestone and the keeper's first line; the room for agents under each cap;
-  what Home shows (Needs you, Next with where things stand, his to-dos), to leave out; what is in
+  what Home shows (Needs you, his to-dos), to leave out; what is in
   flight, ready and waiting in Todo; the backlog's titles (at most 100, a place each project in turn, a
   current milestone's first, then the newest); the log's notes, meetings and decisions of today and
   yesterday (the newest 40, not `done`); its last three answers, or once he has written to it, its thread
-  with him ([below](#writing-to-the-lead)); what Jacob accepted and dropped in
-  two weeks. A list cut to its cap says how many are left out, and the `issue` command that lists
+  with him ([below](#writing-to-the-lead)). A list cut to its cap says how many are left out, and the `issue` command that lists
   them where there is one (not his to-dos or the log). It may read more with
   `issue show` and `issue list`.
 - **What it's told to do:** weigh everything against the focus note, and with none go by the current
   milestones and say so once; never repeat what Home shows; say why this before the others; read an issue
   before naming it; make up no number, tallies of its own included. Issues that can run side by side are
-  one suggestion, for no more than there is room for. What already waits on what, Next says; the lead's
-  part is what the board can't see, two issues that change the same code: it suggests the second behind
-  the first (the need, then the move to Todo), so Jacob says yes now and it starts when the first lands.
-- **What it may do:** answer in a few lines, the first standing alone, and file suggestions, three open at
-  most, for any project ([Suggestions](#suggestions)). With nothing Home doesn't say, its answer is exactly
-  "Nothing to add." From its pane Jacob's writing commands are refused, as from a keeper's. "Start it" from
-  him is a suggestion too, which he accepts with `y`, and its brief says so.
+  named together, no more than there is room for. What already waits on what, the board says; the lead's
+  part is what the board can't see, two issues that change the same code: it says the second goes behind
+  the first.
+- **What it may do:** answer in a few lines, the first standing alone, and nothing else. With nothing Home
+  doesn't say, its answer is exactly "Nothing to add." From its pane Jacob's writing commands are refused,
+  as from a keeper's ([Panes that only read](#panes-that-only-read)). Told to "start it", it names the
+  command that does, for him to run.
 - **Trying a change to the brief:** `issue lead --brief` prints what it would be told now and runs
-  nothing; `--focus "…"` puts another focus note in place of his. Give that to an agent with a line to file
-  nothing, and read what it says.
+  nothing; `--focus "…"` puts another focus note in place of his. Give that to an agent
+  and read what it says.
 
 - **Where he reads it:** `L`, from anywhere, opens its view: the focus note, its answers, and its run
   while it is at it ([The lead's view](screen.md#the-leads-view), DEV-16997).
@@ -550,10 +533,10 @@ morning's: what changed since yesterday that matters, what to do first today, an
   asleep, the runner down) it runs at the next look the same day; a day that passed is skipped.
 - **Not when nothing changed** since its last answer, whoever asked for it: every run's start writes
   `lead.facts`, a hash of what its brief is counted from, leaving out what moves by itself: the time,
-  ages, and its own answers and open suggestions, which it makes in that run. A morning with the same
-  hash, after a run that posted its answer, and with no log entry and no accept or drop newer than that
-  run's start, writes only `lead.day`. The log and what Jacob ended are asked that rather than hashed,
-  since their windows lose entries as the days pass. So a quiet weekend costs nothing.
+  ages, and its own answers, one of which it makes in that run. A morning with the same
+  hash, after a run that posted its answer, and with no log entry newer than that
+  run's start, writes only `lead.day`. The log is asked that rather than hashed, since its window
+  loses entries as the days pass. So a quiet weekend costs nothing.
 - **Its answer** is posted in its thread as `kind=morning`, and its first line is on Home, above Needs you,
   until he opens the lead's view or the day ends ([Home](screen.md#the-lead-on-home)). "Nothing to add." is
   posted and never shown on Home.
@@ -583,101 +566,17 @@ plan](proposals/lead.md); `src/lead-asked.ts`, `src/runner/lead.ts`).
   what he wrote, and `u`, or his next message, starts one that has it. One that never got a tab (no such
   profile, the spawn failed) is still due: the look tries it again five minutes after, each failure said
   on the top line, and the view keeps saying it is coming.
-- **It still changes nothing.** "Start it" is a suggestion it files and he accepts with `y`; its brief
-  says to file it and say it is there, never that it did it.
+- **It still changes nothing.** To "start it" it answers with the command that does, for him to run; its
+  brief says never to say it did it.
 - **A morning brief answers none of it** and carries no `answers`: the run for what he wrote follows it.
 
-## Suggestions
+## Panes that only read
 
-The keeper's checks, the lead's picks and Home's Next all end the same way: Jacob accepts or drops a
-change with one key (DEV-147, step 1 of [the plan](proposals/lead.md); `src/suggestions.ts`,
-`src/runner/suggestions.ts`). Home shows them in Next ([screen.md](screen.md#next), DEV-1095). The runner files its own by counting
-([below](#the-runners-own-counted-rules), DEV-14023); the keeper's morning look files its own
-([The project keeper](#the-project-keeper), DEV-14020).
-
-- **What one is:** a task labelled `kind=suggestion` ([board.md](board.md#a-suggestion)), holding one
-  to eight changes, one a `part.<n>` label: `assign`, `cancel`, `milestone`, `move` (with a profile when
-  it goes to Todo with nobody on it), `needs` (add or drop one), `new` (an issue, in Backlog) and `todo`
-  (a to-do for Jacob). `new` and `todo` stand alone. Each is the method of `Actions` its key calls.
-  Its first line is written from the parts, so it can't say one thing while accepting does another;
-  the rest is why, the agent's words.
-- **What may be done of one,** by one rule (`judge`) when it is filed, on each look, when it is drawn
-  and on `y`: each part is done already, to do, or refused and why (its issue isn't where the act needs
-  it, or Jacob dropped it). Then all of it; or the rest without the refused parts, when no part still to
-  do is tied to one; or none, saying why. Tied: they change the same issue; one's issue waits on the
-  other's, or would by a `needs` part; one names the other's issue as the reason it is canceled; or it
-  was filed `--together`. Done already is never refused, whatever column the issue is in now. A move to
-  Todo is starting the issue: made once it is in Todo with someone on it or has gone on since, so
-  accepting never pulls a running issue back. It goes by the profile the same suggestion's `assign` of
-  that issue gives (filled in from it when left out, refused when they differ), else it is refused while
-  someone else is on the issue, since it would start them instead.
-- **Filing,** `issue suggest`, an agent's own command: the runner knows who asks from the pane (a
-  project root's `keeper.block` is that project's keeper, the lead's thread's `lead.block` the lead:
-  `suggesterPanes`). It refuses, with a reason the agent can act on: a pane that is neither, an act not
-  on the list, an issue that isn't there or is in another keeper's project, a change already made, one
-  Jacob dropped (with the date), an issue in Needs you already, and a fourth open suggestion from the
-  same keeper (or the lead); with several parts the answer says which were left out and why, and one
-  with several counts once. The same one filed again is the open one.
-- **Accepting** (`issue accept`, `Actions.acceptSuggestion`) checks every part before it changes
-  anything, then goes issue by issue: what it waits on, its milestone, who has it, where it goes, a move
-  to Todo last (the runner may start it the next second). A move to Done asks first what `>` asks. A
-  part the board refuses halfway takes with it the parts tied to it, and the rest go on; nothing
-  already changed is undone. What was done and what wasn't is the answer and a reply on the suggestion.
-  With everything made, it ends as accepted (its task completes); stopped halfway it stays open with
-  what is left, and accepting it again makes only that. A `new` or `todo` is made with the suggestion's
-  ID as its key, so once.
-- **Dropping** (`issue drop`) cancels it and drops each part: one turns up refused wherever it comes
-  next, alone or in another bundle. For good, but 7 days for starting an issue (`assign`, or a `move` to
-  Todo, whatever the profile: dropping "assign opus" refuses "assign claude" too). `cancel` counts for
-  the issue whatever the reason; `milestone`, `needs` and any other `move` for the issue and the value;
-  `new` and `todo` for the title as written in that project, so a reworded one isn't caught: the briefs ask for that not
-  to be tried. Its key, a hash of the parts with how many earlier ones of them no longer count, makes
-  the board hand back the dropped one if the same is filed again.
-- **The runner's look** ends as accepted an open one whose parts are all made (by Jacob's own keys, or
-  an accept stopped before the ending), and withdraws one with a part refused and nothing left that may
-  be done, saying why on it. A withdrawn one isn't a drop: it may be filed again once it stands.
-- **The runner isn't held to three open,** as a keeper or the lead is: a canceled need is one suggestion an
-  issue.
-- **The keeper's pane, and the lead's, run only reading.** From a pane that is a project's `keeper.block`,
-  or the lead's (DEV-135), Jacob's commands that change the board are refused, saying to use `issue
-  suggest`; `list`, `next`, `show`, `suggestions`, `milestone list`, `focus` with nothing to set and `lead
-  --brief` run. This stops a mistake, not an agent set on getting round it: both run as Jacob on his
-  machine and could reach his credentials. A real wall needs agents with a board login of their own
-  (DEV-141).
-
-### The runner's own: counted rules
-
-Three rules need no model, so the runner files them itself on each look, as `by=runner` (DEV-14023, step 3
-of [the plan](proposals/lead.md#counted-with-no-model); `src/counted.ts`, `src/runner/counted.ts`):
-
-1. **Ready, with nobody on it:** in Todo, nothing open in its way, nobody assigned and no agent, and not a
-   parent with open sub-issues (they are the work, DEV-16591), nor one rule 3 suggests moving to Done. One
-   whose sub-issues are done but whose branch hasn't landed, or whose Done Jacob dropped, has work of its
-   own left, so it may be. In the runner's start order, and only as many as its project and repo have room
-   for once the agents at work, the reviews waiting for room, the assigned issues about to start and the
-   ready ones already suggested have theirs (so a reorder never suggests past the room). Accepting assigns
-   the default profile. All that are new at one look are one suggestion, a part each (eight at most:
-   more make another), so they don't fill Next; one that becomes ready later is a suggestion of its own.
-   One whose start Jacob dropped holds no room while the drop holds (7 days).
-2. **Waits on a canceled issue,** in Todo, In Progress or In Review (in Backlog it can wait): accepting
-   stops it waiting on that one. One suggestion an issue, a part for each canceled need: Home draws it
-   in Needs you (DEV-1095).
-3. **A parent whose sub-issues are all done but is open itself** (Todo or Backlog, no agent or reviewer
-   on it, not landing): accepting moves it to Done, which asks what `>` asks. Not when its own branch
-   (`branchOf`: its `branch` label, else `issue-<n>`) has commits not on main, since sub-issues land on
-   a parent's branch when it has one and that parent still has to land, nor when git can't tell. Git is
-   asked only about such a parent, and again only when it or a sub-issue changes, or after 5 minutes; an
-   open one whose branch has gained commits is withdrawn then (accepting asks only about a `branch`
-   label's branch, DEV-17617). Until Jacob settles DEV-12184.
-
-A change an open suggestion already makes, anyone's, isn't filed again, nor one Jacob dropped while the
-drop holds. Each part of a `by=runner` suggestion is refused once its rule no longer holds (`heldNoLonger`,
-asked by `judge`): back out of Todo, someone else assigned, waiting on something open or given open
-sub-issues for rule 1; in Backlog
-for rule 2; its own work in flight, or a sub-issue open again (as for any move to Done), for rule 3 (its
-branch, above, is the runner's). So the
-next look withdraws it and `y` doesn't make it; room isn't asked again, since it only limits how many are
-filed.
+From a pane that is a project's `keeper.block`, or the lead's `lead.block`, Jacob's commands that change
+the board are refused (DEV-147, `src/reading-panes.ts`); `list`, `next`, `show`, `milestone list`, `focus`
+with nothing to set and `lead --brief` run. This stops a mistake, not an agent set on getting round it:
+both run as Jacob on his machine and could reach his credentials. A real wall needs agents with a board
+login of their own (DEV-141).
 
 ## The `issue` command
 
@@ -721,13 +620,6 @@ Those are an agent's own, about its issue (DEV-1280), and the brief teaches thre
   project. For what the board doesn't already say: hand-offs and landings are logged by the runner
   ([log.md](log.md#what-agents-log)).
 
-- **`issue suggest <act> [DEV-n] [value…] [--and <act> …]… --why "…" [--together] [--project p]`** is
-  the keeper's and the lead's, from their own pane only ([Suggestions](#suggestions)): `assign DEV-n
-  [profile]`, `cancel DEV-n [reason]`, `milestone DEV-n <slug>|none`, `move DEV-n <column> [profile]`,
-  `needs DEV-n +DEV-a -DEV-b`, `new "title"`, `todo "title"`; several changes joined by `--and`, at
-  most eight. A profile left out is the config's default. `--project` says where the lead's `new` or
-  `todo` goes, a project the board has; the keeper's go in its own project, and no other. Queued with no runner, like `log`.
-
 All three work from the reviewer's pane too (as the reviewer). The runner answers each (and `follow-up`) in
 `<state>/answers/<id>.json`, which `issue` prints and deletes; it waits up to 30 s. With no runner,
 `thread` fails and `new` and `log` are queued (done when it starts).
@@ -745,7 +637,7 @@ sentence a line (a long sentence goes on to a new line after its semicolons).
 Each takes `--json` (`{"ok": true, "text": …}`, with the issues where it reads them, or `{"ok":
 false, "error": …}`). A refusal goes to stderr with exit 1, a usage error exit 2. What touches an
 agent (a message, a start, Done's clear-up) waits in the queue for the runner, which `issue` says
-when none runs. `accept`, `answer`, `move`, `reply`, `send`, `assign`, `resurrect` and `list --waiting` list the agents' panes first, as
+when none runs. `answer`, `move`, `reply`, `send`, `assign`, `resurrect` and `list --waiting` list the agents' panes first, as
 the screen does every second, and refuse rather than guess when Rex doesn't answer.
 
 These read and write the board as Jacob, with the screen's credentials: `bin/issue` finds them as
@@ -754,13 +646,6 @@ file), unless `BOARD_URL` and `BOARD_TOKEN` are set. The agents' commands above 
 new` is the agent's in an issue's agent's or reviewer's pane, or in an issue's worktree on
 `issue-<n>` or a branch that is an issue's `branch` label (DEV-13335), and Jacob's anywhere else, such as
 a feature branch of his own checkout.
-
-#### `issue accept`
-
-`issue accept DEV-n [--yes]`
-
-`y` on a suggestion in Home's Next (DEV-1095): its changes, each as its own key makes it ([Suggestions](#suggestions));
-a move to Done in it asks what `issue move` asks first, and `--yes` answers that yes; stopped halfway, exit 1 and what was done and what wasn't.
 
 #### `issue answer`
 
@@ -788,12 +673,6 @@ Refused for a parent with open sub-issues, as Done is: they'd still start, and l
 
 (no key: what the thread's header, its landing's line and Home show, as a table): a row an issue, its worker's, its review's and the whole, a row a project's keeper, and the total, each allowance apart; with `--by`, a row a day or a month (DEV-16807, [work.md](work.md#spend-on-the-board)).
 Only reads, the transcripts on disk, not the board's: an estimate, and it says so.
-
-#### `issue drop`
-
-`issue drop DEV-n`
-
-`x` on a suggestion in Home's Next (DEV-1095): it ends as dropped, and none of its changes is suggested again: for good, or 7 days for starting an issue.
 
 #### `issue edit`
 
@@ -834,7 +713,7 @@ Jacob's only: agents' briefs don't name it.
 `issue list [--status todo,review] [--project p] [--milestone slug|none] [--team DEV] [--waiting] [--all]`
 
 The board and its filter row (open issues unless `--status` or `--all`);
-`--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up, an agent's question in its tab (it says so when Rex can't be asked), a to-do of Jacob's an issue waits on (the issue's row, `← your to-do DEV-n: …`) and a suggestion to drop a canceled need (`← waits on canceled DEV-n: issue accept DEV-m drops it`, DEV-1095) included.
+`--waiting` is Home's Needs you: a Done issue's unread answer, a refused clear-up, an agent's question in its tab (it says so when Rex can't be asked) and a to-do of Jacob's an issue waits on (the issue's row, `← your to-do DEV-n: …`) included.
 
 #### `issue milestone edit`
 
@@ -922,10 +801,3 @@ Only a `/command`: words are `issue reply`, which is posted and checked to arriv
 `issue show DEV-n`
 
 The thread, with where it is, what it waits on and blocks, its sub-issues and labels.
-
-#### `issue suggestions`
-
-`issue suggestions [--project p] [--ended]`
-
-Home's Next, whole (DEV-1095): the open suggestions, the runner's first, then the lead's, then the keepers', oldest first in each, with what accepting would leave out or why it can't be done;
-`--ended` the ended ones, with how and when.

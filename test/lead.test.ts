@@ -28,6 +28,7 @@ import {
   LOG_MAX,
   NOTHING,
   roomNow,
+  textStart,
 } from "../src/lead"
 import {
   badFocus,
@@ -38,19 +39,11 @@ import {
 } from "../src/lead-thread"
 import type { LogEntry } from "../src/log"
 import type { Issue } from "../src/model"
-import {
-  pending,
-  type Request,
-  takeAnswer,
-} from "../src/requests"
+import { pending } from "../src/requests"
 import { Runner } from "../src/runner"
 import { RUNNER_SESSION } from "../src/start"
 import type { StartFacts } from "../src/starting"
-import {
-  parsePart,
-  suggesterOf,
-  type Suggestion,
-} from "../src/suggestions"
+import { readerIn } from "../src/reading-panes"
 import { Watcher } from "../src/watch"
 import {
   DEV,
@@ -101,13 +94,13 @@ const start = (issues: Issue[], o: Partial<StartFacts> = {}): StartFacts => ({
   ...o,
 })
 
-const suggestion = (id: string, part: string, o: Partial<Suggestion> = {}): Suggestion => ({ id, key: `DEV-${id}`, by: "keeper", project: "p", line: `Line ${id}`, why: `Why ${id}`, parts: [parsePart(part)], together: false, ended: null, endedAt: null, taskState: "ready", team: DEV, createdAt: iso(T - DAY), ...o }) as Suggestion
 const entry = (id: string, at: number, kind: LogEntry["entry"], text: string, o: Partial<LogEntry> = {}): LogEntry => ({ id, at: iso(at), author: "jacob", entry: kind, project: null, text, ...o }) as LogEntry
 
 function facts(issues: Issue[], o: Partial<LeadFactsOptions> = {}) {
   return leadFacts({
     blocked: new Map(),
     issues,
+    keyOf: (id) => `DEV-${id}`,
     lead: null,
     log: [],
     milestones: [],
@@ -115,10 +108,8 @@ function facts(issues: Issue[], o: Partial<LeadFactsOptions> = {}) {
     projects: [{ slug: "p", id: "900", name: "Screen", about: "", branch: null, update: "**Moving along.**\n\nMore.", updateAt: iso(T - 120 * MIN) }],
     replies: [],
     start: start(issues),
-    suggestions: [],
     todos: [],
     waiters: () => [],
-    world: { issue: (id) => issues.find((i) => i.id === id), keyOf: (id) => `DEV-${id}`, taskState: () => "ready" } as LeadFactsOptions["world"],
     ...o,
   })
 }
@@ -147,7 +138,6 @@ test("the facts: each project's counts, milestone and keeper's first line, what 
   expect(f.room).toContainEqual({ name: "p", kind: "project", working: 1, max: 3, left: 1 })
   // What Home says, for it to leave out.
   expect(f.needsYou).toEqual([{ key: "DEV-3", title: "Reviewed", why: "your review" }])
-  expect(f.stand).toBe("Wait for DEV-2 to land, then DEV-6 starts")
 })
 
 test("the room is counted against the project's cap and its repo's", () => {
@@ -198,54 +188,46 @@ test("the log: two days' notes, meetings and decisions, not done; an agent's ent
   expect(leadBrief({ cli: "issue", facts: facts(issues, { log: { unread: "board down" } }) })).toContain("(it couldn't be read: board down)")
 })
 
-test("its last three answers, and what Jacob accepted and dropped in two weeks, newest first", () => {
+test("its last three answers, not what others wrote", () => {
   const reply = (id: string, who: string, text: string) => ({ id, who, agent: true, kind: null, text, at: iso(T - 60 * MIN), version: 1 })
   const f = facts(board(), {
     replies: [reply("1", "lead", "one"), reply("2", "lead", "two"), reply("3", "jacob", "thanks"), reply("4", "lead", "three"), reply("5", "lead", "four")],
-    suggestions: [
-      suggestion("50", "cancel 7", { ended: "dropped", endedAt: iso(T - DAY), by: "lead" }),
-      suggestion("51", "assign 5 opus", { ended: "accepted", endedAt: iso(T - 2 * MIN) }),
-      suggestion("52", "cancel 8", { ended: "dropped", endedAt: iso(T - 15 * DAY) }),
-      suggestion("53", "cancel 9", { ended: "withdrawn", endedAt: iso(T - DAY) }),
-      suggestion("54", "move 7 todo claude", { by: "lead" }),
-    ],
   })
   expect(f.answers.map((a) => a.text)).toEqual(["two", "three", "four"])
-  expect(f.ended.lines.map((s) => [s.how, s.line])).toEqual([["accepted", "Line 51"], ["dropped", "Line 50"]])
-  expect(f.mine).toBe(1)
-  expect(leadBrief({ cli: "issue", facts: f })).toContain("You have 1 open, so at most 2 more.")
 })
 
 test("the brief: the focus note and its age first, what Home shows to leave out, its limits, and how to answer", () => {
-  const f = facts(board(), { lead: { id: "1", focus: "The work laptop\nby Monday", focusAt: iso(T - 3 * DAY) }, suggestions: [suggestion("60", "move 7 todo claude")] })
+  const f = facts(board(), { lead: { id: "1", focus: "The work laptop\nby Monday", focusAt: iso(T - 3 * DAY) } })
   const b = leadBrief({ cli: "/x/bin/issue", facts: f })
   expect(b).toContain("**Jacob's focus note**, set 3d ago. Weigh everything against it")
   expect(b).toContain("> The work laptop\n> by Monday")
   expect(b.indexOf("focus note")).toBeLessThan(b.indexOf("**The board now**"))
-  expect(b).toContain("DEV-60 (keeper's): Line 60 · Why 60")
-  expect(b).toContain(`where things stand: ${f.stand}`)
+  expect(b).toContain("**What Home shows him now.** Never repeat it:\n\nNeeds you:\n- DEV-3 Reviewed · your review")
   expect(b).toContain("never count, estimate or make up one")
-  expect(b).toContain("/x/bin/issue suggest move DEV-a todo --and move DEV-b todo")
-  expect(b).toContain("/x/bin/issue suggest needs DEV-b +DEV-a --and move DEV-b todo")
+  expect(b).not.toContain("suggest")
   expect(b).toContain("Don't change the board yourself")
   expect(b).toContain("start no agent and write to none")
   expect(b).toContain(`your whole message is exactly: ${NOTHING}`)
   expect(NOTHING).toBe("Nothing to add.")
 })
 
-test("with no focus note it says so once; with three suggestions open it files none", () => {
-  const b = leadBrief({ cli: "issue", facts: facts(board(), { suggestions: ["61", "62", "63"].map((id) => suggestion(id, "cancel 7", { by: "lead" })) }) })
+test("with no focus note it says so once", () => {
+  const b = leadBrief({ cli: "issue", facts: facts(board()) })
   expect(b).toContain("**Jacob has no focus note.** Go by the projects' current milestones")
   expect(b).toContain("if one does, don't mention it")
-  expect(b).toContain("you have 3 open, the most you may, so file none now")
-  expect(b).not.toContain("issue suggest move")
+})
+
+test("the start of a text: one line, cut at a word", () => {
+  expect(textStart("a\n b\t c", 200)).toBe("a b c")
+  expect(textStart("one two three", 9)).toBe("one two…")
+  expect(textStart("x".repeat(20), 10)).toBe(`${"x".repeat(10)}…`)
+  expect(textStart("", 200)).toBe("")
 })
 
 test("a full board's brief stays near 6,000 tokens", () => {
   const issues = [...board(), ...Array.from({ length: 200 }, (_, k) => issue(String(1000 + k), { title: "Landing against the remote: fetch, rebase onto origin, push, try again", status: "backlog", project: "p" }))]
   const log = Array.from({ length: 60 }, (_, k) => entry(String(k), T - k * MIN, "decision", "a decision and its reason ".repeat(40)))
-  const ended = Array.from({ length: 40 }, (_, k) => suggestion(String(5000 + k), "cancel 7", { ended: "dropped", endedAt: iso(T - k * MIN), why: "a reason ".repeat(60) }))
-  expect(leadBrief({ cli: "/Users/someone/.local/state/board-screen/runner-checkout/bin/issue", facts: facts(issues, { log, suggestions: ended }) }).length).toBeLessThan(40_000)
+  expect(leadBrief({ cli: "/Users/someone/.local/state/board-screen/runner-checkout/bin/issue", facts: facts(issues, { log }) }).length).toBeLessThan(40_000)
 })
 
 // ---- the run, and the commands
@@ -386,30 +368,20 @@ test("with no lead profile the default one runs; a run past its limit is closed 
 
 // ---- from its pane
 
-test("the lead's pane files suggestions in any project, side by side or one behind another, three open at most", async () => {
-  const { store, runner, dir } = setup({ lead: { "lead.block": "block:lead1" } })
-  expect(suggesterOf(store, "block:lead1")).toEqual({ by: "lead" })
-  expect(suggesterOf(store, "block:worker")).toBeNull()
-  let n = 0
-  const suggest = async (parts: [string, string | null, string?][], block = "block:lead1") => {
-    const id = `s${n++}`
-    await runner.handle({ kind: "suggest", block, id, parts: parts.map(([act, issue, value = ""]) => ({ act, issue, value })), why: "Because." } as Extract<Request, { kind: "suggest" }>)
-    return takeAnswer(id, dir)
-  }
-  // As the brief has it: several together, across projects; and one behind another, started when that lands.
-  expect(await suggest([["move", "DEV-2", "todo"], ["move", "DEV-3", "todo"]])).toMatchObject({ ok: true })
-  expect(await suggest([["needs", "DEV-2", "+DEV-1"], ["move", "DEV-2", "todo"]])).toMatchObject({ ok: true })
-  expect(await suggest([["cancel", "DEV-3"]])).toMatchObject({ ok: true })
-  expect(store.suggestions().map((s) => s.by)).toEqual(["lead", "lead", "lead"])
-  expect(await suggest([["assign", "DEV-3", "big"]])).toMatchObject({ ok: false, error: expect.stringContaining("3") })
-  expect(await suggest([["assign", "DEV-3", "big"]], "block:worker")).toMatchObject({ ok: false, error: expect.stringContaining("this pane is neither") })
+test("a pane that only reads is told from its labels: the lead's, a project's keeper's, nobody else's", () => {
+  const { store } = setup({ lead: { "lead.block": "block:lead1" } })
+  const p = store.projects()[0]!
+  store.relabel(p.id, { "keeper.block": "block:keep1" })
+  expect(readerIn(store, "block:lead1")).toEqual({ by: "lead" })
+  expect(readerIn(store, "block:keep1")).toEqual({ by: "keeper", project: p.slug })
+  for (const block of ["block:worker", "", null, undefined]) expect(readerIn(store, block)).toBeNull()
 })
 
 test("from the lead's pane Jacob's writing commands are refused, the focus note and the lead's own run among them; reading ones run", () => {
   const lead = { by: "lead" as const }
-  for (const [cmd, ...args] of [["move", "DEV-1", "todo"], ["new", "x"], ["focus", "theirs"], ["lead"], ["reply", "DEV-1", "x"], ["accept", "DEV-1"]] as [JacobCommand, ...string[]][])
+  for (const [cmd, ...args] of [["move", "DEV-1", "todo"], ["new", "x"], ["focus", "theirs"], ["lead"], ["reply", "DEV-1", "x"]] as [JacobCommand, ...string[]][])
     expect(refusedInPane(cmd, args, lead)).toStartWith(`you're the lead: \`issue ${cmd}\` is Jacob's`)
-  for (const [cmd, ...args] of [["show", "DEV-1"], ["list"], ["next"], ["suggestions"], ["focus"], ["lead", "--brief"], ["milestone", "list"]] as [JacobCommand, ...string[]][]) expect(refusedInPane(cmd, args, lead)).toBeNull()
+  for (const [cmd, ...args] of [["show", "DEV-1"], ["list"], ["next"], ["focus"], ["lead", "--brief"], ["milestone", "list"]] as [JacobCommand, ...string[]][]) expect(refusedInPane(cmd, args, lead)).toBeNull()
 })
 
 test("a focus note that starts with -- is a note to the guards too, not an option: refused from an agent's pane, Jacob's to set (review 1)", async () => {

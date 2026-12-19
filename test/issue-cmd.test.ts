@@ -29,13 +29,8 @@ import { pending } from "../src/requests"
 import { Runner } from "../src/runner"
 import { Watcher } from "../src/watch"
 import {
-  parsePart,
-  suggestionLabels,
-} from "../src/suggestions"
-import {
   DEV,
   FakeStore,
-  type Labels,
   message,
   project,
   task,
@@ -127,19 +122,6 @@ test("list --waiting has the to-dos of Jacob's an issue waits on, as Home's Need
   const json = JSON.parse((await w.run("list", ["--waiting"], { json: true })).out)
   expect(json.issues.at(-1)).toMatchObject({ key: "DEV-41", waiting: "todo", todo: { key: "DEV-40", title: "Ask Sam for the key", for: ["DEV-41"] } })
   expect((await w.run("list", ["--waiting", "--project", "other"])).out).toBe("nothing waits for you")
-})
-
-test("list --waiting has a suggestion to drop a canceled need, as Home's Needs you does (DEV-1095)", async () => {
-  const w = world()
-  w.store.put(
-    task("40", { status: "canceled", project: "screen" }, { text: "The old plan", task: { state: "canceled" } }),
-    task("41", { status: "todo", project: "screen", agent: "claude" }, { text: "Waits for good", task: { needs: ["40"] } }),
-    task("50", suggestionLabels([parsePart("needs 41 -40")], { by: "runner", project: "screen", together: false }) as Labels, { text: "Stop DEV-41 waiting on DEV-40\n\nDEV-40 is canceled." }),
-  )
-  const out = (await w.run("list", ["--waiting"])).out.split("\n")
-  expect(out.find((l) => l.startsWith("DEV-41"))).toContain("← waits on canceled DEV-40: issue accept DEV-50 drops it")
-  const json = JSON.parse((await w.run("list", ["--waiting"], { json: true })).out)
-  expect(json.issues.find((i: { key: string }) => i.key === "DEV-41")).toMatchObject({ waiting: "suggestion", suggestion: { key: "DEV-50", line: "Stop DEV-41 waiting on DEV-40" } })
 })
 
 test("next: Todo with nothing open it waits on and no agent yet, oldest first, saying which aren't assigned", async () => {

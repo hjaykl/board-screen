@@ -293,17 +293,6 @@ export const ASSIGNEE = "assignee" as const
 /** When it is due, a date (2026-12-20). */
 export const DUE = "due" as const
 
-// ---- a suggestion's root (KINDS.suggestion, DEV-147, src/suggestions.ts); BY and PROJECT too
-
-/** How it ended (ENDEDS), none while it is open, and when (ENDED_AT): what a drop's 7 days count from. */
-export const ENDED = "ended" as const
-export const ENDED_AT = "ended.at" as const
-/** Its changes, one a label: `part.1`, `part.2`… (PARTS_MAX at most), each `<act> <issue's ID> <value>`
- *  (`move 14490 todo opus`), or `<act> <title>` for `new` and `todo`. */
-export const PART = "part" as const
-/** `yes`: filed with `issue suggest --together`, all of it or none. */
-export const TOGETHER = "together" as const
-
 // ---- a project's root (Project settings in docs/board.md); PROJECT and BRANCH too
 
 /** How many of its agents may run at once, workers and reviewers together (src/starting.ts). */
@@ -363,7 +352,7 @@ export const FOCUS_AT = "focus.at" as const
  *  for. Its answer carries it as ANSWERS. */
 export const LEAD_ASKED = "lead.asked" as const
 /** The lead's run, as a project's keeper's labels are its (src/runner/short-run.ts): when its last run
- *  started (LEAD_AT), its pane while it writes (LEAD_BLOCK: what `issue suggest` knows it by) and when
+ *  started (LEAD_AT), its pane while it writes (LEAD_BLOCK: what keeps its pane to reading, src/issue-cmd.ts) and when
  *  that was written (LEAD_OPENED), how many runs in a row ended without an answer (LEAD_FAILED), and
  *  when the last run whose answer was posted started (LEAD_POSTED). */
 export const LEAD_AT = "lead.at" as const
@@ -399,8 +388,7 @@ export const ANSWERS = "answers" as const
 /** Who wrote it: an agent's profile, a reviewer's, `runner`, `keeper` (a project's update) or `lead` (its
  *  answer, in its own thread). */
 export const AUTHOR = "author" as const
-/** Who approved: jacob, a reviewer's profile, or none. On a suggestion's root, who made it
- *  (SUGGESTERS). */
+/** Who approved: jacob, a reviewer's profile, or none. */
 export const BY = "by" as const
 /** The issue an agent filed (`issue new`). */
 export const FILED = "filed" as const
@@ -458,13 +446,6 @@ export const CHECKS = [
   "identical",
   "rebase",
 ] as const
-/** ENDED's values (DEV-147): Jacob accepted it (its task completes), dropped it, or the runner withdrew
- *  it because it no longer stands (its task is canceled). */
-export const ENDEDS = [
-  "accepted",
-  "dropped",
-  "withdrawn",
-] as const
 /** ENTRY's values, in the order `log --kind`'s usage error names them (src/log.ts): Jacob's note, meeting
  *  and decision; done, what got done; the day's summary. */
 export const ENTRIES = [
@@ -501,7 +482,7 @@ export const KINDS = {
   repoMissing: "repo-missing",
   review: "review", // a reviewer's verdict
   setupFailed: "setup-failed",
-  suggestion: "suggestion", // a change for Jacob to accept or drop, a task's root (src/suggestions.ts, DEV-147)
+  suggestion: "suggestion", // an old suggestion's root (DEV-147): nothing files one since DEV-18141, and it is never an issue
   todo: "todo", // a to-do for Jacob (src/todos.ts)
   undelivered: "undelivered",
   update: "update", // a project's update, in its thread: the keeper's (author=keeper), or one written by hand
@@ -558,12 +539,6 @@ export const STUCK_KINDS = [
   "gone",
   "stopped",
   "working",
-] as const
-/** BY's values on a suggestion (DEV-147): who made it. */
-export const SUGGESTERS = [
-  "keeper",
-  "lead",
-  "runner",
 ] as const
 /** UNDELIVERED's values: a reviewer's findings, a merge error, Jacob's message; `message-started`, his
  *  message whose agent started work since, not yet seen in its transcript; an approval's note. */

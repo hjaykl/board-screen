@@ -41,10 +41,6 @@
 //   milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date|none] [--after <slug>|first]
 //   milestone set DEV-n <slug>|none       (DEV-13974; a to-do of Jacob's too)
 //   milestone linear <project>            its Linear project's milestones, without their issues (DEV-16779)
-//   suggestions [--project p] [--ended]   the suggestions put to him (DEV-147, src/suggestions.ts), open
-//                              ones with what accepting would leave out, or why it can't be done
-//   accept DEV-n [--yes]       a suggestion: its changes made, as their keys make them (--yes: as move's)
-//   drop DEV-n                 a suggestion: it ends, and its changes aren't suggested again
 // From a keeper's pane, or the lead's, only the reading ones run (refusedInPane, DEV-147).
 // Every one takes --json. This module never exits or prints: src/issue-main.ts does, so tests run
 // it over the fake board (test/issue-cmd.test.ts).
@@ -76,6 +72,7 @@ import {
 } from "./issue-args"
 import {
   andList,
+  hasOpenSubs,
   hisReview,
   inOrder,
   type Issue,
@@ -94,26 +91,14 @@ import {
   subIssues,
 } from "./model"
 import type { Store } from "./store"
-import {
-  dayText,
-  inShowOrder,
-  judge,
-  type Suggestion,
-  type Who,
-  worldOf,
-} from "./suggestions"
+import type { Reader } from "./reading-panes"
 import { threadMarkdown } from "./thread"
-import {
-  needsYouWhat,
-  nextRows,
-} from "./next"
 import { linearNotSetUp } from "./linear-import"
 import {
   sortTodos,
   todoWaiters,
   waitsOnYou,
 } from "./todos"
-import { hasOpenSubs } from "./counted"
 import {
   roomText,
   startOrder,
@@ -131,12 +116,10 @@ import {
 /** Jacob's commands, beside the agents' own (ready, thread, follow-up, runner) and `new`, which is the
  *  agent's when it's run in an agent's worktree or pane (src/issue-main.ts). One a line, in name order. */
 export const JACOB_COMMANDS = [
-  "accept",
   "answer",
   "assign",
   "cancel",
   "cost",
-  "drop",
   "edit",
   "focus",
   "keeper",
@@ -153,14 +136,12 @@ export const JACOB_COMMANDS = [
   "resurrect",
   "send",
   "show",
-  "suggestions",
 ] as const
 export type JacobCommand = (typeof JACOB_COMMANDS)[number]
 export const isJacobCommand = (c: string | undefined): c is JacobCommand => (JACOB_COMMANDS as readonly string[]).includes(c ?? "")
 
 /** Commands that ask Rex which agents run before they act (Eyes, src/actions.ts). */
 export const NEEDS_PANES: readonly JacobCommand[] = [
-  "accept",
   "answer",
   "assign",
   "lead",
@@ -178,7 +159,6 @@ export const READING: readonly JacobCommand[] = [
   "list",
   "next",
   "show",
-  "suggestions",
 ]
 
 /** What `focus` and `lead` were typed with, for the command and for `reads`. One reading of it for both: when
@@ -199,13 +179,12 @@ function reads(cmd: JacobCommand, typed: string[]): boolean {
 }
 
 /** Why one of Jacob's commands is refused from `who`'s pane (a project's keeper, or the lead: see
- *  src/suggestions.ts suggesterPanes), or null: there only reading runs, and a change is a suggestion
- *  for him to accept (DEV-147). It stops a mistake, not an agent set on getting round it: these agents
+ *  src/reading-panes.ts), or null: there only reading runs (DEV-147). It stops a mistake, not an agent set on getting round it: these agents
  *  run as Jacob on his machine, and one could run the board's own tools with his credentials. */
-export function refusedInPane(cmd: JacobCommand, args: string[], who: Who | null): string | null {
+export function refusedInPane(cmd: JacobCommand, args: string[], who: Reader | null): string | null {
   if (!who || reads(cmd, args)) return null
   const you = who.by === "keeper" ? `${who.project}'s keeper` : `the ${who.by}`
-  return `you're ${you}: \`issue ${cmd}\` is Jacob's, and from here only reading runs (${READING.join(", ")}, milestone list). To change something, \`issue suggest\` it, for him to accept or drop`
+  return `you're ${you}: \`issue ${cmd}\` is Jacob's, and from here only reading runs (${READING.join(", ")}, milestone list)`
 }
 
 /** Whether this command lists the agents' panes first: NEEDS_PANES, `list --waiting`, whose questions
@@ -264,9 +243,6 @@ export const USAGE_JACOB = [
   '       issue milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date|none] [--after <slug>|first]',
   "       issue milestone set DEV-n <slug>|none",
   "       issue milestone linear <project>",
-  "       issue suggestions [--project p] [--ended]   (the changes put to you, open unless --ended)",
-  "       issue accept DEV-n [--yes]           (a suggestion: makes its changes; --yes answers what a move to Done asks)",
-  "       issue drop DEV-n                     (a suggestion: it isn't suggested again)",
   "       any of these with --json",
 ].join("\n")
 
@@ -313,20 +289,16 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
       const pool = want.size ? shown0.filter((i) => want.has(i.status)) : shown0
       const rows = needsYou(pool, c.eyes.blocked(), c.eyes.dead?.())
       const inPool = new Set(pool.map((i) => i.id))
-      // A suggestion to drop a canceled need of an issue in Todo or later is a Needs-you row (DEV-1095).
-      const sugs = nextRows(c.store.suggestions(), worldOf(c.store, Object.keys(c.config.profiles))).needsYou.filter((x) => inPool.has(x.issue.id))
       const todos = sortTodos(c.store.todos(), (id) => todoWaiters(c.store, id).filter((i) => waitsOnYou(i) && inPool.has(i.id))).waited
       const unsure = c.noPanes ? `couldn't check for questions in agents' tabs (${c.noPanes})` : null
-      const sugJson = sugs.map((x) => ({ ...issueJson(c.store, x.issue), waiting: "suggestion", since: x.s.createdAt, suggestion: { key: x.s.key, line: x.s.line } }))
       const todoJson = todos.map((w) => ({ ...issueJson(c.store, w.issues[0]!), waiting: "todo", since: w.todo.createdAt, todo: { key: w.todo.key, title: w.todo.title, for: w.issues.map((i) => i.key) } }))
-      const count = rows.length + sugs.length + todos.length
-      if (c.json) return done(`${count} waiting`, { issues: [...rows.map((r) => ({ ...issueJson(c.store, r.issue), waiting: r.kind, since: r.since, ...(r.msg ? { question: r.msg } : {}) })), ...sugJson, ...todoJson], ...(unsure ? { unsure } : {}) })
+      const count = rows.length + todos.length
+      if (c.json) return done(`${count} waiting`, { issues: [...rows.map((r) => ({ ...issueJson(c.store, r.issue), waiting: r.kind, since: r.since, ...(r.msg ? { question: r.msg } : {}) })), ...todoJson], ...(unsure ? { unsure } : {}) })
       const notes = [
         ...rows.map((r) => `← ${WAITING[r.kind]}${r.msg ? `: ${r.msg}` : ""}`),
-        ...sugs.map((x) => `← ${needsYouWhat(x.s, (id) => c.store.keyOf(id))}: issue accept ${x.s.key} drops it`),
         ...todos.map((w) => `← your to-do ${w.todo.key}: ${w.todo.title}${w.issues.length > 1 ? ` (and ${andList(w.issues.slice(1).map((i) => i.key))})` : ""}`),
       ]
-      const list = count ? table(c.store, [...rows.map((r) => r.issue), ...sugs.map((x) => x.issue), ...todos.map((w) => w.issues[0]!)], notes) : "nothing waits for you"
+      const list = count ? table(c.store, [...rows.map((r) => r.issue), ...todos.map((w) => w.issues[0]!)], notes) : "nothing waits for you"
       return done(unsure ? `${list}\n(${unsure})` : list)
     }
     const shown = want.size ? shown0.filter((i) => want.has(i.status)) : o.on.has("all") ? shown0 : shown0.filter((i) => i.status !== "done" && i.status !== "canceled")
@@ -685,7 +657,6 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     return "refused" in r ? no(r.refused) : done(r.text)
   }
   if (cmd === "milestone") return milestone(args, c, done, no)
-  if (cmd === "suggestions" || cmd === "accept" || cmd === "drop") return suggestions(cmd, args, c, done, no)
   if (cmd === "cost") {
     const r = costCommand(args, c.store, c.config, c.json)
     return r.usage ? usage(r.out) : { out: r.out, code: r.code }
@@ -766,43 +737,6 @@ async function milestone(args: string[], c: Ctx, done: (text: string, data?: Rec
   }
 
   return usage(sub ? `milestone takes new, list, edit, set or linear, not ${sub}` : "milestone takes new, list, edit, set or linear")
-}
-
-/** `issue suggestions`, `accept` and `drop` (DEV-147): the suggestions put to Jacob, and his answer to one. */
-async function suggestions(cmd: "suggestions" | "accept" | "drop", args: string[], c: Ctx, done: (text: string, data?: Record<string, unknown>) => Result, no: (why: string, data?: Record<string, unknown>) => Result): Promise<Result> {
-  const profiles = Object.keys(c.config.profiles)
-  if (cmd === "suggestions") {
-    const o = parseOptions(args, ["project"], ["ended"])
-    if (typeof o === "string") return usage(o)
-    if (o.words.length) return usage(`suggestions takes options only, not ${o.words[0]}`)
-    const w = worldOf(c.store, profiles)
-    const shown = inShowOrder(c.store.suggestions().filter((s) => !!s.ended === o.on.has("ended") && (!o.opts.project || s.project === o.opts.project)))
-    const plan = (s: Suggestion) => (s.ended ? null : judge(s, w))
-    const note = (s: Suggestion) => {
-      if (s.ended) return `${s.ended}${s.endedAt ? ` ${dayText(s.endedAt)}` : ""}`
-      const p = plan(s)!
-      return p.may === "none" ? `can't be done: ${p.why}` : p.may === "rest" ? `would leave out: ${p.why!.replace(/^left out: /, "")}` : p.may === "done" ? "made already" : ""
-    }
-    if (c.json) return done(`${shown.length} suggestions`, { suggestions: shown.map((s) => ({ key: s.key, id: s.id, by: s.by, project: s.project, line: s.line, why: s.why, parts: s.parts, together: s.together, ended: s.ended, endedAt: s.endedAt, may: plan(s)?.may ?? null, note: note(s) || null, createdAt: s.createdAt })) })
-    if (!shown.length) return done(o.on.has("ended") ? "no suggestion has ended" : "no suggestions are open")
-    return done(shown.map((s) => [`${s.key}  ${s.by ?? "?"}  ${s.project ?? "-"}  ${s.line}${note(s) ? `  (${note(s)})` : ""}`, ...(s.why ? [`    ${s.why.split("\n")[0]}`] : [])].join("\n")).join("\n"))
-  }
-  const o = parseOptions(args, [], cmd === "accept" ? ["yes"] : [])
-  if (typeof o === "string") return usage(o)
-  if (o.words.length !== 1) return usage(`${cmd} takes one suggestion, like DEV-12 (issue suggestions lists them)`)
-  const s = c.store.suggestion(asKey(o.words[0]!))
-  if (!s) return no(`no suggestion ${o.words[0]} on the board`)
-  if (cmd === "drop") {
-    const r = await c.actions.dropSuggestion(s)
-    return "refused" in r ? no(r.refused) : done(r.text)
-  }
-  if (c.noPanes) return no(`${s.key} isn't accepted: couldn't tell whether agents run (${c.noPanes})`)
-  const byId = new Map(c.store.issues().map((i) => [i.id, i]))
-  const noRepo = (i: Issue) => repoProblem(c.config, c.store.labelOf(i.id, REPO) ?? repoOf(i, byId))
-  const r = await c.actions.acceptSuggestion(s, { profiles, noRepo, yes: o.on.has("yes") })
-  if ("question" in r) return no(`${r.question} (--yes accepts it all the same, dropping what it waits on)`, { question: r.question })
-  if ("refused" in r) return no(r.refused)
-  return r.ended ? done(r.text, { ended: true }) : no(r.text, { ended: false })
 }
 
 /** `focus`: prints Jacob's focus note, or sets it (DEV-135). Only he writes it: refused in a pane that is

@@ -1,7 +1,7 @@
 // The lead's run (DEV-135; src/lead.ts has the rule, the facts and the brief): when Jacob asks
 // (`issue lead`), one short turn of the config's `lead` profile in a tab `lead` in the runner's Rex
-// session, in the config's cwd with no worktree: it reads the board through `issue` and changes nothing
-// but by `issue suggest`. Its answer is posted in its thread as author=lead, keyed by the run. One at a
+// session, in the config's cwd with no worktree: it reads the board through `issue` and changes
+// nothing. Its answer is posted in its thread as author=lead, keyed by the run. One at a
 // time, and counted in no project's `agents`: it is no issue's agent.
 //
 // Starting, following, posting and counting are a short run's (src/runner/short-run.ts), as the keeper's
@@ -213,7 +213,6 @@ const briefOptions = (c: Ctx) => ({
   blocked: blockedNow(c),
   cli: ISSUE_CLI,
   log: c.config.log?.channel ?? null,
-  profiles: Object.keys(c.config.profiles),
   start: startFacts(c),
 })
 

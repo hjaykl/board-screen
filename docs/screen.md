@@ -16,7 +16,7 @@ in the state folder (`src/ui/view-prefs.ts`). With two screens open, the one he 
 
 ## Home
 
-Home is one list: Needs you (the runner's own trouble first), Next ([Next](#next)), your other
+Home is one list: Needs you (the runner's own trouble first), your other
 to-dos, then the projects under it, under the lead's morning brief when there is one today
 ([The lead on Home](#the-lead-on-home)). When it is
 taller than the screen it scrolls with the selected row, and nothing goes missing quietly: `↑ 5 more`
@@ -68,8 +68,7 @@ Only what needs Jacob (`needsYou` in `src/model.ts`, DEV-14988):
 - a pull request that is his: a draft to mark ready (`a`), one made a draft again or closed without
   merging, naming who ([The draft on the screen](review.md#the-draft-on-the-screen));
 - a Done issue's resurrected agent's answer until he has seen it, and a clear-up that was refused;
-- a to-do of his that an open issue waits on;
-- a suggestion to drop what an issue in Todo or later waits on, canceled ([Next](#next), DEV-1095).
+- a to-do of his that an open issue waits on.
 
 And not:
 
@@ -155,69 +154,6 @@ note is posted on the to-do and told to each waiting issue as the first was. The
 answers only if it is still open, so what he opened meanwhile stays open (the same for `t`, which
 keeps what he typed on as the next one's title). A to-do's row takes no issue keys: on it the bottom line offers `x done`, `t to-do`
 and `T all to-dos`.
-
-### Next
-
-Between Needs you and Your to-dos, what Jacob could do to keep things moving (DEV-1095, step 2 of
-[the plan](proposals/lead.md); `src/next.ts`, `src/ui/next.tsx`): the open suggestions
-([Suggestions](agents.md#suggestions)), at most three, the heading saying `Next  3 of 4` when there are
-more. The runner's come first, then the lead's, then the keepers', oldest first in each, so accepting or
-dropping one brings up the next. Reviews and questions aren't here: they are in Needs you.
-
-A suggestion is two lines, as a review's row is: what it does, written from its changes (with the
-issue's title after its key when it changes one issue and there's room), who suggested it and its age,
-in Needs you's columns; then why, dim. One that changes several issues names every one of them, on as
-many more lines as that takes, never "and 2 more".
-
-- **`y`** does it, every change in it, through the method its own key calls, at once; a move to Done
-  asks first what `>` asks. The bottom line then says what was done, in the words that key uses
-  (`DEV-50: DEV-2: claude starts now`; of several started under a full limit, only those there is
-  room for start now), and what was left out and why, on a second line rather than
-  cut; or, with nothing done, why not (the board's refusal included). The suggestion stays when
-  nothing could be done.
-- **`x`** drops it, every change in it, and it isn't suggested again (for good, or 7 days for
-  starting an issue).
-- **`enter`** opens the issue it changes. One of several issues opens into a line a part: the issue,
-  its title, what happens to it (`assign it to claude`), and `left out: …` or `made already` beside
-  one that won't be made; `enter` on a part opens its issue, `enter` on the suggestion or `esc` closes
-  it, and `y` and `x` on a part still mean all of it. A new issue or a to-do has no issue yet, so the
-  bottom line gives its why.
-
-On a suggestion's row `y` and `x` mean only that: elsewhere on Home `y` copies an issue's key and `x`
-finishes a to-do, and the other keys of an issue do nothing there, as on a to-do's row. Its bottom line
-is `j/k move · y do it · x drop · enter open · ? keys`. The selection stays on its row when others come
-and go, and after `y` or `x` the one that comes into its place has it.
-
-**The one exception** is a suggestion to drop what an issue in Todo or later waits on, canceled: it is
-stuck until he acts, so it is a Needs-you row (`● DEV-2 Write the README  waits on canceled DEV-9 · y
-drop it`), counted in the header, with the same `y` and `x`; `enter` opens the issue, whose other keys
-work there. `issue list --waiting` lists it too.
-
-**Next is never blank: it says where things stand** (`src/stand.ts`), as one dim line, from the issues,
-what waits on what and the start facts, with no agent's turn and nothing filed. The first that is true:
-
-1. Something in Todo waits on work in flight (In Progress, In Review, or in Todo with an agent and
-   nothing it waits on but work in flight): `Wait for DEV-7 to land, then DEV-2 and DEV-8 start`; with
-   nobody on DEV-2, or its start failed, `…, then start DEV-2`; with room then for only one, `…, then
-   DEV-2 starts, and DEV-8 once there is room`. The wait that lets the most start comes first, then the
-   runner's start order; one that waits on two names both. A wait on Backlog or a canceled issue
-   doesn't help, so it isn't said.
-2. What it waits on is his move, in Needs you above (an issue there, its suggestion to drop a canceled
-   need included, or a to-do of his): `DEV-4 waits on you above; once it lands, DEV-2 starts` (a to-do:
-   `once it is done`). Parked work (DEV-17906) is his move too but has no Needs-you row, so the line says
-   it: `DEV-20 is parked: O opens its pull request; once it lands, DEV-30 starts`. It's never work in
-   flight to wait for.
-3. Something is ready but there's no room: `Wait for room (3 of 3 agents at work), then DEV-2 starts`,
-   the next in the runner's order.
-4. Nothing is running and nothing is ready, with a backlog: `Nothing is running: room for 3, 60 in
-   Backlog · L asks the lead` ([The lead's view](#the-leads-view); the lead's brief has the line without
-   it).
-5. Anything else: `No suggested actions right now`, with `· 3 agents at work` when some are.
-
-Under one or two suggestions a line about waiting (1 to 3) shows too; under three there's no room for
-it. An issue the line says starts has an agent assigned, nothing else in its way and room once the wait
-is over. A parent in Todo with open sub-issues and nobody on it isn't work to start (its sub-issues are,
-DEV-16591), as `issue next` leaves it out.
 
 ## Cards
 

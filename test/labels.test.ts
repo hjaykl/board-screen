@@ -54,7 +54,7 @@ const sections = source
 const PLACED: Record<string, string> = { STAGES: "REVIEWS" }
 
 test("the constants of each section are in name order, each under its comment", () => {
-  expect(sections.map((s) => s.title.split(/[;:(]/)[0]!.trim())).toEqual(["an issue's labels", "a to-do's root", "a suggestion's root", "a project's root", "the lead's root", "a reply's labels", "the daily log", "values, where a label has few", "groups that come and go together"])
+  expect(sections.map((s) => s.title.split(/[;:(]/)[0]!.trim())).toEqual(["an issue's labels", "a to-do's root", "a project's root", "the lead's root", "a reply's labels", "the daily log", "values, where a label has few", "groups that come and go together"])
   expect(sections.flatMap((s) => s.blocks).flat().length).toBe(Object.values(labels).filter((v) => typeof v === "string" || typeof v === "object").length)
   expect(sections.flatMap((s) => misplaced(s.blocks.map(([first]) => PLACED[first!] ?? first!), s.title))).toEqual([])
   expect(sections.flatMap((s) => s.blocks.flatMap((b) => misplaced(b, `${s.title}, under the comment it shares with ${b[0]} (or give it its own)`)))).toEqual([])

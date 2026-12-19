@@ -49,6 +49,15 @@ Agents may run these test commands without being asked; your deny and ask rules 
 ([docs/config.md](docs/config.md#the-hook-any-repos-tests)). Agents already running get it when they
 are next started or resurrected.
 
+**Suggestions and Next are gone.** Home is Needs you, your to-dos and the projects: the Next block, with
+its suggestions and its line about where things stand, is out, and so are `y` and `x` on a suggestion (`y`
+copies an issue's key, `x` finishes a to-do, as before) and `issue suggest`, `accept`, `drop` and
+`suggestions`. The runner no longer suggests assigning ready issues, dropping a canceled need or closing a
+finished parent. An issue that waits on a canceled one is no longer a row in Needs you. The keeper's
+morning run writes its update only, without reading the backlog for duplicates, and the lead only answers:
+told to start something, it names the command. Suggestions already on the board stay there, ignored
+([the plan](docs/proposals/v2.md)).
+
 **Updating:** nothing; add `"pr.open": "manual"` to a repo's `settings`, or `pr.open=manual` to a
 project's root, to use it.
 

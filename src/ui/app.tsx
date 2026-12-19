@@ -1,6 +1,6 @@
-// The screen: Home (needs you + projects) → a project's board → an issue's thread, and the lead's view (L), with the
+// The screen: Home (needs you + projects) → a project's board → an issue's thread, with the
 // stacked split as the other layout. One App holds where Jacob is (src/ui/view.ts), what each key
-// does (which key, where, is src/ui/keys.ts) and how the views are laid out; the views themselves are home.tsx, board.tsx, thread.tsx, lead.tsx and
+// does (which key, where, is src/ui/keys.ts) and how the views are laid out; the views themselves are home.tsx, board.tsx, thread.tsx and
 // help.tsx, and the overlays are in overlays/. The board and the agents come from the Store and the Watcher, which tell it when
 // they change; what Jacob does goes through Actions (src/actions.ts).
 
@@ -143,7 +143,6 @@ import {
   runnerMark,
 } from "./home"
 import { Help } from "./help"
-import { LeadView } from "./lead"
 import { FilterRow } from "./overlays/filter"
 import {
   overlayActions,
@@ -171,7 +170,6 @@ import {
 import { useFilter } from "./use-filter"
 import { useHomeSelection } from "./use-home"
 import { useSpend } from "./use-spend"
-import { useLead } from "./use-lead"
 import { useLinearImport } from "./use-linear"
 import { useLog } from "./use-log"
 import { useMilestonePick } from "./use-milestone"
@@ -203,7 +201,7 @@ const THREAD_ROWS = 8
 const SPLIT_ROWS = BOARD_ROWS + 1 + THREAD_ROWS
 
 /** `clipboard` puts copied text on the clipboard, `openUrl` opens a link (tests pass their own); true
- *  if it took it. `editor` gives back text written in $EDITOR (ctrl+g, the lead's e), from what it starts
+ *  if it took it. `editor` gives back text written in $EDITOR (ctrl+g), from what it starts
  *  with; tests pass their own. `linear` reads Linear for I (DEV-13114); without it, I says Linear can't be read.
  *  `github` and `origin` read the PRs tab's pull requests (DEV-12729): gh, and the GitHub repo of a
  *  folder's origin (tests pass fakes). `views` keeps which board views show sub-issues flat (DEV-17928)
@@ -291,14 +289,11 @@ export function App({
     return f && subs.flat ? { ...f, summary: familySummary(i, kids), you: youIds.has(i.id), working: false } : f
   }
 
-  // What Jacob sent, for ↑ in every message field: a thread's and the lead's view's share it, as a shell's.
+  // What Jacob sent, for ↑ in every message field: every thread's shares it, as a shell's.
   const sent = useMemo(() => history ?? new History(), [history])
-  // The lead's view (DEV-16997): its thread, its run, u, e and its field (DEV-149).
-  const onLead = view.kind === "lead"
-  const lead = useLead({ actions, edit: (text) => inEditor(text), history: sent, issues, open: onLead, profiles: Object.keys(config.profiles), setNote, store, watcher })
 
   // A spinner only while something works.
-  const spinning = working.size + (lead.run.state === "working" ? 1 : 0)
+  const spinning = working.size
   useEffect(() => {
     if (!spinning) return
     const h = setInterval(() => setFrame((f) => f + 1), 120)
@@ -419,19 +414,6 @@ export function App({
   const harness = threadIssue?.agent ? (config.profiles[threadIssue.agent]?.agent ?? threadIssue.agent) : null
   const focus = useThreadFocus({ issue: threadIssue, store, kids, setNote })
   const { relations, relLines, relAt, relStop, messages, msgFocus, scroll } = focus
-  // What scrolls, and whose messages { } y gx go through: the lead's view's, else the thread's.
-  const scrolled = onLead ? lead.scroll : scroll
-  const shown = onLead ? lead : focus
-  // What the thread's field held when L opened the lead's view, which replaces the thread: back in it
-  // when that thread is on screen again (DEV-16997, review 1).
-  const held = useRef<{ id: string; text: string } | null>(null)
-  useEffect(() => {
-    const h = held.current
-    if (!h || onLead) return
-    held.current = null
-    // At its end, as emptyField leaves it, so what he types next goes after it (review 3).
-    if (threadIssue?.id === h.id && field.current && !field.current.plainText) (field.current.setText(h.text), field.current.gotoBufferEnd())
-  }, [view])
   // A Done issue's answer on screen, its thread open (in the split, focused: passing over a card isn't
   // reading it) and read from the board: seen (DEV-10120). One that comes while the thread is already
   // open is seen at the next key, so a screen left open with nobody at it doesn't take it for read.
@@ -480,7 +462,6 @@ export function App({
   const go = (v: View) => setStack((s) => [...s, v])
   const back = () => {
     if (mode !== "normal") return setMode("normal")
-    // Only while the split is on screen: over it, the lead's view goes back to it as he left it (DEV-16997).
     if (split && focusThread && view.kind === "board") return setFocusThread(false)
     if (stack.length > 1) setStack((s) => s.slice(0, -1))
   }
@@ -521,7 +502,7 @@ export function App({
   // Letting go of a drag copies it; the selection stays highlighted until the next click or esc.
   const sourceOf = useRef<(id: string) => string | null>(() => null)
   sourceOf.current = (id) => {
-    if (id.startsWith(MSG)) return (messages.find((m) => MSG + m.id === id) ?? lead.messages.find((m) => MSG + m.id === id))?.text ?? null
+    if (id.startsWith(MSG)) return messages.find((m) => MSG + m.id === id)?.text ?? null
     if (id.startsWith(HEAD)) return ((i) => (i ? `${i.key}  ${i.title}` : null))(byId.get(id.slice(HEAD.length)))
     if (id.startsWith(TITLE)) return byId.get(id.slice(TITLE.length))?.title ?? null
     return null
@@ -662,16 +643,9 @@ export function App({
     setStoppedAsk({ id: i.id, text: stoppedQuestion(i.key, i.agent ?? "agent", c), resurrect: c.resurrect })
     setMode("stopped")
   }
-  // What arrived leaves the field, and the draft held for it while the lead's view is over its thread,
-  // so it doesn't come back to be sent twice (DEV-10164; DEV-16997, review 2). What was typed after stays.
-  const arrived = (i: Issue, raw: string) => {
-    emptyField(field.current, raw)
-    const h = held.current
-    if (h?.id === i.id && h.text.startsWith(raw)) held.current = h.text.length > raw.length ? { id: h.id, text: h.text.slice(raw.length) } : null
-  }
   const taken = (i: Issue, raw: string) => {
     msg.history.add(raw)
-    arrived(i, raw)
+    emptyField(field.current, raw)
     setChanges(false)
   }
   // A command isn't a message, so once taken it leaves typing: the keys are the issue's again, as the
@@ -689,7 +663,6 @@ export function App({
       setNote({ text: `sent ${text.split(" ")[0]} to ${i.agent}` })
     })
   const sendField = () => {
-    if (onLead) return void lead.send()
     const raw = field.current?.plainText ?? ""
     const text = raw.trim()
     if (!text || !threadIssue || busy.current) return
@@ -732,7 +705,7 @@ export function App({
       const kept = field.current?.plainText.startsWith(raw)
       return setNote({ text: `not sent to ${i.key}: ${r.refused}${kept ? "" : " · ↑ in the field brings it back"}`, bad: true })
     }
-    arrived(i, raw)
+    emptyField(field.current, raw)
     setNote(null)
     if (asked) {
       field.current?.blur()
@@ -788,7 +761,7 @@ export function App({
 
   // / searches the board on screen; from Home the whole board, from a thread the board it came from.
   const startSearch = () => {
-    if (view.kind === "home" || view.kind === "lead") go({ kind: "board", project: null, tab: "board" })
+    if (view.kind === "home") go({ kind: "board", project: null, tab: "board" })
     else if (view.kind === "thread") {
       const at = stack.findLastIndex((v) => v.kind === "board")
       setStack((s) => (at >= 0 ? s.slice(0, at + 1) : [...s, { kind: "board", project: null, tab: "board" }]))
@@ -810,7 +783,6 @@ export function App({
     : [
         "anywhere",
         ...(view.kind === "home" ? (["home"] as const) : []),
-        ...(onLead ? (["lead"] as const) : []),
         ...(view.kind === "board" ? (["boardview"] as const) : []),
         ...(onThread ? (["thread"] as const) : view.kind === "board" ? (["board"] as const) : []),
         ...(target ? (["issue"] as const) : []),
@@ -855,12 +827,11 @@ export function App({
   const linkAt = useRef<{ id: string; at: number } | null>(null)
   const openLink = () => {
     // With no message focused, its pull request's, wherever its event is (DEV-12700: gx open PR).
-    const { messages, msgFocus } = shown
-    const pr = msgFocus === null && !onLead && threadIssue?.pr ? prUrl(store.replies(threadIssue.id) ?? [], threadIssue.pr.number) : null
+    const pr = msgFocus === null && threadIssue?.pr ? prUrl(store.replies(threadIssue.id) ?? [], threadIssue.pr.number) : null
     if (pr) return setNote((openUrl ?? openInBrowser)(pr) ? { text: `opened ${pr}` } : { text: `couldn't open ${pr}`, bad: true })
     const m = msgFocus !== null ? messages[msgFocus] : messages.findLast((x) => linksIn(x.text).length)
     const links = m ? linksIn(m.text) : []
-    if (!m || !links.length) return setNote({ text: msgFocus !== null ? `this ${onLead ? "answer" : "message"} has no link · { } focuses another` : onLead ? "no answer here has a link" : "no message here has a link" })
+    if (!m || !links.length) return setNote({ text: msgFocus !== null ? "this message has no link · { } focuses another" : "no message here has a link" })
     const at = linkAt.current?.id === m.id ? (linkAt.current.at + 1) % links.length : 0
     linkAt.current = { id: m.id, at }
     const url = links[at]!
@@ -895,15 +866,6 @@ export function App({
     // anywhere
     allIssues: () => setStack((s) => [...s.filter((v) => v.kind === "home"), { kind: "board", project: null, tab: "board" }]),
     home: () => setStack([{ kind: "home" }]),
-    // L: the lead's view, over wherever he is, so esc goes back there (DEV-16997).
-    // A thread's draft is held while the lead's view is over it, and put back after (review 1).
-    lead: () => {
-      if (onLead) return
-      const text = field.current?.plainText ?? ""
-      held.current = threadIssue && text ? { id: threadIssue.id, text } : null
-      lead.dropMessage() // a fresh look: y copies the newest answer
-      go({ kind: "lead" })
-    },
     search: startSearch,
     help: () => setMode("help"),
     // esc lets go of the innermost thing first: a selection, a relation line, the search, a message.
@@ -912,7 +874,6 @@ export function App({
       if (relAt !== null) return focus.dropRelation()
       if (view.kind === "board" && filter.query) return setQuery("")
       if (msgFocus !== null && onThread) return focus.dropMessage()
-      if (onLead && lead.msgFocus !== null) return lead.dropMessage()
       back()
     },
     q: () => (stack.length > 1 ? back() : quit()),
@@ -1009,25 +970,21 @@ export function App({
       setChanges(true)
       setMode("insert")
     },
-    scrollDown: () => scrolled.current?.scrollBy(1),
-    scrollUp: () => scrolled.current?.scrollBy(-1),
-    pageDown: () => scrolled.current?.scrollBy(0.5, "viewport"),
-    pageUp: () => scrolled.current?.scrollBy(-0.5, "viewport"),
-    threadTop: () => scrolled.current?.scrollTo(0),
-    threadBottom: () => scrolled.current?.scrollTo(scrolled.current.scrollHeight),
+    scrollDown: () => scroll.current?.scrollBy(1),
+    scrollUp: () => scroll.current?.scrollBy(-1),
+    pageDown: () => scroll.current?.scrollBy(0.5, "viewport"),
+    pageUp: () => scroll.current?.scrollBy(-0.5, "viewport"),
+    threadTop: () => scroll.current?.scrollTo(0),
+    threadBottom: () => scroll.current?.scrollTo(scroll.current.scrollHeight),
     openLink,
     prevIssue: () => step(-1),
     nextIssue: () => step(1),
-    prevMessage: () => shown.stepMessage(-1),
-    nextMessage: () => shown.stepMessage(1),
+    prevMessage: () => focus.stepMessage(-1),
+    nextMessage: () => focus.stepMessage(1),
     copyMessage: () => {
-      const m = shown.messages[shown.msgFocus ?? shown.messages.length - 1]
+      const m = messages[msgFocus ?? messages.length - 1]
       if (m) copy(m.text)
-      else if (onLead) setNote({ text: "nothing here yet · u asks the lead what's next, i writes to it" })
     },
-    // the lead's view
-    askLead: lead.ask,
-    editFocus: () => void lead.editFocus(),
     relation: focus.nextRelation,
     relationsOpen: () => focus.foldRelations("o"),
     relationsClose: () => focus.foldRelations("c"),
@@ -1061,10 +1018,9 @@ export function App({
     diff: () => void (!noRepo(target!, "show a diff") && actions.openDiff(target!, cwdFor(target!))),
     agentTab: () => void actions.goTo(target!),
     // writing
-    editor: () => void editField(onLead ? lead.field : field),
+    editor: () => void editField(),
     stopTyping: () => {
       field.current?.blur()
-      lead.field.current?.blur()
       setChanges(false)
       setMode("normal")
     },
@@ -1102,7 +1058,7 @@ export function App({
       // The next key clears what was wrong with a command (`✕ move to what?`), and the line has its
       // hints back. Only that: a message the board refused may say so while he types the next one.
       if (note?.typing) setNote(null)
-      if ((onLead ? lead.msg : msg).onKey(key)) return
+      if (msg.onKey(key)) return
     }
     // In a mode its map has the keys, and the rest go to its field (if it has one).
     if (mode !== "normal") {
@@ -1116,8 +1072,7 @@ export function App({
   })
 
   useEffect(() => {
-    if (mode === "insert" && onLead) (lead.field.current?.focus(), lead.msg.sync())
-    else if (mode === "insert") (field.current?.focus(), msg.sync())
+    if (mode === "insert") (field.current?.focus(), msg.sync())
     overlay?.focus?.(given)
   }, [mode])
 
@@ -1196,7 +1151,7 @@ export function App({
       ) : mode === "stopped" && stoppedAsk ? (
         <text fg={t.you} selectable={false}>{fit(`? ${stoppedAsk.text}`, width - 2)}</text>
       ) : (
-        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{noteText ? wrap(noteText, width - 2, footerH) : fit((mode === "insert" && !changes && !onLead && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(hintsFor), width - 2)}</text>
+        <text fg={status ? (status.bad ? t.bad : t.text) : t.dim} selectable={false}>{noteText ? wrap(noteText, width - 2, footerH) : fit((mode === "insert" && !changes && threadIssue && watcher.afterDone(threadIssue)?.hint) || hints(hintsFor), width - 2)}</text>
       )}
     </box>
   )
@@ -1277,7 +1232,6 @@ export function App({
         facts={facts}
         frame={frame}
         height={Math.max(0, bodyH - homeOverlayH)}
-        lead={lead.morning}
         needs={needs}
         reason={reason}
         row={home.row}
@@ -1287,27 +1241,6 @@ export function App({
         todos={shownTodos}
         waited={waited}
         width={width}
-      />
-    )
-  else if (view.kind === "lead")
-    body = (
-      <LeadView
-        field={lead.field}
-        frame={frame}
-        height={bodyH}
-        lead={lead.lead}
-        length={lead.msg.length}
-        live={lead.live}
-        msgAt={lead.msgFocus}
-        onField={lead.msg.sync}
-        onSend={sendField}
-        popup={lead.msg.popup}
-        replies={lead.replies}
-        run={lead.run}
-        scroll={lead.scroll}
-        typing={mode === "insert"}
-        width={width}
-        written={lead.written}
       />
     )
   else if (view.kind === "thread" && threadIssue)
@@ -1400,7 +1333,6 @@ export function App({
  *  the part that's cut. A thread's title is cut to `room`, with an ellipsis. */
 function crumbs(view: View, projects: Project[], byId: Map<string, Issue>, width = 120, room = width): string {
   if (view.kind === "home") return "Home"
-  if (view.kind === "lead") return "Lead"
   if (view.kind === "board" && view.project) {
     const name = fit(projects.find((p) => p.slug === view.project)?.name ?? view.project, Math.max(12, width - 40))
     return width < 100 ? name : `Projects › ${name}`

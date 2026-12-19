@@ -66,9 +66,8 @@ function prState(issue: Issue): { s: string; c: string | undefined } {
   return { s: pr.state === "ready" ? `◇ ${which} is the team's: they review and merge it on GitHub` : `◇ ${which}`, c: t.dim }
 }
 
-/** An agent's steps in its current turn, live under the thread (and under the lead's answers,
- *  DEV-16997); never kept. */
-export function Steps(p: { live: Live; frame: number; width: number; what: string }) {
+/** An agent's steps in its current turn, live under the thread; never kept. */
+function Steps(p: { live: Live; frame: number; width: number; what: string }) {
   return (
     <box flexDirection="column" paddingLeft={2} paddingBottom={1}>
       {p.live.steps.length === 0 ? <text fg={t.dim}>Thinking…</text> : null}

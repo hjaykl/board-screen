@@ -116,7 +116,7 @@ main checkout after a landing fast-forwards it (DEV-14321).
 The board from a shell.
 An agent's own commands about its issue ([agents.md](agents.md#the-issue-command)) queue a request and wait for the answer; neither they nor `runner start|restart` hold a board secret.
 Jacob's ([agents.md](agents.md#jacobs-commands-on-any-issue), `src/issue-cmd.ts`, DEV-334) read and write the board with the screen's credentials, through the screen's `Actions`, so each is the same change as its key.
-From a keeper's pane, or the lead's, only those that read run (`reading-panes.ts`, pure, DEV-147).
+From a keeper's pane only those that read run (`reading-panes.ts`, pure, DEV-147).
 
 ### Keeper
 
@@ -128,9 +128,9 @@ From a keeper's pane, or the lead's, only those that read run (`reading-panes.ts
 - `src/short-run.ts`
 
 The project keeper ([agents.md](agents.md#the-project-keeper)): when a project's update is due, the facts and brief it's given (pure);
-its morning run: when the morning is due on the runner's own clock (`morning.ts`, which the lead's morning brief uses too, DEV-145) and whether a project runs or is skipped (`keeper-morning.ts`), both pure;
+its morning run: when the morning is due on the runner's own clock (`morning.ts`) and whether a project runs or is skipped (`keeper-morning.ts`), both pure;
 starting it, following its turn, posting its update in the project's thread.
-Those last three are a short run's (`short-run.ts`, DEV-16994), which the lead shares: a turn in a tab of its own, labels on a thread's root, its last reply posted once, its tab closed, its failures counted.
+Those last three are a short run's (`short-run.ts`, DEV-16994): a turn in a tab of its own, labels on a thread's root, its last reply posted once, its tab closed, its failures counted.
 The keeper gives it what is its own: the root and the `keeper.*` labels, the brief, the folder and session, how the update is posted, and its words.
 
 ### Landing
@@ -157,25 +157,6 @@ With pull requests on, approval opens a draft pull request instead (`src/runner/
 A landing on main labels `landed` and `landed.sha`, and `landed.pushed` when it pushed; `src/runner/pushed.ts` labels it later, once origin's main has that commit (pushed by hand, or by a later landing), so the Done card's `● main (not pushed)` goes (DEV-17906).
 In a team's repo (pull requests on, or `private` in the config), `leak.ts` is the leak check before anything is pushed, to its pull request or `push=true`'s push of main: nothing that names the board (pure).
 `src/evidence.ts` keeps the passes of the project's tests the board saw, by the code's fingerprint: a landing on code that passed doesn't run them again, and `src/runner/evidence.ts` labels the issue and tells its reviewer (DEV-14206, [review.md](review.md#test-results-as-evidence)).
-
-### Lead
-
-- `src/lead-asked.ts`
-- `src/lead-morning.ts`
-- `src/lead-read.ts`
-- `src/lead-run.ts`
-- `src/lead-thread.ts`
-- `src/lead.ts`
-- `src/runner/lead.ts`
-
-The lead ([agents.md](agents.md#the-lead), DEV-135): what's next across the projects, when Jacob asks or writes to it, and each morning.
-`lead-thread.ts` is its one thread and the focus note its first message holds (pure; the Store makes it when first needed, `leadThread`);
-`lead.ts` is the facts counted from the board and the brief (pure);
-`lead-read.ts` reads the board for them, for the runner's run and for `issue lead --brief`, which prints the brief and runs nothing;
-`runner/lead.ts` starts and follows the run, a short run as the keeper's is, and starts the morning brief;
-`lead-asked.ts` is what Jacob wrote to it that has no answer yet, and when a run is due for it (pure, DEV-149);
-`lead-morning.ts` is when the morning brief runs, after the keepers, whether nothing changed since the last answer, and its line on Home (pure, DEV-145);
-`lead-run.ts` is what the lead's view says of the run and the note: at it, failed, a note over a week old, and under what he wrote, the run coming or ended without an answer (pure; the view is `src/ui/lead.tsx`, DEV-16997).
 
 ### Linear
 
@@ -268,7 +249,7 @@ each concern is a module of `src/runner/`, functions of the context they share (
 The App holds where Jacob is and what each key does;
 which key does what, where, is the table in `keys.ts`, which Help, the hints and [keys.md](keys.md) come from;
 an overlay (what opens above the bottom line to pick or type something) is one object in its own file in `overlays/`, with its keys, hints, lines, focus and drawing, its state in a hook of its own (`use-*.ts`), and `overlays/list.ts` is the list the App and the table go through;
-`home.tsx`, `board.tsx`, `thread.tsx`, `lead.tsx` and `help.tsx` draw the views; the lead's view's state, `u` and `e` are `use-lead.ts`'s, and it draws its answers with the thread's `Message`.
+`home.tsx`, `board.tsx`, `thread.tsx` and `help.tsx` draw the views.
 The Watcher (`watch.ts`) observes: it lists agent panes once a second for their live state and steps, shows the runner's health, and notices a new version.
 `Actions` (`actions.ts`) turns Jacob's actions into board writes and requests.
 `milestone-writes.ts` is what writing a milestone takes (its reply's text, renumbering), shared by `Actions` and the milestones made from Linear's (DEV-16779).
@@ -416,7 +397,6 @@ step is a function of `src/runner/<module>`, named here):
 1. `startWaiting` (`reviews.ts`): start the reviews that waited for room in their project and have it now (DEV-13287); then `autostart` (`starts.ts`): start the agents that may start, in the room left. The limit counts workers and reviewers together.
 1. `reviews` (`reviews.ts`): read finished reviewers' verdicts and move their issues on.
 1. `keepers` (`keeper.ts`): post the update of a project keeper that has finished; start each project's morning run at the first look after the config's `morning`, or mark it skipped (`keeper-morning.ts`, DEV-14017); and start one where issues landed since the last update (a burst gone quiet, an hour since its last run).
-1. `followLead` (`lead.ts`): post the lead's answer once its turn has ended, and close its tab (DEV-135); then `leadsMorning`: begin the morning (`morning.at`) at its first look, and once the keepers are done or 20 minutes have passed, start the lead's morning brief or mark it skipped (`lead-morning.ts`, DEV-145); then `answerLead`: start a run for what Jacob wrote in its thread that has no answer, when none is at it (`lead-asked.ts`, DEV-149).
 1. `catchUp` (`resurrect.ts`): send a resurrected agent what Jacob wrote while it came back.
 1. the queue: each request in order (`Runner.handle`), deleted once handled; left alone while the board can't be reached.
 1. `clearLeftover` (`clear-up.ts`): clear up after one Done issue that still holds a tab or whose clear-up was refused, if it may go (`leftover.ts`).
@@ -458,7 +438,6 @@ From the screen, and Jacob's `issue` commands:
 - `clearUp` (Done)
 - `command`: a `/command` for the agent
 - `keeper` (`u`): a project's update now
-- `lead` (`issue lead`): what's next, from the lead
 - `prReady` (`a` on a draft pull request): `gh pr ready`
 - `resurrect`
 - `review` (`R`)

@@ -4,7 +4,8 @@ Status: **agreed** (2026-12-16, [Jacob's answers](#jacobs-answers)), not built. 
 decided here for him to overrule ([Decided](#decided)). The build is the sub-issues of DEV-16591
 ([The steps](#the-steps)), after v1's tag.
 Built since, and then suggestions, Next, the counted rules and the keeper's look at the backlog were taken
-out again (DEV-18141, [v2.md](v2.md)): what is below about them is history.
+out again (DEV-18141, [v2.md](v2.md)), and the lead after them (DEV-18143): what is below about them is
+history. Of this, only the keeper runs.
 
 **In one paragraph.** A suggestion becomes one thing on the board, whoever makes it: a small task, like
 a to-do, that names one change, or a few that belong together, and why. Home shows at most three under

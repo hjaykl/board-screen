@@ -1,7 +1,7 @@
 // Jacob's actions (DEV-10480, out of src/watch.ts): assign, move, what an issue waits on, a new
 // issue, edit, cancel, approve, message, ask for changes, ask for a review, resurrect, a /command, go
-// to an agent's tab, open the diff, ask the keeper for a project's update, ask the lead
-// what's next or write to it, set the focus note, import from Linear. Each writes his own change to the board and, for anything that
+// to an agent's tab, open the diff, ask the keeper for a project's update,
+// import from Linear. Each writes his own change to the board and, for anything that
 // touches an agent, queues a request the runner does (src/requests.ts). The screen's keys call them,
 // and so does `issue` (src/issue-cmd.ts, DEV-334), so a change made from a shell is the same change
 // as the key's: a move to Done completes the task and clears up, as `>` does. What they need to know
@@ -18,10 +18,7 @@ import {
   mySession,
 } from "./agents"
 import { verdictMark } from "./events"
-import {
-  forAgent,
-  tooLong,
-} from "./field"
+import { forAgent } from "./field"
 import type { LinearConfig } from "./config"
 import type { Cap } from "./starting"
 import { answered } from "./leftover"
@@ -66,7 +63,6 @@ import {
 } from "./model"
 import { cantOpen } from "./parked"
 import { enqueue } from "./requests"
-import { badFocus } from "./lead-thread"
 import {
   belongs,
   boardMilestone,
@@ -104,7 +100,6 @@ import {
   APPROVED_LABELS,
   BRANCH,
   BY,
-  FOCUS_AT,
   FOLLOWED,
   FOLLOWS,
   KEEPER_AT,
@@ -113,9 +108,6 @@ import {
   KIND,
   KINDS,
   type Label,
-  LEAD_AT,
-  LEAD_BLOCK,
-  LEAD_OPENED,
   LINEAR,
   LINEAR_ASK_LABELS,
   LINEAR_AT,
@@ -1185,63 +1177,6 @@ export class Actions {
     if (runWrites(this.store.labelOf(project.id, KEEPER_BLOCK), this.store.labelOf(project.id, KEEPER_OPENED) ?? this.store.labelOf(project.id, KEEPER_AT), this.watcher.listed)) return { refused: `the keeper is already writing ${project.name}'s update` }
     enqueue({ kind: "keeper", issue: project.id, project: slug })
     return { text: `asked the keeper for ${project.name}'s update: it's posted in the project's thread` }
-  }
-
-  /** Asks the lead what's next (`issue lead`, DEV-135): queued, the runner starts it. Refused while one
-   *  is at it already. */
-  lead(): Outcome {
-    const lead = this.store.lead()
-    const label = (k: Label) => (lead ? this.store.labelOf(lead.id, k) : null)
-    if (runWrites(label(LEAD_BLOCK), label(LEAD_OPENED) ?? label(LEAD_AT), this.watcher.listed)) return { refused: "the lead is already at it: its answer is posted in its thread" }
-    enqueue({ kind: "lead" })
-    return { text: "asked the lead what's next: its answer is posted in its thread" }
-  }
-
-  /** Jacob writes to the lead (`i` in its view, `issue lead "…"`, DEV-149): his message is posted in its
-   *  thread, made when there is none, and the runner's look starts a run that answers it there, or one
-   *  after the run at it now (src/lead-asked.ts). Nothing is queued: what has no answer is told from the
-   *  thread, so a runner that is down or restarts still answers it. Refused when empty, too long, or not
-   *  taken by the board, when nothing was posted. */
-  async writeLead(text: string): Promise<Outcome> {
-    const said = text.trim()
-    if (!said) return { refused: "a message to the lead needs some words" }
-    const long = tooLong(said)
-    if (long) return { refused: long }
-    const lead = this.store.lead()
-    const label = (k: Label) => (lead ? this.store.labelOf(lead.id, k) : null)
-    const busy = runWrites(label(LEAD_BLOCK), label(LEAD_OPENED) ?? label(LEAD_AT), this.watcher.listed)
-    try {
-      const { id } = lead ?? (await this.store.leadThread())
-      await this.store.reply(id, said)
-    } catch (err) {
-      return { refused: `not posted: ${whyOf(err)}` }
-    }
-    return { text: busy ? "posted: the lead answers it once it has finished what it's on" : "posted: the lead answers it in its thread" }
-  }
-
-  /** Jacob opened the lead's view with its morning brief on Home (DEV-145): it goes from Home, here and in
-   *  any other screen, since seen.at is on the lead's root. */
-  async seenLead() {
-    const lead = this.store.lead()
-    if (lead) await this.store.label(lead.id, { [SEEN]: new Date().toISOString() }).catch((err) => this.watcher.say(`couldn't mark the lead's morning brief read: ${whyOf(err)}`))
-  }
-
-  /** Sets Jacob's focus note (`issue focus "…"`, DEV-135): the first message of the lead's thread, made
-   *  when there is none, then when he set it. Refused when it is empty or over FOCUS_MAX. */
-  async setFocus(note: string): Promise<Outcome> {
-    const bad = badFocus(note)
-    if (bad) return { refused: bad }
-    let set = false
-    try {
-      const { id } = await this.store.leadThread()
-      await this.store.edit(id, note.trim())
-      set = true
-      await this.store.label(id, { [FOCUS_AT]: new Date().toISOString() })
-    } catch (err) {
-      const why = (err as Error).message
-      return { refused: set ? `the focus note is set, but not when: ${why}; set it again` : `the focus note isn't set: ${why}` }
-    }
-    return { text: "your focus note is set: the lead weighs what's next against it" }
   }
 
   async goTo(issue: Issue) {

@@ -13,8 +13,7 @@ export const TABS: { tab: Tab; name: string }[] = [
 ]
 
 export type BoardView = { kind: "board"; project: string | null; tab: Tab }
-// The lead's view (DEV-16997): `L` from anywhere.
-export type View = { kind: "home" } | BoardView | { kind: "thread"; id: string } | { kind: "lead" }
+export type View = { kind: "home" } | BoardView | { kind: "thread"; id: string }
 /** What the keys mean right now: moving (normal, first), typing a message (insert), a question on the
  *  bottom line, Help, or one of the overlays, which are list.ts's. One a line, in name order. */
 export type Mode =

@@ -78,8 +78,8 @@ export function keepers(c: Ctx, now = Date.now()) {
 
 /** The project's morning (DEV-14017, src/keeper-morning.ts): once a day at the config's `morning`, its
  *  keeper runs whatever the hour since the last run, unless it is skipped. Either way keeper.day is
- *  written first (with the run's start, before its tab opens), so a restart doesn't run it twice and
- *  the lead can tell skipped from not yet. True when the morning holds the project this look: its run
+ *  written first (with the run's start, before its tab opens), so a restart doesn't run it twice.
+ *  True when the morning holds the project this look: its run
  *  starts, or it waits for a keeper writing or starting. Its follow is a run's after landings. */
 function morning(c: Ctx, project: Project, now: number): boolean {
   const slug = project.slug
@@ -193,7 +193,7 @@ function factsOf(c: Ctx, project: Project): KeeperFacts {
 
 /** The issues whose agent waits at a question in its tab, as Home counts them (Watcher.blocked): from
  *  the panes this look listed. */
-export function blockedNow(c: Ctx): Map<string, { msg: string; since: string }> {
+function blockedNow(c: Ctx): Map<string, { msg: string; since: string }> {
   const out = new Map<string, { msg: string; since: string }>()
   for (const i of c.store.issues()) {
     const block = c.blockOf(i)

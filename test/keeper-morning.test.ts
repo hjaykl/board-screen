@@ -72,8 +72,7 @@ test("the facts' key leaves out what the last update moves, and changes with the
 
 // ---- the runner
 
-// The keepers' spawns: the lead's morning brief, which runs after them (DEV-145), is lead-morning.test.ts's.
-const calls: { spawn: any[]; closed: string[]; lead: any[] } = { spawn: [], closed: [], lead: [] }
+const calls: { spawn: any[]; closed: string[] } = { spawn: [], closed: [] }
 let rows: any[] = []
 let answers: Record<string, string> = {}
 let spawnFails: string | null = null
@@ -82,7 +81,6 @@ const rex = {
   answer: async (b: string) => answers[b] ?? "",
   spawn: async (o: any) => {
     if (spawnFails) throw new Error(spawnFails)
-    if (o.label === "lead") return (calls.lead.push(o), { block_id: `block:lead${calls.lead.length}`, session_id: "s" })
     calls.spawn.push(o)
     return { block_id: `block:keep${calls.spawn.length}`, session_id: "s" }
   },
@@ -97,7 +95,7 @@ const at = (h: number, m = 0, day = 17) => new Date(2026, 11, day, h, m).getTime
 
 // Project `p` (root #100) with an update from yesterday; DEV-1 landed long ago, DEV-2 is at work.
 function setup(config: Record<string, unknown> = CONFIG) {
-  calls.spawn.length = calls.closed.length = calls.lead.length = 0
+  calls.spawn.length = calls.closed.length = 0
   rows = []
   answers = {}
   const store = new FakeStore([
@@ -291,8 +289,6 @@ test("a sub-issue that landed overnight isn't nothing new (review 1)", async () 
 test("a skip the board refuses waits before the next try (review 1)", async () => {
   const { store, runner } = setup()
   store.relabel("100", { "keeper.failed": String(KEEPER_TRIES) })
-  // The lead's morning brief is done today, so its own refused labels don't say over the keeper's (DEV-145).
-  store.put({ ...project("900", "x"), text: "(no focus note yet)", labels: { kind: "lead", "lead.day": "2026-12-17" } })
   store.board.refuse("label", "the board is busy", 502)
   let n = 0
   const label = store.label.bind(store)

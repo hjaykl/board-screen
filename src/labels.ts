@@ -343,35 +343,6 @@ export const TEST = "test" as const
 /** How many minutes a turn may run before its agent counts as stuck (src/stuck.ts). */
 export const WORKING_LIMIT = "working.limit" as const
 
-// ---- the lead's root (KINDS.lead, DEV-135, src/lead-thread.ts): its first message is Jacob's focus note; SEEN too
-
-/** When Jacob last set his focus note (`issue focus`): the note is the root's own text. */
-export const FOCUS_AT = "focus.at" as const
-/** The id of Jacob's newest message in the lead's thread that its last asked run's brief had (DEV-149,
- *  src/lead-asked.ts), written with its pane once its tab opened: a message of his newer than it is what the next run is
- *  for. Its answer carries it as ANSWERS. */
-export const LEAD_ASKED = "lead.asked" as const
-/** The lead's run, as a project's keeper's labels are its (src/runner/short-run.ts): when its last run
- *  started (LEAD_AT), its pane while it writes (LEAD_BLOCK: what keeps its pane to reading, src/issue-cmd.ts) and when
- *  that was written (LEAD_OPENED), how many runs in a row ended without an answer (LEAD_FAILED), and
- *  when the last run whose answer was posted started (LEAD_POSTED). */
-export const LEAD_AT = "lead.at" as const
-export const LEAD_BLOCK = "lead.block" as const
-/** The lead's morning brief (DEV-145, src/lead-morning.ts): the last day it ran or was skipped (LEAD_DAY,
- *  YYYY-MM-DD, written before its tab opens); a hash of what each run's brief was counted from
- *  (LEAD_FACTS, written with its start, asked or not), so a morning where nothing changed since its last
- *  answer is skipped; and the start of the last morning run (LEAD_MORNING), whose answer is posted as
- *  KINDS.morning. SEEN: when Jacob last opened the lead's view with a morning brief on Home. */
-export const LEAD_DAY = "lead.day" as const
-export const LEAD_FACTS = "lead.facts" as const
-export const LEAD_FAILED = "lead.failed" as const
-export const LEAD_MORNING = "lead.morning" as const
-export const LEAD_OPENED = "lead.opened" as const
-export const LEAD_POSTED = "lead.posted" as const
-/** When this morning's run began (DEV-145): the first look at or after the config's `morning`, which the
- *  lead's brief waits LEAD_WAIT from at most, so a restart doesn't start the wait again. */
-export const MORNING_AT = "morning.at" as const
-
 // ---- a reply's labels; KIND too
 
 /** A landing: already there (ALREADY), how many commits, the branch it went into (INTO), pushed, and
@@ -382,11 +353,7 @@ export const INTO = "into" as const
 export const PUSHED = "pushed" as const
 export const STANDS = "stands" as const
 export const WHY = "why" as const
-/** On the lead's answer (DEV-149, src/lead-asked.ts): the id of Jacob's newest message in its thread that
- *  its run's brief had (its LEAD_ASKED), so what he wrote after has no answer yet. */
-export const ANSWERS = "answers" as const
-/** Who wrote it: an agent's profile, a reviewer's, `runner`, `keeper` (a project's update) or `lead` (its
- *  answer, in its own thread). */
+/** Who wrote it: an agent's profile, a reviewer's, `runner`, or `keeper` (a project's update). */
 export const AUTHOR = "author" as const
 /** Who approved: jacob, a reviewer's profile, or none. */
 export const BY = "by" as const
@@ -464,7 +431,6 @@ export const KINDS = {
   followUp: "follow-up",
   handOff: "summary", // an agent's hand-off (`issue ready`)
   landAgain: "land-again", // a branch unchanged since its landing's tests failed, landed again (DEV-14988)
-  lead: "lead", // the lead's one thread, its root (DEV-135)
   leftover: "leftover",
   linear: "linear", // what happened in Linear: the comments before import (DEV-13111), and the look's events
   log: "log", // a day's root in the log channel (DEV-133)
@@ -472,7 +438,6 @@ export const KINDS = {
   mergedOld: "merge", // a landing, before it was called merged
   mergeFailed: "merge-failed",
   milestone: "milestone", // a goal inside a project: a reply in its thread (DEV-13974)
-  morning: "morning", // the lead's morning brief, an answer in its thread (author=lead, DEV-145)
   needLanded: "need-landed", // what an issue waited on landed, and its agent was told (DEV-14988)
   parked: "parked", // approved and parked, its PR not opened (pr.open=manual, DEV-17906)
   pr: "pr", // something about its pull request: opened (DEV-12682)

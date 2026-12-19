@@ -109,8 +109,8 @@ export type KeeperFacts = {
 const LIST_MAX = 15
 
 const WHERE: Record<string, string> = { agent: "agent review", you: "your review", pr: "its pull request", handoff: "landing" }
-/** What a Needs-you row waits for, as a brief says it: the keeper's, and the lead's (src/lead.ts). */
-export const WAITS_FOR: Record<NeedsYou["kind"], string> = {
+/** What a Needs-you row waits for, as the keeper's brief says it. */
+const WAITS_FOR: Record<NeedsYou["kind"], string> = {
   answer: "an answer to read",
   leftover: "not cleared up",
   linear: "a change in Linear to answer",

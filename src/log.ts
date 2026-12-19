@@ -98,7 +98,7 @@ export function toEntry(m: MessageView): LogEntry | null {
 }
 
 /** The time of day of an ISO time, here: `09:12`. */
-export const localTime = (iso: string) => {
+const localTime = (iso: string) => {
   const d = new Date(iso)
   return `${two(d.getHours())}:${two(d.getMinutes())}`
 }
@@ -146,7 +146,7 @@ export function handOffEntry(key: string, title: string, summary: string): strin
 // ---- an agent's own entries (`issue log`, DEV-12640, src/runner/agent-requests.ts)
 
 /** The kinds an agent may log. Its notes and decisions are its own; `done` is the runner's (from the
- *  board's events, so nothing is reported twice), `meeting` is Jacob's and `summary` the lead's. */
+ *  board's events, so nothing is reported twice), `meeting` is Jacob's, and nothing writes a `summary` yet. */
 export const AGENT_ENTRIES = ["note", "decision"] as const satisfies readonly EntryKind[]
 export type AgentEntry = (typeof AGENT_ENTRIES)[number]
 

@@ -28,7 +28,7 @@ cards now say where their work went: `◇ merged #14`, or `● main (not pushed)
 doesn't push. The filter has a `state` field whose `parked` lists every parked issue.
 
 **The screen reopens where you left it.** `cmd+j` opens on the view the screen closed on (the
-project's board, the thread, the lead's view), with the same issue selected and the same filter and
+project's board, the thread), with the same issue selected and the same filter and
 search. Home only the first time, or when that view no longer exists.
 
 **An agent is told when what it waits on lands.** Once every issue an In Progress issue needs has landed,
@@ -54,9 +54,13 @@ its suggestions and its line about where things stand, is out, and so are `y` an
 copies an issue's key, `x` finishes a to-do, as before) and `issue suggest`, `accept`, `drop` and
 `suggestions`. The runner no longer suggests assigning ready issues, dropping a canceled need or closing a
 finished parent. An issue that waits on a canceled one is no longer a row in Needs you. The keeper's
-morning run writes its update only, without reading the backlog for duplicates, and the lead only answers:
-told to start something, it names the command. Suggestions already on the board stay there, ignored
+morning run writes its update only, without reading the backlog for duplicates. Suggestions already on the board stay there, ignored
 ([the plan](docs/proposals/v2.md)).
+
+**The lead is gone.** `L` and its view, `issue lead`, `issue focus` and the focus note, and the lead's
+morning brief with its line at the top of Home are out. The keeper still writes each project's update,
+each morning and on `u`. A `lead` setting in the config is ignored: take it out when you like. The lead's
+thread stays on the board, unread ([the plan](docs/proposals/v2.md)).
 
 **Updating:** nothing; add `"pr.open": "manual"` to a repo's `settings`, or `pr.open=manual` to a
 project's root, to use it.

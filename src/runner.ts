@@ -26,8 +26,7 @@
 //   outage.ts          a board that can't be reached: waited for, and said (DEV-18137)
 //   log-entries.ts     the daily log's `done` entries, from an issue done or handed off (DEV-12637)
 //   keeper.ts          the project keeper: a project's update after its issues land, each morning, or on `u` (DEV-100, DEV-14017)
-//   lead.ts            the lead: what's next across the projects, when Jacob asks or writes to it (DEV-135, DEV-149)
-//   short-run.ts       a short run in a tab of its own, its reply posted once: the keeper's and the lead's (DEV-16994)
+//   short-run.ts       a short run in a tab of its own, its reply posted once: the keeper's (DEV-16994)
 //   linear.ts          the look in Linear: imported issues' comments and changes as events, questions (DEV-13125)
 //
 // It runs in a Rex tab, and stops (lock released) when that tab is gone (DEV-449): a runner whose
@@ -127,12 +126,6 @@ import {
   keepResume,
   turns,
 } from "./runner/turns"
-import {
-  answerLead,
-  askedLead,
-  followLead,
-  leadsMorning,
-} from "./runner/lead"
 import { exportLog } from "./runner/log-export"
 import {
   askedKeeper,
@@ -226,7 +219,6 @@ export class Runner {
       c.completing.size, // tasks completing
       c.keeperStarts.size, // project keepers starting
       this.landingsBusy, // an issue labelled as landing, whoever lands it
-      c.leadStarts.size, // the lead starting
       c.linearLook, // a look in Linear
       c.logExport, // the log's export
       c.merging.size, // landings
@@ -352,9 +344,6 @@ export class Runner {
     await this.step("start waiting agents", () => autostart(this.c))
     await this.step("follow the reviews", () => reviews(this.c, now))
     await this.step("keep the projects' updates", () => keepers(this.c, now))
-    await this.step("follow the lead", () => followLead(this.c, now))
-    await this.step("write the lead's morning brief", () => leadsMorning(this.c, now))
-    await this.step("answer what Jacob wrote to the lead", () => answerLead(this.c, now))
     await this.step("catch up agents brought back", () => catchUp(this.c, now))
     await this.step("open the pull requests of parked issues", () => parkedLook(this.c))
     await this.step("work through the queue", () => this.queue())
@@ -390,7 +379,7 @@ export class Runner {
       await this.handle(q.req).catch(async (err) => {
         const on = q.req.kind === "keeper" || !issue ? null : this.c.store.find(issue)
         if (on && forGood(err)) await this.c.notTaken(on, `request:${basename(q.file)}`, `${ASKED_TO[kind] ?? kind} ${on.key}`, err)
-        else this.c.fail(q.req.kind === "keeper" ? `couldn't start the keeper for ${q.req.project}: ${(err as Error).message}` : q.req.kind === "lead" ? `couldn't start the lead: ${(err as Error).message}` : `couldn't ${kind} on #${issue}: ${(err as Error).message}`)
+        else this.c.fail(q.req.kind === "keeper" ? `couldn't start the keeper for ${q.req.project}: ${(err as Error).message}` : `couldn't ${kind} on #${issue}: ${(err as Error).message}`)
       })
       done(q)
     }
@@ -404,7 +393,6 @@ export class Runner {
   async handle(req: Request) {
     if (req.kind === "ready" || req.kind === "thread" || req.kind === "file" || req.kind === "followUp" || req.kind === "log") return agentRequest(this.c, req)
     if (req.kind === "keeper") return askedKeeper(this.c, req.project)
-    if (req.kind === "lead") return askedLead(this.c)
     const issue = this.c.store.find(req.issue)
     if (!issue) throw new Error("no such issue on the board")
     if (req.kind === "assign") return start(this.c, issue, req.profile, req.repo)

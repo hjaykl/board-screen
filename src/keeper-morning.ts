@@ -1,10 +1,9 @@
 // The keeper's morning run (DEV-14017, step 5 of docs/proposals/lead.md), pure: on each project, once
 // a day at the config's `morning` (src/morning.ts), the keeper writes a fresh update, so the day starts
-// with one. The runner acts on it (src/runner/keeper.ts); the lead's morning brief (DEV-145) waits
-// until every project has today's keeper.day.
+// with one. The runner acts on it (src/runner/keeper.ts).
 //
 // - Every project gets keeper.day each morning, written before the keeper's tab opens, whether it runs
-//   or is skipped: so a restart never runs it twice, and the lead can tell "skipped" from "not yet".
+//   or is skipped: so a restart never runs it twice.
 // - Skipped: a project with no open issues; a keeper stopped after failing (DEV-14132: KEEPER_TRIES
 //   runs in a row that posted nothing; a landing or `u` lifts that, as before); and a project where
 //   nothing changed since its last morning run.

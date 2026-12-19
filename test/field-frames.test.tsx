@@ -19,7 +19,6 @@ const config: Config = {
   cwd: "/tmp",
   defaultProfile: "claude",
   keeper: "claude",
-  lead: "claude",
   log: { channel: "log", export: null },
   profiles: { claude: { agent: "claude" }, pi: { agent: "pi" } },
   repos: {},

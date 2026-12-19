@@ -51,7 +51,7 @@ issue log - < note.md                                           # from stdin
 The entry is under its issue, as the runner's are (`DEV-12 Message field: <its text>`), labelled
 `entry=note|decision`, `author=<the agent's profile>` (the reviewer's, from the reviewer's pane) and
 the issue's `project`. Only those two kinds: `done` is the runner's, from the board's events,
-`meeting` is Jacob's and `summary` the lead's. An entry is at most 2,000 characters (the detail goes
+`meeting` is Jacob's, and nothing writes a `summary` yet. An entry is at most 2,000 characters (the detail goes
 in the issue's thread). It is posted with the key `log:<request>`, so a request replayed after a
 restart is logged once. Agents only ever post: Jacob's entries are never edited. Asked outside an
 agent's pane or worktree, it can't tell the issue and says so (`log` is Jacob's).
@@ -117,6 +117,6 @@ Both are optional: the channel is `log` unless it says, and with no `export` not
 
 ## Not built yet
 
-From the brief, still to come: the lead's evening
+From the brief, still to come: an evening
 `summary` (and Home showing its first line), keepers promoting
 decisions to their projects' threads.

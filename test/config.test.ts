@@ -40,22 +40,6 @@ test("the log's channel is `log` unless it says, never a team's; its export is o
   expect(() => readLog({ export: "" }, teams)).toThrow("log.export isn't a folder")
 })
 
-test("the lead's profile: one named lead unless it says, else the default; one it doesn't have is refused (DEV-135)", () => {
-  const path = join(mkdtempSync(join(tmpdir(), "config-")), "config.json")
-  const was = process.env.BOARD_SCREEN_CONFIG
-  process.env.BOARD_SCREEN_CONFIG = path
-  const load = (c: object) => (writeFileSync(path, JSON.stringify({ teams: [{ channel: "dev", key: "DEV", name: "Dev" }], ...c })), loadConfig().lead)
-  const claude = { agent: "claude" }
-  try {
-    expect(load({ profiles: { claude, opus: claude } })).toBe("claude")
-    expect(load({ profiles: { claude, lead: claude } })).toBe("lead")
-    expect(load({ profiles: { claude, lead: claude, opus: claude }, lead: "opus" })).toBe("opus")
-    expect(() => load({ profiles: { claude }, lead: "nobody" })).toThrow("lead names no profile (nobody)")
-  } finally {
-    process.env.BOARD_SCREEN_CONFIG = was
-  }
-})
-
 test("linear: off unless it says; each Linear team names one of the config's teams, by key or channel (DEV-13108)", () => {
   const teams = [{ channel: "dev", key: "DEV", name: "Dev" }, { channel: "web", key: "WEB", name: "Web" }]
   expect(readLinear({}, teams)).toEqual({ teams: {}, projects: {} })

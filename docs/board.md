@@ -56,34 +56,15 @@ Its first line stands alone on Home; then Built, In flight, Next and Waiting on 
 Labels on its root: `keeper.block`, its pane while it writes the update;
 `keeper.opened`, when `keeper.block` was written, what Rex's grace for listing a new pane counts from (DEV-14132);
 `keeper.at`, when its last run started, written before its tab opens and kept after it (runs that weren't asked for, and starts that failed, are an hour apart);
-`keeper.day`, the last day (YYYY-MM-DD) its morning run ran or was skipped, written with `keeper.at` before its tab opens, so a restart never runs it twice; every project gets it each morning, skipped or not, so the lead's morning brief (DEV-145) can tell skipped from not yet (DEV-14017);
+`keeper.day`, the last day (YYYY-MM-DD) its morning run ran or was skipped, written with `keeper.at` before its tab opens, so a restart never runs it twice; every project gets it each morning, skipped or not (DEV-14017);
 `keeper.facts`, a hash of the facts the last morning run was briefed with, and of how many of the project's issues are done and its latest `done.at`: a morning where it is the same, and the keeper's last run posted its update, is skipped ([The project keeper](agents.md#the-project-keeper));
 `keeper.failed`, how many runs in a row ended without an update: at 3 it runs unasked only once an issue lands after its last run (DEV-14132), and an update removes it;
 `keeper.posted`, when the last run whose update was posted started: the next run counts landings from it, so a run that posted nothing covers nothing.
 
-### The lead's thread
+### The lead's old thread
 
-One thread, labelled `kind=lead`, in the first team's channel (DEV-135, `src/lead-thread.ts`): made when it is first needed (`issue focus "…"` or `issue lead`), keyed `lead-<channel>`, so two that need it at once make one.
-Never read as a project or an issue.
-Its first message is Jacob's focus note, what he is on this week in his own words, at most 500 characters; `(no focus note yet)` until he sets one.
-`focus.at`: when he last set it.
-Its replies labelled `author=lead` are the lead's answers, keyed `lead:<the thread>:<lead.at>`, so a retry doesn't post one twice ([The lead](agents.md#the-lead)); its morning brief's is also `kind=morning`, whose first line Home shows (DEV-145).
-Its replies without an author are what Jacob wrote to the lead (`i` in its view, `issue lead "…"`, DEV-149).
-An answer to an asked run also has `answers`, the ID of his newest message its brief had (its `lead.asked`): what he wrote after the newest `answers` has no answer yet, and is what the next run is for ([Writing to the lead](agents.md#writing-to-the-lead)). IDs, not times, since his message has the board's clock and a run's start the runner's.
-
-### The lead at work
-
-Labels on its thread's root, as a project's keeper's are on its: `lead.block`, its pane while it runs, from which only reading commands run ([agents.md](agents.md#panes-that-only-read));
-`lead.opened`, when `lead.block` was written;
-`lead.at`, when its last run started, written before its tab opens;
-`lead.asked`, the ID of Jacob's newest message in the thread that the last asked run's brief had, written with its pane once its tab has opened, when there is one, so a start that never got a tab leaves the message due: a message of his newer than it, and than every answer's `answers`, starts a run (DEV-149);
-`lead.failed`, how many runs in a row ended without an answer;
-`lead.posted`, when the last run whose answer was posted started;
-`lead.facts`, a hash of what the last run's brief was counted from (not the log), written with its start, asked or not: a morning where it is the same, after a run that posted its answer and with nothing logged since `lead.at`, is skipped (DEV-145);
-`lead.day`, the last day (YYYY-MM-DD) its morning brief ran or was skipped, written with `lead.at` before its tab opens;
-`lead.morning`, the start of its last morning run, so its answer is posted as `kind=morning`;
-`morning.at`, when this morning's run began: the first look at or after the config's `morning`, which the brief waits 20 minutes from at most ([The morning brief](agents.md#the-morning-brief));
-`seen.at`, when Jacob last opened the lead's view with a morning brief on Home, as an issue's `seen.at` is.
+One thread, labelled `kind=lead` (DEV-135): Jacob's focus note, and the lead's answers under it.
+Nothing reads or writes it since DEV-18143; it stays on the board as it was, with its labels.
 
 ### An issue's project
 
@@ -304,7 +285,7 @@ only then its task completes, so what needs it turns ready with the note already
 
 ### A suggestion
 
-A task labelled `kind=suggestion` (DEV-147): a change the runner, a keeper or the lead once put to Jacob to accept or drop.
+A task labelled `kind=suggestion` (DEV-147): a change the runner, a keeper or the lead (gone too, DEV-18143) once put to Jacob to accept or drop.
 Nothing files, shows or ends one since DEV-18141; those left on the board stay as they were.
 Never read as an issue: it has no `status`, so it would show in Todo and start an agent.
 

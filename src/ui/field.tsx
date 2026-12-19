@@ -2,7 +2,7 @@
 // area's, so it asks `onKey` first while Jacob types: up/down walk the history at the field's top
 // and bottom lines, and while a list of @ or / suggestions is open, up/down (ctrl+p/n) choose,
 // tab or enter take one (enter sends one already typed in full) and esc closes it.
-// The field itself is MessageField: a thread's, and the lead's view's (DEV-149).
+// The field itself is MessageField, a thread's.
 
 import type {
   KeyEvent,
@@ -124,7 +124,7 @@ function indexOf(text: string, offset: number): number {
   return i
 }
 
-/** The message field under a thread, or the lead's view (DEV-149): four lines, with the @ list over it
+/** The message field under a thread: four lines, with the @ list over it
  *  while he types and the count under it once the message is near the board's limit. */
 export function MessageField(p: {
   field: React.RefObject<TextareaRenderable | null>

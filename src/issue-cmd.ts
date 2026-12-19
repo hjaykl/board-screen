@@ -28,20 +28,13 @@
 //   pr DEV-n [DEV-m …]         opens parked issues' pull requests (pr.open=manual, DEV-17906), as O does
 //   resurrect DEV-n
 //   keeper <project>           the project's update, written now by the keeper (DEV-100), as `u` asks
-//   lead                       what's next, across every project: the lead's answer, in its own thread (DEV-135)
-//   lead "…"|-                 writes to the lead, in its thread: it answers there (DEV-149). From a shell of
-//                              his, never an agent's pane
-//   lead --brief [--focus "…"] prints the brief it would be given now, with that focus note in place of
-//                              his, and runs nothing: how a change to the brief is tried
-//   focus ["…"|-]              sets his focus note, which the lead weighs everything against (DEV-135);
-//                              with nothing after it, prints it. Set from a shell of his, never an agent's pane
 //   cost [--project p] [--since YYYY-MM-DD] [--by day|month]   what agents spent (DEV-16807, src/cost-cmd.ts)
 //   milestone new <project> "name" [--done-when "…"] [--target YYYY-MM-DD] [--after <slug>|first]
 //   milestone list [--project p]          each project's milestones in order, with their progress
 //   milestone edit <slug> [--project p] [--name "…"] [--done-when "…"] [--target date|none] [--after <slug>|first]
 //   milestone set DEV-n <slug>|none       (DEV-13974; a to-do of Jacob's too)
 //   milestone linear <project>            its Linear project's milestones, without their issues (DEV-16779)
-// From a keeper's pane, or the lead's, only the reading ones run (refusedInPane, DEV-147).
+// From a keeper's pane only the reading ones run (refusedInPane, DEV-147).
 // Every one takes --json. This module never exits or prints: src/issue-main.ts does, so tests run
 // it over the fake board (test/issue-cmd.test.ts).
 
@@ -60,10 +53,6 @@ import {
   costCommand,
 } from "./cost-cmd"
 import { tooLong } from "./field"
-import {
-  badFocus,
-  focusAge,
-} from "./lead-thread"
 import {
   asKey,
   asStatus,
@@ -108,7 +97,6 @@ import {
   LINEAR,
   MILESTONE,
   REPO,
-  REVIEW_BLOCK,
   REX_BLOCK,
   STATUS,
 } from "./labels"
@@ -121,9 +109,7 @@ export const JACOB_COMMANDS = [
   "cancel",
   "cost",
   "edit",
-  "focus",
   "keeper",
-  "lead",
   "linear",
   "list",
   "milestone",
@@ -144,7 +130,6 @@ export const isJacobCommand = (c: string | undefined): c is JacobCommand => (JAC
 export const NEEDS_PANES: readonly JacobCommand[] = [
   "answer",
   "assign",
-  "lead",
   "move",
   "next",
   "reply",
@@ -152,44 +137,32 @@ export const NEEDS_PANES: readonly JacobCommand[] = [
   "send",
 ]
 
-/** Jacob's commands that only read the board: all a keeper's pane, or the lead's, may run of his
- *  (DEV-147). Beside them, `milestone list`, `focus` with nothing to set and `lead --brief`. One a line,
- *  in name order. */
+/** Jacob's commands that only read the board: all a keeper's pane may run of his (DEV-147),
+ *  beside `milestone list`. One a line, in name order. */
 export const READING: readonly JacobCommand[] = [
   "list",
   "next",
   "show",
 ]
 
-/** What `focus` and `lead` were typed with, for the command and for `reads`. One reading of it for both: when
- *  the guard had its own, a note starting with `--` was an option to it and a note to the command, so the
- *  lead's pane could set the focus note (DEV-135 review 1). */
-const focusOptions = (args: string[]) => parseOptions(args, [])
-const leadOptions = (args: string[]) => parseOptions(args, ["focus"], ["brief"])
-
 /** Whether a command, as typed, only reads the board. What can't be read as typed isn't said to. */
 function reads(cmd: JacobCommand, typed: string[]): boolean {
   const args = typed.filter((a) => a !== "--json") // as src/issue-main.ts gives them to the command
   if (cmd === "milestone") return args[0] === "list"
-  if (cmd === "focus" || cmd === "lead") {
-    const o = cmd === "focus" ? focusOptions(args) : leadOptions(args)
-    return typeof o !== "string" && (cmd === "focus" ? !o.words.length : o.on.has("brief"))
-  }
   return READING.includes(cmd)
 }
 
-/** Why one of Jacob's commands is refused from `who`'s pane (a project's keeper, or the lead: see
+/** Why one of Jacob's commands is refused from `who`'s pane (a project's keeper: see
  *  src/reading-panes.ts), or null: there only reading runs (DEV-147). It stops a mistake, not an agent set on getting round it: these agents
  *  run as Jacob on his machine, and one could run the board's own tools with his credentials. */
 export function refusedInPane(cmd: JacobCommand, args: string[], who: Reader | null): string | null {
   if (!who || reads(cmd, args)) return null
-  const you = who.by === "keeper" ? `${who.project}'s keeper` : `the ${who.by}`
-  return `you're ${you}: \`issue ${cmd}\` is Jacob's, and from here only reading runs (${READING.join(", ")}, milestone list)`
+  return `you're ${who.project}'s keeper: \`issue ${cmd}\` is Jacob's, and from here only reading runs (${READING.join(", ")}, milestone list)`
 }
 
-/** Whether this command lists the agents' panes first: NEEDS_PANES, `list --waiting`, whose questions
- *  waiting in a tab only Rex knows, and setting the focus note, which no agent's pane may. */
-export const needsPanes = (cmd: JacobCommand, args: string[]) => NEEDS_PANES.includes(cmd) || (cmd === "list" && args.includes("--waiting")) || (cmd === "focus" && !reads(cmd, args))
+/** Whether this command lists the agents' panes first: NEEDS_PANES, and `list --waiting`, whose
+ *  questions waiting in a tab only Rex knows. */
+export const needsPanes = (cmd: JacobCommand, args: string[]) => NEEDS_PANES.includes(cmd) || (cmd === "list" && args.includes("--waiting"))
 
 export type Ctx = {
   store: Store
@@ -204,11 +177,6 @@ export type Ctx = {
   /** Why the agents' panes couldn't be listed, when they couldn't: what depends on whether an agent
    *  runs isn't done blind. */
   noPanes: string | null
-  /** The Rex pane this runs in ($REX_BLOCK); unset outside Rex. */
-  pane?: string
-  /** The lead's brief as it would be now, with a focus note in place of Jacob's when one is given
-   *  (src/lead-read.ts). */
-  brief?: (focus?: string) => Promise<string>
   json: boolean
   stdin: () => Promise<string>
 }
@@ -235,8 +203,6 @@ export const USAGE_JACOB = [
   "       issue pr DEV-n [DEV-m …]            (opens parked issues' pull requests: rebased, tested and checked first)",
   "       issue resurrect DEV-n",
   "       issue keeper <project>               (its update, written now by the keeper)",
-  '       issue lead ["what you ask" | -] [--brief [--focus "…"]]   (what\'s next, or an answer to what you write, in its thread; --brief only prints what it would be told)',
-  '       issue focus ["what you\'re on" | -]   (your focus note, which the lead goes by; alone, prints it)',
   COST_USAGE,
   '       issue milestone new <project> "name" [--done-when "…"] [--target 2026-12-20] [--after <slug>|first]',
   "       issue milestone list [--project p]",
@@ -636,26 +602,6 @@ export async function jacob(cmd: JacobCommand, args: string[], c: Ctx): Promise<
     const r = c.actions.keeper(o.words[0]!)
     return "refused" in r ? no(r.refused) : done(r.text)
   }
-  if (cmd === "focus") return focus(args, c, done, no)
-  if (cmd === "lead") {
-    const o = leadOptions(args)
-    if (typeof o === "string") return usage(o)
-    if (o.words.length && (o.on.has("brief") || o.opts.focus !== undefined)) return usage("a message to the lead goes alone: --brief and --focus print what it would be told, and post nothing")
-    if (o.words.length) {
-      const agent = agentPane(c, "writing to the lead is Jacob's: no agent does", "He writes from a shell of his own")
-      if (agent) return no(agent)
-      const r = await c.actions.writeLead(o.words.length === 1 && o.words[0] === "-" ? await c.stdin() : o.words.join(" "))
-      return "refused" in r ? no(r.refused) : done(r.text)
-    }
-    if (o.on.has("brief")) {
-      if (!c.brief) return no("the lead's brief can't be read from here")
-      const bad = o.opts.focus !== undefined ? badFocus(o.opts.focus) : null
-      return bad ? no(bad) : done(await c.brief(o.opts.focus?.trim()))
-    }
-    if (o.opts.focus !== undefined) return usage("--focus goes with --brief (issue focus \"…\" sets your note)")
-    const r = c.actions.lead()
-    return "refused" in r ? no(r.refused) : done(r.text)
-  }
   if (cmd === "milestone") return milestone(args, c, done, no)
   if (cmd === "cost") {
     const r = costCommand(args, c.store, c.config, c.json)
@@ -737,33 +683,6 @@ async function milestone(args: string[], c: Ctx, done: (text: string, data?: Rec
   }
 
   return usage(sub ? `milestone takes new, list, edit, set or linear, not ${sub}` : "milestone takes new, list, edit, set or linear")
-}
-
-/** `focus`: prints Jacob's focus note, or sets it (DEV-135). Only he writes it: refused in a pane that is
- *  an agent's, by Rex's list of them or by an issue's labels, and when neither can tell. */
-async function focus(args: string[], c: Ctx, done: (text: string, data?: Record<string, unknown>) => Result, no: (why: string, data?: Record<string, unknown>) => Result): Promise<Result> {
-  const o = focusOptions(args)
-  if (typeof o === "string") return usage(o)
-  if (!o.words.length) {
-    const l = c.store.lead()
-    if (!l?.focus) return done('no focus note yet: issue focus "…" sets one', { focus: null, at: null })
-    const age = focusAge(l)
-    return done(`${l.focus}${age ? `\n(set ${age} ago)` : ""}`, { focus: l.focus, at: l.focusAt })
-  }
-  const agent = agentPane(c, "the focus note is Jacob's: no agent writes it", "He sets it from a shell of his own")
-  if (agent) return no(agent)
-  const r = await c.actions.setFocus(o.words.length === 1 && o.words[0] === "-" ? await c.stdin() : o.words.join(" "))
-  return "refused" in r ? no(r.refused) : done(r.text)
-}
-
-/** Why what only Jacob does (`only`, then where he does it: `his`) is refused here: this is an agent's
- *  pane (one Rex lists as an agent, or an issue's agent's or reviewer's), or whether it is one couldn't be
- *  told; null in a shell of his. */
-function agentPane(c: Ctx, only: string, his: string): string | null {
-  const { pane } = c
-  if (!pane) return null
-  if (c.eyes.listed(pane) || c.store.issues().some((i) => [REX_BLOCK, REVIEW_BLOCK].some((l) => c.store.labelOf(i.id, l) === pane))) return `${only}, and this is an agent's pane. ${his}`
-  return c.noPanes ? `${only}, and whether this is an agent's pane couldn't be told (${c.noPanes})` : null
 }
 
 /** The milestone a slug names: in `project` when given, else the one project that has it. */

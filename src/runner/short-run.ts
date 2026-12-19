@@ -1,8 +1,8 @@
 // A short run (DEV-16994, step 4 of docs/proposals/lead.md): one agent's short turn in a tab of its
 // own, followed by labels on a thread's root, its last reply posted once, its tab closed, its failures
 // counted. The project keeper's runs are these (src/runner/keeper.ts: when one is due, its facts, its
-// brief, what it posts), and so are the lead's (src/runner/lead.ts, DEV-135), so it doesn't copy what
-// DEV-100 and DEV-14132 got right (a slow start, a failed read, an agent that always fails).
+// brief, what it posts): what DEV-100 and DEV-14132 got right (a slow start, a failed read, an agent
+// that always fails) is here.
 //
 // What the runs differ in is given (Run, Tab): the root, the label names, how long a run may take, the
 // brief, the folder and Rex session, how the reply is posted, and what it is called in what the runner
@@ -70,14 +70,8 @@ export type Run = {
   starts: Map<string, Promise<void>>
   key: string
   /** labels written with its start, before its tab opens: the keeper's morning run's keeper.day and
-   *  keeper.facts (DEV-14017), so a restart doesn't run it twice; the lead's lead.facts, and its morning
-   *  brief's lead.day and lead.morning, which is the run's start (DEV-145), so given it. None unless it
-   *  says. */
-  marks?: Record<string, string> | ((at: string) => Record<string, string>)
-  /** labels written with its pane, once its tab has opened: the lead's lead.asked (DEV-149), which says
-   *  what Jacob wrote is in hand, so a start that never got a tab (the runner stopped, the spawn failed)
-   *  leaves it due. None unless it says. */
-  withPane?: Record<string, string>
+   *  keeper.facts (DEV-14017), so a restart doesn't run it twice. None unless it says. */
+  marks?: Record<string, string>
   /** posts its reply, keyed by the run's start (`at`) so that posting it again is harmless; throws
    *  what the board said */
   post: (text: string, at: string) => Promise<void>
@@ -105,12 +99,12 @@ export function startRun(c: Ctx, run: Run, tab: Tab): Promise<void> {
     const profile = c.config.profiles[tab.profile]
     if (!profile) throw new Error(`no agent profile named ${tab.profile} to ${run.words.job}`)
     const at = new Date().toISOString()
-    await c.label(run.root, { ...(typeof run.marks === "function" ? run.marks(at) : run.marks), [run.labels.at]: at })
+    await c.label(run.root, { ...run.marks, [run.labels.at]: at })
     const brief = await tab.brief()
     const opened = await c.openTab(() => c.deps.spawn({ profile, cwd: tab.folder(), label: tab.label, brief, session: tab.session }))
     try {
       // When its tab opened, for the grace Rex has to list it: the start before it may be slow.
-      await c.label(run.root, { ...run.withPane, [run.labels.block]: opened.block_id, [run.labels.opened]: new Date().toISOString() })
+      await c.label(run.root, { [run.labels.block]: opened.block_id, [run.labels.opened]: new Date().toISOString() })
     } catch (err) {
       // Nobody would follow it: its tab goes again.
       await c.deps.closeTab(opened.block_id, opened.session_id).catch((e) => c.fail(`couldn't close ${run.words.justOpened}: ${(e as Error).message}`))

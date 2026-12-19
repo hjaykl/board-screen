@@ -498,7 +498,7 @@ batch to open together.
   only where it's drawn: every count takes it as In Review (`countsAs` in `src/model.ts`, beside
   `columnOf`, which draws it), since its PR hasn't merged. A milestone whose last open issue is parked
   isn't finished (so its issues still start first), a project with only parked work left is still on
-  Home, the keeper's and the lead's counts leave it out of done, and a parent whose last open
+  Home, the keeper's counts leave it out of done, and a parent whose last open
   sub-issue is parked isn't done (it can't be moved to Done) and says so: `3/4 · 1 parked`. A thread
   says what an issue is, not where it's drawn (a parked one In Review, a parent with only parked work
   left by its sub-issues as they count), and lists a parked sub-issue or blocker as `Parked`. A parked

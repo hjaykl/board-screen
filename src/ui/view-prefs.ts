@@ -124,5 +124,5 @@ function isView(x: unknown): x is View {
   const v = x as { id?: unknown; kind?: unknown; project?: unknown; tab?: unknown } | null
   if (v?.kind === "thread") return typeof v.id === "string"
   if (v?.kind === "board") return (v.project === null || typeof v.project === "string") && TABS.some((t) => t.tab === v.tab)
-  return v?.kind === "home" || v?.kind === "lead"
+  return v?.kind === "home"
 }

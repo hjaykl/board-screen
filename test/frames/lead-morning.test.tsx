@@ -15,6 +15,7 @@ import {
   task,
 } from "../fakes"
 import {
+  ago,
   filled,
   frame,
   HOUR,
@@ -96,7 +97,7 @@ test("L opens the lead's view and marks it seen on the board; back on Home it's 
 })
 
 test("seen before the brief came, it's still shown; Nothing to add. never is", async () => {
-  expect(leadLine(await frame(80, 24, [], withBrief(filled(), { labels: { "seen.at": today(5 * HOUR) } })))).toBeDefined()
+  expect(leadLine(await frame(80, 24, [], withBrief(filled(), { labels: { "seen.at": ago(5 * HOUR) } })))).toBeDefined()
   const nothing = withBrief(filled(), { text: "Nothing to add." })
   const f = await frame(80, 24, [], nothing)
   expect(leadLine(f)).toBeUndefined()

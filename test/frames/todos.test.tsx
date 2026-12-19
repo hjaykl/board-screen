@@ -56,9 +56,9 @@ test("Your to-dos shows 5 until T shows them all (DEV-160)", async () => {
 
 test("t on Home makes a to-do in the first team, with its date (DEV-160)", async () => {
   const made = filled()
-  const f = await frame(100, 24, ["t", ...letters("Call the bank due 2026-12-20"), "return"], made)
+  const f = await frame(100, 24, ["t", ...letters("Call the bank due 2099-12-20"), "return"], made)
   console.log(f)
-  expect(made.store.created).toEqual([{ id: "8", text: "Call the bank", labels: { kind: "todo", assignee: "jacob", due: "2026-12-20" }, needs: [] }])
+  expect(made.store.created).toEqual([{ id: "8", text: "Call the bank", labels: { kind: "todo", assignee: "jacob", due: "2099-12-20" }, needs: [] }]) // far off, so never "due tomorrow"
   expect(f).toContain("› a to-do for you: Call the bank")
   expect(f).toMatch(/Your to-dos\s*\n.*○ Call the bank +due 20 Dec/)
   // A date that isn't one is said, and nothing is made.
